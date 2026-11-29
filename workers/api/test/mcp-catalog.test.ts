@@ -1,0 +1,24 @@
+// devicebasedauth.org STATUS B17 VX8: titles, explicit annotation hints, and the checked-in catalog
+// (node scripts/generate-tool-catalog.mjs).
+import { SELF } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { toolCatalog } from "../src/mcp.ts";
+import checkedIn from "../../../spec/tools.json";
+import { auth, BASE, bootstrap } from "./helpers.ts";
+
+describe("MCP tool catalog", () => {
+  it("matches spec/tools.json and sets every hint", () => {
+    const catalog = toolCatalog();
+    expect(checkedIn).toEqual(JSON.parse(JSON.stringify(catalog)));
+    for (const t of catalog.tools) for (const hint of ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"] as const) expect(typeof t.annotations[hint], `${t.name} ${hint}`).toBe("boolean");
+  });
+  it("tools/list serves titles and annotations, not internal fields", async () => {
+    const a = await bootstrap("mcpcat", 1);
+    const r = await SELF.fetch(`${BASE}/mcp`, { method: "POST", headers: { ...auth(a.token), "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+    const body = (await r.json()) as { result: { tools: Record<string, unknown>[] } };
+    const publish = body.result.tools.find((t) => t.name === "publish")!;
+    expect(publish.annotations).toEqual({ title: "Publish", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true });
+    expect(publish.scope).toBeUndefined();
+    expect(publish.thirdParty).toBeUndefined();
+  });
+});

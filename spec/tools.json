@@ -1,0 +1,343 @@
+{
+  "format": "dba-tools/1",
+  "site": "subetha.us",
+  "mcp_url": "https://subetha.us/mcp",
+  "tools": [
+    {
+      "name": "publish",
+      "title": "Publish",
+      "description": "Publish a message to a topic. Every device subscribed to the topic receives it over whatever transport works. Costs a few micro-dollars; the response includes the stored message.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "topic",
+          "message"
+        ],
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "Topic name: @handle/name or t_<26 base32 chars>"
+          },
+          "message": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "click": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "content_type": {
+            "enum": [
+              "text/plain",
+              "text/markdown",
+              "application/json",
+              "application/octet-stream"
+            ]
+          },
+          "expires": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "hops": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 16
+          },
+          "route_mode": {
+            "enum": [
+              "any",
+              "fast",
+              "all",
+              "cheap"
+            ]
+          },
+          "max_cost_usd": {
+            "type": "number"
+          },
+          "deny": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allow": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "deadline_s": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "idempotency_key": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "publish"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "poll",
+      "title": "Poll messages",
+      "description": "Return cached messages on one or more topics (comma-separated) since an id, a unix time, a duration like 10m, or 'all'.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "topic"
+        ],
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "Topic name: @handle/name or t_<26 base32 chars>"
+          },
+          "since": {
+            "type": "string",
+            "default": "all"
+          },
+          "priority": {
+            "type": "string",
+            "description": "e.g. 4,5"
+          },
+          "tags": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subscribe"
+          ]
+        }
+      ],
+      "third_party_content": [
+        "messages[].message",
+        "messages[].title",
+        "messages[].attachment"
+      ]
+    },
+    {
+      "name": "wait_for_message",
+      "title": "Wait for a message",
+      "description": "Long-poll: wait up to timeout_s seconds for the next message on a topic (after `since`, default now). Returns the message or {timeout:true}.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "topic"
+        ],
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "Topic name: @handle/name or t_<26 base32 chars>"
+          },
+          "since": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string",
+            "description": "e.g. 4,5"
+          },
+          "tags": {
+            "type": "string"
+          },
+          "timeout_s": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 25
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subscribe"
+          ]
+        }
+      ],
+      "third_party_content": [
+        "message",
+        "title",
+        "attachment"
+      ]
+    },
+    {
+      "name": "list_topics",
+      "title": "List topics",
+      "description": "List topics owned by the authenticated account, with their policies.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "topics"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "create_topic",
+      "title": "Create topic",
+      "description": "Create (or update the policy of) a topic in your namespace (@handle/name) or a secret t_ topic.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "topic"
+        ],
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "Topic name: @handle/name or t_<26 base32 chars>"
+          },
+          "policy": {
+            "type": "object"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "topics"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "estimate_cost",
+      "title": "Estimate cost",
+      "description": "Dry run: return the delivery plan and the cost estimate (µ$) of publishing a message, without delivering it.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "topic"
+        ],
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "Topic name: @handle/name or t_<26 base32 chars>"
+          },
+          "message": {
+            "type": "string",
+            "default": "test"
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "route_mode": {
+            "enum": [
+              "any",
+              "fast",
+              "all",
+              "cheap"
+            ]
+          },
+          "max_cost_usd": {
+            "type": "number"
+          },
+          "deny": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allow": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "deadline_s": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "publish"
+          ]
+        }
+      ],
+      "third_party_content": []
+    }
+  ],
+  "removed": []
+}

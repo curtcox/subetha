@@ -9,10 +9,18 @@ type App = Hono<{ Bindings: Env; Variables: { principal: Principal } }>;
 
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
+// Annotation hints, all four explicit (devicebasedauth.org STATUS B17 VX8): AI clients ask the user
+// before anything that is not read-only. Publishing reaches SMS, email and other outside services.
+const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+
 const topicProp = { type: "string", description: "Topic name: @handle/name or t_<26 base32 chars>" };
 export const TOOLS = [
   {
     name: "publish",
+    title: "Publish",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    scope: "publish",
+    thirdParty: [],
     description: "Publish a message to a topic. Every device subscribed to the topic receives it over whatever transport works. Costs a few micro-dollars; the response includes the stored message.",
     inputSchema: { type: "object", required: ["topic", "message"], properties: {
       topic: topicProp, message: { type: "string" }, title: { type: "string" },
@@ -29,26 +37,46 @@ export const TOOLS = [
   },
   {
     name: "poll",
+    title: "Poll messages",
+    annotations: READ,
+    scope: "subscribe",
+    thirdParty: ["messages[].message", "messages[].title", "messages[].attachment"],
     description: "Return cached messages on one or more topics (comma-separated) since an id, a unix time, a duration like 10m, or 'all'.",
     inputSchema: { type: "object", required: ["topic"], properties: { topic: topicProp, since: { type: "string", default: "all" }, priority: { type: "string", description: "e.g. 4,5" }, tags: { type: "string" } } },
   },
   {
     name: "wait_for_message",
+    title: "Wait for a message",
+    annotations: READ,
+    scope: "subscribe",
+    thirdParty: ["message", "title", "attachment"],
     description: "Long-poll: wait up to timeout_s seconds for the next message on a topic (after `since`, default now). Returns the message or {timeout:true}.",
     inputSchema: { type: "object", required: ["topic"], properties: { topic: topicProp, since: { type: "string" }, priority: { type: "string", description: "e.g. 4,5" }, tags: { type: "string" }, timeout_s: { type: "integer", minimum: 1, maximum: 50, default: 25 } } },
   },
   {
     name: "list_topics",
+    title: "List topics",
+    annotations: READ,
+    scope: "topics",
+    thirdParty: [],
     description: "List topics owned by the authenticated account, with their policies.",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "create_topic",
+    title: "Create topic",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    scope: "topics",
+    thirdParty: [],
     description: "Create (or update the policy of) a topic in your namespace (@handle/name) or a secret t_ topic.",
     inputSchema: { type: "object", required: ["topic"], properties: { topic: topicProp, policy: { type: "object" } } },
   },
   {
     name: "estimate_cost",
+    title: "Estimate cost",
+    annotations: READ,
+    scope: "publish",
+    thirdParty: [],
     description: "Dry run: return the delivery plan and the cost estimate (µ$) of publishing a message, without delivering it.",
     inputSchema: { type: "object", required: ["topic"], properties: {
       topic: topicProp, message: { type: "string", default: "test" },
@@ -58,6 +86,18 @@ export const TOOLS = [
     } },
   },
 ] as const;
+
+/**
+ * subetha's MCP tool catalog (dba-tools/1), copied into devicebasedauth.org's spec/tools/ for its
+ * gateway and plugins. Scopes are subetha's own token scopes. spec/tools.json is checked for drift.
+ */
+export function toolCatalog() {
+  return {
+    format: "dba-tools/1", site: "subetha.us", mcp_url: "https://subetha.us/mcp",
+    tools: TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, securitySchemes: [{ type: "oauth2", scopes: [t.scope] }], third_party_content: [...t.thirdParty] })),
+    removed: [],
+  };
+}
 
 type Args = Record<string, unknown>;
 type Call = (path: string, init?: RequestInit) => Promise<Response>;
@@ -242,7 +282,7 @@ export function registerMcp(app: App) {
         case "ping":
           return ok({});
         case "tools/list":
-          return ok({ tools: TOOLS });
+          return ok({ tools: TOOLS.map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations: { title, ...annotations } })) });
         case "tools/call": {
           const name = String(req.params?.name ?? "");
           try {
