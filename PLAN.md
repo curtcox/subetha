@@ -450,3 +450,8 @@ reach the shared ledger through credential/month token identities, including res
 topic-owned leases. Refundability stays conservatively false while Terms §2 is undecided.
 Held balance is the ledger reservation amount; rent is charged daily, not accrued in this
 account ledger. J8 site discovery is published. Further phases follow DBA's `todo/joined_accounts.md`.
+
+Monthly-cap limitation: new spend-limited grants cannot attach an unrestricted Ed25519 key;
+they must keep using DBA requests. Legacy keys attached before cap enforcement carry only
+credential/status metadata, so their original budget still needs a migration/re-approval
+strategy. J1's direct DBA requests are covered; this legacy attachment gap remains open.

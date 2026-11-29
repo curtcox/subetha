@@ -36,5 +36,8 @@ describe("joined read-only summaries (DBA B11 J1)", () => {
     const device = await dbaDevice(acct, { grants: [{ actions: ["subetha:publish"], limits: { spend_usd_per_month: 0 } }] });
     const refused = await dbaFetch(device, "/@joined-capped/topic", { method: "POST", body: "denied" });
     expect(refused.status).toBe(403); expect(await refused.json()).toMatchObject({ error: "spend_cap_exceeded" });
+    const broad = await dbaDevice(acct, { grants: [{ actions: ["subetha:publish", "subetha:subscribe"], limits: { spend_usd_per_month: 0 } }] });
+    const attach = await dbaFetch(broad, "/v1/devices/dba", { method: "POST", body: "{}" });
+    expect(attach.status).toBe(403); expect(await attach.json()).toMatchObject({ error: "forbidden" });
   });
 });

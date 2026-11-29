@@ -201,6 +201,7 @@ export function registerDeviceRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const accountId = requireAccount(p);
     if (p.kind !== "device" || !p.dba) throw new ApiError("unauthorized", "attach a signing key with a devicebasedauth.org device credential (Authorization: DBA …, DPoP: …)");
     if (!p.dba.allows("publish") || !p.dba.allows("subscribe")) throw new ApiError("forbidden", "attaching a signing key needs grants for subetha:publish and subetha:subscribe on every topic");
+    if (p.dba.monthlySpendMicros !== null) throw new ApiError("forbidden", "spend-limited credentials must use DBA requests; an attached signing key cannot carry their budget yet");
     const body = (await c.req.json()) as { device_id?: string; name?: string; capabilities?: string[]; time?: number; proof?: string };
     const id = await checkProof(body);
     const f = deviceFields(body);
