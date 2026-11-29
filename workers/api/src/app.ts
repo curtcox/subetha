@@ -1,7 +1,7 @@
 // HTTP API: ntfy-compatible publish/subscribe plus the /v1 control plane (spec §8, PLAN §7).
 import { deleteTopicAttachments, discardAttachment, recordAttachment, storeAttachment } from "./attachments.ts";
 import { Hono, type Context } from "hono";
-import { canonicalize, isTopic, validateEnvelope, ulid, type Envelope, type Json } from "@subetha/sdk/protocol";
+import { canonicalize, COVERED_REQUEST_HEADERS, isTopic, validateEnvelope, ulid, type Envelope, type Json } from "@subetha/sdk/protocol";
 import { actionPriceMicros, topupSplit, tierFor, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { accountTier, accountTransportsOf, audit, autoCreateOwnerFor, createAccount, flushAccountTopicLeases, getAccount, invalidateAccount, recomputeAccountTopups12mo, recordTopic, syncAccountPaused, syncAccountTier, syncAccountTopics, validateHandle, validatePolicy } from "./accounts.ts";
@@ -51,16 +51,32 @@ app.onError((err, c) => {
   return new ApiError("internal").toResponse();
 });
 
+/**
+ * Request headers web pages may send cross-origin. Fetch's "*" never covers Authorization, so the
+ * list is explicit: credentials (API tokens, DBA credentials and their DPoP proofs, as sent by the
+ * devicebasedauth.org frame), device request signatures, and every content or routing header the
+ * relay reads (the same set a device signature must cover).
+ */
+export const CORS_ALLOW_HEADERS = [...new Set([
+  "authorization", "dpop", "dba-confirmation", "accept", "last-event-id", "if-none-match",
+  "x-device-id", "x-device-time", "x-device-nonce", "x-device-signature", "x-device-signed-headers",
+  ...COVERED_REQUEST_HEADERS,
+])].join(", ");
+/** Response headers cross-origin pages (and the devicebasedauth.org frame) may read. */
+export const CORS_EXPOSE_HEADERS = "x-cost-micros, x-message-id, x-duplicate, retry-after, dpop-nonce, www-authenticate";
+
 app.use("*", async (c, next) => {
-  // CORS: the API is used from web pages with publishable tokens.
+  // CORS: the API is used from web pages with publishable tokens and through the
+  // devicebasedauth.org frame (which signs requests with DBA credentials).
   if (c.req.method === "OPTIONS") {
     return new Response(null, {
       status: 204,
       headers: {
         "access-control-allow-origin": c.req.header("origin") ?? "*",
         "access-control-allow-methods": "GET, PUT, POST, PATCH, DELETE, OPTIONS",
-        "access-control-allow-headers": "*",
+        "access-control-allow-headers": CORS_ALLOW_HEADERS,
         "access-control-max-age": "86400",
+        vary: "origin",
       },
     });
   }
@@ -73,7 +89,8 @@ app.use("*", async (c, next) => {
     c.res = new Response(c.res.body, c.res);
     c.res.headers.set("access-control-allow-origin", c.req.header("origin") ?? "*");
   }
-  c.res.headers.set("access-control-expose-headers", "x-cost-micros, x-message-id, retry-after");
+  if (c.req.header("origin") && !/(^|,)\s*origin\s*(,|$)/i.test(c.res.headers.get("vary") ?? "")) c.res.headers.append("vary", "origin");
+  c.res.headers.set("access-control-expose-headers", CORS_EXPOSE_HEADERS);
 });
 
 // Device-signed requests must be verified before anything consumes the body.
