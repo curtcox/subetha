@@ -1,0 +1,373 @@
+{
+  "description": "Topic patterns in token scopes and devicebasedauth.org grant resources (spec §1.4). `valid`/`invalid`: patterns subetha accepts in publish:/subscribe: token scopes. `matches`: whether a pattern matches a topic. `me`: a grant resource with @me/ resolved for the linked account's handle (null resolves to nothing).",
+  "valid": [
+    "*",
+    "@alice/doorbell",
+    "t_mfrggzdfmztwq2lknnwg23tpoa",
+    "@alice/*",
+    "@alice/pages_*",
+    "@alice/pages-pro_*",
+    "@a1-b2/X-y_*",
+    "@alice/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn_*"
+  ],
+  "invalid": [
+    "",
+    "**",
+    "@alice/pages*",
+    "@alice/pa_ges_*",
+    "@alice/_*",
+    "@alice/pages_**",
+    "@Alice/pages_*",
+    "@alice-/pages_*",
+    "@alice/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn_*",
+    "pages_*",
+    "@alice",
+    "@alice/",
+    "@alice/pages_*/x",
+    "@me/*x"
+  ],
+  "matches": [
+    {
+      "pattern": "*",
+      "topic": "@alice/doorbell",
+      "match": true
+    },
+    {
+      "pattern": "*",
+      "topic": "@alice/doorbellx",
+      "match": true
+    },
+    {
+      "pattern": "*",
+      "topic": "@alice/pages_notes",
+      "match": true
+    },
+    {
+      "pattern": "*",
+      "topic": "@alice/pages_",
+      "match": true
+    },
+    {
+      "pattern": "*",
+      "topic": "@alice/pages-pro_x",
+      "match": true
+    },
+    {
+      "pattern": "*",
+      "topic": "@alice/pagesx",
+      "match": true
+    },
+    {
+      "pattern": "*",
+      "topic": "@alice/Pages_x",
+      "match": true
+    },
+    {
+      "pattern": "*",
+      "topic": "@bob/pages_notes",
+      "match": true
+    },
+    {
+      "pattern": "*",
+      "topic": "t_mfrggzdfmztwq2lknnwg23tpoa",
+      "match": true
+    },
+    {
+      "pattern": "@alice/doorbell",
+      "topic": "@alice/doorbell",
+      "match": true
+    },
+    {
+      "pattern": "@alice/doorbell",
+      "topic": "@alice/doorbellx",
+      "match": false
+    },
+    {
+      "pattern": "@alice/doorbell",
+      "topic": "@alice/pages_notes",
+      "match": false
+    },
+    {
+      "pattern": "@alice/doorbell",
+      "topic": "@alice/pages_",
+      "match": false
+    },
+    {
+      "pattern": "@alice/doorbell",
+      "topic": "@alice/pages-pro_x",
+      "match": false
+    },
+    {
+      "pattern": "@alice/doorbell",
+      "topic": "@alice/pagesx",
+      "match": false
+    },
+    {
+      "pattern": "@alice/doorbell",
+      "topic": "@alice/Pages_x",
+      "match": false
+    },
+    {
+      "pattern": "@alice/doorbell",
+      "topic": "@bob/pages_notes",
+      "match": false
+    },
+    {
+      "pattern": "@alice/doorbell",
+      "topic": "t_mfrggzdfmztwq2lknnwg23tpoa",
+      "match": false
+    },
+    {
+      "pattern": "t_mfrggzdfmztwq2lknnwg23tpoa",
+      "topic": "@alice/doorbell",
+      "match": false
+    },
+    {
+      "pattern": "t_mfrggzdfmztwq2lknnwg23tpoa",
+      "topic": "@alice/doorbellx",
+      "match": false
+    },
+    {
+      "pattern": "t_mfrggzdfmztwq2lknnwg23tpoa",
+      "topic": "@alice/pages_notes",
+      "match": false
+    },
+    {
+      "pattern": "t_mfrggzdfmztwq2lknnwg23tpoa",
+      "topic": "@alice/pages_",
+      "match": false
+    },
+    {
+      "pattern": "t_mfrggzdfmztwq2lknnwg23tpoa",
+      "topic": "@alice/pages-pro_x",
+      "match": false
+    },
+    {
+      "pattern": "t_mfrggzdfmztwq2lknnwg23tpoa",
+      "topic": "@alice/pagesx",
+      "match": false
+    },
+    {
+      "pattern": "t_mfrggzdfmztwq2lknnwg23tpoa",
+      "topic": "@alice/Pages_x",
+      "match": false
+    },
+    {
+      "pattern": "t_mfrggzdfmztwq2lknnwg23tpoa",
+      "topic": "@bob/pages_notes",
+      "match": false
+    },
+    {
+      "pattern": "t_mfrggzdfmztwq2lknnwg23tpoa",
+      "topic": "t_mfrggzdfmztwq2lknnwg23tpoa",
+      "match": true
+    },
+    {
+      "pattern": "@alice/*",
+      "topic": "@alice/doorbell",
+      "match": true
+    },
+    {
+      "pattern": "@alice/*",
+      "topic": "@alice/doorbellx",
+      "match": true
+    },
+    {
+      "pattern": "@alice/*",
+      "topic": "@alice/pages_notes",
+      "match": true
+    },
+    {
+      "pattern": "@alice/*",
+      "topic": "@alice/pages_",
+      "match": true
+    },
+    {
+      "pattern": "@alice/*",
+      "topic": "@alice/pages-pro_x",
+      "match": true
+    },
+    {
+      "pattern": "@alice/*",
+      "topic": "@alice/pagesx",
+      "match": true
+    },
+    {
+      "pattern": "@alice/*",
+      "topic": "@alice/Pages_x",
+      "match": true
+    },
+    {
+      "pattern": "@alice/*",
+      "topic": "@bob/pages_notes",
+      "match": false
+    },
+    {
+      "pattern": "@alice/*",
+      "topic": "t_mfrggzdfmztwq2lknnwg23tpoa",
+      "match": false
+    },
+    {
+      "pattern": "@alice/pages_*",
+      "topic": "@alice/doorbell",
+      "match": false
+    },
+    {
+      "pattern": "@alice/pages_*",
+      "topic": "@alice/doorbellx",
+      "match": false
+    },
+    {
+      "pattern": "@alice/pages_*",
+      "topic": "@alice/pages_notes",
+      "match": true
+    },
+    {
+      "pattern": "@alice/pages_*",
+      "topic": "@alice/pages_",
+      "match": true
+    },
+    {
+      "pattern": "@alice/pages_*",
+      "topic": "@alice/pages-pro_x",
+      "match": false
+    },
+    {
+      "pattern": "@alice/pages_*",
+      "topic": "@alice/pagesx",
+      "match": false
+    },
+    {
+      "pattern": "@alice/pages_*",
+      "topic": "@alice/Pages_x",
+      "match": false
+    },
+    {
+      "pattern": "@alice/pages_*",
+      "topic": "@bob/pages_notes",
+      "match": false
+    },
+    {
+      "pattern": "@alice/pages_*",
+      "topic": "t_mfrggzdfmztwq2lknnwg23tpoa",
+      "match": false
+    },
+    {
+      "pattern": "@alice/pages-pro_*",
+      "topic": "@alice/doorbell",
+      "match": false
+    },
+    {
+      "pattern": "@alice/pages-pro_*",
+      "topic": "@alice/doorbellx",
+      "match": false
+    },
+    {
+      "pattern": "@alice/pages-pro_*",
+      "topic": "@alice/pages_notes",
+      "match": false
+    },
+    {
+      "pattern": "@alice/pages-pro_*",
+      "topic": "@alice/pages_",
+      "match": false
+    },
+    {
+      "pattern": "@alice/pages-pro_*",
+      "topic": "@alice/pages-pro_x",
+      "match": true
+    },
+    {
+      "pattern": "@alice/pages-pro_*",
+      "topic": "@alice/pagesx",
+      "match": false
+    },
+    {
+      "pattern": "@alice/pages-pro_*",
+      "topic": "@alice/Pages_x",
+      "match": false
+    },
+    {
+      "pattern": "@alice/pages-pro_*",
+      "topic": "@bob/pages_notes",
+      "match": false
+    },
+    {
+      "pattern": "@alice/pages-pro_*",
+      "topic": "t_mfrggzdfmztwq2lknnwg23tpoa",
+      "match": false
+    }
+  ],
+  "me": [
+    {
+      "resource": "@me/pages_*",
+      "handle": "alice",
+      "resolved": "@alice/pages_*"
+    },
+    {
+      "resource": "@me/*",
+      "handle": "alice",
+      "resolved": "@alice/*"
+    },
+    {
+      "resource": "@me/doorbell",
+      "handle": "alice",
+      "resolved": "@alice/doorbell"
+    },
+    {
+      "resource": "@meg/x",
+      "handle": "alice",
+      "resolved": "@meg/x"
+    },
+    {
+      "resource": "@m*",
+      "handle": "alice",
+      "resolved": "@m*"
+    },
+    {
+      "resource": "*",
+      "handle": "alice",
+      "resolved": "*"
+    },
+    {
+      "resource": "@alice/pages_*",
+      "handle": "alice",
+      "resolved": "@alice/pages_*"
+    },
+    {
+      "resource": "@me/pages_*",
+      "handle": null,
+      "resolved": null
+    },
+    {
+      "resource": "@me/*",
+      "handle": null,
+      "resolved": null
+    },
+    {
+      "resource": "@me/doorbell",
+      "handle": null,
+      "resolved": null
+    },
+    {
+      "resource": "@meg/x",
+      "handle": null,
+      "resolved": "@meg/x"
+    },
+    {
+      "resource": "@m*",
+      "handle": null,
+      "resolved": "@m*"
+    },
+    {
+      "resource": "*",
+      "handle": null,
+      "resolved": "*"
+    },
+    {
+      "resource": "@alice/pages_*",
+      "handle": null,
+      "resolved": "@alice/pages_*"
+    }
+  ]
+}

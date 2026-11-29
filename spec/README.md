@@ -37,6 +37,27 @@ A topic name is one of:
 Secret topics also match ntfy's topic pattern (`[-_A-Za-z0-9]{1,64}`), so stock ntfy clients can
 use them unchanged. Global (un-namespaced) names are **not** accepted in v0 (PLAN open question 6).
 
+### 1.4 Topic patterns
+API token scopes (`publish:<pattern>`, `subscribe:<pattern>`) and devicebasedauth.org grant
+resources for `subetha:*` actions name topics with patterns. The topic grammar (§1.2) is unchanged.
+
+| Pattern | Matches |
+|---|---|
+| `*` | every topic |
+| a topic (`@alice/doorbell`, `t_…`) | that topic |
+| `@alice/*` | every topic of `@alice` |
+| `@alice/<prefix>_*` (a namespace) | every topic of `@alice` whose name starts with `<prefix>_` |
+
+- namespace prefix: `[A-Za-z0-9-]{1,63}` (no `_`, so the `_` before `*` is a separator:
+  `@alice/pages_*` matches `@alice/pages_notes` but never `@alice/pages-pro_x`)
+- in devicebasedauth.org grant resources, `@me/` stands for the handle of the subetha account the
+  DBA account is linked to (`@me/pages_*` is `@alice/pages_*` for `@alice`); with no handle it
+  matches nothing. `me` is a reserved handle.
+- devicebasedauth.org evaluates its own resource grammar (`*`, a prefix ending in `*`, or an exact
+  string), which agrees with this table for every pattern above.
+
+Vectors: `spec/vectors/scopes.json`.
+
 ### 1.3 Device id
 `dev_` followed by the device's 32-byte Ed25519 public key in lowercase RFC 4648 base32 without
 padding (52 characters). The public key is recoverable from the id, so any relay, gateway, or

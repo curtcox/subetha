@@ -1,6 +1,6 @@
 // Request authentication: device signatures, devicebasedauth.org credentials (dba.ts), API tokens,
 // Clerk session JWTs, anonymous (PLAN §9).
-import { TRANSPORTS, type Transport } from "@subetha/sdk/protocol";
+import { isTopic, isTopicPattern, TOPIC_WILDCARD_RE, topicPatternMatches, TRANSPORTS, type Transport } from "@subetha/sdk/protocol";
 import { isOrgAdminRole, orgContext, verifyClerkJwt } from "./clerk.ts";
 import { fromJwt, introspect, introspectionConfigured, oauthPrincipal } from "./oauth.ts";
 import { authenticateDevice } from "./devices.ts";
@@ -133,7 +133,10 @@ export async function authenticate(req: Request, env: Env): Promise<Principal> {
   throw new ApiError("unauthorized", "unrecognized credential");
 }
 
-/** Scope grammar: "<action>:<pattern>" where action is publish|subscribe|topics|admin and pattern is "*", an exact topic, or "@handle/*". */
+/**
+ * Scope grammar: "<action>[:<pattern>]" where action is publish|subscribe|topics|admin and pattern is
+ * a topic pattern (spec §1.4): "*", an exact topic, "@handle/*" or a namespace "@handle/<prefix>_*".
+ */
 export function scopeAllows(scopes: string[], action: "publish" | "subscribe" | "admin" | "topics", topic?: string): boolean {
   for (const s of scopes) {
     if (s === "*" || s === "admin") return true;
@@ -141,9 +144,7 @@ export function scopeAllows(scopes: string[], action: "publish" | "subscribe" | 
     const a = i < 0 ? s : s.slice(0, i);
     const pat = i < 0 ? "*" : s.slice(i + 1);
     if (a !== action) continue;
-    if (!topic || pat === "*") return true;
-    if (pat === topic) return true;
-    if (pat.endsWith("/*") && topic.startsWith(pat.slice(0, -1))) return true;
+    if (!topic || topicPatternMatches(pat, topic)) return true;
   }
   return false;
 }
@@ -151,11 +152,20 @@ export function scopeAllows(scopes: string[], action: "publish" | "subscribe" | 
 export function validateScopes(scopes: unknown): string[] {
   if (!Array.isArray(scopes) || scopes.length === 0) throw new ApiError("bad_request", "scopes must be a non-empty array");
   for (const s of scopes) {
-    if (typeof s !== "string" || !/^(\*|admin|topics|(publish|subscribe)(:(\*|@[a-z0-9-]+\/(\*|[A-Za-z0-9_-]+)|t_[a-z2-7]{26}))?)$/.test(s)) {
-      throw new ApiError("bad_request", `invalid scope: ${String(s)}`);
-    }
+    const m = typeof s === "string" ? /^(publish|subscribe):(.+)$/.exec(s) : null;
+    const ok = typeof s === "string" && (/^(\*|admin|topics|publish|subscribe)$/.test(s) || (!!m && isTopicPattern(m[2])));
+    if (!ok) throw new ApiError("bad_request", `invalid scope: ${String(s)}`);
   }
   return scopes as string[];
+}
+
+/**
+ * Publishable (origin-bound) tokens get exactly one topic scope: one topic, or one namespace
+ * ("@handle/<prefix>_*"), never "*" or a whole handle.
+ */
+export function isPublishableScope(scope: string): boolean {
+  const m = /^(publish|subscribe):(.+)$/.exec(scope);
+  return !!m && (isTopic(m[2]) || (TOPIC_WILDCARD_RE.test(m[2]!) && !m[2]!.endsWith("/*")));
 }
 
 export function validateTransports(t: unknown): Transport[] | null {

@@ -80,7 +80,7 @@ export async function recomputeAccountTopups12mo(
   return { topups12mo: next, tier: nextTier, tierChanged };
 }
 
-const RESERVED_HANDLES = new Set(["admin", "api", "subetha", "root", "system", "support", "help", "www", "mail", "docs", "console", "status", "billing", "security", "abuse", "ntfy", "mcp", "v1"]);
+const RESERVED_HANDLES = new Set(["admin", "api", "subetha", "root", "system", "support", "help", "www", "mail", "docs", "console", "status", "billing", "security", "abuse", "ntfy", "mcp", "v1", "me"]);
 
 export async function getAccount(env: Env, id: string): Promise<AccountRow | null> {
   const key = `acct:${id}`;

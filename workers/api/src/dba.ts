@@ -7,17 +7,19 @@
 //   Authorization: DBA <credential>   + DPoP: <proof>       a device (publish/subscribe per grant)
 //   Authorization: Bearer <dba-access+jwt>                 the same, from a short-lived access token
 //
-// Grants name actions subetha:publish and subetha:subscribe, with topics as resources ("@alice/*",
-// "@alice/doorbell"); subetha:session is for signing in. Devices never manage the account, and
+// Grants name actions subetha:publish and subetha:subscribe, with topic patterns as resources
+// ("@alice/*", "@alice/doorbell", "@alice/pages_*", and "@me/…" for the linked account's handle;
+// spec §1.4); subetha:session is for signing in. Devices never manage the account, and
 // linking (which decides whose devices act for the account) needs the account's admin, like
 // enrolling a device did.
 import type { Context, Hono } from "hono";
-import { audit } from "./accounts.ts";
+import { ME_PREFIX, resolveMeResource } from "@subetha/sdk/protocol";
+import { audit, getAccount } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, Principal } from "./types.ts";
-import { createOidcClient, createSiteAuth, type SiteAuth, type SiteAuthResult } from "./vendor/devicebasedauth/site.js";
+import { createOidcClient, createSiteAuth, type DbaPayload, type SiteAuth, type SiteAuthResult } from "./vendor/devicebasedauth/site.js";
 
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
 type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
@@ -155,8 +157,33 @@ export async function authenticateDba(req: Request, env: Env): Promise<Principal
     deviceId: id,
     transports: row.allow_transports ? JSON.parse(row.allow_transports) : null,
     denyTransports: row.deny_transports ? JSON.parse(row.deny_transports) : null,
-    dba: { dbaAccount: r.dbaAccount, credentialId: r.credentialId, status: r.payload.status.status_list, allows: (action, topic) => auth.allows(r, action, topic) },
+    dba: { dbaAccount: r.dbaAccount, credentialId: r.credentialId, status: r.payload.status.status_list, allows: await grantChecker(env, auth, r, accountId) },
   };
+}
+
+type Authenticated = Extract<SiteAuthResult, { ok: true }>;
+type Grant = { resources?: unknown[] } & Record<string, unknown>;
+
+/**
+ * Grants with "@me/" in resources resolved to the linked account's handle (spec §1.4), so an app
+ * can ask for "@me/pages_*" before it knows the handle. A grant whose "@me/" resource can't be
+ * resolved (no handle yet) keeps a resource that matches no topic.
+ */
+export function resolveGrants(grants: unknown, handle: string | null): unknown {
+  if (!Array.isArray(grants)) return grants;
+  return grants.map((g: Grant) => {
+    if (!g || typeof g !== "object" || !Array.isArray(g.resources) || !g.resources.some((r) => typeof r === "string" && r.startsWith(ME_PREFIX))) return g;
+    return { ...g, resources: g.resources.map((r) => (typeof r === "string" && r.startsWith(ME_PREFIX) ? resolveMeResource(r, handle) ?? `!unresolved:${r}` : r)) };
+  });
+}
+
+/** Decides one action on one topic for a verified credential, with "@me/" resolved. */
+async function grantChecker(env: Env, auth: SiteAuth, r: Authenticated, accountId: string): Promise<DbaGrant["allows"]> {
+  const usesMe = Array.isArray(r.payload.grants) && JSON.stringify(r.payload.grants).includes(`"${ME_PREFIX}`);
+  if (!usesMe) return (action, topic) => auth.allows(r, action, topic);
+  const handle = (await getAccount(env, accountId))?.handle ?? null;
+  const resolved: Authenticated = { ...r, payload: { ...r.payload, grants: resolveGrants(r.payload.grants, handle) as DbaPayload["grants"] } };
+  return (action, topic) => auth.allows(resolved, action, topic);
 }
 
 /** Throws unless a DBA device's grants allow this action on this topic (other principals pass). */

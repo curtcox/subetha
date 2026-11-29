@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import {
   canonicalEnvelope, canonicalize, decryptEnvelope, deviceKeyFromSeed, encryptEnvelope, hexDecode, hexEncode, isTopic,
-  signEnvelope, signRequestV2, utf8, validateEnvelope, verifyEnvelope,
+  signEnvelope, signRequestV2, utf8, validateEnvelope, verifyEnvelope, isTopicPattern, resolveMeResource, topicPatternMatches,
   ed25519ToX25519Public, isWrappedKey, unwrapTopicKey, wrapAad, wrapTopicKey, x25519SecretFromSeed,
 } from "@subetha/sdk/protocol";
 
@@ -27,6 +27,22 @@ describe("topic vectors", () => {
     v.valid.forEach((t: string) => expect(validateSchema({ topic: t }), t).toBe(true));
     v.invalid.forEach((t: string) => expect(validateSchema({ topic: t }), t).toBe(false));
   });
+});
+
+describe("scope vectors", () => {
+  const v = load("scopes.json");
+  it("valid and invalid patterns", () => {
+    expect(v.valid.length).toBeGreaterThan(5);
+    expect(v.invalid.length).toBeGreaterThan(10);
+    v.valid.forEach((p: string) => expect(isTopicPattern(p), p).toBe(true));
+    v.invalid.forEach((p: string) => expect(isTopicPattern(p), p).toBe(false));
+  });
+  it("matches", () => v.matches.forEach((c: { pattern: string; topic: string; match: boolean }) => expect(topicPatternMatches(c.pattern, c.topic), `${c.pattern} ~ ${c.topic}`).toBe(c.match)));
+  it("a namespace never matches a longer one", () => {
+    expect(v.matches).toContainEqual({ pattern: "@alice/pages_*", topic: "@alice/pages-pro_x", match: false });
+    expect(v.matches).toContainEqual({ pattern: "@alice/pages_*", topic: "@alice/pages_notes", match: true });
+  });
+  it("@me/ resolution", () => v.me.forEach((c: { resource: string; handle: string | null; resolved: string | null }) => expect(resolveMeResource(c.resource, c.handle), `${c.resource} for ${c.handle}`).toBe(c.resolved)));
 });
 
 describe("signature vectors", () => {

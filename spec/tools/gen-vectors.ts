@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  base64urlEncode, canonicalEnvelope, canonicalize, decryptEnvelope, ed25519ToX25519Public, wrapAad, wrapTopicKey, x25519SecretFromSeed, deviceKeyFromSeed, encryptEnvelope, headersToSign, hexDecode, hexEncode, requestSigningInputV2, signEnvelope, signRequestV2, utf8, type Json,
+  base64urlEncode, canonicalEnvelope, canonicalize, decryptEnvelope, ed25519ToX25519Public, wrapAad, wrapTopicKey, x25519SecretFromSeed, deviceKeyFromSeed, encryptEnvelope, headersToSign, hexDecode, hexEncode, isTopicPattern, requestSigningInputV2, resolveMeResource, topicPatternMatches, signEnvelope, signRequestV2, utf8, type Json,
 } from "@subetha/sdk/protocol";
 import {
   audioFrameSamples, audioTones, base45Encode, chunk, encodeBeacon, FountainEncoder, frameBlocks, LAN_CHUNK_MTU, modulate, robustSolitonCdf, SplitMix64,
@@ -39,6 +39,23 @@ write("topics.json", {
   valid: ["@alice/doorbell", "@a/b", "@a1-b2/Name_with-dash", "@" + "a".repeat(39) + "/x", "@alice/" + "n".repeat(64), "t_mfrggzdfmztwq2lknnwg23tpoa", "t_aaaaaaaaaaaaaaaaaaaaaaaaaa"],
   invalid: ["doorbell", "@Alice/x", "@alice-/x", "@-alice/x", "@alice", "@alice/", "@alice/a/b", "@" + "a".repeat(40) + "/x", "@alice/" + "n".repeat(65), "t_MFRGGZDFMZTWQ2LKNNWG23TPOA", "t_mfrggzdfmztwq2lknnwg23tpo", "t_mfrggzdfmztwq2lknnwg23tpoa1", "t_mfrggzdfmztwq2lknnwg23tp01", "@alice/door bell", ""],
 });
+
+// ---- scopes (topic patterns) ----
+{
+  const patterns = ["*", "@alice/doorbell", "t_mfrggzdfmztwq2lknnwg23tpoa", "@alice/*", "@alice/pages_*", "@alice/pages-pro_*"];
+  const topics = ["@alice/doorbell", "@alice/doorbellx", "@alice/pages_notes", "@alice/pages_", "@alice/pages-pro_x", "@alice/pagesx", "@alice/Pages_x", "@bob/pages_notes", "t_mfrggzdfmztwq2lknnwg23tpoa"];
+  const matches = patterns.flatMap((pattern) => topics.map((topic) => ({ pattern, topic, match: topicPatternMatches(pattern, topic) })));
+  const handles: (string | null)[] = ["alice", null];
+  const expectAll = (list: string[], valid: boolean) => list.map((p) => { if (isTopicPattern(p) !== valid) throw new Error(`${p} should be ${valid ? "valid" : "invalid"}`); return p; });
+  const resources = ["@me/pages_*", "@me/*", "@me/doorbell", "@meg/x", "@m*", "*", "@alice/pages_*"];
+  write("scopes.json", {
+    description: "Topic patterns in token scopes and devicebasedauth.org grant resources (spec §1.4). `valid`/`invalid`: patterns subetha accepts in publish:/subscribe: token scopes. `matches`: whether a pattern matches a topic. `me`: a grant resource with @me/ resolved for the linked account's handle (null resolves to nothing).",
+    valid: expectAll(["*", "@alice/doorbell", "t_mfrggzdfmztwq2lknnwg23tpoa", "@alice/*", "@alice/pages_*", "@alice/pages-pro_*", "@a1-b2/X-y_*", "@alice/" + "n".repeat(63) + "_*"], true),
+    invalid: expectAll(["", "**", "@alice/pages*", "@alice/pa_ges_*", "@alice/_*", "@alice/pages_**", "@Alice/pages_*", "@alice-/pages_*", "@alice/" + "n".repeat(64) + "_*", "pages_*", "@alice", "@alice/", "@alice/pages_*/x", "@me/*x"], false),
+    matches,
+    me: handles.flatMap((handle) => resources.map((resource) => ({ resource, handle, resolved: resolveMeResource(resource, handle) }))),
+  });
+}
 
 // ---- signatures ----
 const seeds = [

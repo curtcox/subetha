@@ -5,7 +5,7 @@ import { canonicalize, COVERED_REQUEST_HEADERS, isTopic, validateEnvelope, ulid,
 import { actionPriceMicros, topupSplit, tierFor, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { accountTier, accountTransportsOf, audit, autoCreateOwnerFor, createAccount, flushAccountTopicLeases, getAccount, invalidateAccount, recomputeAccountTopups12mo, recordTopic, syncAccountPaused, syncAccountTier, syncAccountTopics, validateHandle, validatePolicy } from "./accounts.ts";
-import { actorOf, authenticate, callerOf, invalidateToken, newTokenSecret, requireAdmin, requireTopics, scopeAllows, validateScopes, validateTransports } from "./auth.ts";
+import { actorOf, authenticate, callerOf, invalidateToken, isPublishableScope, newTokenSecret, requireAdmin, requireTopics, scopeAllows, validateScopes, validateTransports } from "./auth.ts";
 import { EMAIL_RE } from "./delivery/email.ts";
 import { sha256Hex } from "./crypto.ts";
 import { parseCidr } from "./ip.ts";
@@ -543,7 +543,7 @@ app.post("/v1/tokens", async (c) => {
   const transports = validateTransports(body.transports);
   const denyTransports = validateTransports(body.deny_transports);
   if (body.origins && (!Array.isArray(body.origins) || !body.origins.every((o) => /^https?:\/\/[^/]+$/.test(o)))) throw new ApiError("bad_request", "origins must be like https://example.com");
-  if (body.origins?.length && (scopes.length !== 1 || !/^(publish|subscribe):(@[a-z0-9-]+\/[A-Za-z0-9_-]+|t_[a-z2-7]{26})$/.test(scopes[0]!))) throw new ApiError("bad_request", "publishable (origin-bound) tokens must have exactly one non-wildcard topic scope");
+  if (body.origins?.length && (scopes.length !== 1 || !isPublishableScope(scopes[0]!))) throw new ApiError("bad_request", "publishable (origin-bound) tokens must have exactly one topic or namespace (@handle/<prefix>_*) scope");
   if (body.ips !== undefined && (!Array.isArray(body.ips) || body.ips.length > 32 || !body.ips.every((e) => typeof e === "string" && parseCidr(e)))) {
     throw new ApiError("bad_request", "ips must be up to 32 IPv4/IPv6 addresses or CIDR ranges, like 203.0.113.0/24");
   }
