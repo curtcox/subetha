@@ -9,7 +9,8 @@
 //
 // Grants name actions subetha:publish and subetha:subscribe, with topic patterns as resources
 // ("@alice/*", "@alice/doorbell", "@alice/pages_*", and "@me/…" for the linked account's handle;
-// spec §1.4); subetha:session is for signing in. Devices never manage the account, and
+// spec §1.4); subetha:notify lets a device register its own Web Push endpoint for topics it may
+// subscribe to (notify.ts); subetha:session is for signing in. Devices never manage the account, and
 // linking (which decides whose devices act for the account) needs the account's admin, like
 // enrolling a device did.
 import type { Context, Hono } from "hono";
@@ -18,6 +19,7 @@ import { audit, getAccount } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
+import { deleteDeviceEndpoints } from "./notify.ts";
 import type { Env, Principal } from "./types.ts";
 import { createOidcClient, createSiteAuth, type DbaPayload, type SiteAuth, type SiteAuthResult } from "./vendor/devicebasedauth/site.js";
 
@@ -26,7 +28,7 @@ type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
 export const DBA_AUDIENCE = "subetha.us";
 export const DBA_NAMESPACE = "subetha";
-export const DBA_ACTIONS = ["publish", "subscribe"] as const;
+export const DBA_ACTIONS = ["publish", "subscribe", "notify"] as const;
 export type DbaAction = (typeof DBA_ACTIONS)[number];
 const DEFAULT_ISSUER = "https://devicebasedauth.org";
 const LINK_TTL_MS = 10 * 60_000;
@@ -132,23 +134,26 @@ export async function authenticateDba(req: Request, env: Env): Promise<Principal
   }
   const id = `dba:${r.deviceId}`;
   const now = Date.now();
+  // The latest credential's revocation entry, so the device's push endpoints (notify.ts) can be
+  // checked when it isn't making requests.
+  const status = r.payload.status.status_list;
   let row = await env.DB.prepare("SELECT account_id, paused, allow_transports, deny_transports, revoked_at FROM devices WHERE id = ?").bind(id).first<DeviceRow>();
   const name = typeof r.payload.device?.name === "string" ? r.payload.device.name.slice(0, 64) : "";
   if (!row || row.account_id !== accountId) {
     // First use here, or the DBA account was linked to another subetha account since: the device
     // starts fresh in this account, with none of the old account's pause or transport settings.
-    await env.DB.prepare("INSERT INTO devices (id, account_id, name, capabilities, created_at, last_seen_at, dba_device, dba_credential) VALUES (?, ?, ?, '[]', ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET account_id = excluded.account_id, name = excluded.name, paused = 0, allow_transports = NULL, deny_transports = NULL, revoked_at = NULL, created_at = excluded.created_at, dba_credential = excluded.dba_credential")
-      .bind(id, accountId, name, now, now, id, r.credentialId).run();
+    await env.DB.prepare("INSERT INTO devices (id, account_id, name, capabilities, created_at, last_seen_at, dba_device, dba_credential, dba_status_uri, dba_status_idx) VALUES (?, ?, ?, '[]', ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET account_id = excluded.account_id, name = excluded.name, paused = 0, allow_transports = NULL, deny_transports = NULL, revoked_at = NULL, created_at = excluded.created_at, dba_credential = excluded.dba_credential, dba_status_uri = excluded.dba_status_uri, dba_status_idx = excluded.dba_status_idx")
+      .bind(id, accountId, name, now, now, id, r.credentialId, status.uri, status.idx).run();
     await audit(env, accountId, `device:${id}`, "device.enroll", { id, via: "devicebasedauth.org", credential: r.credentialId });
     row = { account_id: accountId, paused: 0, allow_transports: null, deny_transports: null, revoked_at: null };
   } else if (row.revoked_at) {
     // Revoked here: only a credential issued after the revocation brings the device back (the
     // owner approved it again at devicebasedauth.org).
     if (r.payload.iat * 1000 <= row.revoked_at) throw new ApiError("unauthorized", "device revoked; approve a new devicebasedauth.org credential for it to use it again");
-    await env.DB.prepare("UPDATE devices SET revoked_at = NULL, paused = 0, dba_credential = ? WHERE id = ?").bind(r.credentialId, id).run();
+    await env.DB.prepare("UPDATE devices SET revoked_at = NULL, paused = 0, dba_credential = ?, dba_status_uri = ?, dba_status_idx = ? WHERE id = ?").bind(r.credentialId, status.uri, status.idx, id).run();
     await audit(env, accountId, `device:${id}`, "device.enroll", { id, via: "devicebasedauth.org", credential: r.credentialId, reinstated: true });
   } else {
-    env.DB.prepare("UPDATE devices SET last_seen_at = ?, dba_credential = ? WHERE id = ?").bind(now, r.credentialId, id).run().catch(() => {});
+    env.DB.prepare("UPDATE devices SET last_seen_at = ?, dba_credential = ?, dba_status_uri = ?, dba_status_idx = ? WHERE id = ?").bind(now, r.credentialId, status.uri, status.idx, id).run().catch(() => {});
   }
   if (row.paused) throw new ApiError("topic_paused", "device is paused");
   return {
@@ -265,6 +270,8 @@ export function registerDbaRoutes(app: Hono<Vars>, principal: PrincipalFn) {
       c.env.DB.prepare("INSERT INTO dba_links (dba_account, account_id, linked_at) VALUES (?, ?, ?)").bind(dbaAccount, accountId, Date.now()),
     ]);
     if (previous) await dropLinkCache(c.env, previous.dba_account);
+    // Another DBA account's devices no longer act for this account: their push endpoints go.
+    if (previous && previous.dba_account !== dbaAccount) await deleteDeviceEndpoints(c.env, accountId, null, "devicebasedauth.org account unlinked");
     await dropLinkCache(c.env, dbaAccount);
     await audit(c.env, accountId, actorOf(p), "dba.link", { dba_account: dbaAccount, replaced: previous?.dba_account ?? null });
     return c.json({ linked: true, dba_account: dbaAccount });
@@ -276,6 +283,7 @@ export function registerDbaRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const row = await c.env.DB.prepare("DELETE FROM dba_links WHERE account_id = ? RETURNING dba_account").bind(accountId).first<{ dba_account: string }>();
     if (!row) throw new ApiError("not_found", "no devicebasedauth.org account is linked");
     await dropLinkCache(c.env, row.dba_account);
+    await deleteDeviceEndpoints(c.env, accountId, null, "devicebasedauth.org account unlinked");
     await audit(c.env, accountId, actorOf(p), "dba.unlink", { dba_account: row.dba_account });
     return c.json({ linked: false });
   });

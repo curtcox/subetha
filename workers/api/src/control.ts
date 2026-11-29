@@ -19,6 +19,7 @@ import type { Env, Principal, QueuedSubscription, SubscriptionFilter } from "./t
 import { registerDeviceRoutes } from "./devices.ts";
 import { registerInspectorRoutes } from "./inspector.ts";
 import { registerPushCredentialRoutes } from "./push-credentials.ts";
+import { createDeviceEndpoint, createDeviceSubscription, dbaDevicePrincipal, deleteOwnEndpoint, deleteOwnSubscription, listDeviceEndpoints } from "./notify.ts";
 import { checkTelephonyCircuit } from "./cron.ts";
 import { emitMetric, estimatedCostMicros } from "./telemetry.ts";
 
@@ -32,7 +33,7 @@ const MAX_PENDING_VERIFICATIONS = 5;
 const NEEDS_CODE: Transport[] = ["email", "sms", "voice", "whatsapp"];
 const CREATABLE: Transport[] = ["email", "sms", "voice", "whatsapp", "webhook", "webpush", "apns", "fcm", "lxmf"];
 
-interface EndpointRecord { id: string; account_id: string; kind: Transport; address: string; config: string; verify_code_hash: string | null; verify_attempts: number; verified_at: number | null; created_at: number }
+export interface EndpointRecord { id: string; account_id: string; kind: Transport; address: string; config: string; verify_code_hash: string | null; verify_attempts: number; verified_at: number | null; created_at: number; owner_device?: string | null }
 
 /** Webhooks must name a public host by DNS name, never the relay itself or an IP literal. */
 export function assertPublicWebhook(address: string, baseUrl: string) {
@@ -69,13 +70,15 @@ export function validateAddress(kind: Transport, address: unknown): string {
 const maskAddress = (kind: string, a: string) =>
   kind === "email" ? a.replace(/^(.).*(@.*)$/, "$1…$2") : kind === "sms" || kind === "voice" || kind === "whatsapp" ? a.slice(0, 2) + "…" + a.slice(-4) : kind === "webpush" ? "(browser)" : a.length > 40 ? a.slice(0, 37) + "…" : a;
 
-function publicEndpoint(e: EndpointRecord) {
+export function publicEndpoint(e: EndpointRecord) {
   const cfg = JSON.parse(e.config || "{}") as { name?: string; inbound_topic?: string; credential_id?: string };
   return {
     id: e.id, kind: e.kind, address: maskAddress(e.kind, e.address), verified: !!e.verified_at, created_at: e.created_at,
     ...(cfg.name ? { name: cfg.name } : {}),
     ...(cfg.inbound_topic ? { inbound_topic: cfg.inbound_topic } : {}),
     ...(cfg.credential_id ? { credential_id: cfg.credential_id } : {}),
+    // A devicebasedauth.org device's own Web Push endpoint (subetha:notify).
+    ...(e.owner_device ? { owner_device: e.owner_device } : {}),
   };
 }
 
@@ -201,19 +204,39 @@ async function topicsForEndpoint(env: Env, endpointId: string): Promise<string[]
   return results.map((r) => r.topic);
 }
 
+/** Deletes an endpoint of the account with its subscriptions, and re-plans the topics it was on. */
+export async function removeEndpoint(env: Env, accountId: string, id: string): Promise<boolean> {
+  if (!(await env.DB.prepare("SELECT 1 AS x FROM endpoints WHERE id = ? AND account_id = ?").bind(id, accountId).first())) return false;
+  const topics = await topicsForEndpoint(env, id);
+  // Subscriptions reference the endpoint, so they go first (one batch is one transaction).
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM subscriptions WHERE endpoint_id = ?").bind(id),
+    env.DB.prepare("UPDATE slack_bindings SET endpoint_id = NULL WHERE endpoint_id = ? AND account_id = ?").bind(id, accountId),
+    env.DB.prepare("DELETE FROM endpoints WHERE id = ? AND account_id = ?").bind(id, accountId),
+  ]);
+  for (const t of topics) await syncTopicSubscriptions(env, t);
+  return true;
+}
+
 export function registerControlRoutes(app: App, principal: PrincipalFn) {
   registerDeviceRoutes(app, principal);
   registerInspectorRoutes(app, principal);
   registerPushCredentialRoutes(app, principal);
   // ---------------- endpoints ----------------
   app.get("/v1/endpoints", async (c) => {
-    const id = requireAdmin(await principal(c));
+    const p = await principal(c);
+    const device = dbaDevicePrincipal(p);
+    if (device) return listDeviceEndpoints(c, device);
+    const id = requireAdmin(p);
     const { results } = await c.env.DB.prepare("SELECT * FROM endpoints WHERE account_id = ? ORDER BY created_at DESC").bind(id).all<EndpointRecord>();
     return c.json({ endpoints: results.map(publicEndpoint) });
   });
 
   app.post("/v1/endpoints", async (c) => {
     const p = await principal(c);
+    // A devicebasedauth.org device registers only its own webpush endpoint (subetha:notify).
+    const device = dbaDevicePrincipal(p);
+    if (device) return createDeviceEndpoint(c, device);
     const accountId = requireAdmin(p);
     const body = (await c.req.json()) as { kind?: Transport; address?: string; name?: string; credential_id?: string };
     const kind = body.kind!;
@@ -310,16 +333,11 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
 
   app.delete("/v1/endpoints/:id", async (c) => {
     const p = await principal(c);
-    const accountId = requireAdmin(p);
     const id = c.req.param("id");
-    const topics = await topicsForEndpoint(c.env, id);
-    const r = await c.env.DB.prepare("DELETE FROM endpoints WHERE id = ? AND account_id = ?").bind(id, accountId).run();
-    if (!r.meta.changes) throw new ApiError("not_found");
-    await c.env.DB.batch([
-      c.env.DB.prepare("DELETE FROM subscriptions WHERE endpoint_id = ?").bind(id),
-      c.env.DB.prepare("UPDATE slack_bindings SET endpoint_id = NULL WHERE endpoint_id = ? AND account_id = ?").bind(id, accountId),
-    ]);
-    for (const t of topics) await syncTopicSubscriptions(c.env, t);
+    const device = dbaDevicePrincipal(p);
+    if (device) return deleteOwnEndpoint(c, device, id);
+    const accountId = requireAdmin(p);
+    if (!(await removeEndpoint(c.env, accountId, id))) throw new ApiError("not_found");
     await audit(c.env, accountId, actorOf(p), "endpoint.delete", { id });
     return c.json({ deleted: true });
   });
@@ -351,6 +369,8 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
 
   app.post("/v1/subscriptions", async (c) => {
     const p = await principal(c);
+    const device = dbaDevicePrincipal(p);
+    if (device) return createDeviceSubscription(c, device);
     const accountId = requireAdmin(p);
     const body = (await c.req.json()) as { topic?: string; endpoint_id?: string; filter?: SubscriptionFilter; after_s?: number; min_priority?: number; paused?: boolean };
     if (!body.topic || !isTopic(body.topic)) throw new ApiError("invalid_topic");
@@ -413,8 +433,10 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
 
   app.delete("/v1/subscriptions/:id", async (c) => {
     const p = await principal(c);
-    const accountId = requireAdmin(p);
     const subId = c.req.param("id");
+    const device = dbaDevicePrincipal(p);
+    if (device) return deleteOwnSubscription(c, device, subId);
+    const accountId = requireAdmin(p);
     const row = await c.env.DB.prepare("SELECT s.topic FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id WHERE s.id = ? AND e.account_id = ?").bind(subId, accountId).first<{ topic: string }>();
     if (!row) throw new ApiError("not_found");
     await c.env.DB.prepare("DELETE FROM subscriptions WHERE id = ?").bind(subId).run();

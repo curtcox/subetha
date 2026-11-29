@@ -23,6 +23,7 @@ import { base64urlDecode, COVERED_REQUEST_HEADERS, DEVICE_ID_RE, parseSignedHead
 import { audit } from "./accounts.ts";
 import { actorOf, requireAccount, requireAdmin, validateTransports } from "./auth.ts";
 import { attachedCredentialRevoked } from "./dba.ts";
+import { deleteDeviceEndpoints } from "./notify.ts";
 import { sha256Hex } from "./crypto.ts";
 import { ApiError } from "./errors.ts";
 import { accountStub } from "./durable/account.ts";
@@ -226,6 +227,7 @@ export function registerDeviceRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const r = await c.env.DB.prepare("UPDATE devices SET revoked_at = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL").bind(Date.now(), id, accountId).run();
     if (!r.meta.changes) throw new ApiError("not_found");
     await closeDeviceStreams(c.env, accountId, id, "device revoked");
+    await deleteDeviceEndpoints(c.env, accountId, id, "device revoked");
     await audit(c.env, accountId, actorOf(p), "device.revoke", { id });
     return c.json({ revoked: true });
   });

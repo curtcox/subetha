@@ -19,10 +19,12 @@ export interface EndpointRow {
   address: string;
   config: string; // JSON, may hold secrets (webhook secret, Slack bot token, push keys)
   verified_at: number | null;
+  /** The devicebasedauth.org device ("dba:<id>") that owns this endpoint (subetha:notify). */
+  owner_device?: string | null;
 }
 
 export async function loadEndpoint(env: Env, id: string): Promise<EndpointRow & { cfg: Record<string, unknown> }> {
-  const row = await env.DB.prepare("SELECT id, account_id, kind, address, config, verified_at FROM endpoints WHERE id = ?").bind(id).first<EndpointRow>();
+  const row = await env.DB.prepare("SELECT id, account_id, kind, address, config, verified_at, owner_device FROM endpoints WHERE id = ?").bind(id).first<EndpointRow>();
   if (!row) throw new PermanentError(`endpoint ${id} no longer exists`);
   if (!row.verified_at) throw new PermanentError(`endpoint ${id} is not verified`);
   return { ...row, cfg: JSON.parse(row.config || "{}") };

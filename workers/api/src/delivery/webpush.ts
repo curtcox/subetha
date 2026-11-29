@@ -2,6 +2,9 @@
 // (RFC 8292), using only WebCrypto. The endpoint address is the browser's PushSubscription JSON:
 // {"endpoint": "https://…", "keys": {"p256dh": "<base64url 65-byte point>", "auth": "<base64url 16 bytes>"}}.
 import { base64urlDecode, base64urlEncode, concatBytes, utf8, type Envelope } from "@subetha/sdk/protocol";
+import { audit } from "../accounts.ts";
+import { removeEndpoint } from "../control.ts";
+import { deleteDeviceEndpoints, ownerDeviceGone } from "../notify.ts";
 import type { Env } from "../types.ts";
 import { signJwt, trimEnvelope, unverifyEndpoint } from "./push.ts";
 import { httpFailure, loadEndpoint, PermanentError, registerSender } from "./senders.ts";
@@ -103,6 +106,11 @@ export function parseSubscription(address: string): PushSubscriptionJSON {
 
 registerSender("webpush", async (job, env) => {
   const ep = await loadEndpoint(env, job.sub.endpoint);
+  // A devicebasedauth.org device's own endpoint (subetha:notify) goes with the device.
+  if (ep.owner_device && (await ownerDeviceGone(env, ep.account_id, ep.owner_device))) {
+    await deleteDeviceEndpoints(env, ep.account_id, ep.owner_device, "device revoked");
+    throw new PermanentError("the device that registered this push endpoint was revoked");
+  }
   const sub = parseSubscription(ep.address);
   const payload = utf8.encode(JSON.stringify(trimEnvelope(job.message, WEBPUSH_MAX_PAYLOAD)));
   const body = await encryptWebPush(payload, base64urlDecode(sub.keys.p256dh), base64urlDecode(sub.keys.auth));
@@ -118,7 +126,9 @@ registerSender("webpush", async (job, env) => {
   if (job.message.id && /^[A-Za-z0-9_-]{1,32}$/.test(job.message.id)) headers.topic = job.message.id;
   const r = await fetch(sub.endpoint, { method: "POST", headers, body: body as BodyInit, redirect: "manual", signal: AbortSignal.timeout(10_000) });
   if (r.status === 404 || r.status === 410) {
-    await unverifyEndpoint(env, ep.id);
+    if (ep.owner_device) {
+      if (await removeEndpoint(env, ep.account_id, ep.id)) await audit(env, ep.account_id, "system", "endpoint.delete", { id: ep.id, via: "subetha:notify", reason: `push service answered ${r.status}` });
+    } else await unverifyEndpoint(env, ep.id);
     throw new PermanentError(`push subscription expired (HTTP ${r.status})`);
   }
   if (r.status >= 300 && r.status < 400) throw new PermanentError(`push endpoint redirected (HTTP ${r.status})`);

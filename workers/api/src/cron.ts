@@ -6,6 +6,7 @@ import { audit, invalidateAccount, recomputeAccountTopups12mo } from "./accounts
 import { deleteAccountAttachments } from "./attachments.ts";
 import { backupDatabase } from "./backup.ts";
 import { syncAccountEndpoints } from "./control.ts";
+import { sweepDeviceEndpoints } from "./notify.ts";
 import { accountStub } from "./durable/account.ts";
 import { sendAccountNotice, WARNING_DAYS_BEFORE } from "./notices.ts";
 import { DEST_PRICES_KEY, INTL_COUNTRIES, type DestinationPrices } from "./delivery/destinations.ts";
@@ -43,6 +44,8 @@ export async function runCron(cron: string, env: Env, now: number) {
     await checkProviderDivergence(env, now);
     await repriceDestinations(env, now);
     await deleteExpiredFiles(env, now);
+    // Push endpoints of devicebasedauth.org devices whose credential was revoked (subetha:notify).
+    await sweepDeviceEndpoints(env).catch((e) => console.error("sweepDeviceEndpoints", e));
     // Device codes live 10 minutes; approved ones are kept a day for the device's last poll.
     await env.DB.prepare("DELETE FROM device_codes WHERE expires_at < ?").bind(now - 86_400_000).run();
     await env.DB.prepare("DELETE FROM verify_sends WHERE sent_at < ?").bind(now - 86_400_000).run();
