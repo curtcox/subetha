@@ -107,6 +107,7 @@ export async function meterRent(env: Env, now: number) {
       await env.DB.batch([
         env.DB.prepare("DELETE FROM subscriptions WHERE endpoint_id IN (SELECT id FROM endpoints WHERE account_id = ?)").bind(a.id),
         env.DB.prepare("DELETE FROM slack_bindings WHERE account_id = ?").bind(a.id),
+        env.DB.prepare("DELETE FROM ingest_sources WHERE account_id = ?").bind(a.id),
         env.DB.prepare("DELETE FROM endpoints WHERE account_id = ?").bind(a.id),
         env.DB.prepare("UPDATE devices SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL").bind(now, a.id),
         env.DB.prepare("UPDATE accounts SET frozen_since = NULL WHERE id = ?").bind(a.id),

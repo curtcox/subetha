@@ -18,6 +18,7 @@ import { isOrgAdminRole, verifyClerkWebhook } from "./clerk.ts";
 import { createCheckoutSession, verifyStripeSignature } from "./stripe.ts";
 import type { Env, Principal, TopicMeta } from "./types.ts";
 import { registerControlRoutes, syncAccountEndpoints } from "./control.ts";
+import { registerIngestRoutes } from "./ingest.ts";
 import { DEST_PRICES_KEY, INTL_COUNTRIES, parseCountries, type DestinationPrices } from "./delivery/destinations.ts";
 import { mcpInternalSecret, mcpChallenge, registerMcp, takeMcpPrincipal } from "./mcp.ts";
 import { registerPaymentRoutes } from "./payments.ts";
@@ -712,6 +713,7 @@ app.post("/v1/ack", async (c) => {
 });
 
 registerControlRoutes(app, principal);
+registerIngestRoutes(app, principal);
 registerPaymentRoutes(app, principal);
 registerKeyRoutes(app, principal);
 registerDbaRoutes(app, principal);

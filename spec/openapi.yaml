@@ -1027,7 +1027,11 @@ paths:
         delivery) and must be verified within 30 minutes (5 attempts). `sms`/`voice`/`whatsapp`
         accept US numbers (`+1NXXNXXXXXX`) by default, plus numbers in countries the account opted
         into via `telephony_countries` (see `GET /v1/prices/destinations`). `webhook` endpoints
-        return a signing secret once. Slack endpoints are created by `POST /v1/slack/bindings`.
+        return a signing secret once, unless `format` is `teams` (a Teams Workflows URL) or
+        `google_chat` (a Google Chat incoming webhook URL): those post the chat service's own payload
+        (an Adaptive Card, or `{ text }`) with mentions and links in the message neutralised; the URL
+        is the credential, so it is never shown back in full and there is no signing secret.
+        Slack endpoints are created by `POST /v1/slack/bindings`.
 
         Needs admin, except for a devicebasedauth.org device with `subetha:notify`
         (docs/static-web-apps.md): it may register only a `webpush` endpoint owned by itself
@@ -1056,6 +1060,7 @@ paths:
                     Web Push subscription JSON (`{"endpoint":…,"keys":{"p256dh":…,"auth":…}}`);
                     APNs device token (hex); FCM registration token; LXMF destination hash (32 hex).
                 name: { type: string }
+                format: { enum: [json, teams, google_chat], description: "webhook only: json (default, the signed envelope), teams or google_chat." }
                 credential_id:
                   type: string
                   description: Optional BYO push credential id (`pcred_…`) for `apns` or `fcm` endpoints.
@@ -2076,6 +2081,80 @@ paths:
               schema: { type: string }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /v1/ingest-sources:
+    get:
+      tags: [hooks]
+      operationId: listIngestSources
+      summary: Webhooks subetha receives for you (no secrets)
+      responses:
+        "200": { description: "`{ sources: [{ id, provider, topic, name, url, created_at, last_delivery_at }] }`." }
+    post:
+      tags: [hooks]
+      operationId: createIngestSource
+      summary: Receive a vendor's webhooks on one of your topics
+      description: |
+        `provider` is `standard` (any Standard Webhooks sender), `anthropic`, `openai` or `github`.
+        Give the returned `url` to the sender. subetha makes the secret for `standard` and `github`
+        and shows it once; for `anthropic` and `openai` pass the `whsec_…` secret their dashboard
+        shows. Each verified delivery is published to `topic` (one you own, which pays as for any
+        publish) as a thin event: title `<provider>.<type>`, tags `ingest` and the provider, and a
+        JSON message with ids and a few fields, never the whole payload. A repeated delivery id is
+        published once. Up to 50 sources per account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, topic]
+              properties:
+                provider: { enum: [standard, anthropic, openai, github] }
+                topic: { type: string }
+                name: { type: string, maxLength: 100 }
+                secret: { type: string, description: "Write-only. Required for anthropic and openai." }
+      responses:
+        "201": { description: "The source, with `url` and (when subetha made it) `secret`, shown once." }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/ingest-sources/{id}/secret:
+    post:
+      tags: [hooks]
+      operationId: rotateIngestSecret
+      summary: Rotate a source's secret (the previous one works until the next rotation)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { secret: { type: string, description: "Required for anthropic and openai." } } }
+      responses:
+        "200": { description: "The source (and the new secret when subetha made it, shown once)." }
+  /v1/ingest-sources/{id}:
+    delete:
+      tags: [hooks]
+      operationId: deleteIngestSource
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: "`{ deleted: true }`" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/ingest/{provider}/{id}:
+    post:
+      tags: [hooks]
+      operationId: ingestDelivery
+      summary: A vendor's webhook delivery (signature checked)
+      description: Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`, 5-minute tolerance) or GitHub's `X-Hub-Signature-256`. An unknown source and a bad signature get the same 401. GitHub `ping` events answer 200 without publishing.
+      security: []
+      parameters:
+        - { name: provider, in: path, required: true, schema: { enum: [standard, anthropic, openai, github] } }
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "202": { description: "Published (`{ ok: true, id }`)." }
+        "401": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
   /v1/hooks/slack/events:
     post:
       tags: [hooks]

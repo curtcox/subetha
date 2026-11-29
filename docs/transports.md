@@ -118,6 +118,17 @@ Verify the signature before trusting the body:
 
 No operator secrets are needed: each endpoint gets its own signing secret.
 
+### Teams and Google Chat
+
+A `webhook` endpoint with `"format": "teams"` or `"format": "google_chat"` posts each message in
+the chat service's own shape instead of the signed envelope: an Adaptive Card to a Teams
+Workflows URL (in Teams, Workflows → "When a Teams webhook request is received"), or `{ text }`
+to a Google Chat incoming webhook URL (`https://chat.googleapis.com/v1/spaces/…/messages?key=…&token=…`).
+The URL is the credential: subetha checks it is the service's own host, never shows it back in
+full, and sends no signature. Mentions (`<users/all>`, `<at>`) and markdown links in messages are
+neutralised, so only what you configured in the chat tool can ping people. Priced as a webhook.
+Create one with `POST /v1/endpoints` `{ "kind": "webhook", "format": "google_chat", "address": "…" }`.
+
 ### Testing an endpoint
 
 `POST /v1/endpoints/{id}/test` sends one sample message to a verified endpoint right away. For a

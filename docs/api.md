@@ -28,6 +28,7 @@ in test mode), `http://localhost:8787` (`wrangler dev`).
 | Slack | `GET /v1/slack/install`, `/v1/slack/oauth`, `/v1/slack/teams`, `GET`/`POST`/`DELETE /v1/slack/bindings` |
 | Devices | `GET /v1/devices`, `PATCH`/`DELETE /v1/devices/{id}`, `POST /v1/devices/dba` (attach a signing key), `GET`/`DELETE /v1/dba/link`, `POST /v1/dba/link/start`, `/v1/dba/link/finish` |
 | Agents | `GET`/`POST /mcp`, `GET /.well-known/oauth-protected-resource` (and `…/mcp`) |
+| Ingest | `GET`/`POST /v1/ingest-sources`, `POST /v1/ingest-sources/{id}/secret`, `DELETE /v1/ingest-sources/{id}`, `POST /v1/ingest/{provider}/{id}` (Standard Webhooks, Anthropic, OpenAI, GitHub → thin events on your topic) |
 | Provider hooks | `POST /v1/hooks/stripe`, `/v1/hooks/clerk`, `/v1/hooks/slack/events`, `/v1/hooks/twilio/sms`, `/whatsapp`, `/voice-ack`, `/voice-status` |
 | Local only | `POST /v1/dev/bootstrap` |
 

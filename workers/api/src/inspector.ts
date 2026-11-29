@@ -19,6 +19,7 @@ import { telephonyUnitPrice } from "./control.ts";
 import { senders } from "./delivery/index.ts";
 import { loadEndpoint } from "./delivery/senders.ts";
 import { checkWebhookResponse, sendWebhook, webhookRequest } from "./delivery/webhook.ts";
+import { isChatFormat, maskChatUrl } from "./delivery/chat-webhooks.ts";
 import { renderText, smsBody, smsSegments, voiceMinutes } from "./delivery/units.ts";
 import type { DeliveryJob, Env, Principal } from "./types.ts";
 
@@ -109,8 +110,9 @@ export function registerInspectorRoutes(app: Hono<Vars>, principal: PrincipalFn)
     let deferSettle = false;
     try {
       if (ep.kind === "webhook") {
-        const req = await webhookRequest(ep.address, String(ep.cfg.secret ?? ""), message.topic!, message);
-        out.request = req;
+        const req = await webhookRequest(ep.address, String(ep.cfg.secret ?? ""), message.topic!, message, ep.cfg.format);
+        // A chat webhook's URL is its secret: show where it went, not the whole URL.
+        out.request = isChatFormat(ep.cfg.format) ? { ...req, url: maskChatUrl(req.url) } : req;
         const res = await sendWebhook(req);
         const { body: resBody, truncated } = await readBody(res.clone());
         out.response = { status: res.status, headers: Object.fromEntries(res.headers), body: resBody, truncated };
