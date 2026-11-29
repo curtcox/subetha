@@ -336,6 +336,14 @@ app.post("/v1/hooks/stripe", async (c) => {
   const seen = await c.env.DB.prepare("SELECT 1 FROM stripe_events WHERE id = ?").bind(evt.id).first();
   if (seen) return c.json({ received: true, duplicate: true });
   const obj = evt.data.object;
+  // The merchant account also serves sibling sites. Their signed events must not create
+  // orphan balance objects or retry forever on our account foreign keys.
+  const metadata = obj.metadata as Record<string, string> | undefined;
+  const creditsAccount = evt.type === "checkout.session.completed" ||
+    ((evt.type === "payment_intent.succeeded" || evt.type === "payment_intent.payment_failed") && metadata?.auto_recharge === "1");
+  if (creditsAccount && (typeof metadata?.account_id !== "string" || !(await getAccount(c.env, metadata.account_id)))) {
+    return c.json({ received: true, ignored: true });
+  }
   const unfreezeIfNeeded = async (accountId: string) => {
     const r = await c.env.DB.prepare("UPDATE accounts SET frozen_since = NULL WHERE id = ? AND frozen_since IS NOT NULL").bind(accountId).run();
     if (r.meta.changes) {
