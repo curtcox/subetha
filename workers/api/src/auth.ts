@@ -1,10 +1,11 @@
-// Request authentication: device signatures, devicebasedauth.org credentials (dba.ts), API tokens,
-// Clerk session JWTs, anonymous (PLAN §9).
+// Request authentication: device signatures, devicebasedauth.org credentials (dba.ts) and MCP
+// connector tokens (connector.ts), API tokens, Clerk session JWTs, anonymous (PLAN §9).
 import { isTopic, isTopicPattern, TOPIC_WILDCARD_RE, topicPatternMatches, TRANSPORTS, type Transport } from "@subetha/sdk/protocol";
 import { isOrgAdminRole, orgContext, verifyClerkJwt } from "./clerk.ts";
 import { fromJwt, introspect, introspectionConfigured, oauthPrincipal } from "./oauth.ts";
 import { authenticateDevice } from "./devices.ts";
 import { authenticateDba } from "./dba.ts";
+import { authenticateConnector } from "./connector.ts";
 import { randomBase32, sha256Hex, timingSafeEqual } from "./crypto.ts";
 import { ApiError } from "./errors.ts";
 import { ipAllowed } from "./ip.ts";
@@ -80,6 +81,9 @@ export async function authenticate(req: Request, env: Env): Promise<Principal> {
   if (device) return device;
   const dba = await authenticateDba(req, env);
   if (dba) return dba;
+  // An MCP client connected through devicebasedauth.org (connector.ts): on /mcp only.
+  const connector = await authenticateConnector(req, env);
+  if (connector) return connector;
   const cred = extractCredential(req);
   if (!cred) {
     // An Authorization header we can't parse is an error, not an anonymous request.
@@ -184,7 +188,7 @@ export function callerOf(p: Principal): Caller {
     // reservations and leases; renewals and access tokens share the same credential id.
     case "device": return { accountId: p.accountId,
       tokenId: dbaBudget ? `dba:${dbaBudget.credentialId}:${new Date().toISOString().slice(0, 7)}` : null,
-      deviceId: p.deviceId, caps: { daily: null, total: dbaBudget?.monthlySpendMicros ?? null }, transports: p.transports, denyTransports: p.denyTransports };
+      deviceId: p.deviceId, caps: { daily: p.dba?.dailySpendMicros ?? null, total: dbaBudget?.monthlySpendMicros ?? null }, transports: p.transports, denyTransports: p.denyTransports };
   }
 }
 

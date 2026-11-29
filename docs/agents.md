@@ -37,25 +37,39 @@ There are two ways to authenticate.
 the topics it needs, with a daily cap and no `sms`/`voice` unless you mean it. For example
 `{"scopes": ["publish:@me/agent-out", "subscribe:@me/agent-in"], "daily_cap_usd": 0.5}`.
 
-**Sign in with OAuth.** MCP clients that support the
+**Connect through devicebasedauth.org (OAuth).** MCP clients that support the
 [MCP authorization spec](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization)
-can connect with no token at all. An unauthenticated request gets a 401 whose
-`WWW-Authenticate` header points at `/.well-known/oauth-protected-resource` (RFC 9728); that
-names SubEtha's authorization server, where you sign in and approve the client. The client then
-sends the access token it got as a bearer token. OAuth sign-in is offered only on deployments
-that configure Clerk as the authorization server (`authorization_servers` in that document is
-empty otherwise); everywhere else, use an API token.
+(Claude, ChatGPT, Claude Code, …) can connect with no token at all. An unauthenticated request
+gets a 401 whose `WWW-Authenticate` header points at `/.well-known/oauth-protected-resource`
+(RFC 9728); that names [devicebasedauth.org](https://devicebasedauth.org) as the authorization
+server and lists the scopes it can grant here: `subetha:publish`, `subetha:subscribe`,
+`subetha:notify`, and `subetha:account:read`. You approve the client there, and it gets a
+*connector token*: a one-hour bearer token for `subetha.us` only, carrying just the actions you
+allowed. Topic and monthly spend limits in its grant hold here as they do for any
+devicebasedauth.org credential. Revoke the
+connection under Credentials at devicebasedauth.org and it stops working here within the status
+list's cache time.
 
-An OAuth-connected client is deliberately limited:
+First link your devicebasedauth.org account to your SubEtha account (console → Devices); a
+connector token of an unlinked account gets `403` with `reason: "account_not_linked"`.
 
-- It can **publish and subscribe** on your topics (so `publish`, `poll`, `wait_for_message`, and
-  `estimate_cost` work), but not manage the account: `list_topics`, `create_topic`, tokens,
-  endpoints, and billing need an admin token.
+A connected client is deliberately limited:
+
+- It works on **`/mcp` only**; anywhere else its token gets `403` (`code: "connector_mcp_only"`).
+  It is not a device: it isn't listed under Devices, pays no device rent, and can't sign in to
+  the console.
+- It can **publish and subscribe** on the topics its grant names (so `publish`, `poll`,
+  `wait_for_message`, and `estimate_cost` work), but not manage the account: `list_topics`,
+  `create_topic`, tokens, endpoints, and billing need an API token.
 - Each client has its own **daily spend cap**: $1 by default. Change it, or set it to 0 to turn
-  OAuth access off, with `PATCH /v1/account {"oauth_daily_cap_micros": 5000000}` or in the
+  AI-client access off, with `PATCH /v1/account {"oauth_daily_cap_micros": 5000000}` or in the
   console's Billing tab.
-- A token that names an audience must name this server (`https://subetha.us/mcp`); one issued
-  for another resource gets `401` with `error="invalid_token"`, as does an expired one.
+- A token issued for another site, an expired one, or a revoked one gets `401` with
+  `error="invalid_token"`.
+
+Deployments that configure Clerk still accept Clerk OAuth access tokens on `/mcp` (publish,
+subscribe, and topics, under the same per-client daily cap), but the metadata no longer
+advertises Clerk.
 
 ### On the wire
 

@@ -245,7 +245,8 @@ message webhook at `https://subetha.us/v1/hooks/twilio/sms` (HTTP POST). Voice a
 ## MCP
 
 AI agents connect to the remote MCP server at `/mcp` and publish, poll, and wait for messages
-like any other device. See [Agents](agents.md).
+like any other device, with an API token or as a client connected through devicebasedauth.org
+(OAuth). See [Agents](agents.md).
 
 ## Reticulum / LXMF
 

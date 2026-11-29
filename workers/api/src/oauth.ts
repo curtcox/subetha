@@ -1,7 +1,7 @@
-// OAuth access tokens for MCP clients and other OAuth apps (PLAN §9: OAuth 2.1 with Clerk as the
-// authorization server). The relay is the resource server: /.well-known/oauth-protected-resource
-// points clients at Clerk, they run the authorization-code + PKCE flow there, and present the
-// access token here. Two token forms are accepted:
+// OAuth access tokens from Clerk for MCP clients and other OAuth apps (PLAN §9). The relay is the
+// resource server. /.well-known/oauth-protected-resource now names devicebasedauth.org instead
+// (connector.ts, DBA STATUS B17 VX6/AN2), but clients that run the authorization-code + PKCE flow
+// at Clerk can still present the access token here. Two token forms are accepted:
 //
 //  * JWT access tokens (RFC 9068), verified with Clerk's JWKS like session tokens.
 //  * Opaque access tokens, checked by RFC 7662 introspection at OAUTH_INTROSPECTION_URL (default

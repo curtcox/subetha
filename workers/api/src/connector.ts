@@ -1,0 +1,94 @@
+// devicebasedauth.org ("DBA") as the authorization server for /mcp (DBA STATUS B17 VX6/AN2, DBA
+// spec/credential.md §6d). /.well-known/oauth-protected-resource names DBA; an MCP client (Claude,
+// ChatGPT, Claude Code, …) the owner connects there gets a connector token: a bearer JWT with
+// header typ "at+jwt", svc "connector", one audience (subetha.us), one hour, a status-list entry,
+// and only subetha's grant. It is verified offline like a DBA access token (dba.ts).
+//
+// A connector token acts like a DBA access token whose DBA account is linked to a subetha account:
+// its grants decide publish/subscribe per topic exactly as they do for a DBA device, and a grant's
+// monthly spend cap holds atomically per credential. It differs in what it never does: it works on
+// /mcp only (the tools' in-process sub-requests reuse the principal, mcp.ts), creates no device
+// row (so no device rent and no console session), and, like Clerk OAuth clients (oauth.ts), it is
+// held to the account's per-client daily cap (accounts.oauth_daily_cap_micros, migration 0007;
+// default $1, 0 turns AI-client access off). DBA keeps one connector record (credential) per
+// client per account, so the credential id is the per-client key for both caps.
+import type { Hono } from "hono";
+import { DBA_ACTIONS, DBA_AUDIENCE, DBA_NAMESPACE, dbaFetch, dbaGrant, dbaIssuer, grantChecker, linkedAccount, verificationError } from "./dba.ts";
+import { ApiError } from "./errors.ts";
+import { DEFAULT_OAUTH_DAILY_CAP_MICROS } from "./oauth.ts";
+import type { Env, Principal } from "./types.ts";
+import { createSiteAuth, type SiteAuth } from "./vendor/devicebasedauth/site.js";
+
+type App = Hono<{ Bindings: Env; Variables: { principal: Principal } }>;
+
+/** OAuth scopes a client may ask DBA for on subetha's behalf: subetha's DBA actions, sign-in excluded. */
+// A function, not a constant: auth.ts, dba.ts and this module import each other.
+export const connectorScopes = () => DBA_ACTIONS.map((a) => `${DBA_NAMESPACE}:${a}`);
+
+/** True when the request carries what looks like a DBA connector token (the verifier decides). */
+export function hasConnectorToken(req: Request): boolean {
+  const [scheme, value] = (req.headers.get("authorization") ?? "").split(/\s+/, 2);
+  if (scheme?.toLowerCase() !== "bearer" || !value?.startsWith("eyJ")) return false;
+  try {
+    const part = (i: number) => JSON.parse(atob(value.split(".")[i]!.replace(/-/g, "+").replace(/_/g, "/"))) as Record<string, unknown>;
+    return part(0).typ === "at+jwt" && part(1).svc === "connector";
+  } catch {
+    return false;
+  }
+}
+
+// Separate from dba.ts's verifier, which (rightly) refuses connector tokens everywhere else.
+let site: { key: string; auth: SiteAuth } | null = null;
+function connectorAuth(env: Env): SiteAuth {
+  const key = `${dbaIssuer(env)}|${env.DBA_STATUS_TTL ?? ""}|${env.ENVIRONMENT}`;
+  if (site?.key !== key) {
+    const statusTtl = env.DBA_STATUS_TTL !== undefined ? Number(env.DBA_STATUS_TTL) : undefined;
+    site = {
+      key,
+      auth: createSiteAuth({
+        audience: DBA_AUDIENCE, namespace: DBA_NAMESPACE, scopes: [...DBA_ACTIONS], acceptConnectorTokens: true,
+        linkedUser: async (dbaAccount) => dbaAccount, issuer: dbaIssuer(env), fetch: dbaFetch(env), replay: false,
+        ...(statusTtl !== undefined && Number.isFinite(statusTtl) ? { statusTtl } : {}),
+      }),
+    };
+  }
+  return site.auth;
+}
+
+/** The principal for a DBA connector token, or null when the request carries none. */
+export async function authenticateConnector(req: Request, env: Env): Promise<Principal | null> {
+  if (!hasConnectorToken(req)) return null;
+  if (new URL(req.url).pathname !== "/mcp") {
+    throw new ApiError("forbidden", "devicebasedauth.org connector tokens are accepted only on /mcp", { code: "connector_mcp_only" });
+  }
+  const auth = connectorAuth(env);
+  const r = await auth.authenticate(req);
+  if (!r) return null;
+  if (!r.ok) throw verificationError(r);
+  if (r.kind !== "connector" || r.payload.svc !== "connector") throw new ApiError("unauthorized", "not a devicebasedauth.org connector token");
+  const accountId = await linkedAccount(env, r.dbaAccount);
+  if (!accountId) {
+    throw new ApiError("forbidden", `Link devicebasedauth.org account ${r.dbaAccount} to your subetha account first (console → Devices)`, { code: "account_not_linked", reason: "account_not_linked", dba_account: r.dbaAccount });
+  }
+  const row = await env.DB.prepare("SELECT oauth_daily_cap_micros FROM accounts WHERE id = ?").bind(accountId).first<{ oauth_daily_cap_micros: number | null }>();
+  const daily = row?.oauth_daily_cap_micros ?? DEFAULT_OAUTH_DAILY_CAP_MICROS;
+  if (daily <= 0) throw new ApiError("forbidden", "OAuth access (AI clients) is turned off for this account", { code: "oauth_disabled" });
+  return {
+    kind: "device", accountId, deviceId: `connector:${r.credentialId}`, transports: null, denyTransports: null,
+    dba: { ...dbaGrant(r, await grantChecker(env, auth, r, accountId)), service: "connector", dailySpendMicros: daily },
+  };
+}
+
+/** RFC 9728 protected-resource metadata for /mcp, naming DBA as the authorization server. */
+export function registerConnectorRoutes(app: App) {
+  // The resource is the URL the client used (subetha.us/mcp or mcp.subetha.us/mcp).
+  const metadata = (origin: string, env: Env) => ({
+    resource: `${origin}/mcp`,
+    authorization_servers: [dbaIssuer(env)],
+    scopes_supported: connectorScopes(),
+    bearer_methods_supported: ["header"],
+    resource_documentation: `${env.BASE_URL}/docs/agents.html`,
+  });
+  app.get("/.well-known/oauth-protected-resource", (c) => c.json(metadata(new URL(c.req.url).origin, c.env)));
+  app.get("/.well-known/oauth-protected-resource/mcp", (c) => c.json(metadata(new URL(c.req.url).origin, c.env)));
+}

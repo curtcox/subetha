@@ -1890,7 +1890,11 @@ paths:
         `list_topics`, `create_topic`, `estimate_cost`. Tools call the public API in-process with
         the caller's credentials, so scopes, policies, and prepaid charges apply unchanged.
         Without `Authorization` the response is 401 with a `WWW-Authenticate` header pointing at
-        `/.well-known/oauth-protected-resource`.
+        `/.well-known/oauth-protected-resource`, which names devicebasedauth.org as the
+        authorization server. Its connector tokens (bearer, `typ: at+jwt`, `svc: connector`) are
+        accepted here and nowhere else (403 `connector_mcp_only`), for a devicebasedauth.org
+        account linked to a SubEtha account, with the grant's actions and topics, the grant's
+        monthly spend limit, and the account's per-client `oauth_daily_cap_micros`.
       requestBody:
         required: true
         content:
@@ -1927,7 +1931,8 @@ paths:
                 type: object
                 properties:
                   resource: { type: string, format: uri }
-                  authorization_servers: { type: array, items: { type: string, format: uri } }
+                  authorization_servers: { type: array, items: { type: string, format: uri }, description: "devicebasedauth.org (or the issuer this deployment trusts)." }
+                  scopes_supported: { type: array, items: { type: string }, description: "subetha actions devicebasedauth.org can grant: subetha:publish, subetha:subscribe, subetha:notify, subetha:account:read." }
                   bearer_methods_supported: { type: array, items: { type: string } }
                   resource_documentation: { type: string, format: uri }
 
@@ -1946,7 +1951,8 @@ paths:
                 type: object
                 properties:
                   resource: { type: string, format: uri }
-                  authorization_servers: { type: array, items: { type: string, format: uri } }
+                  authorization_servers: { type: array, items: { type: string, format: uri }, description: "devicebasedauth.org (or the issuer this deployment trusts)." }
+                  scopes_supported: { type: array, items: { type: string }, description: "subetha actions devicebasedauth.org can grant: subetha:publish, subetha:subscribe, subetha:notify, subetha:account:read." }
                   bearer_methods_supported: { type: array, items: { type: string } }
                   resource_documentation: { type: string, format: uri }
 
@@ -2232,10 +2238,11 @@ components:
       type: http
       scheme: bearer
       description: |
-        An API token (`se_…`), a Clerk session JWT, or an OAuth access token from the
-        authorization server named in `/.well-known/oauth-protected-resource` (JWT access tokens
-        per RFC 9068, or opaque tokens checked by RFC 7662 introspection). OAuth access tokens
-        get publish + subscribe only, under the account's `oauth_daily_cap_micros` per client.
+        An API token (`se_…`), a Clerk session JWT, a Clerk OAuth access token (JWT access tokens
+        per RFC 9068, or opaque tokens checked by RFC 7662 introspection), or, on `/mcp` only, a
+        devicebasedauth.org connector token (the authorization server named in
+        `/.well-known/oauth-protected-resource`). OAuth access tokens never manage the account and
+        are held to the account's `oauth_daily_cap_micros` per client.
     basicAuth:
       type: http
       scheme: basic

@@ -106,7 +106,7 @@
         {
           "type": "oauth2",
           "scopes": [
-            "publish"
+            "subetha:publish"
           ]
         }
       ],
@@ -149,7 +149,7 @@
         {
           "type": "oauth2",
           "scopes": [
-            "subscribe"
+            "subetha:subscribe"
           ]
         }
       ],
@@ -201,7 +201,7 @@
         {
           "type": "oauth2",
           "scopes": [
-            "subscribe"
+            "subetha:subscribe"
           ]
         }
       ],
@@ -214,7 +214,7 @@
     {
       "name": "list_topics",
       "title": "List topics",
-      "description": "List topics owned by the authenticated account, with their policies.",
+      "description": "List topics owned by the authenticated account, with their policies. Needs the topics scope (a SubEtha API token); clients connected through devicebasedauth.org can't use it.",
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -238,7 +238,7 @@
     {
       "name": "create_topic",
       "title": "Create topic",
-      "description": "Create (or update the policy of) a topic in your namespace (@handle/name) or a secret t_ topic.",
+      "description": "Create (or update the policy of) a topic in your namespace (@handle/name) or a secret t_ topic. Needs the topics scope (a SubEtha API token); clients connected through devicebasedauth.org can't use it.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -332,7 +332,7 @@
         {
           "type": "oauth2",
           "scopes": [
-            "publish"
+            "subetha:publish"
           ]
         }
       ],

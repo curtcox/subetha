@@ -59,7 +59,7 @@ export const TOOLS = [
     annotations: READ,
     scope: "topics",
     thirdParty: [],
-    description: "List topics owned by the authenticated account, with their policies.",
+    description: "List topics owned by the authenticated account, with their policies. Needs the topics scope (a SubEtha API token); clients connected through devicebasedauth.org can't use it.",
     inputSchema: { type: "object", properties: {} },
   },
   {
@@ -68,7 +68,7 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     scope: "topics",
     thirdParty: [],
-    description: "Create (or update the policy of) a topic in your namespace (@handle/name) or a secret t_ topic.",
+    description: "Create (or update the policy of) a topic in your namespace (@handle/name) or a secret t_ topic. Needs the topics scope (a SubEtha API token); clients connected through devicebasedauth.org can't use it.",
     inputSchema: { type: "object", required: ["topic"], properties: { topic: topicProp, policy: { type: "object" } } },
   },
   {
@@ -89,12 +89,14 @@ export const TOOLS = [
 
 /**
  * subetha's MCP tool catalog (dba-tools/1), copied into devicebasedauth.org's spec/tools/ for its
- * gateway and plugins. Scopes are subetha's own token scopes. spec/tools.json is checked for drift.
+ * gateway and plugins. Scopes are what a client asks devicebasedauth.org for (the authorization
+ * server /mcp names, connector.ts): subetha:publish and subetha:subscribe. The topic tools need
+ * SubEtha's own `topics` token scope, which DBA has no action for. spec/tools.json is checked for drift.
  */
 export function toolCatalog() {
   return {
     format: "dba-tools/1", site: "subetha.us", mcp_url: "https://subetha.us/mcp",
-    tools: TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, securitySchemes: [{ type: "oauth2", scopes: [t.scope] }], third_party_content: [...t.thirdParty] })),
+    tools: TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, securitySchemes: [{ type: "oauth2", scopes: [t.scope === "topics" ? t.scope : `subetha:${t.scope}`] }], third_party_content: [...t.thirdParty] })),
     removed: [],
   };
 }
@@ -222,17 +224,8 @@ export function mcpChallenge(origin: string, error?: string): string {
 }
 
 export function registerMcp(app: App) {
-  // The resource is the URL the client used (subetha.us/mcp or mcp.subetha.us/mcp); access
-  // tokens that name an audience must name it (oauth.ts).
-  const resourceMetadata = (origin: string, env: Env) => ({
-    resource: `${origin}/mcp`,
-    authorization_servers: env.CLERK_ISSUER ? [env.CLERK_ISSUER] : [],
-    bearer_methods_supported: ["header"],
-    resource_documentation: `${env.BASE_URL}/docs/agents.html`,
-  });
-  app.get("/.well-known/oauth-protected-resource", (c) => c.json(resourceMetadata(new URL(c.req.url).origin, c.env)));
-  app.get("/.well-known/oauth-protected-resource/mcp", (c) => c.json(resourceMetadata(new URL(c.req.url).origin, c.env)));
-
+  // Protected-resource metadata (naming devicebasedauth.org as the authorization server) is
+  // served by connector.ts.
   app.get("/mcp", (c) => c.json({ error: "use POST (Streamable HTTP, JSON responses)" }, 405, { allow: "POST" }));
 
   app.post("/mcp", async (c) => {

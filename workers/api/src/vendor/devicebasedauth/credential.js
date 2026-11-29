@@ -7,6 +7,8 @@ import { validateGrants, VOCABULARY_VERSIONS, grantsNeedVersion2 } from './grant
 
 export const CREDENTIAL_TYP = 'dba-device+jwt';
 export const ACCESS_TYP = 'dba-access+jwt';
+/** Connector tokens (spec/credential.md §6d): bearer, one audience, for an MCP client the owner connected. */
+export const CONNECTOR_TYP = 'at+jwt';
 export const PROOF_TYP = 'dpop+jwt';
 export const STATUS_LIST_TYP = 'statuslist+jwt';
 export const CONFIRMATION_TYP = 'dba-confirmation+jwt';
@@ -42,20 +44,26 @@ export function validateCredentialPayload(payload, { typ = CREDENTIAL_TYP } = {}
   const status = payload.status?.status_list;
   if (!status || !Number.isSafeInteger(status.idx) || status.idx < 0 || status.idx > MAX_STATUS_INDEX || typeof status.uri !== 'string') errors.push('status.status_list must have idx (0 to 2^31-1) and uri');
   if (typ === CREDENTIAL_TYP && typeof payload.cnf?.jkt !== 'string') errors.push('cnf.jkt is required');
+  if (typ === CONNECTOR_TYP) {
+    if (payload.svc !== 'connector') errors.push('svc must be connector');
+    if (typeof payload.client_id !== 'string' || !payload.client_id || payload.client_id.length > 512) errors.push('client_id is missing or malformed');
+    if (Array.isArray(payload.aud) && payload.aud.length !== 1) errors.push('aud must name exactly one audience');
+  }
   errors.push(...validateGrants(payload.grants));
   return errors;
 }
 
 /**
  * Verify a credential or access token signature and claims.
- * options: { jwks: {keys:[...]}, issuer, audience, now (seconds), typ: 'device'|'access'|'any' }
+ * options: { jwks: {keys:[...]}, issuer, audience, now (seconds), typ: 'device'|'access'|'connector'|'any' }
  * Revocation is checked separately (status lists, or online).
  */
 export async function verifyCredential(jws, { jwks, issuer = DEFAULT_ISSUER, audience, now = Math.floor(Date.now() / 1000), typ = 'device' } = {}) {
   let decoded;
   try { decoded = decodeJws(jws); } catch { fail('invalid_format', 'Not a compact JWS'); }
   const { header, payload } = decoded;
-  const allowed = typ === 'any' ? [CREDENTIAL_TYP, ACCESS_TYP] : [typ === 'access' ? ACCESS_TYP : CREDENTIAL_TYP];
+  // 'any' never includes connector tokens: a site takes those only when it asks for them.
+  const allowed = typ === 'any' ? [CREDENTIAL_TYP, ACCESS_TYP] : [typ === 'access' ? ACCESS_TYP : typ === 'connector' ? CONNECTOR_TYP : CREDENTIAL_TYP];
   if (!allowed.includes(header.typ)) fail('wrong_type', `Expected typ ${allowed.join(' or ')}`);
   const jwk = jwks?.keys?.find(k => k.kid === header.kid);
   if (!jwk) fail('unknown_kid', `Unknown signing key ${header.kid}`);

@@ -3,7 +3,7 @@
 // proofs, and the OpenID Connect documents for account linking.
 import { env, SELF } from "cloudflare:test";
 import { enrollmentProof, type DeviceKey } from "@subetha/sdk";
-import { issuerSigner, signCredential, signStatusList, type IssuerSigner } from "../src/vendor/devicebasedauth/issuer.js";
+import { issuerSigner, signConnectorToken, signCredential, signStatusList, type IssuerSigner } from "../src/vendor/devicebasedauth/issuer.js";
 import { exportPublicJwk, generateKeyPair, jwkThumbprint } from "../src/vendor/devicebasedauth/jose.js";
 import { createProof } from "../src/vendor/devicebasedauth/credential.js";
 import { BASE } from "./helpers.ts";
@@ -61,6 +61,23 @@ export async function dbaDevice(dbaAccount: string, opts: { grants?: unknown[]; 
     headers: async (method, url): Promise<Record<string, string>> => opts.service ? { authorization: `Bearer ${credential}` } : ({ authorization: `DBA ${credential}`, dpop: await createProof({ privateKey: keys.privateKey, publicJwk, method, url, credential }) }),
     revoke: () => publishStatus(uri, true),
   };
+}
+
+/**
+ * A connector token (DBA spec/credential.md §6d): what devicebasedauth.org gives an MCP client the
+ * owner connected to subetha.us/mcp. Bearer, no device key, one audience, an hour.
+ */
+export async function dbaConnector(dbaAccount: string, opts: { grants?: unknown[]; aud?: string[]; clientId?: string } = {}): Promise<{ token: string; credentialId: string; revoke(): Promise<void> }> {
+  const now = Math.floor(Date.now() / 1000);
+  const credentialId = `crd_${rand()}`;
+  const uri = `https://status.dba.test/${rand()}`;
+  await publishStatus(uri, false);
+  const token = await signConnectorToken({
+    iss: DBA_ISSUER, sub: `dev_${rand()}`, acct: dbaAccount, aud: opts.aud ?? ["subetha.us"], cid: credentialId, jti: `ctk_${rand()}`,
+    iat: now, nbf: now, exp: now + 3600, ver: 1, svc: "connector", client_id: opts.clientId ?? "https://claude.ai/oauth/mcp-oauth-client-metadata",
+    device: { name: "Claude (connector)", kind: "connector" }, grants: opts.grants ?? ALL_TOPICS, status: { status_list: { idx: 0, uri } },
+  }, await dbaSigner());
+  return { token, credentialId, revoke: () => publishStatus(uri, true) };
 }
 
 /** A request from a DBA device. */

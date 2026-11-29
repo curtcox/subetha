@@ -21,6 +21,7 @@ import { registerControlRoutes, syncAccountEndpoints } from "./control.ts";
 import { registerIngestRoutes } from "./ingest.ts";
 import { DEST_PRICES_KEY, INTL_COUNTRIES, parseCountries, type DestinationPrices } from "./delivery/destinations.ts";
 import { mcpInternalSecret, mcpChallenge, registerMcp, takeMcpPrincipal } from "./mcp.ts";
+import { registerConnectorRoutes } from "./connector.ts";
 import { registerPaymentRoutes } from "./payments.ts";
 import { meterApiRequest, registerKeyRoutes } from "./keys.ts";
 import { registerDbaRoutes, requireDbaGrant } from "./dba.ts";
@@ -719,6 +720,7 @@ registerKeyRoutes(app, principal);
 registerDbaRoutes(app, principal);
 registerDbaSigninRoutes(app, principal);
 registerMcp(app);
+registerConnectorRoutes(app);
 
 // ---------------- local development ----------------
 app.post("/v1/dev/bootstrap", async (c) => {

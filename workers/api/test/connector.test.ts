@@ -1,0 +1,123 @@
+// devicebasedauth.org connector tokens on /mcp (connector.ts; DBA STATUS B17 VX6/AN2, DBA
+// spec/credential.md §6d), against the stand-in issuer in test/dba.ts.
+import { env, SELF } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { DBA_ISSUER, dbaConnector, dbaDevice, linkDba } from "./dba.ts";
+import { auth, BASE, bootstrap, publish } from "./helpers.ts";
+
+const E = env as unknown as { DB: D1Database };
+type ToolResult = { isError: boolean; structuredContent?: Record<string, unknown>; content: { text: string }[] };
+const rpc = (token: string, method: string, params: Record<string, unknown> = {}, url = `${BASE}/mcp`) =>
+  SELF.fetch(url, { method: "POST", headers: auth(token, { "content-type": "application/json" }), body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+const tool = async (token: string, name: string, args: Record<string, unknown>) => ((await (await rpc(token, "tools/call", { name, arguments: args })).json()) as { result: ToolResult }).result;
+const err = async (r: Response) => (await r.json()) as { error: string; code?: string; reason?: string; dba_code?: string };
+const devices = async (accountId: string) => (await E.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE account_id = ?").bind(accountId).first<{ n: number }>())!.n;
+
+describe("devicebasedauth.org connector tokens", () => {
+  it("work on /mcp with their grants' actions and topics, and create no device", async () => {
+    const a = await bootstrap("conn", 1);
+    const { token } = await dbaConnector(await linkDba(a.account_id), { grants: [{ actions: ["subetha:publish", "subetha:subscribe"], resources: ["@conn/agent*"] }] });
+    const init = (await (await rpc(token, "initialize", { protocolVersion: "2025-06-18" })).json()) as { result: { protocolVersion: string } };
+    expect(init.result.protocolVersion).toBe("2025-06-18");
+    expect((await tool(token, "publish", { topic: "@conn/agent-out", message: "hi from Claude" })).isError).toBe(false);
+    const polled = await tool(token, "poll", { topic: "@conn/agent-out" });
+    expect(polled.isError).toBe(false);
+    expect((polled.structuredContent!.messages as { message: string }[])[0]!.message).toBe("hi from Claude");
+    expect((await tool(token, "estimate_cost", { topic: "@conn/agent-out" })).isError).toBe(false);
+    // Outside the grant's topics, and the topic tools (no DBA action grants SubEtha's topics scope).
+    const elsewhere = await tool(token, "publish", { topic: "@conn/other", message: "x" });
+    expect(elsewhere.isError).toBe(true);
+    expect(elsewhere.content[0]!.text).toContain("forbidden");
+    expect((await tool(token, "list_topics", {})).isError).toBe(true);
+    expect((await tool(token, "create_topic", { topic: "@conn/new" })).isError).toBe(true);
+    expect(await devices(a.account_id)).toBe(0);
+  });
+
+  it("subscribe-only grants can't publish", async () => {
+    const a = await bootstrap("connsub", 1);
+    const { token } = await dbaConnector(await linkDba(a.account_id), { grants: [{ actions: ["subetha:subscribe"] }] });
+    expect((await tool(token, "publish", { topic: "@connsub/x", message: "x" })).isError).toBe(true);
+    expect((await publish("@connsub/x", "from the owner", auth(a.token))).status).toBe(200);
+    const polled = await tool(token, "poll", { topic: "@connsub/x" });
+    expect(polled.isError, polled.content[0]!.text).toBe(false);
+  });
+
+  it("are refused when unlinked, revoked, for another audience, or anywhere but /mcp", async () => {
+    const unlinked = await dbaConnector("acct_connnobody");
+    const r = await rpc(unlinked.token, "tools/list");
+    expect(r.status).toBe(403);
+    expect((await err(r)).reason).toBe("account_not_linked");
+
+    const a = await bootstrap("connrefuse", 1);
+    const dbaAccount = await linkDba(a.account_id);
+    const wrongAud = await rpc((await dbaConnector(dbaAccount, { aud: ["cronly.org"] })).token, "tools/list");
+    expect(wrongAud.status).toBe(401);
+    expect((await err(wrongAud)).dba_code).toBe("wrong_audience");
+    expect(wrongAud.headers.get("www-authenticate")).toContain('error="invalid_token"');
+
+    const c = await dbaConnector(dbaAccount);
+    expect((await rpc(c.token, "tools/list")).status).toBe(200);
+    for (const [path, init] of [["/@connrefuse/x", { method: "POST", body: "x" }], ["/@connrefuse/x/json?poll=1", {}], ["/v1/whoami", {}], ["/v1/account", {}], ["/v1/dba/summary", {}], ["/v1/topics", {}]] as const) {
+      const off = await SELF.fetch(`${BASE}${path}`, { ...init, headers: auth(c.token) });
+      expect(off.status, path).toBe(403);
+      expect((await err(off)).code, path).toBe("connector_mcp_only");
+    }
+    await c.revoke();
+    const revoked = await rpc(c.token, "tools/list");
+    expect(revoked.status).toBe(401);
+    expect((await err(revoked)).dba_code).toBe("revoked");
+    expect(await devices(a.account_id)).toBe(0);
+  });
+
+  it("are held to the per-client daily OAuth cap (0 turns them off) and to the grant's monthly cap", async () => {
+    const a = await bootstrap("conncap", 1);
+    const dbaAccount = await linkDba(a.account_id);
+    const patch = (body: unknown) => SELF.fetch(`${BASE}/v1/account`, { method: "PATCH", headers: auth(a.token, { "content-type": "application/json" }), body: JSON.stringify(body) });
+    expect((await patch({ oauth_daily_cap_micros: 10 })).status).toBe(200);
+    const capped = await dbaConnector(dbaAccount);
+    let last: ToolResult | null = null;
+    for (let i = 0; i < 6; i++) {
+      last = await tool(capped.token, "publish", { topic: "@conncap/a", message: `${i}` });
+      if (last.isError) break;
+    }
+    expect(last!.isError).toBe(true);
+    expect(last!.content[0]!.text).toContain("spend_cap_exceeded");
+    // Another client (another connector record) has its own day.
+    expect((await tool((await dbaConnector(dbaAccount)).token, "publish", { topic: "@conncap/a", message: "other" })).isError).toBe(false);
+
+    expect((await patch({ oauth_daily_cap_micros: null })).status).toBe(200);
+    const monthly = await dbaConnector(dbaAccount, { grants: [{ actions: ["subetha:publish"], limits: { spend_usd_per_month: 0.00001 } }] });
+    let over: ToolResult | null = null;
+    for (let i = 0; i < 6; i++) {
+      over = await tool(monthly.token, "publish", { topic: "@conncap/a", message: `${i}` });
+      if (over.isError) break;
+    }
+    expect(over!.isError).toBe(true);
+    expect(over!.content[0]!.text).toContain("spend_cap_exceeded");
+
+    expect((await patch({ oauth_daily_cap_micros: 0 })).status).toBe(200);
+    const off = await rpc((await dbaConnector(dbaAccount)).token, "tools/list");
+    expect(off.status).toBe(403);
+    expect((await err(off)).code).toBe("oauth_disabled");
+  });
+
+  it("leave DBA device credentials and API tokens as they were", async () => {
+    const a = await bootstrap("connkeep", 1);
+    const dbaAccount = await linkDba(a.account_id);
+    const device = await dbaDevice(dbaAccount);
+    expect((await SELF.fetch(`${BASE}/@connkeep/x`, { method: "POST", body: "d", headers: await device.headers("POST", `${BASE}/@connkeep/x`) })).status).toBe(200);
+    expect((await publish("@connkeep/x", "token", auth(a.token))).status).toBe(200);
+    expect((await (await rpc(a.token, "tools/list")).json() as { result: { tools: unknown[] } }).result.tools.length).toBe(6);
+  });
+
+  it("are what the protected-resource metadata asks for: devicebasedauth.org, with subetha's actions", async () => {
+    for (const path of ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"]) {
+      const meta = await (await SELF.fetch(`${BASE}${path}`)).json();
+      expect(meta).toEqual({
+        resource: `${BASE}/mcp`, authorization_servers: [DBA_ISSUER],
+        scopes_supported: ["subetha:publish", "subetha:subscribe", "subetha:notify", "subetha:account:read"],
+        bearer_methods_supported: ["header"], resource_documentation: expect.stringMatching(/\/docs\/agents\.html$/),
+      });
+    }
+  });
+});

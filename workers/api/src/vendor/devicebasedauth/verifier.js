@@ -41,7 +41,13 @@ export function credentialFromRequest(request) {
   if (scheme === 'bearer') {
     const token = value;
     // Only DBA access tokens are claimed here; other bearer tokens belong to the site.
-    try { const header = JSON.parse(atob(token.split('.')[0].replaceAll('-', '+').replaceAll('_', '/'))); if (header.typ === 'dba-access+jwt') return { kind: 'access', credential: token }; } catch { /* not ours */ }
+    try {
+      const part = i => JSON.parse(atob(token.split('.')[i].replaceAll('-', '+').replaceAll('_', '/')));
+      const header = part(0);
+      if (header.typ === 'dba-access+jwt') return { kind: 'access', credential: token };
+      // at+jwt is a common type; only DBA's connector tokens (svc "connector") are claimed.
+      if (header.typ === 'at+jwt' && part(1).svc === 'connector') return { kind: 'connector', credential: token };
+    } catch { /* not ours */ }
   }
   return null;
 }
@@ -51,6 +57,9 @@ export function credentialFromRequest(request) {
  *   audience  — your audience name, e.g. "hashbin.org" (required)
  *   jwksCooldown — seconds between JWKS refetches forced by an unknown kid (default 30)
  *   online    — { apiKey } to enable verifyOnline (POST {issuer}/api/v1/authorize)
+ *   acceptConnectorTokens — true to take connector tokens (spec/credential.md §6d): bearer tokens
+ *               DBA gives an MCP client (Claude, ChatGPT, …) the owner connected to your site. They
+ *               carry grants like an access token, with kind "connector". Refused by default.
  *   catalog   — your action catalog's gate policies (spec/evaluation.md §3.8): true to fetch your
  *               audience's public record from the issuer (cached like the JWKS; requests fail
  *               closed with 503 catalog_unavailable while it cannot be loaded), or a static list
@@ -207,6 +216,7 @@ export function createVerifier(options = {}) {
     if (!found) return { ok: false, status: 401, code: 'credential_required' };
     try {
       if (found.kind === 'access' && options.acceptAccessTokens === false) return { ok: false, status: 401, code: 'access_tokens_not_accepted' };
+      if (found.kind === 'connector' && options.acceptConnectorTokens !== true) return { ok: false, status: 401, code: 'connector_tokens_not_accepted' };
       const { payload } = await verify(found.credential, { typ: found.kind });
       await loadCatalog();
       let proof = null;

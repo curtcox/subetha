@@ -13,7 +13,7 @@ export interface DbaProof { jti: string; jkt: string; iat: number; [k: string]: 
 export type SiteAuthResult =
   | { ok: false; status: number; code: string; message?: string; dba_account?: string }
   | {
-      ok: true; userId: string; dbaAccount: string; deviceId: string; credentialId: string; kind: "device" | "access";
+      ok: true; userId: string; dbaAccount: string; deviceId: string; credentialId: string; kind: "device" | "access" | "connector";
       session: boolean; scopes: string[]; caveats: { spend_usd_per_month?: number };
       payload: DbaPayload; proof: DbaProof | null;
     };
@@ -30,6 +30,8 @@ export function createSiteAuth(options: {
   linkedUser: (dbaAccount: string, ctx: { request: Request; payload: DbaPayload; kind: string }) => Promise<string | null>;
   issuer?: string; fetch?: (input: string, init?: RequestInit) => Promise<Response>;
   now?: () => number; replay?: false; statusTtl?: number; jwksTtl?: number; failureBackoff?: number;
+  /** Take connector tokens (spec/credential.md §6d): bearer at+jwt with svc "connector", kind "connector". */
+  acceptConnectorTokens?: boolean;
 }): SiteAuth;
 export interface OidcState { state: string; nonce: string; verifier: string }
 export function createOidcClient(options: {

@@ -3,7 +3,7 @@
  * Verifiers do not need this module.
  */
 import { signJws, importJwk, publicJwk } from './jose.js';
-import { CREDENTIAL_TYP, ACCESS_TYP, STATUS_LIST_TYP, validateCredentialPayload } from './credential.js';
+import { CREDENTIAL_TYP, ACCESS_TYP, CONNECTOR_TYP, STATUS_LIST_TYP, validateCredentialPayload } from './credential.js';
 import { encodeStatusList } from './status-list.js';
 
 /** Import an issuer key { kid, jwk (private, with d) } for signing. */
@@ -25,6 +25,9 @@ export async function signCredential(payload, signer, typ = CREDENTIAL_TYP) {
 
 /** Sign a short-lived access token (bearer; carries the same grants). */
 export function signAccessToken(payload, signer) { return signCredential(payload, signer, ACCESS_TYP); }
+
+/** Sign a connector token (an MCP client's bearer token for one site, spec/credential.md §6d). */
+export function signConnectorToken(payload, signer) { return signCredential(payload, signer, CONNECTOR_TYP); }
 
 /** Sign a status list token for the bytes of one list. */
 export async function signStatusList({ uri, bytes, issuer, ttl = 60, now = Math.floor(Date.now() / 1000), lifetime = 86400 }, signer) {

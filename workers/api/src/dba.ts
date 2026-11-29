@@ -46,6 +46,8 @@ export interface DbaGrant {
   credentialId: string;
   /** The credential's revocation status-list entry. */
   status: { uri: string; idx: number };
+  /** Per-day cap (µ$) on this credential: the per-client OAuth cap, for MCP connector tokens (connector.ts). */
+  dailySpendMicros?: number | null;
   allows(action: DbaAction, topic?: string): boolean;
   /** Does some grant allow one of these actions on some resource (whatever the resource)? */
   holdsAny(actions: readonly DbaAction[]): boolean;
@@ -58,7 +60,7 @@ export const dbaIssuer = (env: Env) => (env.DBA_ISSUER || DEFAULT_ISSUER).replac
  * for the issuer's JWKS and CACHE keys "dba-fixture:<url>" for its other documents, the way
  * CLERK_JWKS stands in for Clerk's.
  */
-function dbaFetch(env: Env): (input: string, init?: RequestInit) => Promise<Response> {
+export function dbaFetch(env: Env): (input: string, init?: RequestInit) => Promise<Response> {
   if (env.ENVIRONMENT !== "local" || !env.DBA_JWKS) return (input, init) => fetch(input, init);
   return async (input) => {
     if (input === `${dbaIssuer(env)}/.well-known/jwks.json`) return new Response(env.DBA_JWKS, { headers: { "content-type": "application/json" } });
@@ -113,7 +115,7 @@ export async function linkedAccount(env: Env, dbaAccount: string): Promise<strin
   return row?.account_id ?? null;
 }
 
-function verificationError(r: Extract<SiteAuthResult, { ok: false }>): ApiError {
+export function verificationError(r: Extract<SiteAuthResult, { ok: false }>): ApiError {
   if (r.status === 503) return new ApiError("provider_unavailable", `devicebasedauth.org is unavailable (${r.code}); try again shortly`, { dba_code: r.code });
   return new ApiError("unauthorized", `devicebasedauth.org credential refused: ${r.code}${r.message ? ` (${r.message})` : ""}`, { dba_code: r.code });
 }
@@ -176,7 +178,7 @@ export async function authenticateDba(req: Request, env: Env): Promise<Principal
   };
 }
 
-type Authenticated = Extract<SiteAuthResult, { ok: true }>;
+export type Authenticated = Extract<SiteAuthResult, { ok: true }>;
 type Grant = { resources?: unknown[] } & Record<string, unknown>;
 
 /**
@@ -200,7 +202,7 @@ export function monthlySpendMicros(grants: unknown): number | null {
   return limits.length ? Math.floor(Math.min(...limits) * 1000000 + 1e-6) : null;
 }
 
-function dbaGrant(r: Authenticated, checked: { allows: DbaGrant["allows"]; grants: unknown }): DbaGrant {
+export function dbaGrant(r: Authenticated, checked: { allows: DbaGrant["allows"]; grants: unknown }): DbaGrant {
   // Every resource a grant names stands for itself ("prefix*" by its prefix), so trying each one
   // (and none, for grants on every resource) finds a grant that passes on some resource.
   const candidates: (string | undefined)[] = [undefined];
@@ -216,7 +218,7 @@ function dbaGrant(r: Authenticated, checked: { allows: DbaGrant["allows"]; grant
 }
 
 /** Decides one action on one topic for a verified credential, with "@me/" resolved. */
-async function grantChecker(env: Env, auth: SiteAuth, r: Authenticated, accountId: string): Promise<{ allows: DbaGrant["allows"]; grants: unknown }> {
+export async function grantChecker(env: Env, auth: SiteAuth, r: Authenticated, accountId: string): Promise<{ allows: DbaGrant["allows"]; grants: unknown }> {
   const usesMe = Array.isArray(r.payload.grants) && JSON.stringify(r.payload.grants).includes(`"${ME_PREFIX}`);
   if (!usesMe) return { allows: (action, topic) => auth.allows(r, action, topic), grants: r.payload.grants };
   const handle = (await getAccount(env, accountId))?.handle ?? null;

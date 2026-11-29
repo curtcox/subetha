@@ -10,6 +10,7 @@ and caps) and **topic policies** (rules attached to a topic).
 | API token `se_…` | `Authorization: Bearer se_…` (or Basic with an empty user, or `?auth=`) | scripts, servers, agents, web pages; the console's session after signing in with devicebasedauth.org (an `admin` token that expires in 30 days, listed under Tokens) |
 | devicebasedauth.org device | `Authorization: DBA …` and `DPoP: …` | [devices](devices.md), within their grants |
 | Device signature | `X-Device-Id`, `X-Device-Time`, `X-Device-Nonce`, `X-Device-Signed-Headers`, `X-Device-Signature` | devices with an [attached key](devices.md#signing-keys-e2ee-and-signed-messages) |
+| devicebasedauth.org connector token | `Authorization: Bearer eyJ…` | [MCP clients](agents.md) connected through devicebasedauth.org, on `/mcp` only |
 | OAuth access token | `Authorization: Bearer …` | [MCP clients](agents.md) (where Clerk is configured) |
 | Clerk session | `Authorization: Bearer eyJ…` | the web console, where Clerk is configured |
 
