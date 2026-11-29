@@ -53,6 +53,11 @@ describe("joined read-only summaries (DBA B11 J1)", () => {
     expect(denied.status).toBe(403);
     expect(await denied.json()).toMatchObject({ error: "spend_cap_exceeded" });
     await expect(client.request("GET", "/v1/keys")).rejects.toMatchObject({ code: "spend_cap_exceeded" });
+    const reader = await dbaDevice(acct, { service: true, grants: [{ actions: ["subetha:account:read"] }] });
+    const usage = await dbaFetch(reader, `/v1/dba/summary?credentials=${device.credentialId},crd_unused`);
+    expect(usage.status).toBe(200);
+    expect(await usage.json()).toMatchObject({ credential_spend_version: 1, spent_month_by_credential: { [device.credentialId]: 2 * price, crd_unused: 0 } });
+    expect((await dbaFetch(reader, "/v1/dba/summary?credentials=bad")).status).toBe(400);
   });
   it("carries monthly spend limits into the atomic ledger and refuses zero-budget publishing", async () => {
     expect(monthlySpendMicros([{ actions: ["subetha:publish"], limits: { spend_usd_per_month: 0.01 } }, { actions: ["hashbin:content:write"], limits: { spend_usd_per_month: 0 } }])).toBe(10000);

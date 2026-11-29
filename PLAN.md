@@ -468,3 +468,5 @@ and expiry on each attached key; direct and attached requests share the same cre
 ledger identity. Legacy attachments without an expiry fail closed with dba_reapproval_required
 until attached again with a current credential. Existing keys/data are kept. Unbounded DBA
 credentials are also tracked by credential/month, preparing per-app spend summaries.
+
+Joined J5: bounded `credentials` summary filters expose the current UTC-month counters shared by direct DBA requests and attached signing keys. Discovery advertises credential_spend_version 1.

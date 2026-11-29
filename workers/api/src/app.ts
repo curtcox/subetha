@@ -1,3 +1,4 @@
+import { summaryCredentialIds } from "./summary-credentials.ts";
 // HTTP API: ntfy-compatible publish/subscribe plus the /v1 control plane (spec §8, PLAN §7).
 import { deleteTopicAttachments, discardAttachment, recordAttachment, storeAttachment } from "./attachments.ts";
 import { Hono, type Context } from "hono";
@@ -291,7 +292,7 @@ app.patch("/v1/account", async (c) => {
   return c.json(updated);
 });
 
-app.get("/.well-known/dba-site.json", (c) => c.json({"name": "subetha.us", "namespace": "subetha", "origin": "https://subetha.us", "summary_url": "https://subetha.us/v1/dba/summary", "openapi_url": "https://subetha.us/openapi.json", "llms_url": "https://subetha.us/llms.txt", "mcp_url": "https://subetha.us/mcp", "link_url": "https://subetha.us/console/#tab=devices", "deposit_url": "https://subetha.us/console/#tab=billing", "events_jwks_url": null, "service_tokens": ["joined-view"]}));
+app.get("/.well-known/dba-site.json", (c) => c.json({"name": "subetha.us", "namespace": "subetha", "origin": "https://subetha.us", "summary_url": "https://subetha.us/v1/dba/summary", "openapi_url": "https://subetha.us/openapi.json", "llms_url": "https://subetha.us/llms.txt", "mcp_url": "https://subetha.us/mcp", "link_url": "https://subetha.us/console/#tab=devices", "deposit_url": "https://subetha.us/console/#tab=billing", "events_jwks_url": null, "service_tokens": ["joined-view"], "credential_spend_version": 1}));
 
 app.get("/v1/dba/summary", async (c) => {
   const p = await principal(c);
@@ -302,11 +303,11 @@ app.get("/v1/dba/summary", async (c) => {
   const acct = await getAccount(c.env, id);
   if (!acct) throw new ApiError("not_found");
   const cost = await meterApiRequest(c.env, id, p, "summary");
-  const summary = await accountStub(c.env, id).summary();
+  const summary = await accountStub(c.env, id).summary(summaryCredentialIds(c.req.query("credentials")));
   const flags = await c.env.DB.prepare("SELECT frozen_since FROM accounts WHERE id = ?").bind(id).first<{ frozen_since: number | null }>();
   await audit(c.env, id, p.kind === "device" && p.dba?.service ? "devicebasedauth.org joined view" : actorOf(p), "account.read", {});
   c.header("X-Cost-Microdollars", String(cost)); c.header("x-cost-micros", String(cost)); c.header("X-Balance-Microdollars", String(summary.available));
-  return c.json({ site: "subetha.us", account: id, handle: acct.handle, status: flags?.frozen_since ? "frozen" : acct.paused ? "paused" : "active",
+  return c.json({ credential_spend_version: 1, credential_spend_month: summary.month, spent_month_by_credential: summary.credentials, site: "subetha.us", account: id, handle: acct.handle, status: flags?.frozen_since ? "frozen" : acct.paused ? "paused" : "active",
     balance_microdollars: summary.available, held_microdollars: summary.reserved, spent_today_microdollars: summary.spentToday, spent_month_microdollars: summary.spentMonth,
     caps: { daily_microdollars: acct.daily_cap_micros, monthly_microdollars: acct.monthly_cap_micros ?? null }, tier: tierFor(PRICES, acct.topups_12mo_micros), refundable: false,
     links: { dashboard: "https://subetha.us/console/", deposit: "https://subetha.us/console/#tab=billing" }, as_of: new Date().toISOString(), cost_microdollars: cost });

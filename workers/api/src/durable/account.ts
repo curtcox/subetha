@@ -142,9 +142,10 @@ export class AccountDO extends DurableObject<Env> {
   }
 
   /** O(1) balance and UTC spend counters; summaries never scan topics or history. */
-  async summary() {
+  async summary(credentials: string[] = []) {
     const iso = new Date().toISOString();
-    return { available: this.ledger.available, reserved: this.ledger.reserved,
+    if (credentials.length > 32 || !credentials.every(id => /^crd_[A-Za-z0-9_-]{1,100}$/.test(id))) throw new Error("invalid credential filter");
+    return { month: iso.slice(0, 7), credentials: Object.fromEntries(credentials.map(cid => [cid, this.store.getSpend(`t:dba:${cid}:${iso.slice(0, 7)}`, "total")])), available: this.ledger.available, reserved: this.ledger.reserved,
       spentToday: this.store.getSpend("a", iso.slice(0, 10)), spentMonth: this.store.getSpend("a", iso.slice(0, 7)) };
   }
 
