@@ -459,3 +459,6 @@ strategy. J1's direct DBA requests are covered; this legacy attachment gap remai
 CI follow-up: Rust now implements and executes the existing `scopes.json` topic-pattern and
 @me vectors, which were added before this rollout but left uncovered in the Rust port.
 Joined service readiness is advertised in discovery only by supporting deployments.
+
+CI follow-up: the Python port now also implements and runs every existing scopes vector;
+its prior vector-file coverage guard failed for the same missing port as Rust.

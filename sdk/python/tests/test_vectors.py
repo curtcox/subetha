@@ -28,7 +28,7 @@ from subetha.protocol import (
 )
 
 VECTORS = Path(__file__).resolve().parents[3] / "spec" / "vectors"
-KNOWN = {"canonical.json", "e2ee.json", "requests.json", "signatures.json", "topics.json"}
+KNOWN = {"canonical.json", "e2ee.json", "requests.json", "scopes.json", "signatures.json", "topics.json"}
 # Edge framings (spec §11) run on devices; the Python SDK talks to the relay only.
 NOT_APPLICABLE = {"edge.json"}
 
@@ -206,3 +206,16 @@ def test_ed25519_to_x25519():
 
     for c in WRAP["ed25519_to_x25519"]:
         assert ed25519_to_x25519_public(hex_decode(c["ed25519"])).hex() == c["x25519"]
+
+
+def test_scope_vectors():
+    from subetha.protocol.scope import is_topic_pattern, topic_pattern_matches, resolve_me_resource
+    scopes = load("scopes.json")
+    for pattern in scopes["valid"]:
+        assert is_topic_pattern(pattern), pattern
+    for pattern in scopes["invalid"]:
+        assert not is_topic_pattern(pattern), pattern
+    for case in scopes["matches"]:
+        assert topic_pattern_matches(case["pattern"], case["topic"]) == case["match"], case
+    for case in scopes["me"]:
+        assert resolve_me_resource(case["resource"], case["handle"]) == case["resolved"], case

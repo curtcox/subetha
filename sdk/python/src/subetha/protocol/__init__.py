@@ -53,7 +53,10 @@ from .keywrap import (
     x25519_secret_from_seed,
 )
 
+from .scope import is_topic_pattern, topic_pattern_matches, resolve_me_resource
+
 __all__ = [
+    "is_topic_pattern", "topic_pattern_matches", "resolve_me_resource",
     "COVERED_REQUEST_HEADERS", "UNSIGNED_BY_CONVENTION", "enrollment_proof", "headers_to_sign", "new_request_nonce",
     "request_signing_input", "sign_request",
     "CONTENT_TYPES", "DEVICE_ID_RE", "EDGE_TRANSPORTS", "HANDLE_RE", "MAX_MESSAGE_BYTES", "MAX_SAFE_INTEGER",
