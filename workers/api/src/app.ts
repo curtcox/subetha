@@ -63,7 +63,7 @@ export const CORS_ALLOW_HEADERS = [...new Set([
   ...COVERED_REQUEST_HEADERS,
 ])].join(", ");
 /** Response headers cross-origin pages (and the devicebasedauth.org frame) may read. */
-export const CORS_EXPOSE_HEADERS = "x-cost-micros, x-message-id, x-duplicate, retry-after, dpop-nonce, www-authenticate";
+export const CORS_EXPOSE_HEADERS = "X-Cost-Microdollars, X-Balance-Microdollars, x-cost-micros, x-message-id, x-duplicate, retry-after, dpop-nonce, www-authenticate";
 
 app.use("*", async (c, next) => {
   // CORS: the API is used from web pages with publishable tokens and through the
@@ -289,6 +289,25 @@ app.patch("/v1/account", async (c) => {
   }
   await audit(c.env, id, actorOf(await principal(c)), "account.update", body);
   return c.json(updated);
+});
+
+app.get("/v1/dba/summary", async (c) => {
+  const p = await principal(c);
+  const id = requireAccount(p);
+  if (p.kind === "device") {
+    if (!p.dba?.allows("account:read")) throw new ApiError("forbidden", "account:read is required");
+  } else requireAdmin(p);
+  const acct = await getAccount(c.env, id);
+  if (!acct) throw new ApiError("not_found");
+  const cost = await meterApiRequest(c.env, id, p, "summary");
+  const summary = await accountStub(c.env, id).summary();
+  const flags = await c.env.DB.prepare("SELECT frozen_since FROM accounts WHERE id = ?").bind(id).first<{ frozen_since: number | null }>();
+  await audit(c.env, id, p.kind === "device" && p.dba?.service ? "devicebasedauth.org joined view" : actorOf(p), "account.read", {});
+  c.header("X-Cost-Microdollars", String(cost)); c.header("x-cost-micros", String(cost)); c.header("X-Balance-Microdollars", String(summary.available));
+  return c.json({ site: "subetha.us", account: id, handle: acct.handle, status: flags?.frozen_since ? "frozen" : acct.paused ? "paused" : "active",
+    balance_microdollars: summary.available, held_microdollars: summary.reserved, spent_today_microdollars: summary.spentToday, spent_month_microdollars: summary.spentMonth,
+    caps: { daily_microdollars: acct.daily_cap_micros, monthly_microdollars: acct.monthly_cap_micros ?? null }, tier: tierFor(PRICES, acct.topups_12mo_micros), refundable: false,
+    links: { dashboard: "https://subetha.us/console/", deposit: "https://subetha.us/console/#billing" }, as_of: new Date().toISOString(), cost_microdollars: cost });
 });
 
 app.get("/v1/balance", async (c) => {

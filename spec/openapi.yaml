@@ -515,6 +515,29 @@ paths:
               schema: { type: object, additionalProperties: true }
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /v1/dba/summary:
+    get:
+      tags: [account]
+      summary: Read a normalized linked-account summary
+      description: >-
+        Requires subetha:account:read on a DBA device/access token, or an account admin.
+        Joined-view service tokens are confined to this route and create no device or rent.
+        The normal api_request price, account pause and spend controls apply. Money is integer
+        micro-dollars. Refundability is false pending the Terms decision. Returns the ledger's
+        reserved amount; daily device/endpoint rent is charged in arrears, not accrued here.
+      responses:
+        '200':
+          description: Balance, holds, UTC spending, caps, tier, status and account links.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [site, account, status, balance_microdollars, held_microdollars, spent_today_microdollars, spent_month_microdollars, caps, refundable, links, as_of]
+        '402':
+          description: Insufficient balance for the summary read.
+        '403':
+          description: Missing account scope, unlinked account, paused account or spend cap.
+
   /v1/balance:
     get:
       tags: [account]

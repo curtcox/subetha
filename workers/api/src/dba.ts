@@ -28,7 +28,7 @@ type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
 export const DBA_AUDIENCE = "subetha.us";
 export const DBA_NAMESPACE = "subetha";
-export const DBA_ACTIONS = ["publish", "subscribe", "notify"] as const;
+export const DBA_ACTIONS = ["publish", "subscribe", "notify", "account:read"] as const;
 export type DbaAction = (typeof DBA_ACTIONS)[number];
 const DEFAULT_ISSUER = "https://devicebasedauth.org";
 const LINK_TTL_MS = 10 * 60_000;
@@ -39,6 +39,8 @@ const LINK_CACHE_S = 60;
 
 /** What a DBA credential lets its device do here, carried on the device principal. */
 export interface DbaGrant {
+  monthlySpendMicros: number | null;
+  service?: string;
   dbaAccount: string;
   credentialId: string;
   /** The credential's revocation status-list entry. */
@@ -129,10 +131,15 @@ export async function authenticateDba(req: Request, env: Env): Promise<Principal
   if (!r.ok) throw verificationError(r);
   const accountId = await linkedAccount(env, r.dbaAccount);
   if (!accountId) {
-    throw new ApiError("forbidden", `Link devicebasedauth.org account ${r.dbaAccount} to your subetha account first (console → Devices)`, { reason: "account_not_linked", dba_account: r.dbaAccount });
+    throw new ApiError("forbidden", `Link devicebasedauth.org account ${r.dbaAccount} to your subetha account first (console → Devices)`, { code: "account_not_linked", reason: "account_not_linked", dba_account: r.dbaAccount });
   }
   if (r.proof && !(await accountStub(env, accountId).claimNonce(`dpop:${r.proof.jkt}:${r.proof.jti}`, PROOF_REPLAY_MS))) {
     throw new ApiError("unauthorized", "replayed DPoP proof", { dba_code: "replayed_proof" });
+  }
+  if (r.payload.svc !== undefined) {
+    if (r.payload.svc !== "joined-view" || r.kind !== "access" || r.payload.exp - r.payload.iat > 300 || new URL(req.url).pathname !== "/v1/dba/summary" || req.method !== "GET" || !auth.allows(r, "account:read")) throw new ApiError("forbidden", "service tokens may only read account summaries");
+    return { kind: "device", accountId, deviceId: `service:${r.credentialId}`, transports: null, denyTransports: null,
+      dba: { ...dbaGrant(r, await grantChecker(env, auth, r, accountId)), service: "joined-view" } };
   }
   const id = `dba:${r.deviceId}`;
   const now = Date.now();
@@ -184,6 +191,14 @@ export function resolveGrants(grants: unknown, handle: string | null): unknown {
   });
 }
 
+/** Tightest local monthly caveat, rounded down; other audiences do not constrain SubEtha. */
+export function monthlySpendMicros(grants: unknown): number | null {
+  if (!Array.isArray(grants)) return null;
+  const limits = grants.filter(g => Array.isArray(g?.actions) && g.actions.some((a: unknown) => typeof a === "string" && a.startsWith("subetha:")))
+    .map(g => g.limits?.spend_usd_per_month).filter((v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0);
+  return limits.length ? Math.floor(Math.min(...limits) * 1000000 + 1e-6) : null;
+}
+
 function dbaGrant(r: Authenticated, checked: { allows: DbaGrant["allows"]; grants: unknown }): DbaGrant {
   // Every resource a grant names stands for itself ("prefix*" by its prefix), so trying each one
   // (and none, for grants on every resource) finds a grant that passes on some resource.
@@ -193,6 +208,7 @@ function dbaGrant(r: Authenticated, checked: { allows: DbaGrant["allows"]; grant
   }
   const { allows } = checked;
   return {
+    monthlySpendMicros: monthlySpendMicros(r.payload.grants),
     dbaAccount: r.dbaAccount, credentialId: r.credentialId, status: r.payload.status.status_list, allows,
     holdsAny: (actions) => actions.some((a) => candidates.some((res) => allows(a, res))),
   };

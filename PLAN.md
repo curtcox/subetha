@@ -439,3 +439,14 @@ subetha.us.
    production is deployed; Clerk is optional since D5.)
 6. **Topic namespace:** global ntfy-style names (`subetha.us/anything`) in addition to
    `@handle/…` and `t_<random>`? Global names are friendlier but invite squatting and collisions.
+
+## Joined accounts (DBA B11, 2026-11-29)
+
+J1: `subetha:account:read` and `/v1/dba/summary`; service tokens create no devices or rent,
+are confined to that endpoint, and audit as "devicebasedauth.org joined view". Reads pay the
+normal `api_request` price and honor existing pause, balance and spend controls. Paused or
+unfunded reads may therefore fail; DBA preserves stale cached data. Monthly DBA caveats now
+reach the shared ledger through credential/month token identities, including reservations and
+topic-owned leases. Refundability stays conservatively false while Terms §2 is undecided.
+Held balance is the ledger reservation amount; rent is charged daily, not accrued in this
+account ledger. Further phases follow DBA's `todo/joined_accounts.md`.

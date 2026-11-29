@@ -141,6 +141,13 @@ export class AccountDO extends DurableObject<Env> {
     await this.scheduleAlarmAt(Date.now() + 5_000);
   }
 
+  /** O(1) balance and UTC spend counters; summaries never scan topics or history. */
+  async summary() {
+    const iso = new Date().toISOString();
+    return { available: this.ledger.available, reserved: this.ledger.reserved,
+      spentToday: this.store.getSpend("a", iso.slice(0, 10)), spentMonth: this.store.getSpend("a", iso.slice(0, 7)) };
+  }
+
   async balance(): Promise<Balance> {
     return { available: this.ledger.available, reserved: this.ledger.reserved };
   }
@@ -339,7 +346,7 @@ export class AccountDO extends DurableObject<Env> {
   }
 }
 
-export type AccountRpc = Pick<AccountDO, "usage" | "balance" | "topup" | "charge" | "reserve" | "settle" | "release" | "lease" | "returnLease" | "adjust" | "entries" | "setAccountId" | "setAutoRecharge" | "autoRechargeLastError" | "autoRechargeFailed" | "trackTokenSpend" | "refundTokenSpend" | "setControls" | "claimNonce">;
+export type AccountRpc = Pick<AccountDO, "summary" | "usage" | "balance" | "topup" | "charge" | "reserve" | "settle" | "release" | "lease" | "returnLease" | "adjust" | "entries" | "setAccountId" | "setAutoRecharge" | "autoRechargeLastError" | "autoRechargeFailed" | "trackTokenSpend" | "refundTokenSpend" | "setControls" | "claimNonce">;
 
 export function accountStub(env: Env, accountId: string): AccountRpc {
   return env.ACCOUNT.get(env.ACCOUNT.idFromName(accountId)) as unknown as AccountRpc;
