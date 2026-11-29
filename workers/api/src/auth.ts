@@ -175,6 +175,7 @@ export function validateTransports(t: unknown): Transport[] | null {
 }
 
 export function callerOf(p: Principal): Caller {
+  const dbaBudget = p.kind === "device" ? p.dba ?? p.dbaSpend : undefined;
   switch (p.kind) {
     case "anonymous": return { accountId: null, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
     case "token": return { accountId: p.accountId, tokenId: p.tokenId, deviceId: null, caps: p.caps, transports: p.transports, denyTransports: p.denyTransports ?? null };
@@ -182,8 +183,8 @@ export function callerOf(p: Principal): Caller {
     // Credential/month identities reuse the ledger's atomic token cap across topics,
     // reservations and leases; renewals and access tokens share the same credential id.
     case "device": return { accountId: p.accountId,
-      tokenId: p.dba?.monthlySpendMicros != null ? `dba:${p.dba.credentialId}:${new Date().toISOString().slice(0, 7)}` : null,
-      deviceId: p.deviceId, caps: { daily: null, total: p.dba?.monthlySpendMicros ?? null }, transports: p.transports, denyTransports: p.denyTransports };
+      tokenId: dbaBudget ? `dba:${dbaBudget.credentialId}:${new Date().toISOString().slice(0, 7)}` : null,
+      deviceId: p.deviceId, caps: { daily: null, total: dbaBudget?.monthlySpendMicros ?? null }, transports: p.transports, denyTransports: p.denyTransports };
   }
 }
 

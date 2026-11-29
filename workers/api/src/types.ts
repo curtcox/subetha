@@ -89,7 +89,7 @@ export type Principal =
   | { kind: "anonymous" }
   | { kind: "token"; accountId: string; tokenId: string; scopes: string[]; caps: { daily: number | null; total: number | null }; transports: Transport[] | null; denyTransports?: Transport[] | null; origins?: string[] | null; ips?: string[] | null; expiresAt?: number | null }
   | { kind: "user"; accountId: string | null; clerkId: string; orgId?: string; orgRole?: string }
-  | { kind: "device"; accountId: string; deviceId: string; transports: Transport[] | null; denyTransports: Transport[] | null; dba?: DbaGrant };
+  | { kind: "device"; accountId: string; deviceId: string; transports: Transport[] | null; denyTransports: Transport[] | null; dba?: DbaGrant; dbaSpend?: { credentialId: string; monthlySpendMicros: number | null } };
 
 /** The part of a principal that crosses into Durable Objects. */
 export interface Caller {

@@ -40,6 +40,7 @@ const LINK_CACHE_S = 60;
 /** What a DBA credential lets its device do here, carried on the device principal. */
 export interface DbaGrant {
   monthlySpendMicros: number | null;
+  expiresAt: number;
   service?: string;
   dbaAccount: string;
   credentialId: string;
@@ -208,7 +209,7 @@ function dbaGrant(r: Authenticated, checked: { allows: DbaGrant["allows"]; grant
   }
   const { allows } = checked;
   return {
-    monthlySpendMicros: monthlySpendMicros(r.payload.grants),
+    monthlySpendMicros: monthlySpendMicros(r.payload.grants), expiresAt: r.payload.exp * 1000,
     dbaAccount: r.dbaAccount, credentialId: r.credentialId, status: r.payload.status.status_list, allows,
     holdsAny: (actions) => actions.some((a) => candidates.some((res) => allows(a, res))),
   };

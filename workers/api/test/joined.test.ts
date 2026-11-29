@@ -1,7 +1,11 @@
-import { env } from "cloudflare:test";
+import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
+import prices from "@subetha/pricing/prices.json";
 import { dbaDevice, dbaFetch, linkDba } from "./dba.ts";
-import { bootstrap } from "./helpers.ts";
+import { bootstrap, BASE } from "./helpers.ts";
+import { deviceKeyFromSeed } from "@subetha/sdk/protocol";
+import { enrollmentProof, SubEtha } from "@subetha/sdk";
 import { monthlySpendMicros } from "../src/dba.ts";
 const e = env as unknown as { DB: D1Database; CACHE: KVNamespace };
 
@@ -30,6 +34,26 @@ describe("joined read-only summaries (DBA B11 J1)", () => {
     const refused = await dbaFetch(unlinked, "/v1/dba/summary"); expect(refused.status).toBe(403);
     expect(await refused.json()).toMatchObject({ code: "account_not_linked" });
   });
+  it("shares one monthly budget between direct DBA and attached-key reads", async () => {
+    const a = await bootstrap("joined-shared"); const acct = await linkDba(a.account_id);
+    const price = actionPriceMicros(prices as unknown as PriceTable, "api_request", "standard");
+    const device = await dbaDevice(acct, { grants: [{ actions: ["subetha:publish", "subetha:subscribe", "subetha:account:read"], limits: { spend_usd_per_month: 2 * price / 1e6 } }] });
+    const key = await deviceKeyFromSeed(new Uint8Array(32).fill(120));
+    const attach = () => dbaFetch(device, "/v1/devices/dba", { method: "POST", body: JSON.stringify(enrollment) });
+    const enrollment = await enrollmentProof(key);
+    expect((await attach()).status).toBe(201);
+    const client = new SubEtha({ baseUrl: BASE, fetch: SELF.fetch.bind(SELF) as typeof fetch, deviceKey: key, signRequests: true });
+    // A migrated attachment stays blocked until the approving credential is presented again.
+    await e.DB.prepare("UPDATE devices SET dba_expires_at = NULL WHERE id = ?").bind(key.deviceId).run();
+    await expect(client.request("GET", "/v1/keys")).rejects.toMatchObject({ code: "unauthorized" });
+    expect((await attach()).status).toBe(201);
+    expect((await dbaFetch(device, "/v1/dba/summary")).status).toBe(200);
+    await expect(client.request("GET", "/v1/keys")).resolves.toEqual({ keys: [] });
+    const denied = await dbaFetch(device, "/v1/dba/summary");
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ error: "spend_cap_exceeded" });
+    await expect(client.request("GET", "/v1/keys")).rejects.toMatchObject({ code: "spend_cap_exceeded" });
+  });
   it("carries monthly spend limits into the atomic ledger and refuses zero-budget publishing", async () => {
     expect(monthlySpendMicros([{ actions: ["subetha:publish"], limits: { spend_usd_per_month: 0.01 } }, { actions: ["hashbin:content:write"], limits: { spend_usd_per_month: 0 } }])).toBe(10000);
     const a = await bootstrap("joined-capped"); const acct = await linkDba(a.account_id);
@@ -37,7 +61,12 @@ describe("joined read-only summaries (DBA B11 J1)", () => {
     const refused = await dbaFetch(device, "/@joined-capped/topic", { method: "POST", body: "denied" });
     expect(refused.status).toBe(403); expect(await refused.json()).toMatchObject({ error: "spend_cap_exceeded" });
     const broad = await dbaDevice(acct, { grants: [{ actions: ["subetha:publish", "subetha:subscribe"], limits: { spend_usd_per_month: 0 } }] });
-    const attach = await dbaFetch(broad, "/v1/devices/dba", { method: "POST", body: "{}" });
-    expect(attach.status).toBe(403); expect(await attach.json()).toMatchObject({ error: "forbidden" });
+    const key = await deviceKeyFromSeed(new Uint8Array(32).fill(119));
+    const attach = await dbaFetch(broad, "/v1/devices/dba", { method: "POST", body: JSON.stringify(await enrollmentProof(key)) });
+    expect(attach.status).toBe(201);
+    const client = new SubEtha({ baseUrl: BASE, fetch: SELF.fetch.bind(SELF) as typeof fetch, deviceKey: key, signRequests: true });
+    await expect(client.publish("@joined-capped/attached", "denied")).rejects.toMatchObject({ code: "spend_cap_exceeded" });
+    await e.DB.prepare("UPDATE devices SET dba_expires_at = NULL WHERE id = ?").bind(key.deviceId).run();
+    await expect(client.publish("@joined-capped/legacy", "denied")).rejects.toMatchObject({ code: "unauthorized" });
   });
 });

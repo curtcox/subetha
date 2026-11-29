@@ -88,7 +88,7 @@ export async function authenticateDevice(req: Request, env: Env, nowSec = Math.f
   if (!DEVICE_ID_RE.test(id) || !/^\d+$/.test(time) || Math.abs(nowSec - Number(time)) > SKEW_S || !/^[A-Za-z0-9_-]{16,64}$/.test(nonce)) throw new ApiError("unauthorized", "bad device signature headers");
   const body = new Uint8Array(await req.clone().arrayBuffer());
   if (!(await ed25519Verify(id, sig, await signingInput(req, time, nonce, body)))) throw new ApiError("unauthorized", "bad device signature");
-  const row = await env.DB.prepare("SELECT account_id, paused, allow_transports, deny_transports, dba_status_uri, dba_status_idx FROM devices WHERE id = ? AND revoked_at IS NULL").bind(id).first<{ account_id: string; paused: number; allow_transports: string | null; deny_transports: string | null; dba_status_uri: string | null; dba_status_idx: number | null }>();
+  const row = await env.DB.prepare("SELECT account_id, paused, allow_transports, deny_transports, dba_status_uri, dba_status_idx, dba_credential, dba_monthly_cap_micros, dba_expires_at FROM devices WHERE id = ? AND revoked_at IS NULL").bind(id).first<{ account_id: string; paused: number; allow_transports: string | null; deny_transports: string | null; dba_status_uri: string | null; dba_status_idx: number | null; dba_credential: string | null; dba_monthly_cap_micros: number | null; dba_expires_at: number | null }>();
   if (!row) throw new ApiError("unauthorized", "device not enrolled");
   if (row.paused) throw new ApiError("topic_paused", "device is paused");
   if (row.dba_status_uri !== null && row.dba_status_idx !== null) {
@@ -100,12 +100,16 @@ export async function authenticateDevice(req: Request, env: Env, nowSec = Math.f
       throw new ApiError("unauthorized", "device credential was revoked at devicebasedauth.org");
     }
   }
+  if (row.dba_status_uri !== null && (!row.dba_expires_at || row.dba_expires_at <= nowSec * 1000)) {
+    throw new ApiError("unauthorized", "attach this signing key again with a current DBA credential to confirm its budget and expiry", { reason: "dba_reapproval_required" });
+  }
   if (!(await accountStub(env, row.account_id).claimNonce(`sig:${await sha256Hex(sig)}`, 2 * SKEW_S * 1000))) throw new ApiError("unauthorized", "replayed device signature");
   env.DB.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").bind(Date.now(), id).run().catch(() => {});
   return {
     kind: "device",
     accountId: row.account_id,
     deviceId: id,
+    ...(row.dba_credential ? { dbaSpend: { credentialId: row.dba_credential, monthlySpendMicros: row.dba_monthly_cap_micros } } : {}),
     transports: row.allow_transports ? (JSON.parse(row.allow_transports) as Transport[]) : null,
     denyTransports: row.deny_transports ? (JSON.parse(row.deny_transports) as Transport[]) : null,
   };
@@ -201,14 +205,13 @@ export function registerDeviceRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const accountId = requireAccount(p);
     if (p.kind !== "device" || !p.dba) throw new ApiError("unauthorized", "attach a signing key with a devicebasedauth.org device credential (Authorization: DBA …, DPoP: …)");
     if (!p.dba.allows("publish") || !p.dba.allows("subscribe")) throw new ApiError("forbidden", "attaching a signing key needs grants for subetha:publish and subetha:subscribe on every topic");
-    if (p.dba.monthlySpendMicros !== null) throw new ApiError("forbidden", "spend-limited credentials must use DBA requests; an attached signing key cannot carry their budget yet");
     const body = (await c.req.json()) as { device_id?: string; name?: string; capabilities?: string[]; time?: number; proof?: string };
     const id = await checkProof(body);
     const f = deviceFields(body);
     const { uri, idx } = p.dba.status;
     // Re-attaching (a renewed or new credential) is fine; taking over another account's active key is not.
-    const r = await c.env.DB.prepare("INSERT INTO devices (id, account_id, name, capabilities, created_at, dba_device, dba_credential, dba_status_uri, dba_status_idx) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET account_id = excluded.account_id, revoked_at = NULL, name = excluded.name, capabilities = excluded.capabilities, dba_device = excluded.dba_device, dba_credential = excluded.dba_credential, dba_status_uri = excluded.dba_status_uri, dba_status_idx = excluded.dba_status_idx WHERE devices.revoked_at IS NOT NULL OR devices.account_id = excluded.account_id")
-      .bind(id, accountId, f.name, f.capabilities, Date.now(), p.deviceId, p.dba.credentialId, uri, idx).run();
+    const r = await c.env.DB.prepare("INSERT INTO devices (id, account_id, name, capabilities, created_at, dba_device, dba_credential, dba_status_uri, dba_status_idx, dba_monthly_cap_micros, dba_expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET account_id = excluded.account_id, revoked_at = NULL, name = excluded.name, capabilities = excluded.capabilities, dba_device = excluded.dba_device, dba_credential = excluded.dba_credential, dba_status_uri = excluded.dba_status_uri, dba_status_idx = excluded.dba_status_idx, dba_monthly_cap_micros = excluded.dba_monthly_cap_micros, dba_expires_at = excluded.dba_expires_at WHERE devices.revoked_at IS NOT NULL OR devices.account_id = excluded.account_id")
+      .bind(id, accountId, f.name, f.capabilities, Date.now(), p.deviceId, p.dba.credentialId, uri, idx, p.dba.monthlySpendMicros, p.dba.expiresAt).run();
     if (!r.meta.changes) throw new ApiError("conflict", "this signing key is enrolled in another account; revoke it there first");
     await audit(c.env, accountId, actorOf(p), "device.enroll", { id, via: "devicebasedauth.org", dba_device: p.deviceId, credential: p.dba.credentialId });
     return c.json({ id, enrolled: true, dba_device: p.deviceId }, 201);

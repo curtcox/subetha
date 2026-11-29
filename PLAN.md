@@ -462,3 +462,9 @@ Joined service readiness is advertised in discovery only by supporting deploymen
 
 CI follow-up: the Python port now also implements and runs every existing scopes vector;
 its prior vector-file coverage guard failed for the same missing port as Rust.
+
+Attached-key budgets completed: migration 0020 retains the approving credential's monthly cap
+and expiry on each attached key; direct and attached requests share the same credential/month
+ledger identity. Legacy attachments without an expiry fail closed with dba_reapproval_required
+until attached again with a current credential. Existing keys/data are kept. Unbounded DBA
+credentials are also tracked by credential/month, preparing per-app spend summaries.

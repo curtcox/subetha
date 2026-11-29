@@ -219,7 +219,7 @@ export class TopicDO extends DurableObject<Env> {
    * even though the topic owner pays for reads.
    */
   private async capTokenRead(caller: Caller, micros: number): Promise<boolean> {
-    if (!caller.tokenId || !caller.accountId || (caller.caps.daily == null && caller.caps.total == null)) return false;
+    if (!caller.tokenId || !caller.accountId || (caller.caps.daily == null && caller.caps.total == null && !caller.tokenId.startsWith("dba:"))) return false;
     const r = await accountStub(this.env, caller.accountId).trackTokenSpend(caller.tokenId, micros, { tokenDaily: caller.caps.daily, tokenTotal: caller.caps.total });
     if (!r.ok && r.code === "spend_cap_exceeded") throw rpcError("spend_cap_exceeded", `spend cap reached: ${r.cap}`, { cap: r.cap, remaining_usd_micros: r.remaining });
     return true;
