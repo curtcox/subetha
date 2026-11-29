@@ -951,7 +951,7 @@ paths:
       operationId: listEndpoints
       responses:
         "200":
-          description: Endpoints (addresses masked).
+          description: Endpoints (addresses masked). A devicebasedauth.org device sees only its own (subetha:notify), each with `subscriptions`.
           content:
             application/json:
               schema:
@@ -970,6 +970,18 @@ paths:
         accept US numbers (`+1NXXNXXXXXX`) by default, plus numbers in countries the account opted
         into via `telephony_countries` (see `GET /v1/prices/destinations`). `webhook` endpoints
         return a signing secret once. Slack endpoints are created by `POST /v1/slack/bindings`.
+
+        Needs admin, except for a devicebasedauth.org device with `subetha:notify`
+        (docs/static-web-apps.md): it may register only a `webpush` endpoint owned by itself
+        (`owner_device`), with `topics` (1–32) that its `subetha:subscribe` and `subetha:notify`
+        grants both allow and that belong to the account (missing ones in its own `@handle/`
+        namespace are created). The same push subscription registered again returns the same
+        endpoint (200) with the topics added. Up to 5 per device. `X-Dry-Run: 1` returns the prices
+        without changing anything. The endpoint is deleted when the device deletes it, when the
+        push service answers 404/410, when the device or its DBA credential is revoked, or when the
+        account unlinks devicebasedauth.org.
+      parameters:
+        - $ref: "#/components/parameters/XDryRun"
       requestBody:
         required: true
         content:
@@ -989,7 +1001,18 @@ paths:
                 credential_id:
                   type: string
                   description: Optional BYO push credential id (`pcred_…`) for `apns` or `fcm` endpoints.
+                topics:
+                  type: array
+                  items: { type: string }
+                  minItems: 1
+                  maxItems: 32
+                  description: "devicebasedauth.org devices (subetha:notify) only, and required for them: the topics to subscribe the endpoint to."
       responses:
+        "200":
+          description: "subetha:notify: a dry run (`dry_run: true`, prices only), or the same push subscription registered again."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeviceEndpoint" }
         "201":
           description: Created.
           content:
@@ -1001,6 +1024,7 @@ paths:
                     properties:
                       secret: { type: string, description: Webhook signing secret (`whsec_…`), shown once. }
                       note: { type: string }
+                  - $ref: "#/components/schemas/DeviceEndpoint"
         "400": { $ref: "#/components/responses/Error" }
         "402": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
@@ -1042,7 +1066,7 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
         "200":
-          description: Deleted (with its subscriptions).
+          description: Deleted (with its subscriptions). A devicebasedauth.org device may delete only its own endpoints.
           content:
             application/json:
               schema: { type: object, properties: { deleted: { const: true } } }
@@ -1247,9 +1271,14 @@ paths:
       operationId: createSubscription
       summary: Deliver a topic to an endpoint
       description: |
-        Only the topic owner can add endpoint subscriptions (the owner pays for delivery).
+        Only the topic owner can add endpoint subscriptions (the owner pays for delivery). Needs
+        admin, except that a devicebasedauth.org device with `subetha:notify` may subscribe its own
+        `webpush` endpoint to a topic its `subetha:subscribe` and `subetha:notify` grants allow
+        (`topic` and `endpoint_id` only; `X-Dry-Run: 1` returns the prices).
         `after_s` makes this an escalation step: it is used only if the message is still unacked
         after that many seconds. `min_priority` skips lower-priority messages.
+      parameters:
+        - $ref: "#/components/parameters/XDryRun"
       requestBody:
         required: true
         content:
@@ -2083,8 +2112,11 @@ components:
         method and URL (the DBA SDKs and `dba headers`/`dba curl` make both), or
         `Authorization: Bearer <dba-access+jwt>`. Verified offline (issuer signature, revocation
         status list, proof). The device's devicebasedauth.org account must be linked
-        (`/v1/dba/link`). Grants: `subetha:publish` and `subetha:subscribe`, with topic names or
-        `@handle/*` as resources. Such a device is listed as `dba:<id>` and cannot manage the account.
+        (`/v1/dba/link`). Grants: `subetha:publish`, `subetha:subscribe` and `subetha:notify`, with
+        topic patterns as resources: a topic, `@handle/*`, a namespace `@handle/<prefix>_*`, and
+        `@me/…` for the linked account's handle (spec §1.4). Such a device is listed as `dba:<id>`
+        and cannot manage the account; with `subetha:notify` it may register its own Web Push
+        endpoints.
     deviceSignature:
       type: apiKey
       in: header
@@ -2585,6 +2617,18 @@ components:
         name: { type: string }
         inbound_topic: { type: string, description: "SMS endpoints: the topic that texts from this number publish to." }
         credential_id: { type: string, description: "APNs/FCM endpoints: pinned BYO push credential id." }
+        owner_device: { type: string, description: "A devicebasedauth.org device's own Web Push endpoint (`dba:<id>`, subetha:notify)." }
+
+    DeviceEndpoint:
+      type: object
+      description: "Extra fields in answers to a devicebasedauth.org device's endpoint requests (subetha:notify)."
+      properties:
+        dry_run: { type: boolean }
+        subscriptions:
+          type: array
+          items: { type: object, properties: { id: { type: string }, topic: { type: string } } }
+        delivery_usd_micros_per_message: { type: integer, description: Price of each push delivery to this endpoint. }
+        endpoint_rent_usd_micros_per_day: { type: number, description: Rent while the endpoint exists. }
 
     PushCredential:
       type: object

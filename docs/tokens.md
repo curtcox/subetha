@@ -42,6 +42,7 @@ The secret is returned once. `GET /v1/tokens` lists tokens without secrets, and
 | `admin` (or `*`) | Everything: account, billing, tokens, topics, endpoints, devices. |
 | `publish`, `subscribe` | Publish to / read any topic the account can. |
 | `publish:@alice/*` | Publish to any topic under `@alice/`. |
+| `publish:@alice/pages_*` | Publish to the namespace `pages`: topics `@alice/pages_…`, never `@alice/pages-pro_…` ([namespaces](static-web-apps.md#namespaces)). |
 | `subscribe:@alice/doorbell` | Read one topic. |
 | `publish:t_…` | One secret topic. |
 
@@ -52,7 +53,8 @@ Only `admin` tokens create tokens, and a token can't create one with more power 
 For a public web page, create a token with `origins` set. Such a token:
 
 - only works on requests whose `Origin` header is one of `origins`;
-- has exactly one non-wildcard topic scope (`subscribe:@me/status` or `publish:@me/guestbook`);
+- has exactly one topic scope: one topic (`subscribe:@alice/status`, `publish:@alice/guestbook`) or
+  one namespace (`subscribe:@alice/pages_*`), never `*` or a whole handle;
 - must have a `daily_cap_usd`.
 
 Anyone can read it from the page, so assume it's public; the scope, origin, and cap bound what it

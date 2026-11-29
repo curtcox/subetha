@@ -58,7 +58,9 @@ the result as an endpoint:
 
 <!-- include: samples/web/webpush.js -->
 
-The console's "Notify this browser for these topics" button does exactly this.
+The console's "Notify this browser for these topics" button does exactly this. A static web app
+does the same through the devicebasedauth.org frame, with an endpoint owned by its device
+(`subetha:notify`): see [Static web apps](static-web-apps.md#live-while-open-web-push-when-closed).
 
 **Operator setup:** generate keys with `node workers/api/scripts/vapid-keys.mjs`, then set
 `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` (a `mailto:` or `https:` contact).
@@ -74,7 +76,8 @@ optional fields go first, and `id`, `topic`, `title`, `message`, and `priority` 
 (the message may be shortened). A trimmed envelope has `truncated: true`, so the app can fetch the
 full message by id. When a push service says a token is gone (Web Push 404/410, FCM
 `UNREGISTERED`, APNs 410 `BadDeviceToken`/`Unregistered`), the endpoint is marked unverified and
-removed from its topics; the app must register again.
+removed from its topics; the app must register again. A device-owned Web Push endpoint
+(`subetha:notify`) is deleted instead.
 
 **FCM setup:** set `FCM_SERVICE_ACCOUNT` to the service-account JSON from the Firebase console.
 The relay mints and caches OAuth2 access tokens itself. FCM also reaches iOS apps that use

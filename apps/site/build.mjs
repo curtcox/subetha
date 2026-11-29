@@ -59,6 +59,7 @@ const NAV = [
   ["pricing", "Pricing & billing"],
   ["tokens", "Tokens & policies"],
   ["devices", "Devices"],
+  ["static-web-apps", "Static web apps"],
   ["sdks", "SDKs & CLI"],
   ["agents", "Agents (MCP, llms.txt)"],
   ["self-hosting", "Self-hosting & gateways"],

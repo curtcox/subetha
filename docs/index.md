@@ -21,6 +21,7 @@ It speaks ntfy's wire protocol, so this works:
 | Know what it costs and how the balance works | [Pricing & billing](pricing.md) |
 | Hand out safe credentials and set topic rules | [Tokens & policies](tokens.md) |
 | Enroll phones, Pis, browsers, and CLIs as devices | [Devices](devices.md) |
+| Add messaging and Web Push to a static web app through devicebasedauth.org | [Static web apps](static-web-apps.md) |
 | Use the SDKs (TypeScript, Python, Swift, Kotlin, Dart, React Native, Rust core), the CLI, or web components | [SDKs & CLI](sdks.md) |
 | Connect an AI agent | [Agents (MCP, llms.txt)](agents.md) |
 | Run locally, or bridge your own transport | [Self-hosting & gateways](self-hosting.md) |

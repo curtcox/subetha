@@ -11,7 +11,8 @@ A device:
 - authenticates with its **DBA credential and a proof of its key** on each request, so no bearer
   token is stored on it;
 - can **publish and subscribe** within its grants (subject to topic policies), but can't manage the
-  account (tokens, billing, endpoints);
+  account (tokens, billing, endpoints); with `subetha:notify` it may register its own Web Push
+  endpoint ([Static web apps](static-web-apps.md));
 - can be listed, **paused**, limited to some transports, and **revoked** at any time, here or at
   devicebasedauth.org;
 - costs a little rent per day while enrolled ([Pricing](pricing.md)).
@@ -26,7 +27,9 @@ Devices can also sign *messages* so receivers know who sent them: see
    One devicebasedauth.org account links to one subetha account.
 2. **Enroll the device at devicebasedauth.org** for the audience `subetha.us`, with grants for
    `subetha:publish` and `subetha:subscribe`. Resources limit them to topics: a topic name
-   (`@me/doorbell`) or a prefix (`@me/*`); none means every topic. You approve it there.
+   (`@me/doorbell`), every topic of the account (`@me/*`), or a namespace (`@me/pages_*`); none
+   means every topic. `@me/` stands for the linked account's handle ([topic patterns](static-web-apps.md#namespaces)).
+   You approve it there.
    - CLI or server: `dba enroll --aud subetha.us --action subetha:publish --action subetha:subscribe --resource "@me/*"`,
      then `dba curl …` (or `dba headers METHOD URL` for any HTTP client).
    - Browser: `const dba = new DBA()` from `https://devicebasedauth.org/sdk/v1.4.0/dba.js`, then
