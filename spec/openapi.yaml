@@ -404,6 +404,33 @@ paths:
                     description: Web Push application server key (base64url). Present once Web Push is configured.
 
   # ------------------------------------------------------------------ account
+  /v1/whoami:
+    get:
+      tags: [account]
+      operationId: whoami
+      summary: The account's handle
+      description: |
+        Only the handle of the caller's account, for any caller that acts for it: API tokens of any
+        scope, signed-in users, enrolled devices, and devicebasedauth.org devices whose credential
+        holds `subetha:publish`, `subetha:subscribe` or `subetha:notify` on some resource (a static
+        web app builds its topic names, `@<handle>/<ns>_<name>`, from it). No other account data.
+        Metered as one `api_request` (`X-Cost-Micros`); not cached (`Cache-Control: no-store`).
+      responses:
+        "200":
+          description: The handle, or null while the account has none.
+          headers:
+            X-Cost-Micros: { schema: { type: integer } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [handle]
+                additionalProperties: false
+                properties:
+                  handle: { type: [string, "null"], examples: [alice] }
+        "401": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /v1/account:
     get:
       tags: [account]

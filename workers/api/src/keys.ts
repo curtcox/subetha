@@ -19,13 +19,17 @@ const actor = (p: Principal) => (p.kind === "token" ? `token:${p.tokenId}` : p.k
 export const MAX_KEYS_PER_REQUEST = 100;
 export const MAX_KEYS_PER_TOPIC = 1000;
 
-/** Key-store calls are metered like other API requests (PLAN §8 rule 0), paid by the caller's account. */
-async function meter(env: Env, accountId: string, p: Principal, what: string) {
+/**
+ * Charges one api_request to the caller's account (PLAN §8 rule 0: no free relay usage), within the
+ * caller's token caps, and returns the price. Key-store calls and /v1/whoami use it.
+ */
+export async function meterApiRequest(env: Env, accountId: string, p: Principal, what: string): Promise<number> {
   const tier = await accountTier(env, accountId);
+  const price = actionPriceMicros(PRICES, "api_request", tier);
   const caller = callerOf(p);
   const r = await accountStub(env, accountId).charge(
-    actionPriceMicros(PRICES, "api_request", tier),
-    `keys:${what}:${ulid()}`,
+    price,
+    `${what}:${ulid()}`,
     caller.tokenId,
     { tokenDaily: caller.caps.daily, tokenTotal: caller.caps.total },
   );
@@ -34,6 +38,7 @@ async function meter(env: Env, accountId: string, p: Principal, what: string) {
     if (r.cap === "account_paused") throw new ApiError("topic_paused", "account is paused");
     throw new ApiError("spend_cap_exceeded", `spend cap reached: ${r.cap}`, { cap: r.cap, remaining_usd_micros: r.remaining });
   }
+  return price;
 }
 
 async function ownedTopics(env: Env, accountId: string, topics: string[]): Promise<Set<string>> {
@@ -64,7 +69,7 @@ export function registerKeyRoutes(app: Hono<Vars>, principal: PrincipalFn) {
       const adding = keys.filter((k) => k.topic === t).length;
       if ((existing?.n ?? 0) + adding > MAX_KEYS_PER_TOPIC) throw new ApiError("bad_request", `${t} would have more than ${MAX_KEYS_PER_TOPIC} wrapped keys; delete old ones first`);
     }
-    await meter(c.env, id, p, "put");
+    await meterApiRequest(c.env, id, p, "keys:put");
     const now = Date.now();
     await c.env.DB.batch(keys.map((k) => c.env.DB.prepare(
       "INSERT INTO topic_keys (topic, kid, device_id, account_id, wrapped, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (topic, kid, device_id) DO UPDATE SET wrapped = excluded.wrapped, created_at = excluded.created_at",
@@ -84,14 +89,14 @@ export function registerKeyRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     let rows: { wrapped: string; created_at: number }[];
     if (p.kind === "device") {
       const id = requireAccount(p);
-      await meter(c.env, id, p, "get");
+      await meterApiRequest(c.env, id, p, "keys:get");
       const q = topic
         ? c.env.DB.prepare("SELECT wrapped, created_at FROM topic_keys WHERE device_id = ? AND topic = ? ORDER BY created_at").bind(p.deviceId, topic)
         : c.env.DB.prepare("SELECT wrapped, created_at FROM topic_keys WHERE device_id = ? ORDER BY created_at LIMIT 1000").bind(p.deviceId);
       rows = (await q.all<{ wrapped: string; created_at: number }>()).results;
     } else {
       const id = requireAdmin(p);
-      await meter(c.env, id, p, "get");
+      await meterApiRequest(c.env, id, p, "keys:get");
       const q = topic
         ? c.env.DB.prepare("SELECT k.wrapped, k.created_at FROM topic_keys k JOIN topics t ON t.name = k.topic WHERE t.owner_account_id = ? AND k.topic = ? ORDER BY k.created_at").bind(id, topic)
         : c.env.DB.prepare("SELECT k.wrapped, k.created_at FROM topic_keys k JOIN topics t ON t.name = k.topic WHERE t.owner_account_id = ? ORDER BY k.created_at LIMIT 1000").bind(id);

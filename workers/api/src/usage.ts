@@ -47,7 +47,7 @@ export function skuOf(ref: string, meta?: string | null): string {
     case "dlv": return "deliver_other";
     case "verify": return "verify_endpoint";
     case "test": return "test_delivery";
-    case "dry": case "dup": case "idem": case "keys": case "dl": return "api_request";
+    case "dry": case "dup": case "idem": case "keys": case "dl": case "whoami": return "api_request";
     default: return "other";
   }
 }

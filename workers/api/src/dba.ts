@@ -44,6 +44,8 @@ export interface DbaGrant {
   /** The credential's revocation status-list entry. */
   status: { uri: string; idx: number };
   allows(action: DbaAction, topic?: string): boolean;
+  /** Does some grant allow one of these actions on some resource (whatever the resource)? */
+  holdsAny(actions: readonly DbaAction[]): boolean;
 }
 
 export const dbaIssuer = (env: Env) => (env.DBA_ISSUER || DEFAULT_ISSUER).replace(/\/$/, "");
@@ -162,7 +164,7 @@ export async function authenticateDba(req: Request, env: Env): Promise<Principal
     deviceId: id,
     transports: row.allow_transports ? JSON.parse(row.allow_transports) : null,
     denyTransports: row.deny_transports ? JSON.parse(row.deny_transports) : null,
-    dba: { dbaAccount: r.dbaAccount, credentialId: r.credentialId, status: r.payload.status.status_list, allows: await grantChecker(env, auth, r, accountId) },
+    dba: dbaGrant(r, await grantChecker(env, auth, r, accountId)),
   };
 }
 
@@ -182,13 +184,27 @@ export function resolveGrants(grants: unknown, handle: string | null): unknown {
   });
 }
 
+function dbaGrant(r: Authenticated, checked: { allows: DbaGrant["allows"]; grants: unknown }): DbaGrant {
+  // Every resource a grant names stands for itself ("prefix*" by its prefix), so trying each one
+  // (and none, for grants on every resource) finds a grant that passes on some resource.
+  const candidates: (string | undefined)[] = [undefined];
+  for (const g of Array.isArray(checked.grants) ? (checked.grants as Grant[]) : []) {
+    for (const res of Array.isArray(g?.resources) ? g.resources : []) if (typeof res === "string") candidates.push(res.endsWith("*") ? res.slice(0, -1) : res);
+  }
+  const { allows } = checked;
+  return {
+    dbaAccount: r.dbaAccount, credentialId: r.credentialId, status: r.payload.status.status_list, allows,
+    holdsAny: (actions) => actions.some((a) => candidates.some((res) => allows(a, res))),
+  };
+}
+
 /** Decides one action on one topic for a verified credential, with "@me/" resolved. */
-async function grantChecker(env: Env, auth: SiteAuth, r: Authenticated, accountId: string): Promise<DbaGrant["allows"]> {
+async function grantChecker(env: Env, auth: SiteAuth, r: Authenticated, accountId: string): Promise<{ allows: DbaGrant["allows"]; grants: unknown }> {
   const usesMe = Array.isArray(r.payload.grants) && JSON.stringify(r.payload.grants).includes(`"${ME_PREFIX}`);
-  if (!usesMe) return (action, topic) => auth.allows(r, action, topic);
+  if (!usesMe) return { allows: (action, topic) => auth.allows(r, action, topic), grants: r.payload.grants };
   const handle = (await getAccount(env, accountId))?.handle ?? null;
   const resolved: Authenticated = { ...r, payload: { ...r.payload, grants: resolveGrants(r.payload.grants, handle) as DbaPayload["grants"] } };
-  return (action, topic) => auth.allows(resolved, action, topic);
+  return { allows: (action, topic) => auth.allows(resolved, action, topic), grants: resolved.payload.grants };
 }
 
 /** Throws unless a DBA device's grants allow this action on this topic (other principals pass). */

@@ -26,7 +26,10 @@ publish header, `Last-Event-ID`, and `If-None-Match`. Responses expose `X-Cost-M
 ## Namespaces
 
 An app gets a **namespace** in your account rather than every topic: its topics are
-`@<handle>/<ns>_<name>`, and its grants name the pattern `@me/<ns>_*`.
+`@<handle>/<ns>_<name>`, and its grants name the pattern `@me/<ns>_*`. The app learns the handle
+from `GET /v1/whoami`, which answers `{"handle": "alice"}` (or `{"handle": null}` while the account
+has none) to any device holding a `subetha:` action, and nothing else about the account. Like every
+API call it costs one `api_request` (`X-Cost-Micros`), so the app should keep the answer.
 
 | Grant resource | Means | Matches | Doesn't match |
 |---|---|---|---|

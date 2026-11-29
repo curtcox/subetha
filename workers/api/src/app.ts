@@ -5,7 +5,7 @@ import { canonicalize, COVERED_REQUEST_HEADERS, isTopic, validateEnvelope, ulid,
 import { actionPriceMicros, topupSplit, tierFor, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { accountTier, accountTransportsOf, audit, autoCreateOwnerFor, createAccount, flushAccountTopicLeases, getAccount, invalidateAccount, recomputeAccountTopups12mo, recordTopic, syncAccountPaused, syncAccountTier, syncAccountTopics, validateHandle, validatePolicy } from "./accounts.ts";
-import { actorOf, authenticate, callerOf, invalidateToken, isPublishableScope, newTokenSecret, requireAdmin, requireTopics, scopeAllows, validateScopes, validateTransports } from "./auth.ts";
+import { actorOf, authenticate, callerOf, invalidateToken, isPublishableScope, newTokenSecret, requireAccount, requireAdmin, requireTopics, scopeAllows, validateScopes, validateTransports } from "./auth.ts";
 import { EMAIL_RE } from "./delivery/email.ts";
 import { sha256Hex } from "./crypto.ts";
 import { parseCidr } from "./ip.ts";
@@ -20,7 +20,7 @@ import { registerControlRoutes, syncAccountEndpoints } from "./control.ts";
 import { DEST_PRICES_KEY, INTL_COUNTRIES, parseCountries, type DestinationPrices } from "./delivery/destinations.ts";
 import { mcpInternalSecret, mcpChallenge, registerMcp, takeMcpPrincipal } from "./mcp.ts";
 import { registerPaymentRoutes } from "./payments.ts";
-import { registerKeyRoutes } from "./keys.ts";
+import { meterApiRequest, registerKeyRoutes } from "./keys.ts";
 import { registerDbaRoutes, requireDbaGrant } from "./dba.ts";
 import { registerDbaSigninRoutes } from "./dba-signin.ts";
 import { USAGE_LABELS } from "./usage.ts";
@@ -179,6 +179,21 @@ app.get("/v1/status", async (c) => {
 app.get("/v1/config", (c) => c.json({ environment: c.env.ENVIRONMENT, clerk_publishable_key: c.env.CLERK_PUBLISHABLE_KEY ?? null, vapid_public_key: c.env.VAPID_PUBLIC_KEY ?? null }));
 
 // ---------------- accounts ----------------
+// The account's handle, and nothing else, for any caller that acts for the account: API tokens of
+// any scope, signed-in users, enrolled devices, and devicebasedauth.org devices holding any
+// subetha action (a static web app needs the handle to name its topics, "@<handle>/<ns>_<name>").
+// Metered as one api_request (PLAN §8 rule 0).
+app.get("/v1/whoami", async (c) => {
+  const p = await principal(c);
+  const id = requireAccount(p);
+  if (p.kind === "device" && p.dba && !p.dba.holdsAny(["publish", "subscribe", "notify"])) {
+    throw new ApiError("forbidden", "this devicebasedauth.org credential holds no subetha action (publish, subscribe or notify)");
+  }
+  const price = await meterApiRequest(c.env, id, p, "whoami");
+  const acct = await getAccount(c.env, id);
+  return c.json({ handle: acct?.handle ?? null }, 200, { "x-cost-micros": String(price), "cache-control": "no-store" });
+});
+
 app.get("/v1/account", async (c) => {
   const id = requireAdmin(await principal(c));
   const acct = await getAccount(c.env, id);

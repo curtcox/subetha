@@ -17,7 +17,7 @@ in test mode), `http://localhost:8787` (`wrangler dev`).
 | Subscribe (ntfy) | `GET /{topics}/json`, `/sse`, `/raw`, `/ws`, `/auth`; `?poll=1`, `since`, `priority`, `tags` |
 | Meta | `GET /v1/health`, `/v1/status`, `/v1/prices`, `/v1/prices/destinations`, `/v1/config` |
 | Sign-in | `POST /v1/dba/signin/start`, `/v1/dba/signin/finish`, `GET /auth/dba/callback` (devicebasedauth.org) |
-| Account & billing | `GET`/`POST`/`PATCH /v1/account`, `GET /v1/balance`, `/v1/ledger`, `/v1/usage`, `/v1/audit`, `/v1/payments`, `/v1/payments/{id}/receipt`, `POST /v1/billing/checkout` |
+| Account & billing | `GET /v1/whoami` (just the handle; tokens of any scope and DBA devices), `GET`/`POST`/`PATCH /v1/account`, `GET /v1/balance`, `/v1/ledger`, `/v1/usage`, `/v1/audit`, `/v1/payments`, `/v1/payments/{id}/receipt`, `POST /v1/billing/checkout` |
 | Tokens | `GET`/`POST /v1/tokens`, `DELETE /v1/tokens/{id}` |
 | Topics | `GET /v1/topics`, `GET`/`PUT`/`DELETE /v1/topics/{topic}` |
 | Traces & acks | `GET /v1/traces/{id}?topic=`, `POST /v1/ack` |
