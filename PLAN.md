@@ -455,3 +455,7 @@ Monthly-cap limitation: new spend-limited grants cannot attach an unrestricted E
 they must keep using DBA requests. Legacy keys attached before cap enforcement carry only
 credential/status metadata, so their original budget still needs a migration/re-approval
 strategy. J1's direct DBA requests are covered; this legacy attachment gap remains open.
+
+CI follow-up: Rust now implements and executes the existing `scopes.json` topic-pattern and
+@me vectors, which were added before this rollout but left uncovered in the Rust port.
+Joined service readiness is advertised in discovery only by supporting deployments.

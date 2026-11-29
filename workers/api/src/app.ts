@@ -291,7 +291,7 @@ app.patch("/v1/account", async (c) => {
   return c.json(updated);
 });
 
-app.get("/.well-known/dba-site.json", (c) => c.json({"name": "subetha.us", "namespace": "subetha", "origin": "https://subetha.us", "summary_url": "https://subetha.us/v1/dba/summary", "openapi_url": "https://subetha.us/openapi.json", "llms_url": "https://subetha.us/llms.txt", "mcp_url": "https://subetha.us/mcp", "link_url": "https://subetha.us/console/#tab=devices", "deposit_url": "https://subetha.us/console/#tab=billing", "events_jwks_url": null}));
+app.get("/.well-known/dba-site.json", (c) => c.json({"name": "subetha.us", "namespace": "subetha", "origin": "https://subetha.us", "summary_url": "https://subetha.us/v1/dba/summary", "openapi_url": "https://subetha.us/openapi.json", "llms_url": "https://subetha.us/llms.txt", "mcp_url": "https://subetha.us/mcp", "link_url": "https://subetha.us/console/#tab=devices", "deposit_url": "https://subetha.us/console/#tab=billing", "events_jwks_url": null, "service_tokens": ["joined-view"]}));
 
 app.get("/v1/dba/summary", async (c) => {
   const p = await principal(c);

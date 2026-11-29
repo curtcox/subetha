@@ -15,6 +15,7 @@ use subetha_core::envelope::validate_envelope;
 use subetha_core::sign::{sign_map, signing_input, verify_map, DeviceKey};
 use subetha_core::request::{headers_to_sign, sign_request, signing_input_v2};
 use subetha_core::topic::is_topic;
+use subetha_core::scope::{is_topic_pattern, topic_pattern_matches, resolve_me_resource};
 use subetha_core::Envelope;
 
 fn vectors_dir() -> PathBuf {
@@ -46,7 +47,7 @@ fn every_vector_file_is_covered() {
         .filter(|n| n.ends_with(".json"))
         .collect();
     names.sort();
-    assert_eq!(names, ["canonical.json", "e2ee.json", "edge.json", "requests.json", "signatures.json", "topics.json"], "new vector file: add checks for it");
+    assert_eq!(names, ["canonical.json", "e2ee.json", "edge.json", "requests.json", "scopes.json", "signatures.json", "topics.json"], "new vector file: add checks for it");
 }
 
 #[test]
@@ -328,5 +329,19 @@ fn request_signing_vectors() {
         let r = sign_request(&key, method, host, pq, time, nonce, body, &headers).unwrap();
         assert_eq!(r.signed_headers, c["signed_headers"].as_str().unwrap(), "{name}");
         assert_eq!(r.signature, c["signature"].as_str().unwrap(), "{name}");
+    }
+}
+
+
+#[test]
+fn scope_vectors() {
+    let v = load("scopes.json");
+    for value in arr(&v, "valid") { assert!(is_topic_pattern(value.as_str().unwrap())); }
+    for value in arr(&v, "invalid") { assert!(!is_topic_pattern(value.as_str().unwrap())); }
+    for case in arr(&v, "matches") {
+        assert_eq!(topic_pattern_matches(case["pattern"].as_str().unwrap(), case["topic"].as_str().unwrap()), case["match"].as_bool().unwrap(), "{case}");
+    }
+    for case in arr(&v, "me") {
+        assert_eq!(resolve_me_resource(case["resource"].as_str().unwrap(), case["handle"].as_str()), case["resolved"].as_str().map(String::from), "{case}");
     }
 }

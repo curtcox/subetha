@@ -36,6 +36,7 @@ pub mod routing;
 pub mod sign;
 pub mod store;
 pub mod topic;
+pub mod scope;
 pub mod transport;
 pub mod ulid;
 
