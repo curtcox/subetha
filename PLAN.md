@@ -449,4 +449,4 @@ unfunded reads may therefore fail; DBA preserves stale cached data. Monthly DBA 
 reach the shared ledger through credential/month token identities, including reservations and
 topic-owned leases. Refundability stays conservatively false while Terms §2 is undecided.
 Held balance is the ledger reservation amount; rent is charged daily, not accrued in this
-account ledger. Further phases follow DBA's `todo/joined_accounts.md`.
+account ledger. J8 site discovery is published. Further phases follow DBA's `todo/joined_accounts.md`.

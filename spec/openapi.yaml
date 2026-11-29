@@ -515,6 +515,14 @@ paths:
               schema: { type: object, additionalProperties: true }
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /.well-known/dba-site.json:
+    get:
+      tags: [meta]
+      summary: Cross-site DBA interface discovery
+      security: []
+      responses:
+        '200':
+          description: Site namespace and summary, link, deposit and interface URLs.
   /v1/dba/summary:
     get:
       tags: [account]

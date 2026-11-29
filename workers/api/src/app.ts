@@ -291,6 +291,8 @@ app.patch("/v1/account", async (c) => {
   return c.json(updated);
 });
 
+app.get("/.well-known/dba-site.json", (c) => c.json({"name": "subetha.us", "namespace": "subetha", "origin": "https://subetha.us", "summary_url": "https://subetha.us/v1/dba/summary", "openapi_url": "https://subetha.us/openapi.json", "llms_url": "https://subetha.us/llms.txt", "mcp_url": "https://subetha.us/mcp", "link_url": "https://subetha.us/console/#tab=devices", "deposit_url": "https://subetha.us/console/#tab=billing", "events_jwks_url": null}));
+
 app.get("/v1/dba/summary", async (c) => {
   const p = await principal(c);
   const id = requireAccount(p);
@@ -307,7 +309,7 @@ app.get("/v1/dba/summary", async (c) => {
   return c.json({ site: "subetha.us", account: id, handle: acct.handle, status: flags?.frozen_since ? "frozen" : acct.paused ? "paused" : "active",
     balance_microdollars: summary.available, held_microdollars: summary.reserved, spent_today_microdollars: summary.spentToday, spent_month_microdollars: summary.spentMonth,
     caps: { daily_microdollars: acct.daily_cap_micros, monthly_microdollars: acct.monthly_cap_micros ?? null }, tier: tierFor(PRICES, acct.topups_12mo_micros), refundable: false,
-    links: { dashboard: "https://subetha.us/console/", deposit: "https://subetha.us/console/#billing" }, as_of: new Date().toISOString(), cost_microdollars: cost });
+    links: { dashboard: "https://subetha.us/console/", deposit: "https://subetha.us/console/#tab=billing" }, as_of: new Date().toISOString(), cost_microdollars: cost });
 });
 
 app.get("/v1/balance", async (c) => {
