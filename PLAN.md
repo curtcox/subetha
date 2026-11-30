@@ -470,3 +470,11 @@ until attached again with a current credential. Existing keys/data are kept. Unb
 credentials are also tracked by credential/month, preparing per-app spend summaries.
 
 Joined J5: bounded `credentials` summary filters expose the current UTC-month counters shared by direct DBA requests and attached signing keys. Discovery advertises credential_spend_version 1.
+
+Joined J5 recurring rent: direct DBA device rows now retain current approval caps and expiry.
+Daily rent shares the credential/month ledger counter, deduplicates attached signing keys, and
+includes the device’s owned push endpoints. Expired/revoked/missing approvals and exhausted caps
+stop those local devices, close their streams and remove their push endpoints; unrelated owner
+resources are not frozen by a grant refusal. Insufficient account funds keep the existing freeze
+policy. Legacy rows without approval metadata need a fresh authenticated request before metering.
+Recurring readiness remains disabled pending the remaining retention/lease and pricing audit.

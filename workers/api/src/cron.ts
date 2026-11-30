@@ -1,3 +1,4 @@
+import { meterDbaRent } from "./dba-rent.ts";
 // Scheduled jobs (PLAN §7, §8, §14): rent metering, freeze/cleanup, reconciliation, Twilio
 // repricing, and the nightly D1 backup.
 import { livePriceMicros, rentNanos, tierFor, type PriceTable, type SkuPrice } from "@subetha/pricing";
@@ -65,13 +66,14 @@ export async function refreshVolumeTiers(env: Env, now: number) {
  */
 export async function meterRent(env: Env, now: number) {
   const day = new Date(now).toISOString().slice(0, 10);
+  const delegated = await meterDbaRent(env, now);
   const { results } = await env.DB.prepare(
     `SELECT a.id, a.email, a.frozen_since, a.topups_12mo_micros,
-      (SELECT COUNT(DISTINCT COALESCE(d.dba_device, d.id)) FROM devices d WHERE d.account_id = a.id AND d.revoked_at IS NULL) AS devices,
-      (SELECT COUNT(*) FROM endpoints e WHERE e.account_id = a.id AND e.verified_at IS NOT NULL) AS endpoints
+      (SELECT COUNT(DISTINCT COALESCE(d.dba_device, d.id)) FROM devices d WHERE d.account_id = a.id AND d.revoked_at IS NULL AND d.dba_device IS NULL AND d.dba_credential IS NULL) AS devices,
+      (SELECT COUNT(*) FROM endpoints e WHERE e.account_id = a.id AND e.verified_at IS NOT NULL AND e.owner_device IS NULL) AS endpoints
      FROM accounts a`).all<{ id: string; email: string | null; frozen_since: number | null; topups_12mo_micros: number; devices: number; endpoints: number }>();
   for (const a of results) {
-    if (!a.devices && !a.endpoints) {
+    if (!a.devices && !a.endpoints && !delegated.has(a.id)) {
       if (a.frozen_since) {
         await env.DB.prepare("UPDATE accounts SET frozen_since = NULL WHERE id = ?").bind(a.id).run();
         await invalidateAccount(env, a.id);
@@ -83,7 +85,7 @@ export async function meterRent(env: Env, now: number) {
     const epNanos = rentNanos(PRICES, "endpoint_day", a.endpoints, tier);
     const micros = Math.ceil((devNanos + epNanos) / 1000);
     // Rent bypasses user pause and spend caps (checking balance only) so funded paused accounts aren't frozen/deleted.
-    const r = await accountStub(env, a.id).charge(micros, `rent:${day}`, null, {}, true, "sku=rent", true);
+    const r = delegated.get(a.id)?.failure ?? (micros ? await accountStub(env, a.id).charge(micros, `rent:${day}`, null, {}, true, "sku=rent", true) : { ok: true });
     if (r.ok) {
       if (a.devices) emitMetric(env, { accountId: a.id, event: "rent", sku: "device_day", revenueMicros: Math.ceil(devNanos / 1000), units: a.devices });
       if (a.endpoints) emitMetric(env, { accountId: a.id, event: "rent", sku: "endpoint_day", revenueMicros: Math.ceil(epNanos / 1000), units: a.endpoints });

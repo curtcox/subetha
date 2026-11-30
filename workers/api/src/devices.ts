@@ -151,7 +151,8 @@ function publicDevice(d: Record<string, unknown>) {
   };
 }
 
-async function closeDeviceStreams(env: Env, accountId: string, deviceId: string, reason: string) {
+/** Close active streams when a device loses its local authority. */
+export async function closeDeviceStreams(env: Env, accountId: string, deviceId: string, reason: string) {
   const { results } = await env.DB.prepare("SELECT name FROM topics WHERE owner_account_id = ?").bind(accountId).all<{ name: string }>();
   for (const r of results) await topicStub(env, r.name).closeDevice(deviceId, 4403, reason);
 }
