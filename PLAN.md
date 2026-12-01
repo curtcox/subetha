@@ -484,3 +484,6 @@ Joined J7 trigger preset: webhook endpoints with `format:cronly` accept Cronly's
 JSON envelope and hide both credentials from listings. Normal paid webhook delivery and endpoint
 rent apply. A strict local-only loopback transport supports real four-Worker acceptance;
 production ignores that override. Site producers/consent/token delivery remain in the DBA plan.
+
+J7 CI follow-up: register the Cronly guide in the site navigation; all docs are required in NAV.
+Full builds now check this alongside the preset tests.
