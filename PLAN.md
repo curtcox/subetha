@@ -518,3 +518,34 @@ refused amount is known, `required_microdollars`; `/v1/ledger` takes an opaque `
 `after`) and returns `next_cursor`. `Idempotency-Key` now also covers the other billable POSTs
 (`POST /v1/endpoints` with its verification message, `POST /v1/endpoints/:id/test`; per account, one
 day, migration 0024), and the topic owner's balance refusals carry `required_microdollars`.
+
+
+Production onboarding (2026-12-01): created the **SubEtha** Clerk application
+`app_3MtN0BPenqSRS3dB0KbRuQXlLZH`, production instance `ins_3MtN3afFy5Mg2tkdgWggGwq9Bhf`,
+for `subetha.us` (email sign-in). Public Clerk configuration is versioned in the production vars;
+JWKS defaults to the issuer's standard endpoint. The console loads Clerk's SDK/UI from its own
+Frontend API domain, reacts to session changes, refreshes JWTs per request and leaves DBA usable
+when Clerk fails. A DBA customer can add a verified personal Clerk session under Devices
+(`GET`/`POST /v1/clerk/link`); Clerk-first customers use the existing DBA link flow. Both reach
+one account without moving funds or merging existing accounts. API tests cover proof requirements,
+conflicts and races; browser tests cover signup, provider failures, renewal and linked sign-ins.
+See `infra/production-onboarding.md` for rollout and live acceptance checks.
+
+Production rollout verified December 1: Worker `f7ee6d2d-fe17-43c6-aa1d-010dbb623df3`,
+D1 migrations 0019–0024 applied, live Clerk UI rendered, existing DBA account/link preserved,
+and a signed Clerk sample webhook delivered successfully. Validation: 369 API, 33 browser,
+28 site and 134 spec tests passed; workspace typechecks passed. Account-holder Clerk linking
+and a real Stripe top-up are the remaining live acceptance checks.
+
+Google/GitHub invitation login (2026-12-01): following hashbin CL3/CL16, SubEtha's Clerk
+production instance now uses Invite-only access mode (`restricted`), with Google and GitHub
+both enabled for signup/sign-in using separate custom production OAuth clients. Google project
+`subetha-516423` is In production; GitHub OAuth app `4073313` uses the exact Clerk callback.
+Scopes are identity/email/profile only. DBA signup/admission remains unchanged (owner confirmed).
+The console explains invitations using a display-only `CLERK_SIGNUP_MODE` hint; Clerk enforces
+admission. A fresh production browser shows both social buttons without a public signup link.
+Account-holder invited/uninvited OAuth acceptance and the live top-up remain to be checked.
+
+Invitation UI rollout: Worker `0469af75-2b2c-4db7-8377-d0bf855762be`. Verification for this
+increment: workspace typechecks, 9 Clerk/DBA browser tests, 11 session/linking/sign-in API tests,
+28 site and 134 spec tests passed. Production config advertises `clerk_signup_mode=restricted`.

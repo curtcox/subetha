@@ -399,6 +399,7 @@ paths:
                 properties:
                   environment: { enum: [local, staging, production] }
                   clerk_publishable_key: { type: [string, "null"] }
+                  clerk_signup_mode: { type: [string, "null"], enum: [public, restricted, waitlist, null], description: Display hint only; the Clerk instance enforces signup admission. }
                   vapid_public_key:
                     type: [string, "null"]
                     description: Web Push application server key (base64url). Present once Web Push is configured.
@@ -1760,6 +1761,49 @@ paths:
                   http: { const: 410 }
                   message: { type: string }
                   docs: { type: string }
+  /v1/clerk/link:
+    get:
+      operationId: getClerkLink
+      tags: [devices]
+      summary: Check whether this account has Clerk sign-in
+      responses:
+        "200":
+          description: Clerk link (admin only)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [linked, clerk_id]
+                properties:
+                  linked: { type: boolean }
+                  clerk_id: { type: [string, "null"] }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: linkClerk
+      tags: [devices]
+      summary: Add Clerk sign-in to the current account
+      description: >-
+        Requires the current account's admin credential and a verified personal Clerk browser
+        session. OAuth tokens, devices and agent browsers cannot link accounts. Existing Clerk
+        sign-ins cannot be replaced or merged with another account. A repeated identical link is
+        idempotent. No token is stored and no email-based matching is performed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clerk_session_token]
+              properties:
+                clerk_session_token: { type: string, maxLength: 16384, writeOnly: true }
+      responses:
+        "200": { description: Clerk linked; balance, handle and resources are preserved }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
   /v1/dba/link:
     get:
       tags: [devices]

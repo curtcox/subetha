@@ -7,15 +7,16 @@ interface Jwk { kid: string; kty: string; n: string; e: string; alg?: string }
 let jwksCache: { at: number; keys: Jwk[]; src: string } | null = null;
 
 async function getJwks(env: Env, forceRefresh = false): Promise<Jwk[]> {
-  if (env.CLERK_JWKS) return (JSON.parse(env.CLERK_JWKS) as { keys: Jwk[] }).keys;
-  if (!env.CLERK_JWKS_URL) return [];
+  if (env.ENVIRONMENT === "local" && env.CLERK_JWKS) return (JSON.parse(env.CLERK_JWKS) as { keys: Jwk[] }).keys;
+  const url = env.CLERK_JWKS_URL ?? (env.CLERK_ISSUER ? `${env.CLERK_ISSUER.replace(/\/$/, "")}/.well-known/jwks.json` : null);
+  if (!url) return [];
   const now = Date.now();
-  const freshEnough = jwksCache && jwksCache.src === env.CLERK_JWKS_URL && now - jwksCache.at < (forceRefresh ? 60_000 : 3_600_000);
+  const freshEnough = jwksCache && jwksCache.src === url && now - jwksCache.at < (forceRefresh ? 60_000 : 3_600_000);
   if (freshEnough) return jwksCache!.keys;
-  const r = await fetch(env.CLERK_JWKS_URL);
+  const r = await fetch(url);
   if (!r.ok) throw new Error(`JWKS fetch failed: ${r.status}`);
   const keys = ((await r.json()) as { keys: Jwk[] }).keys;
-  jwksCache = { at: now, keys, src: env.CLERK_JWKS_URL };
+  jwksCache = { at: now, keys, src: url };
   return keys;
 }
 
@@ -55,6 +56,7 @@ export const isOAuthAccessToken = (c: ClerkClaims) => c.typ?.toLowerCase() === "
 
 /** Returns verified claims, or null if the token is not a valid Clerk session for this instance. */
 export async function verifyClerkJwt(token: string, env: Env, nowSec = Math.floor(Date.now() / 1000)): Promise<ClerkClaims | null> {
+  if (!env.CLERK_ISSUER) return null;
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   try {
@@ -67,9 +69,9 @@ export async function verifyClerkJwt(token: string, env: Env, nowSec = Math.floo
     const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, base64urlDecode(parts[2]!) as BufferSource, utf8.encode(`${parts[0]}.${parts[1]}`) as BufferSource);
     if (!ok) return null;
     const claims: ClerkClaims = { ...b64urlJson<ClerkClaims>(parts[1]!), typ: header.typ };
-    if (env.CLERK_ISSUER && claims.iss !== env.CLERK_ISSUER) return null;
-    if (typeof claims.exp !== "number" || claims.exp < nowSec - 5) return null;
-    if (claims.nbf && claims.nbf > nowSec + 5) return null;
+    if (claims.iss !== env.CLERK_ISSUER || typeof claims.sub !== "string" || !claims.sub.trim()) return null;
+    if (typeof claims.exp !== "number" || !Number.isFinite(claims.exp) || claims.exp < nowSec - 5) return null;
+    if (claims.nbf !== undefined && (typeof claims.nbf !== "number" || !Number.isFinite(claims.nbf) || claims.nbf > nowSec + 5)) return null;
     // azp is the browser origin of a session; OAuth access tokens are bound by audience instead (oauth.ts).
     if (!isOAuthAccessToken(claims) && env.CLERK_AUTHORIZED_PARTIES && claims.azp && !env.CLERK_AUTHORIZED_PARTIES.split(",").map((s) => s.trim()).filter(Boolean).includes(claims.azp)) return null;
     return claims;

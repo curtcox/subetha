@@ -31,7 +31,7 @@ export function registerDbaSigninRoutes(app: Hono<Vars>, _principal: PrincipalFn
     try { begun = await oidcClient(c.env).begin({ scope: "openid" }); } catch (e) { throw new ApiError("provider_unavailable", `devicebasedauth.org is unavailable: ${(e as Error).message}`); }
     await c.env.DB.prepare("INSERT INTO dba_signin_states (state, nonce, verifier, expires_at) VALUES (?, ?, ?, ?)")
       .bind(begun.state.state, begun.state.nonce, begun.state.verifier, now + SIGNIN_TTL_MS).run();
-    return c.json({ url: begun.url, expires_in: SIGNIN_TTL_MS / 1000 });
+    return c.json({ url: begun.url, expires_in: SIGNIN_TTL_MS / 1000 }, 200, { "cache-control": "no-store" });
   });
 
   app.post("/v1/dba/signin/finish", async (c) => {
@@ -71,6 +71,6 @@ export function registerDbaSigninRoutes(app: Hono<Vars>, _principal: PrincipalFn
     await c.env.DB.prepare("INSERT INTO tokens (id, account_id, secret_hash, name, scopes, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .bind(t.id, accountId, t.hash, "Console sign-in (devicebasedauth.org)", JSON.stringify(["admin"]), now + SESSION_TTL_MS, now).run();
     await audit(c.env, accountId, actor, "account.signin", { via: "devicebasedauth.org", token: t.id });
-    return c.json({ token: t.token, expires_at: now + SESSION_TTL_MS, account_id: accountId, dba_account: dbaAccount, created });
+    return c.json({ token: t.token, expires_at: now + SESSION_TTL_MS, account_id: accountId, dba_account: dbaAccount, created }, 200, { "cache-control": "no-store" });
   });
 }

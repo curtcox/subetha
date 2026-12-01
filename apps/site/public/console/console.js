@@ -12,13 +12,16 @@ let client = null;
 let me = null;
 let sub = null;
 let clerk = null;
+let clerkSessionRejected = false;
 
 function store(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }
 function load(k) { try { return localStorage.getItem(k); } catch { return null; } }
 
 async function getToken() {
-  if (clerk?.session) return clerk.session.getToken();
-  return load("subetha.token");
+  const token = load("subetha.token");
+  if (token) return token;
+  if (clerk?.session && !clerkSessionRejected) return clerk.session.getToken();
+  return null;
 }
 
 // E2EE topic keys this console uses: topic → { kid, key (base64url) }. Kept in memory, and in
@@ -66,22 +69,55 @@ async function makeClient() {
 }
 
 async function init() {
-  const cfg = await fetch("/v1/config").then((r) => r.json()).catch(() => ({}));
+  // Process DBA's callback even when Clerk cannot load.
+  const hash = new URLSearchParams(location.hash.slice(1));
+  if (hash.has("dba-signin")) await finishDbaSignin(hash).catch(() => {
+    $("dbaSigninMsg").textContent = "Could not finish signing in. Please try again.";
+  });
+  const cfg = await fetch("/v1/config").then((r) => {
+    if (!r.ok) throw new Error("configuration unavailable");
+    return r.json();
+  }).catch(() => {
+    $("authMsg").textContent = "Sign-in configuration is unavailable. Reload to try again.";
+    return {};
+  });
+  $("clerkInviteNotice").hidden = !(cfg.clerk_publishable_key && cfg.clerk_signup_mode === "restricted");
   if (cfg.clerk_publishable_key) {
-    await new Promise((res, rej) => {
-      const s = document.createElement("script");
-      s.src = "https://cdn.jsdelivr.net/npm/@clerk/clerk-js@5.99.0/dist/clerk.browser.js";
-      s.setAttribute("data-clerk-publishable-key", cfg.clerk_publishable_key);
-      s.onload = res; s.onerror = rej;
-      document.head.appendChild(s);
-    }).catch(() => {});
-    if (window.Clerk) {
+    try {
+      const host = atob(cfg.clerk_publishable_key.split("_")[2]).replace(/\$$/, "");
+      if (!/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/i.test(host)) throw new Error("invalid Clerk domain");
+      const script = (src, publishableKey) => new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = src;
+        s.async = true;
+        s.crossOrigin = "anonymous";
+        if (publishableKey) s.setAttribute("data-clerk-publishable-key", publishableKey);
+        const timer = setTimeout(() => reject(new Error("Clerk script timed out")), 15_000);
+        s.onload = () => { clearTimeout(timer); resolve(); };
+        s.onerror = () => { clearTimeout(timer); reject(new Error("Clerk script unavailable")); };
+        document.head.appendChild(s);
+      });
+      await Promise.all([
+        script(`https://${host}/npm/@clerk/ui@1/dist/ui.browser.js`),
+        script(`https://${host}/npm/@clerk/clerk-js@6/dist/clerk.browser.js`, cfg.clerk_publishable_key),
+      ]);
+      await window.Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor },
+        signInFallbackRedirectUrl: "/console/", signUpFallbackRedirectUrl: "/console/" });
       clerk = window.Clerk;
-      await clerk.load();
+      // Refresh on sign-in, sign-out and organization switches. A reload also clears the
+      // previous account's streams and rendered data. JWT renewal keeps the same session.
+      let identity = `${clerk.session?.id ?? ""}:${clerk.organization?.id ?? ""}`;
+      clerk.addListener(({ session, organization }) => {
+        const next = `${session?.id ?? ""}:${organization?.id ?? ""}`;
+        if (next === identity) return;
+        identity = next;
+        if (!load("subetha.token")) location.reload();
+        else loadClerkLink();
+      });
+    } catch {
+      $("authMsg").textContent = "Clerk sign-in is unavailable. Reload to try again, or sign in with devicebasedauth.org.";
     }
   }
-  const hash = new URLSearchParams(location.hash.slice(1));
-  if (hash.has("dba-signin")) await finishDbaSignin(hash);
   await refresh();
 }
 
@@ -103,26 +139,46 @@ async function finishDbaSignin(hash) {
   store("subetha.token", j.token);
 }
 $("dbaSignin").onclick = async () => {
-  const r = await fetch("/v1/dba/signin/start", { method: "POST" });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) { $("dbaSigninMsg").textContent = `${j.error ?? "error"}: ${j.message ?? r.status}`; return; }
-  session(DBA_SIGNIN_STATE, new URL(j.url).searchParams.get("state"));
-  location.assign(j.url);
+  $("dbaSignin").disabled = true;
+  $("dbaSigninMsg").textContent = "";
+  try {
+    const r = await fetch("/v1/dba/signin/start", { method: "POST" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.message ?? `Sign-in failed (${r.status})`);
+    const state = new URL(j.url).searchParams.get("state");
+    if (!state || session(DBA_SIGNIN_STATE, state) !== state) throw new Error("Allow session storage in this browser to sign in.");
+    location.assign(j.url);
+  } catch (e) {
+    $("dbaSigninMsg").textContent = e.message || "Could not start signing in. Please try again.";
+  } finally {
+    $("dbaSignin").disabled = false;
+  }
 };
 
 async function refresh() {
+  me = null;
+  $("app").hidden = true;
+  $("create").hidden = true;
+  $("who").textContent = "";
+  $("bal").textContent = "";
+  $("held").hidden = true;
   client = await makeClient();
   $("signin").hidden = !!client;
-  $("signout").hidden = !client;
+  $("signout").hidden = !client && !clerk?.session;
   if (!client) {
-    if (clerk) clerk.mountSignIn($("clerk-signin"));
+    if (clerk && !clerk.session) clerk.mountSignIn($("clerk-signin"), { routing: "hash", forceRedirectUrl: "/console/", signUpForceRedirectUrl: "/console/" });
     return;
   }
   try {
     me = await client.account();
   } catch (e) {
     if (e.code === "not_found") { $("create").hidden = false; return; }
-    if (e.code === "unauthorized") { store("subetha.token", null); return refresh(); }
+    if (e.code === "unauthorized") {
+      store("subetha.token", null);
+      clerkSessionRejected = true;
+      $("authMsg").textContent = "Your session was not accepted. Sign out and sign in again, or use another sign-in method.";
+      return refresh();
+    }
     throw e;
   }
   // Accounts made by signing in with devicebasedauth.org start without a handle.
@@ -146,12 +202,21 @@ function showBalance(a) {
   $("held").textContent = held ? ` + ${usd(held)} held` : "";
 }
 
-$("tokenBtn").onclick = () => { store("subetha.token", $("tokenInput").value.trim()); refresh(); };
+$("tokenBtn").onclick = () => { store("subetha.token", $("tokenInput").value.trim()); location.reload(); };
 $("signout").onclick = async () => { store("subetha.token", null); if (clerk) await clerk.signOut(); location.reload(); };
 $("createBtn").onclick = async () => {
-  const handle = $("handleInput").value.trim() || undefined;
-  await (me ? client.request("PATCH", "/v1/account", { handle }) : client.request("POST", "/v1/account", { handle })).catch((e) => alert(e.message));
-  refresh();
+  const handle = $("handleInput").value.trim();
+  if (!handle) { $("createMsg").textContent = "Choose a handle to continue."; return; }
+  $("createBtn").disabled = true;
+  $("createMsg").textContent = "";
+  try {
+    await (me ? client.request("PATCH", "/v1/account", { handle }) : client.request("POST", "/v1/account", { handle }));
+    await refresh();
+  } catch (e) {
+    $("createMsg").textContent = e.message;
+  } finally {
+    $("createBtn").disabled = false;
+  }
 };
 
 /** Deep links: #tab=…, #topic=…, #dba-callback (devicebasedauth.org linking), #device, #slack=installed (Slack OAuth), #topup=ok (Stripe). */
@@ -952,6 +1017,33 @@ $("slackBind").onclick = async () => {
   } catch (e) { $("slackMsg").textContent = `${e.code}: ${e.message}`; }
 };
 
+// ---------- Clerk account linking ----------
+async function loadClerkLink() {
+  $("clerkLinkCard").hidden = !clerk;
+  if (!clerk || !client) return;
+  try {
+    const link = await client.request("GET", "/v1/clerk/link");
+    $("clerkLinkStatus").textContent = link.linked ? "Clerk is linked to this account." : "Clerk is not linked yet.";
+    $("clerkLinkBtn").hidden = link.linked;
+    $("clerkLinkBtn").textContent = clerk.session ? "Link this Clerk sign-in" : "Sign in with Clerk to link";
+  } catch (e) { $("clerkLinkMsg").textContent = e.message; }
+}
+$("clerkLinkBtn").onclick = async () => {
+  $("clerkLinkMsg").textContent = "";
+  try {
+    if (!clerk.session) {
+      clerk.openSignIn({ forceRedirectUrl: `${location.origin}/console/#tab=devices`, signUpForceRedirectUrl: `${location.origin}/console/#tab=devices` });
+      return;
+    }
+    $("clerkLinkBtn").disabled = true;
+    const token = await clerk.session.getToken();
+    await client.request("POST", "/v1/clerk/link", { clerk_session_token: token });
+    $("clerkLinkMsg").textContent = "Linked. You can now use either sign-in method for this account.";
+    await loadClerkLink();
+  } catch (e) { $("clerkLinkMsg").textContent = e.message; }
+  finally { $("clerkLinkBtn").disabled = false; }
+};
+
 // ---------- devices ----------
 function renderThisBrowser(devices) {
   syncBrowserDeviceControls();
@@ -1057,6 +1149,7 @@ $("thisDevRevoke").onclick = async () => {
 };
 
 async function loadDevices() {
+  loadClerkLink();
   loadDbaLink();
   const { devices } = await client.listDevices();
   renderThisBrowser(devices);
@@ -1210,4 +1303,8 @@ $("exSend").onclick = async () => {
   } finally { clearTimeout(timer); }
 };
 
-init().catch((e) => { console.error(e); });
+init().catch((e) => {
+  console.error(e);
+  $("signin").hidden = false;
+  $("authMsg").textContent = e.message || "Could not load the console. Reload to try again.";
+});

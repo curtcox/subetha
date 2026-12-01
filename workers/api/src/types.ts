@@ -34,6 +34,8 @@ export interface Env {
   // Clerk
   CLERK_ISSUER?: string;
   CLERK_PUBLISHABLE_KEY?: string;
+  /** Display hint only: Clerk enforces this mode in its production instance. */
+  CLERK_SIGNUP_MODE?: "public" | "restricted" | "waitlist";
   CLERK_JWKS_URL?: string;
   CLERK_JWKS?: string; // inline JWKS JSON (local/test)
   CLERK_AUTHORIZED_PARTIES?: string; // comma-separated

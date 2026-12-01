@@ -28,6 +28,7 @@ import { meterApiRequest, registerKeyRoutes } from "./keys.ts";
 import { registerDbaRoutes, requireDbaGrant } from "./dba.ts";
 import { registerSiteEventRoutes, stageSiteEvent } from "./site-event-producer.ts";
 import { registerDbaSigninRoutes } from "./dba-signin.ts";
+import { registerClerkLinkRoutes } from "./clerk-link.ts";
 import { USAGE_LABELS } from "./usage.ts";
 import { checkTelephonyCircuit, tripAccountTelephonyCircuit } from "./cron.ts";
 import { emitMetric } from "./telemetry.ts";
@@ -121,12 +122,13 @@ app.use("*", async (c, next) => {
 
 // Rate limits (PLAN §9): per identity for authenticated callers, per IP for anonymous ones.
 // Provider hooks are exempt (they're signature-checked and must not be dropped), and so are static
-// assets: one console page load is a dozen files, and serving one touches no DO, D1, or provider
+// assets and public sign-in configuration: one console page load is a dozen files,
+// and serving one touches no DO, D1, or provider
 // (a 429 would cost the same Worker invocation).
 app.use("*", async (c, next) => {
   if (c.req.header("x-subetha-mcp-internal") === mcpInternalSecret()) return next();
   const path = new URL(c.req.url).pathname;
-  if (path.startsWith("/v1/hooks/") || path === "/v1/health" || path === "/v1/status") return next();
+  if (path.startsWith("/v1/hooks/") || path === "/v1/health" || path === "/v1/status" || path === "/v1/config") return next();
   if (isAssetRequest(c.req.method, path)) return next();
   const p = await principal(c);
   const limiter = p.kind === "anonymous" ? c.env.RL_ANON : c.env.RL_AUTH;
@@ -190,7 +192,7 @@ app.get("/v1/status", async (c) => {
   const ok = d1.ok && kv.ok;
   return c.json({ ok, environment: e.ENVIRONMENT, components: { d1, kv, queue: { ok: !!e.DELIVERY }, attachments: { ok: !!e.FILES } }, transports, telephony_circuit: circuit ?? null, time: Math.floor(Date.now() / 1000) }, ok ? 200 : 503);
 });
-app.get("/v1/config", (c) => c.json({ environment: c.env.ENVIRONMENT, clerk_publishable_key: c.env.CLERK_PUBLISHABLE_KEY ?? null, vapid_public_key: c.env.VAPID_PUBLIC_KEY ?? null }));
+app.get("/v1/config", (c) => c.json({ environment: c.env.ENVIRONMENT, clerk_publishable_key: c.env.CLERK_PUBLISHABLE_KEY ?? null, clerk_signup_mode: c.env.CLERK_SIGNUP_MODE ?? null, vapid_public_key: c.env.VAPID_PUBLIC_KEY ?? null }));
 
 // ---------------- accounts ----------------
 // The account's handle, and nothing else, for any caller that acts for the account: API tokens of
@@ -738,6 +740,7 @@ registerKeyRoutes(app, principal);
 registerDbaRoutes(app, principal);
 registerSiteEventRoutes(app as never);
 registerDbaSigninRoutes(app, principal);
+registerClerkLinkRoutes(app, principal);
 registerMcp(app);
 registerConnectorRoutes(app);
 

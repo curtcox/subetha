@@ -38,6 +38,7 @@ instance, a separate Firebase project) for staging.
 | `BACKUP_RETENTION_DAYS` | integer (default `30`) | Days to retain nightly D1 backups in `BACKUPS`. |
 | `DBA_ISSUER` | default `https://devicebasedauth.org` | The devicebasedauth.org issuer whose credentials and sign-ins are accepted (`dba.ts`). The e2e tests point it at `e2e/mock-dba.mjs`. `DBA_JWKS` (inline JWKS) is honored only when `ENVIRONMENT=local` (tests); `DBA_STATUS_TTL` caps status-list caching in seconds (default 300). |
 | `DEV_BOOTSTRAP_SECRET` | `local-dev-only` | **Local only.** Enables `POST /v1/dev/bootstrap` when `ENVIRONMENT=local`. Never set it for staging or production. |
+| `CLERK_SIGNUP_MODE` | `public`, `restricted`, `waitlist` | Optional console display hint. Production is `restricted`; admission is enforced by Clerk's Invite-only access mode, not by this variable. DBA sign-in is independent. |
 
 ## Secrets
 
@@ -45,9 +46,9 @@ instance, a separate Firebase project) for staging.
 
 | Name | Where to get it |
 |---|---|
-| `CLERK_ISSUER` | Clerk dashboard → API Keys → "Frontend API URL" (e.g. `https://clerk.subetha.us`). Also advertised as the MCP authorization server. |
+| `CLERK_ISSUER` | Clerk dashboard → API Keys → "Frontend API URL" (e.g. `https://clerk.subetha.us`). Used to verify browser session JWTs; MCP advertises devicebasedauth.org. |
 | `CLERK_PUBLISHABLE_KEY` | Clerk dashboard → API Keys → Publishable key (`pk_live_…` / `pk_test_…`). Not secret; served by `GET /v1/config` to the console. |
-| `CLERK_JWKS_URL` | `<issuer>/.well-known/jwks.json`. |
+| `CLERK_JWKS_URL` | Optional override; defaults to `<CLERK_ISSUER>/.well-known/jwks.json`. |
 | `CLERK_AUTHORIZED_PARTIES` | Comma-separated origins allowed as the JWT `azp`, e.g. `https://subetha.us`. |
 | `CLERK_WEBHOOK_SECRET` | Optional. Clerk dashboard → Webhooks → endpoint `https://<host>/v1/hooks/clerk` (`user.updated`, `user.deleted`, `organization.deleted`) → Signing Secret (`whsec_…`). |
 | `CLERK_JWKS` | Inline JWKS JSON. Tests and local development only. |
@@ -57,7 +58,10 @@ instance, a separate Firebase project) for staging.
 **Clerk is optional.** The console signs people in with devicebasedauth.org directly
 (`/v1/dba/signin/*`, through the callback `https://<host>/auth/dba/callback` that devicebasedauth.org
 allows for `subetha.us`), and that needs no secrets. Set the Clerk secrets only to offer Clerk
-sign-in as well. Production `subetha.us` runs without Clerk.
+sign-in as well. Production uses the SubEtha Clerk application created December 1, 2026; its
+public issuer, publishable key and authorized origin are tracked in `wrangler.jsonc` production
+vars. No Clerk secret API key is needed for session verification. The webhook signing secret
+is stored separately in the production Worker.
 
 For "Sign in with OAuth" in MCP clients, also enable dynamic client registration for OAuth
 applications in the Clerk dashboard, so clients can register themselves.

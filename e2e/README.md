@@ -7,6 +7,9 @@ with Twilio pointed at a local mock (`mock-twilio.mjs`, on the port two above) t
 SMS and call and lists them at `GET /__calls?to=+1…`.
 devicebasedauth.org is mocked too (`mock-dba.mjs`: sign-in, linking, device credentials, and
 status lists), and the relay's `DBA_ISSUER` points at it.
+Clerk session JWTs are signed by `mock-clerk.mjs` (port four above the relay) and verified through
+its HTTP JWKS endpoint. The Clerk browser UI is stubbed in the Clerk tests; no real Clerk users
+or payments are created.
 Each test creates its own account through the local-only `/v1/dev/bootstrap` endpoint.
 
 ```bash
@@ -35,6 +38,8 @@ What's covered:
   what it sends and decrypts its inbox, the relay stores ciphertext, and the device opens the key;
 - signing in with devicebasedauth.org (against `e2e/mock-dba.mjs`): a new account picks its
   handle, and a sign-in that didn't start in the same tab is refused;
+- Clerk signup, JWT renewal, rejected sessions without retry loops, provider failures that
+  preserve DBA sign-in, and linking a DBA customer to Clerk while keeping the same account;
 - devices through devicebasedauth.org: linking from the console, a DBA device publishing within its
   grants until it's paused or revoked there, and this browser enrolling, attaching a key, signing
   messages, unwrapping E2EE keys, and revoking itself;

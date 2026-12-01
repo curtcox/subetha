@@ -27,6 +27,7 @@ export const SENSITIVE_ROUTES: ReadonlyArray<readonly [string, RegExp]> = Object
   ["POST", /^\/v1\/devices\/dba$/],
   ["POST", /^\/v1\/dba\/signin\/(start|finish)$/],
   ["POST", /^\/v1\/dba\/link\/(start|finish)$/],
+  ["POST", /^\/v1\/clerk\/link$/],
   ["POST", /^\/v1\/endpoints$/], ["POST", /^\/v1\/endpoints\/[^/]+\/verify$/], ["PATCH", /^\/v1\/endpoints\/[^/]+$/],
   ["POST", /^\/v1\/slack\/bindings$/],
   ["POST", /^\/v1\/ingest-sources$/], ["POST", /^\/v1\/ingest-sources\/[^/]+\/secret$/],

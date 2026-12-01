@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startMockTwilio } from "./mock-twilio.mjs";
 import { startMockDba } from "./mock-dba.mjs";
+import { startMockClerk } from "./mock-clerk.mjs";
 
 const port = process.argv[2] ?? "8788";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -27,6 +28,8 @@ const twilio = startMockTwilio(twilioPort);
 // devicebasedauth.org is a local mock too (mock-dba.mjs): linking, credentials, status lists.
 const dbaPort = Number(port) + 3;
 const dba = startMockDba(dbaPort);
+const clerkPort = Number(port) + 4;
+const clerk = startMockClerk(clerkPort);
 const vars = {
   BASE_URL: `http://localhost:${port}`,
   TWILIO_API_BASE: `http://localhost:${twilioPort}`,
@@ -37,9 +40,11 @@ const vars = {
   STRIPE_WEBHOOK_SECRET: "whsec_e2e",
   DBA_ISSUER: `http://localhost:${dbaPort}`,
   DBA_STATUS_TTL: "0",
+  CLERK_ISSUER: `http://localhost:${clerkPort}`,
+  CLERK_AUTHORIZED_PARTIES: `http://localhost:${port}`,
 };
 const dev = spawn("pnpm", ["exec", "wrangler", "dev", "--port", port, "--persist-to", state, ...Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])], { cwd: api, env, stdio: "inherit" });
-const stop = () => { twilio.close(); dba.close(); dev.kill("SIGTERM"); };
+const stop = () => { twilio.close(); dba.close(); clerk.close(); dev.kill("SIGTERM"); };
 process.on("SIGTERM", stop);
 process.on("SIGINT", stop);
 dev.on("exit", (code) => process.exit(code ?? 0));
