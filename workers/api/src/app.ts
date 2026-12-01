@@ -30,6 +30,7 @@ import { registerDbaSigninRoutes } from "./dba-signin.ts";
 import { USAGE_LABELS } from "./usage.ts";
 import { checkTelephonyCircuit, tripAccountTelephonyCircuit } from "./cron.ts";
 import { emitMetric } from "./telemetry.ts";
+import { siteEventJwksResponse } from "./site-events.ts";
 
 const PRICES = prices as unknown as PriceTable;
 type C = Context<{ Bindings: Env; Variables: { principal: Principal } }>;
@@ -301,7 +302,10 @@ app.patch("/v1/account", async (c) => {
   return c.json(updated);
 });
 
-app.get("/.well-known/dba-site.json", (c) => c.json({"name": "subetha.us", "namespace": "subetha", "origin": "https://subetha.us", "summary_url": "https://subetha.us/v1/dba/summary", "openapi_url": "https://subetha.us/openapi.json", "llms_url": "https://subetha.us/llms.txt", "mcp_url": "https://subetha.us/mcp", "link_url": "https://subetha.us/console/#tab=devices", "deposit_url": "https://subetha.us/console/#tab=billing", "events_jwks_url": null, "service_tokens": ["joined-view"], "credential_spend_version": 1}));
+// Public halves of subetha's own site-event keys (DBA B11 J7); empty until SITE_EVENT_KEYS is set.
+app.get("/.well-known/jwks.json", (c) => siteEventJwksResponse(c.env));
+
+app.get("/.well-known/dba-site.json", (c) => c.json({"name": "subetha.us", "namespace": "subetha", "origin": "https://subetha.us", "summary_url": "https://subetha.us/v1/dba/summary", "openapi_url": "https://subetha.us/openapi.json", "llms_url": "https://subetha.us/llms.txt", "mcp_url": "https://subetha.us/mcp", "link_url": "https://subetha.us/console/#tab=devices", "deposit_url": "https://subetha.us/console/#tab=billing", "events_jwks_url": "https://subetha.us/.well-known/jwks.json", "service_tokens": ["joined-view"], "credential_spend_version": 1}));
 
 app.get("/v1/dba/summary", async (c) => {
   const p = await principal(c);

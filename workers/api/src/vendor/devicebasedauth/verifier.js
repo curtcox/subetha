@@ -60,6 +60,9 @@ export function credentialFromRequest(request) {
  *   acceptConnectorTokens — true to take connector tokens (spec/credential.md §6d): bearer tokens
  *               DBA gives an MCP client (Claude, ChatGPT, …) the owner connected to your site. They
  *               carry grants like an access token, with kind "connector". Refused by default.
+ *   refuseWorkloads — true to refuse workload credentials (spec/credential.md §6c: a GitHub Actions
+ *               or Google job's credential, with a `wl` claim) with 403 workload_not_accepted, for
+ *               sites or routes that reserve their actions for people. Accepted by default.
  *   catalog   — your action catalog's gate policies (spec/evaluation.md §3.8): true to fetch your
  *               audience's public record from the issuer (cached like the JWKS; requests fail
  *               closed with 503 catalog_unavailable while it cannot be loaded), or a static list
@@ -80,6 +83,14 @@ export function credentialFromRequest(request) {
  *               ({ maxAge, staleFor }), a resolver of your own ({ resolveAll(refs) }), or false to
  *               not fetch them (they then match nothing).
  */
+/**
+ * Whether a verified credential is a workload's (spec/credential.md §6c): it carries the issuer's
+ * `wl` claim, or names its device kind `workload`.
+ */
+export function isWorkload(payload) {
+  return Boolean(payload && ((payload.wl && typeof payload.wl === 'object') || payload.device?.kind === 'workload'));
+}
+
 export function createVerifier(options = {}) {
   const issuer = options.issuer || DEFAULT_ISSUER;
   const audience = options.audience;
@@ -218,6 +229,7 @@ export function createVerifier(options = {}) {
       if (found.kind === 'access' && options.acceptAccessTokens === false) return { ok: false, status: 401, code: 'access_tokens_not_accepted' };
       if (found.kind === 'connector' && options.acceptConnectorTokens !== true) return { ok: false, status: 401, code: 'connector_tokens_not_accepted' };
       const { payload } = await verify(found.credential, { typ: found.kind });
+      if (options.refuseWorkloads === true && isWorkload(payload)) return { ok: false, status: 403, code: 'workload_not_accepted' };
       await loadCatalog();
       let proof = null;
       if (found.kind === 'device') {

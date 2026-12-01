@@ -5,6 +5,7 @@
 import { signJws, importJwk, publicJwk } from './jose.js';
 import { CREDENTIAL_TYP, ACCESS_TYP, CONNECTOR_TYP, STATUS_LIST_TYP, validateCredentialPayload } from './credential.js';
 import { encodeStatusList } from './status-list.js';
+import { PROVENANCE_TYP, validateProvenancePayload } from './provenance.js';
 
 /** Import an issuer key { kid, jwk (private, with d) } for signing. */
 export async function issuerSigner({ kid, jwk }) {
@@ -32,4 +33,11 @@ export function signConnectorToken(payload, signer) { return signCredential(payl
 /** Sign a status list token for the bytes of one list. */
 export async function signStatusList({ uri, bytes, issuer, ttl = 60, now = Math.floor(Date.now() / 1000), lifetime = 86400 }, signer) {
   return signJws({ typ: STATUS_LIST_TYP, kid: signer.kid }, { iss: issuer, sub: uri, iat: now, exp: now + lifetime, ttl, status_list: await encodeStatusList(bytes) }, signer.key);
+}
+
+/** Sign a provenance statement (spec/provenance.md) after validating its payload. */
+export async function signProvenance(payload, signer) {
+  const problems = validateProvenancePayload(payload);
+  if (problems.length) throw new Error(`invalid provenance statement: ${problems.join('; ')}`);
+  return signJws({ typ: PROVENANCE_TYP, kid: signer.kid }, payload, signer.key);
 }

@@ -4,6 +4,7 @@
  */
 import { decodeJws, verifyJws, jwkThumbprint, sha256b64u, signJws, publicJwk, b64u } from './jose.js';
 import { validateGrants, VOCABULARY_VERSIONS, grantsNeedVersion2 } from './grants.js';
+import { validateSubjectClaims } from './subjects.js';
 
 export const CREDENTIAL_TYP = 'dba-device+jwt';
 export const ACCESS_TYP = 'dba-access+jwt';
@@ -49,7 +50,9 @@ export function validateCredentialPayload(payload, { typ = CREDENTIAL_TYP } = {}
     if (typeof payload.client_id !== 'string' || !payload.client_id || payload.client_id.length > 512) errors.push('client_id is missing or malformed');
     if (Array.isArray(payload.aud) && payload.aud.length !== 1) errors.push('aud must name exactly one audience');
   }
-  errors.push(...validateGrants(payload.grants));
+  const grantErrors = validateGrants(payload.grants);
+  errors.push(...grantErrors);
+  if (!grantErrors.length) validateSubjectClaims(payload, errors);
   return errors;
 }
 

@@ -55,10 +55,11 @@ async function keyFor(jwk, alg) {
  * `too_long`).
  * @param {string} jwt compact JWS
  * @param {{keys: object[]}} jwks the issuer's keys
- * @param {{ issuer?: string, audience?: string|string[], algs?: string[], now?: number, skew?: number, maxLifetime?: number, typ?: string }} options
- *   `now` in seconds; `audience` passes when any listed value is in the token's `aud`.
+ * @param {{ issuer?: string, audience?: string|string[], algs?: string[], now?: number, skew?: number, maxLifetime?: number, typ?: string, requireExp?: boolean }} options
+ *   `now` in seconds; `audience` passes when any listed value is in the token's `aud`;
+ *   `requireExp: false` accepts a token without `exp` (Security Event Tokens have none).
  */
-export async function verifyJwt(jwt, jwks, { issuer, audience, algs = JWT_ALGS, now = Math.floor(Date.now() / 1000), skew = 60, maxLifetime, typ } = {}) {
+export async function verifyJwt(jwt, jwks, { issuer, audience, algs = JWT_ALGS, now = Math.floor(Date.now() / 1000), skew = 60, maxLifetime, typ, requireExp = true } = {}) {
   let decoded;
   try { decoded = decodeJws(jwt, 16384); } catch { throw new Error('invalid_format'); }
   const { header, payload, signature, signingInput } = decoded;
@@ -79,8 +80,8 @@ export async function verifyJwt(jwt, jwks, { issuer, audience, algs = JWT_ALGS, 
     const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
     if (!aud.some(a => wanted.includes(a))) throw new Error('wrong_audience');
   }
-  if (!Number.isFinite(payload.exp)) throw new Error('no_expiry');
-  if (payload.exp + skew < now) throw new Error('expired');
+  if (!Number.isFinite(payload.exp)) { if (requireExp) throw new Error('no_expiry'); }
+  else if (payload.exp + skew < now) throw new Error('expired');
   if (Number.isFinite(payload.nbf) && payload.nbf - skew > now) throw new Error('not_yet_valid');
   if (Number.isFinite(payload.iat) && payload.iat - skew > now) throw new Error('not_yet_valid');
   if (maxLifetime !== undefined && payload.exp - (Number.isFinite(payload.iat) ? payload.iat : now) > maxLifetime) throw new Error('too_long');

@@ -4,9 +4,13 @@
  */
 import { parseCidr, ipInCidr } from './ip.js';
 import { validateNet, netUnknownKeys, checkNetClient, describeNet } from './net.js';
+import { ORG_REQUIRE_KEYS, validateOrgRequirements, checkOrgRequirements, describeOrgRequirements } from './org-requirements.js';
+import { validateSubjectRequirement, describeSubjectRequirement } from './subjects.js';
 
 export { parseIp, parseCidr, ipInCidr, sameIp } from './ip.js';
 export { validateNet, describeNet, validHostName, NET_LIMITS, ADDRESS_LIST_ID } from './net.js';
+export { ORG_REQUIREMENTS, ORG_REQUIRE_KEYS, orgRequirements, membershipSatisfies } from './org-requirements.js';
+export { SUBJECT_PROVIDERS, requestedSubjects, subjectClaims } from './subjects.js';
 /** Vocabulary 1, or 2 when a grant uses `net` (spec/credential.md). */
 export const VOCABULARY_VERSION = 1;
 export const VOCABULARY_VERSIONS = Object.freeze([1, 2]);
@@ -22,13 +26,13 @@ const WHERE_KEYS = new Set(['source', 'countries', 'regions', 'areas', 'networks
 const AREA_KEYS = new Set(['lat', 'lon', 'radius_m']);
 const LIMIT_KEYS = new Set(['uses', 'spend_usd_per_month']);
 const USES_KEYS = new Set(['count', 'per']);
-const REQUIRE_KEYS = new Set(['online', 'step_up', 'attestation', 'verified_boot', 'app_ids', 'gates', 'gates_reuse_s', 'confirmation']);
+const REQUIRE_KEYS = new Set(['online', 'step_up', 'attestation', 'verified_boot', 'app_ids', 'gates', 'gates_reuse_s', 'confirmation', 'subject', ...ORG_REQUIRE_KEYS]);
 const GATE_ENTRY_KEYS = new Set(['any', 'timeout_s', 'on_timeout']);
 const GATE_ID = /^gate_[A-Za-z0-9]{8,64}$/;
 /** Bounds on gate entries (spec/evaluation.md §3.6). */
 export const GATE_LIMITS = Object.freeze({ entries: 3, gates: 5, minTimeout: 10, maxTimeout: 86400, defaultTimeout: 300, maxReuse: 3600 });
 /** The gate kinds an audience policy can name. `owner` is the built-in step-up approver. */
-export const GATE_KINDS = Object.freeze(['owner', 'dba-device', 'totp', 'webauthn', 'webhook', 'duo', 'okta-verify']);
+export const GATE_KINDS = Object.freeze(['owner', 'dba-device', 'totp', 'webauthn', 'webhook', 'duo', 'okta-verify', 'group']);
 /** `require.step_up: true` is exactly this gate list. */
 export const STEP_UP_GATES = Object.freeze([Object.freeze({ any: Object.freeze(['owner']), timeout_s: 600, on_timeout: 'deny' })]);
 // Confirmations (spec/credential.md §9) get the same clock skew as credentials.
@@ -147,6 +151,8 @@ export function validateGrant(grant, path = 'grant') {
     if (grant.require.attestation !== undefined && (typeof grant.require.attestation !== 'string' || !Object.hasOwn(ATTESTATION_LEVELS, grant.require.attestation))) errors.push(`${path}.require.attestation must be "hardware" or "strongbox"`);
     const apps = grant.require.app_ids;
     validateGates(grant.require, `${path}.require`, errors);
+    validateOrgRequirements(grant.require, `${path}.require`, errors);
+    validateSubjectRequirement(grant.require, `${path}.require`, errors);
     if (grant.require.confirmation !== undefined && typeof grant.require.confirmation !== 'boolean') errors.push(`${path}.require.confirmation must be true or false`);
     if (apps !== undefined && !(Array.isArray(apps) && apps.length >= 1 && apps.length <= MAX_APP_IDS && apps.every(a => typeof a === 'string' && a.length <= 200 && (APP_ID.test(a) || ANDROID_APP_ID.test(a))))) errors.push(`${path}.require.app_ids must list 1–${MAX_APP_IDS} app ids (Apple TEAMID.bundle.id, or android:<package>:<signing certificate SHA-256, lowercase hex>)`);
   }
@@ -296,6 +302,7 @@ export function evaluateGrant(grant, context) {
     else if (now - CONFIRMATION_SKEW >= c.exp) reasons.push('confirmation_expired');
     else if (c.by_timeout !== false && policy?.fail_open === false) reasons.push('confirmation_by_timeout_refused');
   }
+  checkOrgRequirements(grant.require, context, reasons, online);
   const gates = grantGates(grant);
   if (policy?.require === true) {
     // Only DBA knows each gate's kind, so a policy that requires gates is checked online; offline
@@ -326,7 +333,8 @@ export function evaluateGrant(grant, context) {
  *   attestation: the credential's device.attestation, if any,
  *   confirmation: { iat, exp, by_timeout } of a verified confirmation, if any,
  *   policy: the audience's catalog entry for the action ({ gates: { require, kinds, fail_open } }),
- *   gate_kinds: { gate id: kind } (online only) }
+ *   gate_kinds: { gate id: kind } (online only),
+ *   memberships: [{ provider, org, group?, role?, member }] for the account's linked identities (online only) }
  */
 export function evaluateGrants(grants, context) {
   if (!Array.isArray(grants)) return { allow: false, grant_index: null, reasons: [['invalid_grants']], online_required: false };
@@ -441,6 +449,8 @@ export function describeGrant(grant) {
   if (Array.isArray(grant.require?.gates)) for (const entry of grantGates(grant)) parts.push(describeGateEntry(entry));
   if (grant.require?.gates_reuse_s) parts.push(`one approval covering repeated uses for ${describeSeconds(grant.require.gates_reuse_s)}`);
   if (grant.require?.confirmation) parts.push('only while the device holds a recent confirmation');
+  parts.push(...describeOrgRequirements(grant.require));
+  parts.push(...describeSubjectRequirement(grant.require));
   if (grant.require?.online) parts.push('checked online with devicebasedauth.org every time');
   return `${parts.join(', ')}.`;
 }

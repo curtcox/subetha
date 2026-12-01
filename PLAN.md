@@ -487,3 +487,8 @@ production ignores that override. Site producers/consent/token delivery remain i
 
 J7 CI follow-up: register the Cronly guide in the site navigation; all docs are required in NAV.
 Full builds now check this alongside the preset tests.
+
+Joined J7 site-event keys: optional independent `SITE_EVENT_KEYS` keyring, public
+`/.well-known/jwks.json` (empty when unset; advertised in dba-site.json) and a fixed-issuer
+(`BASE_URL`) signer for subetha's own event types. Vendored verifier refreshed to DBA `4cd85ec`.
+No producer, consent or fee is enabled; see workers/api/docs/site-events.md.

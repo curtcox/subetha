@@ -515,6 +515,21 @@ paths:
               schema: { type: object, additionalProperties: true }
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /.well-known/jwks.json:
+    get:
+      tags: [meta]
+      summary: Public keys for subetha's shared site events
+      description: >-
+        ES256 public keys that verify subetha site-event+jwt envelopes (devicebasedauth.org
+        spec/site-events.md). Empty when signing is not configured. Never private key material.
+      security: []
+      responses:
+        '200':
+          description: A JWKS of at most four keys.
+          content:
+            application/json:
+              schema: { type: object, required: [keys], properties: { keys: { type: array, maxItems: 4 } } }
+        '503': { $ref: "#/components/responses/Error" }
   /.well-known/dba-site.json:
     get:
       tags: [meta]
