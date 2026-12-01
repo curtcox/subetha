@@ -45,6 +45,8 @@ app.onError((err, c) => {
   } catch (revived) {
     e = revived;
   }
+  // Balance refusals name where to add credit (DBA spec/conventions.md, J8).
+  if (e instanceof ApiError && e.status === 402 && !e.extra.links) e = new ApiError(e.code, e.message, { ...e.extra, links: { deposit: `${c.env.BASE_URL || "https://subetha.us"}/console/#tab=billing` } });
   if (e instanceof ApiError) {
     const headers: Record<string, string> = e.code === "rate_limited" ? { "retry-after": "60" } : {};
     // MCP clients discover the authorization server from this challenge (RFC 9728), and
@@ -335,11 +337,13 @@ app.get("/v1/balance", async (c) => {
 
 app.get("/v1/ledger", async (c) => {
   const id = requireAdmin(await principal(c));
-  const afterRaw = Number(c.req.query("after") ?? 0);
+  // `cursor` (opaque, J8 conventions) and the older `after` sequence are the same position.
+  const afterRaw = Number(c.req.query("cursor") ?? c.req.query("after") ?? 0);
   const after = Number.isFinite(afterRaw) && afterRaw >= 0 ? Math.floor(afterRaw) : 0;
   const limitRaw = Number(c.req.query("limit") ?? 100);
   const limit = Math.min(Math.max(Number.isFinite(limitRaw) && limitRaw > 0 ? Math.floor(limitRaw) : 100, 1), 1000);
-  return c.json({ entries: await accountStub(c.env, id).entries(after, limit) });
+  const entries = await accountStub(c.env, id).entries(after, limit);
+  return c.json({ entries, next_cursor: entries.length === limit ? String(entries[entries.length - 1]!.seq) : null });
 });
 
 app.get("/v1/usage", async (c) => {
@@ -800,7 +804,7 @@ async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
   if (fileId && !parsed.dryRun) await recordAttachment(c.env, fileId, parsed.file!, env.topic, result);
   if (result.created_topic) c.executionCtx.waitUntil(recordTopic(c.env, { name: env.topic, owner: caller.accountId!, policy: {}, created_at: Date.now() }));
   const headers = { "x-cost-micros": String(result.cost_micros), "x-message-id": result.message.id ?? "" };
-  if (result.dry_run) return c.json({ dry_run: true, estimate_usd_micros: result.cost_micros, plan: result.plan, message: result.message }, 200, headers);
+  if (result.dry_run) return c.json({ dry_run: true, operation: "publish", price_microdollars: result.cost_micros, estimate_usd_micros: result.cost_micros, plan: result.plan, message: result.message }, 200, headers);
   return c.json(result.message, 200, result.duplicate ? { ...headers, "x-duplicate": "1" } : headers);
 }
 
@@ -809,13 +813,14 @@ app.get("/file/:id/:name?", async (c) => {
   if (!row || !c.env.FILES || row.expires < Math.floor(Date.now() / 1000)) throw new ApiError("not_found", "attachment expired or not found");
   // Downloads are metered like any other request, paid by the topic owner.
   const dlTier = await accountTier(c.env, row.owner_account_id);
-  const charge = await accountStub(c.env, row.owner_account_id).charge(actionPriceMicros(PRICES, "api_request", dlTier), `dl:${row.id}:${ulid()}`, null, {});
+  const dlPrice = actionPriceMicros(PRICES, "api_request", dlTier);
+  const charge = await accountStub(c.env, row.owner_account_id).charge(dlPrice, `dl:${row.id}:${ulid()}`, null, {});
   if (!charge.ok) {
     if (charge.code === "spend_cap_exceeded") {
       if (charge.cap === "account_paused") throw new ApiError("topic_paused", "account is paused");
       throw new ApiError("spend_cap_exceeded", `spend cap reached: ${charge.cap}`, { cap: charge.cap, remaining_usd_micros: charge.remaining });
     }
-    throw new ApiError("insufficient_balance", "the topic owner's balance can't cover this download");
+    throw new ApiError("insufficient_balance", "the topic owner's balance can't cover this download", { required_microdollars: dlPrice, payer: "topic_owner" });
   }
   const obj = await c.env.FILES.get(`att/${row.id}`);
   if (!obj) throw new ApiError("not_found");

@@ -606,10 +606,14 @@ paths:
       operationId: getLedger
       summary: Append-only ledger entries
       parameters:
+        - name: cursor
+          in: query
+          schema: { type: string }
+          description: Opaque position from a previous page's `next_cursor` (DBA spec/conventions.md).
         - name: after
           in: query
           schema: { type: integer, default: 0 }
-          description: Return entries with a sequence number greater than this.
+          description: Alias of `cursor`; return entries with a sequence number greater than this.
         - name: limit
           in: query
           schema: { type: integer, default: 100 }
@@ -621,6 +625,9 @@ paths:
               schema:
                 type: object
                 properties:
+                  next_cursor:
+                    type: [string, "null"]
+                    description: Pass as `cursor` for the next page; null on the last page.
                   entries:
                     type: array
                     items: { type: object, additionalProperties: true }

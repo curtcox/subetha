@@ -157,7 +157,7 @@ async function sendCode(env: Env, e: EndpointRecord, code: string, p: Principal)
   const r = await account.reserve(price, ref, tokenId, caps, telephony ? "telephony" : null, `sku=${sku}`);
   if (!r.ok) {
     await releaseVerifySend(env, dest, sentAt);
-    if (r.code === "insufficient_balance") throw new ApiError("insufficient_balance", "balance can't cover the verification message", { shortfall_usd_micros: r.shortfall });
+    if (r.code === "insufficient_balance") throw new ApiError("insufficient_balance", "balance can't cover the verification message", { shortfall_usd_micros: r.shortfall, required_microdollars: price });
     if (r.cap === "account_paused") throw new ApiError("topic_paused", "account is paused");
     throw new ApiError("spend_cap_exceeded", "SMS/WhatsApp/voice spend is limited for new funds or spend cap reached; try again later or use email", { cap: r.cap });
   }

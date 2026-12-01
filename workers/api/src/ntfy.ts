@@ -170,7 +170,7 @@ export async function parseHeaderPublish(req: Request, topic: string): Promise<P
   const expires = header(req, url, "X-Expires");
   if (expires) env.expires = Number(expires);
   const route = parseRoute(req, url, env);
-  return { envelope: env, route, dryRun: ["1", "true", "yes"].includes((header(req, url, "X-Dry-Run") ?? "").toLowerCase()), idempotencyKey: req.headers.get("idempotency-key"), file };
+  return { envelope: env, route, dryRun: ["1", "true", "yes"].includes((header(req, url, "X-Dry-Run") ?? url.searchParams.get("dry_run") ?? "").toLowerCase()), idempotencyKey: req.headers.get("idempotency-key"), file };
 }
 
 /** ntfy action header: "view, Open, https://…; http, Close, https://…, clear=true" or JSON. */
@@ -245,7 +245,7 @@ export async function parseJsonPublish(req: Request): Promise<ParsedPublish> {
     }
   }
   if (body.delay !== undefined) throw new ApiError("unsupported", "scheduled delivery is not supported in v0");
-  return { envelope: env, route: parseRoute(req, url, env), dryRun: ["1", "true", "yes"].includes((header(req, url, "X-Dry-Run") ?? "").toLowerCase()), idempotencyKey: req.headers.get("idempotency-key") };
+  return { envelope: env, route: parseRoute(req, url, env), dryRun: ["1", "true", "yes"].includes((header(req, url, "X-Dry-Run") ?? url.searchParams.get("dry_run") ?? "").toLowerCase()), idempotencyKey: req.headers.get("idempotency-key") };
 }
 
 export function parseFilter(url: URL): SubscriptionFilter {

@@ -511,3 +511,8 @@ Joined J7 producers: `POST /v1/dba/events` verifies DBA webhooks (instant revoca
 subscription per hour) are charged `site_event` (44 µ$, generated, lowest passing the margin) and
 queued; the consumer publishes in process with a DBA token, one retry, and sends account events to
 DBA as cache receipts. Needs `DBA_EVENTS_KEY` and the DBA audience webhook URL.
+
+Joined J8 convergence (2026-12-01): `?dry_run=1` is an alias of `X-Dry-Run: 1` on publish, whose
+quote adds `operation` and `price_microdollars`; every 402 carries `links.deposit` and, where the
+refused amount is known, `required_microdollars`; `/v1/ledger` takes an opaque `cursor` (alias of
+`after`) and returns `next_cursor`.

@@ -34,7 +34,7 @@ export async function meterApiRequest(env: Env, accountId: string, p: Principal,
     { tokenDaily: caller.caps.daily, tokenTotal: caller.caps.total },
   );
   if (!r.ok) {
-    if (r.code === "insufficient_balance") throw new ApiError("insufficient_balance", "balance too low for this request", { shortfall_usd_micros: r.shortfall });
+    if (r.code === "insufficient_balance") throw new ApiError("insufficient_balance", "balance too low for this request", { shortfall_usd_micros: r.shortfall, required_microdollars: price });
     if (r.cap === "account_paused") throw new ApiError("topic_paused", "account is paused");
     throw new ApiError("spend_cap_exceeded", `spend cap reached: ${r.cap}`, { cap: r.cap, remaining_usd_micros: r.remaining });
   }

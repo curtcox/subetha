@@ -344,7 +344,7 @@ export class TopicDO extends DurableObject<Env> {
     if (!caller.accountId || micros === 0) return;
     const r = await accountStub(this.env, caller.accountId).charge(micros, ref, caller.tokenId, { tokenDaily: caller.caps.daily, tokenTotal: caller.caps.total });
     if (!r.ok) {
-      if (r.code === "insufficient_balance") throw rpcError("insufficient_balance", undefined, { shortfall_usd_micros: r.shortfall });
+      if (r.code === "insufficient_balance") throw rpcError("insufficient_balance", undefined, { shortfall_usd_micros: r.shortfall, required_microdollars: micros });
       if (r.cap === "account_paused") throw rpcError("topic_paused", "account is paused");
       throw rpcError("spend_cap_exceeded", `spend cap reached: ${r.cap}`, { cap: r.cap, remaining_usd_micros: r.remaining });
     }
