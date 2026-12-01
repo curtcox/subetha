@@ -4,7 +4,7 @@ import { cronlyTransportUrl } from "./cronly-webhooks.ts";
 import type { Envelope } from "@subetha/sdk/protocol";
 import { hmacSha256Hex } from "../crypto.ts";
 import { httpFailure, loadEndpoint, registerSender } from "./senders.ts";
-import { chatPayload, isChatFormat } from "./chat-webhooks.ts";
+import { chatPayload, chatTransportUrl, isChatFormat } from "./chat-webhooks.ts";
 
 export async function signWebhook(secret: string, body: string, t = Math.floor(Date.now() / 1000)): Promise<string> {
   return `t=${t},v1=${await hmacSha256Hex(secret, `${t}.${body}`)}`;
@@ -43,7 +43,9 @@ export async function checkWebhookResponse(r: Response): Promise<void> {
 
 registerSender("webhook", async (job, env) => {
   const ep = await loadEndpoint(env, job.sub.endpoint);
-  const r = await sendWebhook(await webhookRequest(ep.cfg.format === "cronly" ? cronlyTransportUrl(ep.address, env) : ep.address, String(ep.cfg.secret ?? ""), job.topic, job.message, ep.cfg.format));
+  const format = ep.cfg.format;
+  const url = format === "cronly" ? cronlyTransportUrl(ep.address, env) : isChatFormat(format) ? chatTransportUrl(format, ep.address, env) : ep.address;
+  const r = await sendWebhook(await webhookRequest(url, String(ep.cfg.secret ?? ""), job.topic, job.message, ep.cfg.format));
   await checkWebhookResponse(r);
   return { detail: { status: r.status } };
 });

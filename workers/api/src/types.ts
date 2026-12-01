@@ -11,6 +11,8 @@ export interface Env {
   BASE_URL: string;
   /** Explicit local-only transport for the Cronly webhook preset. */
   LOCAL_CRONLY_ORIGIN?: string;
+  /** Local mode only: a fake Teams/Google Chat receiver (delivery/chat-webhooks.ts chatTransportUrl). */
+  LOCAL_CHAT_ORIGIN?: string;
   /** Optional independent P-256 keyring for shared site events (docs/site-events.md). */
   SITE_EVENT_KEYS?: string;
   /** devicebasedauth.org API key (scope events:issue) of the subetha.us audience owner; enables site-event producers. */

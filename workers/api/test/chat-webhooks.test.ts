@@ -3,7 +3,7 @@
 import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { processJob } from "../src/delivery/consumer.ts";
-import { chatPayload } from "../src/delivery/chat-webhooks.ts";
+import { chatPayload, chatTransportUrl } from "../src/delivery/chat-webhooks.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
 import { auth, BASE, bootstrap, publish } from "./helpers.ts";
 
@@ -74,4 +74,15 @@ describe("chat webhook formats", () => {
     const enc = chatPayload("google_chat", "@t/x", { topic: "@t/x", message: "secret", enc: { alg: "x", kid: "k" } } as never) as { text: string };
     expect(enc.text).not.toContain("secret");
   });
+});
+
+it("maps chat deliveries to a local fake receiver only in local mode, at a separate loopback origin", () => {
+  const local = { ...E, ENVIRONMENT: "local" as const, BASE_URL: "http://localhost:8787", LOCAL_CHAT_ORIGIN: "http://localhost:9000" };
+  expect(chatTransportUrl("google_chat", GCHAT, local)).toBe("http://localhost:9000/chat.googleapis.com/v1/spaces/AAAAxyz/messages?key=KEY123&token=TOKEN456");
+  expect(chatTransportUrl("teams", TEAMS, local)).toBe(`http://localhost:9000/${new URL(TEAMS).host}${new URL(TEAMS).pathname}${new URL(TEAMS).search}`);
+  for (const environment of ["production", "staging"] as const) expect(chatTransportUrl("google_chat", GCHAT, { ...local, ENVIRONMENT: environment })).toBe(GCHAT);
+  expect(chatTransportUrl("google_chat", GCHAT, { ...local, LOCAL_CHAT_ORIGIN: undefined })).toBe(GCHAT);
+  for (const origin of ["http://localhost:8787", "http://localhost:9000/", "http://evil.test:9000", "https://localhost:9000", "http://user@localhost:9000", "http://localhost:9000?x"]) expect(() => chatTransportUrl("google_chat", GCHAT, { ...local, LOCAL_CHAT_ORIGIN: origin })).toThrow();
+  expect(() => chatTransportUrl("google_chat", "https://evil.test/v1/spaces/a/messages", local)).toThrow();
+  expect(() => chatTransportUrl("teams", GCHAT, local)).toThrow();
 });
