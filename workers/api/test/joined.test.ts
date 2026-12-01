@@ -75,3 +75,43 @@ describe("joined read-only summaries (DBA B11 J1)", () => {
     await expect(client.publish("@joined-capped/legacy", "denied")).rejects.toMatchObject({ code: "unauthorized" });
   });
 });
+
+describe("site-event publish tokens (DBA B11 J7)", () => {
+  const events = (acct: string, topic = "@me/events", limits?: Record<string, number>) =>
+    dbaDevice(acct, { service: "events", grants: [{ actions: ["subetha:publish"], resources: [topic], ...(limits ? { limits } : {}) }] });
+
+  it("publish to their one topic with no device row, list entry or rent", async () => {
+    const a = await bootstrap("evtpub", 1); const acct = await linkDba(a.account_id);
+    const before = await e.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE account_id = ?").bind(a.account_id).first<{ n: number }>();
+    const token = await events(acct);
+    const sent = await dbaFetch(token, "/@evtpub/events", { method: "POST", body: "eyJ0eXAiOiJzaXRlLWV2ZW50K2p3dCJ9.e30.sig" });
+    expect(sent.status, await sent.clone().text()).toBe(200);
+    const after = await e.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE account_id = ?").bind(a.account_id).first<{ n: number }>();
+    expect(after!.n).toBe(before!.n);
+    expect((await dbaFetch(token, "/@evtpub/other", { method: "POST", body: "x" })).status).toBe(403);
+    expect((await dbaFetch(token, "/@evtpub/events/json?poll=1")).status).toBe(403);
+    expect((await dbaFetch(token, "/v1/dba/summary")).status).toBe(403);
+    await token.revoke();
+    expect((await dbaFetch(token, "/@evtpub/events", { method: "POST", body: "x" })).status).toBe(401);
+  });
+
+  it("refuse widened grants and stay within the consent's monthly budget", async () => {
+    const a = await bootstrap("evtcap", 1); const acct = await linkDba(a.account_id);
+    for (const grants of [[{ actions: ["subetha:publish"], resources: ["@me/*"] }], [{ actions: ["subetha:publish", "subetha:subscribe"], resources: ["@me/events"] }],
+      [{ actions: ["subetha:publish"], resources: ["@me/events"] }, { actions: ["subetha:publish"], resources: ["@me/more"] }], [{ actions: ["subetha:publish"] }]]) {
+      const wide = await dbaDevice(acct, { service: "events", grants });
+      const r = await dbaFetch(wide, "/@evtcap/events", { method: "POST", body: "x" });
+      expect(r.status).toBe(403);
+      expect(await r.json()).toMatchObject({ code: "event_token_scope" });
+    }
+    const capped = await events(acct, "@me/events", { spend_usd_per_month: 0.000001 });
+    const first = await dbaFetch(capped, "/@evtcap/events", { method: "POST", body: "x" });
+    expect([402, 403]).toContain(first.status);
+    expect(await first.json()).toMatchObject({ error: "spend_cap_exceeded" });
+  });
+
+  it("are advertised in discovery so DBA may issue event consent", async () => {
+    const site = (await (await SELF.fetch(`${BASE}/.well-known/dba-site.json`)).json()) as { service_tokens: string[] };
+    expect(site.service_tokens).toEqual(["joined-view", "events"]);
+  });
+});

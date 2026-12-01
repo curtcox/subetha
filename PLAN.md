@@ -492,3 +492,9 @@ Joined J7 site-event keys: optional independent `SITE_EVENT_KEYS` keyring, publi
 `/.well-known/jwks.json` (empty when unset; advertised in dba-site.json) and a fixed-issuer
 (`BASE_URL`) signer for subetha's own event types. Vendored verifier refreshed to DBA `4cd85ec`.
 No producer, consent or fee is enabled; see workers/api/docs/site-events.md.
+
+Joined J7 event tokens: devicebasedauth.org's `svc: "events"` publish tokens (keyless, ≤ 5 min,
+exactly one `subetha:publish` grant on one exact topic, POST/PUT only) act as a service principal
+with no device row, list entry or rent; the consent's monthly budget uses the credential/month
+counter and revocation its status entry. Discovery lists `events` in `service_tokens`, which DBA
+requires before it issues event consent. Producers/outboxes remain.

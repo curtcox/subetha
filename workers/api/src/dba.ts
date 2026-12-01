@@ -139,6 +139,7 @@ export async function authenticateDba(req: Request, env: Env): Promise<Principal
   if (r.proof && !(await accountStub(env, accountId).claimNonce(`dpop:${r.proof.jkt}:${r.proof.jti}`, PROOF_REPLAY_MS))) {
     throw new ApiError("unauthorized", "replayed DPoP proof", { dba_code: "replayed_proof" });
   }
+  if (r.payload.svc === "events") return eventsPrincipal(req, env, auth, r, accountId);
   if (r.payload.svc !== undefined) {
     if (r.payload.svc !== "joined-view" || r.kind !== "access" || r.payload.exp - r.payload.iat > 300 || new URL(req.url).pathname !== "/v1/dba/summary" || req.method !== "GET" || !auth.allows(r, "account:read")) throw new ApiError("forbidden", "service tokens may only read account summaries");
     return { kind: "device", accountId, deviceId: `service:${r.credentialId}`, transports: null, denyTransports: null,
@@ -177,6 +178,23 @@ export async function authenticateDba(req: Request, env: Env): Promise<Principal
     denyTransports: row.deny_transports ? JSON.parse(row.deny_transports) : null,
     dba: grant,
   };
+}
+
+/**
+ * A site-event publish token (DBA B11 J7, spec/site-events.md): minted by devicebasedauth.org for
+ * one source site, keyless, at most five minutes, with exactly one grant publishing to one exact
+ * topic. Like a joined-view read it creates no device row, list entry or rent; the grant's monthly
+ * budget is enforced by the credential/month counter, and revocation by its status-list entry.
+ */
+async function eventsPrincipal(req: Request, env: Env, auth: SiteAuth, r: Extract<SiteAuthResult, { ok: true }>, accountId: string): Promise<Principal> {
+  const grants = r.payload.grants as Grant[] | undefined;
+  const g = Array.isArray(grants) && grants.length === 1 ? grants[0] : undefined;
+  const topic = Array.isArray(g?.resources) && g.resources.length === 1 ? g.resources[0] : undefined;
+  const ok = r.kind === "access" && r.payload.exp - r.payload.iat <= 300 && ["POST", "PUT"].includes(req.method) &&
+    Array.isArray(g?.actions) && g.actions.length === 1 && g.actions[0] === "subetha:publish" && typeof topic === "string" && !topic.includes("*");
+  if (!ok) throw new ApiError("forbidden", "event tokens may only publish to their one topic", { code: "event_token_scope" });
+  return { kind: "device", accountId, deviceId: `service:${r.credentialId}`, transports: null, denyTransports: null,
+    dba: { ...dbaGrant(r, await grantChecker(env, auth, r, accountId)), service: "events" } };
 }
 
 export type Authenticated = Extract<SiteAuthResult, { ok: true }>;

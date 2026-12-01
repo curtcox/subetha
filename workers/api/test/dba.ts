@@ -42,7 +42,7 @@ export interface DbaDevice {
 }
 
 /** A device enrolled at "devicebasedauth.org" with a credential for subetha.us. */
-export async function dbaDevice(dbaAccount: string, opts: { grants?: unknown[]; aud?: string[]; iat?: number; name?: string; deviceId?: string; service?: boolean } = {}): Promise<DbaDevice> {
+export async function dbaDevice(dbaAccount: string, opts: { grants?: unknown[]; aud?: string[]; iat?: number; name?: string; deviceId?: string; service?: boolean | "events" } = {}): Promise<DbaDevice> {
   const keys = await generateKeyPair();
   const publicJwk = await exportPublicJwk(keys.publicKey);
   const now = Math.floor(Date.now() / 1000);
@@ -53,7 +53,7 @@ export async function dbaDevice(dbaAccount: string, opts: { grants?: unknown[]; 
   await publishStatus(uri, false);
   const credential = await signCredential({
     iss: DBA_ISSUER, sub: deviceId, acct: dbaAccount, aud: opts.aud ?? ["subetha.us"], cid: credentialId, jti: `${credentialId}.1`,
-    iat, nbf: iat, exp: now + (opts.service ? 300 : 3600), ...(opts.service ? { svc: "joined-view" } : {}), cnf: { jkt: await jwkThumbprint(publicJwk) }, device: { name: opts.name ?? "test device" },
+    iat, nbf: iat, exp: now + (opts.service ? 300 : 3600), ...(opts.service ? { svc: opts.service === "events" ? "events" : "joined-view" } : {}), cnf: { jkt: await jwkThumbprint(publicJwk) }, device: { name: opts.name ?? "test device" },
     grants: opts.grants ?? ALL_TOPICS, status: { status_list: { idx: 0, uri } }, ver: 1,
   }, await dbaSigner(), opts.service ? "dba-access+jwt" : "dba-device+jwt");
   return {
