@@ -1060,7 +1060,8 @@ paths:
                     Web Push subscription JSON (`{"endpoint":…,"keys":{"p256dh":…,"auth":…}}`);
                     APNs device token (hex); FCM registration token; LXMF destination hash (32 hex).
                 name: { type: string }
-                format: { enum: [json, teams, google_chat], description: "webhook only: json (default, the signed envelope), teams or google_chat." }
+                format: { enum: [json, cronly, teams, google_chat], description: "webhook only: json (default), cronly (signed JSON with a Cronly trigger secret), teams or google_chat." }
+                secret: { type: string, writeOnly: true, description: "cronly format only: subetha_secret from the Cronly trigger. Never returned." }
                 credential_id:
                   type: string
                   description: Optional BYO push credential id (`pcred_…`) for `apns` or `fcm` endpoints.

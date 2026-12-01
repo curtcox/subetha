@@ -1,3 +1,4 @@
+import { cronlyEndpointProblem } from "./delivery/cronly-webhooks.ts";
 // Control plane for endpoints (verified destinations), subscriptions (topic → endpoint), and
 // inbound provider hooks (Twilio, Slack). PLAN §6, §9, §11.
 import type { Context, Hono } from "hono";
@@ -72,10 +73,10 @@ const maskAddress = (kind: string, a: string) =>
   kind === "email" ? a.replace(/^(.).*(@.*)$/, "$1…$2") : kind === "sms" || kind === "voice" || kind === "whatsapp" ? a.slice(0, 2) + "…" + a.slice(-4) : kind === "webpush" ? "(browser)" : a.length > 40 ? a.slice(0, 37) + "…" : a;
 
 export function publicEndpoint(e: EndpointRecord) {
-  const cfg = JSON.parse(e.config || "{}") as { name?: string; inbound_topic?: string; credential_id?: string; format?: string };
+  const cfg = JSON.parse(e.config || "{}") as { name?: string; inbound_topic?: string; credential_id?: string; format?: string; secret?: unknown };
   return {
-    id: e.id, kind: e.kind, address: isChatFormat(cfg.format) ? maskChatUrl(e.address) : maskAddress(e.kind, e.address), verified: !!e.verified_at, created_at: e.created_at,
-    ...(isChatFormat(cfg.format) ? { format: cfg.format } : {}),
+    id: e.id, kind: e.kind, address: cfg.format === "cronly" ? "https://cronly.org/hook/…" : isChatFormat(cfg.format) ? maskChatUrl(e.address) : maskAddress(e.kind, e.address), verified: !!e.verified_at, created_at: e.created_at,
+    ...(isChatFormat(cfg.format) || cfg.format === "cronly" ? { format: cfg.format } : {}),
     ...(cfg.name ? { name: cfg.name } : {}),
     ...(cfg.inbound_topic ? { inbound_topic: cfg.inbound_topic } : {}),
     ...(cfg.credential_id ? { credential_id: cfg.credential_id } : {}),
@@ -240,16 +241,23 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     const device = dbaDevicePrincipal(p);
     if (device) return createDeviceEndpoint(c, device);
     const accountId = requireAdmin(p);
-    const body = (await c.req.json()) as { kind?: Transport; address?: string; name?: string; credential_id?: string; format?: string };
+    const body = (await c.req.json()) as { kind?: Transport; address?: string; name?: string; credential_id?: string; format?: string; secret?: unknown };
     const kind = body.kind!;
     if (!CREATABLE.includes(kind)) throw new ApiError("bad_request", kind === "slack" ? "Slack endpoints are created by installing the Slack app (GET /v1/slack/install)" : `kind must be one of ${CREATABLE.join(", ")}`);
     const address = validateAddress(kind, body.address);
     if (kind === "sms" || kind === "voice" || kind === "whatsapp") await telephonyUnitPrice(c.env, accountId, kind, address);
     if (kind === "webhook") assertPublicWebhook(address, c.env.BASE_URL);
-    if (body.format !== undefined && body.format !== "json") {
-      if (kind !== "webhook" || !isChatFormat(body.format)) throw new ApiError("bad_request", `format applies to webhook endpoints and must be json, ${CHAT_FORMATS.join(" or ")}`);
-      const problem = chatUrlProblem(body.format, address);
+    if (body.format === "cronly") {
+      if (kind !== "webhook") throw new ApiError("bad_request", "cronly format requires a webhook endpoint");
+      const problem = cronlyEndpointProblem(address, body.secret);
       if (problem) throw new ApiError("bad_request", problem);
+    } else {
+      if (body.secret !== undefined) throw new ApiError("bad_request", "a supplied secret applies only to the cronly preset");
+      if (body.format !== undefined && body.format !== "json") {
+        if (kind !== "webhook" || !isChatFormat(body.format)) throw new ApiError("bad_request", `format applies to webhook endpoints and must be json, cronly, ${CHAT_FORMATS.join(" or ")}`);
+        const problem = chatUrlProblem(body.format, address);
+        if (problem) throw new ApiError("bad_request", problem);
+      }
     }
     // Web Push endpoints are URLs we POST to as well (the browser's push service).
     if (kind === "webpush") assertPublicWebhook(JSON.parse(address).endpoint, c.env.BASE_URL);
@@ -264,7 +272,8 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
       config.credential_id = body.credential_id;
     }
     let secret: string | undefined;
-    if (isChatFormat(body.format)) config.format = body.format;
+    if (body.format === "cronly") { config.format = "cronly"; config.secret = body.secret; }
+    else if (isChatFormat(body.format)) config.format = body.format;
     else if (kind === "webhook") config.secret = secret = `whsec_${randomBase32(20)}`;
     const code = NEEDS_CODE.includes(kind) ? randomDigits(6) : null;
     const e: EndpointRecord = { id, account_id: accountId, kind, address, config: JSON.stringify(config), verify_code_hash: code ? await sha256Hex(`${id}:${code}`) : null, verify_attempts: 0, verified_at: code ? null : now, created_at: now };

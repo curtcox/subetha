@@ -478,3 +478,9 @@ stop those local devices, close their streams and remove their push endpoints; u
 resources are not frozen by a grant refusal. Insufficient account funds keep the existing freeze
 policy. Legacy rows without approval metadata need a fresh authenticated request before metering.
 Recurring readiness remains disabled pending the remaining retention/lease and pricing audit.
+
+Joined J7 trigger preset: webhook endpoints with `format:cronly` accept Cronly's per-trigger
+`subetha_secret`, restrict the URL to https://cronly.org/hook/tk_…, keep the exact HMAC-signed
+JSON envelope and hide both credentials from listings. Normal paid webhook delivery and endpoint
+rent apply. A strict local-only loopback transport supports real four-Worker acceptance;
+production ignores that override. Site producers/consent/token delivery remain in the DBA plan.

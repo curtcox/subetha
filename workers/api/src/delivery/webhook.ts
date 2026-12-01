@@ -1,3 +1,4 @@
+import { cronlyTransportUrl } from "./cronly-webhooks.ts";
 // Webhook delivery: POST the envelope as JSON, HMAC-signed like Stripe:
 //   X-SubEtha-Signature: t=<unix>,v1=<hex hmac-sha256(secret, "<t>.<body>")>
 import type { Envelope } from "@subetha/sdk/protocol";
@@ -42,7 +43,7 @@ export async function checkWebhookResponse(r: Response): Promise<void> {
 
 registerSender("webhook", async (job, env) => {
   const ep = await loadEndpoint(env, job.sub.endpoint);
-  const r = await sendWebhook(await webhookRequest(ep.address, String(ep.cfg.secret ?? ""), job.topic, job.message, ep.cfg.format));
+  const r = await sendWebhook(await webhookRequest(ep.cfg.format === "cronly" ? cronlyTransportUrl(ep.address, env) : ep.address, String(ep.cfg.secret ?? ""), job.topic, job.message, ep.cfg.format));
   await checkWebhookResponse(r);
   return { detail: { status: r.status } };
 });

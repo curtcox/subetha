@@ -9,6 +9,8 @@ export type { PlannedDelivery, QueuedSubscription, SubscriptionFilter, TopicPoli
 export interface Env {
   ENVIRONMENT: "local" | "staging" | "production";
   BASE_URL: string;
+  /** Explicit local-only transport for the Cronly webhook preset. */
+  LOCAL_CRONLY_ORIGIN?: string;
   DB: D1Database;
   CACHE: KVNamespace;
   FILES?: R2Bucket;
