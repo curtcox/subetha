@@ -203,6 +203,9 @@ skus:
     charge: rent
     components: { d1_storage: 0.0000001, overhead: 0.000002 }
     floor_usd: 0.000005
+  # Connections opened by capped tokens or DBA credentials also count against those caps (DBA B11
+  # J5): one counter update (~2.15 µ$) per 30 µ$ of their rent, ≤ 0.22 µ$ per connection-hour, which
+  # the existing margin covers (3 µ$ price, ~1.22 µ$ worst cost) without a price change.
   connection_hour:
     description: One hour of an open WebSocket/SSE subscription (hibernating)
     unit: connection-hour

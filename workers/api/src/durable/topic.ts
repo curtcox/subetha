@@ -20,6 +20,7 @@ const LEASE_IDLE_MS = 60_000;
 const DEFAULT_RETENTION_S = 12 * 3600;
 const MAX_RETENTION_S = 30 * 86400;
 const ALARM_MS = 60_000;
+const RENT_FLUSH_MICROS = 30;
 const KEEPALIVE_MS = 45_000;
 const MAX_BACKLOG = 1000;
 const MAX_CLOCK_SKEW_S = 300;
@@ -27,8 +28,13 @@ const MAX_MESSAGE_AGE_S = 7 * 86400;
 
 interface Lease { ref: string; granted: number; remaining: number; at: number }
 type StreamFormat = "json" | "sse" | "raw";
-interface Stream { id: string; format: StreamFormat; filter: SubscriptionFilter; deviceId?: string | null; send: (b: Uint8Array) => void; close: () => void }
-interface WsAttachment { id: string; filter: SubscriptionFilter; deviceId?: string | null }
+/** The capped token or DBA credential/month identity a connection's hourly rent also counts against. */
+interface RentToken { id: string; account: string; daily: number | null; total: number | null }
+interface Stream { id: string; format: StreamFormat; filter: SubscriptionFilter; deviceId?: string | null; rentToken?: RentToken | null; send: (b: Uint8Array) => void; close: () => void }
+interface WsAttachment { id: string; filter: SubscriptionFilter; deviceId?: string | null; rentToken?: RentToken | null }
+/** As capTokenRead: capped tokens and every DBA credential identity carry what their connections cost. */
+const rentTokenOf = (c: Caller): RentToken | null =>
+  c.tokenId && c.accountId && (c.caps.daily != null || c.caps.total != null || c.tokenId.startsWith("dba:")) ? { id: c.tokenId, account: c.accountId, daily: c.caps.daily, total: c.caps.total } : null;
 
 export interface SubscribeParams {
   format: StreamFormat | "ws";
@@ -803,7 +809,7 @@ export class TopicDO extends DurableObject<Env> {
       const pair = new WebSocketPair();
       const [client, server] = [pair[0], pair[1]];
       this.ctx.acceptWebSocket(server);
-      server.serializeAttachment({ id, filter: params.filter, deviceId: params.caller.deviceId } satisfies WsAttachment);
+      server.serializeAttachment({ id, filter: params.filter, deviceId: params.caller.deviceId, rentToken: rentTokenOf(params.caller) } satisfies WsAttachment);
       server.send(JSON.stringify(openEvt));
       for (const m of backlog) server.send(JSON.stringify(m));
       return new Response(null, { status: 101, webSocket: client });
@@ -815,7 +821,7 @@ export class TopicDO extends DurableObject<Env> {
       cancel: () => { this.streams.delete(id); },
     });
     const stream: Stream = {
-      id, format: params.format, filter: params.filter, deviceId: params.caller.deviceId,
+      id, format: params.format, filter: params.filter, deviceId: params.caller.deviceId, rentToken: rentTokenOf(params.caller),
       send: (b) => { try { controller.enqueue(b); } catch { this.streams.delete(id); } },
       close: () => { try { controller.close(); } catch { /* already closed */ } },
     };
@@ -897,6 +903,7 @@ export class TopicDO extends DurableObject<Env> {
       const nanos = rentNanos(PRICES, "connection_hour", (conns * Math.max(0, now - last)) / 3_600_000, this.tier());
       const paid = await this.spendOwner(0, nanos);
       if (paid !== "ok") this.closeAll(paid === "paused" ? 4403 : 4402, paid === "paused" ? "account paused" : "topic owner's balance is empty");
+      else await this.capConnectionRent(Math.max(0, now - last));
     }
     this.kvPut("rent_at", now);
     await this.returnLeases(conns === 0);
@@ -907,6 +914,36 @@ export class TopicDO extends DurableObject<Env> {
   /** Test/ops hook: return all leases now. */
   async flushLeases(): Promise<void> {
     await this.returnLeases(true);
+  }
+
+  /**
+   * Hourly connection rent is a recurring charge a token or DBA credential causes (DBA B11 J5): the
+   * owner pays it, and it also counts against the opening caller's caps (a credential's approved
+   * monthly budget), like reads. Fractions carry per identity; an exhausted cap closes its streams.
+   */
+  private async capConnectionRent(elapsedMs: number) {
+    const byToken = new Map<string, { token: RentToken; conns: number }>();
+    const add = (t: RentToken | null | undefined) => { if (t) { const g = byToken.get(t.id) ?? { token: t, conns: 0 }; g.conns++; byToken.set(t.id, g); } };
+    for (const st of this.streams.values()) add(st.rentToken);
+    for (const ws of this.ctx.getWebSockets()) add((ws.deserializeAttachment() as WsAttachment | null)?.rentToken);
+    for (const { token, conns } of byToken.values()) {
+      const key = `rent_nanos:${token.id}`;
+      const carry = (this.kvGet<number>(key) ?? 0) + rentNanos(PRICES, "connection_hour", (conns * elapsedMs) / 3_600_000, this.tier());
+      const micros = Math.floor(carry / 1000);
+      // Batched: one counter update (≈2.15 µ$ of DO request and row writes) per 30 µ$ of rent keeps the
+      // bookkeeping under 0.22 µ$ per connection-hour (rent is 3 µ$) and bounds a cap overrun to 30 µ$.
+      if (micros < RENT_FLUSH_MICROS) { this.kvPut(key, carry); continue; }
+      const r = await accountStub(this.env, token.account).trackTokenSpend(token.id, micros, { tokenDaily: token.daily, tokenTotal: token.total }).catch(() => null);
+      if (r && !r.ok) { this.kvPut(key, 0); this.closeRentToken(token.id); continue; }
+      this.kvPut(key, carry - (r ? micros * 1000 : 0));
+    }
+  }
+
+  private closeRentToken(tokenId: string) {
+    for (const [id, st] of this.streams) if (st.rentToken?.id === tokenId) { st.close(); this.streams.delete(id); }
+    for (const ws of this.ctx.getWebSockets()) {
+      if ((ws.deserializeAttachment() as WsAttachment | null)?.rentToken?.id === tokenId) { try { ws.close(4402, "spend cap reached"); } catch { /* already closed */ } }
+    }
   }
 
   /** Close live connections matching a specific device (e.g. on device pause/revocation). */
