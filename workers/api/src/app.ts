@@ -1,5 +1,6 @@
 import { summaryCredentialIds } from "./summary-credentials.ts";
 // HTTP API: ntfy-compatible publish/subscribe plus the /v1 control plane (spec §8, PLAN §7).
+import { refuseSensitiveToAgents } from "./agent-traffic";
 import { deleteTopicAttachments, discardAttachment, recordAttachment, storeAttachment } from "./attachments.ts";
 import { Hono, type Context } from "hono";
 import { canonicalize, COVERED_REQUEST_HEADERS, isTopic, validateEnvelope, ulid, type Envelope, type Json } from "@subetha/sdk/protocol";
@@ -94,6 +95,12 @@ app.use("*", async (c, next) => {
   }
   if (c.req.header("origin") && !/(^|,)\s*origin\s*(,|$)/i.test(c.res.headers.get("vary") ?? "")) c.res.headers.append("vary", "origin");
   c.res.headers.set("access-control-expose-headers", CORS_EXPOSE_HEADERS);
+});
+
+// Sensitive routes stay with the person, never an agent browser (DBA B17 VX13; agent-traffic.ts).
+app.use("*", async (c, next) => {
+  refuseSensitiveToAgents(c.req.raw);
+  await next();
 });
 
 // Device-signed requests must be verified before anything consumes the body.

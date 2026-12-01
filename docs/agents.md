@@ -96,6 +96,15 @@ Machine-readable docs for agents that read the web:
 - Every docs page is also available as Markdown: replace `.html` with `.md`.
 - [`/openapi.yaml`](https://subetha.us/openapi.yaml): the complete HTTP API (OpenAPI 3.1).
 
+## Agent browsers
+
+An agent browser (ChatGPT agent, Google's agents: requests with Web Bot Auth headers, or a
+Cloudflare verified bot) may use a signed-in console, but the sensitive actions stay with you:
+signing in, account settings, API tokens, enrolling devices, devicebasedauth.org links, delivery
+endpoints, Slack bindings, ingest sources, push credentials and deposits answer `403`
+(`code: "agent_not_allowed"`). Revoking and deleting stay open. hashbin.org, cronly.org and
+devicebasedauth.org follow the same rule.
+
 ## Agent-friendly API details
 
 - Errors are JSON with stable codes ([list](api.md#errors)); `402` responses say exactly how much
