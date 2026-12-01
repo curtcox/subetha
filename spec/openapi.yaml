@@ -561,6 +561,30 @@ paths:
         '403':
           description: Missing account scope, unlinked account, paused account or spend cap.
 
+  /v1/dba/events:
+    post:
+      tags: [account]
+      summary: Receive a devicebasedauth.org webhook
+      description: >-
+        Body is one signed dba-event+jwt for audience subetha.us (DBA spec/events.md), verified with
+        DBA's JWKS. credentials.revoked takes effect at once; events.consent stores the newest
+        site-event types the owner allowed for the linked account (DBA B11 J7). No authentication
+        header; the signature is the authentication.
+      requestBody:
+        required: true
+        content:
+          application/jwt:
+            schema: { type: string }
+      responses:
+        '204':
+          description: Verified and applied (or ignored for an unlinked account).
+        '400':
+          description: Invalid signature, audience, age or shape.
+        '413':
+          description: Body too large.
+        '503':
+          description: DBA's keys are unavailable.
+
   /v1/balance:
     get:
       tags: [account]

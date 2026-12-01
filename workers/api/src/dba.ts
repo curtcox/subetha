@@ -145,7 +145,8 @@ export async function authenticateDba(req: Request, env: Env): Promise<Principal
   if (r.proof && !(await accountStub(env, accountId).claimNonce(`dpop:${r.proof.jkt}:${r.proof.jti}`, PROOF_REPLAY_MS))) {
     throw new ApiError("unauthorized", "replayed DPoP proof", { dba_code: "replayed_proof" });
   }
-  if (r.payload.svc === "events") return eventsPrincipal(req, env, auth, r, accountId);
+  // Awaited here so a refusal rejects this call, not a detached promise (workerd reports those).
+  if (r.payload.svc === "events") return await eventsPrincipal(req, env, auth, r, accountId);
   if (r.payload.svc !== undefined) {
     if (r.payload.svc !== "joined-view" || r.kind !== "access" || r.payload.exp - r.payload.iat > 300 || new URL(req.url).pathname !== "/v1/dba/summary" || req.method !== "GET" || !auth.allows(r, "account:read")) throw new ApiError("forbidden", "service tokens may only read account summaries");
     return { kind: "device", accountId, deviceId: `service:${r.credentialId}`, transports: null, denyTransports: null,
