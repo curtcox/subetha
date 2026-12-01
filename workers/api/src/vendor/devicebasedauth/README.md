@@ -1,7 +1,7 @@
 # Vendored @devicebasedauth/verify
 
 An unmodified copy of `packages/verify/src/*.js` (tests left out) from
-[device-based-auth](https://github.com/curtcox/device-based-auth) at commit `4cd85ec` (adds shared site events, `site-events.js`, spec/site-events.md, STATUS B11 J7; previously `f49baad`, connector tokens), until the
+[device-based-auth](https://github.com/curtcox/device-based-auth) at commit `6f73a1b` (events.consent webhooks and joined event receipts, STATUS B11 J7; previously `4cd85ec`, shared site events), until the
 package is published to npm (device-based-auth STATUS L14). It verifies devicebasedauth.org
 credentials, DPoP proofs and status lists offline, and runs the OpenID Connect client used to link
 accounts. `workers/api/src/dba.ts` and `workers/api/src/connector.ts` (MCP connector tokens) import it, and

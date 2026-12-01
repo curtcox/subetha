@@ -12,6 +12,7 @@ import { accountStub } from "./durable/account.ts";
 import { sendAccountNotice, WARNING_DAYS_BEFORE } from "./notices.ts";
 import { DEST_PRICES_KEY, INTL_COUNTRIES, type DestinationPrices } from "./delivery/destinations.ts";
 import { emitMetric } from "./telemetry.ts";
+import { stageSiteEvent } from "./site-event-producer.ts";
 import type { Env } from "./types.ts";
 
 const PRICES = prices as unknown as PriceTable;
@@ -104,6 +105,7 @@ export async function meterRent(env: Env, now: number) {
       await invalidateAccount(env, a.id);
       await syncAccountEndpoints(env, a.id);
       await sendAccountNotice(env, a, "frozen", now, GRACE_DAYS);
+      await stageSiteEvent(env, a.id, { type: "account.frozen", id: String(now), data: { reason: "rent_unpaid", grace_days: GRACE_DAYS } });
     } else if (now - a.frozen_since > GRACE_DAYS * 86_400_000) {
       await deleteAccountAttachments(env, a.id);
       await env.DB.batch([

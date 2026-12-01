@@ -653,6 +653,35 @@
       },
       "markup": 1,
       "floor_nanos": 1000
+    },
+    "site_event": {
+      "description": "One consented devicebasedauth.org site event (balance, freeze, unlink, failing endpoint) published to the owner's chosen topic",
+      "unit": "event",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 37000,
+      "components_nanos": {
+        "dba_event_token": 20000,
+        "dba_event_receipt": 10000,
+        "queue_ops": 2400,
+        "worker_request": 600,
+        "do_request": 600,
+        "d1_read": 1000,
+        "cpu": 400,
+        "overhead": 2000
+      },
+      "price_nanos": {
+        "standard": 44000,
+        "bulk": 44000,
+        "volume": 44000
+      },
+      "margin": {
+        "standard": 0.1591,
+        "bulk": 0.1591,
+        "volume": 0.1591
+      },
+      "markup": 0,
+      "floor_nanos": 6600
     }
   }
 }

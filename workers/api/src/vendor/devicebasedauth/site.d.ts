@@ -19,6 +19,8 @@ export type SiteAuthResult =
     };
 export interface Verifier {
   isRevoked(payload: { status: { status_list: { idx: number; uri: string } } }): Promise<boolean>;
+  /** Verify a devicebasedauth.org webhook body (spec/events.md) and apply revocations. */
+  handleEvent(body: string): Promise<{ ok: true; type: string; payload: Record<string, unknown>; duplicate: boolean } | { ok: false; status: number; code: string; message: string }>;
 }
 export interface SiteAuth {
   authenticate(request: Request): Promise<SiteAuthResult | null>;

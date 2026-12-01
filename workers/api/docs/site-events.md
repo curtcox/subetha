@@ -4,7 +4,7 @@ subetha implements the bounded `site-event+jwt` envelope from devicebasedauth.or
 [site-event specification](https://github.com/curtcox/device-based-auth/blob/main/spec/site-events.md)
 (DBA B11 J7). `GET /.well-known/jwks.json` publishes public signing keys (60-second cache) and
 `/.well-known/dba-site.json` names it as `events_jwks_url`. Without configuration it returns
-`{"keys":[]}`. No producer or background delivery is enabled by this step and no fee is added.
+`{"keys":[]}`. Producers (below) run only when `DBA_EVENTS_KEY` is also set.
 
 `src/site-events.ts` (`signSubethaEvent`) signs only subetha's own types — `balance.low`,
 `balance.deposited`, `account.frozen`, `account.link_removed`, `endpoint.failed` — with the issuer
@@ -23,5 +23,31 @@ The first entry that is neither `retired` nor `withdrawn` signs. Retired entries
 oversized configuration fails closed with a generic 503 `provider_unavailable`. Rotate by
 appending a new active key and retiring the old one; withdraw a compromised key at once.
 
-Before any producer is enabled: DBA's explicit topic/type consent, short-lived topic-scoped
-publish tokens, a bounded prepaid outbox and replay-safe receivers.
+## Producing events
+
+With `SITE_EVENT_KEYS` and `DBA_EVENTS_KEY` (a devicebasedauth.org API key of the subetha.us
+audience owner with scope `events:issue`), subetha produces its own types:
+
+1. `POST /v1/dba/events` receives devicebasedauth.org's signed webhooks (`dba-event+jwt`,
+   verified with DBA's JWKS for audience `subetha.us`). `credentials.revoked` takes effect at once
+   in this isolate; `events.consent` stores the newest version for the subetha account linked to
+   that DBA account (`site_event_consent`, migration 0022). The DBA operator sets this URL as the
+   subetha.us audience's webhook (`PATCH /api/v1/audiences/subetha.us { revocation_webhook }`).
+2. The operation that causes an event charges `site_event` (44 µ$, the lowest whole µ$ keeping
+   the 15% minimum margin; once per event id, bypassing pause/caps but not the balance) and queues
+   one job on the delivery queue:
+
+   | Type | When | Data |
+   |------|------|------|
+   | `balance.deposited` | A Stripe or auto-recharge top-up is credited (once per payment) | `amount_microdollars`, `balance_microdollars` |
+   | `balance.low` | Spendable credit falls from $1 or more to below $1 | `balance_microdollars`, `threshold_microdollars` |
+   | `account.frozen` | Daily rent fails and the account freezes (if the balance still covers the event) | `reason`, `grace_days` |
+   | `account.link_removed` | Unlinking, or linking a different DBA account; sent to the account left | `{}` |
+   | `endpoint.failed` | A paid delivery fails permanently; at most once per subscription per hour | `subscription`, `endpoint`, `transport`, `topic` |
+
+3. The consumer asks DBA for a 5-minute publish token (DBA charges the operator 10 µ$), signs the
+   event then (fresh `iat`, stable `jti`) and publishes it in process through subetha's own publish
+   route with that token, so the consent's topic and monthly budget apply and the publish itself is
+   billed normally. One retry a minute later; a 4xx is final; a DBA refusal clears stored consent.
+   After an account event (not `endpoint.failed`) it posts the same event to DBA's
+   `POST /api/v1/joined/event-receipt` (10 µ$, best effort) so DBA's joined view refreshes.

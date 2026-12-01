@@ -48,7 +48,7 @@ export interface LedgerStore {
 }
 
 export type ReserveResult =
-  | { ok: true; available: number }
+  | { ok: true; available: number; duplicate?: boolean }
   | { ok: false; code: "insufficient_balance"; shortfall: number; available: number }
   | { ok: false; code: "spend_cap_exceeded"; cap: "token_daily" | "token_total" | "account_daily" | "account_monthly" | "account_paused"; remaining: number };
 
@@ -155,7 +155,7 @@ export class Ledger {
    */
   charge(amount: number, ref: string, opts: { tokenId?: string | null; caps?: Caps; once?: boolean; meta?: string } = {}): ReserveResult {
     if (opts.once) {
-      if (this.s.hasRef(`charge:${ref}`)) return { ok: true, available: this.available };
+      if (this.s.hasRef(`charge:${ref}`)) return { ok: true, available: this.available, duplicate: true };
     }
     const r = this.reserve(amount, ref, opts);
     if (r.ok) {

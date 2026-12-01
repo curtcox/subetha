@@ -1,5 +1,6 @@
 // AccountDO: one per account. Single-threaded, so double-spends are impossible (PLAN §7).
 import { DurableObject } from "cloudflare:workers";
+import { LOW_BALANCE_MICROS, siteEventPrice, stageSiteEvent } from "../site-event-producer.ts";
 import { Ledger, type Caps, type Entry, type LedgerStore, type Reservation, type ReserveResult } from "../ledger.ts";
 import type { Env } from "../types.ts";
 import { chargeSavedCard } from "../stripe.ts";
@@ -83,9 +84,20 @@ export class AccountDO extends DurableObject<Env> {
   }
 
   private tx<T>(fn: () => T): T {
+    const before = this.ledger.available;
     const out = this.ctx.storage.transactionSync(fn);
+    // Site events (DBA B11 J7): spendable credit crossing below $1 sends balance.low once per descent.
+    if (before >= LOW_BALANCE_MICROS && this.ledger.available < LOW_BALANCE_MICROS) this.ctx.waitUntil(this.lowBalance(this.ledger.available));
     void this.scheduleJournal();
     return out;
+  }
+
+  private async lowBalance(available: number) {
+    const accountId = await this.ctx.storage.get<string>("account_id");
+    if (!accountId) return;
+    await stageSiteEvent(this.env, accountId, { type: "balance.low", id: `${Date.now()}`,
+      data: { balance_microdollars: Math.max(0, available - siteEventPrice()), threshold_microdollars: LOW_BALANCE_MICROS } },
+    (micros, ref) => this.charge(micros, ref, null, {}, true, "sku=site_event", true));
   }
 
   // ---------- auto-recharge ----------

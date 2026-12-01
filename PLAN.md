@@ -498,3 +498,10 @@ exactly one `subetha:publish` grant on one exact topic, POST/PUT only) act as a 
 with no device row, list entry or rent; the consent's monthly budget uses the credential/month
 counter and revocation its status entry. Discovery lists `events` in `service_tokens`, which DBA
 requires before it issues event consent. Producers/outboxes remain.
+
+Joined J7 producers: `POST /v1/dba/events` verifies DBA webhooks (instant revocations; newest
+`events.consent` per linked account in `site_event_consent`). `balance.deposited`, `balance.low`
+(below $1), `account.frozen` (rent freeze), `account.link_removed` and `endpoint.failed` (once per
+subscription per hour) are charged `site_event` (44 µ$, generated, lowest passing the margin) and
+queued; the consumer publishes in process with a DBA token, one retry, and sends account events to
+DBA as cache receipts. Needs `DBA_EVENTS_KEY` and the DBA audience webhook URL.

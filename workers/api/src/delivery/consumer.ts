@@ -7,6 +7,7 @@ import type { DeliveryJob, Env } from "../types.ts";
 import { senders, PermanentError } from "./index.ts";
 import { checkTelephonyCircuit, tripAccountTelephonyCircuit } from "../cron.ts";
 import { emitMetric, estimatedCostMicros } from "../telemetry.ts";
+import { deliverSiteEvent, isSiteEventJob, stageSiteEvent, SITE_EVENT_ATTEMPTS } from "../site-event-producer.ts";
 
 const MAX_ATTEMPTS = 5;
 
@@ -82,6 +83,9 @@ export async function processJob(job: DeliveryJob, env: Env): Promise<"delivered
     await topic.recordDelivery(job.message.id!, { sub: job.sub.id, transport: job.sub.transport, result: permanent ? "failed" : "retrying", error: String((e as Error).message ?? e), attempt: job.attempt }).catch(() => {});
     if (permanent) {
       await account.release(job.reservation.ref).catch(() => {});
+      // At most one endpoint.failed per subscription per hour (the charge is once per event id).
+      await stageSiteEvent(env, job.owner, { type: "endpoint.failed", id: `${job.sub.id}${Math.floor(Date.now() / 3_600_000)}`,
+        data: { subscription: job.sub.id, endpoint: job.sub.endpoint, transport: job.sub.transport, topic: job.topic } });
       emitMetric(env, { accountId: job.owner, event: "delivery", transport: job.sub.transport, sku: job.sku, outcome: "failed", latencyMs: Date.now() - started });
       return "failed";
     }
@@ -89,8 +93,16 @@ export async function processJob(job: DeliveryJob, env: Env): Promise<"delivered
   }
 }
 
-export async function handleDeliveryBatch(batch: MessageBatch<DeliveryJob>, env: Env, _ctx: ExecutionContext) {
+export async function handleDeliveryBatch(batch: MessageBatch<DeliveryJob>, env: Env, ctx: ExecutionContext) {
   for (const msg of batch.messages) {
+    if (isSiteEventJob(msg.body)) {
+      // Site events (DBA B11 J7) publish through subetha's own route, in process, with DBA's token.
+      const { app } = await import("../app.ts");
+      const r = await deliverSiteEvent(msg.body, env, (req) => Promise.resolve(app.fetch(req, env, ctx)));
+      if (r === "retry" && msg.attempts < SITE_EVENT_ATTEMPTS) msg.retry({ delaySeconds: 60 });
+      else msg.ack();
+      continue;
+    }
     const job = { ...msg.body, attempt: msg.attempts - 1 };
     const r = await processJob(job, env);
     if (r === "retry") msg.retry({ delaySeconds: Math.min(300, 5 * 2 ** job.attempt) });

@@ -26,6 +26,7 @@ import { registerConnectorRoutes } from "./connector.ts";
 import { registerPaymentRoutes } from "./payments.ts";
 import { meterApiRequest, registerKeyRoutes } from "./keys.ts";
 import { registerDbaRoutes, requireDbaGrant } from "./dba.ts";
+import { registerSiteEventRoutes, stageSiteEvent } from "./site-event-producer.ts";
 import { registerDbaSigninRoutes } from "./dba-signin.ts";
 import { USAGE_LABELS } from "./usage.ts";
 import { checkTelephonyCircuit, tripAccountTelephonyCircuit } from "./cron.ts";
@@ -425,7 +426,8 @@ app.post("/v1/hooks/stripe", async (c) => {
     const amountMicros = Number(obj.amount_total) * 10_000;
     if (!accountId) throw new ApiError("bad_request", "missing account_id metadata");
     const { creditMicros, feeMicros } = topupSplit(PRICES, amountMicros);
-    await accountStub(c.env, accountId).topup(creditMicros, String(obj.id), `stripe amount=${amountMicros} fee=${feeMicros}`);
+    const credited = await accountStub(c.env, accountId).topup(creditMicros, String(obj.id), `stripe amount=${amountMicros} fee=${feeMicros}`);
+    if (credited.applied) await stageSiteEvent(c.env, accountId, { type: "balance.deposited", id: String(obj.id), data: { amount_microdollars: creditMicros, balance_microdollars: credited.available } });
     emitMetric(c.env, { accountId, event: "topup", revenueMicros: feeMicros, detail: "checkout" });
     if (typeof obj.payment_intent === "string") {
       await c.env.DB.prepare("INSERT OR IGNORE INTO stripe_payments (payment_intent, account_id, amount_micros, fee_micros, kind, created_at) VALUES (?, ?, ?, ?, 'checkout', ?)").bind(obj.payment_intent, accountId, amountMicros, feeMicros, Date.now()).run();
@@ -451,7 +453,8 @@ app.post("/v1/hooks/stripe", async (c) => {
     const amountMicros = Number(obj.amount) * 10_000;
     if (evt.type === "payment_intent.succeeded") {
       const { creditMicros, feeMicros } = topupSplit(PRICES, amountMicros);
-      await accountStub(c.env, accountId).topup(creditMicros, String(obj.id), `auto-recharge amount=${amountMicros} fee=${feeMicros}`);
+      const credited = await accountStub(c.env, accountId).topup(creditMicros, String(obj.id), `auto-recharge amount=${amountMicros} fee=${feeMicros}`);
+      if (credited.applied) await stageSiteEvent(c.env, accountId, { type: "balance.deposited", id: String(obj.id), data: { amount_microdollars: creditMicros, balance_microdollars: credited.available } });
       emitMetric(c.env, { accountId, event: "topup", revenueMicros: feeMicros, detail: "auto_recharge" });
       await c.env.DB.prepare("INSERT OR IGNORE INTO stripe_payments (payment_intent, account_id, amount_micros, fee_micros, kind, created_at) VALUES (?, ?, ?, ?, 'auto_recharge', ?)").bind(String(obj.id), accountId, amountMicros, feeMicros, Date.now()).run();
       await recomputeAccountTopups12mo(c.env, accountId);
@@ -729,6 +732,7 @@ registerIngestRoutes(app, principal);
 registerPaymentRoutes(app, principal);
 registerKeyRoutes(app, principal);
 registerDbaRoutes(app, principal);
+registerSiteEventRoutes(app as never);
 registerDbaSigninRoutes(app, principal);
 registerMcp(app);
 registerConnectorRoutes(app);

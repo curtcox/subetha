@@ -5,7 +5,7 @@ import { decodeJws, verifyJws } from './jose.js';
 import { VerificationError, CLOCK_SKEW, DEFAULT_ISSUER } from './credential.js';
 
 export const EVENT_TYP = 'dba-event+jwt';
-export const EVENT_TYPES = Object.freeze(['credentials.revoked', 'webhook.test']);
+export const EVENT_TYPES = Object.freeze(['credentials.revoked', 'events.consent', 'webhook.test']);
 /** Events older than this are refused, so a captured body cannot be replayed much later. */
 export const EVENT_MAX_AGE = 600;
 
@@ -14,6 +14,8 @@ const fail = (code, message) => { throw new VerificationError(code, message); };
 /**
  * Check an event payload's shape. Returns a list of problems (empty when valid).
  * credentials.revoked carries { credentials: [{ cid, jti, exp, status: { idx, uri } }] }.
+ * events.consent carries { account, types, version }: the site-event types this audience may now
+ * send for that DBA account (an empty list: none), newest version wins (spec/site-events.md).
  */
 export function validateEventPayload(payload) {
   const errors = [];
@@ -28,6 +30,11 @@ export function validateEventPayload(payload) {
       if (!Number.isSafeInteger(c?.status?.idx) || c.status.idx < 0 || typeof c?.status?.uri !== 'string') errors.push(`credentials[${i}].status must be { idx, uri }`);
       if (!Number.isSafeInteger(c?.exp)) errors.push(`credentials[${i}].exp must be an integer`);
     });
+  }
+  if (payload?.type === 'events.consent') {
+    if (typeof payload.account !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(payload.account)) errors.push('account must be a DBA account id');
+    if (!Array.isArray(payload.types) || payload.types.length > 12 || new Set(payload.types).size !== payload.types.length || payload.types.some(t => typeof t !== 'string' || !/^[a-z]+\.[a-z_]+$/.test(t))) errors.push('types must list at most 12 distinct event types');
+    if (!Number.isSafeInteger(payload.version) || payload.version < 1) errors.push('version must be a positive integer');
   }
   return errors;
 }

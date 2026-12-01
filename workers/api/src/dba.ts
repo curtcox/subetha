@@ -21,6 +21,7 @@ import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
 import { deleteDeviceEndpoints } from "./notify.ts";
 import type { Env, Principal } from "./types.ts";
+import { stageSiteEvent } from "./site-event-producer.ts";
 import { createOidcClient, createSiteAuth, type DbaPayload, type SiteAuth, type SiteAuthResult } from "./vendor/devicebasedauth/site.js";
 
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
@@ -88,6 +89,11 @@ function siteAuth(env: Env): SiteAuth {
     };
   }
   return site.auth;
+}
+
+/** Verify and apply a devicebasedauth.org webhook (spec/events.md): revocations at once, events.consent returned. */
+export async function dbaEvent(env: Env, body: string) {
+  return siteAuth(env).verifier.handleEvent(body);
 }
 
 /** True when the request presents a DBA credential (scheme DBA, or a Bearer DBA access token). */
@@ -325,7 +331,10 @@ export function registerDbaRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     ]);
     if (previous) await dropLinkCache(c.env, previous.dba_account);
     // Another DBA account's devices no longer act for this account: their push endpoints go.
-    if (previous && previous.dba_account !== dbaAccount) await deleteDeviceEndpoints(c.env, accountId, null, "devicebasedauth.org account unlinked");
+    if (previous && previous.dba_account !== dbaAccount) {
+      await deleteDeviceEndpoints(c.env, accountId, null, "devicebasedauth.org account unlinked");
+      await stageSiteEvent(c.env, accountId, { type: "account.link_removed", id: `${previous.dba_account}${Date.now()}`, dbaAccount: previous.dba_account, data: {} });
+    }
     await dropLinkCache(c.env, dbaAccount);
     await audit(c.env, accountId, actorOf(p), "dba.link", { dba_account: dbaAccount, replaced: previous?.dba_account ?? null });
     return c.json({ linked: true, dba_account: dbaAccount });
@@ -339,6 +348,7 @@ export function registerDbaRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     await dropLinkCache(c.env, row.dba_account);
     await deleteDeviceEndpoints(c.env, accountId, null, "devicebasedauth.org account unlinked");
     await audit(c.env, accountId, actorOf(p), "dba.unlink", { dba_account: row.dba_account });
+    await stageSiteEvent(c.env, accountId, { type: "account.link_removed", id: `${row.dba_account}${Date.now()}`, dbaAccount: row.dba_account, data: {} });
     return c.json({ linked: false });
   });
 }

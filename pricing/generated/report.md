@@ -29,6 +29,7 @@ Generated from `pricing/costs.yaml`. Every SKU at every tier must have a margin 
 | `device_day` | device-day | $0.0000005 | $0.000002 | $0.000001875 | $0.00000175 | 75.0% | 73.3% | 71.4% |
 | `endpoint_day` | endpoint-day | $0.0000021 | $0.0000092 | $0.000008675 | $0.00000815 | 77.2% | 75.8% | 74.2% |
 | `connection_hour` | connection-hour | $0.000001 | $0.000003 | $0.00000275 | $0.0000025 | 66.7% | 63.6% | 60.0% |
+| `site_event` | event | $0.000037 | $0.000044 | $0.000044 | $0.000044 | 15.9% | 15.9% | 15.9% |
 
 Edge transports (BLE, audio, QR, LAN) never touch the relay and are free.
 

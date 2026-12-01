@@ -13,6 +13,8 @@ export interface Env {
   LOCAL_CRONLY_ORIGIN?: string;
   /** Optional independent P-256 keyring for shared site events (docs/site-events.md). */
   SITE_EVENT_KEYS?: string;
+  /** devicebasedauth.org API key (scope events:issue) of the subetha.us audience owner; enables site-event producers. */
+  DBA_EVENTS_KEY?: string;
   DB: D1Database;
   CACHE: KVNamespace;
   FILES?: R2Bucket;
