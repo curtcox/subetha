@@ -477,7 +477,13 @@ includes the device’s owned push endpoints. Expired/revoked/missing approvals 
 stop those local devices, close their streams and remove their push endpoints; unrelated owner
 resources are not frozen by a grant refusal. Insufficient account funds keep the existing freeze
 policy. Legacy rows without approval metadata need a fresh authenticated request before metering.
-Recurring readiness remains disabled pending the remaining retention/lease and pricing audit.
+Recurring audit closed (2026-12-01): message retention and attachment storage are prepaid at
+publish (counted against a same-account publishing credential with the rest of owner-side spend);
+hourly connection rent now also counts against the opening token or DBA credential/month identity
+(batched per 30 µ$, closing its streams when exhausted). Pricing: one ledger charge writes ~14
+rows, more than a device-day's rent, so rent is billed weekly in arrears for exact device/endpoint
+days (`rent_billed_through`, migration 0023; `RENT_PERIOD_DAYS`, default 7). Discovery advertises
+`credential_spend_covers_recurring: true`.
 
 Joined J7 trigger preset: webhook endpoints with `format:cronly` accept Cronly's per-trigger
 `subetha_secret`, restrict the URL to https://cronly.org/hook/tk_…, keep the exact HMAC-signed

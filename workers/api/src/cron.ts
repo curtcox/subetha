@@ -13,6 +13,7 @@ import { sendAccountNotice, WARNING_DAYS_BEFORE } from "./notices.ts";
 import { DEST_PRICES_KEY, INTL_COUNTRIES, type DestinationPrices } from "./delivery/destinations.ts";
 import { emitMetric } from "./telemetry.ts";
 import { stageSiteEvent } from "./site-event-producer.ts";
+import { billedThrough, daysDue, rentPeriodDays, unitDaysSql } from "./rent-period.ts";
 import type { Env } from "./types.ts";
 
 const PRICES = prices as unknown as PriceTable;
@@ -62,17 +63,20 @@ export async function refreshVolumeTiers(env: Env, now: number) {
 }
 
 /**
- * Daily rent for enrolled devices and verified endpoints, charged in arrears for one day. A
- * devicebasedauth.org device and the signing key it attached are one device.
+ * Rent for enrolled devices and verified endpoints, billed in arrears once a rent period (weekly by
+ * default, rent-period.ts) for the days each existed since the account's last bill. A
+ * devicebasedauth.org device and the signing key it attached are one device. Freeze grace checks
+ * still run daily.
  */
 export async function meterRent(env: Env, now: number) {
   const day = new Date(now).toISOString().slice(0, 10);
+  const period = rentPeriodDays(env);
   const delegated = await meterDbaRent(env, now);
   const { results } = await env.DB.prepare(
-    `SELECT a.id, a.email, a.frozen_since, a.topups_12mo_micros,
-      (SELECT COUNT(DISTINCT COALESCE(d.dba_device, d.id)) FROM devices d WHERE d.account_id = a.id AND d.revoked_at IS NULL AND d.dba_device IS NULL AND d.dba_credential IS NULL) AS devices,
-      (SELECT COUNT(*) FROM endpoints e WHERE e.account_id = a.id AND e.verified_at IS NOT NULL AND e.owner_device IS NULL) AS endpoints
-     FROM accounts a`).all<{ id: string; email: string | null; frozen_since: number | null; topups_12mo_micros: number; devices: number; endpoints: number }>();
+    `SELECT a.id, a.email, a.frozen_since, a.topups_12mo_micros, a.rent_billed_through,
+      EXISTS (SELECT 1 FROM devices d WHERE d.account_id = a.id AND d.revoked_at IS NULL AND d.dba_device IS NULL AND d.dba_credential IS NULL) AS devices,
+      EXISTS (SELECT 1 FROM endpoints e WHERE e.account_id = a.id AND e.verified_at IS NOT NULL AND e.owner_device IS NULL) AS endpoints
+     FROM accounts a`).all<{ id: string; email: string | null; frozen_since: number | null; topups_12mo_micros: number; rent_billed_through: number | null; devices: number; endpoints: number }>();
   for (const a of results) {
     if (!a.devices && !a.endpoints && !delegated.has(a.id)) {
       if (a.frozen_since) {
@@ -82,14 +86,32 @@ export async function meterRent(env: Env, now: number) {
       continue;
     }
     const tier = tierFor(PRICES, a.topups_12mo_micros ?? 0);
-    const devNanos = rentNanos(PRICES, "device_day", a.devices, tier);
-    const epNanos = rentNanos(PRICES, "endpoint_day", a.endpoints, tier);
-    const micros = Math.ceil((devNanos + epNanos) / 1000);
-    // Rent bypasses user pause and spend caps (checking balance only) so funded paused accounts aren't frozen/deleted.
-    const r = delegated.get(a.id)?.failure ?? (micros ? await accountStub(env, a.id).charge(micros, `rent:${day}`, null, {}, true, "sku=rent", true) : { ok: true });
+    const since = billedThrough(a.rent_billed_through, now);
+    if (a.rent_billed_through === null) await env.DB.prepare("UPDATE accounts SET rent_billed_through = ? WHERE id = ? AND rent_billed_through IS NULL").bind(since, a.id).run();
+    const due = daysDue(since, now);
+    const failure = delegated.get(a.id)?.failure;
+    // Between bills nothing is charged; a frozen account still runs its grace checks below.
+    if (!failure && due < period && !a.frozen_since) continue;
+    let r: { ok: boolean } | NonNullable<typeof failure> = failure ?? { ok: false };
+    let devices = 0, endpoints = 0, devNanos = 0, epNanos = 0, micros = 0;
+    if (!failure && due >= period) {
+      const units = await env.DB.prepare(`SELECT
+        (SELECT COALESCE(SUM(${unitDaysSql("d.created_at")}), 0) FROM devices d WHERE d.account_id = ?4 AND d.revoked_at IS NULL AND d.dba_device IS NULL AND d.dba_credential IS NULL) AS devices,
+        (SELECT COALESCE(SUM(${unitDaysSql("e.verified_at")}), 0) FROM endpoints e WHERE e.account_id = ?4 AND e.verified_at IS NOT NULL AND e.owner_device IS NULL) AS endpoints`).bind(due, now, since, a.id).first<{ devices: number; endpoints: number }>();
+      devices = units?.devices ?? 0; endpoints = units?.endpoints ?? 0;
+      devNanos = rentNanos(PRICES, "device_day", devices, tier);
+      epNanos = rentNanos(PRICES, "endpoint_day", endpoints, tier);
+      micros = Math.ceil((devNanos + epNanos) / 1000);
+      // Rent bypasses user pause and spend caps (checking balance only) so funded paused accounts aren't frozen/deleted.
+      r = micros ? await accountStub(env, a.id).charge(micros, `rent:${day}`, null, {}, true, "sku=rent", true) : { ok: true };
+      if (r.ok) await env.DB.prepare("UPDATE accounts SET rent_billed_through = ? WHERE id = ?").bind(now, a.id).run();
+    } else if (!failure) {
+      // Frozen between bills: unpaid rent keeps accruing until the next bill; continue the grace policy.
+      r = { ok: false };
+    }
     if (r.ok) {
-      if (a.devices) emitMetric(env, { accountId: a.id, event: "rent", sku: "device_day", revenueMicros: Math.ceil(devNanos / 1000), units: a.devices });
-      if (a.endpoints) emitMetric(env, { accountId: a.id, event: "rent", sku: "endpoint_day", revenueMicros: Math.ceil(epNanos / 1000), units: a.endpoints });
+      if (devices) emitMetric(env, { accountId: a.id, event: "rent", sku: "device_day", revenueMicros: Math.ceil(devNanos / 1000), units: devices });
+      if (endpoints) emitMetric(env, { accountId: a.id, event: "rent", sku: "endpoint_day", revenueMicros: Math.ceil(epNanos / 1000), units: endpoints });
       if (a.frozen_since) {
         await env.DB.prepare("UPDATE accounts SET frozen_since = NULL WHERE id = ?").bind(a.id).run();
         await invalidateAccount(env, a.id);

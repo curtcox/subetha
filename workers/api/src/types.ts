@@ -15,6 +15,8 @@ export interface Env {
   SITE_EVENT_KEYS?: string;
   /** devicebasedauth.org API key (scope events:issue) of the subetha.us audience owner; enables site-event producers. */
   DBA_EVENTS_KEY?: string;
+  /** Rent billing period in days (default 7; tests use 1). */
+  RENT_PERIOD_DAYS?: string;
   DB: D1Database;
   CACHE: KVNamespace;
   FILES?: R2Bucket;

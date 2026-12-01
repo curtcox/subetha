@@ -22,6 +22,8 @@ export default defineConfig(async () => {
             STRIPE_WEBHOOK_SECRET: "whsec_test",
             STRIPE_SECRET_KEY: "sk_test_x",
             ENVIRONMENT: "local",
+            // Existing rent tests use the old daily cadence; test/rent-period.test.ts covers weekly.
+            RENT_PERIOD_DAYS: "1",
             DEV_BOOTSTRAP_SECRET: "test-secret",
             CLERK_ISSUER: "https://clerk.test",
             CLERK_JWKS: JSON.stringify({ keys: [pub] }),
