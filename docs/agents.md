@@ -102,8 +102,9 @@ An agent browser (ChatGPT agent, Google's agents: requests with Web Bot Auth hea
 Cloudflare verified bot) may use a signed-in console, but the sensitive actions stay with you:
 signing in, account settings, API tokens, enrolling devices, devicebasedauth.org links, delivery
 endpoints, Slack bindings, ingest sources, push credentials and deposits answer `403`
-(`code: "agent_not_allowed"`). Revoking and deleting stay open. hashbin.org, cronly.org and
-devicebasedauth.org follow the same rule.
+(`code: "agent_not_allowed"`). Revoking and deleting stay open, and what an agent does is in
+`GET /v1/audit` with `detail.via` naming it. hashbin.org, cronly.org and devicebasedauth.org
+follow the same rule.
 
 ## Agent-friendly API details
 

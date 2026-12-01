@@ -10,6 +10,7 @@
 // bot is treated as an agent whether or not its signature verifies, so nothing is fetched to
 // refuse. The name is the one it claims, used only in the message. Unsigned agents look like any
 // browser and are not caught here.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { ApiError } from "./errors";
 
 /** Agents that sign with Web Bot Auth, by their Signature-Agent origin. */
@@ -54,4 +55,18 @@ export function refuseSensitiveToAgents(request: Request): void {
   const agent = agentOf(request);
   if (!agent) return;
   throw new ApiError("forbidden", `${agent.agent ? agent.name : "An agent browser"} cannot do this for you; open subetha.us yourself to finish it`, { code: "agent_not_allowed" });
+}
+
+// The agent a request comes from, for audit rows written while it runs (audit() in accounts.ts).
+const via = new AsyncLocalStorage<string>();
+
+/** The claimed name of the agent browser whose request is running, if any. */
+export function agentVia(): string | undefined {
+  return via.getStore();
+}
+
+/** Run the rest of the request with its agent's name (if any) available to agentVia(). */
+export function runForAgent<T>(request: Request, fn: () => Promise<T>): Promise<T> {
+  const agent = agentOf(request);
+  return agent ? via.run(agent.name, fn) : fn();
 }

@@ -38,4 +38,15 @@ describe("agent browsers", () => {
     const r = await SELF.fetch(`${BASE}/v1/account`, { headers: auth(a.token, chatgpt) });
     expect(r.status).not.toBe(403);
   });
+
+  it("are named in the audit rows their requests write", async () => {
+    const a = await bootstrap("agentaudit", 1);
+    const put = (topic: string, extra: Record<string, string> = {}) => SELF.fetch(`${BASE}/v1/topics/@agentaudit/${topic}`, { method: "PUT", headers: auth(a.token, { "content-type": "application/json", ...extra }), body: "{}" });
+    expect((await put("byagent", chatgpt)).status).toBeLessThan(300);
+    expect((await put("byperson")).status).toBeLessThan(300);
+    const { entries } = (await (await SELF.fetch(`${BASE}/v1/audit`, { headers: auth(a.token) })).json()) as { entries: { action: string; detail: { name?: string; via?: string } }[] };
+    expect(entries.find((e) => e.detail?.name === "@agentaudit/byagent")?.detail.via).toBe("ChatGPT agent");
+    expect(entries.find((e) => e.detail?.name === "@agentaudit/byperson")?.detail.via).toBeUndefined();
+  });
 });
+

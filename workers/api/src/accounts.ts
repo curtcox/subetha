@@ -5,6 +5,7 @@ import prices from "@subetha/pricing/prices.json";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, TopicMeta, TopicPolicy } from "./types.ts";
+import { agentVia } from "./agent-traffic.ts";
 
 const PRICES = prices as unknown as PriceTable;
 const YEAR_MS = 365 * 86_400_000;
@@ -128,8 +129,12 @@ export async function recordTopic(env: Env, meta: TopicMeta) {
 }
 
 export async function audit(env: Env, accountId: string, actor: string, action: string, detail?: unknown) {
+  // A row written during an agent browser's request names the agent (DBA B17 VX13; agent-traffic.ts).
+  const via = agentVia();
+  const plain = detail !== null && typeof detail === "object" && !Array.isArray(detail);
+  const full = via ? { ...(plain ? detail as Record<string, unknown> : detail === undefined ? {} : { detail }), via } : detail;
   await env.DB.prepare("INSERT INTO audit_log (account_id, actor, action, detail, time) VALUES (?, ?, ?, ?, ?)")
-    .bind(accountId, actor, action, detail === undefined ? null : JSON.stringify(detail), Date.now()).run();
+    .bind(accountId, actor, action, full === undefined ? null : JSON.stringify(full), Date.now()).run();
 }
 
 const STRS = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((x) => typeof x === "string"));
