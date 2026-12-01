@@ -24,6 +24,7 @@ import { registerPushCredentialRoutes } from "./push-credentials.ts";
 import { createDeviceEndpoint, createDeviceSubscription, dbaDevicePrincipal, deleteOwnEndpoint, deleteOwnSubscription, listDeviceEndpoints } from "./notify.ts";
 import { checkTelephonyCircuit } from "./cron.ts";
 import { emitMetric, estimatedCostMicros } from "./telemetry.ts";
+import { idempotent } from "./idempotency.ts";
 
 const PRICES = prices as unknown as PriceTable;
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
@@ -241,54 +242,56 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     const device = dbaDevicePrincipal(p);
     if (device) return createDeviceEndpoint(c, device);
     const accountId = requireAdmin(p);
-    const body = (await c.req.json()) as { kind?: Transport; address?: string; name?: string; credential_id?: string; format?: string; secret?: unknown };
-    const kind = body.kind!;
-    if (!CREATABLE.includes(kind)) throw new ApiError("bad_request", kind === "slack" ? "Slack endpoints are created by installing the Slack app (GET /v1/slack/install)" : `kind must be one of ${CREATABLE.join(", ")}`);
-    const address = validateAddress(kind, body.address);
-    if (kind === "sms" || kind === "voice" || kind === "whatsapp") await telephonyUnitPrice(c.env, accountId, kind, address);
-    if (kind === "webhook") assertPublicWebhook(address, c.env.BASE_URL);
-    if (body.format === "cronly") {
-      if (kind !== "webhook") throw new ApiError("bad_request", "cronly format requires a webhook endpoint");
-      const problem = cronlyEndpointProblem(address, body.secret);
-      if (problem) throw new ApiError("bad_request", problem);
-    } else {
-      if (body.secret !== undefined) throw new ApiError("bad_request", "a supplied secret applies only to the cronly preset");
-      if (body.format !== undefined && body.format !== "json") {
-        if (kind !== "webhook" || !isChatFormat(body.format)) throw new ApiError("bad_request", `format applies to webhook endpoints and must be json, cronly, ${CHAT_FORMATS.join(" or ")}`);
-        const problem = chatUrlProblem(body.format, address);
+    return await idempotent(c, accountId, async () => {
+      const body = (await c.req.json()) as { kind?: Transport; address?: string; name?: string; credential_id?: string; format?: string; secret?: unknown };
+      const kind = body.kind!;
+      if (!CREATABLE.includes(kind)) throw new ApiError("bad_request", kind === "slack" ? "Slack endpoints are created by installing the Slack app (GET /v1/slack/install)" : `kind must be one of ${CREATABLE.join(", ")}`);
+      const address = validateAddress(kind, body.address);
+      if (kind === "sms" || kind === "voice" || kind === "whatsapp") await telephonyUnitPrice(c.env, accountId, kind, address);
+      if (kind === "webhook") assertPublicWebhook(address, c.env.BASE_URL);
+      if (body.format === "cronly") {
+        if (kind !== "webhook") throw new ApiError("bad_request", "cronly format requires a webhook endpoint");
+        const problem = cronlyEndpointProblem(address, body.secret);
         if (problem) throw new ApiError("bad_request", problem);
+      } else {
+        if (body.secret !== undefined) throw new ApiError("bad_request", "a supplied secret applies only to the cronly preset");
+        if (body.format !== undefined && body.format !== "json") {
+          if (kind !== "webhook" || !isChatFormat(body.format)) throw new ApiError("bad_request", `format applies to webhook endpoints and must be json, cronly, ${CHAT_FORMATS.join(" or ")}`);
+          const problem = chatUrlProblem(body.format, address);
+          if (problem) throw new ApiError("bad_request", problem);
+        }
       }
-    }
-    // Web Push endpoints are URLs we POST to as well (the browser's push service).
-    if (kind === "webpush") assertPublicWebhook(JSON.parse(address).endpoint, c.env.BASE_URL);
-    const now = Date.now();
-    const id = `ep_${ulid()}`;
-    const config: Record<string, unknown> = { name: body.name ?? "" };
-    if (body.credential_id !== undefined) {
-      if (kind !== "apns" && kind !== "fcm") throw new ApiError("bad_request", "credential_id applies to apns and fcm endpoints only");
-      if (typeof body.credential_id !== "string" || !body.credential_id) throw new ApiError("bad_request", "invalid credential_id");
-      const cred = await c.env.DB.prepare("SELECT id FROM push_credentials WHERE id = ? AND account_id = ? AND kind = ?").bind(body.credential_id, accountId, kind).first();
-      if (!cred) throw new ApiError("not_found", `no such ${kind} push credential`);
-      config.credential_id = body.credential_id;
-    }
-    let secret: string | undefined;
-    if (body.format === "cronly") { config.format = "cronly"; config.secret = body.secret; }
-    else if (isChatFormat(body.format)) config.format = body.format;
-    else if (kind === "webhook") config.secret = secret = `whsec_${randomBase32(20)}`;
-    const code = NEEDS_CODE.includes(kind) ? randomDigits(6) : null;
-    const e: EndpointRecord = { id, account_id: accountId, kind, address, config: JSON.stringify(config), verify_code_hash: code ? await sha256Hex(`${id}:${code}`) : null, verify_attempts: 0, verified_at: code ? null : now, created_at: now };
-    await c.env.DB.prepare("INSERT INTO endpoints (id, account_id, kind, address, config, verify_code_hash, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(e.id, e.account_id, e.kind, e.address, e.config, e.verify_code_hash, e.verified_at, e.created_at).run();
-    if (code) {
-      try {
-        await sendCode(c.env, e, code, p);
-      } catch (err) {
-        await c.env.DB.prepare("DELETE FROM endpoints WHERE id = ?").bind(id).run();
-        throw err instanceof ApiError ? err : new ApiError("provider_unavailable", (err as Error).message);
+      // Web Push endpoints are URLs we POST to as well (the browser's push service).
+      if (kind === "webpush") assertPublicWebhook(JSON.parse(address).endpoint, c.env.BASE_URL);
+      const now = Date.now();
+      const id = `ep_${ulid()}`;
+      const config: Record<string, unknown> = { name: body.name ?? "" };
+      if (body.credential_id !== undefined) {
+        if (kind !== "apns" && kind !== "fcm") throw new ApiError("bad_request", "credential_id applies to apns and fcm endpoints only");
+        if (typeof body.credential_id !== "string" || !body.credential_id) throw new ApiError("bad_request", "invalid credential_id");
+        const cred = await c.env.DB.prepare("SELECT id FROM push_credentials WHERE id = ? AND account_id = ? AND kind = ?").bind(body.credential_id, accountId, kind).first();
+        if (!cred) throw new ApiError("not_found", `no such ${kind} push credential`);
+        config.credential_id = body.credential_id;
       }
-    }
-    await audit(c.env, accountId, actorOf(p), "endpoint.create", { id, kind });
-    return c.json({ ...publicEndpoint(e), ...(secret ? { secret, note: "Verify X-SubEtha-Signature with this secret. Shown once." } : {}), ...(code ? { note: "A verification code was sent. POST /v1/endpoints/:id/verify {code}." } : {}) }, 201);
+      let secret: string | undefined;
+      if (body.format === "cronly") { config.format = "cronly"; config.secret = body.secret; }
+      else if (isChatFormat(body.format)) config.format = body.format;
+      else if (kind === "webhook") config.secret = secret = `whsec_${randomBase32(20)}`;
+      const code = NEEDS_CODE.includes(kind) ? randomDigits(6) : null;
+      const e: EndpointRecord = { id, account_id: accountId, kind, address, config: JSON.stringify(config), verify_code_hash: code ? await sha256Hex(`${id}:${code}`) : null, verify_attempts: 0, verified_at: code ? null : now, created_at: now };
+      await c.env.DB.prepare("INSERT INTO endpoints (id, account_id, kind, address, config, verify_code_hash, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(e.id, e.account_id, e.kind, e.address, e.config, e.verify_code_hash, e.verified_at, e.created_at).run();
+      if (code) {
+        try {
+          await sendCode(c.env, e, code, p);
+        } catch (err) {
+          await c.env.DB.prepare("DELETE FROM endpoints WHERE id = ?").bind(id).run();
+          throw err instanceof ApiError ? err : new ApiError("provider_unavailable", (err as Error).message);
+        }
+      }
+      await audit(c.env, accountId, actorOf(p), "endpoint.create", { id, kind });
+      return c.json({ ...publicEndpoint(e), ...(secret ? { secret, note: "Verify X-SubEtha-Signature with this secret. Shown once." } : {}), ...(code ? { note: "A verification code was sent. POST /v1/endpoints/:id/verify {code}." } : {}) }, 201);
+    });
   });
 
   app.post("/v1/endpoints/:id/verify", async (c) => {

@@ -236,12 +236,12 @@ export class TopicDO extends DurableObject<Env> {
     await accountStub(this.env, caller.accountId).refundTokenSpend(caller.tokenId, micros).catch(() => {});
   }
 
-  private spendFailureError(reason: Exclude<Awaited<ReturnType<TopicDO["spendOwnerCapped"]>>, "ok">, anonymous = false): Error {
+  private spendFailureError(reason: Exclude<Awaited<ReturnType<TopicDO["spendOwnerCapped"]>>, "ok">, anonymous = false, required?: number): Error {
     if (reason === "paused") return rpcError("topic_paused", "account is paused");
     if (reason === "cap_daily") return rpcError("spend_cap_exceeded", "topic daily cap reached", { cap: "topic_daily" });
     if (reason === "cap_monthly") return rpcError("spend_cap_exceeded", "topic monthly cap reached", { cap: "topic_monthly" });
     if (reason === "account_daily" || reason === "account_monthly") return rpcError("spend_cap_exceeded", `spend cap reached: ${reason}`, { cap: reason });
-    return rpcError(anonymous ? "no_funded_owner" : "insufficient_balance", "topic owner's balance cannot cover delivery", { payer: "topic_owner" });
+    return rpcError(anonymous ? "no_funded_owner" : "insufficient_balance", "topic owner's balance cannot cover delivery", { payer: "topic_owner", ...(required === undefined ? {} : { required_microdollars: required }) });
   }
 
   /** Lease bookkeeping spans awaits (input gates stay open during RPC), so it is serialized. */
@@ -409,7 +409,7 @@ export class TopicDO extends DurableObject<Env> {
           if (anonymous) {
             this.anonRateLimit(Date.now());
             const paid = await this.spendOwnerCapped(price);
-            if (paid !== "ok") throw this.spendFailureError(paid, true);
+            if (paid !== "ok") throw this.spendFailureError(paid, true, price);
           } else {
             await this.chargeCaller(caller, price, `idem:${row.message_id}:${ulid()}`);
           }
@@ -453,7 +453,7 @@ export class TopicDO extends DurableObject<Env> {
         if (anonymous) {
           this.anonRateLimit(nowMs);
           const paid = await this.spendOwnerCapped(apiPrice);
-          if (paid !== "ok") throw this.spendFailureError(paid, true);
+          if (paid !== "ok") throw this.spendFailureError(paid, true, apiPrice);
         } else {
           await this.chargeCaller(caller, apiPrice, `dup:${idKey}:${ulid()}`);
         }
@@ -548,7 +548,7 @@ export class TopicDO extends DurableObject<Env> {
 
     // Pay: owner first (lease), then the publisher (direct, with token caps).
     const paid = await this.spendOwner(ownerCost, retentionNanos, meta.owner);
-    if (paid !== "ok") throw this.spendFailureError(paid, anonymous);
+    if (paid !== "ok") throw this.spendFailureError(paid, anonymous, ownerCost);
     if (!anonymous) {
       try {
         await this.chargeCaller(caller, publishPrice, `pub:${idKey}`);
@@ -770,7 +770,7 @@ export class TopicDO extends DurableObject<Env> {
     const paid = await this.spendOwnerCapped(cost);
     if (paid !== "ok") {
       if (tracked) await this.refundTokenRead(params.caller, cost);
-      throw this.spendFailureError(paid);
+      throw this.spendFailureError(paid, false, cost);
     }
     return msgs;
   }
@@ -796,7 +796,7 @@ export class TopicDO extends DurableObject<Env> {
     const paid = await this.spendOwnerCapped(cost);
     if (paid !== "ok") {
       if (tracked) await this.refundTokenRead(params.caller, cost);
-      const err = this.spendFailureError(paid);
+      const err = this.spendFailureError(paid, false, cost);
       return new Response(err.message, { status: paid === "broke" ? 402 : 403 });
     }
     const id = `c_${ulid()}`;

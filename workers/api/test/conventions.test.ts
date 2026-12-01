@@ -1,5 +1,7 @@
 // Cross-site API conventions (device-based-auth spec/conventions.md, B11 J8).
-import { SELF } from "cloudflare:test";
+import { env, SELF } from "cloudflare:test";
+import { accountStub } from "../src/durable/account.ts";
+import type { Env } from "../src/types.ts";
 import { describe, expect, it } from "vitest";
 import { auth, BASE, bootstrap, publish } from "./helpers.ts";
 
@@ -23,6 +25,19 @@ describe("J8 conventions", () => {
     const body = await r.json() as { error: string; required_microdollars?: number; links?: { deposit: string } };
     expect(body.links?.deposit).toMatch(/\/console\/#tab=billing$/);
     expect(Number.isSafeInteger(body.required_microdollars)).toBe(true);
+  });
+
+  it("says what a topic owner's balance must cover when a read is refused", async () => {
+    const a = await bootstrap("convowner", 1);
+    await publish("@convowner/x", "first", auth(a.token));
+    const owner = accountStub(env as unknown as Env, a.account_id);
+    await owner.adjust(-(await owner.balance()).available, "test:drain", "test");
+    const r = await SELF.fetch(`${BASE}/@convowner/x/json?poll=1`, { headers: auth(a.token) });
+    expect(r.status).toBe(402);
+    const body = await r.json() as { payer?: string; required_microdollars?: number; links?: { deposit: string } };
+    expect(body.payer).toBe("topic_owner");
+    expect(body.required_microdollars).toBeGreaterThan(0);
+    expect(body.links?.deposit).toBeTruthy();
   });
 
   it("pages the ledger with cursor and next_cursor, keeping after= as an alias", async () => {

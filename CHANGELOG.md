@@ -2,6 +2,11 @@
 
 All notable changes to SubEtha are tracked here.
 
+## Unreleased
+
+- `Idempotency-Key` on `POST /v1/endpoints` (its charged verification message) and `POST /v1/endpoints/:id/test`: a repeat returns the first response with `X-Duplicate: 1` and no second charge; another request under the same key is `409 conflict` (DBA STATUS B11 J8).
+- 402 refusals for the topic owner's balance and endpoint tests include `required_microdollars`.
+
 ## v0.1.0 (2026-12-01)
 
 ### Devices through devicebasedauth.org (PLAN D5)

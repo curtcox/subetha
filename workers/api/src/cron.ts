@@ -15,6 +15,7 @@ import { emitMetric } from "./telemetry.ts";
 import { stageSiteEvent } from "./site-event-producer.ts";
 import { billedThrough, daysDue, rentPeriodDays, unitDaysSql } from "./rent-period.ts";
 import type { Env } from "./types.ts";
+import { IDEMPOTENCY_TTL_MS } from "./idempotency.ts";
 
 const PRICES = prices as unknown as PriceTable;
 const GRACE_DAYS = 30;
@@ -52,6 +53,7 @@ export async function runCron(cron: string, env: Env, now: number) {
     // Device codes live 10 minutes; approved ones are kept a day for the device's last poll.
     await env.DB.prepare("DELETE FROM device_codes WHERE expires_at < ?").bind(now - 86_400_000).run();
     await env.DB.prepare("DELETE FROM verify_sends WHERE sent_at < ?").bind(now - 86_400_000).run();
+    await env.DB.prepare("DELETE FROM idempotency_keys WHERE created_at < ?").bind(now - IDEMPOTENCY_TTL_MS).run();
     await backupDatabase(env, now);
   }
 }

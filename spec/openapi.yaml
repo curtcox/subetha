@@ -1089,6 +1089,7 @@ paths:
         push service answers 404/410, when the device or its DBA credential is revoked, or when the
         account unlinks devicebasedauth.org.
       parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/XDryRun"
       requestBody:
         required: true
@@ -1217,6 +1218,7 @@ paths:
         outcome. Costs one delivery of the endpoint's transport, charged whether or not the
         receiver accepts it (SMS/voice count toward the new-funds hold).
       parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
         required: false
@@ -2478,8 +2480,10 @@ components:
       name: Idempotency-Key
       in: header
       description: |
-        Retrying with the same key returns the original message (`X-Duplicate: 1`) without
+        Retrying with the same key returns the original response (`X-Duplicate: 1`) without
         delivering or charging again. Reusing a key with a different body is `conflict` (409).
+        Publish keys are per topic; endpoint creation and endpoint tests keep keys per account
+        for a day, and a refused request (4xx/5xx) does not use up its key.
       schema: { type: string, maxLength: 256 }
     XDryRun:
       name: X-Dry-Run

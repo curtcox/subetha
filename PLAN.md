@@ -515,4 +515,6 @@ DBA as cache receipts. Needs `DBA_EVENTS_KEY` and the DBA audience webhook URL.
 Joined J8 convergence (2026-12-01): `?dry_run=1` is an alias of `X-Dry-Run: 1` on publish, whose
 quote adds `operation` and `price_microdollars`; every 402 carries `links.deposit` and, where the
 refused amount is known, `required_microdollars`; `/v1/ledger` takes an opaque `cursor` (alias of
-`after`) and returns `next_cursor`.
+`after`) and returns `next_cursor`. `Idempotency-Key` now also covers the other billable POSTs
+(`POST /v1/endpoints` with its verification message, `POST /v1/endpoints/:id/test`; per account, one
+day, migration 0024), and the topic owner's balance refusals carry `required_microdollars`.
