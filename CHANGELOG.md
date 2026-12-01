@@ -2,9 +2,10 @@
 
 All notable changes to SubEtha are tracked here.
 
-## Unreleased (v0.1.0-dev)
+## v0.1.0 (2026-12-01)
 
 ### Devices through devicebasedauth.org (PLAN D5)
+- **Joined accounts and site events** (DBA STATUS B11): `/v1/dba/summary` and `/.well-known/dba-site.json` for DBA's joined view; keyless `svc: events` publish tokens; `POST /v1/dba/events` receives DBA webhooks (instant revocations, `events.consent`); consented `balance.deposited`, `balance.low`, `account.frozen`, `account.link_removed` and `endpoint.failed` site events (`site_event` 44 µ$), signed with `SITE_EVENT_KEYS` and enabled by `DBA_EVENTS_KEY`.
 - Devices enroll at devicebasedauth.org for the audience `subetha.us`; their device-bound credentials (`Authorization: DBA …` + `DPoP`, or DBA access tokens) are verified offline with the vendored `@devicebasedauth/verify` and act as the linked account's devices within their grants (`subetha:publish`, `subetha:subscribe`, topics as resources), listed as `dba:<id>`, pausable and revocable here or there.
 - Accounts link one devicebasedauth.org account over OpenID Connect (`/v1/dba/link`, `/start`, `/finish`, `/auth/dba/callback`; console **Devices → Link devicebasedauth.org**).
 - **Sign in with devicebasedauth.org**, with no Clerk (`/v1/dba/signin/start`, `/finish`; console **Sign in with devicebasedauth.org**): signs in to the account the DBA account is linked to, or creates a linked account with no handle yet (the console asks for one). The session is a 30-day `admin` API token, listed and revocable under Tokens. The console only finishes sign-ins started in the same tab.
