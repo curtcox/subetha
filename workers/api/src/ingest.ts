@@ -10,6 +10,10 @@
 //   DELETE /v1/ingest-sources/:id
 //   POST /v1/ingest/:provider/:id      the vendor's delivery (public; signature checked)
 //
+// Each event is tagged `ingest`, the provider and the vendor's own type (`session.status_idle`,
+// `push`, `issues.opened`), so a subscription's tag filter can pick, say, only finished Claude
+// sessions for a cronly trigger (the agent_session action's result mode).
+//
 // Providers: `standard` (any Standard Webhooks sender), `anthropic`, `openai` (Standard Webhooks)
 // and `github` (X-Hub-Signature-256). Azure Event Grid and Google Pub/Sub push come next.
 import type { Context, Hono } from "hono";
@@ -148,13 +152,13 @@ export function registerIngestRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     if (!payload || typeof payload !== "object") throw new ApiError("bad_request", "delivery is not a JSON object");
     const event = thinEvent(provider, c.req.raw.headers, payload);
     const r = await topicStub(c.env, row.topic).publish({
-      envelope: { topic: row.topic, title: event.type, message: JSON.stringify({ source: row.id, provider, type: event.type, delivery: deliveryId.slice(0, 120), ...event.fields }), tags: ["ingest", provider] } as never,
+      envelope: { topic: row.topic, title: event.type, message: JSON.stringify({ source: row.id, provider, type: event.type, delivery: deliveryId.slice(0, 120), ...event.fields }), tags: ["ingest", provider, event.type.slice(provider.length + 1, provider.length + 65)] } as never,
       caller: { accountId: row.account_id, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null },
       autoCreateOwner: null, idempotencyKey: `ingest:${row.id}:${deliveryId.slice(0, 120)}`, bodyHash: deliveryId.slice(0, 120), dryRun: false,
       route: { mode: "any", maxCost: null, deny: [], allow: null },
     });
     if (!r.ok) throw new ApiError(r.error.code, r.error.message, r.error.extra);
     c.executionCtx.waitUntil(c.env.DB.prepare("UPDATE ingest_sources SET last_delivery_at = ? WHERE id = ?").bind(Date.now(), row.id).run());
-    return c.json({ ok: true, id: (r.value as { id?: string }).id ?? null }, 202);
+    return c.json({ ok: true, id: r.value.message.id ?? null }, 202);
   });
 }

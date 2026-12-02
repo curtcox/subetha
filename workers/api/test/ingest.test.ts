@@ -28,11 +28,15 @@ describe("ingest", () => {
     const headers = await signStandardWebhook({ secret: src.body.secret!, id: "msg_1", timestamp: Math.floor(Date.now() / 1000), body });
     const first = await SELF.fetch(src.body.url!, { method: "POST", headers, body });
     expect(first.status).toBe(202);
+    const { id: messageId } = (await first.clone().json()) as { id: string | null };
     const again = await SELF.fetch(src.body.url!, { method: "POST", headers, body });
     expect(again.status).toBeLessThan(300);
     const events = (await recent(a.token, "@ingesta/events")).filter((m) => m.tags?.includes("ingest"));
     expect(events).toHaveLength(1);
     expect(events[0]!.title).toBe("standard.invoice.paid");
+    expect(events[0]!.tags).toEqual(["ingest", "standard", "invoice.paid"]);
+    expect(messageId).toBeTruthy();
+    expect(messageId).toBe((events[0] as { id?: string }).id);
     const thin = JSON.parse(events[0]!.message!) as Record<string, string>;
     expect(thin).toMatchObject({ provider: "standard", id: "evt_1", data_id: "inv_9", delivery: "msg_1" });
     // Only ids and a few fields travel, never the payload.
