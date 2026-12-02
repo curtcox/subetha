@@ -549,3 +549,7 @@ Account-holder invited/uninvited OAuth acceptance and the live top-up remain to 
 Invitation UI rollout: Worker `0469af75-2b2c-4db7-8377-d0bf855762be`. Verification for this
 increment: workspace typechecks, 9 Clerk/DBA browser tests, 11 session/linking/sign-in API tests,
 28 site and 134 spec tests passed. Production config advertises `clerk_signup_mode=restricted`.
+
+## P2PMFA dependencies (accepted 2026-12-02)
+
+Planned, not implemented: [alert/check integration contract, two-way voice bridge and telephone-band research](docs/p2pmfa-dependencies.md). Phase 2 reuses existing DBA-scoped E2EE publish, escalation and acknowledgements; US SMS is still gated on A2P 10DLC. Later voice work requires explicit announcements, consent and prepaid limits.
