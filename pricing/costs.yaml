@@ -222,3 +222,22 @@ skus:
     markup: 0
     components: { dba_event_token: 0.00002, dba_event_receipt: 0.00001, queue_ops: 0.0000024, worker_request: 0.0000006, do_request: 0.0000006, d1_read: 0.000001, cpu: 0.0000004, overhead: 0.000002 }
     floor_usd: 0.0000066
+  # A topic's model transform (devicebasedauth.org B17 VX10, workers/api/src/transforms.ts). The
+  # model and DBA's broker fee are paid by the owner's own devicebasedauth.org account and provider
+  # link, never by subetha; this covers subetha's side: the second TopicDO call, the D1 read of the
+  # sealed topic key, the status-list check, decrypting and signing one DPoP proof (a nonce retry
+  # signs a second), parsing the answer and the trace note.
+  transform:
+    description: Run a topic's model transform (summarize, translate, classify) on one message through the owner's devicebasedauth.org link
+    unit: message
+    charge: action
+    components: { do_request: 0.00000015, d1_read: 0.000001, kv_read: 0.0000005, cpu: 0.0000008, worker_request: 0.0000003, overhead: 0.000002 }
+    floor_usd: 0.000002
+  # Setting up, finishing, renewing or removing a topic transform's devicebasedauth.org credential:
+  # one P-256 key or proof, one issuer call, a D1 write and an audit row.
+  transform_setup:
+    description: One step of a topic transform's credential lifecycle (start, finish, renew, remove)
+    unit: request
+    charge: action
+    components: { d1_write: 0.000002, d1_read: 0.000001, do_request: 0.00000015, cpu: 0.000001, worker_request: 0.0000003, overhead: 0.000003 }
+    floor_usd: 0.000005

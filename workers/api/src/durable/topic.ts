@@ -10,7 +10,7 @@ import { planDeliveries, transportAllowed } from "../routing.ts";
 import { mmsMedia, smsBody, smsSegments, voiceMinutes } from "../delivery/twilio.ts";
 import { renderText } from "../delivery/senders.ts";
 import { DEST_PRICES_KEY, destUnitPrice, type DestinationPrices } from "../delivery/destinations.ts";
-import type { Caller, DeliveryJob, Env, PublishInput, PublishResult, QueuedSubscription, SubscriptionFilter, TopicMeta } from "../types.ts";
+import type { Caller, DeliveryJob, Env, PublishInput, PublishResult, QueuedSubscription, SubscriptionFilter, TopicMeta, TransformSummary } from "../types.ts";
 import { accountStub } from "./account.ts";
 import { emitMetric, estimatedCostMicros } from "../telemetry.ts";
 
@@ -64,6 +64,8 @@ function idMatch(list: string[] | undefined, c: Caller): boolean {
 export class TopicDO extends DurableObject<Env> {
   private readonly sql: SqlStorage;
   private meta: TopicMeta | null = null;
+  // Kept apart from meta so PUT /v1/topics (configure) never drops it.
+  private transform: TransformSummary | null = null;
   private accountTransports: { allow: Transport[] | null; deny: Transport[] | null } = { allow: null, deny: null };
   private accountPaused = false;
   private leases: Lease[] = [];
@@ -86,6 +88,7 @@ export class TopicDO extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, until INTEGER NOT NULL);`);
     ctx.blockConcurrencyWhile(async () => {
       this.meta = this.kvGet<TopicMeta>("meta");
+      this.transform = this.kvGet<TransformSummary>("transform");
       this.accountTransports = this.kvGet<{ allow: Transport[] | null; deny: Transport[] | null }>("account_transports") ?? { allow: null, deny: null };
       this.accountPaused = this.kvGet<boolean>("account_paused") ?? false;
       this.leases = this.kvGet<Lease[]>("leases") ?? [];
@@ -132,6 +135,7 @@ export class TopicDO extends DurableObject<Env> {
     this.closeAll(4404, "topic deleted");
     await this.returnLeases(true);
     this.meta = null;
+    this.transform = null;
     this.rateBucket = null;
     this.nanoDebt = 0;
     this.ctx.storage.transactionSync(() => {
@@ -160,6 +164,13 @@ export class TopicDO extends DurableObject<Env> {
     if (!this.meta) return;
     this.meta = { ...this.meta, tier };
     this.kvPut("meta", this.meta);
+  }
+
+  /** Turn the topic's model transform on (an approved one, transforms.ts) or off (null). */
+  async setTransform(transform: TransformSummary | null): Promise<void> {
+    this.transform = transform;
+    if (transform) this.kvPut("transform", transform);
+    else this.sql.exec("DELETE FROM kv WHERE k = 'transform'");
   }
 
   async getMeta(): Promise<TopicMeta | null> {
@@ -461,6 +472,14 @@ export class TopicDO extends DurableObject<Env> {
       }
     }
 
+    // A topic with a model transform hands the finalized envelope back to a caller that can run it
+    // (only unsigned, unencrypted messages: a rewrite would break either). Nothing is charged yet.
+    const transformable = !pendingCreate && !!this.transform && !signed && !env.enc && input.transform === "ask";
+    if (transformable && !input.dryRun) {
+      return { message: env, created_topic: false, duplicate: false, cost_micros: 0, plan: [], dry_run: false, store_until: storeUntil, needs_transform: { ...this.transform!, owner: meta.owner, tier } };
+    }
+    const transformMicros = transformable ? actionPriceMicros(PRICES, "transform", tier) : 0;
+
     // Plan.
     const live = pendingCreate ? [] : this.liveSubscribers(env);
     const plan = planDeliveries({
@@ -497,8 +516,8 @@ export class TopicDO extends DurableObject<Env> {
     if (input.dryRun) {
       if (anonymous) throw rpcError("unauthorized", "dry runs need an account (they're charged as an API request)");
       await this.chargeCaller(caller, apiPrice, `dry:${idKey}`);
-      const estimate = publishPrice + plan.costMicros + retentionMicros;
-      return { message: env, created_topic: false, duplicate: false, cost_micros: estimate, plan: caller.accountId === meta.owner ? plan.deliveries : [], dry_run: true, store_until: storeUntil };
+      const estimate = publishPrice + plan.costMicros + retentionMicros + transformMicros;
+      return { message: env, created_topic: false, duplicate: false, cost_micros: estimate, plan: caller.accountId === meta.owner ? plan.deliveries : [], dry_run: true, store_until: storeUntil, ...(transformMicros ? { transform_micros: transformMicros } : {}) };
     }
 
     // Owner-side spend: live deliveries (+ the publish when anonymous), queued reservations,
@@ -619,7 +638,7 @@ export class TopicDO extends DurableObject<Env> {
       providerCostMicros: estimatedCostMicros("publish") + estimatedCostMicros("deliver_live", livePlanned.length),
       units: 1 + livePlanned.length,
     });
-    this.trace(idKey, { published: nowMs, plan: plan.deliveries, dropped: plan.dropped, cost_micros: { publish: publishPrice, live: liveCost, queued: queuedCost, retention_nanos: retentionNanos }, publisher: caller.tokenId ?? caller.deviceId ?? caller.accountId ?? "anonymous" }, storeUntil);
+    this.trace(idKey, { published: nowMs, plan: plan.deliveries, dropped: plan.dropped, cost_micros: { publish: publishPrice, live: liveCost, queued: queuedCost, retention_nanos: retentionNanos }, publisher: caller.tokenId ?? caller.deviceId ?? caller.accountId ?? "anonymous", ...(input.transformed ? { transform: input.transformed } : {}) }, storeUntil);
     await this.ensureAlarm();
     return { message: env, created_topic: created, duplicate: false, cost_micros: callerCost, plan: caller.accountId === meta.owner ? plan.deliveries : [], dry_run: false, store_until: storeUntil };
   }
@@ -964,7 +983,7 @@ export class TopicDO extends DurableObject<Env> {
 }
 
 /** Typed RPC surface (Envelope's index signature defeats the generated Rpc types). */
-export type TopicRpc = Pick<TopicDO, "configure" | "destroy" | "setAccountTransports" | "setAccountPaused" | "setTier" | "getMeta" | "subscriberCounts" | "setSubscriptions" | "publish" | "checkAuth" | "poll" | "fetch" | "recordDelivery" | "getTrace" | "ack" | "ackAs" | "isAcked" | "markSent" | "wasSent" | "flushLeases" | "closeDevice">;
+export type TopicRpc = Pick<TopicDO, "configure" | "setTransform" | "destroy" | "setAccountTransports" | "setAccountPaused" | "setTier" | "getMeta" | "subscriberCounts" | "setSubscriptions" | "publish" | "checkAuth" | "poll" | "fetch" | "recordDelivery" | "getTrace" | "ack" | "ackAs" | "isAcked" | "markSent" | "wasSent" | "flushLeases" | "closeDevice">;
 
 export function topicStub(env: Env, topic: string): TopicRpc {
   return env.TOPIC.get(env.TOPIC.idFromName(topic)) as unknown as TopicRpc;

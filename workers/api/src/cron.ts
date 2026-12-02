@@ -16,6 +16,7 @@ import { stageSiteEvent } from "./site-event-producer.ts";
 import { billedThrough, daysDue, rentPeriodDays, unitDaysSql } from "./rent-period.ts";
 import type { Env } from "./types.ts";
 import { IDEMPOTENCY_TTL_MS } from "./idempotency.ts";
+import { renewTransforms } from "./transforms.ts";
 
 const PRICES = prices as unknown as PriceTable;
 const GRACE_DAYS = 30;
@@ -50,6 +51,8 @@ export async function runCron(cron: string, env: Env, now: number) {
     await deleteExpiredFiles(env, now);
     // Push endpoints of devicebasedauth.org devices whose credential was revoked (subetha:notify).
     await sweepDeviceEndpoints(env).catch((e) => console.error("sweepDeviceEndpoints", e));
+    // Topic transforms' devicebasedauth.org credentials, renewed a week before they end.
+    await renewTransforms(env, now).catch((e) => console.error("renewTransforms", e));
     // Device codes live 10 minutes; approved ones are kept a day for the device's last poll.
     await env.DB.prepare("DELETE FROM device_codes WHERE expires_at < ?").bind(now - 86_400_000).run();
     await env.DB.prepare("DELETE FROM verify_sends WHERE sent_at < ?").bind(now - 86_400_000).run();

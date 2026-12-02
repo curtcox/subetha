@@ -27,6 +27,8 @@ import { registerPaymentRoutes } from "./payments.ts";
 import { meterApiRequest, registerKeyRoutes } from "./keys.ts";
 import { registerDbaRoutes, requireDbaGrant } from "./dba.ts";
 import { registerSiteEventRoutes, stageSiteEvent } from "./site-event-producer.ts";
+import { dropTransform, registerTransformRoutes } from "./transforms.ts";
+import { runTransform } from "./transform-run.ts";
 import { registerDbaSigninRoutes } from "./dba-signin.ts";
 import { registerClerkLinkRoutes } from "./clerk-link.ts";
 import { USAGE_LABELS } from "./usage.ts";
@@ -701,6 +703,7 @@ app.delete("/v1/topics/:topic{.+}", async (c) => {
   const stub = topicStub(c.env, name);
   const existing = await stub.getMeta();
   if (!existing || existing.owner !== id) throw new ApiError("not_found");
+  await dropTransform(c.env, name, (w) => c.executionCtx.waitUntil(w));
   await stub.destroy();
   await deleteTopicAttachments(c.env, name);
   await c.env.DB.batch([
@@ -738,6 +741,7 @@ registerIngestRoutes(app, principal);
 registerPaymentRoutes(app, principal);
 registerKeyRoutes(app, principal);
 registerDbaRoutes(app, principal);
+registerTransformRoutes(app, principal);
 registerSiteEventRoutes(app as never);
 registerDbaSigninRoutes(app, principal);
 registerClerkLinkRoutes(app, principal);
@@ -782,12 +786,13 @@ async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
   }
   const bodyHash = await sha256Hex(canonicalize({ ...env, route: parsed.route, file: parsed.file ? await sha256Hex(parsed.file.bytes) : undefined } as unknown as Json));
   let result;
+  let transform: Record<string, unknown> | null = null;
   try {
     const autoOwner = await autoCreateOwnerFor(c.env, caller.accountId, env.topic);
     const autoOwnerAcct = autoOwner ? await getAccount(c.env, autoOwner) : null;
     const autoAccountTransports = autoOwner ? accountTransportsOf(autoOwnerAcct) : undefined;
     const autoCreateTier = autoOwner ? tierFor(PRICES, autoOwnerAcct?.topups_12mo_micros ?? 0) : undefined;
-    result = unwrap(await topicStub(c.env, env.topic).publish({
+    const input = {
       envelope: env,
       caller,
       autoCreateOwner: autoOwner,
@@ -799,14 +804,24 @@ async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
       dryRun: parsed.dryRun,
       attachmentBytes: parsed.file?.bytes.length,
       route: parsed.route,
-    }));
+    };
+    const stub = topicStub(c.env, env.topic);
+    result = unwrap(await stub.publish({ ...input, transform: "ask" }));
+    if (result.needs_transform) {
+      // The topic's model transform (transforms.ts) runs here, outside its TopicDO, then the
+      // rewritten message is published with the original request's idempotency hash.
+      const done = await runTransform(c.env, env.topic, result.message, result.needs_transform);
+      if (done.reject) throw done.reject;
+      transform = done.note;
+      result = unwrap(await stub.publish({ ...input, envelope: done.envelope, transformed: done.note }));
+    }
   } catch (e) {
     if (fileId && !parsed.dryRun) await discardAttachment(c.env, fileId);
     throw e;
   }
   if (fileId && !parsed.dryRun) await recordAttachment(c.env, fileId, parsed.file!, env.topic, result);
   if (result.created_topic) c.executionCtx.waitUntil(recordTopic(c.env, { name: env.topic, owner: caller.accountId!, policy: {}, created_at: Date.now() }));
-  const headers = { "x-cost-micros": String(result.cost_micros), "x-message-id": result.message.id ?? "" };
+  const headers: Record<string, string> = { "x-cost-micros": String(result.cost_micros), "x-message-id": result.message.id ?? "", ...(transform ? { "x-transform": transform.ok ? "ok" : `failed; reason=${String(transform.reason)}` } : {}) };
   if (result.dry_run) return c.json({ dry_run: true, operation: "publish", price_microdollars: result.cost_micros, estimate_usd_micros: result.cost_micros, plan: result.plan, message: result.message }, 200, headers);
   return c.json(result.message, 200, result.duplicate ? { ...headers, "x-duplicate": "1" } : headers);
 }

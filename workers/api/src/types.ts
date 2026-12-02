@@ -87,6 +87,9 @@ export interface Env {
   DBA_ISSUER?: string;
   DBA_JWKS?: string;
   DBA_STATUS_TTL?: string;
+  // Seals topic transforms' devicebasedauth.org keys and credentials in D1 (transform-keys.ts);
+  // transforms are refused without it outside local development.
+  TRANSFORM_KEYS_SECRET?: string;
 }
 
 export interface TopicMeta {
@@ -130,6 +133,20 @@ export interface PublishInput {
   /** Size of an attachment uploaded with this publish (charged upload + retention to the publisher). */
   attachmentBytes?: number;
   route: { mode: RouteMode; maxCost: number | null; deny: Transport[]; allow: Transport[] | null; deadlineS?: number | null };
+  /**
+   * "ask": a caller that can run the topic's model transform (transforms.ts) wants to be told
+   * instead of publishing an untransformed message. Only the public publish path asks.
+   */
+  transform?: "ask";
+  /** The transform already ran (or failed open): its note goes into the message's trace. */
+  transformed?: Record<string, unknown>;
+}
+
+/** The public half of a topic's model transform, kept by its TopicDO (transforms.ts). */
+export interface TransformSummary {
+  kind: "summarize" | "translate" | "classify";
+  provider: "anthropic" | "openai" | "google";
+  model: string;
 }
 
 export interface PublishResult {
@@ -141,6 +158,13 @@ export interface PublishResult {
   dry_run: boolean;
   /** Storage expiry epoch seconds (always set, even when signed/encrypted envelopes omit `expires`). */
   store_until?: number;
+  /**
+   * Set only for a publish that asked (PublishInput.transform): nothing was stored or charged;
+   * `message` is the finalized envelope to transform and publish again.
+   */
+  needs_transform?: TransformSummary & { owner: string; tier: string };
+  /** The topic owner's transform price included in a dry run's estimate. */
+  transform_micros?: number;
 }
 
 export interface DeliveryJob {

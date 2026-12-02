@@ -941,6 +941,80 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
 
   # ------------------------------------------------------------------ traces & acks
+  /v1/transforms:
+    put:
+      tags: [topics]
+      operationId: putTransform
+      summary: Set up or change a topic's model transform (summarize, translate, classify)
+      description: |
+        Every unsigned, unencrypted message on the topic is rewritten by a model before delivery,
+        through devicebasedauth.org's model broker, paid by your own devicebasedauth.org account and
+        provider link (the account must be linked: POST /v1/dba/link). The topic gets its own
+        devicebasedauth.org credential for exactly one model with a monthly spend limit
+        (`budget_usd_per_month`, enforced by devicebasedauth.org). A new transform, or a change of
+        provider, model, budget or lifetime, returns 202 with `approval_url`: approve it there, then
+        call POST /v1/transforms/finish. Other changes apply at once (200). Each call is charged
+        `transform_setup`; each transformed message is charged `transform` to the topic owner.
+        Messages go to the model as data, never as instructions; a failed transform delivers the
+        original tagged `transform-failed` unless `on_failure` is `reject` (503, nothing published).
+        Publishes say what happened in `X-Transform`, and the message's trace has the details.
+      parameters:
+        - { name: topic, in: query, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TransformSettings" }
+      responses:
+        "200": { description: "Changed without a new approval.", content: { application/json: { schema: { $ref: "#/components/schemas/Transform" } } } }
+        "202": { description: "Waiting for approval on devicebasedauth.org.", content: { application/json: { schema: { $ref: "#/components/schemas/Transform" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+    get:
+      tags: [topics]
+      operationId: getTransforms
+      summary: One topic's transform, or all of the account's
+      parameters:
+        - { name: topic, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: "The transform, or (without ?topic=) an object whose transforms member lists them all."
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/Transform" }
+                  - { type: object, properties: { transforms: { type: array, items: { $ref: "#/components/schemas/Transform" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [topics]
+      operationId: deleteTransform
+      summary: Stop a topic's transform and revoke its devicebasedauth.org credential
+      parameters:
+        - { name: topic, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "Deleted.", content: { application/json: { schema: { type: object, properties: { deleted: { type: boolean } } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/transforms/finish:
+    post:
+      tags: [topics]
+      operationId: finishTransform
+      summary: Check the approval on devicebasedauth.org once and turn the transform on
+      description: |
+        Polls the enrollment once. `state` becomes `active` (the credential is checked: this topic's
+        key, your account, only that model, within the budget), stays `pending`, or becomes
+        `denied` or `expired`. Charged `transform_setup` while pending.
+      parameters:
+        - { name: topic, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "The transform's state.", content: { application/json: { schema: { $ref: "#/components/schemas/Transform" } } } }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /v1/keys:
     put:
       tags: [topics]
@@ -2611,6 +2685,36 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    TransformSettings:
+      type: object
+      additionalProperties: false
+      required: [kind, provider, model, budget_usd_per_month]
+      properties:
+        kind: { type: string, enum: [summarize, translate, classify] }
+        provider: { type: string, enum: [anthropic, openai, google], description: "Which devicebasedauth.org broker family: Claude, OpenAI or Gemini models." }
+        model: { type: string, maxLength: 100, examples: [claude-haiku-4-5, gemini-2.5-flash] }
+        link: { type: string, pattern: "^lnk_[0-9A-Z]{16}$", description: "A devicebasedauth.org provider link to pay with; otherwise DBA chooses one serving the model." }
+        instructions: { type: string, maxLength: 2000, description: "Your own guidance, added to the transform's system prompt." }
+        language: { type: string, description: "translate only: the language tag to translate into (fr, pt-BR)." }
+        labels: { type: array, minItems: 2, maxItems: 20, items: { type: string, pattern: "^[a-z0-9][a-z0-9_-]{0,39}$" }, description: "classify only: the label added as a tag." }
+        priorities: { type: object, additionalProperties: { type: integer, minimum: 1, maximum: 5 }, description: "classify only: the priority set for a label." }
+        on_failure: { type: string, enum: [deliver, reject], default: deliver }
+        budget_usd_per_month: { type: number, exclusiveMinimum: 0, maximum: 1000, description: "devicebasedauth.org fees the topic's credential may spend each month (its grant's spend_usd_per_month)." }
+        lifetime_days: { type: integer, minimum: 1, maximum: 30, default: 30, description: "Credential lifetime; it renews itself a week before it ends." }
+    Transform:
+      allOf:
+        - { $ref: "#/components/schemas/TransformSettings" }
+        - type: object
+          properties:
+            topic: { type: string }
+            state: { type: string, enum: [pending, active, denied, expired, revoked, needs_approval] }
+            approval_url: { type: string, format: uri, description: "pending only: where the owner approves it on devicebasedauth.org." }
+            approval_expires_at: { type: integer }
+            credential: { type: object, properties: { id: { type: string }, expires_at: { type: integer } } }
+            last_error: { type: string }
+            cost_microdollars: { type: integer }
+            created_at: { type: integer }
+            updated_at: { type: integer }
     Transport:
       enum: [ws, sse, poll, webpush, apns, fcm, webhook, email, slack, sms, voice, whatsapp, mcp, lxmf, ble, audio, qr, lan]
       description: Transport ids (spec §10). `ble`, `audio`, `qr`, and `lan` are edge transports and never touch the relay.

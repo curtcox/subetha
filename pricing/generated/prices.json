@@ -682,6 +682,60 @@
       },
       "markup": 0,
       "floor_nanos": 6600
+    },
+    "transform": {
+      "description": "Run a topic's model transform (summarize, translate, classify) on one message through the owner's devicebasedauth.org link",
+      "unit": "message",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 4750,
+      "components_nanos": {
+        "do_request": 150,
+        "d1_read": 1000,
+        "kv_read": 500,
+        "cpu": 800,
+        "worker_request": 300,
+        "overhead": 2000
+      },
+      "price_nanos": {
+        "standard": 12000,
+        "bulk": 11000,
+        "volume": 10000
+      },
+      "margin": {
+        "standard": 0.6042,
+        "bulk": 0.5682,
+        "volume": 0.525
+      },
+      "markup": 1,
+      "floor_nanos": 2000
+    },
+    "transform_setup": {
+      "description": "One step of a topic transform's credential lifecycle (start, finish, renew, remove)",
+      "unit": "request",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 7450,
+      "components_nanos": {
+        "d1_write": 2000,
+        "d1_read": 1000,
+        "do_request": 150,
+        "cpu": 1000,
+        "worker_request": 300,
+        "overhead": 3000
+      },
+      "price_nanos": {
+        "standard": 20000,
+        "bulk": 19000,
+        "volume": 17000
+      },
+      "margin": {
+        "standard": 0.6275,
+        "bulk": 0.6079,
+        "volume": 0.5618
+      },
+      "markup": 1,
+      "floor_nanos": 5000
     }
   }
 }

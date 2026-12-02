@@ -24,6 +24,7 @@ It speaks ntfy's wire protocol, so this works:
 | Add messaging and Web Push to a static web app through devicebasedauth.org | [Static web apps](static-web-apps.md) |
 | Use the SDKs (TypeScript, Python, Swift, Kotlin, Dart, React Native, Rust core), the CLI, or web components | [SDKs & CLI](sdks.md) |
 | Connect an AI agent | [Agents (MCP, llms.txt)](agents.md) |
+| Summarize, translate or classify a topic's messages with your own model account | [Topic transforms](transforms.md) |
 | Run locally, or bridge your own transport | [Self-hosting & gateways](self-hosting.md) |
 | Look up a route, header, or error code | [API reference](api.md) |
 

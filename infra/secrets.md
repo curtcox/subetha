@@ -130,6 +130,7 @@ applications in the Clerk dashboard, so clients can register themselves.
 |---|---|
 | `LXMF_GATEWAY_URL` | Base URL of the hosted Reticulum gateway (`gateways/reticulum`), which serves `POST /deliver`. |
 | `LXMF_GATEWAY_SECRET` | A random string (`openssl rand -hex 32`); the same value goes in the gateway's config to verify `X-SubEtha-Signature`. |
+| `TRANSFORM_KEYS_SECRET` | A random string (`openssl rand -hex 32`) that seals topic transforms' devicebasedauth.org keys and credentials in D1 (`transform-keys.ts`). Without it `PUT /v1/transforms` answers 503 (outside local development). Changing it makes existing transforms unusable: their owners set them up again. |
 
 ### Reserved
 

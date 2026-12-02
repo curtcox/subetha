@@ -26,7 +26,7 @@ export async function linkDba(accountId: string, dbaAccount = `acct_${rand()}`):
   return dbaAccount;
 }
 
-async function publishStatus(uri: string, revoked: boolean) {
+export async function publishStatus(uri: string, revoked: boolean) {
   const bytes = new Uint8Array(16);
   if (revoked) bytes[0] = 0x01; // index 0 (least significant bit first, like the issuer's setBit)
   await e.CACHE.put(`dba-fixture:${uri}`, await signStatusList({ uri, bytes, issuer: DBA_ISSUER }, await dbaSigner()));
