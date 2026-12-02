@@ -55,6 +55,7 @@ const NAV = [
   ["publishing", "Publishing"],
   ["subscribing", "Subscribing"],
   ["transports", "Transports"],
+  ["transforms", "Model transforms & asking a topic"],
   ["cronly-webhooks", "Cronly job triggers"],
   ["edge", "Edge transports"],
   ["pricing", "Pricing & billing"],
