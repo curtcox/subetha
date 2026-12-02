@@ -46,7 +46,7 @@ export function maskChatUrl(address: string): string {
 
 // Mentions (<users/all>, <at>…</at>) and links must come from the account owner's setup, never
 // from a message body: angle brackets become look-alikes and markdown is escaped.
-function neutral(s: string): string {
+export function neutral(s: string): string {
   return s.replace(/</g, "‹").replace(/>/g, "›").replace(/([\\*_~`[\]()#|])/g, "\\$1");
 }
 

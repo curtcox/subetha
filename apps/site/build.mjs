@@ -65,6 +65,7 @@ const NAV = [
   ["sdks", "SDKs & CLI"],
   ["agents", "Agents (MCP, llms.txt)"],
   ["self-hosting", "Self-hosting & gateways"],
+  ["p2pmfa-dependencies", "Planned: P2PMFA dependencies"],
   ["api", "API reference"],
 ];
 const LEGAL = [

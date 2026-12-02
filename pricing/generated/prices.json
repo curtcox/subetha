@@ -736,6 +736,31 @@
       "markup": 1,
       "floor_nanos": 2000
     },
+    "as_me_send": {
+      "description": "Surcharge on a webhook delivery that posts as the owner through devicebasedauth.org",
+      "unit": "delivery",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 4150,
+      "components_nanos": {
+        "d1_read": 1000,
+        "do_request": 150,
+        "cpu": 2000,
+        "overhead": 1000
+      },
+      "price_nanos": {
+        "standard": 14000,
+        "bulk": 13000,
+        "volume": 12000
+      },
+      "margin": {
+        "standard": 0.7036,
+        "bulk": 0.6808,
+        "volume": 0.6542
+      },
+      "markup": 1,
+      "floor_nanos": 5000
+    },
     "transform_setup": {
       "description": "One step of a topic transform's credential lifecycle (start, finish, renew, remove)",
       "unit": "request",

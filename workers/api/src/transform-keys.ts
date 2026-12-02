@@ -16,8 +16,12 @@ const JSON_LIMIT = 32 * 1024;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-/** What a transform's credential may do: one model resource, a monthly limit, a lifetime. */
-export interface Access { resource: string; budget_usd_per_month: number; lifetime_seconds: number }
+/**
+ * What a credential may do: one resource, a monthly limit, a lifetime. Transforms use the default
+ * audience and action (DBA's broker, dba:models:invoke); `as_me` endpoints (as-me.ts) name a vendor
+ * audience and one vendor action, used through DBA's grant-enforcing proxy.
+ */
+export interface Access { resource: string; budget_usd_per_month: number; lifetime_seconds: number; audience?: string; action?: string }
 /** The sealed half of a transform: its private key, the enrollment poll URL, the credential. */
 export interface TransformSecret { private_jwk: JsonWebKey; poll_url?: string; credential?: string }
 export type CredentialPayload = VerifiedCredential["payload"];
@@ -63,19 +67,19 @@ async function keys(secret: TransformSecret) {
 }
 
 export function accessGrants(access: Access) {
-  return [{ actions: [MODELS_ACTION], resources: [access.resource], limits: { spend_usd_per_month: access.budget_usd_per_month } }];
+  return [{ actions: [access.action ?? MODELS_ACTION], resources: [access.resource], limits: { spend_usd_per_month: access.budget_usd_per_month } }];
 }
 
 /**
  * The enrollment request (DBA spec: typ dba-enroll+jwt): only the owner's linked DBA account can
  * approve it, and subetha.us is told of revocation without gaining any authority from it.
  */
-export async function enrollmentRequest(secret: TransformSecret, access: Access, dbaAccount: string, topic: string): Promise<string> {
+export async function enrollmentRequest(secret: TransformSecret, access: Access, dbaAccount: string, topic: string, deviceName = `subetha.us topic ${topic} transform`): Promise<string> {
   const { privateKey, publicJwk: jwk } = await keys(secret);
   return signJws({ typ: "dba-enroll+jwt", jwk }, {
-    iat: Math.floor(Date.now() / 1000), aud: [BROKER_AUDIENCE], grants: accessGrants(access), lifetime_seconds: access.lifetime_seconds,
+    iat: Math.floor(Date.now() / 1000), aud: [access.audience ?? BROKER_AUDIENCE], grants: accessGrants(access), lifetime_seconds: access.lifetime_seconds,
     requested_by: "https://subetha.us", requested_account: dbaAccount, revocation_observers: ["subetha.us"],
-    device: { name: `subetha.us topic ${topic} transform`, kind: "server", key_protection: "software" },
+    device: { name: deviceName, kind: "server", key_protection: "software" },
   }, privateKey);
 }
 
@@ -139,11 +143,11 @@ export async function pollEnrollment(env: Env, pollUrl: string): Promise<{ statu
 }
 
 const verifiers = new Map<string, CredentialVerifier>();
-function verifier(env: Env): CredentialVerifier {
+function verifier(env: Env, audience = BROKER_AUDIENCE): CredentialVerifier {
   const ttl = env.DBA_STATUS_TTL !== undefined ? Number(env.DBA_STATUS_TTL) : undefined;
-  const key = `${dbaIssuer(env)}|${ttl ?? ""}|${env.ENVIRONMENT}`;
+  const key = `${dbaIssuer(env)}|${ttl ?? ""}|${env.ENVIRONMENT}|${audience}`;
   let v = verifiers.get(key);
-  if (!v) verifiers.set(key, v = createVerifier({ issuer: dbaIssuer(env), audience: BROKER_AUDIENCE, fetch: dbaFetch(env), ...(ttl !== undefined && Number.isFinite(ttl) ? { statusTtl: ttl } : {}) }));
+  if (!v) verifiers.set(key, v = createVerifier({ issuer: dbaIssuer(env), audience, fetch: dbaFetch(env), ...(ttl !== undefined && Number.isFinite(ttl) ? { statusTtl: ttl } : {}) }));
   return v;
 }
 
@@ -156,7 +160,7 @@ export async function verifyCredential(env: Env, credential: string, expected: {
   let payload: CredentialPayload;
   try {
     decodeJws(credential, 16384);
-    payload = (await verifier(env).verify(credential)).payload;
+    payload = (await verifier(env, expected.access.audience ?? BROKER_AUDIENCE).verify(credential)).payload;
   } catch (e) {
     const code = (e as { code?: string }).code;
     if (code === "jwks_unavailable" || code === "status_unavailable") throw new ApiError("provider_unavailable", "the credential could not be checked; try again shortly");
@@ -165,15 +169,15 @@ export async function verifyCredential(env: Env, credential: string, expected: {
   const narrow = (g: Record<string, unknown>) => {
     const actions = g.actions as unknown[]; const resources = g.resources as unknown[] | undefined;
     const limit = (g.limits as { spend_usd_per_month?: unknown } | undefined)?.spend_usd_per_month;
-    return Array.isArray(actions) && actions.length > 0 && actions.every((a) => a === MODELS_ACTION) && Array.isArray(resources) && resources.length > 0
+    return Array.isArray(actions) && actions.length > 0 && actions.every((a) => a === (expected.access.action ?? MODELS_ACTION)) && Array.isArray(resources) && resources.length > 0
       && resources.every((r) => r === expected.access.resource) && typeof limit === "number" && limit >= 0 && limit <= expected.access.budget_usd_per_month;
   };
   const ok = payload.acct === expected.dbaAccount && payload.cnf?.jkt === expected.jkt && payload.svc === undefined
-    && Array.isArray(payload.aud) && payload.aud.length === 1 && payload.aud[0] === BROKER_AUDIENCE
+    && Array.isArray(payload.aud) && payload.aud.length === 1 && payload.aud[0] === (expected.access.audience ?? BROKER_AUDIENCE)
     && Array.isArray(payload.grants) && payload.grants.length > 0 && payload.grants.every(narrow)
     && payload.exp > Date.now() / 1000 && payload.exp - payload.iat <= expected.access.lifetime_seconds + 60
     && (!previous || (payload.cid === previous.cid && payload.exp >= previous.exp));
-  if (!ok) throw new ApiError("forbidden", "the approved credential does not match this transform; set it up again");
+  if (!ok) throw new ApiError("forbidden", "the approved credential does not match what was asked; set it up again");
   return payload;
 }
 

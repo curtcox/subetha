@@ -4,6 +4,8 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **Posting as you** (DBA STATUS B17 VX11, MS6, GO6, GH6; [docs](docs/transports.md#posting-as-you-as_me)): `POST /v1/endpoints/as-me` makes a webhook endpoint that posts each message as the owner to a Teams channel, a Google Chat space, a GitHub issue, or as Outlook or Gmail mail to fixed recipients, through devicebasedauth.org's vendor proxy. Each endpoint has its own devicebasedauth.org credential approved for one action on one resource with a monthly spend limit, finished with `POST /v1/endpoints/:id/as-me/finish` (which verifies the endpoint), renewed daily a week before it ends and revoked when the endpoint is deleted. Message text is neutralised (markup, `@` mentions, header line breaks). New price `as_me_send` per delivery on top of the webhook price; lifecycle steps cost `transform_setup`.
+- Add the planned P2PMFA dependencies page to docs navigation, fixing the site build.
 - Add the topic transforms and asking guide to docs navigation, fixing the static-site build used by DBA's joined integration CI (DBA STATUS B17 VX14).
 
 - **Ingest events tagged with their type** (DBA STATUS B17, anthropic_integration §13.2): each ingested delivery is tagged `ingest`, the provider and the vendor's own type (`session.status_idle`, `push`, `issues.opened`), so a subscription's tag filter can pick, say, only finished Claude sessions for a cronly trigger (cronly's `agent_session` result mode).

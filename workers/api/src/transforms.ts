@@ -25,8 +25,8 @@ import { ApiError } from "./errors.ts";
 import { enrollmentRequest, newIdentity, requireTransformKeys, pollEnrollment, renewCredential, revokeCredential, seal, startEnrollment, unseal, verifyCredential, type Access, type CredentialPayload } from "./transform-keys.ts";
 import type { Env, Principal, TransformSummary } from "./types.ts";
 
-type Vars = { Bindings: Env; Variables: { principal: Principal } };
-type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
+export type Vars = { Bindings: Env; Variables: { principal: Principal } };
+export type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 const PRICES = prices as unknown as PriceTable;
 const RENEW_WITHIN_S = 7 * 86400;
 
@@ -112,7 +112,8 @@ export function transformView(row: TransformRow) {
   };
 }
 
-async function charge(env: Env, p: Principal, account: string, ref: string) {
+/** Charge one credential lifecycle step (transform_setup); also used by as_me endpoints (as-me.ts). */
+export async function chargeSetup(env: Env, p: Principal, account: string, ref: string) {
   const price = actionPriceMicros(PRICES, "transform_setup", await accountTier(env, account));
   const token = p.kind === "token" ? p : null;
   const r = await accountStub(env, account).charge(price, ref, token?.tokenId ?? null, token ? { tokenDaily: token.caps.daily, tokenTotal: token.caps.total } : {});
@@ -162,7 +163,7 @@ export function registerTransformRoutes(app: Hono<Vars>, principal: PrincipalFn)
     if (!link) throw new ApiError("forbidden", "link this account to devicebasedauth.org first (POST /v1/dba/link): transforms run on your own devicebasedauth.org account");
     const existing = await getRow(c.env, topic);
     const now = Date.now();
-    const cost = await charge(c.env, p, id, `xfs:${topic}:${now}:${crypto.randomUUID()}`);
+    const cost = await chargeSetup(c.env, p, id, `xfs:${topic}:${now}:${crypto.randomUUID()}`);
     // Settings that do not change what the credential allows apply at once.
     if (existing?.state === "active" && existing.dba_account === link.dba_account && sameAccess(JSON.parse(existing.config) as TransformConfig, config)) {
       await c.env.DB.prepare("UPDATE topic_transforms SET config = ?, updated_at = ? WHERE topic = ?").bind(JSON.stringify(config), now, topic).run();
@@ -189,7 +190,7 @@ export function registerTransformRoutes(app: Hono<Vars>, principal: PrincipalFn)
     const row = await getRow(c.env, topic);
     if (!row) throw new ApiError("not_found", "this topic has no transform");
     if (row.state !== "pending") return c.json({ ...transformView(row), cost_microdollars: 0 });
-    const cost = await charge(c.env, p, id, `xff:${topic}:${row.enrollment_id}:${Date.now()}`);
+    const cost = await chargeSetup(c.env, p, id, `xff:${topic}:${row.enrollment_id}:${Date.now()}`);
     const secret = await unseal(c.env, topic, row.sealed);
     const polled = await pollEnrollment(c.env, secret.poll_url!);
     if (polled.status === "pending") return c.json({ ...transformView(row), cost_microdollars: cost });

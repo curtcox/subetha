@@ -32,6 +32,7 @@ Generated from `pricing/costs.yaml`. Every SKU at every tier must have a margin 
 | `site_event` | event | $0.000037 | $0.000044 | $0.000044 | $0.000044 | 15.9% | 15.9% | 15.9% |
 | `transform` | message | $0.00000475 | $0.000012 | $0.000011 | $0.00001 | 60.4% | 56.8% | 52.5% |
 | `ask` | question | $0.0000053 | $0.000013 | $0.000012 | $0.00001 | 59.2% | 55.8% | 47.0% |
+| `as_me_send` | delivery | $0.00000415 | $0.000014 | $0.000013 | $0.000012 | 70.4% | 68.1% | 65.4% |
 | `transform_setup` | request | $0.00000745 | $0.00002 | $0.000019 | $0.000017 | 62.7% | 60.8% | 56.2% |
 
 Edge transports (BLE, audio, QR, LAN) never touch the relay and are free.

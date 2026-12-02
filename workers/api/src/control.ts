@@ -25,6 +25,7 @@ import { createDeviceEndpoint, createDeviceSubscription, dbaDevicePrincipal, del
 import { checkTelephonyCircuit } from "./cron.ts";
 import { emitMetric, estimatedCostMicros } from "./telemetry.ts";
 import { idempotent } from "./idempotency.ts";
+import { dropEndpointCredential } from "./as-me.ts";
 
 const PRICES = prices as unknown as PriceTable;
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
@@ -74,10 +75,11 @@ const maskAddress = (kind: string, a: string) =>
   kind === "email" ? a.replace(/^(.).*(@.*)$/, "$1…$2") : kind === "sms" || kind === "voice" || kind === "whatsapp" ? a.slice(0, 2) + "…" + a.slice(-4) : kind === "webpush" ? "(browser)" : a.length > 40 ? a.slice(0, 37) + "…" : a;
 
 export function publicEndpoint(e: EndpointRecord) {
-  const cfg = JSON.parse(e.config || "{}") as { name?: string; inbound_topic?: string; credential_id?: string; format?: string; secret?: unknown };
+  const cfg = JSON.parse(e.config || "{}") as { name?: string; inbound_topic?: string; credential_id?: string; format?: string; secret?: unknown; mode?: string; target?: unknown };
   return {
     id: e.id, kind: e.kind, address: cfg.format === "cronly" ? "https://cronly.org/hook/…" : isChatFormat(cfg.format) ? maskChatUrl(e.address) : maskAddress(e.kind, e.address), verified: !!e.verified_at, created_at: e.created_at,
     ...(isChatFormat(cfg.format) || cfg.format === "cronly" ? { format: cfg.format } : {}),
+    ...(cfg.format === "as_me" ? { format: cfg.format, mode: cfg.mode, target: cfg.target } : {}),
     ...(cfg.name ? { name: cfg.name } : {}),
     ...(cfg.inbound_topic ? { inbound_topic: cfg.inbound_topic } : {}),
     ...(cfg.credential_id ? { credential_id: cfg.credential_id } : {}),
@@ -219,6 +221,7 @@ export async function removeEndpoint(env: Env, accountId: string, id: string): P
     env.DB.prepare("DELETE FROM endpoints WHERE id = ? AND account_id = ?").bind(id, accountId),
   ]);
   for (const t of topics) await syncTopicSubscriptions(env, t);
+  await dropEndpointCredential(env, id);
   return true;
 }
 

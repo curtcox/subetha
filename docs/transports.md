@@ -129,6 +129,31 @@ full, and sends no signature. Mentions (`<users/all>`, `<at>`) and markdown link
 neutralised, so only what you configured in the chat tool can ping people. Priced as a webhook.
 Create one with `POST /v1/endpoints` `{ "kind": "webhook", "format": "google_chat", "address": "…" }`.
 
+### Posting as you (`as_me`)
+
+An `as_me` endpoint posts each message **as you**: to a Teams channel (`mode: "teams"`, `team`,
+`channel`), a Google Chat space (`google_chat`, `space`), a GitHub issue or pull request
+(`github_comment`, `repository_id`, `issue`), or as mail from your Outlook (`outlook`) or Gmail
+(`gmail`) to recipients fixed when you make it (`to`, 1–10 addresses). It goes through
+devicebasedauth.org's vendor proxy, so subetha never holds a Microsoft, Google or GitHub token:
+the endpoint has its own devicebasedauth.org credential that you approve for exactly one action on
+one resource (for example `ms:teams:send` on `channel:<team>/<channel>`) with a monthly spend limit
+(`budget_usd_per_month`, default 1). Your subetha account must be linked to devicebasedauth.org,
+and the vendor must be connected there.
+
+1. `POST /v1/endpoints/as-me` `{ "mode": "teams", "team": "…", "channel": "19:…@thread.tacv2", "name": "ops" }`
+   returns the endpoint (unverified) and an `approval_url`. You can subscribe it to topics now.
+2. Approve on devicebasedauth.org, then `POST /v1/endpoints/{id}/as-me/finish`. The endpoint is
+   verified and starts delivering. `GET /v1/endpoints/{id}/as-me` shows the credential's state.
+
+Message text is data: markup, mentions (`@name` on GitHub) and header line breaks are neutralised.
+The credential renews itself a week before it ends; if devicebasedauth.org refuses, the endpoint
+stops and you set it up again. Deleting the endpoint revokes the credential. Each delivery costs
+a webhook delivery plus the `as_me_send` surcharge, and devicebasedauth.org charges its own proxy
+fee to your devicebasedauth.org account; each setup, finish or renewal step costs `transform_setup`.
+A refusal (no approval, missing scope, app not installed) fails the delivery; rate limits and
+outages are retried.
+
 ### Testing an endpoint
 
 `POST /v1/endpoints/{id}/test` sends one sample message to a verified endpoint right away. For a

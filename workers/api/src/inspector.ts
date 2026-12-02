@@ -111,7 +111,7 @@ export function registerInspectorRoutes(app: Hono<Vars>, principal: PrincipalFn)
       const out: Record<string, unknown> = { endpoint: { id: ep.id, kind: ep.kind }, message, charged_usd_micros: price };
       let deferSettle = false;
       try {
-        if (ep.kind === "webhook") {
+        if (ep.kind === "webhook" && ep.cfg.format !== "as_me") {
           const req = await webhookRequest(ep.address, String(ep.cfg.secret ?? ""), message.topic!, message, ep.cfg.format);
           // A chat webhook's URL is its secret: show where it went, not the whole URL.
           out.request = isChatFormat(ep.cfg.format) ? { ...req, url: maskChatUrl(req.url) } : req;

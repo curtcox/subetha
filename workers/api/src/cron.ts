@@ -17,6 +17,7 @@ import { billedThrough, daysDue, rentPeriodDays, unitDaysSql } from "./rent-peri
 import type { Env } from "./types.ts";
 import { IDEMPOTENCY_TTL_MS } from "./idempotency.ts";
 import { renewTransforms } from "./transforms.ts";
+import { dropAccountCredentials, renewEndpointCredentials } from "./as-me.ts";
 
 const PRICES = prices as unknown as PriceTable;
 const GRACE_DAYS = 30;
@@ -53,6 +54,7 @@ export async function runCron(cron: string, env: Env, now: number) {
     await sweepDeviceEndpoints(env).catch((e) => console.error("sweepDeviceEndpoints", e));
     // Topic transforms' devicebasedauth.org credentials, renewed a week before they end.
     await renewTransforms(env, now).catch((e) => console.error("renewTransforms", e));
+    await renewEndpointCredentials(env, now).catch((e) => console.error("renewEndpointCredentials", e));
     // Device codes live 10 minutes; approved ones are kept a day for the device's last poll.
     await env.DB.prepare("DELETE FROM device_codes WHERE expires_at < ?").bind(now - 86_400_000).run();
     await env.DB.prepare("DELETE FROM verify_sends WHERE sent_at < ?").bind(now - 86_400_000).run();
@@ -135,6 +137,7 @@ export async function meterRent(env: Env, now: number) {
       await stageSiteEvent(env, a.id, { type: "account.frozen", id: String(now), data: { reason: "rent_unpaid", grace_days: GRACE_DAYS } });
     } else if (now - a.frozen_since > GRACE_DAYS * 86_400_000) {
       await deleteAccountAttachments(env, a.id);
+      await dropAccountCredentials(env, a.id);
       await env.DB.batch([
         env.DB.prepare("DELETE FROM subscriptions WHERE endpoint_id IN (SELECT id FROM endpoints WHERE account_id = ?)").bind(a.id),
         env.DB.prepare("DELETE FROM slack_bindings WHERE account_id = ?").bind(a.id),
