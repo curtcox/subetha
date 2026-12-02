@@ -107,7 +107,7 @@ describe("devicebasedauth.org connector tokens", () => {
     const device = await dbaDevice(dbaAccount);
     expect((await SELF.fetch(`${BASE}/@connkeep/x`, { method: "POST", body: "d", headers: await device.headers("POST", `${BASE}/@connkeep/x`) })).status).toBe(200);
     expect((await publish("@connkeep/x", "token", auth(a.token))).status).toBe(200);
-    expect((await (await rpc(a.token, "tools/list")).json() as { result: { tools: unknown[] } }).result.tools.length).toBe(6);
+    expect((await (await rpc(a.token, "tools/list")).json() as { result: { tools: unknown[] } }).result.tools.length).toBe(7);
   });
 
   it("are what the protected-resource metadata asks for: devicebasedauth.org, with subetha's actions", async () => {

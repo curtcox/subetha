@@ -27,7 +27,7 @@ describe("MCP server", () => {
     expect(init.result.protocolVersion).toBe("2025-06-18");
     expect((await rpc(a.token, "notifications/initialized")).status).toBe(202);
     const tools = (await (await rpc(a.token, "tools/list")).json()) as { result: { tools: { name: string }[] } };
-    expect(tools.result.tools.map((t) => t.name)).toEqual(["publish", "poll", "wait_for_message", "list_topics", "create_topic", "estimate_cost"]);
+    expect(tools.result.tools.map((t) => t.name)).toEqual(["publish", "poll", "wait_for_message", "ask", "list_topics", "create_topic", "estimate_cost"]);
 
     const call = async (name: string, args: Record<string, unknown>) => ((await (await rpc(a.token, "tools/call", { name, arguments: args })).json()) as { result: { isError: boolean; structuredContent: Record<string, unknown>; content: { text: string }[] } }).result;
     const pub = await call("publish", { topic: "@agent/inbox", message: "hello agent", priority: 4 });

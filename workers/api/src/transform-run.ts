@@ -13,7 +13,7 @@ import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
 import { credentialRevoked, signedFetch, unseal } from "./transform-keys.ts";
 import { FAMILIES, type TransformConfig, type TransformRow } from "./transforms.ts";
-import type { Env, PublishResult } from "./types.ts";
+import type { Env, PublishResult, TransformSummary } from "./types.ts";
 
 const PRICES = prices as unknown as PriceTable;
 const ANSWER_LIMIT = 128 * 1024;
@@ -23,7 +23,7 @@ const utf8 = new TextEncoder();
 
 export interface TransformOutcome { envelope: Envelope; note: Record<string, unknown>; reject?: ApiError }
 
-const SYSTEM: Record<TransformConfig["kind"], (c: TransformConfig) => string> = {
+const SYSTEM: Record<TransformSummary["kind"], (c: TransformConfig) => string> = {
   summarize: () => "Summarize the message for a notification in at most 600 characters, in the message's own language. Answer only with the JSON object asked for.",
   translate: (c) => `Translate the message's title and text into the language with the tag ${c.language}. Keep names, numbers and links unchanged. Use an empty title when the message has none. Answer only with the JSON object asked for.`,
   classify: (c) => `Choose the one label from ${JSON.stringify(c.labels)} that best fits the message. Answer only with the JSON object asked for.`,
@@ -38,7 +38,7 @@ function schemaFor(c: TransformConfig): Record<string, unknown> {
 
 /** The broker request for the configured family: the message as a separate, labelled data block. */
 export function transformRequest(c: TransformConfig, env: Envelope): Record<string, unknown> {
-  const system = [SYSTEM[c.kind](c), c.instructions ? `The topic owner adds: ${c.instructions}` : ""].filter(Boolean).join("\n\n");
+  const system = [SYSTEM[c.kind as TransformSummary["kind"]](c), c.instructions ? `The topic owner adds: ${c.instructions}` : ""].filter(Boolean).join("\n\n");
   const data = `${DATA_LABEL}\n${JSON.stringify({ title: env.title ?? "", message: env.message ?? "", tags: env.tags ?? [] })}`;
   const schema = schemaFor(c);
   const maxTokens = c.kind === "classify" ? 64 : c.kind === "summarize" ? 512 : 2048;
@@ -123,6 +123,41 @@ async function retire(env: Env, topic: string, state: "revoked" | "expired") {
   await topicStub(env, topic).setTransform(null);
 }
 
+export type BrokerCall = { ok: true; value: unknown; paid: Record<string, unknown> } | { ok: false; reason: string; paid: Record<string, unknown> };
+
+/**
+ * One structured-output call through devicebasedauth.org's broker on a topic's credential: checks
+ * expiry and revocation first (retiring the credential when either ends it), signs the request
+ * and parses the JSON answer. Never throws; `paid` carries DBA's fee and link when the broker ran.
+ */
+export async function brokerCall(env: Env, row: TransformRow, config: TransformConfig, body: Record<string, unknown>): Promise<BrokerCall> {
+  const no = (reason: string, paid: Record<string, unknown> = {}): BrokerCall => ({ ok: false, reason, paid });
+  if (row.exp !== null && row.exp * 1000 <= Date.now()) { await retire(env, row.topic, "expired"); return no("credential_expired"); }
+  try {
+    if (row.status_uri && await credentialRevoked(env, row.status_uri, row.status_idx ?? 0)) { await retire(env, row.topic, "revoked"); return no("credential_revoked"); }
+  } catch {
+    return no("status_unavailable");
+  }
+  let answer: unknown; let response: Response;
+  try {
+    const secret = await unseal(env, row.topic, row.sealed);
+    ({ response } = await signedFetch(env, secret, "POST", `${dbaIssuer(env)}${FAMILIES[config.provider].path}`, JSON.stringify(body)));
+    answer = await readAnswer(response);
+  } catch (e) {
+    return no(e instanceof ApiError && e.code === "provider_unavailable" ? "broker_unavailable" : "broker_error");
+  }
+  const cost = Number(response.headers.get("dba-cost-microdollars") ?? 0) || 0;
+  const paid = { dba_microdollars: cost, ...(response.headers.get("dba-link") ? { link: response.headers.get("dba-link") } : {}) };
+  if (!response.ok) {
+    const code = (answer as { code?: unknown } | null)?.code;
+    return no(typeof code === "string" && /^[a-z_]{1,64}$/.test(code) ? code : `broker_${response.status}`, paid);
+  }
+  const out = answerText(config.provider, answer);
+  if (out.refused) return no("refused", paid);
+  if (out.cut) return no("cut_off", paid);
+  try { return { ok: true, value: JSON.parse(out.text), paid }; } catch { return no("not_json", paid); }
+}
+
 /**
  * Run the transform the topic asked for (PublishResult.needs_transform). Never throws for a model
  * or credential problem: it fails open (the original message, tagged transform-failed) unless the
@@ -146,31 +181,10 @@ export async function runTransform(env: Env, topic: string, message: Envelope, a
   const paid = await accountStub(env, asked.owner).charge(price, `xf:${topic}:${message.id}`, null, {});
   if (!paid.ok) return fail(paid.code === "insufficient_balance" ? "owner_balance" : "owner_spend_cap");
   const charged = { subetha_microdollars: price };
-  if (row.exp !== null && row.exp * 1000 <= Date.now()) { await retire(env, topic, "expired"); return fail("credential_expired", charged); }
-  try {
-    if (row.status_uri && await credentialRevoked(env, row.status_uri, row.status_idx ?? 0)) { await retire(env, topic, "revoked"); return fail("credential_revoked", charged); }
-  } catch {
-    return fail("status_unavailable", charged);
-  }
-  let answer: unknown; let response: Response;
-  try {
-    const secret = await unseal(env, topic, row.sealed);
-    ({ response } = await signedFetch(env, secret, "POST", `${dbaIssuer(env)}${FAMILIES[config.provider].path}`, JSON.stringify(transformRequest(config, message))));
-    answer = await readAnswer(response);
-  } catch (e) {
-    return fail(e instanceof ApiError && e.code === "provider_unavailable" ? "broker_unavailable" : "broker_error", charged);
-  }
-  const cost = Number(response.headers.get("dba-cost-microdollars") ?? 0) || 0;
-  const paidNote = { ...charged, dba_microdollars: cost, ...(response.headers.get("dba-link") ? { link: response.headers.get("dba-link") } : {}) };
-  if (!response.ok) {
-    const code = (answer as { code?: unknown } | null)?.code;
-    return fail(typeof code === "string" && /^[a-z_]{1,64}$/.test(code) ? code : `broker_${response.status}`, paidNote);
-  }
-  const out = answerText(config.provider, answer);
-  if (out.refused) return fail("refused", paidNote);
-  if (out.cut) return fail("cut_off", paidNote);
-  let value: unknown;
-  try { value = JSON.parse(out.text); } catch { return fail("not_json", paidNote); }
+  const call = await brokerCall(env, row, config, transformRequest(config, message));
+  if (!call.ok) return fail(call.reason, { ...charged, ...call.paid });
+  const paidNote = { ...charged, ...call.paid };
+  const value = call.value;
   const next = applyAnswer(config, message, value);
   if (!next || validateEnvelope(next).length) return fail("unusable_answer", paidNote);
   return { envelope: next, note: { ...base, ok: true, ...paidNote, ms: Date.now() - started } };

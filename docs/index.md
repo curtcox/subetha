@@ -25,6 +25,7 @@ It speaks ntfy's wire protocol, so this works:
 | Use the SDKs (TypeScript, Python, Swift, Kotlin, Dart, React Native, Rust core), the CLI, or web components | [SDKs & CLI](sdks.md) |
 | Connect an AI agent | [Agents (MCP, llms.txt)](agents.md) |
 | Summarize, translate or classify a topic's messages with your own model account | [Topic transforms](transforms.md) |
+| Ask questions of a topic's recent messages | [Asking a topic](transforms.md#asking-a-topic) |
 | Run locally, or bridge your own transport | [Self-hosting & gateways](self-hosting.md) |
 | Look up a route, header, or error code | [API reference](api.md) |
 

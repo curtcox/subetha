@@ -710,6 +710,32 @@
       "markup": 1,
       "floor_nanos": 2000
     },
+    "ask": {
+      "description": "Answer one question from a topic's recent messages through the owner's devicebasedauth.org link",
+      "unit": "question",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 5300,
+      "components_nanos": {
+        "d1_read": 1000,
+        "kv_read": 500,
+        "cpu": 1500,
+        "worker_request": 300,
+        "overhead": 2000
+      },
+      "price_nanos": {
+        "standard": 13000,
+        "bulk": 12000,
+        "volume": 10000
+      },
+      "margin": {
+        "standard": 0.5923,
+        "bulk": 0.5583,
+        "volume": 0.47
+      },
+      "markup": 1,
+      "floor_nanos": 2000
+    },
     "transform_setup": {
       "description": "One step of a topic transform's credential lifecycle (start, finish, renew, remove)",
       "unit": "request",

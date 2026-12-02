@@ -212,6 +212,49 @@
       ]
     },
     {
+      "name": "ask",
+      "title": "Ask a topic",
+      "description": "Ask a question about a topic's recent messages; a model the topic's owner chose answers from them and cites message ids. Only topics whose owner turned ask on; the owner pays the model through their own devicebasedauth.org link.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "topic",
+          "question"
+        ],
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "Topic name: @handle/name or t_<26 base32 chars>"
+          },
+          "question": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "since": {
+            "type": "string",
+            "description": "Only messages after this id, unix time or duration like 1h (default all)"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:subscribe"
+          ]
+        }
+      ],
+      "third_party_content": [
+        "answer"
+      ]
+    },
+    {
       "name": "list_topics",
       "title": "List topics",
       "description": "List topics owned by the authenticated account, with their policies. Needs the topics scope (a SubEtha API token); clients connected through devicebasedauth.org can't use it.",

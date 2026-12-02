@@ -1015,6 +1015,55 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /v1/ask:
+    post:
+      tags: [topics]
+      operationId: askTopic
+      summary: Answer a question from a topic's recent messages
+      description: |
+        A model the topic's owner chose answers from up to the newest 100 readable messages (48 KB)
+        after `since`, citing message ids. Only topics whose transform sets `ask` (owner: only the
+        owner; readers: anyone allowed to read the topic, with the subscribe scope). The owner is
+        charged `ask` and the usual poll fees; the model and devicebasedauth.org's fee are on the
+        owner's own link, within the credential's monthly budget. Encrypted messages are skipped.
+        Failures are 503 with an `ask` member giving the reason.
+      parameters:
+        - { name: topic, in: query, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [question]
+              properties:
+                question: { type: string, minLength: 1, maxLength: 1000 }
+                since: { type: string, description: "A message id, unix time, duration like 1h, or all (default)." }
+      responses:
+        "200":
+          description: "The answer (null when there were no readable messages)."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  topic: { type: string }
+                  answer: { type: [string, "null"] }
+                  message_ids: { type: array, items: { type: string } }
+                  messages_used: { type: integer }
+                  skipped_encrypted: { type: integer }
+                  provider: { type: string }
+                  model: { type: string }
+                  written_by: { type: object }
+                  subetha_microdollars: { type: integer }
+                  dba_microdollars: { type: integer }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /v1/keys:
     put:
       tags: [topics]
@@ -2690,7 +2739,8 @@ components:
       additionalProperties: false
       required: [kind, provider, model, budget_usd_per_month]
       properties:
-        kind: { type: string, enum: [summarize, translate, classify] }
+        kind: { type: string, enum: [summarize, translate, classify, none], description: "none: no per-message transform, only ask." }
+        ask: { type: string, enum: [owner, readers], description: "Who may ask questions of the topic's recent messages on this credential (POST /v1/ask). Off when absent." }
         provider: { type: string, enum: [anthropic, openai, google], description: "Which devicebasedauth.org broker family: Claude, OpenAI or Gemini models." }
         model: { type: string, maxLength: 100, examples: [claude-haiku-4-5, gemini-2.5-flash] }
         link: { type: string, pattern: "^lnk_[0-9A-Z]{16}$", description: "A devicebasedauth.org provider link to pay with; otherwise DBA chooses one serving the model." }

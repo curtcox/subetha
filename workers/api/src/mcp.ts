@@ -54,6 +54,16 @@ export const TOOLS = [
     inputSchema: { type: "object", required: ["topic"], properties: { topic: topicProp, since: { type: "string" }, priority: { type: "string", description: "e.g. 4,5" }, tags: { type: "string" }, timeout_s: { type: "integer", minimum: 1, maximum: 50, default: 25 } } },
   },
   {
+    name: "ask",
+    title: "Ask a topic",
+    // Not idempotent: each answer is a new model call, paid by the topic owner's own link.
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    scope: "subscribe",
+    thirdParty: ["answer"],
+    description: "Ask a question about a topic's recent messages; a model the topic's owner chose answers from them and cites message ids. Only topics whose owner turned ask on; the owner pays the model through their own devicebasedauth.org link.",
+    inputSchema: { type: "object", required: ["topic", "question"], properties: { topic: topicProp, question: { type: "string", maxLength: 1000 }, since: { type: "string", description: "Only messages after this id, unix time or duration like 1h (default all)" } } },
+  },
+  {
     name: "list_topics",
     title: "List topics",
     annotations: READ,
@@ -193,6 +203,12 @@ async function runTool(name: string, a: Args, call: Call): Promise<unknown> {
         if (!readPending) reader.cancel("done").catch(() => {});
       }
     }
+    case "ask": {
+      if (topic.includes(",")) throw new Error("ask takes one topic");
+      const body: Record<string, unknown> = { question: String(a.question ?? "") };
+      if (a.since !== undefined) body.since = String(a.since);
+      return asJson(await call(`/v1/ask?topic=${enc(topic)}`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } }));
+    }
     case "list_topics":
       return asJson(await call("/v1/topics"));
     case "create_topic":
@@ -269,7 +285,7 @@ export function registerMcp(app: App) {
             protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
             capabilities: { tools: { listChanged: false } },
             serverInfo: { name: "subetha", version: "0.1.0" },
-            instructions: "SubEtha relays messages between devices over any transport. Use publish to send, wait_for_message or poll to receive, and estimate_cost to preview the price. All usage is prepaid from the account balance.",
+            instructions: "SubEtha relays messages between devices over any transport. Use publish to send, wait_for_message or poll to receive, ask to question a topic's recent messages (where its owner allows), and estimate_cost to preview the price. All usage is prepaid from the account balance.",
           });
         }
         case "ping":

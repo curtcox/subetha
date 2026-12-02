@@ -9,6 +9,9 @@
 //   POST   /v1/transforms/finish?topic=…  after approving on devicebasedauth.org
 //   GET    /v1/transforms[?topic=…]       one, or all of the account's
 //   DELETE /v1/transforms?topic=…         stop it and revoke its credential
+//
+// The same credential can also answer questions from the topic's recent messages (`ask`,
+// topic-ask.ts); `kind: "none"` sets up only that, with no per-message transform.
 import type { Context, Hono } from "hono";
 import { actionPriceMicros } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
@@ -35,7 +38,9 @@ export const FAMILIES = {
 } as const;
 
 export interface TransformConfig {
-  kind: TransformSummary["kind"];
+  kind: TransformSummary["kind"] | "none";
+  /** Who may ask questions of the topic's recent messages on this credential (topic-ask.ts). */
+  ask?: "owner" | "readers";
   provider: TransformSummary["provider"];
   model: string;
   link?: string;
@@ -55,7 +60,7 @@ export interface TransformRow {
   last_error: string | null; created_at: number; updated_at: number;
 }
 
-const KEYS = ["kind", "provider", "model", "link", "instructions", "language", "labels", "priorities", "on_failure", "budget_usd_per_month", "lifetime_days"];
+const KEYS = ["kind", "ask", "provider", "model", "link", "instructions", "language", "labels", "priorities", "on_failure", "budget_usd_per_month", "lifetime_days"];
 const bad = (message: string) => new ApiError("bad_request", message);
 
 /** Check a transform's settings; unknown members are refused. */
@@ -64,7 +69,9 @@ export function validateTransform(value: unknown): TransformConfig {
   if (!v || typeof v !== "object" || Array.isArray(v)) throw bad("expected a transform object");
   const unknown = Object.keys(v).filter((k) => !KEYS.includes(k));
   if (unknown.length) throw bad(`unknown transform settings: ${unknown.join(", ")}`);
-  if (!["summarize", "translate", "classify"].includes(v.kind as string)) throw bad("kind must be summarize, translate or classify");
+  if (!["summarize", "translate", "classify", "none"].includes(v.kind as string)) throw bad("kind must be summarize, translate, classify or none");
+  if (v.ask !== undefined && v.ask !== "owner" && v.ask !== "readers") throw bad("ask must be owner (only you) or readers (anyone allowed to read the topic)");
+  if (v.kind === "none" && v.ask === undefined) throw bad("kind none sets up only ask; set ask to owner or readers");
   if (!Object.hasOwn(FAMILIES, v.provider as string)) throw bad("provider must be anthropic, openai or google");
   if (typeof v.model !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(v.model)) throw bad("model must be a model name such as claude-haiku-4-5 or gemini-2.5-flash");
   if (v.link !== undefined && (typeof v.link !== "string" || !/^lnk_[0-9A-Z]{16}$/.test(v.link))) throw bad("link must be a devicebasedauth.org provider link id (lnk_…)");
@@ -77,13 +84,13 @@ export function validateTransform(value: unknown): TransformConfig {
     const p = v.priorities as Record<string, unknown> | undefined;
     if (p !== undefined && (!p || typeof p !== "object" || Array.isArray(p) || !Object.entries(p).every(([k, n]) => (v.labels as string[]).includes(k) && Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 5))) throw bad("priorities map labels to priorities 1–5");
   } else if (v.labels !== undefined || v.priorities !== undefined) throw bad("labels and priorities are for classify");
-  if (v.on_failure !== undefined && v.on_failure !== "deliver" && v.on_failure !== "reject") throw bad("on_failure must be deliver (the original, tagged transform-failed) or reject");
+  if (v.on_failure !== undefined && (kind === "none" || (v.on_failure !== "deliver" && v.on_failure !== "reject"))) throw bad("on_failure must be deliver (the original, tagged transform-failed) or reject, and kind none takes none");
   const budget = v.budget_usd_per_month;
   if (typeof budget !== "number" || !(budget > 0) || budget > 1000 || Number(budget.toFixed(6)) !== budget) throw bad("budget_usd_per_month (devicebasedauth.org fees this transform may spend each month) must be more than 0 and at most 1000, in whole micro-dollars");
   const days = v.lifetime_days ?? 30;
   if (!Number.isInteger(days) || (days as number) < 1 || (days as number) > 30) throw bad("lifetime_days must be 1–30 (the credential renews itself before it ends)");
   return {
-    kind, provider: v.provider as TransformConfig["provider"], model: v.model, ...(v.link ? { link: v.link as string } : {}), ...(v.instructions ? { instructions: v.instructions as string } : {}),
+    kind, ...(v.ask ? { ask: v.ask as TransformConfig["ask"] } : {}), provider: v.provider as TransformConfig["provider"], model: v.model, ...(v.link ? { link: v.link as string } : {}), ...(v.instructions ? { instructions: v.instructions as string } : {}),
     ...(kind === "translate" ? { language: v.language as string } : {}), ...(kind === "classify" ? { labels: v.labels as string[], ...(v.priorities ? { priorities: v.priorities as Record<string, number> } : {}) } : {}),
     on_failure: (v.on_failure as TransformConfig["on_failure"]) ?? "deliver", budget_usd_per_month: budget, lifetime_days: days as number,
   };
@@ -91,7 +98,8 @@ export function validateTransform(value: unknown): TransformConfig {
 
 const accessOf = (c: TransformConfig): Access => ({ resource: `${FAMILIES[c.provider].resource}/${c.model}`, budget_usd_per_month: c.budget_usd_per_month, lifetime_seconds: c.lifetime_days * 86400 });
 const sameAccess = (a: TransformConfig, b: TransformConfig) => JSON.stringify(accessOf(a)) === JSON.stringify(accessOf(b));
-const summaryOf = (c: TransformConfig): TransformSummary => ({ kind: c.kind, provider: c.provider, model: c.model });
+// What TopicDO keeps: null when there is no per-message transform (ask only), so publishing pays nothing extra.
+const summaryOf = (c: TransformConfig): TransformSummary | null => (c.kind === "none" ? null : { kind: c.kind, provider: c.provider, model: c.model });
 
 /** The public view: never the key, the poll token or the credential. */
 export function transformView(row: TransformRow) {
