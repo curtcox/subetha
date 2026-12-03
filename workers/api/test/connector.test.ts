@@ -33,6 +33,21 @@ describe("devicebasedauth.org connector tokens", () => {
     expect(await devices(a.account_id)).toBe(0);
   });
 
+  it("answer DBA's J8 dry run on publish with its price and send nothing (DBA B17 VX8)", async () => {
+    const a = await bootstrap("conndry", 1);
+    const { token } = await dbaConnector(await linkDba(a.account_id), { grants: [{ actions: ["subetha:publish", "subetha:subscribe"], resources: ["@conndry/agent*"] }] });
+    const dry = async (name: string, args: Record<string, unknown>) => ((await (await rpc(token, "tools/call", { name, arguments: args, _meta: { "org.devicebasedauth/dry_run": true } })).json()) as { result: ToolResult }).result;
+    const quoted = await dry("publish", { topic: "@conndry/agent-out", message: "not sent" });
+    expect(quoted.isError).toBe(false);
+    expect(quoted.structuredContent).toEqual({ dry_run: true, operation: "publish", price_microdollars: expect.any(Number) });
+    expect((await tool(token, "publish", { topic: "@conndry/agent-out", message: "sent" })).isError).toBe(false);
+    const polled = await tool(token, "poll", { topic: "@conndry/agent-out" });
+    expect((polled.structuredContent!.messages as { message: string }[]).map((m) => m.message)).toEqual(["sent"]);
+    const refused = await dry("poll", { topic: "@conndry/agent-out" });
+    expect(refused.isError).toBe(true);
+    expect(JSON.parse(refused.content[0]!.text).code).toBe("dry_run_unsupported");
+  });
+
   it("subscribe-only grants can't publish", async () => {
     const a = await bootstrap("connsub", 1);
     const { token } = await dbaConnector(await linkDba(a.account_id), { grants: [{ actions: ["subetha:subscribe"] }] });

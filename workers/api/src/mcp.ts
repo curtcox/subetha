@@ -21,6 +21,7 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     scope: "publish",
     thirdParty: [],
+    dryRun: true,
     description: "Publish a message to a topic. Every device subscribed to the topic receives it over whatever transport works. Costs a few micro-dollars; the response includes the stored message.",
     inputSchema: { type: "object", required: ["topic", "message"], properties: {
       topic: topicProp, message: { type: "string" }, title: { type: "string" },
@@ -106,10 +107,17 @@ export const TOOLS = [
 export function toolCatalog() {
   return {
     format: "dba-tools/1", site: "subetha.us", mcp_url: "https://subetha.us/mcp",
-    tools: TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, securitySchemes: [{ type: "oauth2", scopes: [t.scope === "topics" ? t.scope : `subetha:${t.scope}`] }], third_party_content: [...t.thirdParty] })),
+    tools: TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, securitySchemes: [{ type: "oauth2", scopes: [t.scope === "topics" ? t.scope : `subetha:${t.scope}`] }], third_party_content: [...t.thirdParty], ...("dryRun" in t ? { dry_run: true } : {}) })),
     removed: [],
   };
 }
+
+/**
+ * The J8 dry run over MCP (devicebasedauth.org spec/conventions.md, STATUS B17 VX8): a tools/call
+ * whose _meta holds this key is answered with the publish quote (X-Dry-Run) and nothing is sent.
+ * Only tools marked dryRun (publish) honour it; the catalog says so, and other tools refuse it.
+ */
+export const DRY_RUN_META = "org.devicebasedauth/dry_run";
 
 type Args = Record<string, unknown>;
 type Call = (path: string, init?: RequestInit) => Promise<Response>;
@@ -127,7 +135,7 @@ async function asJson(r: Response): Promise<unknown> {
 const enc = encodeURIComponent;
 const topicPath = (t: string) => t.split(",").map((x) => x.split("/").map(enc).join("/")).join(",");
 
-async function runTool(name: string, a: Args, call: Call): Promise<unknown> {
+async function runTool(name: string, a: Args, call: Call, dryRun = false): Promise<unknown> {
   const topic = String(a.topic ?? "");
   if (name !== "list_topics" && !topic.split(",").every(isTopic)) throw new Error("invalid topic");
   switch (name) {
@@ -141,7 +149,7 @@ async function runTool(name: string, a: Args, call: Call): Promise<unknown> {
       if (Array.isArray(a.allow)) route.allow = a.allow;
       if (a.deadline_s !== undefined) route.deadline_s = Number(a.deadline_s);
       if (Object.keys(route).length) env.route = route;
-      return asJson(await call("/", { method: "POST", body: JSON.stringify(env), headers: { "content-type": "application/json", ...(a.idempotency_key ? { "idempotency-key": String(a.idempotency_key) } : {}) } }));
+      return asJson(await call("/", { method: "POST", body: JSON.stringify(env), headers: { "content-type": "application/json", ...(dryRun ? { "x-dry-run": "1" } : {}), ...(a.idempotency_key && !dryRun ? { "idempotency-key": String(a.idempotency_key) } : {}) } }));
     }
     case "estimate_cost": {
       const env: Record<string, unknown> = { topic, message: String(a.message ?? "test") };
@@ -294,6 +302,19 @@ export function registerMcp(app: App) {
           return ok({ tools: TOOLS.map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations: { title, ...annotations } })) });
         case "tools/call": {
           const name = String(req.params?.name ?? "");
+          const meta = req.params?._meta as Record<string, unknown> | undefined;
+          if (meta?.[DRY_RUN_META] === true) {
+            if (!TOOLS.some((t) => t.name === name && "dryRun" in t)) return ok({ content: [{ type: "text", text: JSON.stringify({ error: `${name} cannot be quoted without running it`, code: "dry_run_unsupported" }) }], isError: true });
+            try {
+              const quote = (await runTool(name, (req.params?.arguments ?? {}) as Args, call, true)) as Record<string, unknown>;
+              const price = quote?.price_microdollars;
+              if (quote?.dry_run !== true || !Number.isSafeInteger(price) || (price as number) < 0) throw new Error("no quote was given");
+              const data = { dry_run: true, operation: String(quote.operation ?? name), price_microdollars: price };
+              return ok({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data, isError: false });
+            } catch (e) {
+              return ok({ content: [{ type: "text", text: (e as Error).message }], isError: true });
+            }
+          }
           try {
             const result = await runTool(name, (req.params?.arguments ?? {}) as Args, call);
             return ok({ content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: false });
