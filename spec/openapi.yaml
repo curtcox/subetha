@@ -586,6 +586,44 @@ paths:
         '503':
           description: DBA's keys are unavailable.
 
+  /v1/dba/leaked-keys:
+    post:
+      tags: [account]
+      summary: Revoke subetha tokens GitHub secret scanning found in public
+      description: >-
+        devicebasedauth.org forwards se_ tokens GitHub's secret scanning reported (DBA B12 GH8,
+        DBA spec/leaked-keys.md) as one leaked-keys+jwt signed with DBA's issuer key for audience
+        subetha.us. Each token whose digest matches a live token is revoked and labelled
+        true_positive (the owner gets a credential.revoked site event); anything else is
+        false_positive. Free; no authentication header, the signature is the authentication.
+      requestBody:
+        required: true
+        content:
+          application/jwt:
+            schema: { type: string }
+      responses:
+        '200':
+          description: One label per key, in order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      required: [label]
+                      properties:
+                        label: { type: string, enum: [true_positive, false_positive] }
+        '401':
+          description: Invalid signature, audience, age or shape.
+        '413':
+          description: Body too large.
+        '503':
+          description: DBA's keys are unavailable.
+
   /v1/balance:
     get:
       tags: [account]

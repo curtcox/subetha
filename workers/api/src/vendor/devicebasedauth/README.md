@@ -1,7 +1,7 @@
 # Vendored @devicebasedauth/verify
 
 An unmodified copy of `packages/verify/src/*.js` (tests left out) from
-[device-based-auth](https://github.com/curtcox/device-based-auth) at commit `e39fc8a` (model grant limits such as `limits.payers`, for topic moderation; previously `6f73a1b`, events.consent webhooks and joined event receipts), until the
+[device-based-auth](https://github.com/curtcox/device-based-auth) at commit `5a63cad` (leaked-key notices, `leaked-keys.js`, for `POST /v1/dba/leaked-keys`; previously `e39fc8a`, model grant limits such as `limits.payers`), until the
 package is published to npm (device-based-auth STATUS L14). It verifies devicebasedauth.org
 credentials, DPoP proofs and status lists offline, and runs the OpenID Connect client used to link
 accounts. `workers/api/src/dba.ts` and `workers/api/src/connector.ts` (MCP connector tokens) import it, and
@@ -13,7 +13,7 @@ The `.d.ts` files are ours: types for the parts subetha uses. The `.js` files mu
 here; fix them upstream and copy them again:
 
 ```sh
-cp ../device-based-auth/packages/verify/src/{address-lists,credential,dns,events,grants,index,ip,issuer,jose,jwt,model-limits,net,org-requirements,provenance,replay-do,rtt,site,site-events,standard-webhooks,status-list,subjects,verifier,web-bot-auth}.js workers/api/src/vendor/devicebasedauth/
+cp ../device-based-auth/packages/verify/src/{address-lists,credential,dns,events,grants,index,ip,issuer,jose,jwt,leaked-keys,model-limits,net,org-requirements,provenance,replay-do,rtt,site,site-events,standard-webhooks,status-list,subjects,verifier,web-bot-auth}.js workers/api/src/vendor/devicebasedauth/
 (cd workers/api/src/vendor/devicebasedauth && shasum -a 256 *.js > SHA256SUMS)
 ```
 

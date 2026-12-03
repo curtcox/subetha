@@ -23,6 +23,7 @@ import { deleteDeviceEndpoints } from "./notify.ts";
 import type { Env, Principal } from "./types.ts";
 import { stageSiteEvent } from "./site-event-producer.ts";
 import { createOidcClient, createSiteAuth, type DbaPayload, type SiteAuth, type SiteAuthResult } from "./vendor/devicebasedauth/site.js";
+import { verifyLeakedKeys, type LeakedKeysPayload } from "./vendor/devicebasedauth/leaked-keys.js";
 
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
 type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
@@ -94,6 +95,16 @@ function siteAuth(env: Env): SiteAuth {
 /** Verify and apply a devicebasedauth.org webhook (spec/events.md): revocations at once, events.consent returned. */
 export async function dbaEvent(env: Env, body: string) {
   return siteAuth(env).verifier.handleEvent(body);
+}
+
+/**
+ * Verify a devicebasedauth.org leaked-key notice for subetha.us (spec/leaked-keys.md there): its
+ * keys, or throws the verifier's VerificationError (`code` names why).
+ */
+export async function dbaLeakedKeys(env: Env, jws: string): Promise<LeakedKeysPayload> {
+  const verifier = siteAuth(env).verifier;
+  const check = async (force: boolean) => (await verifyLeakedKeys(jws, { jwks: await verifier.jwks(force), issuer: verifier.issuer, audience: DBA_AUDIENCE })).payload;
+  try { return await check(false); } catch (e) { if ((e as { code?: string })?.code !== "unknown_kid") throw e; return check(true); }
 }
 
 /** True when the request presents a DBA credential (scheme DBA, or a Bearer DBA access token). */
