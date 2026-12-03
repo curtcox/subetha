@@ -67,6 +67,40 @@ skus:
     charge: action
     components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005 }
     floor_usd: 0.000005
+  deliver_discord:
+    description: Post to a Discord channel webhook
+    unit: delivery
+    transports: [discord]
+    charge: action
+    components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005 }
+    floor_usd: 0.000005
+  deliver_telegram:
+    description: Send a Telegram message via the Bot API
+    unit: delivery
+    transports: [telegram]
+    charge: action
+    components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005 }
+    floor_usd: 0.000005
+  inbound_telegram:
+    description: Receive an inbound Telegram Bot webhook message
+    unit: message
+    charge: action
+    components: { worker_request: 0.0000003, d1_read: 0.000001, cpu: 0.0000003, overhead: 0.0000005 }
+    floor_usd: 0.000005
+  deliver_matrix:
+    description: Send a message to a Matrix room (Client-Server API v3)
+    unit: delivery
+    transports: [matrix]
+    charge: action
+    components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005 }
+    floor_usd: 0.000005
+  deliver_mqtt:
+    description: Publish to an MQTT broker via the hosted MQTT gateway
+    unit: delivery
+    transports: [mqtt]
+    charge: action
+    components: { container_time: 0.000005, queue_ops: 0.0000012, overhead: 0.000002 }
+    floor_usd: 0.00001
   deliver_mcp:
     description: Deliver to an MCP agent inbox (wait_for_message / poll)
     unit: delivery
@@ -164,6 +198,13 @@ skus:
     description: Deliver over the hosted Reticulum/LXMF gateway
     unit: delivery
     transports: [lxmf]
+    charge: action
+    components: { container_time: 0.00001, queue_ops: 0.0000012, overhead: 0.000004 }
+    floor_usd: 0.00002
+  deliver_meshtastic:
+    description: Deliver over the hosted Meshtastic/LoRa gateway
+    unit: delivery
+    transports: [meshtastic]
     charge: action
     components: { container_time: 0.00001, queue_ops: 0.0000012, overhead: 0.000004 }
     floor_usd: 0.00002

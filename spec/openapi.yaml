@@ -2959,7 +2959,7 @@ components:
         created_at: { type: integer }
         updated_at: { type: integer }
     Transport:
-      enum: [ws, sse, poll, webpush, apns, fcm, webhook, email, slack, sms, voice, whatsapp, mcp, lxmf, ble, audio, qr, lan]
+      enum: [ws, sse, poll, webpush, apns, fcm, webhook, email, slack, discord, telegram, matrix, mqtt, sms, voice, whatsapp, mcp, lxmf, meshtastic, ble, audio, qr, lan]
       description: Transport ids (spec §10). `ble`, `audio`, `qr`, and `lan` are edge transports and never touch the relay.
 
     Envelope:

@@ -285,8 +285,9 @@ Codes are stable and listed in `errors.json`.
 
 ## 10. Transport ids
 
-`ws`, `sse`, `poll`, `webpush`, `apns`, `fcm`, `webhook`, `email`, `slack`, `sms`, `voice`,
-`whatsapp`, `mcp`, `lxmf`, `ble`, `audio`, `qr`, `lan`. Edge transports are `ble`, `audio`, `qr`, `lan`.
+`ws`, `sse`, `poll`, `webpush`, `apns`, `fcm`, `webhook`, `email`, `slack`, `discord`, `telegram`,
+`matrix`, `mqtt`, `sms`, `voice`, `whatsapp`, `mcp`, `lxmf`, `meshtastic`, `ble`, `audio`, `qr`,
+`lan`. Edge transports are `ble`, `audio`, `qr`, `lan`.
 
 ## 11. Edge framings
 
