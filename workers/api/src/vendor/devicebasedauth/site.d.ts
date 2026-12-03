@@ -18,6 +18,9 @@ export type SiteAuthResult =
       payload: DbaPayload; proof: DbaProof | null;
     };
 export interface Verifier {
+  /** The issuer's JWKS (cached; `force` refetches). */
+  jwks(force?: boolean): Promise<{ keys: JsonWebKey[] }>;
+  issuer: string;
   isRevoked(payload: { status: { status_list: { idx: number; uri: string } } }): Promise<boolean>;
   /** Verify a devicebasedauth.org webhook body (spec/events.md) and apply revocations. */
   handleEvent(body: string): Promise<{ ok: true; type: string; payload: Record<string, unknown>; duplicate: boolean } | { ok: false; status: number; code: string; message: string }>;

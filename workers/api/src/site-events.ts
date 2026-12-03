@@ -5,7 +5,7 @@ import { signSiteEvent } from "./vendor/devicebasedauth/site-events.js";
 import { ApiError } from "./errors.ts";
 
 // Only facts subetha itself knows; transfer events wait on DBA D19.
-const TYPES = new Set(["balance.low", "balance.deposited", "account.frozen", "account.link_removed", "endpoint.failed"]);
+const TYPES = new Set(["balance.low", "balance.deposited", "account.frozen", "account.link_removed", "endpoint.failed", "credential.revoked"]);
 interface Entry { kid: string; jwk: JsonWebKey; retired?: boolean; withdrawn?: boolean }
 let cached: { source: string | undefined; keys: Entry[]; signer: { kid: string; signer: Promise<IssuerSigner> } | null } | undefined;
 const coordinate = (v: unknown) => typeof v === "string" && v.length === 43 && !/[^A-Za-z0-9_-]/.test(v);

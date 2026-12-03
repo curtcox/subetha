@@ -10,9 +10,9 @@ import { signSubethaEvent, siteEventSigningReady } from "./site-events.ts";
 import type { Env } from "./types.ts";
 
 const PRICES = prices as unknown as PriceTable;
-export const SITE_EVENT_TYPES = new Set(["balance.low", "balance.deposited", "account.frozen", "account.link_removed", "endpoint.failed"]);
+export const SITE_EVENT_TYPES = new Set(["balance.low", "balance.deposited", "account.frozen", "account.link_removed", "endpoint.failed", "credential.revoked"]);
 /** Account events also go to DBA as receipts, so its joined view refreshes its cached summary. */
-const ACCOUNT_TYPES = new Set(["balance.low", "balance.deposited", "account.frozen", "account.link_removed"]);
+const ACCOUNT_TYPES = new Set(["balance.low", "balance.deposited", "account.frozen", "account.link_removed", "credential.revoked"]);
 /** balance.low fires when spendable credit first falls below $1. */
 export const LOW_BALANCE_MICROS = 1_000_000;
 export const SITE_EVENT_ATTEMPTS = 2;
