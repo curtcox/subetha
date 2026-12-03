@@ -474,7 +474,8 @@ export class TopicDO extends DurableObject<Env> {
 
     // A topic with a model transform hands the finalized envelope back to a caller that can run it
     // (only unsigned, unencrypted messages: a rewrite would break either). Nothing is charged yet.
-    const transformable = !pendingCreate && !!this.transform && !signed && !env.enc && input.transform === "ask";
+    // Moderation only reads a message, so signed ones are screened too; other transforms rewrite it.
+    const transformable = !pendingCreate && !!this.transform && (!signed || this.transform.kind === "moderate") && !env.enc && input.transform === "ask";
     if (transformable && !input.dryRun) {
       return { message: env, created_topic: false, duplicate: false, cost_micros: 0, plan: [], dry_run: false, store_until: storeUntil, needs_transform: { ...this.transform!, owner: meta.owner, tier } };
     }

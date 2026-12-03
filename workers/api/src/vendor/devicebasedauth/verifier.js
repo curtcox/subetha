@@ -30,6 +30,37 @@ export function networkLocation(request) {
   return { country: cf.country, region: cf.country && cf.regionCode ? `${cf.country}-${cf.regionCode}` : undefined, lat, lon, ip };
 }
 
+/**
+ * Read Cloudflare's validated mTLS client certificate metadata from `request.cf.tlsClientAuth`
+ * (VX6/OA1 §6.3). Returns null unless a client certificate was both presented and verified.
+ */
+export function clientCertFromRequest(request) {
+  const tls = request?.cf?.tlsClientAuth;
+  if (!tls || tls.certPresented !== '1' || tls.certVerified !== 'SUCCESS') return null;
+  return {
+    verified: true,
+    issuer_ski: tls.certIssuerSKI || undefined,
+    issuer_dn: tls.certIssuerDN || undefined,
+    fingerprint_sha256: tls.certFingerprintSHA256 || undefined,
+    subject_dn: tls.certSubjectDN || undefined
+  };
+}
+
+/**
+ * Does a verified mTLS client certificate match a connector token's `cnf.ca` binding?
+ * Matches `ca` or `issuer_ski` case-insensitively (hex SKI/fingerprint), or `issuer_dn` exactly.
+ */
+export function clientCertMatchesCa(cert, expectedCa) {
+  if (!cert || cert.verified !== true || typeof expectedCa !== 'string' || !expectedCa) return false;
+  const norm = s => typeof s === 'string' ? s.trim().toLowerCase() : '';
+  const want = expectedCa.trim();
+  const wantLower = want.toLowerCase();
+  if (cert.ca && norm(cert.ca) === wantLower) return true;
+  if (cert.issuer_ski && norm(cert.issuer_ski) === wantLower) return true;
+  if (cert.issuer_dn && cert.issuer_dn === want) return true;
+  return false;
+}
+
 /** Pull the credential and proof out of request headers. */
 export function credentialFromRequest(request) {
   const auth = (request.headers.get('Authorization') || '').trim();
@@ -222,7 +253,7 @@ export function createVerifier(options = {}) {
    * Verify an incoming request's credential (and proof) without deciding an action yet.
    * Returns { ok: true, kind, payload, proof } or { ok: false, status, code, message }.
    */
-  async function authenticateRequest(request) {
+  async function authenticateRequest(request, { clientCert } = {}) {
     const found = credentialFromRequest(request);
     if (!found) return { ok: false, status: 401, code: 'credential_required' };
     try {
@@ -230,6 +261,14 @@ export function createVerifier(options = {}) {
       if (found.kind === 'connector' && options.acceptConnectorTokens !== true) return { ok: false, status: 401, code: 'connector_tokens_not_accepted' };
       const { payload } = await verify(found.credential, { typ: found.kind });
       if (options.refuseWorkloads === true && isWorkload(payload)) return { ok: false, status: 403, code: 'workload_not_accepted' };
+      // CA-bound connector tokens (VX6/OA1 §6.3): require a verified client certificate chained to cnf.ca.
+      let verifiedCert = null;
+      if (found.kind === 'connector' && payload.cnf?.ca !== undefined) {
+        const cert = clientCert ?? clientCertFromRequest(request);
+        if (!cert || cert.verified !== true) return { ok: false, status: 401, code: 'client_certificate_required', message: 'This connector token requires a verified mTLS client certificate' };
+        if (!clientCertMatchesCa(cert, payload.cnf.ca)) return { ok: false, status: 401, code: 'client_certificate_mismatch', message: 'Client certificate was not issued by the required CA' };
+        verifiedCert = cert;
+      }
       await loadCatalog();
       let proof = null;
       if (found.kind === 'device') {
@@ -248,7 +287,7 @@ export function createVerifier(options = {}) {
           try { confirmation = (await check(await jwks(true))).payload; } catch (again) { throw new VerificationError(`confirmation_${again.code}`, again.message); }
         }
       }
-      return { ok: true, kind: found.kind, payload, proof, confirmation, credential: found.credential };
+      return { ok: true, kind: found.kind, payload, proof, confirmation, credential: found.credential, clientCert: verifiedCert };
     } catch (error) {
       if (error instanceof VerificationError) return { ok: false, status: ['jwks_unavailable', 'status_unavailable', 'catalog_unavailable'].includes(error.code) ? 503 : 401, code: error.code, message: error.message };
       throw error;
@@ -257,17 +296,17 @@ export function createVerifier(options = {}) {
 
   /**
    * Verify an incoming request end to end and decide one action.
-   * check: { action, resource, location: { network, device } }
+   * check: { action, resource, location: { network, device }, clientCert?, chatgpt_workspace? }
    * Returns { allow, status, code, reasons, credential, device, account, grant, caveats, online_required }.
    */
   async function verifyRequest(request, check) {
-    const auth = await authenticateRequest(request);
+    const auth = await authenticateRequest(request, { clientCert: check?.clientCert });
     if (!auth.ok) return { allow: false, status: auth.status, code: auth.code, message: auth.message, reasons: [] };
     const names = dns ? grantDnsNames(auth.payload.grants) : [];
     const lists = addressLists ? grantAddressLists(auth.payload.grants) : [];
     const [dnsAnswers, listCopies] = await Promise.all([names.length ? dns.resolveAll(names) : null, lists.length ? addressLists.resolveAll(lists) : null]);
     const resolved = { ...(dnsAnswers ? { dns: dnsAnswers } : {}), ...(listCopies ? { address_lists: listCopies } : {}) };
-    if (!rtt || auth.kind !== 'device') return decide(auth.payload, check, { request, proof: auth.proof, confirmation: auth.confirmation, resolved });
+    if (!rtt || auth.kind !== 'device') return decide(auth.payload, check, { request, proof: auth.proof, confirmation: auth.confirmation, resolved, clientCert: auth.clientCert });
     return decideTimed(auth, check, request, resolved);
   }
 
@@ -304,9 +343,11 @@ export function createVerifier(options = {}) {
    * Evaluate grants for an already-verified payload (and its verified confirmation, if any).
    * `resolved` holds what the verifier looked up for net (spec/evaluation.md §3.10), e.g. { dns }.
    */
-  function decide(payload, check, { request, proof, confirmation, resolved } = {}) {
+  function decide(payload, check, { request, proof, confirmation, resolved, clientCert } = {}) {
     const location = { network: check.location?.network ?? (request ? networkLocation(request) : undefined), device: check.location?.device ?? proof?.loc };
-    const result = evaluateGrants(payload.grants, { now: clock(), action: check.action, resource: check.resource, location, online: false, attestation: payload.device?.attestation, confirmation: confirmation ?? undefined, policy: catalog.get(check.action), ...resolved });
+    // OA10 §13.2: ChatGPT workspace metadata is trusted only on mTLS CA-bound connector calls.
+    const workspace = (payload.svc === 'connector' && !clientCert?.verified) ? undefined : check.chatgpt_workspace;
+    const result = evaluateGrants(payload.grants, { now: clock(), action: check.action, resource: check.resource, location, online: false, attestation: payload.device?.attestation, confirmation: confirmation ?? undefined, policy: catalog.get(check.action), ...(workspace !== undefined ? { chatgpt_workspace: workspace } : {}), ...resolved });
     return {
       allow: result.allow, status: result.allow ? 200 : 403, code: result.allow ? 'ok' : result.online_required ? 'online_required' : 'forbidden',
       reasons: result.reasons, grant_index: result.grant_index, grant: result.grant, caveats: result.caveats, online_required: result.online_required,

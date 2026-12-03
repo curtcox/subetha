@@ -144,7 +144,7 @@ export interface PublishInput {
 
 /** The public half of a topic's model transform, kept by its TopicDO (transforms.ts). */
 export interface TransformSummary {
-  kind: "summarize" | "translate" | "classify";
+  kind: "summarize" | "translate" | "classify" | "moderate";
   provider: "anthropic" | "openai" | "google";
   model: string;
 }

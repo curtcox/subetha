@@ -21,7 +21,7 @@ const dec = new TextDecoder();
  * audience and action (DBA's broker, dba:models:invoke); `as_me` endpoints (as-me.ts) name a vendor
  * audience and one vendor action, used through DBA's grant-enforcing proxy.
  */
-export interface Access { resource: string; budget_usd_per_month: number; lifetime_seconds: number; audience?: string; action?: string }
+export interface Access { resource: string; budget_usd_per_month: number; lifetime_seconds: number; audience?: string; action?: string; /** Who may pay (DBA limits.payers); moderation pays from the balance. */ payers?: string[] }
 /** The sealed half of a transform: its private key, the enrollment poll URL, the credential. */
 export interface TransformSecret { private_jwk: JsonWebKey; poll_url?: string; credential?: string }
 export type CredentialPayload = VerifiedCredential["payload"];
@@ -67,7 +67,7 @@ async function keys(secret: TransformSecret) {
 }
 
 export function accessGrants(access: Access) {
-  return [{ actions: [access.action ?? MODELS_ACTION], resources: [access.resource], limits: { spend_usd_per_month: access.budget_usd_per_month } }];
+  return [{ actions: [access.action ?? MODELS_ACTION], resources: [access.resource], limits: { spend_usd_per_month: access.budget_usd_per_month, ...(access.payers ? { payers: access.payers } : {}) } }];
 }
 
 /**
@@ -168,7 +168,10 @@ export async function verifyCredential(env: Env, credential: string, expected: {
   }
   const narrow = (g: Record<string, unknown>) => {
     const actions = g.actions as unknown[]; const resources = g.resources as unknown[] | undefined;
-    const limit = (g.limits as { spend_usd_per_month?: unknown } | undefined)?.spend_usd_per_month;
+    const limits = g.limits as { spend_usd_per_month?: unknown; payers?: unknown } | undefined;
+    const limit = limits?.spend_usd_per_month;
+    // A grant may pay only as asked: no payers when none were asked (links), exactly those otherwise.
+    if (JSON.stringify(limits?.payers ?? null) !== JSON.stringify(expected.access.payers ?? null)) return false;
     return Array.isArray(actions) && actions.length > 0 && actions.every((a) => a === (expected.access.action ?? MODELS_ACTION)) && Array.isArray(resources) && resources.length > 0
       && resources.every((r) => r === expected.access.resource) && typeof limit === "number" && limit >= 0 && limit <= expected.access.budget_usd_per_month;
   };

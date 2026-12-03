@@ -49,6 +49,12 @@ export function validateCredentialPayload(payload, { typ = CREDENTIAL_TYP } = {}
     if (payload.svc !== 'connector') errors.push('svc must be connector');
     if (typeof payload.client_id !== 'string' || !payload.client_id || payload.client_id.length > 512) errors.push('client_id is missing or malformed');
     if (Array.isArray(payload.aud) && payload.aud.length !== 1) errors.push('aud must name exactly one audience');
+    if (payload.cnf !== undefined) {
+      const ca = payload.cnf?.ca;
+      if (!payload.cnf || typeof payload.cnf !== 'object' || Array.isArray(payload.cnf) || typeof ca !== 'string' || !ca || ca.length > 256) {
+        errors.push('cnf.ca must be a non-empty string (at most 256 characters)');
+      }
+    }
   }
   const grantErrors = validateGrants(payload.grants);
   errors.push(...grantErrors);

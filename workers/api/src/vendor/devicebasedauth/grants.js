@@ -4,13 +4,15 @@
  */
 import { parseCidr, ipInCidr } from './ip.js';
 import { validateNet, netUnknownKeys, checkNetClient, describeNet } from './net.js';
-import { ORG_REQUIRE_KEYS, validateOrgRequirements, checkOrgRequirements, describeOrgRequirements } from './org-requirements.js';
+import { ORG_REQUIRE_KEYS, validateOrgRequirements, checkOrgRequirements, describeOrgRequirements, validateWorkspaceRequirement, checkWorkspaceRequirement, describeWorkspaceRequirement } from './org-requirements.js';
 import { validateSubjectRequirement, describeSubjectRequirement } from './subjects.js';
+import { MODEL_LIMIT_KEYS, validateModelLimits, grantCaveats, describeModelLimits } from './model-limits.js';
 
 export { parseIp, parseCidr, ipInCidr, sameIp } from './ip.js';
 export { validateNet, describeNet, validHostName, NET_LIMITS, ADDRESS_LIST_ID } from './net.js';
 export { ORG_REQUIREMENTS, ORG_REQUIRE_KEYS, orgRequirements, membershipSatisfies } from './org-requirements.js';
 export { SUBJECT_PROVIDERS, requestedSubjects, subjectClaims } from './subjects.js';
+export { BROKER_PAYERS, BROKER_SERVER_TOOLS, MAX_OUTPUT_TOKENS, MAX_GRANT_LINKS, MAX_GRANT_TOOLS, GRANT_LINK_ID, GRANT_TOOL_FUNCTION, CAVEAT_KEYS, grantCaveats, validGrantTool, toolAllowedByGrant } from './model-limits.js';
 /** Vocabulary 1, or 2 when a grant uses `net` (spec/credential.md). */
 export const VOCABULARY_VERSION = 1;
 export const VOCABULARY_VERSIONS = Object.freeze([1, 2]);
@@ -24,9 +26,9 @@ const WHEN_KEYS = new Set(['tz', 'windows', 'not_before', 'not_after']);
 const WINDOW_KEYS = new Set(['days', 'from', 'to']);
 const WHERE_KEYS = new Set(['source', 'countries', 'regions', 'areas', 'networks']);
 const AREA_KEYS = new Set(['lat', 'lon', 'radius_m']);
-const LIMIT_KEYS = new Set(['uses', 'spend_usd_per_month']);
+const LIMIT_KEYS = new Set(['uses', 'spend_usd_per_month', ...MODEL_LIMIT_KEYS]);
 const USES_KEYS = new Set(['count', 'per']);
-const REQUIRE_KEYS = new Set(['online', 'step_up', 'attestation', 'verified_boot', 'app_ids', 'gates', 'gates_reuse_s', 'confirmation', 'subject', ...ORG_REQUIRE_KEYS]);
+const REQUIRE_KEYS = new Set(['online', 'step_up', 'attestation', 'verified_boot', 'app_ids', 'gates', 'gates_reuse_s', 'confirmation', 'subject', 'chatgpt_workspace', ...ORG_REQUIRE_KEYS]);
 const GATE_ENTRY_KEYS = new Set(['any', 'timeout_s', 'on_timeout']);
 const GATE_ID = /^gate_[A-Za-z0-9]{8,64}$/;
 /** Bounds on gate entries (spec/evaluation.md §3.6). */
@@ -145,6 +147,7 @@ export function validateGrant(grant, path = 'grant') {
       if (!USE_PERIODS.includes(uses.per)) errors.push(`${path}.limits.uses.per must be one of ${USE_PERIODS.join(', ')}`);
     }
     if (spend !== undefined && !(Number.isFinite(spend) && spend >= 0 && spend <= 1e6)) errors.push(`${path}.limits.spend_usd_per_month must be a number from 0 to 1,000,000`);
+    validateModelLimits(grant.limits, `${path}.limits`, errors);
   }
   if (grant.require !== undefined && checkKeys(grant.require, REQUIRE_KEYS, `${path}.require`, errors)) {
     for (const key of ['online', 'step_up', 'verified_boot']) if (grant.require[key] !== undefined && typeof grant.require[key] !== 'boolean') errors.push(`${path}.require.${key} must be true or false`);
@@ -152,6 +155,7 @@ export function validateGrant(grant, path = 'grant') {
     const apps = grant.require.app_ids;
     validateGates(grant.require, `${path}.require`, errors);
     validateOrgRequirements(grant.require, `${path}.require`, errors);
+    validateWorkspaceRequirement(grant.require, `${path}.require`, errors);
     validateSubjectRequirement(grant.require, `${path}.require`, errors);
     if (grant.require.confirmation !== undefined && typeof grant.require.confirmation !== 'boolean') errors.push(`${path}.require.confirmation must be true or false`);
     if (apps !== undefined && !(Array.isArray(apps) && apps.length >= 1 && apps.length <= MAX_APP_IDS && apps.every(a => typeof a === 'string' && a.length <= 200 && (APP_ID.test(a) || ANDROID_APP_ID.test(a))))) errors.push(`${path}.require.app_ids must list 1–${MAX_APP_IDS} app ids (Apple TEAMID.bundle.id, or android:<package>:<signing certificate SHA-256, lowercase hex>)`);
@@ -303,6 +307,7 @@ export function evaluateGrant(grant, context) {
     else if (c.by_timeout !== false && policy?.fail_open === false) reasons.push('confirmation_by_timeout_refused');
   }
   checkOrgRequirements(grant.require, context, reasons, online);
+  checkWorkspaceRequirement(grant.require, context, reasons);
   const gates = grantGates(grant);
   if (policy?.require === true) {
     // Only DBA knows each gate's kind, so a policy that requires gates is checked online; offline
@@ -345,7 +350,7 @@ export function evaluateGrants(grants, context) {
     allow: index >= 0, grant_index: index >= 0 ? index : null,
     grant: index >= 0 ? grants[index] : null,
     online: index >= 0 ? results[index].online : {},
-    caveats: index >= 0 && grants[index].limits?.spend_usd_per_month !== undefined ? { spend_usd_per_month: grants[index].limits.spend_usd_per_month } : {},
+    caveats: index >= 0 ? grantCaveats(grants[index]) : {},
     reasons: results.map(r => r.reasons), online_required: onlineRequired, results
   };
 }
@@ -441,6 +446,7 @@ export function describeGrant(grant) {
   const uses = grant.limits?.uses;
   if (uses) parts.push(uses.per === 'total' ? `at most ${uses.count} time${uses.count === 1 ? '' : 's'} in total` : `at most ${uses.count} time${uses.count === 1 ? '' : 's'} per ${uses.per}`);
   if (grant.limits?.spend_usd_per_month !== undefined) parts.push(`spending at most $${grant.limits.spend_usd_per_month.toFixed(2)} per month`);
+  parts.push(...describeModelLimits(grant.limits));
   if (grant.require?.attestation === 'strongbox') parts.push('only with a key attested to be in a StrongBox secure element');
   else if (grant.require?.attestation === 'hardware') parts.push('only with a key attested to be in secure hardware');
   if (Array.isArray(grant.require?.app_ids)) parts.push(`only from the attested app${grant.require.app_ids.length > 1 ? 's' : ''} ${grant.require.app_ids.map(describeAppId).join(', ')}`);
@@ -450,6 +456,7 @@ export function describeGrant(grant) {
   if (grant.require?.gates_reuse_s) parts.push(`one approval covering repeated uses for ${describeSeconds(grant.require.gates_reuse_s)}`);
   if (grant.require?.confirmation) parts.push('only while the device holds a recent confirmation');
   parts.push(...describeOrgRequirements(grant.require));
+  parts.push(...describeWorkspaceRequirement(grant.require));
   parts.push(...describeSubjectRequirement(grant.require));
   if (grant.require?.online) parts.push('checked online with devicebasedauth.org every time');
   return `${parts.join(', ')}.`;

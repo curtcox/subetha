@@ -12,6 +12,7 @@
 
 const DIGITS = /^[1-9][0-9]{0,19}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const CHATGPT_WORKSPACE = /^[A-Za-z0-9._-]{4,128}$/;
 
 /**
  * Each requirement's members: [name, pattern, what it must be]; the first names the organisation,
@@ -77,4 +78,23 @@ export function checkOrgRequirements(require, context, reasons, online) {
 /** Plain English for describeGrant. */
 export function describeOrgRequirements(require) {
   return orgRequirements(require).map(r => `only while the owner's linked account is ${r.role ? `an ${r.role} of` : 'a member of'} ${ORG_REQUIREMENTS[r.provider].name} ${r.org}${r.group ? ` (group ${r.group})` : ''}`);
+}
+
+/** Validate `require.chatgpt_workspace` (OA10 §13.2): checked offline against mTLS-verified workspace metadata. */
+export function validateWorkspaceRequirement(require, path, errors) {
+  if (require.chatgpt_workspace === undefined) return;
+  if (typeof require.chatgpt_workspace !== 'string' || !CHATGPT_WORKSPACE.test(require.chatgpt_workspace)) {
+    errors.push(`${path}.chatgpt_workspace must be a ChatGPT workspace id (4–128 characters)`);
+  }
+}
+
+/** Check `require.chatgpt_workspace` offline against `context.chatgpt_workspace`. */
+export function checkWorkspaceRequirement(require, context, reasons) {
+  if (require?.chatgpt_workspace === undefined) return;
+  if (context.chatgpt_workspace !== require.chatgpt_workspace) reasons.push('chatgpt_workspace_required');
+}
+
+/** Plain English for describeGrant. */
+export function describeWorkspaceRequirement(require) {
+  return typeof require?.chatgpt_workspace === 'string' ? [`only from ChatGPT workspace ${require.chatgpt_workspace}`] : [];
 }

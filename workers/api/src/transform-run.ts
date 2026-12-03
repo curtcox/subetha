@@ -12,7 +12,7 @@ import { accountStub } from "./durable/account.ts";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
 import { credentialRevoked, signedFetch, unseal } from "./transform-keys.ts";
-import { FAMILIES, type TransformConfig, type TransformRow } from "./transforms.ts";
+import { FAMILIES, MODERATION, type TransformConfig, type TransformRow } from "./transforms.ts";
 import type { Env, PublishResult, TransformSummary } from "./types.ts";
 
 const PRICES = prices as unknown as PriceTable;
@@ -23,7 +23,7 @@ const utf8 = new TextEncoder();
 
 export interface TransformOutcome { envelope: Envelope; note: Record<string, unknown>; reject?: ApiError }
 
-const SYSTEM: Record<TransformSummary["kind"], (c: TransformConfig) => string> = {
+const SYSTEM: Record<Exclude<TransformSummary["kind"], "moderate">, (c: TransformConfig) => string> = {
   summarize: () => "Summarize the message for a notification in at most 600 characters, in the message's own language. Answer only with the JSON object asked for.",
   translate: (c) => `Translate the message's title and text into the language with the tag ${c.language}. Keep names, numbers and links unchanged. Use an empty title when the message has none. Answer only with the JSON object asked for.`,
   classify: (c) => `Choose the one label from ${JSON.stringify(c.labels)} that best fits the message. Answer only with the JSON object asked for.`,
@@ -38,7 +38,7 @@ function schemaFor(c: TransformConfig): Record<string, unknown> {
 
 /** The broker request for the configured family: the message as a separate, labelled data block. */
 export function transformRequest(c: TransformConfig, env: Envelope): Record<string, unknown> {
-  const system = [SYSTEM[c.kind as TransformSummary["kind"]](c), c.instructions ? `The topic owner adds: ${c.instructions}` : ""].filter(Boolean).join("\n\n");
+  const system = [SYSTEM[c.kind as keyof typeof SYSTEM](c), c.instructions ? `The topic owner adds: ${c.instructions}` : ""].filter(Boolean).join("\n\n");
   const data = `${DATA_LABEL}\n${JSON.stringify({ title: env.title ?? "", message: env.message ?? "", tags: env.tags ?? [] })}`;
   const schema = schemaFor(c);
   const maxTokens = c.kind === "classify" ? 64 : c.kind === "summarize" ? 512 : 2048;
@@ -130,7 +130,7 @@ export type BrokerCall = { ok: true; value: unknown; paid: Record<string, unknow
  * expiry and revocation first (retiring the credential when either ends it), signs the request
  * and parses the JSON answer. Never throws; `paid` carries DBA's fee and link when the broker ran.
  */
-export async function brokerCall(env: Env, row: TransformRow, config: TransformConfig, body: Record<string, unknown>): Promise<BrokerCall> {
+export async function brokerCall(env: Env, row: TransformRow, config: TransformConfig, body: Record<string, unknown>, path?: string): Promise<BrokerCall> {
   const no = (reason: string, paid: Record<string, unknown> = {}): BrokerCall => ({ ok: false, reason, paid });
   if (row.exp !== null && row.exp * 1000 <= Date.now()) { await retire(env, row.topic, "expired"); return no("credential_expired"); }
   try {
@@ -141,7 +141,7 @@ export async function brokerCall(env: Env, row: TransformRow, config: TransformC
   let answer: unknown; let response: Response;
   try {
     const secret = await unseal(env, row.topic, row.sealed);
-    ({ response } = await signedFetch(env, secret, "POST", `${dbaIssuer(env)}${FAMILIES[config.provider].path}`, JSON.stringify(body)));
+    ({ response } = await signedFetch(env, secret, "POST", `${dbaIssuer(env)}${path ?? FAMILIES[config.provider].path}`, JSON.stringify(body)));
     answer = await readAnswer(response);
   } catch (e) {
     return no(e instanceof ApiError && e.code === "provider_unavailable" ? "broker_unavailable" : "broker_error");
@@ -152,6 +152,8 @@ export async function brokerCall(env: Env, row: TransformRow, config: TransformC
     const code = (answer as { code?: unknown } | null)?.code;
     return no(typeof code === "string" && /^[a-z_]{1,64}$/.test(code) ? code : `broker_${response.status}`, paid);
   }
+  // Another route (moderation) answers its own JSON, not a model's.
+  if (path) return answer && typeof answer === "object" ? { ok: true, value: answer, paid } : no("not_json", paid);
   const out = answerText(config.provider, answer);
   if (out.refused) return no("refused", paid);
   if (out.cut) return no("cut_off", paid);
@@ -175,12 +177,14 @@ export async function runTransform(env: Env, topic: string, message: Envelope, a
   const fail = (reason: string, extra: Record<string, unknown> = {}): TransformOutcome => {
     const note = { ...base, ok: false, reason, ...extra, ms: Date.now() - started };
     if (config.on_failure === "reject") return { envelope: message, note, reject: new ApiError("provider_unavailable", `the topic's ${config.kind} transform failed (${reason}); nothing was published`, { transform: note }) };
-    return { envelope: { ...message, tags: withTag(message, "transform-failed") }, note };
+    // A signed message cannot take a tag without breaking its signature: it goes as sent.
+    return { envelope: message.sig === undefined ? { ...message, tags: withTag(message, "transform-failed") } : message, note };
   };
   const price = actionPriceMicros(PRICES, "transform", asked.tier);
   const paid = await accountStub(env, asked.owner).charge(price, `xf:${topic}:${message.id}`, null, {});
   if (!paid.ok) return fail(paid.code === "insufficient_balance" ? "owner_balance" : "owner_spend_cap");
   const charged = { subetha_microdollars: price };
+  if (config.kind === "moderate") return moderate(env, row, config, message, { base, started, charged, fail });
   const call = await brokerCall(env, row, config, transformRequest(config, message));
   if (!call.ok) return fail(call.reason, { ...charged, ...call.paid });
   const paidNote = { ...charged, ...call.paid };
@@ -188,4 +192,27 @@ export async function runTransform(env: Env, topic: string, message: Envelope, a
   const next = applyAnswer(config, message, value);
   if (!next || validateEnvelope(next).length) return fail("unusable_answer", paidNote);
   return { envelope: next, note: { ...base, ok: true, ...paidNote, ms: Date.now() - started } };
+}
+
+/** The texts of a message that moderation reads: its title and text. */
+export function moderationInput(env: Envelope): string[] {
+  return [env.title ?? "", env.message ?? ""].filter((s) => s.trim() !== "");
+}
+
+/**
+ * Screen one message with OpenAI's moderation through devicebasedauth.org (kind "moderate"):
+ * delivered unchanged when nothing is refused, refused (403 forbidden, `moderation` naming the
+ * categories) when DBA's answer lists any. The message's text is never kept in the note.
+ */
+async function moderate(env: Env, row: TransformRow, config: TransformConfig, message: Envelope,
+  run: { base: Record<string, unknown>; started: number; charged: Record<string, unknown>; fail: (reason: string, extra?: Record<string, unknown>) => TransformOutcome }): Promise<TransformOutcome> {
+  const input = moderationInput(message);
+  if (!input.length) return { envelope: message, note: { ...run.base, ok: true, refused: [], ...run.charged, ms: Date.now() - run.started } };
+  const call = await brokerCall(env, row, config, { model: MODERATION.model, input }, MODERATION.path);
+  if (!call.ok) return run.fail(call.reason, { ...run.charged, ...call.paid });
+  const refused = (call.value as { refused?: unknown }).refused;
+  if (!Array.isArray(refused) || !refused.every((r) => typeof r === "string" && /^[a-z/_-]{1,40}$/.test(r))) return run.fail("unusable_answer", { ...run.charged, ...call.paid });
+  const note = { ...run.base, ok: true, refused, ...run.charged, ...call.paid, ms: Date.now() - run.started };
+  if (!refused.length) return { envelope: message, note };
+  return { envelope: message, note, reject: new ApiError("forbidden", `the topic's moderation refused this message (${refused.join(", ")}); nothing was published`, { moderation: { categories: refused } }) };
 }

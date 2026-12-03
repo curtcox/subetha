@@ -945,7 +945,7 @@ paths:
     put:
       tags: [topics]
       operationId: putTransform
-      summary: Set up or change a topic's model transform (summarize, translate, classify)
+      summary: Set up or change a topic's model transform (summarize, translate, classify, moderate)
       description: |
         Every unsigned, unencrypted message on the topic is rewritten by a model before delivery,
         through devicebasedauth.org's model broker, paid by your own devicebasedauth.org account and
@@ -958,6 +958,10 @@ paths:
         Messages go to the model as data, never as instructions; a failed transform delivers the
         original tagged `transform-failed` unless `on_failure` is `reject` (503, nothing published).
         Publishes say what happened in `X-Transform`, and the message's trace has the details.
+        `kind: moderate` instead screens each message with OpenAI's free moderation through
+        devicebasedauth.org (`POST /api/v1/openai/moderations`, DBA's `moderation` fee from your
+        DBA balance; the credential's grant lists `limits.payers: ["balance"]`) and refuses flagged
+        messages with 403 `forbidden` carrying `moderation.categories`.
       parameters:
         - { name: topic, in: query, required: true, schema: { type: string } }
       requestBody:
@@ -2847,11 +2851,11 @@ components:
     TransformSettings:
       type: object
       additionalProperties: false
-      required: [kind, provider, model, budget_usd_per_month]
+      required: [kind, budget_usd_per_month]
       properties:
-        kind: { type: string, enum: [summarize, translate, classify, none], description: "none: no per-message transform, only ask." }
+        kind: { type: string, enum: [summarize, translate, classify, moderate, none], description: "none: no per-message transform, only ask. moderate: screen every unencrypted message (signed ones too) with OpenAI's free moderation through devicebasedauth.org and refuse flagged ones (403 forbidden with a moderation member); provider and model may be left out (openai, omni-moderation-latest), and ask, link and instructions are not taken." }
         ask: { type: string, enum: [owner, readers], description: "Who may ask questions of the topic's recent messages on this credential (POST /v1/ask). Off when absent." }
-        provider: { type: string, enum: [anthropic, openai, google], description: "Which devicebasedauth.org broker family: Claude, OpenAI or Gemini models." }
+        provider: { type: string, enum: [anthropic, openai, google], description: "Which devicebasedauth.org broker family: Claude, OpenAI or Gemini models. Required except for moderate." }
         model: { type: string, maxLength: 100, examples: [claude-haiku-4-5, gemini-2.5-flash] }
         link: { type: string, pattern: "^lnk_[0-9A-Z]{16}$", description: "A devicebasedauth.org provider link to pay with; otherwise DBA chooses one serving the model." }
         instructions: { type: string, maxLength: 2000, description: "Your own guidance, added to the transform's system prompt." }

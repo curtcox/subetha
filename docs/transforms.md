@@ -1,7 +1,7 @@
 # Topic transforms
 
 A topic can have a model **summarize**, **translate** or **classify** every message before it is
-delivered, and can [answer questions](#asking-a-topic) from its recent messages. The model runs on your own account at
+delivered, can [**moderate**](#moderating-a-topic) what is published, and can [answer questions](#asking-a-topic) from its recent messages. The model runs on your own account at
 [devicebasedauth.org](https://devicebasedauth.org): its model broker calls Claude, OpenAI or Gemini
 models through a provider link you created there (your Anthropic, OpenAI, Google Cloud or Azure
 account), so the model usage is billed to you by that provider. devicebasedauth.org charges its
@@ -56,6 +56,33 @@ its credential. Deleting the topic does the same.
 - Publishing takes longer on a transformed topic: the model answers before the message is stored.
 - Retrying a publish with the same `Idempotency-Key` returns the first result and does not call the
   model again.
+
+## Moderating a topic
+
+`kind: "moderate"` screens every message published to the topic with OpenAI's free moderation
+model (`omni-moderation-latest`), which devicebasedauth.org runs in its own OpenAI organization,
+and refuses the ones it flags: the publish answers `403 forbidden` with
+`{"moderation": {"categories": [...]}}` and nothing is stored or delivered. A category counts when
+OpenAI scores it at least 0.8, and sexual content involving minors whenever OpenAI flags it.
+
+```json
+{ "kind": "moderate", "budget_usd_per_month": 0.5, "on_failure": "reject" }
+```
+
+- No provider link is involved: devicebasedauth.org charges its `moderation` fee (10 µ$ a
+  message) to your devicebasedauth.org balance, within the credential's monthly budget. The
+  approval asks for the `openai/omni-moderation-latest` model paid from your balance
+  (`limits.payers: ["balance"]`). SubEtha charges its `transform` price per message, as for other
+  transforms.
+- `provider` and `model` may be left out (they can only be `openai` and `omni-moderation-latest`);
+  `ask`, `link` and `instructions` are not taken.
+- Signed messages are screened too (only the title and text are read; the message is delivered
+  exactly as sent). End-to-end encrypted messages cannot be read, so they are not screened.
+- `on_failure` decides what happens when devicebasedauth.org cannot screen a message
+  (`moderation_unavailable`): `deliver` (default) or `reject`.
+- A topic has one transform: moderation replaces summarizing, translating or classifying.
+- Moderation needs devicebasedauth.org's operator-paid models, which are not offered yet; until
+  they are, approval works but each message fails with `payer_not_available`.
 
 ## Asking a topic
 

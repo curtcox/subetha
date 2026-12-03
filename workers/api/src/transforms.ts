@@ -12,6 +12,10 @@
 //
 // The same credential can also answer questions from the topic's recent messages (`ask`,
 // topic-ask.ts); `kind: "none"` sets up only that, with no per-message transform.
+// `kind: "moderate"` screens every unencrypted message (signed ones too) with OpenAI's free
+// moderation in devicebasedauth.org's own OpenAI organization (DBA OA8,
+// POST /api/v1/openai/moderations) and refuses what it flags; its credential names only that model
+// and pays DBA's fee from the owner's balance (limits.payers ["balance"]), not a provider link.
 import type { Context, Hono } from "hono";
 import { actionPriceMicros } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
@@ -36,6 +40,8 @@ export const FAMILIES = {
   openai: { path: "/api/v1/openai/responses", resource: "openai" },
   google: { path: "/api/v1/gemini/generate", resource: "gemini" },
 } as const;
+/** The moderation route and model (DBA OA8). */
+export const MODERATION = { path: "/api/v1/openai/moderations", model: "omni-moderation-latest" } as const;
 
 export interface TransformConfig {
   kind: TransformSummary["kind"] | "none";
@@ -69,7 +75,12 @@ export function validateTransform(value: unknown): TransformConfig {
   if (!v || typeof v !== "object" || Array.isArray(v)) throw bad("expected a transform object");
   const unknown = Object.keys(v).filter((k) => !KEYS.includes(k));
   if (unknown.length) throw bad(`unknown transform settings: ${unknown.join(", ")}`);
-  if (!["summarize", "translate", "classify", "none"].includes(v.kind as string)) throw bad("kind must be summarize, translate, classify or none");
+  if (!["summarize", "translate", "classify", "moderate", "none"].includes(v.kind as string)) throw bad("kind must be summarize, translate, classify, moderate or none");
+  if (v.kind === "moderate") {
+    if ((v.provider ?? "openai") !== "openai" || (v.model ?? MODERATION.model) !== MODERATION.model) throw bad(`moderate uses provider openai and model ${MODERATION.model} (OpenAI's free moderation, run by devicebasedauth.org)`);
+    for (const k of ["ask", "link", "instructions"]) if (v[k] !== undefined) throw bad(`moderate takes no ${k}`);
+    v.provider = "openai"; v.model = MODERATION.model;
+  }
   if (v.ask !== undefined && v.ask !== "owner" && v.ask !== "readers") throw bad("ask must be owner (only you) or readers (anyone allowed to read the topic)");
   if (v.kind === "none" && v.ask === undefined) throw bad("kind none sets up only ask; set ask to owner or readers");
   if (!Object.hasOwn(FAMILIES, v.provider as string)) throw bad("provider must be anthropic, openai or google");
@@ -96,7 +107,7 @@ export function validateTransform(value: unknown): TransformConfig {
   };
 }
 
-const accessOf = (c: TransformConfig): Access => ({ resource: `${FAMILIES[c.provider].resource}/${c.model}`, budget_usd_per_month: c.budget_usd_per_month, lifetime_seconds: c.lifetime_days * 86400 });
+const accessOf = (c: TransformConfig): Access => ({ resource: `${FAMILIES[c.provider].resource}/${c.model}`, budget_usd_per_month: c.budget_usd_per_month, lifetime_seconds: c.lifetime_days * 86400, ...(c.kind === "moderate" ? { payers: ["balance"] } : {}) });
 const sameAccess = (a: TransformConfig, b: TransformConfig) => JSON.stringify(accessOf(a)) === JSON.stringify(accessOf(b));
 // What TopicDO keeps: null when there is no per-message transform (ask only), so publishing pays nothing extra.
 const summaryOf = (c: TransformConfig): TransformSummary | null => (c.kind === "none" ? null : { kind: c.kind, provider: c.provider, model: c.model });
