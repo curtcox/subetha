@@ -2418,6 +2418,48 @@ paths:
       responses:
         "200": { description: "`{ deleted: true }`" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/ingest/azure/{id}:
+    options:
+      tags: [hooks]
+      operationId: ingestAzureHandshake
+      summary: Azure Event Grid's CloudEvents abuse-protection handshake
+      description: Sent by Event Grid with `WebHook-Request-Origin`; answered with `WebHook-Allowed-Origin` (that origin) and `WebHook-Allowed-Rate`. Without that header, an ordinary CORS preflight.
+      security: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: WebHook-Request-Origin, in: header, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "Allowed; see the `WebHook-Allowed-Origin` header." }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [hooks]
+      operationId: ingestAzureDelivery
+      summary: An Azure Event Grid delivery (secret checked)
+      description: |
+        The source's secret as the `x-ingest-secret` delivery header or `?code=`. CloudEvents 1.0 or
+        Event Grid schema, one event or a batch of at most 100, each published once per event id as
+        a thin `azure.<type>` event. A `Microsoft.EventGrid.SubscriptionValidationEvent` answers
+        `{ validationResponse }`. An unknown source and a wrong secret get the same 401.
+      security: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: code, in: query, required: false, schema: { type: string } }
+        - { name: x-ingest-secret, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {}
+          application/cloudevents+json:
+            schema: { type: object }
+          application/cloudevents-batch+json:
+            schema: { type: array, items: { type: object } }
+      responses:
+        "200": { description: "`{ validationResponse }` for Event Grid's subscription validation." }
+        "202": { description: "Published (`{ ok: true, ids }`)." }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
   /v1/ingest/{provider}/{id}:
     post:
       tags: [hooks]
