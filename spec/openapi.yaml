@@ -894,6 +894,7 @@ paths:
     get:
       tags: [topics]
       operationId: getTopic
+      description: Owner metadata. A DBA device may read one owned topic covered by its subetha:subscribe grant; listing and mutation still need topic administration.
       responses:
         "200":
           description: Topic metadata (owner only).

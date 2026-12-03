@@ -669,8 +669,13 @@ app.get("/v1/topics", async (c) => {
 });
 
 app.get("/v1/topics/:topic{.+}", async (c) => {
-  const id = requireTopics(await principal(c));
+  const p = await principal(c);
   const name = c.req.param("topic");
+  // A scoped DBA subscriber may inspect its own topic's policy for safe app setup.
+  // It cannot enumerate topics, inspect another owner's policy or change any settings.
+  const id = p.kind === "device" && p.dba
+    ? (requireDbaGrant(p, "subscribe", name), requireAccount(p))
+    : requireTopics(p);
   const stub = topicStub(c.env, name);
   const meta = await stub.getMeta();
   if (!meta || meta.owner !== id) throw new ApiError("not_found");

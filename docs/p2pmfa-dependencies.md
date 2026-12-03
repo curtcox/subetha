@@ -40,3 +40,10 @@ bit/packet error rates, latency, failures and raw non-personal fixtures. Test ov
 wideband and transcoding paths. No authentication or liveness claim follows from a sound or
 QR payload merely being delivered. Do not enable this as a verification factor without a
 written protocol, threat analysis, independent review and reproducible measurements.
+
+## Device policy readback checkpoint
+
+DBA devices holding `subetha:subscribe` for one exact owned topic may GET its policy through
+`/v1/topics/:topic`. They cannot list topics, read another owner's policy or change/delete a
+topic. This permits the P2PMFA frame to verify private settings without an admin token.
+Production merge and deployment remain separate from the isolated integration branch.
