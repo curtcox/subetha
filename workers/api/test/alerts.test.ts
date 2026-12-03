@@ -264,3 +264,11 @@ describe("deliveryState", () => {
     expect(deliveryState({ plan: plan.slice(1), events: [{ sub: "sub_a", result: "failed" }, { sub: "sub_b", result: "not sent" }] }, false)).toMatchObject({ state: "undelivered", failed: 1, not_sent: 1 });
   });
 });
+
+describe("telephony availability", () => {
+  it("/v1/config says which Twilio transports can send at all", async () => {
+    const r = (await (await SELF.fetch(`${BASE}/v1/config`)).json()) as { telephony: Record<string, boolean> };
+    // The test environment configures Twilio with an SMS number and a WhatsApp sender.
+    expect(r.telephony).toEqual({ sms: true, voice: true, whatsapp: true });
+  });
+});

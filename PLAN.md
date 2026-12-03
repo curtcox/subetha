@@ -552,4 +552,8 @@ increment: workspace typechecks, 9 Clerk/DBA browser tests, 11 session/linking/s
 
 ## P2PMFA dependencies (accepted 2026-12-02)
 
-Planned, not implemented: [alert/check integration contract, two-way voice bridge and telephone-band research](docs/p2pmfa-dependencies.md). Phase 2 reuses existing DBA-scoped E2EE publish, escalation and acknowledgements; US SMS is still gated on A2P 10DLC. Later voice work requires explicit announcements, consent and prepaid limits.
+Phase 2 alert/check integration contract **done 2026-12-03**: [docs/alerts.md](docs/alerts.md)
+(delivery/ack states in traces, acks only for published messages, publisher expiry stops
+escalation, `telephony` availability in `/v1/config`; tests in `workers/api/test/alerts.test.ts`).
+A live staged two-minute call remains, gated on SMS/voice. Still planned, not implemented:
+[two-way voice bridge and telephone-band research](docs/p2pmfa-dependencies.md). Phase 2 reuses existing DBA-scoped E2EE publish, escalation and acknowledgements; US SMS is still gated on A2P 10DLC. Later voice work requires explicit announcements, consent and prepaid limits.

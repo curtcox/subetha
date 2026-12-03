@@ -198,7 +198,15 @@ app.get("/v1/status", async (c) => {
   const ok = d1.ok && kv.ok;
   return c.json({ ok, environment: e.ENVIRONMENT, components: { d1, kv, queue: { ok: !!e.DELIVERY }, attachments: { ok: !!e.FILES } }, transports, telephony_circuit: circuit ?? null, time: Math.floor(Date.now() / 1000) }, ok ? 200 : 503);
 });
-app.get("/v1/config", (c) => c.json({ environment: c.env.ENVIRONMENT, clerk_publishable_key: c.env.CLERK_PUBLISHABLE_KEY ?? null, clerk_signup_mode: c.env.CLERK_SIGNUP_MODE ?? null, vapid_public_key: c.env.VAPID_PUBLIC_KEY ?? null }));
+// `telephony` says which Twilio transports this deployment can send at all (credentials and a
+// sending number configured), so an app never promises a text or call that would be refused.
+app.get("/v1/config", (c) => {
+  const twilio = !!(c.env.TWILIO_ACCOUNT_SID && c.env.TWILIO_AUTH_TOKEN);
+  return c.json({
+    environment: c.env.ENVIRONMENT, clerk_publishable_key: c.env.CLERK_PUBLISHABLE_KEY ?? null, clerk_signup_mode: c.env.CLERK_SIGNUP_MODE ?? null, vapid_public_key: c.env.VAPID_PUBLIC_KEY ?? null,
+    telephony: { sms: twilio && !!c.env.TWILIO_FROM, voice: twilio && !!c.env.TWILIO_FROM, whatsapp: twilio && !!c.env.TWILIO_WHATSAPP_FROM },
+  });
+});
 
 // ---------------- accounts ----------------
 // The account's handle, and nothing else, for any caller that acts for the account: API tokens of

@@ -403,6 +403,13 @@ paths:
                   vapid_public_key:
                     type: [string, "null"]
                     description: Web Push application server key (base64url). Present once Web Push is configured.
+                  telephony:
+                    type: object
+                    description: Which Twilio transports this deployment can send at all. US SMS stays off until its A2P 10DLC campaign is approved; an app must not promise a text or call when its flag is false.
+                    properties:
+                      sms: { type: boolean }
+                      voice: { type: boolean }
+                      whatsapp: { type: boolean }
 
   # ------------------------------------------------------------------ account
   /v1/whoami:

@@ -62,10 +62,11 @@ const NAV = [
   ["tokens", "Tokens & policies"],
   ["devices", "Devices"],
   ["static-web-apps", "Static web apps"],
+  ["alerts", "Alerts & acknowledgements"],
   ["sdks", "SDKs & CLI"],
   ["agents", "Agents (MCP, llms.txt)"],
   ["self-hosting", "Self-hosting & gateways"],
-  ["p2pmfa-dependencies", "Planned: P2PMFA dependencies"],
+  ["p2pmfa-dependencies", "P2PMFA dependencies"],
   ["api", "API reference"],
 ];
 const LEGAL = [

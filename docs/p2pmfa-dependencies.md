@@ -1,10 +1,18 @@
 # P2PMFA: alert delivery, voice bridging and telephone-band research
 
-Owner accepted these dependencies on 2026-12-02 (P2PMFA D9). **Not implemented by this plan.**
-The design is `../P2PMFA/todo/master_plan.md` §8. Existing publish, escalation, acks and E2EE
-are reused; inventory deployed capabilities before changing them.
+Owner accepted these dependencies on 2026-12-02 (P2PMFA D9). The design is
+`../P2PMFA/todo/master_plan.md` §8. Existing publish, escalation, acks and E2EE are reused.
 
-## Phase 2: alert/check integration contract
+## Phase 2: alert/check integration contract (done 2026-12-03)
+
+**Published as [Alerts and acknowledgements](alerts.md)**, with tests in
+`workers/api/test/alerts.test.ts`. Changes it needed: traces summarize `delivery.state`
+(`pending`, `unacknowledged`, `undelivered`, `acknowledged`); acks are accepted only for
+published messages; no escalation step runs after the publisher's `expires`; traces of escalating
+messages outlive a short retention; `GET /v1/config` reports `telephony` availability. The staged
+two-minute call target still needs a live staging run once SMS/voice are available.
+
+The original requirement:
 
 Document browser DBA-scoped publish/subscribe and push enrollment, encrypted message size and
 retention limits, delivery/ack states, expiry and idempotency. An alert must say who asked and
