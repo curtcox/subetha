@@ -30,7 +30,6 @@ export default defineConfig(async () => {
             CLERK_WEBHOOK_SECRET: "whsec_dGVzdC1jbGVyay13ZWJob29rLXNlY3JldA==",
             OAUTH_CLIENT_ID: "subetha-rs",
             OAUTH_CLIENT_SECRET: "rs-secret",
-            WEBHOOK_SIGNING_SECRET: "test",
             SES_ACCESS_KEY_ID: "AKIDEXAMPLE",
             SES_SECRET_ACCESS_KEY: "secret",
             TWILIO_ACCOUNT_SID: "ACtest",

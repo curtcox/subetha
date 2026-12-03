@@ -68,7 +68,6 @@ export interface Env {
   SES_SECRET_ACCESS_KEY?: string;
   SES_REGION?: string;
   EMAIL?: SendEmail;
-  WEBHOOK_SIGNING_SECRET?: string;
   FCM_SERVICE_ACCOUNT?: string; // JSON
   APNS_KEY_P8?: string;
   APNS_KEY_ID?: string;
