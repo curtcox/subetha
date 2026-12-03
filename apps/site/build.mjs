@@ -217,6 +217,7 @@ write("llms.txt", `# SubEtha
 - Publish: \`curl -H "Authorization: Bearer $TOKEN" -d "hi" ${appUrl}/@handle/topic\`. Subscribe: \`GET /@handle/topic/json\` (NDJSON), \`/sse\`, \`/raw\`, \`/ws\`, or \`?poll=1\`.
 - Every request is prepaid. \`X-Dry-Run: 1\` returns the route plan and cost without sending. Errors are JSON with a stable \`error\` code; 402 means the balance can't cover the worst-case cost.
 - Agents: a remote MCP server at ${appUrl}/mcp (tools: publish, poll, wait_for_message, list_topics, create_topic, estimate_cost). Use a scoped, spend-capped token.
+- GitHub: ingest GitHub webhooks as thin events (\`POST /v1/ingest/github/{id}\`); an \`as_me\` endpoint with \`mode: "github_comment"\` posts messages as you on an issue or pull request through devicebasedauth.org's proxy (subetha holds no GitHub token); GitHub Actions publish with no stored secret through a devicebasedauth.org trust policy (\`curtcox/dba-actions/setup-dba\`); leaked \`se_\` tokens found by GitHub secret scanning are revoked for free. Guide: https://devicebasedauth.org/docs/github.html
 
 ## Docs
 
