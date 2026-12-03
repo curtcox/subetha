@@ -16,21 +16,21 @@ in test mode), `http://localhost:8787` (`wrangler dev`).
 | Publish (ntfy) | `PUT`/`POST /{topic}`, `POST /` (JSON), `GET /file/{id}/{name}` (attachments) |
 | Subscribe (ntfy) | `GET /{topics}/json`, `/sse`, `/raw`, `/ws`, `/auth`; `?poll=1`, `since`, `priority`, `tags` |
 | Meta | `GET /v1/health`, `/v1/status`, `/v1/prices`, `/v1/prices/destinations`, `/v1/config` |
-| Clerk linking | `GET`/`POST /v1/clerk/link` (admin credential plus personal Clerk session to link) |
-| Sign-in | `POST /v1/dba/signin/start`, `/v1/dba/signin/finish`, `GET /auth/dba/callback` (devicebasedauth.org) |
+| Sign-in | `POST /v1/dba/signin/start`, `/v1/dba/signin/finish`, `GET /auth/dba/callback` (devicebasedauth.org); `GET`/`POST /v1/clerk/link` (link a Clerk sign-in: admin credential plus the Clerk session) |
 | Account & billing | `GET /v1/whoami` (just the handle; tokens of any scope and DBA devices), `GET`/`POST`/`PATCH /v1/account`, `GET /v1/balance`, `/v1/ledger`, `/v1/usage`, `/v1/audit`, `/v1/payments`, `/v1/payments/{id}/receipt`, `POST /v1/billing/checkout` |
 | Tokens | `GET`/`POST /v1/tokens`, `DELETE /v1/tokens/{id}` |
 | Topics | `GET /v1/topics`, `GET`/`PUT`/`DELETE /v1/topics/{topic}` |
 | Traces & acks | `GET /v1/traces/{id}?topic=`, `POST /v1/ack` |
-| Endpoints | `GET`/`POST /v1/endpoints`, `PATCH`/`DELETE /v1/endpoints/{id}`, `POST /v1/endpoints/{id}/verify`, `/v1/endpoints/{id}/test` |
+| Endpoints | `GET`/`POST /v1/endpoints`, `PATCH`/`DELETE /v1/endpoints/{id}`, `POST /v1/endpoints/{id}/verify`, `/v1/endpoints/{id}/test`; [`as_me`](transports.md#posting-as-you-as_me): `POST /v1/endpoints/as-me`, `GET /v1/endpoints/{id}/as-me`, `POST /v1/endpoints/{id}/as-me/finish` |
 | Subscriptions | `GET`/`POST /v1/subscriptions`, `PATCH`/`DELETE /v1/subscriptions/{id}` |
 | Push credentials | `GET`/`POST /v1/push/credentials`, `PATCH`/`DELETE /v1/push/credentials/{id}` (your own APNs/FCM keys) |
 | Topic keys (E2EE) | `GET`/`PUT`/`DELETE /v1/keys` (wrapped topic keys) |
+| Transforms | `GET`/`PUT`/`DELETE /v1/transforms`, `POST /v1/transforms/finish`, `POST /v1/ask` ([Topic transforms](transforms.md)) |
 | Slack | `GET /v1/slack/install`, `/v1/slack/oauth`, `/v1/slack/teams`, `GET`/`POST`/`DELETE /v1/slack/bindings` |
 | Devices | `GET /v1/devices`, `PATCH`/`DELETE /v1/devices/{id}`, `POST /v1/devices/dba` (attach a signing key), `GET`/`DELETE /v1/dba/link`, `POST /v1/dba/link/start`, `/v1/dba/link/finish` |
 | Agents | `GET`/`POST /mcp`, `GET /.well-known/oauth-protected-resource` (and `…/mcp`) |
 | Ingest | `GET`/`POST /v1/ingest-sources`, `POST /v1/ingest-sources/{id}/secret`, `DELETE /v1/ingest-sources/{id}`, `POST /v1/ingest/{provider}/{id}` (Standard Webhooks, Anthropic, OpenAI, GitHub, Azure Event Grid → thin events on your topic, tagged `ingest`, the provider and the vendor's event type for subscription tag filters) |
-| Provider hooks | `POST /v1/hooks/stripe`, `/v1/hooks/clerk`, `/v1/hooks/slack/events`, `/v1/hooks/twilio/sms`, `/whatsapp`, `/voice-ack`, `/voice-status` |
+| Provider hooks | `POST /v1/hooks/stripe`, `/v1/hooks/clerk`, `/v1/hooks/slack/events`, `/v1/hooks/twilio/sms`, `/whatsapp`, `/voice-ack`, `/voice-status`; from devicebasedauth.org: `POST /v1/dba/events`, `/v1/dba/leaked-keys`, `GET /v1/dba/summary`, `/.well-known/dba-site.json`, `/.well-known/jwks.json` |
 | Local only | `POST /v1/dev/bootstrap` |
 
 ## Conventions
@@ -44,7 +44,8 @@ in test mode), `http://localhost:8787` (`wrangler dev`).
 - **Times** are Unix seconds in messages and milliseconds in control-plane records
   (`created_at`).
 - **CORS** is open: the API is meant to be called from web pages with publishable tokens.
-  `X-Cost-Micros`, `X-Message-Id`, and `Retry-After` are exposed to scripts.
+  `X-Cost-Micros`, `X-Message-Id`, `X-Duplicate`, `Retry-After`, `DPoP-Nonce`, and
+  `WWW-Authenticate` are exposed to scripts.
 - **Rate limits:** 600 requests/minute per credential, 60/minute per IP without one; `429` with
   `Retry-After` when exceeded.
 

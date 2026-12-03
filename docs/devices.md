@@ -3,7 +3,7 @@
 A **device** is a phone app, a browser, a Raspberry Pi, a CLI, an ESP32 bridge, an agent: anything
 that holds its own key. Devices enroll at **[devicebasedauth.org](https://devicebasedauth.org)**
 (DBA): the key is made on the device and never leaves it, you approve the device there and choose
-what it may do, and you can revoke it there or here. subetha checks each request's DBA credential
+what it may do, and you can revoke it there or here. SubEtha checks each request's DBA credential
 itself (offline: the issuer's signature, its revocation list, and a fresh proof of the device's key).
 
 A device:
@@ -14,7 +14,7 @@ A device:
   account (tokens, billing, endpoints); with `subetha:notify` it may register its own Web Push
   endpoint ([Static web apps](static-web-apps.md));
 - can be listed, **paused**, limited to some transports, and **revoked** at any time, here or at
-  devicebasedauth.org;
+  DBA;
 - costs a little rent per day while enrolled ([Pricing](pricing.md)).
 
 Devices can also sign *messages* so receivers know who sent them: see
@@ -22,10 +22,10 @@ Devices can also sign *messages* so receivers know who sent them: see
 
 ## Enrolling a device
 
-1. **Link devicebasedauth.org once.** In the console, **Devices → Link devicebasedauth.org** signs
-   you in there and links that account to this one (`POST /v1/dba/link/start`, then `/finish`).
-   One devicebasedauth.org account links to one subetha account.
-2. **Enroll the device at devicebasedauth.org** for the audience `subetha.us`, with grants for
+1. **Link DBA once.** In the console, **Devices → Link devicebasedauth.org** signs you in there
+   and links that account to this one (`POST /v1/dba/link/start`, then `/finish`). One DBA account
+   links to one SubEtha account.
+2. **Enroll the device at DBA** for the audience `subetha.us`, with grants for
    `subetha:publish` and `subetha:subscribe`. Resources limit them to topics: a topic name
    (`@me/doorbell`), every topic of the account (`@me/*`), or a namespace (`@me/pages_*`); none
    means every topic. `@me/` stands for the linked account's handle ([topic patterns](static-web-apps.md#namespaces)).
@@ -35,7 +35,7 @@ Devices can also sign *messages* so receivers know who sent them: see
    - Browser: `const dba = new DBA()` from `https://devicebasedauth.org/sdk/v1.4.0/dba.js`, then
      `dba.enroll({ aud: ["subetha.us"], grants: [{ actions: ["subetha:publish", "subetha:subscribe"] }] })`;
      pass it to the SDK as `new SubEtha({ dba })`.
-   - Android and iOS: devicebasedauth.org's Keystore and Secure Enclave samples.
+   - Android and iOS: DBA's Keystore and Secure Enclave samples.
 3. **Use it.** Requests carry `Authorization: DBA <credential>` and `DPoP: <proof>`. The device
    shows up under **Devices** as `dba:<id>` on first use.
 
@@ -85,16 +85,17 @@ hex(sha256(body))`, followed by `"\n" + name + ":" + value` for each header name
 
 Every SDK does this for you: `new SubEtha({ deviceKey, signRequests: true })` in TypeScript,
 `Client(device_key=key, sign_requests=True)` in Python (or `httpx.Client(auth=DeviceAuth(key))`),
-the device signer in the Kotlin, Swift, and Dart SDKs, and `createClient({ core, deviceSeed, signRequests: true })` in React Native (signing with the Rust core). The shared test vectors are in
-`spec/vectors/requests.json`.
+the device signer in the Kotlin, Swift, and Dart SDKs, and
+`createClient({ core, deviceSeed, signRequests: true })` in React Native (signing with the Rust
+core). The shared test vectors are in `spec/vectors/requests.json`.
 
-The older `subetha-req-v1` form, without `X-Device-Signed-Headers`, is still accepted for
-requests that carry none of those headers. It's deprecated.
+The deprecated `subetha-req-v1` form, without `X-Device-Signed-Headers`, is accepted only for
+requests that carry none of those headers.
 
 ## Keys
 
 Generate the key on the device and never move it: `generateDeviceKey()` (TypeScript),
 `generate_device_key()` (Python), or `DeviceKey::generate()` (Rust). Persist the 32-byte seed in
 the platform's secure storage (Keychain, Android Keystore, a file readable only by the service
-user) and restore it with `deviceKeyFromSeed` / `device_key_from_seed` / `DeviceKey::from_seed`. A lost key means attaching a new one; a leaked key
-means revoking the device (or its devicebasedauth.org credential).
+user) and restore it with `deviceKeyFromSeed` / `device_key_from_seed` / `DeviceKey::from_seed`. A lost
+key means attaching a new one; a leaked key means revoking the device (or its DBA credential).

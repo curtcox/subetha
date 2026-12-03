@@ -28,16 +28,16 @@ Dependency-free and small enough for web pages.
 
 <!-- include: samples/ts/publish.ts -->
 
-The client also covers attachments, polling, subscriptions, dry runs, tokens, topics, traces, and billing
-(`publishFile`, `estimateFile`, `poll`, `subscribe`, `estimate`, `createToken`, `configureTopic`, `trace`, `balance`, `checkout`),
-plus `request()` for any other route. Useful options:
+The client also covers attachments, polling, subscriptions, dry runs, tokens, topics, traces, and
+billing (`publishFile`, `estimateFile`, `poll`, `subscribe`, `estimate`, `createToken`,
+`configureTopic`, `trace`, `balance`, `checkout`), plus `request()` for any other route. Useful options:
 
 | Option | Effect |
 |---|---|
 | `token` | Bearer token (or a `() => Promise<string \| null>` provider for rotating JWTs). |
 | `deviceKey` | Sign every publish ([signed messages](publishing.md#signed-messages)). |
 | `signer`, `verifyEnvelope` | Sign and check signatures with something other than WebCrypto Ed25519, e.g. the Rust core in React Native (`createClient({ core, deviceSeed })` in `@subetha/react-native`). |
-| `dba` | Authenticate as a devicebasedauth.org device: anything with `headers(method, url)`, such as `new DBA()` from devicebasedauth.org's browser SDK ([Devices](devices.md)). `attachDeviceKey(key)` then attaches a signing key. |
+| `dba` | Authenticate as a [devicebasedauth.org](https://devicebasedauth.org) (DBA) device: anything with `headers(method, url)`, such as `new DBA()` from DBA's browser SDK ([Devices](devices.md)). `attachDeviceKey(key)` then attaches a signing key. |
 | `signRequests: true` | Authenticate with device signatures (an attached key) instead of a token ([Devices](devices.md#signed-requests)). |
 | `topicKeys` | Per-topic E2EE keys: messages to those topics are encrypted, received ones decrypted. `loadTopicKeys()` adds the ones [shared with this device](publishing.md#sharing-keys-with-devices) (in React Native, pass `unwrapper: coreKeyUnwrapper(core, seed)` and `wrapper: coreKeyWrapper(core)`; in Swift and Kotlin, `CoreDeviceSigner.unwrapTopicKey` and `CoreKeyWrap.wrap`). |
 | `fetch`, `WebSocket` | Bring your own (tests, older runtimes). |
@@ -49,8 +49,7 @@ are `SubEthaError` with `code`, `status`, and the JSON `body`.
 
 The protocol layer (`@subetha/sdk/protocol`) has canonical JSON, ULIDs, the topic grammar, device
 keys, Ed25519 signatures, XChaCha20-Poly1305 encryption, wrapped topic keys (`wrapTopicKey`,
-`unwrapTopicKey`), and the `Deduper`. `subscribeWebPush()`
-registers a browser for [Web Push](transports.md#web-push).
+`unwrapTopicKey`), and the `Deduper`. `subscribeWebPush()` registers a browser for [Web Push](transports.md#web-push).
 
 ## Web components
 
@@ -59,16 +58,20 @@ they're visible to anyone who views the page.
 
 <!-- include: samples/web/feed.html -->
 
-`<subetha-feed>` takes `topic` (comma-separated for several), `token`, `since`, `max`, `priority`, `tags`, and
-`base-url`; its items are styleable with `::part(list)` and `::part(item)`, and it fires a
-`message` event. `<subetha-send>` takes `topic`, `token`, `placeholder`, `label`, `title`, `priority`, and `tags`, and fires
-`sent` and `error`.
+`<subetha-feed>` takes `topic` (comma-separated for several), `token`, `since`, `max`,
+`priority`, `tags`, and `base-url`; its items are styleable with `::part(list)` and
+`::part(item)`, and it fires a `message` event. `<subetha-send>` takes `topic`, `token`,
+`placeholder`, `label`, `title`, `priority`, and `tags`, and fires `sent` and `error`.
 
 ## CLI
 
 <!-- include: samples/cli/cli.sh -->
 
-`SUBETHA_TOKEN` and `SUBETHA_URL` override the saved login. Running `subetha login` with no token attaches a fresh signing key through this machine's devicebasedauth.org device (enroll it first with `dba enroll --aud subetha.us --action subetha:publish --action subetha:subscribe`) and saves it, so the CLI signs requests without storing a bearer token. `subetha pub --file PATH` uploads an attachment, and `subetha trace` / `subetha ack` inspect or acknowledge messages.
+`SUBETHA_TOKEN` and `SUBETHA_URL` override the saved login. `subetha login` with no token
+attaches a fresh signing key through this machine's DBA device (enroll it first with
+`dba enroll --aud subetha.us --action subetha:publish --action subetha:subscribe`) and saves it,
+so the CLI signs requests without storing a bearer token. `subetha pub --file PATH` uploads an
+attachment, and `subetha trace` / `subetha ack` inspect or acknowledge messages.
 
 ## Python
 
@@ -78,9 +81,9 @@ they're visible to anyone who views the page.
 
 <!-- include: samples/python/signed.py -->
 
-`Client(dba=…)` authenticates as a devicebasedauth.org device and `attach_device_key()` attaches
-a signing key ([Devices](devices.md)). `Client.publish` uses ntfy headers for simple messages and switches to JSON for signed messages,
-extension fields, or text that can't travel in a header. Errors raise `SubEthaError` with `code`,
+`Client(dba=…)` authenticates as a DBA device and `attach_device_key()` attaches
+a signing key ([Devices](devices.md)). `Client.publish` uses ntfy headers for simple messages and
+switches to JSON for signed messages, extension fields, or text that can't travel in a header. Errors raise `SubEthaError` with `code`,
 `http`, `message`, and `body`.
 
 ## Rust core
@@ -95,7 +98,10 @@ generated from it; see [`BINDINGS.md`](https://github.com/curtcox/subetha/blob/m
 
 ## Mobile SDKs (Swift, Kotlin, Flutter, React Native)
 
-All four mobile SDKs share the same API shape (`publish`, `publishFile`, `estimate`, `poll`, `subscribe`, `ack`, `setTopicKey`, wrapped topic keys, control-plane helpers, and devicebasedauth.org devices through a `dba` header provider with `attachDeviceKey`) and optionally link `subetha-core` for Ed25519 signing, E2EE, store-and-forward outbox, and edge transports (BLE, audio, animated QR, LAN):
+All four mobile SDKs share the same API shape (`publish`, `publishFile`, `estimate`, `poll`,
+`subscribe`, `ack`, `setTopicKey`, wrapped topic keys, control-plane helpers, and DBA devices
+through a `dba` header provider with `attachDeviceKey`) and optionally link `subetha-core` for
+Ed25519 signing, E2EE, the store-and-forward outbox, and edge transports:
 
 - **Swift (`sdk/swift`)**: `SubEtha(token: ...)` + `SubEthaCore` (UniFFI). See [`sdk/swift/README.md`](https://github.com/curtcox/subetha/blob/main/sdk/swift/README.md) and [`samples/ios`](https://github.com/curtcox/subetha/tree/main/samples/ios).
 - **Kotlin / Android (`sdk/kotlin`)**: `SubEtha(token = ...)` + `subetha-core` (UniFFI). See [`sdk/kotlin/README.md`](https://github.com/curtcox/subetha/blob/main/sdk/kotlin/README.md) and [`samples/android`](https://github.com/curtcox/subetha/tree/main/samples/android).

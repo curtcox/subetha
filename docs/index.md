@@ -22,10 +22,10 @@ It speaks ntfy's wire protocol, so this works:
 | Hand out safe credentials and set topic rules | [Tokens & policies](tokens.md) |
 | Enroll phones, Pis, browsers, and CLIs as devices | [Devices](devices.md) |
 | Add messaging and Web Push to a static web app through devicebasedauth.org | [Static web apps](static-web-apps.md) |
+| Alert a person and learn whether they responded | [Alerts and acknowledgements](alerts.md) |
 | Use the SDKs (TypeScript, Python, Swift, Kotlin, Dart, React Native, Rust core), the CLI, or web components | [SDKs & CLI](sdks.md) |
 | Connect an AI agent | [Agents (MCP, llms.txt)](agents.md) |
-| Summarize, translate or classify a topic's messages with your own model account | [Topic transforms](transforms.md) |
-| Ask questions of a topic's recent messages | [Asking a topic](transforms.md#asking-a-topic) |
+| Summarize, translate, classify, moderate, or ask questions of a topic's messages with your own model account | [Topic transforms](transforms.md) |
 | Run locally, or bridge your own transport | [Self-hosting & gateways](self-hosting.md) |
 | Look up a route, header, or error code | [API reference](api.md) |
 

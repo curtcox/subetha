@@ -14,6 +14,7 @@ SubEtha runs a remote [Model Context Protocol](https://modelcontextprotocol.io) 
 | `publish` | Publish a message (`topic`, `message`, and optionally `title`, `priority`, `tags`, `click`, `route_mode`, `max_cost_usd`, `idempotency_key`). Returns the stored message. |
 | `poll` | Cached messages on one or more topics (comma-separated) since an id, a Unix time, a duration like `10m`, or `all`; optional `priority` and `tags` filters. |
 | `wait_for_message` | Long-poll: wait up to `timeout_s` (≤ 50) seconds for the next message on a topic after `since` (default: now). Returns the message or `{"timeout": true}`. |
+| `ask` | Ask a question of a topic's recent messages, on topics whose owner turned [asking](transforms.md#asking-a-topic) on. |
 | `list_topics` | Topics the account owns, with their policies. |
 | `create_topic` | Create a topic in your namespace (or a secret `t_` topic), or update its policy. |
 | `estimate_cost` | Dry run: the delivery plan and price of a message, without sending it. |
@@ -37,21 +38,20 @@ There are two ways to authenticate.
 the topics it needs, with a daily cap and no `sms`/`voice` unless you mean it. For example
 `{"scopes": ["publish:@me/agent-out", "subscribe:@me/agent-in"], "daily_cap_usd": 0.5}`.
 
-**Connect through devicebasedauth.org (OAuth).** MCP clients that support the
+**Connect through [devicebasedauth.org](https://devicebasedauth.org) (DBA) with OAuth.** MCP
+clients that support the
 [MCP authorization spec](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization)
 (Claude, ChatGPT, Claude Code, …) can connect with no token at all. An unauthenticated request
 gets a 401 whose `WWW-Authenticate` header points at `/.well-known/oauth-protected-resource`
-(RFC 9728); that names [devicebasedauth.org](https://devicebasedauth.org) as the authorization
-server and lists the scopes it can grant here: `subetha:publish`, `subetha:subscribe`,
-`subetha:notify`, and `subetha:account:read`. You approve the client there, and it gets a
+(RFC 9728); that names DBA as the authorization server and lists the scopes it can grant here:
+`subetha:publish`, `subetha:subscribe`, `subetha:notify`, and `subetha:account:read`. You approve the client there, and it gets a
 *connector token*: a one-hour bearer token for `subetha.us` only, carrying just the actions you
-allowed. Topic and monthly spend limits in its grant hold here as they do for any
-devicebasedauth.org credential. Revoke the
-connection under Credentials at devicebasedauth.org and it stops working here within the status
-list's cache time.
+allowed. Topic and monthly spend limits in its grant hold here as they do for any DBA
+credential. Revoke the connection under Credentials at DBA and it stops working here within the
+status list's cache time.
 
-First link your devicebasedauth.org account to your SubEtha account (console → Devices); a
-connector token of an unlinked account gets `403` with `reason: "account_not_linked"`.
+First link your DBA account to your SubEtha account (console → Devices); a connector token of an
+unlinked account gets `403` with `reason: "account_not_linked"`.
 
 A connected client is deliberately limited:
 
@@ -67,9 +67,8 @@ A connected client is deliberately limited:
 - A token issued for another site, an expired one, or a revoked one gets `401` with
   `error="invalid_token"`.
 
-Deployments that configure Clerk still accept Clerk OAuth access tokens on `/mcp` (publish,
-subscribe, and topics, under the same per-client daily cap), but the metadata no longer
-advertises Clerk.
+Where Clerk is configured, `/mcp` also accepts Clerk OAuth access tokens (publish, subscribe, and
+topics, under the same per-client daily cap); the metadata advertises only DBA.
 
 ### On the wire
 
@@ -100,11 +99,11 @@ Machine-readable docs for agents that read the web:
 
 An agent browser (ChatGPT agent, Google's agents: requests with Web Bot Auth headers, or a
 Cloudflare verified bot) may use a signed-in console, but the sensitive actions stay with you:
-signing in, account settings, API tokens, enrolling devices, devicebasedauth.org links, delivery
+signing in, account settings, API tokens, enrolling devices, DBA links, delivery
 endpoints, Slack bindings, ingest sources, push credentials and deposits answer `403`
 (`code: "agent_not_allowed"`). Revoking and deleting stay open, and what an agent does is in
-`GET /v1/audit` with `detail.via` naming it. hashbin.org, cronly.org and devicebasedauth.org
-follow the same rule.
+`GET /v1/audit` with `detail.via` naming it. hashbin.org, cronly.org and DBA follow the
+same rule.
 
 ## Agent-friendly API details
 

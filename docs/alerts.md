@@ -1,19 +1,18 @@
 # Alerts and acknowledgements
 
-This is the contract for apps that use SubEtha to alert a person and learn whether they responded.
-It was written for P2PMFA's "call them now" alerts ([P2PMFA dependencies](p2pmfa-dependencies.md),
-Phase 2), but any app that escalates and waits for a human can rely on it. Everything here uses
-existing pieces: publishing, subscriptions with escalation delays, acks, traces and E2EE.
+The contract for apps that use SubEtha to alert a person and learn whether they responded (for
+example P2PMFA's "call them now" alerts). It is built from publishing, subscriptions with
+escalation delays, acks, traces and E2EE.
 
 SubEtha delivers alerts and records acknowledgements. It does **not** approve anything: an
 acknowledged alert means a person saw it, not that a protected action may go ahead. Approval stays
-with devicebasedauth.org policy.
+with [devicebasedauth.org](https://devicebasedauth.org) (DBA) policy.
 
 ## Who does what
 
 | Party | Credential | Does |
 |---|---|---|
-| The app asking for help (a static web app) | a devicebasedauth.org device for its origin, through the [frame](static-web-apps.md) | publishes the alert to a topic in its namespace (`subetha:publish` on `@me/<ns>_*`) |
+| The app asking for help (a static web app) | a DBA device for its origin, through the [frame](static-web-apps.md) | publishes the alert to a topic in its namespace (`subetha:publish` on `@me/<ns>_*`) |
 | The person being asked | their own app's DBA device, or a verified phone | subscribes (`subetha:subscribe`), registers Web Push (`subetha:notify`), acks |
 | The topic owner (the account) | its balance | pays every delivery and escalation step |
 
@@ -73,9 +72,9 @@ again before it sends: a step is skipped (and its reservation released) once the
 acknowledged, after the deadline or expiry, or if the subscription was removed or paused, the
 topic or account paused or frozen, or the device's DBA credential revoked.
 
-**Telephony availability.** `GET /v1/config` answers `telephony: {sms, voice, whatsapp}`. US SMS
-stays off until SubEtha's A2P 10DLC campaign is approved and checked live. While `sms` is false,
-an app must not offer or promise a text. A refused text is never shown as sent (below).
+**Telephony availability.** `GET /v1/config` answers `telephony: {sms, voice, whatsapp}`. In
+production, US SMS and voice stay off until SubEtha's A2P 10DLC registration is approved. While
+`sms` is false, an app must not offer or promise a text, and a refused text is never shown as sent.
 
 ## Delivery and acknowledgement states
 
@@ -135,7 +134,7 @@ its device owns). That takes effect immediately for:
   (`skipped: subscription deleted`) with its reservation released.
 
 Revoking the person's DBA device does the same for that device's endpoints. Stopping sharing does
-not change any approval policy at devicebasedauth.org; that is a separate change there.
+not change any approval policy at DBA; that is a separate change there.
 
 ## Failure cases to handle
 
@@ -148,11 +147,9 @@ not change any approval policy at devicebasedauth.org; that is a separate change
 | Late acknowledgement after expiry | refused | treat as unacknowledged |
 | Replay of an ack or a publish | no change / `X-Duplicate: 1` | nothing |
 
-These cases are covered by `workers/api/test/alerts.test.ts`.
-
 ## See also
 
-- [Static web apps](static-web-apps.md): the devicebasedauth.org frame, namespaces, Web Push.
+- [Static web apps](static-web-apps.md): the DBA frame, namespaces, Web Push.
 - [Subscribing](subscribing.md): acks and live delivery.
 - [Transports](transports.md#escalation): escalation, SMS and voice.
 - [Devices](devices.md): E2EE keys and signed messages.

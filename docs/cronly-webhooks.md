@@ -1,32 +1,27 @@
 # Deliver a topic to a Cronly job
 
-On Cronly, create a job-only trigger with `verify:{subetha:true}` (the job editor has a
-Subetha signed webhook option). Review the normal change price before creating it. Copy the
-returned URL and `subetha_secret` into a Subetha endpoint creation request:
+A `webhook` endpoint with `"format": "cronly"` runs a [Cronly](https://cronly.org) job for each
+message.
 
-- `kind`: `webhook`
-- `format`: `cronly`
-- `address`: the full `https://cronly.org/hook/tk_…` URL
-- `secret`: the `ses_cronly_…` secret returned by Cronly
+1. On Cronly, create a job-only trigger with `verify:{subetha:true}` (the job editor's SubEtha
+   signed webhook option). Cronly returns the hook URL and a `subetha_secret`.
+2. `POST /v1/endpoints` (admin) with:
+   - `kind`: `webhook`
+   - `format`: `cronly`
+   - `address`: the full `https://cronly.org/hook/tk_…` URL (no query or fragment)
+   - `secret`: the `ses_cronly_…` secret from Cronly
+3. `POST /v1/subscriptions` to deliver a topic to it, with any filters.
 
-Use `POST /v1/endpoints` under your normal account administration authorization, then subscribe
-that endpoint through `POST /v1/subscriptions` to your chosen topic and filters. This preset
-requires the Cronly release with Subetha signature verification. Existing Cronly/Subetha
-production release gates still apply.
+SubEtha sends its ordinary JSON envelope, signed with `X-SubEtha-Signature` using the supplied
+secret. The destination is restricted to Cronly's origin and hook path, and listings never show
+the secret or the full hook URL. There is no extra fee: endpoint rent, publishing and the usual
+webhook delivery price apply. Cronly reserves its own hook/run price and applies the job
+creator's caps and expiry, and uses the signed message id to avoid running twice for a repeated
+delivery.
 
-Subetha keeps the ordinary JSON envelope and sends its normal fresh `X-Subetha-Signature`.
-The preset stores the supplied secret, restricts the destination to Cronly's fixed HTTPS origin
-and hook path, and never returns the secret or full hook URL in endpoint listings. It adds no
-new transport fee: normal endpoint rent, API, publishing and prepaid webhook delivery apply.
-Cronly additionally reserves its ordinary hook/run maximum and applies the job creator's caps
-and expiry. Repeated transport delivery uses the HMAC-covered message id to avoid another run
-within normal Cronly receipt/history retention.
+The job receives the envelope as `input.subetha_message`, plus `input.subetha_message_id`. The
+signature authenticates the transport only; a job that relies on an embedded `site-event+jwt`
+must verify its issuer/key, devicebasedauth.org account, age and event id itself.
 
-Cronly receives the exact JSON as `input.subetha_message`, plus `input.subetha_message_id`.
-The HMAC authenticates the transport; a job using an embedded `site-event+jwt` must separately
-verify the producer's trusted issuer/key, DBA account, age and event id. This preset does not
-enable site producers or create publish-token consent.
-
-For the disposable four-Worker local stack only, `LOCAL_CRONLY_ORIGIN` can map this preset's
-fixed destination to a separate exact HTTP loopback origin. Staging and production ignore the
-override. Ordinary webhook destinations retain the existing public-host restrictions.
+For local development only (`ENVIRONMENT=local`), `LOCAL_CRONLY_ORIGIN` maps the Cronly origin to
+a separate HTTP loopback origin.

@@ -5,19 +5,15 @@ You need an account with a little credit, and a token. Then publishing is one HT
 ## 1. Get a token
 
 1. Sign in at [subetha.us/console](https://subetha.us/console/) with
-   [devicebasedauth.org](https://devicebasedauth.org) or Clerk and pick a **handle**. Your topics live
-   under `@handle/…`.
-   Google and GitHub sign-in through Clerk requires an invitation to that email address.
-   DBA sign-in remains available independently.
+   [devicebasedauth.org](https://devicebasedauth.org) (DBA), or with Google or GitHub through Clerk
+   (invitation only), and pick a **handle**. Your topics live under `@handle/…`.
 2. Top up your balance (minimum $5). See [Pricing & billing](pricing.md).
 3. Create a token under **Tokens**. For scripts, scope it narrowly and give it a daily cap (see
    [Tokens & policies](tokens.md)).
 
-To use both sign-in methods for one account, sign in with the method you already use, then open
-**Devices**. A DBA customer can sign in with Clerk there and choose **Link this Clerk sign-in**;
-a Clerk customer can choose **Link devicebasedauth.org**. After linking, both methods reach the
-same handle, balance and topics. Link before creating another SubEtha account: existing accounts
-are kept separate and cannot be merged by this flow.
+To reach one account with both sign-in methods, sign in with the one you use and, under
+**Devices**, choose **Link this Clerk sign-in** or **Link devicebasedauth.org**. Do this before
+signing in the other way: separate accounts can't be merged.
 
 ```bash
 export SUBETHA_TOKEN=se_xxxxxxxxxxxxxxxx_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx

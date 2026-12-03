@@ -1,8 +1,8 @@
 # Legal drafts
 
-> **DRAFTS, NOT LEGAL ADVICE.** These are starting points written alongside the code so that
-> product behavior and policy agree. They must be reviewed by counsel, completed with the
-> operating entity's details (PLAN open question 5), and dated before launch.
+> **DRAFTS, NOT LEGAL ADVICE.** Written alongside the code so that product behavior and policy
+> agree. They must be reviewed by counsel, completed with the operating entity's details, and
+> dated before launch.
 
 - [Terms of Service](terms.md)
 - [Privacy Policy](privacy.md)

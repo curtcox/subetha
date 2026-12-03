@@ -7,12 +7,12 @@ and caps) and **topic policies** (rules attached to a topic).
 
 | Credential | How it's sent | For |
 |---|---|---|
-| API token `se_…` | `Authorization: Bearer se_…` (or Basic with an empty user, or `?auth=`) | scripts, servers, agents, web pages; the console's session after signing in with devicebasedauth.org (an `admin` token that expires in 30 days, listed under Tokens) |
-| devicebasedauth.org device | `Authorization: DBA …` and `DPoP: …` | [devices](devices.md), within their grants |
+| API token `se_…` | `Authorization: Bearer se_…` (or Basic with an empty user, or `?auth=`) | scripts, servers, agents, web pages; the console's session after signing in with [devicebasedauth.org](https://devicebasedauth.org) (DBA): an `admin` token that expires in 30 days, listed under Tokens |
+| DBA device | `Authorization: DBA …` and `DPoP: …` | [devices](devices.md), within their grants |
 | Device signature | `X-Device-Id`, `X-Device-Time`, `X-Device-Nonce`, `X-Device-Signed-Headers`, `X-Device-Signature` | devices with an [attached key](devices.md#signing-keys-e2ee-and-signed-messages) |
-| devicebasedauth.org connector token | `Authorization: Bearer eyJ…` | [MCP clients](agents.md) connected through devicebasedauth.org, on `/mcp` only |
-| OAuth access token | `Authorization: Bearer …` | [MCP clients](agents.md) (where Clerk is configured) |
-| Clerk session | `Authorization: Bearer eyJ…` | the web console, where Clerk is configured |
+| DBA connector token | `Authorization: Bearer eyJ…` | [MCP clients](agents.md) connected through DBA, on `/mcp` only |
+| Clerk OAuth access token | `Authorization: Bearer …` | [MCP clients](agents.md), where Clerk is configured |
+| Clerk session | `Authorization: Bearer eyJ…` | the web console, after signing in with Clerk |
 
 All requests are rate limited: 600 per minute per credential, 60 per minute per IP without one.
 Over the limit you get `429 rate_limited` with `Retry-After`.
@@ -47,7 +47,8 @@ The secret is returned once. `GET /v1/tokens` lists tokens without secrets, and
 | `subscribe:@alice/doorbell` | Read one topic. |
 | `publish:t_…` | One secret topic. |
 
-Only `admin` tokens create tokens, and a token can't create one with more power than it has: its scopes, caps, expiry, transports, origins, and IPs bound the new token's.
+Only `admin` tokens create tokens, and a token can't create one with more power than it has: its
+scopes, caps, expiry, transports, origins, and IPs bound the new token's.
 
 ### Publishable tokens
 
@@ -92,4 +93,8 @@ device, token, and message settings. Nothing a publisher sends can widen what th
 
 ## Account- and device-level controls
 
-`PATCH /v1/account` sets account-wide `daily_cap_micros`, `monthly_cap_micros`, `allow_transports` / `deny_transports`, and an account kill switch (`paused`). `PATCH /v1/devices/{id}` pauses or resumes a single device (`paused`) and sets per-device `allow_transports` / `deny_transports`. Every change to tokens, topics, endpoints, and devices is written to an audit log: `GET /v1/audit` (admin), or the console's **Audit log** tab.
+`PATCH /v1/account` sets account-wide `daily_cap_micros`, `monthly_cap_micros`,
+`allow_transports` / `deny_transports`, and an account kill switch (`paused`).
+`PATCH /v1/devices/{id}` pauses or resumes a single device (`paused`) and sets per-device
+`allow_transports` / `deny_transports`. Every change to tokens, topics, endpoints, and devices is
+written to an audit log: `GET /v1/audit` (admin), or the console's **Audit log** tab.

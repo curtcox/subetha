@@ -22,8 +22,8 @@ entirely on devices and never touch the relay.
 
 The general recipe for relay-pushed transports:
 
-1. `POST /v1/endpoints` with a `kind` and `address`. Email, SMS, and voice endpoints receive a
-   6-digit code (charged like one delivery), which you confirm with
+1. `POST /v1/endpoints` with a `kind` and `address`. Email, SMS, voice, and WhatsApp endpoints
+   receive a 6-digit code (charged like one delivery), which you confirm with
    `POST /v1/endpoints/{id}/verify` within 30 minutes (5 attempts).
 2. `POST /v1/subscriptions` to deliver a topic to that endpoint, optionally with a `filter`
    (priorities, tags), `min_priority`, and `after_s` (an escalation delay).
@@ -32,7 +32,7 @@ Only the topic owner can subscribe endpoints to a topic, because the owner pays 
 Deliveries are queued, retried with backoff on transient failures (timeouts, 429, 5xx), and
 dropped on permanent ones (4xx, a revoked push token, an unverified endpoint). Every attempt is in
 the message's [trace](pricing.md#traces). `GET /v1/status` shows which transports a deployment
-has configured.
+has configured, and `GET /v1/config` reports `telephony: {sms, voice, whatsapp}`.
 
 Each section below also lists the secrets an operator must set for the transport to work (see
 [`infra/secrets.md`](https://github.com/curtcox/subetha/blob/main/infra/secrets.md) for where to
@@ -40,8 +40,8 @@ get each one).
 
 ## Live: WebSocket, SSE, JSON, poll
 
-Covered in [Subscribing](subscribing.md). These are the cheapest transports and need no setup.
-In `cheap` route mode they're the only ones used.
+Covered in [Subscribing](subscribing.md). The cheapest transports, with no setup; `cheap` route
+mode uses only these.
 
 ## Web Push
 
@@ -59,8 +59,8 @@ the result as an endpoint:
 <!-- include: samples/web/webpush.js -->
 
 The console's "Notify this browser for these topics" button does exactly this. A static web app
-does the same through the devicebasedauth.org frame, with an endpoint owned by its device
-(`subetha:notify`): see [Static web apps](static-web-apps.md#live-while-open-web-push-when-closed).
+does the same through the [devicebasedauth.org](https://devicebasedauth.org) (DBA) frame, with an
+endpoint owned by its device (`subetha:notify`): see [Static web apps](static-web-apps.md#live-while-open-web-push-when-closed).
 
 **Operator setup:** generate keys with `node workers/api/scripts/vapid-keys.mjs`, then set
 `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` (a `mailto:` or `https:` contact).
@@ -116,7 +116,8 @@ Verify the signature before trusting the body:
 
 <!-- include: samples/python/verify_webhook.py -->
 
-No operator secrets are needed: each endpoint gets its own signing secret.
+No operator secrets are needed: each endpoint gets its own signing secret. To run a Cronly job
+per message, see [Cronly job triggers](cronly-webhooks.md).
 
 ### Teams and Google Chat
 
@@ -124,9 +125,9 @@ A `webhook` endpoint with `"format": "teams"` or `"format": "google_chat"` posts
 the chat service's own shape instead of the signed envelope: an Adaptive Card to a Teams
 Workflows URL (in Teams, Workflows → "When a Teams webhook request is received"), or `{ text }`
 to a Google Chat incoming webhook URL (`https://chat.googleapis.com/v1/spaces/…/messages?key=…&token=…`).
-The URL is the credential: subetha checks it is the service's own host, never shows it back in
+The URL is the credential: SubEtha checks it is the service's own host, never shows it back in
 full, and sends no signature. Mentions (`<users/all>`, `<at>`) and markdown links in messages are
-neutralised, so only what you configured in the chat tool can ping people. Priced as a webhook.
+neutralized, so only what you configured in the chat tool can ping people. Priced as a webhook.
 Create one with `POST /v1/endpoints` `{ "kind": "webhook", "format": "google_chat", "address": "…" }`.
 
 ### Posting as you (`as_me`)
@@ -134,23 +135,22 @@ Create one with `POST /v1/endpoints` `{ "kind": "webhook", "format": "google_cha
 An `as_me` endpoint posts each message **as you**: to a Teams channel (`mode: "teams"`, `team`,
 `channel`), a Google Chat space (`google_chat`, `space`), a GitHub issue or pull request
 (`github_comment`, `repository_id`, `issue`), or as mail from your Outlook (`outlook`) or Gmail
-(`gmail`) to recipients fixed when you make it (`to`, 1–10 addresses). It goes through
-devicebasedauth.org's vendor proxy, so subetha never holds a Microsoft, Google or GitHub token:
-the endpoint has its own devicebasedauth.org credential that you approve for exactly one action on
-one resource (for example `ms:teams:send` on `channel:<team>/<channel>`) with a monthly spend limit
-(`budget_usd_per_month`, default 1). Your subetha account must be linked to devicebasedauth.org,
-and the vendor must be connected there.
+(`gmail`) to recipients fixed when you make it (`to`, 1–10 addresses). It goes through DBA's
+vendor proxy, so SubEtha never holds a Microsoft, Google or GitHub token: the endpoint has its own
+DBA credential that you approve for exactly one action on one resource (for example
+`ms:teams:send` on `channel:<team>/<channel>`) with a monthly spend limit
+(`budget_usd_per_month`, default 1). Your account must be linked to DBA, and the vendor must be
+connected there.
 
 1. `POST /v1/endpoints/as-me` `{ "mode": "teams", "team": "…", "channel": "19:…@thread.tacv2", "name": "ops" }`
    returns the endpoint (unverified) and an `approval_url`. You can subscribe it to topics now.
-2. Approve on devicebasedauth.org, then `POST /v1/endpoints/{id}/as-me/finish`. The endpoint is
+2. Approve on DBA, then `POST /v1/endpoints/{id}/as-me/finish`. The endpoint is
    verified and starts delivering. `GET /v1/endpoints/{id}/as-me` shows the credential's state.
 
-Message text is data: markup, mentions (`@name` on GitHub) and header line breaks are neutralised.
-The credential renews itself a week before it ends; if devicebasedauth.org refuses, the endpoint
-stops and you set it up again. Deleting the endpoint revokes the credential. Each delivery costs
-a webhook delivery plus the `as_me_send` surcharge, and devicebasedauth.org charges its own proxy
-fee to your devicebasedauth.org account; each setup, finish or renewal step costs `transform_setup`.
+Message text is data: markup, mentions (`@name` on GitHub) and header line breaks are neutralized.
+The credential renews itself a week before it ends; if DBA refuses, the endpoint stops and you set
+it up again. Deleting the endpoint revokes the credential. Each delivery costs a webhook delivery
+plus the `as_me_send` surcharge, and DBA charges its own proxy fee to your DBA account; each setup, finish or renewal step costs `transform_setup`.
 A refusal (no approval, missing scope, app not installed) fails the delivery; rate limits and
 outages are retried.
 
@@ -206,8 +206,8 @@ and Event Subscriptions (`message.channels`, `message.groups`) sent to
 
 ## SMS and voice
 
-SMS and voice calls are for things that matter: alarms and escalation. Limits that keep them safe
-for everyone:
+SMS, WhatsApp, and voice calls are for alarms and escalation. In production, US SMS and voice wait
+on SubEtha's A2P 10DLC approval; until then `GET /v1/config` reports them as `false`. Limits:
 
 - **US numbers by default** (`+1NXXNXXXXXX`), each verified with a code sent to it.
   Premium-rate (`+1 900`) and non-geographic codes are never served, and numbers in Canada, Puerto
@@ -215,12 +215,12 @@ for everyone:
 - **Other countries are opt-in, one at a time**, and priced per destination: see
   [below](#numbers-outside-the-us).
 - **Recipients stay in control.** Replying `STOP` (or `UNSUBSCRIBE`, `CANCEL`, `END`, `QUIT`)
-  unverifies the number for SMS and voice on every account. `HELP` gets the help message. Replying
+  unverifies the number for SMS and voice (or, sent on WhatsApp, for WhatsApp) on every account. `HELP` gets the help message. Replying
   `ACK <message id>` acknowledges a message; pressing 1 on a call does the same.
-- **New-funds hold.** Until your first top-up is 7 days old, total SMS and voice spend is capped
-  at $5 (protection against chargebacks and SMS pumping).
-- **Circuit breaker.** If Twilio's US prices rise above what SubEtha's prices assume, SMS and
-  voice pause (`GET /v1/status` shows `telephony_circuit`) until prices are regenerated.
+- **New-funds hold.** Until your first top-up is 7 days old, total SMS, WhatsApp, and voice spend
+  is capped at $5 (protection against chargebacks and SMS pumping).
+- **Circuit breaker.** If Twilio's US prices rise above what SubEtha's prices assume, SMS,
+  WhatsApp, and voice pause (`GET /v1/status` shows `telephony_circuit`) until prices are regenerated.
 - SMS bodies are cut to 459 characters (3 segments) and billed per segment; calls are billed per
   started minute. A topic policy can require a minimum priority (`"min_priority": {"sms": 4}`).
 - **Texting in.** `PATCH /v1/endpoints/{id}` with `{"inbound_topic": "@you/texts"}` makes texts
@@ -232,6 +232,8 @@ for everyone:
   isn't end-to-end encrypted), US numbers get one MMS with the picture and up to 1,600 characters
   of text, billed as one `deliver_mms_us` message instead of per segment. Numbers outside the US
   get the text as SMS. Dry runs show which SKU each subscriber will be billed.
+- **WhatsApp** messages carry up to 1,600 characters and a picture attachment, billed per message
+  (`deliver_whatsapp`). Texting in works as for SMS (`inbound_whatsapp`).
 
 ### Numbers outside the US
 
@@ -263,15 +265,15 @@ curl https://subetha.us/v1/prices/destinations   # today's per-country prices (p
 
 **Operator setup:** a Twilio account with a US number registered for A2P 10DLC. Set
 `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM`, and point the number's incoming
-message webhook at `https://subetha.us/v1/hooks/twilio/sms` (HTTP POST). Voice acks call back to
-`/v1/hooks/twilio/voice-ack` automatically. The SMS consent, STOP, and HELP language is in the
+message webhook at `https://subetha.us/v1/hooks/twilio/sms` (HTTP POST). For WhatsApp, set
+`TWILIO_WHATSAPP_FROM` and point its incoming webhook at `/v1/hooks/twilio/whatsapp`. Voice acks
+call back to `/v1/hooks/twilio/voice-ack` automatically. The SMS consent, STOP, and HELP language is in the
 [Acceptable Use Policy](legal/aup.md).
 
 ## MCP
 
 AI agents connect to the remote MCP server at `/mcp` and publish, poll, and wait for messages
-like any other device, with an API token or as a client connected through devicebasedauth.org
-(OAuth). See [Agents](agents.md).
+like any other device, with an API token or as a client connected through DBA (OAuth). See [Agents](agents.md).
 
 ## Reticulum / LXMF
 
@@ -288,10 +290,6 @@ HMAC secret it verifies `POST /deliver` with).
 
 ## Edge transports: BLE, audio, QR, LAN
 
-Bluetooth LE store-and-forward, data-over-sound, animated QR codes, and LAN discovery run inside
-the SDKs (the Rust core's `edge` modules) between nearby devices. They never touch the relay and
-are free. Signatures and end-to-end encryption mean an edge relay can neither forge nor read what
-it carries, and `hops` limits how far a message travels. A device with internet access can bridge
-edge traffic to the relay; that leg is billed as a normal relay delivery. See
-[Edge transports](edge.md) for the SDK APIs, the browser shims, and the
-[Edge lab](/tools/edge.html).
+Bluetooth LE, data-over-sound, animated QR codes, and LAN gossip run inside the SDKs between
+nearby devices. They never touch the relay and are free; a device that bridges edge traffic to the
+relay is billed for that leg as usual. See [Edge transports](edge.md).

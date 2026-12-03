@@ -2,22 +2,22 @@
 
 A static web app (HTML and JavaScript on any origin, no server of its own) can publish, receive
 live, and get Web Push notifications through SubEtha without ever holding a credential. It reaches
-subetha.us through the **devicebasedauth.org frame**: an iframe on `https://devicebasedauth.org`
+subetha.us through the **[devicebasedauth.org](https://devicebasedauth.org) (DBA) frame**: an iframe on `https://devicebasedauth.org`
 that keeps a device credential for the app's origin and signs each request the app asks it to make.
 The app's page and its service worker never see a token, a key, or a DBA credential.
 
 ## How it fits together
 
-1. **Link devicebasedauth.org once** in the console (**Devices → Link devicebasedauth.org**), as for
+1. **Link DBA once** in the console (**Devices → Link devicebasedauth.org**), as for
    any device ([Devices](devices.md)).
-2. **The app connects.** From a click, the app opens the frame. devicebasedauth.org asks you to
+2. **The app connects.** From a click, the app opens the frame. DBA asks you to
    approve a device for the app's origin, audience `subetha.us`, with the grants the app asks for
    (below). Each app origin gets its own device, listed under **Devices** as `dba:<id>`.
 3. **The frame makes requests.** The app posts `{method, url, headers, body}` to the frame; the frame
    adds `Authorization: DBA <credential>` and a `DPoP` proof and calls `https://subetha.us`
-   directly. subetha checks the credential offline, as for every DBA device.
+   directly. SubEtha checks the credential offline, as for every DBA device.
 
-Because those requests come from the frame's origin, subetha's CORS allows `Authorization`, `DPoP`,
+Because those requests come from the frame's origin, SubEtha's CORS allows `Authorization`, `DPoP`,
 and `DBA-Confirmation` explicitly (Fetch's `Access-Control-Allow-Headers: *` never covers
 `Authorization`), along with `Content-Type`, `Idempotency-Key`, `X-Dry-Run`, `X-Max-Cost`, every
 publish header, `Last-Event-ID`, and `If-None-Match`. Responses expose `X-Cost-Micros`,
@@ -37,7 +37,7 @@ API call it costs one `api_request` (`X-Cost-Micros`), so the app should keep th
 | `@me/*` | every topic of the linked account | `@alice/anything` | `@bob/anything` |
 | `*` | every topic | | |
 
-- `@me/` stands for the handle of the account the devicebasedauth.org account is linked to, so the
+- `@me/` stands for the handle of the account the DBA account is linked to, so the
   app can ask for its grant before it knows your handle. With no handle set it matches nothing.
 - A namespace prefix has no `_` (`[A-Za-z0-9-]{1,63}`), so the `_` before `*` is a separator:
   `pages_*` never reaches `pages-pro_*`.
@@ -102,15 +102,15 @@ The endpoint is deleted when:
 
 - the app deletes it (turning notifications off);
 - the push service says the subscription is gone (HTTP 404 or 410);
-- you revoke the device, here or at devicebasedauth.org (a revoked credential is noticed at the
+- you revoke the device, here or at DBA (a revoked credential is noticed at the
   next delivery and by a daily check);
-- you unlink devicebasedauth.org from the account.
+- you unlink DBA from the account.
 
 Each delivery costs the push price, and the endpoint costs rent per day while it exists
 ([Pricing](pricing.md)). iOS delivers Web Push only to web apps added to the home screen.
 
 ## See also
 
-- [Devices](devices.md): enrolling devices at devicebasedauth.org, pausing, revoking.
+- [Devices](devices.md): enrolling devices at DBA, pausing, revoking.
 - [Transports → Web Push](transports.md#web-push): how pushes are encrypted and signed.
 - [Tokens & policies](tokens.md): the other way to put SubEtha in a web page (publishable tokens).

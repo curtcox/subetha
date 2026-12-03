@@ -31,10 +31,11 @@ The publisher's token (or account) is charged for the publish; the topic owner p
 | `X-Route-Mode` | | `any`, `fast`, `all`, `cheap` (see [Routing and cost](#routing-and-cost)). |
 | `X-Max-Cost` | | Maximum delivery cost for this message, in USD. |
 | `X-Deny` / `X-Allow` | | Comma-separated transport ids never to use / the only ones to use. |
+| `X-Deadline` | | Seconds: escalation steps due at or after it are left out, and late ones skipped ([Alerts](alerts.md#escalation)). |
 | `Idempotency-Key` | | Makes retries safe (see [Idempotency](#idempotency)). |
-| `X-Dry-Run` | | `1`: plan and price only, nothing delivered (see [Dry runs](#dry-runs)). |
+| `X-Dry-Run` | (`?dry_run=1`) | `1`: plan and price only, nothing delivered (see [Dry runs](#dry-runs)). |
 | `X-Sender`, `X-Signature`, `X-Message-Id`, `X-Time` | | A signed message in header form. JSON is easier. |
-| `X-Delay` | `Delay`, `X-At`, `X-In` | Scheduled delivery isn't supported yet: rejected with `unsupported`. |
+| `X-Delay` | `Delay`, `X-At`, `X-In` | Scheduled delivery isn't supported: rejected with `unsupported`. |
 
 The same thing from code, without the SDK:
 

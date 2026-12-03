@@ -92,7 +92,8 @@ balance. The console's Billing tab charts it. To estimate future spend, use the
   (for delivery), not yours.
 - `no_funded_owner`: an anonymous publish to a topic whose owner can't pay.
 
-Clients should treat 402 as permanent until someone tops up; retrying won't help.
+Every 402 also carries `links.deposit` (the console's top-up page). Clients should treat 402 as
+permanent until someone tops up; retrying won't help.
 
 ## Caps and holds
 
@@ -106,20 +107,19 @@ Several independent limits stop spending before it surprises anyone. Each return
 | Per message | topic policy `max_cost_per_message_micros`; per publish `X-Max-Cost` |
 | Anonymous publishing, per topic per day | topic policy `anon_daily_cap_micros` (default $1) |
 | Per account, per day and per month | `PATCH /v1/account {"daily_cap_micros": …, "monthly_cap_micros": …}` |
-| **New-funds hold** | automatic: until your first top-up is 7 days old, SMS and voice spend is capped at $5 in total |
+| **New-funds hold** | automatic: until your first top-up is 7 days old, SMS, WhatsApp, and voice spend is capped at $5 in total |
 
 Plus a kill switch at every level: `paused` on a topic policy, on a device (`PATCH /v1/devices/{id}`), or on the account.
 
 ## Running out
 
 With a zero balance, every paid action fails with 402 before it runs. Rent for devices and
-endpoints accrues per day and is billed weekly in arrears, for exactly the days each device or
-endpoint existed since the last bill (one ledger charge a day would cost more to record than a
-device-day of rent). When a bill can't be paid the account is marked **frozen** (records are
-kept). After 30 days frozen, its endpoints and subscriptions are deleted and its devices revoked.
-A top-up before then unfreezes it immediately. If the account has an email address,
-it gets a notice when it's frozen, a warning 7 days before the deletion date, and a notice when
-the deletion happens (each one is also in the audit log as `account.notice`).
+endpoints accrues per day and is billed weekly in arrears, for exactly the days each existed since
+the last bill. When a bill can't be paid the account is **frozen** (records are kept); a top-up
+unfreezes it immediately. After 30 days frozen, its endpoints and subscriptions are deleted and its
+devices revoked. An account with an email address gets a notice when it's frozen, a warning 7
+days before the deletion date, and a notice when the deletion happens (each also in the audit log
+as `account.notice`).
 
 ## Traces
 
