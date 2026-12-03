@@ -35,7 +35,15 @@ A topic name is one of:
 - secret: `t_[a-z2-7]{26}`
 
 Secret topics also match ntfy's topic pattern (`[-_A-Za-z0-9]{1,64}`), so stock ntfy clients can
-use them unchanged. Global (un-namespaced) names are **not** accepted in v0 (PLAN open question 6).
+use them unchanged. Global (un-namespaced) names are **not** accepted in v0.
+
+### 1.3 Device id
+`dev_` followed by the device's 32-byte Ed25519 public key in lowercase RFC 4648 base32 without
+padding (52 characters). The public key is recoverable from the id, so any relay, gateway, or
+edge peer can verify a signature without a lookup. The last character carries 4 unused bits,
+which MUST be zero: verifiers reject non-canonical ids so that each key has exactly one id.
+Verifiers SHOULD use strict Ed25519 verification (reject small-order keys and non-canonical
+signatures).
 
 ### 1.4 Topic patterns
 API token scopes (`publish:<pattern>`, `subscribe:<pattern>`) and devicebasedauth.org grant
@@ -57,14 +65,6 @@ resources for `subetha:*` actions name topics with patterns. The topic grammar (
   string), which agrees with this table for every pattern above.
 
 Vectors: `spec/vectors/scopes.json`.
-
-### 1.3 Device id
-`dev_` followed by the device's 32-byte Ed25519 public key in lowercase RFC 4648 base32 without
-padding (52 characters). The public key is recoverable from the id, so any relay, gateway, or
-edge peer can verify a signature without a lookup. The last character carries 4 unused bits,
-which MUST be zero: verifiers reject non-canonical ids so that each key has exactly one id.
-Verifiers SHOULD use strict Ed25519 verification (reject small-order keys and non-canonical
-signatures).
 
 ## 2. Envelope
 
@@ -205,7 +205,7 @@ JWT where Clerk is configured), or ntfy-style `?auth=<base64("Bearer <token>")>`
 with an empty username and the token as the password (for ntfy clients). A devicebasedauth.org
 device sends its device-bound credential instead (`Authorization: DBA <credential>` and a `DPoP`
 proof of its key, or a DBA access token), for the audience `subetha.us`; it acts within its grants
-(`subetha:publish`, `subetha:subscribe`, with topic names or `@handle/*` prefixes as resources).
+(`subetha:publish`, `subetha:subscribe`, with §1.4 topic patterns as resources).
 
 ### 8.1 Device-signed requests
 
@@ -244,8 +244,8 @@ its ntfy aliases (`X-Title`/`Title`/`t`, `X-Priority`/`Priority`/`prio`/`p`,
 `X-Email`/`Email`/`e`, `X-Call`/`Call`, `X-Cache`/`Cache`, `X-Firebase`/`Firebase`,
 `X-UnifiedPush`/`UnifiedPush`/`up`, `X-Poll-Id`/`Poll-Id`, and the SubEtha headers
 `X-Sender`, `X-Signature`, `X-Message-Id`, `X-Time`, `X-Expires`, `X-Content-Type`, `X-Hops`,
-`X-Route-Mode`, `X-Max-Cost`, `X-Deny`, `X-Allow`, `X-Deadline`, `X-Dry-Run`. Other headers (`User-Agent`, `Accept`,
-`X-Forwarded-For`, …) may be added in transit.
+`X-Route-Mode`, `X-Max-Cost`, `X-Deny`, `X-Allow`, `X-Deadline`, `X-Dry-Run`. Other headers
+(`User-Agent`, `Accept`, `X-Forwarded-For`, …) may be added in transit.
 
 **SDK convention.** SDKs sign `x-device-id`, `x-device-time`, `x-device-nonce`, then every other
 header they set, lowercased and sorted by name, skipping `Authorization`, `Host`,
@@ -253,8 +253,8 @@ header they set, lowercased and sorted by name, skipping `Authorization`, `Host`
 `Accept-Encoding` (HTTP stacks set or rewrite these; none is covered). The order doesn't
 matter to the relay; the convention makes signatures reproducible (`vectors/requests.json`).
 
-The relay accepts each signature once, and only from an attached, unrevoked key whose DBA credential is still valid. The host is
-signed, so a staging signature isn't valid in production.
+The relay accepts each signature once, and only from an attached, unrevoked key whose DBA
+credential is still valid. The host is signed, so a staging signature isn't valid in production.
 
 *Deprecated:* `subetha-req-v1` (no `X-Device-Signed-Headers`) signs
 `subetha-req-v1\nMETHOD\nhost\npath?query\ntime\nnonce\nhex(sha256(body))`. The relay still

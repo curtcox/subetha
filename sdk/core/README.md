@@ -1,6 +1,6 @@
 # subetha-core
 
-The Rust core SDK for SubEtha (PLAN §10, track E/F). It implements the v0 protocol in
+The Rust core SDK for SubEtha. It implements the v0 protocol in
 `spec/README.md`, which is the source of truth, and passes every conformance vector in
 `spec/vectors/` byte for byte with the TypeScript reference (`sdk/js/src/protocol`).
 

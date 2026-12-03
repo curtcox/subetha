@@ -1,7 +1,6 @@
 # SubEtha samples
 
-Every platform sample implements the same **doorbell** flow (PLAN §14 track E exit criterion:
-"the same sample app passes the scripted flow on iOS, Android, Flutter, RN"):
+Every platform sample implements the same **doorbell** flow:
 
 1. **Connect.** Enter a token and a topic (default `@me/doorbell`).
 2. **Subscribe.** Open a subscription. It reconnects and resumes from the last id, drops

@@ -26,7 +26,7 @@ instance, a separate Firebase project) for staging.
 | `ASSETS` | Static assets | `apps/site/public` (landing page, console, docs, `sdk.js`, `sw.js`). |
 | `RL_AUTH`, `RL_ANON` | Rate Limiting | Per-credential and per-IP request limits. |
 | `EMAIL` | `send_email` (optional) | Cloudflare Email Service for outbound email; when absent, SES is used. |
-| `BACKUPS` | R2 (optional) | Nightly D1 SQLite backup dumps (`d1/<env>/YYYY-MM-DD.sql.gz`). |
+| `BACKUPS` | R2 (optional) | Nightly D1 backups (`d1/<YYYY-MM-DD>/`, gzip'd NDJSON per table plus `manifest.json`). |
 | `ANALYTICS` | Analytics Engine (optional) | Per-account/SKU usage and cost telemetry. |
 
 ## Vars
@@ -35,14 +35,17 @@ instance, a separate Firebase project) for staging.
 |---|---|---|
 | `ENVIRONMENT` | `local`, `staging`, `production` | Set per environment in `wrangler.jsonc`. |
 | `BASE_URL` | `http://localhost:8787`, `https://staging.subetha.us`, `https://subetha.us` | Used in links, OAuth redirects, attachment URLs, and Twilio signature checks. |
-| `BACKUP_RETENTION_DAYS` | integer (default `30`) | Days to retain nightly D1 backups in `BACKUPS`. |
+| `BACKUP_RETENTION_DAYS` | integer (default `35`) | Days to retain nightly D1 backups in `BACKUPS`. |
 | `DBA_ISSUER` | default `https://devicebasedauth.org` | The devicebasedauth.org issuer whose credentials and sign-ins are accepted (`dba.ts`). The e2e tests point it at `e2e/mock-dba.mjs`. `DBA_JWKS` (inline JWKS) is honored only when `ENVIRONMENT=local` (tests); `DBA_STATUS_TTL` caps status-list caching in seconds (default 300). |
 | `DEV_BOOTSTRAP_SECRET` | `local-dev-only` | **Local only.** Enables `POST /v1/dev/bootstrap` when `ENVIRONMENT=local`. Never set it for staging or production. |
 | `CLERK_SIGNUP_MODE` | `public`, `restricted`, `waitlist` | Optional console display hint. Production is `restricted`; admission is enforced by Clerk's Invite-only access mode, not by this variable. DBA sign-in is independent. |
 
 ## Secrets
 
-### Auth (Clerk)
+### Auth (Clerk, optional)
+
+`CLERK_ISSUER`, `CLERK_PUBLISHABLE_KEY` and `CLERK_AUTHORIZED_PARTIES` aren't secret; production
+keeps them in `wrangler.jsonc` vars.
 
 | Name | Where to get it |
 |---|---|
@@ -55,13 +58,10 @@ instance, a separate Firebase project) for staging.
 | `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET` | Optional. Credentials the relay uses to introspect **opaque** OAuth access tokens (RFC 7662) from MCP clients. Create them for the relay in Clerk (Configure → OAuth applications). Without them, only JWT access tokens are accepted. |
 | `OAUTH_INTROSPECTION_URL` | Optional. Defaults to `<CLERK_ISSUER>/oauth/token_info`. |
 
-**Clerk is optional.** The console signs people in with devicebasedauth.org directly
-(`/v1/dba/signin/*`, through the callback `https://<host>/auth/dba/callback` that devicebasedauth.org
-allows for `subetha.us`), and that needs no secrets. Set the Clerk secrets only to offer Clerk
-sign-in as well. Production uses the SubEtha Clerk application created December 1, 2026; its
-public issuer, publishable key and authorized origin are tracked in `wrangler.jsonc` production
-vars. No Clerk secret API key is needed for session verification. The webhook signing secret
-is stored separately in the production Worker.
+The console signs people in with devicebasedauth.org (DBA) directly (`/v1/dba/signin/*`, callback
+`https://<host>/auth/dba/callback`), which needs no secrets. Set the Clerk values only to offer
+Clerk sign-in as well; no Clerk secret API key is needed (the API fetches the issuer's JWKS).
+Production's Clerk setup is in [`production-onboarding.md`](production-onboarding.md).
 
 For "Sign in with OAuth" in MCP clients, also enable dynamic client registration for OAuth
 applications in the Clerk dashboard, so clients can register themselves.
@@ -111,7 +111,7 @@ applications in the Clerk dashboard, so clients can register themselves.
 | Name | Where to get it |
 |---|---|
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | Twilio console → Account Info. The auth token also verifies inbound webhook signatures. |
-| `TWILIO_FROM` | A Twilio US number in E.164 (`+1…`), registered to an approved **A2P 10DLC** campaign (PLAN §14 Phase 0: takes weeks). Set its "A message comes in" webhook to `https://<host>/v1/hooks/twilio/sms` (POST). |
+| `TWILIO_FROM` | A Twilio US number in E.164 (`+1…`), registered to an approved **A2P 10DLC** campaign (US SMS and voice wait on this approval). Set its "A message comes in" webhook to `https://<host>/v1/hooks/twilio/sms` (POST). |
 | `TWILIO_WHATSAPP_FROM` | Optional. Twilio WhatsApp sender (`whatsapp:+1…` or `+1…`). Point its inbound webhook to `https://<host>/v1/hooks/twilio/whatsapp` (POST). |
 | `TWILIO_API_BASE` | Optional. Leave unset in staging and production; the E2E tests set it to a local mock Twilio. |
 

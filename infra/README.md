@@ -4,7 +4,7 @@ SubEtha runs as one Cloudflare Worker (`workers/api`) with Durable Objects, D1, 
 Rate Limiting bindings, Cron Triggers, Email Routing, and static assets (`apps/site/public`).
 Everything is declared in [`workers/api/wrangler.jsonc`](../workers/api/wrangler.jsonc), with the
 top level for local development and `env.staging` / `env.production` for the deployed
-environments (PLAN §7, §13).
+environments.
 
 | File | What |
 |---|---|
@@ -44,13 +44,10 @@ npx wrangler queues create subetha-delivery-staging
 npx wrangler queues create subetha-delivery-dlq-staging
 ```
 
-Then put the printed ids into `workers/api/wrangler.jsonc` under that environment. Both
-environments' ids are already there (staging was provisioned and first deployed by hand on
-2026-11-25). A new environment starts from the placeholders `REPLACE_WITH_<ENV>_D1_ID` (the
-`database_id`) and `REPLACE_WITH_<ENV>_KV_ID` (the KV `id`).
-
-These ids aren't secret; commit them. The deploy workflow skips an environment (with a warning)
-while its placeholders are still there.
+Then put the printed ids into `workers/api/wrangler.jsonc` under that environment (staging's and
+production's are already there). A new environment starts from the placeholders
+`REPLACE_WITH_<ENV>_D1_ID` and `REPLACE_WITH_<ENV>_KV_ID`; the deploy workflow skips an environment
+(with a warning) while they remain. These ids aren't secret; commit them.
 
 Other bindings need no creation step:
 
@@ -75,6 +72,7 @@ pnpm --filter @subetha/sdk build && pnpm --filter @subetha/site build   # static
 npx wrangler deploy --env staging
 curl https://staging.subetha.us/v1/health
 curl https://staging.subetha.us/v1/status   # which transports are configured
+curl https://staging.subetha.us/v1/config   # console config, including telephony {sms, voice, whatsapp}
 ```
 
 ## GitHub configuration
@@ -90,8 +88,7 @@ curl https://staging.subetha.us/v1/status   # which transports are configured
 3. Add whichever Worker secrets from [`secrets.md`](secrets.md) the environment should have.
    The deploy job pushes every one that is set with `wrangler secret bulk`; unset ones are left
    alone (so secrets put by hand with `wrangler secret put` survive).
-4. For Pages: Settings → Pages → Source: **GitHub Actions**. For a custom domain (PLAN open
-   question 2), set the repository variables `PAGES_BASE_PATH=/` and `PAGES_URL=https://dev.subetha.us`
+4. For Pages: Settings → Pages → Source: **GitHub Actions**. For a custom domain, set the repository variables `PAGES_BASE_PATH=/` and `PAGES_URL=https://dev.subetha.us`
    and add the CNAME in Pages settings.
 
 ## Deploying
@@ -125,7 +122,7 @@ private, and limit the API tokens that can read it.
 To restore a nightly backup into a new, empty database:
 
 ```bash
-node --experimental-strip-types scripts/restore-d1.mjs --bucket subetha-backups-production --day 2026-11-22 --out restore.sql
+node --experimental-strip-types scripts/restore-d1.mjs --bucket subetha-backups-production --day YYYY-MM-DD --out restore.sql
 npx wrangler d1 create subetha-production-restore
 npx wrangler d1 execute subetha-production-restore --remote --file restore.sql
 ```
@@ -152,15 +149,6 @@ Local secrets go in `workers/api/.dev.vars` (gitignored), one `NAME=value` per l
 each, and reports publish and publish→receive latency. Every message is charged to the token's
 account. API tokens are limited to 600 requests a minute (`RL_AUTH`), and subscriber connections
 count toward that, so keep `S + P×N` under 600 per token per minute, or use several tokens.
-
-Local baseline (`wrangler dev` on one machine, November 2026), all deliveries received:
-
-| Subscribers | Publishers × messages | Publish p50 / p95 | Delivery p50 / p95 |
-|---|---|---|---|
-| 20 | 5 × 40 | 66 / 80 ms | 70 / 106 ms |
-| 100 | 10 × 30 | 119 / 182 ms | 195 / 289 ms |
-
-Run the same against staging before launch (PLAN §14 Phase 3):
 
 ```bash
 SUBETHA_URL=https://staging.subetha.us SUBETHA_TOKEN=se_… node scripts/loadtest.mjs --topic @me/load --subscribers 100 --publishers 10 --messages 30

@@ -1,8 +1,7 @@
 # Cloudflare zone: subetha.us
 
 Declarative Terraform for these settings lives in [`infra/terraform/`](terraform/README.md); this
-page documents the same settings for applying by hand. The zone is on Cloudflare, and production
-is deployed to it.
+page documents the same settings for applying by hand.
 
 ## Hostnames
 
@@ -12,7 +11,7 @@ is deployed to it.
 | `mcp.subetha.us` | Worker `subetha-api-production` (custom domain; same Worker serves `/mcp`) | `wrangler deploy --env production` |
 | `staging.subetha.us` | Worker `subetha-api-staging` | `wrangler deploy --env staging` |
 | `in.subetha.us` | Email Routing (MX records added by the dashboard) | Email Routing setup, below |
-| `dev.subetha.us` (optional) | `CNAME curtcox.github.io` for GitHub Pages | DNS + Pages settings (PLAN open question 2) |
+| `dev.subetha.us` (optional) | `CNAME curtcox.github.io` for GitHub Pages | DNS + Pages settings |
 
 Custom domains create their own proxied DNS records and certificates; don't add A/AAAA records
 for them by hand.

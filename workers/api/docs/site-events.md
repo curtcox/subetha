@@ -2,7 +2,7 @@
 
 subetha implements the bounded `site-event+jwt` envelope from devicebasedauth.org's
 [site-event specification](https://github.com/curtcox/device-based-auth/blob/main/spec/site-events.md)
-(DBA B11 J7). `GET /.well-known/jwks.json` publishes public signing keys (60-second cache) and
+`GET /.well-known/jwks.json` publishes public signing keys (60-second cache) and
 `/.well-known/dba-site.json` names it as `events_jwks_url`. Without configuration it returns
 `{"keys":[]}`. Producers (below) run only when `DBA_EVENTS_KEY` is also set.
 
@@ -31,7 +31,7 @@ audience owner with scope `events:issue`), subetha produces its own types:
 1. `POST /v1/dba/events` receives devicebasedauth.org's signed webhooks (`dba-event+jwt`,
    verified with DBA's JWKS for audience `subetha.us`). `credentials.revoked` takes effect at once
    in this isolate; `events.consent` stores the newest version for the subetha account linked to
-   that DBA account (`site_event_consent`, migration 0022). The DBA operator sets this URL as the
+   that DBA account (`site_event_consent`). The DBA operator sets this URL as the
    subetha.us audience's webhook (`PATCH /api/v1/audiences/subetha.us { revocation_webhook }`).
 2. The operation that causes an event charges `site_event` (44 µ$, the lowest whole µ$ keeping
    the 15% minimum margin; once per event id, bypassing pause/caps but not the balance) and queues

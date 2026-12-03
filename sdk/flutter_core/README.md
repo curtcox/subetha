@@ -1,11 +1,11 @@
 # subetha_core (Flutter)
 
 The SubEtha Rust core (`sdk/core`) for Flutter, through
-[flutter_rust_bridge](https://cjycode.com/flutter_rust_bridge/) v2 (PLAN §10). It adds what the
+[flutter_rust_bridge](https://cjycode.com/flutter_rust_bridge/) v2. It adds what the
 pure-Dart [`subetha`](../flutter) package can't do on its own:
 
 - **Envelope signatures and E2EE** (spec §4, §5): `CoreDeviceSigner` and `CoreEnvelopeCrypto`
-  plug into `SubEtha(signer: ..., crypto: ..., topicKeys: ...)`.
+  plug into `SubEtha(deviceSigner: ..., crypto: ..., topicKeys: ...)`.
 - **Edge transports** (spec §11), as drivers that only need the platform to move bytes and
   samples, the same as the Kotlin, Swift, and TypeScript SDKs: `AudioLink` (sound),
   `QrSender`/`QrReceiver` (animated QR), `BleLink` and `GossipSession` (Bluetooth LE or any

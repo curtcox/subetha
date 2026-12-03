@@ -28,7 +28,7 @@ Outside CI, a server already listening on the port is reused, so you can keep on
 
 What's covered:
 
-- the Phase 1 exit criterion: a curl publish reaches the console inbox, and the balance and
+- a curl publish reaches the console inbox, and the balance and
   ledger show the debit;
 - a message composed in one console arriving in another, and its trace;
 - dry runs, which cost one API call and deliver nothing;
