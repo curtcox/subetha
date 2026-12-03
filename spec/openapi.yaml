@@ -1144,10 +1144,29 @@ paths:
         - { name: topic, in: query, required: true, schema: { type: string } }
       responses:
         "200":
-          description: Trace.
+          description: Trace. `delivery` summarizes the message's delivery and acknowledgement state; a provider or connection receipt is never an acknowledgement.
           content:
             application/json:
-              schema: { type: object, additionalProperties: true }
+              schema:
+                type: object
+                additionalProperties: true
+                properties:
+                  ack:
+                    oneOf:
+                      - type: "null"
+                      - { type: object, properties: { time: { type: integer }, via: { type: string } } }
+                  delivery:
+                    type: object
+                    properties:
+                      state:
+                        type: string
+                        enum: [acknowledged, pending, unacknowledged, undelivered]
+                        description: "`pending`: a step has not run yet. `unacknowledged`: every step ran (escalation exhausted), at least one reached a connection or provider, nobody acked. `undelivered`: every step ran and none reached anyone."
+                      delivered: { type: integer }
+                      pending: { type: integer }
+                      failed: { type: integer }
+                      skipped: { type: integer }
+                      not_sent: { type: integer, description: Steps refused before sending (for example no funds). }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
   /v1/ack:
@@ -1155,7 +1174,7 @@ paths:
       tags: [traces]
       operationId: ack
       summary: Acknowledge a message (stops escalation)
-      description: The caller needs read access to the topic (tokens need its subscribe scope; secret `t_` topics are readable by name).
+      description: The caller needs read access to the topic (tokens need its subscribe scope; secret `t_` topics are readable by name). Only a message the topic published and still stores or traces can be acknowledged; the first acknowledgement wins and repeats change nothing.
       requestBody:
         required: true
         content:
@@ -1175,6 +1194,7 @@ paths:
               schema: { type: object, properties: { acked: { const: true } } }
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
 
   # ------------------------------------------------------------------ endpoints
   /v1/endpoints:

@@ -178,6 +178,8 @@ export interface DeliveryJob {
   sku?: string | null;
   /** Epoch ms after which the job should be skipped rather than delivered (`route.deadline_s`). */
   deadline_ms?: number;
+  /** Epoch ms of the publisher's own `expires`: no step runs after it (the alert is over). */
+  expires_ms?: number;
   /** Route mode that produced this job (`all` delivers even if already acked on another transport). */
   mode?: RouteMode;
 }

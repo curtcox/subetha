@@ -12,6 +12,7 @@ import { renderText } from "../delivery/senders.ts";
 import { DEST_PRICES_KEY, destUnitPrice, type DestinationPrices } from "../delivery/destinations.ts";
 import type { Caller, DeliveryJob, Env, PublishInput, PublishResult, QueuedSubscription, SubscriptionFilter, TopicMeta, TransformSummary } from "../types.ts";
 import { accountStub } from "./account.ts";
+import type { PlannedDelivery } from "../model.ts";
 import { emitMetric, estimatedCostMicros } from "../telemetry.ts";
 
 const PRICES = prices as unknown as PriceTable;
@@ -19,6 +20,43 @@ const LEASE_MICROS = 10_000; // 1¢
 const LEASE_IDLE_MS = 60_000;
 const DEFAULT_RETENTION_S = 12 * 3600;
 const MAX_RETENTION_S = 30 * 86400;
+/** How long a trace outlives the last escalation step of its message. */
+const TRACE_GRACE_S = 3600;
+const LIVE_TRANSPORTS = new Set(["ws", "sse", "poll"]);
+
+interface TraceRecord {
+  plan?: PlannedDelivery[];
+  events?: { sub?: string; transport?: string; result?: string }[];
+  [k: string]: unknown;
+}
+
+export type DeliveryStateName = "acknowledged" | "pending" | "unacknowledged" | "undelivered";
+
+/**
+ * A message's delivery state, from its trace (P2PMFA alert contract, docs/alerts.md). A provider
+ * or connection receipt is never an acknowledgement: only an ack makes a message `acknowledged`.
+ * `pending`: some escalation step has not run yet. `unacknowledged`: every step has run (the
+ * escalation is exhausted), at least one reached a connection or a provider, and nobody acked.
+ * `undelivered`: every step has run and none reached anyone (refused, failed or skipped).
+ */
+export function deliveryState(t: TraceRecord, acked: boolean): { state: DeliveryStateName; delivered: number; pending: number; failed: number; skipped: number; not_sent: number } {
+  const plan = t.plan ?? [];
+  const last = new Map<string, string>();
+  for (const e of t.events ?? []) if (e.sub && e.result) last.set(e.sub, e.result);
+  let delivered = 0, pending = 0, failed = 0, skipped = 0, notSent = 0;
+  for (const d of plan) {
+    if (LIVE_TRANSPORTS.has(d.transport)) { delivered++; continue; }
+    const r = last.get(d.subscriber);
+    if (r === undefined || r === "retrying") pending++;
+    else if (r === "delivered") delivered++;
+    else if (r === "failed") failed++;
+    else if (r === "not sent") notSent++;
+    else if (r.startsWith("skipped")) skipped++;
+    else pending++;
+  }
+  const state: DeliveryStateName = acked ? "acknowledged" : pending ? "pending" : delivered ? "unacknowledged" : "undelivered";
+  return { state, delivered, pending, failed, skipped, not_sent: notSent };
+}
 const ALARM_MS = 60_000;
 const RENT_FLUSH_MICROS = 30;
 const KEEPALIVE_MS = 45_000;
@@ -436,6 +474,8 @@ export class TopicDO extends DurableObject<Env> {
       throw rpcError("invalid_message", "time must be within 5 minutes in the future and 7 days in the past");
     }
     if (env.expires !== undefined && env.expires <= nowSec) throw rpcError("invalid_message", "message has already expired");
+    // The publisher's own expiry (not the storage expiry): escalation steps never run after it.
+    const publisherExpires = env.expires;
     const time = env.time ?? nowSec;
     const retention = Math.min(meta.policy.retention_s ?? DEFAULT_RETENTION_S, MAX_RETENTION_S);
     // Storage expiry: never longer than the topic's retention from now.
@@ -511,6 +551,10 @@ export class TopicDO extends DurableObject<Env> {
     const liveAllowedIds = new Set(livePlanned.map((d) => d.subscriber));
     const liveCost = livePlanned.reduce((n, d) => n + d.cost_micros, 0);
     const queued = plan.deliveries.filter((d) => !liveAll.has(d.subscriber));
+    // The trace (and so acks and the delivery state) outlives a short retention until an hour
+    // after the last escalation step, so a late step can still be acknowledged.
+    const lastStep = queued.reduce((n, d) => Math.max(n, d.after_s), 0);
+    const traceUntil = queued.length ? Math.max(storeUntil, nowSec + lastStep + TRACE_GRACE_S) : storeUntil;
     const retentionNanos = rentNanos(PRICES, "retention_message_day", (storeUntil - nowSec) / 86400, tier);
     const retentionMicros = Math.ceil(retentionNanos / 1000);
 
@@ -612,12 +656,12 @@ export class TopicDO extends DurableObject<Env> {
         const ref = `dlv:${idKey}:${sub.id}:${ulid()}`;
         const r = await accountStub(this.env, meta.owner).reserve(d.cost_micros, ref, null, {}, d.transport === "sms" || d.transport === "voice" || d.transport === "whatsapp" ? "telephony" : null, d.sku ? `sku=${d.sku}` : undefined);
         if (!r.ok) {
-          this.trace(idKey, {}, storeUntil);
+          this.trace(idKey, {}, traceUntil);
           await this.recordDelivery(idKey, { sub: sub.id, transport: d.transport, result: "not sent", error: r.code });
           continue;
         }
         const deadline_ms = input.route.deadlineS ? nowMs + input.route.deadlineS * 1000 : undefined;
-        jobs.push({ body: { topic: meta.name, owner: meta.owner, message: env, sub: { ...sub, after_s: d.after_s }, reservation: { ref, micros: d.cost_micros }, attempt: 0, sku: d.sku, mode: input.route.mode, ...(deadline_ms ? { deadline_ms } : {}) }, delaySeconds: d.after_s || undefined });
+        jobs.push({ body: { topic: meta.name, owner: meta.owner, message: env, sub: { ...sub, after_s: d.after_s }, reservation: { ref, micros: d.cost_micros }, attempt: 0, sku: d.sku, mode: input.route.mode, ...(deadline_ms ? { deadline_ms } : {}), ...(publisherExpires !== undefined ? { expires_ms: publisherExpires * 1000 } : {}) }, delaySeconds: d.after_s || undefined });
       }
       if (jobs.length && this.env.DELIVERY) {
         // Cloudflare Queues sendBatch accepts at most 100 messages per call.
@@ -639,7 +683,7 @@ export class TopicDO extends DurableObject<Env> {
       providerCostMicros: estimatedCostMicros("publish") + estimatedCostMicros("deliver_live", livePlanned.length),
       units: 1 + livePlanned.length,
     });
-    this.trace(idKey, { published: nowMs, plan: plan.deliveries, dropped: plan.dropped, cost_micros: { publish: publishPrice, live: liveCost, queued: queuedCost, retention_nanos: retentionNanos }, publisher: caller.tokenId ?? caller.deviceId ?? caller.accountId ?? "anonymous", ...(input.transformed ? { transform: input.transformed } : {}) }, storeUntil);
+    this.trace(idKey, { published: nowMs, plan: plan.deliveries, dropped: plan.dropped, cost_micros: { publish: publishPrice, live: liveCost, queued: queuedCost, retention_nanos: retentionNanos }, publisher: caller.tokenId ?? caller.deviceId ?? caller.accountId ?? "anonymous", ...(input.transformed ? { transform: input.transformed } : {}) }, traceUntil);
     await this.ensureAlarm();
     return { message: env, created_topic: created, duplicate: false, cost_micros: callerCost, plan: caller.accountId === meta.owner ? plan.deliveries : [], dry_run: false, store_until: storeUntil };
   }
@@ -693,20 +737,30 @@ export class TopicDO extends DurableObject<Env> {
     const r = this.sql.exec<{ json: string }>("SELECT json FROM traces WHERE id = ?", id.toUpperCase()).toArray()[0];
     if (!r) return null;
     const acked = this.sql.exec<{ time: number; via: string }>("SELECT time, via FROM acks WHERE id = ?", id.toUpperCase()).toArray()[0];
-    return { id, ...JSON.parse(r.json), ack: acked ?? null };
+    const t = JSON.parse(r.json) as TraceRecord;
+    return { id, ...t, ack: acked ?? null, delivery: deliveryState(t, !!acked) };
   }
 
   /** Ack from a subscriber: only callers who can read the topic may stop escalation. */
   async ackAs(id: string, via: string, caller: Caller): Promise<RpcResult<boolean>> {
     return asResult(async () => {
       this.checkRead(caller);
-      await this.ack(id, via);
-      return true;
+      return this.ack(id, via);
     });
   }
 
-  async ack(id: string, via: string): Promise<void> {
-    this.sql.exec("INSERT OR IGNORE INTO acks (id, time, via) VALUES (?, ?, ?)", id.toUpperCase(), Date.now(), via);
+  /**
+   * Records a human acknowledgement. Only a message this topic published (still stored, or still
+   * traced) can be acked, so an id can't be acked before it is published; the first ack wins and a
+   * repeat changes nothing. Returns false for an unknown or expired id.
+   */
+  async ack(id: string, via: string): Promise<boolean> {
+    const key = id.toUpperCase();
+    const now = Math.floor(Date.now() / 1000);
+    const known = this.sql.exec("SELECT 1 FROM messages WHERE id = ? AND expires >= ? UNION ALL SELECT 1 FROM traces WHERE id = ? AND expires >= ?", key, now, key, now).toArray().length > 0;
+    if (!known) return false;
+    this.sql.exec("INSERT OR IGNORE INTO acks (id, time, via) VALUES (?, ?, ?)", key, Date.now(), via);
+    return true;
   }
 
   async markSent(ref: string): Promise<void> {

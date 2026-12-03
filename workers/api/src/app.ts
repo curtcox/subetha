@@ -735,7 +735,8 @@ app.post("/v1/ack", async (c) => {
   if (!body.topic || !isTopic(body.topic) || !body.id) throw new ApiError("bad_request", "topic and id are required");
   if (p.kind === "token" && !scopeAllows(p.scopes, "subscribe", body.topic)) throw new ApiError("forbidden", "token lacks subscribe scope for this topic");
   requireDbaGrant(p, "subscribe", body.topic);
-  unwrap(await topicStub(c.env, body.topic).ackAs(body.id, String(body.via ?? "http").slice(0, 16), callerOf(p)));
+  const known = unwrap(await topicStub(c.env, body.topic).ackAs(body.id, String(body.via ?? "http").slice(0, 16), callerOf(p)));
+  if (!known) throw new ApiError("not_found", "no such message on this topic (unknown or expired)");
   return c.json({ acked: true });
 });
 

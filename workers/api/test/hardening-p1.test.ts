@@ -82,8 +82,10 @@ describe("P1 relay flows, MCP, delivery, and policy hardening", () => {
     await SELF.fetch(`${BASE}/v1/subscriptions/${sub.id}`, {
       method: "PATCH", headers: auth(a.token), body: JSON.stringify({ paused: false }),
     });
-    const msgId = ulid();
-    await topicStub(E, "@jobreval/box").ack(msgId, "ws");
+    // Only a published message can be acked (no pre-acking an id).
+    expect(await topicStub(E, "@jobreval/box").ack(ulid(), "ws")).toBe(false);
+    const msgId = ((await (await publish("@jobreval/box", "hi", auth(a.token))).json()) as { id: string }).id;
+    expect(await topicStub(E, "@jobreval/box").ack(msgId, "ws")).toBe(true);
     const ref2 = `dlv:reval:2:${ulid()}`;
     await accountStub(E, a.account_id).reserve(100, ref2, null, {});
     const job2: DeliveryJob = {

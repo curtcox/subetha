@@ -27,6 +27,9 @@ export async function processJob(job: DeliveryJob, env: Env): Promise<"delivered
   if (job.deadline_ms && Date.now() > job.deadline_ms) {
     return skip("past deadline", "skipped_deadline");
   }
+  if (job.expires_ms && Date.now() >= job.expires_ms) {
+    return skip("message expired", "skipped_expired");
+  }
   // A retry after a successful send (bookkeeping failed, or the worker died before acking) must
   // not send again: the send is marked before any bookkeeping.
   if (await topic.wasSent(job.reservation.ref)) {

@@ -485,7 +485,7 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     const tok = c.req.query("t") ?? "";
     if (!isTopic(topic) || !timingSafeEqual(tok, await ackToken(c.env.TWILIO_AUTH_TOKEN!, topic, id))) throw new ApiError("forbidden");
     if (params.Digits === "1") {
-      await topicStub(c.env, topic).ack(id, "voice");
+      if (!(await topicStub(c.env, topic).ack(id, "voice"))) return twiml(c, "<Response><Say>This alert has expired. Goodbye.</Say></Response>");
       return twiml(c, "<Response><Say>Acknowledged. Goodbye.</Say></Response>");
     }
     return twiml(c, "<Response><Say>Not acknowledged. Goodbye.</Say></Response>");
