@@ -15,7 +15,9 @@
 // sessions for a cronly trigger (the agent_session action's result mode).
 //
 // Providers: `standard` (any Standard Webhooks sender), `anthropic`, `openai` (Standard Webhooks)
-// and `github` (X-Hub-Signature-256). Azure Event Grid and Google Pub/Sub push come next.
+// `github` (X-Hub-Signature-256) and `azure` (Event Grid: a secret header or `?code=`, its
+// validation handshakes, CloudEvents or Event Grid schema; ingest-azure.ts). Google Pub/Sub push
+// comes next.
 import type { Context, Hono } from "hono";
 import { isTopic, ulid } from "@subetha/sdk/protocol";
 import { audit } from "./accounts.ts";
@@ -24,12 +26,13 @@ import { hmacSha256Hex, timingSafeEqual } from "./crypto.ts";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, Principal } from "./types.ts";
+import { AZURE_MAX_EVENTS, allowedOrigin, azureEvents, azureSecretMatches, azureThin, azureValidationCode } from "./ingest-azure.ts";
 import { newWebhookSecret, verifyStandardWebhook } from "./vendor/devicebasedauth/standard-webhooks.js";
 
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
 type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
-export const INGEST_PROVIDERS = ["standard", "anthropic", "openai", "github"] as const;
+export const INGEST_PROVIDERS = ["standard", "anthropic", "openai", "github", "azure"] as const;
 type Provider = (typeof INGEST_PROVIDERS)[number];
 const MAX_BODY = 256 * 1024;
 const MAX_SOURCES = 50;
@@ -40,9 +43,31 @@ interface SourceRow { id: string; account_id: string; provider: Provider; topic:
 
 const publicSource = (s: SourceRow, baseUrl: string) => ({ id: s.id, provider: s.provider, topic: s.topic, name: s.name, url: `${baseUrl}/v1/ingest/${s.provider}/${s.id}`, created_at: s.created_at, last_delivery_at: s.last_delivery_at });
 
-function githubSecret(): string {
+function hexSecret(): string {
   const b = crypto.getRandomValues(new Uint8Array(32));
   return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+// GitHub and Azure take a plain shared secret (Azure's may sit in a URL, so URL-safe only); the
+// Standard Webhooks senders a `whsec_…` signing secret.
+const SECRET_RULES: Partial<Record<Provider, [RegExp, string]>> = {
+  github: [/^[\x21-\x7e]{16,256}$/, "secret must be 16-256 printable characters"],
+  azure: [/^[A-Za-z0-9._~-]{16,256}$/, "secret must be 16-256 URL-safe characters (letters, digits, . _ ~ -)"],
+};
+const secretRule = (p: Provider): [RegExp, string] => SECRET_RULES[p] ?? [/^whsec_[A-Za-z0-9+/=]{32,100}$/, "secret must be the whsec_… signing secret"];
+const makeSecret = (p: Provider) => (SECRET_RULES[p] ? hexSecret() : newWebhookSecret());
+
+/** Publish one thin event on the source's topic, once per delivery id. */
+async function publishThin(c: Context<Vars>, row: SourceRow, event: { type: string; fields: Record<string, string> }, deliveryId: string): Promise<string | null> {
+  const provider = row.provider;
+  const r = await topicStub(c.env, row.topic).publish({
+    envelope: { topic: row.topic, title: event.type, message: JSON.stringify({ source: row.id, provider, type: event.type, delivery: deliveryId.slice(0, 120), ...event.fields }), tags: ["ingest", provider, event.type.slice(provider.length + 1, provider.length + 65)] } as never,
+    caller: { accountId: row.account_id, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null },
+    autoCreateOwner: null, idempotencyKey: `ingest:${row.id}:${deliveryId.slice(0, 120)}`, bodyHash: deliveryId.slice(0, 120), dryRun: false,
+    route: { mode: "any", maxCost: null, deny: [], allow: null },
+  });
+  if (!r.ok) throw new ApiError(r.error.code, r.error.message, r.error.extra);
+  return r.value.message.id ?? null;
 }
 
 /** Verify one delivery; returns the delivery id (for de-duplication) or null. */
@@ -89,12 +114,12 @@ export function registerIngestRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     let secret: string;
     let made = false;
     if (body.secret !== undefined) {
-      const ok = typeof body.secret === "string" && (provider === "github" ? /^[\x21-\x7e]{16,256}$/.test(body.secret) : /^whsec_[A-Za-z0-9+/=]{32,100}$/.test(body.secret));
-      if (!ok) throw new ApiError("bad_request", provider === "github" ? "secret must be 16-256 printable characters" : "secret must be the whsec_… signing secret");
+      const [rule, message] = secretRule(provider);
+      if (typeof body.secret !== "string" || !rule.test(body.secret)) throw new ApiError("bad_request", message);
       secret = body.secret as string;
     } else {
       if (VENDOR_MADE_SECRET.includes(provider)) throw new ApiError("bad_request", `${provider} shows the signing secret when you add the webhook there; pass it as secret`);
-      secret = provider === "github" ? githubSecret() : newWebhookSecret();
+      secret = makeSecret(provider);
       made = true;
     }
     const count = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM ingest_sources WHERE account_id = ?").bind(accountId).first<{ n: number }>();
@@ -119,8 +144,8 @@ export function registerIngestRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const body = (await c.req.json().catch(() => ({}))) as { secret?: unknown };
     const given = typeof body.secret === "string" ? body.secret : undefined;
     if (VENDOR_MADE_SECRET.includes(row.provider) && !given) throw new ApiError("bad_request", "pass the new secret the vendor shows");
-    if (given !== undefined && !(row.provider === "github" ? /^[\x21-\x7e]{16,256}$/.test(given) : /^whsec_[A-Za-z0-9+/=]{32,100}$/.test(given))) throw new ApiError("bad_request", "invalid secret");
-    const secret = given ?? (row.provider === "github" ? githubSecret() : newWebhookSecret());
+    if (given !== undefined && !secretRule(row.provider)[0].test(given)) throw new ApiError("bad_request", "invalid secret");
+    const secret = given ?? makeSecret(row.provider);
     // The previous secret keeps working until the next rotation, so the sender can switch over.
     const secrets = [secret, (JSON.parse(row.secrets) as string[])[0]!];
     await c.env.DB.prepare("UPDATE ingest_sources SET secrets = ? WHERE id = ?").bind(JSON.stringify(secrets), row.id).run();
@@ -137,6 +162,33 @@ export function registerIngestRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     return c.json({ deleted: true });
   });
 
+  // Event Grid's CloudEvents abuse-protection handshake (app.ts lets this OPTIONS through CORS).
+  app.options("/v1/ingest/azure/:id", async (c) => {
+    const row = await c.env.DB.prepare("SELECT id FROM ingest_sources WHERE id = ? AND provider = 'azure'").bind(c.req.param("id")).first();
+    const answer = row ? allowedOrigin(c.req.raw.headers) : null;
+    if (!answer) throw new ApiError("not_found");
+    return answer;
+  });
+
+  app.post("/v1/ingest/azure/:id", async (c) => {
+    const raw = await c.req.text();
+    if (raw.length > MAX_BODY) throw new ApiError("bad_request", "delivery too large");
+    const row = await c.env.DB.prepare("SELECT * FROM ingest_sources WHERE id = ? AND provider = 'azure'").bind(c.req.param("id")).first<SourceRow>();
+    if (!row || !azureSecretMatches(new URL(c.req.url), c.req.raw.headers, JSON.parse(row.secrets) as string[])) throw new ApiError("unauthorized", "unknown source or bad signature");
+    let events: Record<string, unknown>[] | null;
+    try { events = azureEvents(JSON.parse(raw)); } catch { throw new ApiError("bad_request", "delivery is not JSON"); }
+    if (!events) throw new ApiError("bad_request", "delivery must be an event or a batch of events, each with an id");
+    const code = azureValidationCode(events);
+    if (code !== null) return c.json({ validationResponse: code });
+    if (events.length > AZURE_MAX_EVENTS) throw new ApiError("bad_request", `at most ${AZURE_MAX_EVENTS} events per delivery; lower the subscription's max events per batch`);
+    // A failure part way through makes Event Grid retry the batch; events already published are
+    // published once (their ids are the idempotency keys).
+    const ids: (string | null)[] = [];
+    for (const e of events) { const thin = azureThin(e); ids.push(await publishThin(c, row, thin, thin.id)); }
+    c.executionCtx.waitUntil(c.env.DB.prepare("UPDATE ingest_sources SET last_delivery_at = ? WHERE id = ?").bind(Date.now(), row.id).run());
+    return c.json({ ok: true, ids }, 202);
+  });
+
   app.post("/v1/ingest/:provider/:id", async (c) => {
     const provider = c.req.param("provider") as Provider;
     if (!INGEST_PROVIDERS.includes(provider)) throw new ApiError("not_found");
@@ -150,15 +202,8 @@ export function registerIngestRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     let payload: Record<string, unknown>;
     try { payload = JSON.parse(raw) as Record<string, unknown>; } catch { throw new ApiError("bad_request", "delivery is not JSON"); }
     if (!payload || typeof payload !== "object") throw new ApiError("bad_request", "delivery is not a JSON object");
-    const event = thinEvent(provider, c.req.raw.headers, payload);
-    const r = await topicStub(c.env, row.topic).publish({
-      envelope: { topic: row.topic, title: event.type, message: JSON.stringify({ source: row.id, provider, type: event.type, delivery: deliveryId.slice(0, 120), ...event.fields }), tags: ["ingest", provider, event.type.slice(provider.length + 1, provider.length + 65)] } as never,
-      caller: { accountId: row.account_id, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null },
-      autoCreateOwner: null, idempotencyKey: `ingest:${row.id}:${deliveryId.slice(0, 120)}`, bodyHash: deliveryId.slice(0, 120), dryRun: false,
-      route: { mode: "any", maxCost: null, deny: [], allow: null },
-    });
-    if (!r.ok) throw new ApiError(r.error.code, r.error.message, r.error.extra);
+    const id = await publishThin(c, row, thinEvent(provider, c.req.raw.headers, payload), deliveryId);
     c.executionCtx.waitUntil(c.env.DB.prepare("UPDATE ingest_sources SET last_delivery_at = ? WHERE id = ?").bind(Date.now(), row.id).run());
-    return c.json({ ok: true, id: r.value.message.id ?? null }, 202);
+    return c.json({ ok: true, id }, 202);
   });
 }

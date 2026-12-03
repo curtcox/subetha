@@ -91,4 +91,40 @@ describe("ingest", () => {
     expect(del.status).toBe(404);
     expect((await SELF.fetch(`${BASE}/v1/ingest-sources/${oa.body.id}`, { method: "DELETE", headers: auth(a.token) })).status).toBe(200);
   });
+  it("takes Azure Event Grid deliveries: both handshakes, the secret by header or ?code=, batches once per event id", async () => {
+    const a = await bootstrap("ingestf", 1);
+    await publish("@ingestf/graph", "init", auth(a.token));
+    const src = await source(a.token, { provider: "azure", topic: "@ingestf/graph", name: "mailbox" });
+    expect(src.status).toBe(201);
+    expect(src.body.secret).toMatch(/^[0-9a-f]{64}$/);
+    const secret = src.body.secret!;
+    // CloudEvents abuse protection: an OPTIONS naming the origin, answered by the route, not CORS.
+    const hs = await SELF.fetch(src.body.url!, { method: "OPTIONS", headers: { "webhook-request-origin": "eventgrid.azure.net" } });
+    expect(hs.status).toBe(200);
+    expect(hs.headers.get("webhook-allowed-origin")).toBe("eventgrid.azure.net");
+    expect((await SELF.fetch(`${BASE}/v1/ingest/azure/ing_nope`, { method: "OPTIONS", headers: { "webhook-request-origin": "eventgrid.azure.net" } })).status).toBe(404);
+    // Event Grid schema validation needs the secret too.
+    const validation = JSON.stringify([{ id: "v1", eventType: "Microsoft.EventGrid.SubscriptionValidationEvent", subject: "", eventTime: "2026-12-02T00:00:00Z", data: { validationCode: "512d38b6-c7b8-40c8-89fe-f46f9e9622b6" } }]);
+    expect((await SELF.fetch(src.body.url!, { method: "POST", body: validation })).status).toBe(401);
+    const validated = await SELF.fetch(`${src.body.url!}?code=${secret}`, { method: "POST", body: validation });
+    expect(await validated.json()).toEqual({ validationResponse: "512d38b6-c7b8-40c8-89fe-f46f9e9622b6" });
+    // A CloudEvents batch of Graph change notifications.
+    const graph = (id: string, changeType: string) => ({ specversion: "1.0", id, source: "/tenants/t1/applications/app1", type: `Microsoft.Graph.Message${changeType === "created" ? "Created" : "Updated"}`, subject: "Users/u1/Messages/m1", time: "2026-12-02T10:00:00Z", datacontenttype: "application/json",
+      data: { changeType, clientState: "secret-client-state", resource: "Users/u1/Messages/m1", resourceData: { subject: "Payroll", "@odata.id": "Users/u1/Messages/m1" }, subscriptionId: "sub-1", tenantId: "t1" } });
+    const batch = JSON.stringify([graph("e1", "created"), graph("e2", "updated")]);
+    const headers = { "content-type": "application/cloudevents-batch+json", "x-ingest-secret": secret };
+    const first = await SELF.fetch(src.body.url!, { method: "POST", headers, body: batch });
+    expect(first.status).toBe(202);
+    expect(((await first.json()) as { ids: string[] }).ids).toHaveLength(2);
+    expect((await SELF.fetch(src.body.url!, { method: "POST", headers, body: batch })).status).toBe(202);
+    expect((await SELF.fetch(src.body.url!, { method: "POST", headers: { "x-ingest-secret": "0".repeat(64) }, body: batch })).status).toBe(401);
+    expect((await SELF.fetch(src.body.url!, { method: "POST", headers, body: JSON.stringify([{ type: "x" }]) })).status).toBe(400);
+    expect((await SELF.fetch(src.body.url!, { method: "POST", headers, body: JSON.stringify(Array.from({ length: 101 }, (_, i) => graph(`b${i}`, "updated"))) })).status).toBe(400);
+    const events = (await recent(a.token, "@ingestf/graph")).filter((m) => m.tags?.includes("azure"));
+    expect(events.map((m) => m.title)).toEqual(["azure.Microsoft.Graph.MessageCreated", "azure.Microsoft.Graph.MessageUpdated"]);
+    expect(JSON.parse(events[0]!.message!)).toMatchObject({ provider: "azure", id: "e1", delivery: "e1", change_type: "created", resource: "Users/u1/Messages/m1", subscription_id: "sub-1", tenant_id: "t1" });
+    expect(events[0]!.message).not.toContain("secret-client-state");
+    expect(events[0]!.message).not.toContain("Payroll");
+    expect((await source(a.token, { provider: "azure", topic: "@ingestf/graph", secret: "has space in it!!" })).status).toBe(400);
+  });
 });

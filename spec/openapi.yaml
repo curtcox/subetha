@@ -2374,9 +2374,10 @@ paths:
       operationId: createIngestSource
       summary: Receive a vendor's webhooks on one of your topics
       description: |
-        `provider` is `standard` (any Standard Webhooks sender), `anthropic`, `openai` or `github`.
-        Give the returned `url` to the sender. subetha makes the secret for `standard` and `github`
-        and shows it once; for `anthropic` and `openai` pass the `whsec_…` secret their dashboard
+        `provider` is `standard` (any Standard Webhooks sender), `anthropic`, `openai`, `github` or
+        `azure` (an Event Grid webhook subscription, such as one on the partner topic Microsoft Graph
+        delivers to). Give the returned `url` to the sender. subetha makes the secret for `standard`,
+        `github` and `azure` and shows it once; for `anthropic` and `openai` pass the `whsec_…` secret their dashboard
         shows. Each verified delivery is published to `topic` (one you own, which pays as for any
         publish) as a thin event: title `<provider>.<type>`, tags `ingest` and the provider, and a
         JSON message with ids and a few fields, never the whole payload. A repeated delivery id is
@@ -2389,7 +2390,7 @@ paths:
               type: object
               required: [provider, topic]
               properties:
-                provider: { enum: [standard, anthropic, openai, github] }
+                provider: { enum: [standard, anthropic, openai, github, azure] }
                 topic: { type: string }
                 name: { type: string, maxLength: 100 }
                 secret: { type: string, description: "Write-only. Required for anthropic and openai." }
@@ -2422,10 +2423,18 @@ paths:
       tags: [hooks]
       operationId: ingestDelivery
       summary: A vendor's webhook delivery (signature checked)
-      description: Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`, 5-minute tolerance) or GitHub's `X-Hub-Signature-256`. An unknown source and a bad signature get the same 401. GitHub `ping` events answer 200 without publishing.
+      description: |
+        Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`, 5-minute
+        tolerance) or GitHub's `X-Hub-Signature-256`. Azure Event Grid sends the source's secret as
+        the `x-ingest-secret` delivery header (a static delivery attribute marked secret) or as
+        `?code=` in the endpoint URL; CloudEvents 1.0 or Event Grid schema, one event or a batch of
+        at most 100 (each published once per event id). Event Grid's `SubscriptionValidationEvent`
+        answers `{ validationResponse }`, and the CloudEvents handshake is an `OPTIONS` with
+        `WebHook-Request-Origin`, answered with `WebHook-Allowed-Origin`. An unknown source and a
+        bad signature get the same 401. GitHub `ping` events answer 200 without publishing.
       security: []
       parameters:
-        - { name: provider, in: path, required: true, schema: { enum: [standard, anthropic, openai, github] } }
+        - { name: provider, in: path, required: true, schema: { enum: [standard, anthropic, openai, github, azure] } }
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
         required: true

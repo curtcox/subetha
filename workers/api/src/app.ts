@@ -81,7 +81,8 @@ export const CORS_EXPOSE_HEADERS = "X-Cost-Microdollars, X-Balance-Microdollars,
 app.use("*", async (c, next) => {
   // CORS: the API is used from web pages with publishable tokens and through the
   // devicebasedauth.org frame (which signs requests with DBA credentials).
-  if (c.req.method === "OPTIONS") {
+  // Azure Event Grid's webhook handshake is an OPTIONS too; its route answers it (ingest.ts).
+  if (c.req.method === "OPTIONS" && !(c.req.header("webhook-request-origin") && c.req.path.startsWith("/v1/ingest/azure/"))) {
     return new Response(null, {
       status: 204,
       headers: {
