@@ -63,6 +63,7 @@ const NAV = [
   ["devices", "Devices"],
   ["static-web-apps", "Static web apps"],
   ["alerts", "Alerts & acknowledgements"],
+  ["guarded-voice", "Guarded-line voice bridge"],
   ["sdks", "SDKs & CLI"],
   ["agents", "Agents (MCP, llms.txt)"],
   ["self-hosting", "Self-hosting & gateways"],
@@ -73,6 +74,7 @@ const LEGAL = [
   ["legal/terms", "Terms of Service"],
   ["legal/privacy", "Privacy Policy"],
   ["legal/aup", "Acceptable Use Policy"],
+  ["legal/guarded-voice-consent", "Guarded-Line Voice Consent (Draft)"],
 ];
 
 const listed = new Set(NAV.map(([s]) => s));

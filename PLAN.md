@@ -171,6 +171,7 @@ Twilio, LXMF) are not configured in production yet; `GET /v1/status` shows what 
 | Static web apps through DBA | Done | Live check through DBA's frame |
 | Email, Slack, MCP | Done | Provider setup in production; a real MCP client round trip through DBA |
 | Twilio SMS/voice | Code done | **A2P 10DLC approval**; staging escalation test |
+| P2PMFA guarded-line voice bridge ([docs/guarded-voice.md](docs/guarded-voice.md)) | Code + adversarial tests done (feature-gated off by default) | Legal review of [draft consent policy](docs/legal/guarded-voice-consent.md); live consented staged-scam check |
 | Reticulum gateway | Done | Hosted deployment; Sideband round trip |
 | Discord, Telegram, Matrix, MQTT, Meshtastic/LoRa | Done (relay senders, Telegram inbound hook, MQTT & Meshtastic gateways) | Hosted gateway deployments & operator credentials in production |
 | Rust core + Swift, Kotlin, Flutter, React Native SDKs and samples | Done (CI builds) | Scripted flow on physical devices |
@@ -198,9 +199,10 @@ Clerk ↔ DBA linking, and a real Stripe top-up.
 
 - **SubEtha Chat**: a Slack-like web UI whose channels are topics, with feeds, commands, bots
   and layered channel policies. Plan and decisions in [CHAT_PLAN.md](CHAT_PLAN.md).
-- **P2PMFA guarded-line voice bridge** and **telephone-band research**: requirements in
-  [docs/p2pmfa-dependencies.md](docs/p2pmfa-dependencies.md). The voice bridge needs a reviewed
-  consent/legal policy before a hosted release.
+- **Telephone-band machine channel research**: requirements in
+  [docs/p2pmfa-dependencies.md](docs/p2pmfa-dependencies.md). (The P2PMFA guarded-line voice
+  bridge is implemented and feature-gated off by default until legal review of
+  [docs/legal/guarded-voice-consent.md](docs/legal/guarded-voice-consent.md).)
 
 ### Open questions
 

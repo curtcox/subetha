@@ -268,7 +268,7 @@ describe("deliveryState", () => {
 describe("telephony availability", () => {
   it("/v1/config says which Twilio transports can send at all", async () => {
     const r = (await (await SELF.fetch(`${BASE}/v1/config`)).json()) as { telephony: Record<string, boolean> };
-    // The test environment configures Twilio with an SMS number and a WhatsApp sender.
-    expect(r.telephony).toEqual({ sms: true, voice: true, whatsapp: true });
+    // The test environment configures Twilio with an SMS number and a WhatsApp sender; guarded voice is off by default.
+    expect(r.telephony).toEqual({ sms: true, voice: true, whatsapp: true, guarded_voice: false });
   });
 });
