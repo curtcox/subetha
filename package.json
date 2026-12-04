@@ -17,6 +17,7 @@
     "@types/node": "^22.10.0"
   },
   "pnpm": {
-    "onlyBuiltDependencies": ["esbuild", "workerd", "sharp"]
+    "onlyBuiltDependencies": ["esbuild", "workerd", "sharp"],
+    "overrides": { "ws@>=8.0.0 <8.23.0": "8.23.0" }
   }
 }
