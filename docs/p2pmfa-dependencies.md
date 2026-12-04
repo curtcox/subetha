@@ -6,23 +6,28 @@ What P2PMFA needs from SubEtha. Publishing, escalation, acks and E2EE are reused
 
 Done: the contract is [Alerts and acknowledgements](alerts.md).
 
-## Planned: guarded-line two-way voice
+## Guarded-line two-way voice
 
-Not implemented. Outbound notification plus DTMF acknowledgement is not a two-way call bridge.
-Requirements:
+Implemented and feature-gated off by default (`GUARDED_VOICE_ENABLED`) pending legal review of
+[Guarded-Line Voice Bridge Consent & Privacy Policy (Draft)](legal/guarded-voice-consent.md).
+The full contract is in [Guarded-line two-way voice bridge](guarded-voice.md):
 
-- Explicit call/session state; Twilio webhook authentication and replay protection; idempotent
-  connect/hold/join/end; fail-closed screening; abuse limits; maximum-duration prepaid cost holds;
-  cleanup on cancellation or revocation.
-- Transport consent and jurisdiction/announcement hooks: the caller and the protected person hear
-  the announcement before any transcription or model processing starts. No covert recording,
-  voiceprints or stored third-party audio by default.
-- User-owned provider credentials stored only through devicebasedauth.org's existing link pattern.
-- A reviewed consent/legal policy before a hosted release.
-- Tests: fake provider signatures, duplicate/out-of-order webhooks, failed announcements, party
-  hangup, rejected consent, hold timeout, budget exhaustion and provider outage. Acceptance is a
-  consented staged scam through the real bridge (announced, transcribed, flagged, held, runbook
-  started), with no real payment and no undisclosed recording.
+- Explicit call/session state (`created` → `announcing` → `consent_pending` → `screening` →
+  `holding` / `joined` → `ended`); Twilio webhook authentication (HMAC URL token + `X-Twilio-Signature`
+  verified via DBA or operator token) and replay + monotonic sequence protection; idempotent
+  `connect`/`hold`/`join`/`end`; fail-closed screening; abuse limits; maximum-duration prepaid
+  cost holds; cleanup on cancellation, hold timeout, budget exhaustion, or DBA revocation.
+- All-party transport consent and jurisdiction/announcement hooks: both the caller and the
+  protected person hear the disclosure announcement and press `1` before any screening,
+  transcription, or model processing can begin. No covert recording (`record="do-not-record"`),
+  no voiceprints, and no stored third-party audio or raw transcripts.
+- User-owned Twilio credentials stored only through devicebasedauth.org provider links (`lnk_…`).
+- Covered in `workers/api/test/guarded-voice.test.ts` (fake signatures, duplicate/out-of-order
+  webhooks, failed announcements, party hangup, rejected consent, hold timeout, budget exhaustion,
+  provider outage, revocation cleanup, and a consented staged scam through DBA + mock Twilio) plus
+  `scripts/guarded-voice-acceptance.mjs`.
+- **Remaining before hosted release:** legal review of the consent policy and a live consented
+  staged-scam check on real telephony once `GUARDED_VOICE_ENABLED=true` is approved.
 
 ## Research only: telephone-band machine channel
 

@@ -23,6 +23,7 @@ It speaks ntfy's wire protocol, so this works:
 | Enroll phones, Pis, browsers, and CLIs as devices | [Devices](devices.md) |
 | Add messaging and Web Push to a static web app through devicebasedauth.org | [Static web apps](static-web-apps.md) |
 | Alert a person and learn whether they responded | [Alerts and acknowledgements](alerts.md) |
+| Run a consented, fail-closed two-way guarded-line voice bridge (P2PMFA) | [Guarded-line voice bridge](guarded-voice.md) |
 | Use the SDKs (TypeScript, Python, Swift, Kotlin, Dart, React Native, Rust core), the CLI, or web components | [SDKs & CLI](sdks.md) |
 | Connect an AI agent | [Agents (MCP, llms.txt)](agents.md) |
 | Summarize, translate, classify, moderate, or ask questions of a topic's messages with your own model account | [Topic transforms](transforms.md) |

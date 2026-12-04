@@ -114,6 +114,7 @@ applications in the Clerk dashboard, so clients can register themselves.
 | `TWILIO_FROM` | A Twilio US number in E.164 (`+1…`), registered to an approved **A2P 10DLC** campaign (US SMS and voice wait on this approval). Set its "A message comes in" webhook to `https://<host>/v1/hooks/twilio/sms` (POST). |
 | `TWILIO_WHATSAPP_FROM` | Optional. Twilio WhatsApp sender (`whatsapp:+1…` or `+1…`). Point its inbound webhook to `https://<host>/v1/hooks/twilio/whatsapp` (POST). |
 | `TWILIO_API_BASE` | Optional. Leave unset in staging and production; the E2E tests set it to a local mock Twilio. |
+| `GUARDED_VOICE_ENABLED` | Optional (`"true"` / `"1"`). Feature gate for the P2PMFA guarded-line two-way voice bridge (`/v1/voice/*`). Leave unset (off) in hosted deployments until [`docs/legal/guarded-voice-consent.md`](../docs/legal/guarded-voice-consent.md) completes legal review. |
 
 ### Email
 
