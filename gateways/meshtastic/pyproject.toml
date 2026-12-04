@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling>=1.18"]
+build-backend = "hatchling.build"
+
+[project]
+name = "subetha-meshtastic-gateway"
+version = "0.1.0"
+description = "Bridges Meshtastic/LoRa nodes and channels to SubEtha topics"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+  "subetha>=0.1",
+]
+
+[project.optional-dependencies]
+# Real Meshtastic radio interface (serial, TCP, or BLE). Not needed for tests.
+radio = ["meshtastic>=2.5", "pypubsub>=4.0"]
+test = ["pytest>=8"]
+
+[project.scripts]
+subetha-meshtastic = "subetha_meshtastic.cli:main"
+
+[project.urls]
+Homepage = "https://subetha.us"
+Source = "https://github.com/curtcox/subetha"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/subetha_meshtastic"]

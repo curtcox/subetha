@@ -1,0 +1,19 @@
+relay_url = "https://subetha.us"
+token_env = "SUBETHA_TOKEN"
+
+# Radio interface: "serial" (USB), "tcp" (Wi-Fi/Ethernet node), or "ble".
+interface = "serial"
+device = "/dev/ttyUSB0"
+# tcp_host = "192.168.1.50"
+
+data_dir = "./data"
+health_port = 8080
+deliver_secret_env = "SUBETHA_DELIVER_SECRET"
+
+[[topics]]
+topic = "@alice/backcountry"
+channel = 0
+publish = true
+deliver = true
+broadcast = false
+allow = []   # optional list of "!a1b2c3d4" node ids
