@@ -57,11 +57,17 @@ export type ChatRow = {
   reply_count: number; last_reply_at: number | null;
 };
 
-type Body = Partial<Record<(typeof BODY_FIELDS)[number], unknown>> & { mentions?: string[]; deny?: string[] };
+type Body = Partial<Record<(typeof BODY_FIELDS)[number], unknown>> & { mentions?: string[]; deny?: string[]; sealed?: Record<string, unknown> };
 
 function bodyOf(env: Envelope): Body {
   const b: Body = {};
   for (const k of BODY_FIELDS) if (env[k] !== undefined) b[k] = env[k];
+  // An encrypted event's associated data (README §5) is the event as published: keep it, so
+  // members can decrypt `{ ...sealed, enc, message }` from history.
+  if (env.enc !== undefined) {
+    const { message: _m, enc: _e, sender: _s, sig: _g, hops: _h, event: _v, from: _f, ...sealed } = env as Envelope & Record<string, unknown>;
+    b.sealed = sealed;
+  }
   if (env.chat?.mentions?.length) b.mentions = env.chat.mentions;
   if (env.chat?.deny?.length) b.deny = env.chat.deny;
   return b;
@@ -103,6 +109,10 @@ export function prepareChatEvent(sql: SqlStorage, input: Envelope, caller: Calle
   const problems = validateChatEvent(env);
   if (problems.length) throw rpcError("invalid_message", problems.join("; "));
   const c = env.chat!;
+  // An encrypted room (spec/chat.md §5) takes content only as ciphertext; any other room only in the clear.
+  if (access.encrypted) {
+    if ((c.kind === "post" || c.kind === "reply" || c.kind === "edit") && env.enc === undefined) throw rpcError("encryption_required", `this room is end-to-end encrypted: a ${c.kind} must be encrypted with the room's key`);
+  } else if (env.enc !== undefined) throw rpcError("invalid_message", "this room isn't end-to-end encrypted: post in the clear");
   // A command topic takes its handler's responses to commands run in the last half hour.
   if (access.kind === "command") {
     if (c.kind !== "response") throw rpcError("invalid_message", "chat: a command topic takes responses (the relay publishes the commands)");

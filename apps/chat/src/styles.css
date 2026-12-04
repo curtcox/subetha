@@ -287,3 +287,5 @@ button.link.opt { color: var(--mention); }
 .snippet { display: block; overflow-wrap: anywhere; }
 .snippet mark { background: var(--mention-bg); color: inherit; border-radius: 2px; padding: 0 1px; }
 .badge.archived { margin-left: 2px; }
+.badge.e2ee { color: var(--fg); border-color: var(--ok); white-space: nowrap; }
+.key-waiting { margin: 0; padding: 12px 16px; border-top: 1px solid var(--line); }

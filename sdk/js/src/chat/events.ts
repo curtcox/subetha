@@ -92,7 +92,9 @@ export function validateChatEvent(env: Envelope, opts: ChatCheckOptions = {}): s
     if (present(c.deny)) errs.push(`chat: ${kind} has no deny`);
     if (hasFiles(env)) errs.push(`chat: ${kind} has no attachments`);
     if (kind === "react" || kind === "unreact") {
-      if (!encrypted && !isReaction(env.message)) errs.push(`chat: ${kind} message must be one emoji`);
+      // Reactions stay in the clear, like threads and pins, so the relay can count them (spec/chat.md §5).
+      if (encrypted) errs.push(`chat: ${kind} is never encrypted`);
+      else if (!isReaction(env.message)) errs.push(`chat: ${kind} message must be one emoji`);
     } else if (present(env.message) || present(env.title)) {
       errs.push(`chat: ${kind} has no message or title`);
     }

@@ -11,3 +11,4 @@ export * from "./slack.ts";
 export * from "./html.ts";
 export * from "./complete.ts";
 export * from "./search.ts";
+export * from "./e2ee.ts";

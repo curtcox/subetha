@@ -20,7 +20,7 @@ describe("chat names", () => {
     for (const n of v.invalid_channel_names) expect(() => chat.channelTopic("acme", n), n).toThrow();
   });
   it("dm topics", async () => {
-    for (const c of v.dm) expect(await chat.dmTopic(c.workspace, c.accounts)).toBe(c.topic);
+    for (const c of v.dm) expect(await chat.dmTopic(c.workspace, c.accounts, { encrypted: !!c.encrypted })).toBe(c.topic);
   });
   it("parse", () => {
     for (const c of v.parse) expect(chat.parseChatTopic(c.topic), c.topic).toEqual(c.chat);

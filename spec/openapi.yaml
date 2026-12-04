@@ -3237,12 +3237,13 @@ paths:
       operationId: chatCreateChannel
       summary: Create a channel
       description: |
-        Creates topic `@ws/c_<name>`. Privacy is fixed at creation.
+        Creates topic `@ws/c_<name>`. Privacy, and whether it is end-to-end encrypted (spec/chat.md §5;
+        encrypted channels are private), are fixed at creation.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, properties: { name: { type: string, pattern: "^[a-z](?:[a-z0-9_-]{0,60}[a-z0-9])?$" }, private: { type: boolean, default: false }, description: { type: string, maxLength: 1024 }, topic_line: { type: string, maxLength: 256 }, guidelines: { type: string, maxLength: 8192 } } }
+            schema: { type: object, properties: { name: { type: string, pattern: "^[a-z](?:[a-z0-9_-]{0,60}[a-z0-9])?$" }, private: { type: boolean, default: false }, encrypted: { type: boolean, default: false, description: "End-to-end encrypted (spec/chat.md §5): content must arrive encrypted; search, feeds, webhooks, commands and AI are off." }, description: { type: string, maxLength: 1024 }, topic_line: { type: string, maxLength: 256 }, guidelines: { type: string, maxLength: 8192 } } }
       responses:
         "201":
           description: The channel.
@@ -3374,12 +3375,13 @@ paths:
       summary: Open a DM
       description: |
         The DM shared by you and `members` (0–31 other handles); the same members always get the same
-        topic `@ws/d_<id>` (spec/chat.md §2).
+        topic `@ws/d_<id>` (spec/chat.md §2). `encrypted` opens their end-to-end encrypted DM, a
+        separate room (spec/chat.md §5).
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, properties: { members: { type: array, maxItems: 31, items: { type: string } } } }
+            schema: { type: object, properties: { members: { type: array, maxItems: 31, items: { type: string } }, encrypted: { type: boolean, default: false } } }
       responses:
         "201":
           description: The DM.
@@ -3387,6 +3389,59 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ChatDm" }
         "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/me/devices:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatListDevices
+      summary: Your devices for encrypted rooms
+      description: The devices you registered in this workspace (spec/chat.md §5.1).
+      responses:
+        "200":
+          description: Devices.
+          content:
+            application/json:
+              schema: { type: object, properties: { devices: { type: array, items: { $ref: "#/components/schemas/ChatDevice" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/me/devices/{device}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - { name: device, in: path, required: true, description: "A device id (README §1.3): its Ed25519 public key.", schema: { type: string, pattern: "^dev_[a-z2-7]{52}$" } }
+    put:
+      tags: [chat]
+      operationId: chatAddDevice
+      summary: Register a device for encrypted rooms
+      description: |
+        Members seal room keys to the devices registered here (spec/chat.md §5.1). `proof` is the
+        device's Ed25519 signature (base64url) of `"subetha-chat-device-v1\n" + ws + "\n" + account
+        id + "\n" + device id`. At most 10 per member; registering again renames it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [proof], properties: { proof: { type: string }, name: { type: string, maxLength: 128 } } }
+      responses:
+        "200":
+          description: The device.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatDevice" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatRemoveDevice
+      summary: Remove a device
+      description: Removes it and every room key sealed to it.
+      responses:
+        "200":
+          description: Removed.
+          content:
+            application/json:
+              schema: { type: object, properties: { removed: { type: boolean } } }
         "404": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/uploads:
     parameters:
@@ -4359,6 +4414,48 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}/keys:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+    get:
+      tags: [chat]
+      operationId: chatRoomKeysChannel
+      summary: The room's key directory (encrypted rooms)
+      description: |
+        The room keys sealed to your devices, newest first, and every member's devices with the key
+        ids each holds: whom to seal a key to (spec/chat.md §5.1). Rotate (make a new key) when the
+        newest is older than `rotate_after`: someone left since. Members only.
+      responses:
+        "200":
+          description: The directory.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatRoomKeys" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [chat]
+      operationId: chatPutRoomKeysChannel
+      summary: Share room keys
+      description: |
+        Stores keys you sealed (README §5.1) for this room's topic to devices of its members; the
+        relay can't open them. Re-sealing a key id to a device replaces it. A room keeps its newest
+        50 key ids.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [keys], properties: { keys: { type: array, minItems: 1, maxItems: 200, items: { $ref: "#/components/schemas/WrappedKey" } } } }
+      responses:
+        "200":
+          description: Stored.
+          content:
+            application/json:
+              schema: { type: object, properties: { stored: { type: integer } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/channels/{c}/export:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -4473,7 +4570,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, properties: { message: { type: string }, title: { type: string }, content_type: { type: string, enum: [text/plain, text/x-subetha-markdown] }, attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } } } }
+            schema: { type: object, properties: { message: { type: string }, title: { type: string }, content_type: { type: string, enum: [text/plain, text/x-subetha-markdown] }, attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } }, envelope: { $ref: "#/components/schemas/Envelope", description: "An edit of this message you built (encrypted rooms: required)." } } }
       responses:
         "200":
           description: The edit event.
@@ -4561,6 +4658,48 @@ paths:
               schema: { $ref: "#/components/schemas/Envelope" }
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/dms/{dm}/keys:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Dm"
+    get:
+      tags: [chat]
+      operationId: chatRoomKeysDm
+      summary: The room's key directory (encrypted rooms)
+      description: |
+        The room keys sealed to your devices, newest first, and every member's devices with the key
+        ids each holds: whom to seal a key to (spec/chat.md §5.1). Rotate (make a new key) when the
+        newest is older than `rotate_after`: someone left since. Members only.
+      responses:
+        "200":
+          description: The directory.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatRoomKeys" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [chat]
+      operationId: chatPutRoomKeysDm
+      summary: Share room keys
+      description: |
+        Stores keys you sealed (README §5.1) for this room's topic to devices of its members; the
+        relay can't open them. Re-sealing a key id to a device replaces it. A room keeps its newest
+        50 key ids.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [keys], properties: { keys: { type: array, minItems: 1, maxItems: 200, items: { $ref: "#/components/schemas/WrappedKey" } } } }
+      responses:
+        "200":
+          description: Stored.
+          content:
+            application/json:
+              schema: { type: object, properties: { stored: { type: integer } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/dms/{dm}/export:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -4675,7 +4814,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, properties: { message: { type: string }, title: { type: string }, content_type: { type: string, enum: [text/plain, text/x-subetha-markdown] }, attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } } } }
+            schema: { type: object, properties: { message: { type: string }, title: { type: string }, content_type: { type: string, enum: [text/plain, text/x-subetha-markdown] }, attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } }, envelope: { $ref: "#/components/schemas/Envelope", description: "An edit of this message you built (encrypted rooms: required)." } } }
       responses:
         "200":
           description: The edit event.
@@ -5359,6 +5498,7 @@ components:
         archived: { type: boolean }
         member: { type: boolean, description: You joined it. }
         member_count: { type: integer, description: Members who can read it. }
+        encrypted: { type: boolean, description: "End-to-end encrypted (spec/chat.md §5)." }
         opt_ins: { type: array, items: { type: string }, description: "Mechanisms the channel enabled with consent: joining means accepting them (spec/chat.md §6)." }
     ChatDm:
       type: object
@@ -5367,6 +5507,32 @@ components:
         topic: { type: string }
         members: { type: array, items: { type: string } }
         created_at: { type: integer }
+        encrypted: { type: boolean, description: "End-to-end encrypted (spec/chat.md §5)." }
+    ChatDevice:
+      type: object
+      properties:
+        device: { type: string }
+        name: { type: string }
+        created_at: { type: integer }
+    ChatRoomKeys:
+      type: object
+      properties:
+        room: { type: string }
+        topic: { type: string }
+        rotate_after: { type: [integer, "null"], description: "Milliseconds since the epoch: rotate when the newest key is older." }
+        keys:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/WrappedKey"
+              - { type: object, properties: { by: { type: [string, "null"], description: Who sealed it. }, created_at: { type: integer } } }
+        members:
+          type: array
+          items:
+            type: object
+            properties:
+              handle: { type: string }
+              devices: { type: array, items: { type: object, properties: { device: { type: string }, name: { type: string }, kids: { type: array, items: { type: string } } } } }
     ChatLevel: { type: string, enum: [follow, mute, ignore] }
     ChatRoomUnread:
       type: object
@@ -5406,6 +5572,7 @@ components:
     ChatPostRequest:
       type: object
       properties:
+        envelope: { $ref: "#/components/schemas/Envelope", description: "A post or reply you built (encrypted, carrying its own id and time; or signed), published as it is. Required in encrypted rooms (spec/chat.md §5); the other fields are then ignored." }
         message: { type: string }
         content_type: { type: string, enum: [text/plain, text/x-subetha-markdown], default: text/x-subetha-markdown }
         title: { type: string }
@@ -5435,6 +5602,7 @@ components:
         attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } }
         attachment: { $ref: "#/components/schemas/Attachment" }
         enc: { type: object }
+        sealed: { type: object, description: "Encrypted messages: the rest of the event as published; decrypt `{ ...sealed, enc, message }` (spec/chat.md §5)." }
         mentions: { type: array, items: { type: string } }
         deny: { type: array, items: { type: string }, description: Mechanisms the message turned off for itself. }
         reply_count: { type: integer }
@@ -5715,6 +5883,7 @@ components:
             - not_found
             - conflict
             - consent_required
+            - encryption_required
             - rate_limited
             - internal
             - provider_unavailable

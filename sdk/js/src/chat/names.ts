@@ -43,15 +43,16 @@ export function commandTopic(workspace: string, command: string): string {
 
 /**
  * The direct-message topic for a set of accounts: `d_` + the first 26 base32 characters of
- * SHA-256("subetha-dm-v1\n" + workspace + "\n" + sorted unique account ids joined by "\n").
+ * SHA-256("subetha-dm-v1\n" + workspace + "\n" + sorted unique account ids joined by "\n"); an
+ * end-to-end encrypted DM (`encrypted`) hashes "subetha-dm-e2ee-v1" instead, so it is a different room.
  * The same members always get the same topic.
  */
-export async function dmTopic(workspace: string, accountIds: string[]): Promise<string> {
+export async function dmTopic(workspace: string, accountIds: string[], o: { encrypted?: boolean } = {}): Promise<string> {
   if (!WORKSPACE_RE.test(workspace)) throw bad("workspace", workspace);
   const ids = [...new Set(accountIds)].sort();
   if (ids.length < 1 || ids.length > 32) throw new Error("a DM has 1 to 32 members");
   for (const id of ids) if (!ACCOUNT_ID_RE.test(id)) throw bad("account id", id);
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", utf8.encode(`subetha-dm-v1\n${workspace}\n${ids.join("\n")}`) as BufferSource));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", utf8.encode(`${o.encrypted ? "subetha-dm-e2ee-v1" : "subetha-dm-v1"}\n${workspace}\n${ids.join("\n")}`) as BufferSource));
   return `@${workspace}/d_${base32Encode(digest).slice(0, 26)}`;
 }
 

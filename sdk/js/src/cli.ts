@@ -27,7 +27,7 @@ interface Io {
   /** LAN shim (Node only): see edge/lan-node.ts. */
   startLan?: (node: GossipNode, onMessage: (e: Envelope) => void, opts?: LanOptions) => Promise<LanHandle>;
 }
-export interface Config { baseUrl?: string; token?: string; deviceSeed?: string; deviceId?: string }
+export interface Config { baseUrl?: string; token?: string; deviceSeed?: string; deviceId?: string; /** This machine's key for encrypted chat rooms (spec/chat.md §5.1). */ chatDeviceSeed?: string }
 
 const HELP = `subetha — send and receive messages over any transport (https://subetha.us)
 
@@ -345,7 +345,17 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
         throw new Error("usage: subetha token create|list|revoke");
       }
       case "chat":
-        return await chatCommand(client, pos, flags, io, readStdin);
+        return await chatCommand(client, pos, flags, {
+          ...io,
+          // Encrypted rooms: this machine's chat device key, made on first use and kept in the config.
+          chatSeed: async () => {
+            const now = await io.readConfig();
+            if (now.chatDeviceSeed) return base64urlDecode(now.chatDeviceSeed);
+            const key = await generateDeviceKey();
+            await io.writeConfig({ ...now, chatDeviceSeed: base64urlEncode(key.seed!) });
+            return key.seed!;
+          },
+        }, readStdin);
       default:
         io.err(`unknown command: ${cmd}\n\n${HELP}`);
         return 1;

@@ -8,6 +8,7 @@ import { isWorkspace, registerChatRoutes } from "./chat/routes.ts";
 import { registerCommandRoutes } from "./chat/commands.ts";
 import { registerIntegrationRoutes } from "./chat/integrations.ts";
 import { registerHistoryRoutes } from "./chat/history.ts";
+import { registerE2eeRoutes } from "./chat/e2ee.ts";
 import { Hono, type Context } from "hono";
 import { canonicalize, COVERED_REQUEST_HEADERS, isTopic, validateEnvelope, ulid, type Envelope, type Json } from "@subetha/sdk/protocol";
 import { actionPriceMicros, topupSplit, tierFor, type PriceTable } from "@subetha/pricing";
@@ -62,7 +63,7 @@ app.onError((err, c) => {
   // Balance refusals name where to add credit (DBA spec/conventions.md, J8).
   if (e instanceof ApiError && e.status === 402 && !e.extra.links) e = new ApiError(e.code, e.message, { ...e.extra, links: { deposit: `${c.env.BASE_URL || "https://subetha.us"}/console/#tab=billing` } });
   if (e instanceof ApiError) {
-    const headers: Record<string, string> = e.code === "rate_limited" ? { "retry-after": "60" } : {};
+    const headers: Record<string, string> = e.code === "rate_limited" ? { "retry-after": String(typeof e.extra.retry_after_s === "number" ? e.extra.retry_after_s : 60) } : {};
     // MCP clients discover the authorization server from this challenge (RFC 9728), and
     // error="invalid_token" tells an OAuth client to refresh or sign in again.
     const url = new URL(c.req.url);
@@ -783,6 +784,7 @@ registerChatRoutes(app, principal, (c, parsed) => doPublish(c, parsed));
 registerCommandRoutes(app, principal);
 registerIntegrationRoutes(app, principal);
 registerHistoryRoutes(app, principal);
+registerE2eeRoutes(app, principal);
 registerIngestRoutes(app, principal);
 registerPaymentRoutes(app, principal);
 registerKeyRoutes(app, principal);

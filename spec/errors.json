@@ -17,6 +17,7 @@
   "not_found": { "http": 404, "description": "No such resource." },
   "conflict": { "http": 409, "description": "Resource already exists or idempotency key reused with a different body." },
   "consent_required": { "http": 409, "description": "Joining needs accepting the opt-in mechanisms listed in mechanisms (spec/chat.md §6)." },
+  "encryption_required": { "http": 400, "description": "The room is end-to-end encrypted (spec/chat.md §5): content must arrive encrypted, and features that read content (search, feeds, webhooks, commands, link previews, AI) are off there." },
   "rate_limited": { "http": 429, "description": "Rate or burst limit reached. Retry-After is set." },
   "internal": { "http": 500, "description": "Unexpected error." },
   "provider_unavailable": { "http": 503, "description": "An upstream provider is unavailable." }

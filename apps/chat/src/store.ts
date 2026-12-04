@@ -1,10 +1,10 @@
 // App state (Preact signals) and the actions that change it. Components read the signals and
 // call the actions; nothing else talks to the relay.
 import { batch, computed, signal } from "@preact/signals";
-import { SubEtha, type Envelope, type Subscription } from "@subetha/sdk";
-import { ChatClient, parseCommandLine, type ChatChannel, type ChatCommand, type ChatCommandResult, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchResult, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
+import { SubEtha, base64urlDecode, base64urlEncode, deviceKeyFromSeed, generateDeviceKey, type DeviceKey, type Envelope, type Subscription } from "@subetha/sdk";
+import { ChatClient, ChatEncryption, parseCommandLine, type ChatChannel, type ChatCommand, type ChatCommandResult, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchResult, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
 import type { Attachment } from "@subetha/sdk";
-import { bumpReplies, merge, replace, upsert, viewOf } from "./messages.ts";
+import { bumpReplies, merge, replace, upsert, viewOf as view } from "./messages.ts";
 import { parseRoute, roomKey, roomTopic, routePath, sameRoom, type Route } from "./route.ts";
 
 export const TOKEN_KEY = "subetha.token";
@@ -103,6 +103,88 @@ function api(): ChatClient {
   return chat;
 }
 
+// ---------- end-to-end encrypted rooms (spec/chat.md §5) ----------
+// This browser profile is a chat device: an Ed25519 key kept in localStorage, registered with each
+// workspace whose encrypted rooms it opens. Members' clients seal each room's key to it.
+
+export const DEVICE_KEY = "subetha.chatDevice";
+/** A message shown decrypted (it came encrypted), or one this device holds no key for. */
+export type Shown = ChatMessage & { e2ee?: boolean; undecryptable?: boolean };
+/** The open room's key: none (not encrypted), waiting (not given one yet) or ready. */
+export const roomKeyState = signal<"none" | "waiting" | "ready">("none");
+
+let device: Promise<DeviceKey> | null = null;
+const crypts = new Map<string, Promise<ChatEncryption>>();
+let keyTimer: ReturnType<typeof setTimeout> | undefined;
+
+function chatDevice(): Promise<DeviceKey> {
+  device ??= (async () => {
+    const saved = load(DEVICE_KEY);
+    if (saved) { try { return await deviceKeyFromSeed(base64urlDecode(saved)); } catch { /* replaced below */ } }
+    const k = await generateDeviceKey();
+    store(DEVICE_KEY, base64urlEncode(k.seed!));
+    return k;
+  })();
+  return device;
+}
+
+function e2eeFor(ws: string): Promise<ChatEncryption> {
+  let p = crypts.get(ws);
+  if (!p) {
+    p = (async () => {
+      const e = new ChatEncryption(api(), ws, await chatDevice());
+      await e.register(`Browser (${navigator.platform || "web"})`);
+      return e;
+    })();
+    p.catch(() => crypts.delete(ws));
+    crypts.set(ws, p);
+  }
+  return p;
+}
+
+/** Whether a room is end-to-end encrypted (from the workspace's directory). */
+export function isEncrypted(r: ChatRoom): boolean {
+  const w = workspace.value;
+  if (!w) return false;
+  return "channel" in r ? !!w.channels.find((c) => c.name === r.channel)?.encrypted : !!w.dms.find((d) => d.id === r.dm)?.encrypted;
+}
+
+/** Messages as the viewer reads them: encrypted ones decrypted with the keys this device holds. */
+async function opened(ws: string, r: ChatRoom, messages: ChatMessage[]): Promise<Shown[]> {
+  if (!messages.some((m) => m.enc !== undefined)) return messages;
+  const e = await e2eeFor(ws);
+  return (await e.decrypt(r, messages)).map((m, i) => (messages[i]!.enc !== undefined && !m.undecryptable ? { ...m, e2ee: true } : m));
+}
+
+/**
+ * Opens the room's keys (making the first one, or a new one after someone left) and seals them
+ * to members' devices that lack them; checks again while the room is open, so members who join
+ * get the key and a device still waiting for one gets it.
+ */
+async function prepareKeys(ws: string, r: ChatRoom): Promise<void> {
+  clearTimeout(keyTimer);
+  const key = roomKey(ws, r);
+  const here = () => !!room.value && roomKey(room.value.ws, room.value.room) === key;
+  let state: "waiting" | "ready" = "waiting";
+  try {
+    state = (await (await e2eeFor(ws)).ready(r)) ? "ready" : "waiting";
+  } catch (e) { fail(e); }
+  if (!here()) return;
+  const was = roomKeyState.value;
+  roomKeyState.value = state;
+  // A key arrived: read what was waiting for it.
+  if (was === "waiting" && state === "ready") await redecrypt(ws, r);
+  keyTimer = setTimeout(() => { if (here()) void prepareKeys(ws, r); }, state === "waiting" ? 3000 : 30_000);
+}
+
+async function redecrypt(ws: string, r: ChatRoom) {
+  const cur = room.value;
+  if (!cur) return;
+  const open = async (list: Shown[]) => Promise.all(list.map(async (m) => (m.undecryptable ? (await api().message(ws, r, m.id).then((x) => opened(ws, r, [x])).catch(() => [m]))[0]! : m)));
+  room.value = { ...cur, messages: await open(cur.messages) };
+  if (thread.value) thread.value = { ...thread.value, messages: await open(thread.value.messages) };
+}
+
 // ---------- session ----------
 
 export async function start() {
@@ -118,6 +200,7 @@ export async function start() {
 async function connect(t: string): Promise<boolean> {
   se = new SubEtha({ baseUrl: location.origin, token: t });
   chat = new ChatClient(se);
+  crypts.clear();
   try {
     const a = await se.account();
     const list = await chat.workspaces();
@@ -148,6 +231,8 @@ export async function signIn(t: string) {
 
 export function signOut() {
   closeLive();
+  clearTimeout(keyTimer);
+  crypts.clear();
   store(TOKEN_KEY, null);
   batch(() => {
     token.value = null;
@@ -394,11 +479,11 @@ export async function createInvite(): Promise<string | null> {
   } catch (e) { fail(e); return null; }
 }
 
-export async function createChannel(o: { name: string; private: boolean; description?: string }) {
+export async function createChannel(o: { name: string; private: boolean; encrypted?: boolean; description?: string }) {
   const w = workspace.value;
   if (!w) return;
   try {
-    const ch = await api().createChannel(w.ws, { name: o.name.replace(/^#/, "").trim().toLowerCase(), private: o.private, ...(o.description ? { description: o.description } : {}) });
+    const ch = await api().createChannel(w.ws, { name: o.name.replace(/^#/, "").trim().toLowerCase(), private: o.private || !!o.encrypted, ...(o.encrypted ? { encrypted: true } : {}), ...(o.description ? { description: o.description } : {}) });
     await refreshWorkspace();
     navigate({ view: "room", ws: w.ws, room: { channel: ch.name } });
   } catch (e) { fail(e); }
@@ -430,11 +515,11 @@ export async function leaveChannel(name: string) {
   } catch (e) { fail(e); }
 }
 
-export async function openDm(handles: string[]) {
+export async function openDm(handles: string[], o: { encrypted?: boolean } = {}) {
   const w = workspace.value;
   if (!w) return;
   try {
-    const dm = await api().openDm(w.ws, handles.map((h) => h.replace(/^@/, "").trim().toLowerCase()).filter(Boolean));
+    const dm = await api().openDm(w.ws, handles.map((h) => h.replace(/^@/, "").trim().toLowerCase()).filter(Boolean), o.encrypted ? { encrypted: true } : {});
     await refreshWorkspace();
     navigate({ view: "room", ws: w.ws, room: { dm: dm.id } });
   } catch (e) { fail(e); }
@@ -446,6 +531,8 @@ const PAGE = 50;
 
 async function openRoom(ws: string, r: ChatRoom, around?: string) {
   closeLive();
+  clearTimeout(keyTimer);
+  roomKeyState.value = "none";
   const key = roomKey(ws, r);
   room.value = { ws, room: r, messages: [], hasMore: false, hasNewer: false, loading: true, live: false };
   roomPolicy.value = null; webhooks.value = null;
@@ -483,6 +570,10 @@ async function openRoom(ws: string, r: ChatRoom, around?: string) {
     messages = page.messages;
     hasMore = page.has_more;
   }
+  if (isEncrypted(r)) {
+    await prepareKeys(ws, r);
+    messages = await opened(ws, r, messages).catch(() => messages);
+  }
   if (roomKey(room.value?.ws ?? "", room.value?.room ?? r) !== key) return;
   room.value = { ...room.value!, messages, hasMore, hasNewer, loading: false };
   goLive(ws, r);
@@ -494,8 +585,9 @@ export async function loadOlder() {
   if (!r || !r.hasMore || !r.messages.length) return;
   try {
     const page = await api().history(r.ws, r.room, { before: r.messages[0]!.id, limit: PAGE });
+    const older = await opened(r.ws, r.room, page.messages);
     if (room.value !== r && room.value?.messages[0]?.id !== r.messages[0]?.id) return;
-    room.value = { ...room.value!, messages: merge(page.messages, room.value!.messages), hasMore: page.has_more };
+    room.value = { ...room.value!, messages: merge(older, room.value!.messages), hasMore: page.has_more };
   } catch (e) { fail(e); }
 }
 
@@ -521,7 +613,7 @@ export async function openThread(root: string) {
     // Threads are short; page through them oldest-last until the root comes back.
     for (let i = 0; i < 10; i++) {
       const page = await api().history(r.ws, r.room, { thread: root, limit: 100, ...(before ? { before } : {}) });
-      messages = merge(page.messages, messages);
+      messages = merge(await opened(r.ws, r.room, page.messages), messages);
       if (!page.has_more || !page.messages.length) break;
       before = page.messages[0]!.id;
     }
@@ -567,9 +659,20 @@ function goLive(ws: string, r: ChatRoom) {
 }
 
 async function onLive(key: string, env: Envelope) {
-  const r = room.value;
+  let r = room.value;
   const c = env.chat;
   if (!r || roomKey(r.ws, r.room) !== key || !c || !env.id) return;
+  let e2ee = false;
+  if (env.enc !== undefined && (c.kind === "post" || c.kind === "reply")) {
+    // Encrypted: open it with this device's keys (a key made since needs fetching first).
+    const e = await e2eeFor(r.ws);
+    let open = await e.decryptEnvelope(env);
+    if (!open) { await e.refresh(r.room).catch(() => {}); open = await e.decryptEnvelope(env); }
+    if (open) { env = open; e2ee = true; }
+    r = room.value;
+    if (!r || roomKey(r.ws, r.room) !== key) return;
+  }
+  const viewOf = (x: Envelope): Shown => (e2ee ? { ...view(x), e2ee: true } : view(x));
   switch (c.kind) {
     case "post":
     case "system":
@@ -604,7 +707,8 @@ async function refreshMessage(id: string) {
   const inThread = !!thread.value?.messages.some((m) => m.id === id);
   if (!inRoom && !inThread) return;
   try {
-    const m = await api().message(r.ws, r.room, id);
+    const [m] = await opened(r.ws, r.room, [await api().message(r.ws, r.room, id)]);
+    if (!m) return;
     if (room.value && roomKey(room.value.ws, room.value.room) === roomKey(r.ws, r.room)) room.value = { ...room.value, messages: replace(room.value.messages, m) };
     if (thread.value) thread.value = { ...thread.value, messages: replace(thread.value.messages, m) };
   } catch { /* gone past retention */ }
@@ -617,9 +721,21 @@ export async function send(text: string, o: { thread?: string; broadcast?: boole
   const r = room.value;
   const files = o.attachments?.length ? o.attachments : undefined;
   if (!r || (!text.trim() && !files)) return false;
+  const encrypted = isEncrypted(r.room);
   // A message starting with /name runs a command (Slack-style); "//" posts a literal slash.
-  if (!files && parseCommandLine(text.trim())) return runCommand(text.trim(), o.thread);
+  if (!files && parseCommandLine(text.trim())) {
+    if (encrypted) { say("Commands are off in encrypted rooms: the relay would read them. Start with // to post a slash.", true); return false; }
+    return runCommand(text.trim(), o.thread);
+  }
   if (text.startsWith("//")) text = text.slice(1);
+  if (encrypted) {
+    if (files) { say("Files can't be sent to encrypted rooms from the web app yet.", true); return false; }
+    try {
+      const env = await (await e2eeFor(r.ws)).post(r.room, text, { ...(o.thread ? { thread: o.thread } : {}), ...(o.broadcast ? { broadcast: true } : {}) });
+      void onLive(roomKey(r.ws, r.room), env);
+      return true;
+    } catch (e) { fail(e); return false; }
+  }
   // The relay enforces policy; this only explains it before a round trip.
   const blocked = broadMentions(text).map((id) => mechanism(id)).find((m) => m && !m.applies);
   if (blocked) { say(blocked.reason ?? `${blocked.title} is off here`, true); return false; }
@@ -668,7 +784,12 @@ export async function runCommand(line: string, threadId?: string): Promise<boole
 export async function edit(id: string, text: string): Promise<boolean> {
   const r = room.value;
   if (!r) return false;
-  try { await api().edit(r.ws, r.room, id, text); await refreshMessage(id); return true; } catch (e) { fail(e); return false; }
+  try {
+    if (isEncrypted(r.room)) await (await e2eeFor(r.ws)).edit(r.room, id, text);
+    else await api().edit(r.ws, r.room, id, text);
+    await refreshMessage(id);
+    return true;
+  } catch (e) { fail(e); return false; }
 }
 
 export async function remove(id: string) {

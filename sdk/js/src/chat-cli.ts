@@ -1,7 +1,8 @@
 // `subetha chat …`: run a SubEtha Chat workspace from the terminal (CHAT_PLAN.md §8).
 import { ChatClient, type ChatMessage, type ChatRoom } from "./chat/client.ts";
-import type { SubEtha } from "./client.ts";
-import type { Envelope } from "./protocol/index.ts";
+import { ChatEncryption } from "./chat/e2ee.ts";
+import { SubEthaError, type SubEtha } from "./client.ts";
+import { deviceKeyFromSeed, type Envelope } from "./protocol/index.ts";
 
 export const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and messages
 
@@ -13,9 +14,9 @@ export const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and
   subetha chat join WS CODE [--handle H] [--name N] [--agent A] [--accept MECH[,MECH…]]
   subetha chat members WS
   subetha chat channels WS
-  subetha chat channel create WS NAME [--private] [--description D] [--topic-line T]
+  subetha chat channel create WS NAME [--private | --encrypted] [--description D] [--topic-line T]
   subetha chat channel join|leave ROOM [--accept MECH,…] | channel add ROOM HANDLE | channel archive ROOM
-  subetha chat dm WS HANDLE[,HANDLE…] [MESSAGE]   open (and post to) a DM
+  subetha chat dm WS HANDLE[,HANDLE…] [MESSAGE] [--encrypted]   open (and post to) a DM
   subetha chat post ROOM [MESSAGE] [--thread ID] [--broadcast] [--plain] [--file PATH[,PATH…]]
   subetha chat reply ROOM ID [MESSAGE]
   subetha chat history ROOM [--limit N] [--before ID] [--after ID] [--json]
@@ -25,6 +26,11 @@ export const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and
   subetha chat tail ROOM                         follow a room live (its topic's stream)
   subetha chat upload WS FILE                     upload a file to attach to a later post
   subetha chat emoji WS | emoji add WS NAME FILE | emoji remove WS NAME   custom emoji
+
+  End-to-end encrypted rooms (spec/chat.md §5): post, reply, edit, history and thread encrypt and
+  decrypt with this machine's chat device key (made on first use, kept in the config).
+  subetha chat keys ROOM                          get the room's key, and share it with members' devices
+  subetha chat devices WS | device remove WS ID   devices registered for encrypted rooms
 
   Search and export (spec/chat.md §10):
   subetha chat search WS QUERY… [--relevant] [--limit N] [--cursor C] [--json]
@@ -72,6 +78,8 @@ export const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and
 type Flags = Record<string, string | true>;
 interface ChatIo {
   out: (s: string) => void;
+  /** A persistent 32-byte seed for this machine's chat device key (encrypted rooms). */
+  chatSeed?: () => Promise<Uint8Array>;
   readFile?: (path: string) => Promise<{ name: string; bytes: Uint8Array }>;
   editText?: (initial: string) => Promise<string>;
 }
@@ -115,6 +123,7 @@ function envLine(e: Envelope): string {
   const who = typeof e.from?.handle === "string" ? `@${e.from.handle}` : "?";
   const c = e.chat;
   if (!c) return `${who}: ${e.message ?? ""}`;
+  if (e.enc !== undefined) e = { ...e, message: "(encrypted)" };
   switch (c.kind) {
     case "post": return `${who}: ${e.message ?? ""}   ${e.id}`;
     case "reply": return `  ↳ ${who} (thread ${c.thread}): ${e.message ?? ""}   ${e.id}`;
@@ -153,6 +162,27 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
     return { ws, channel: room.channel };
   };
   const need = <T>(v: T | undefined, usage: string): T => { if (v === undefined || v === "") throw new Error(`usage: subetha chat ${usage}`); return v; };
+  /** This machine as a device of the workspace's encrypted rooms (registered on first use). */
+  const crypt = new Map<string, Promise<ChatEncryption>>();
+  const e2ee = (ws: string) => {
+    let p = crypt.get(ws);
+    if (!p) {
+      p = (async () => {
+        if (!io.chatSeed) throw new Error("encrypted rooms need a chat device key: this CLI can't keep one");
+        const e = new ChatEncryption(chat, ws.replace(/^@/, ""), await deviceKeyFromSeed(await io.chatSeed()));
+        await e.register("cli");
+        return e;
+      })();
+      crypt.set(ws, p);
+    }
+    return p;
+  };
+  const encryptedRoom = (e: unknown) => e instanceof SubEthaError && e.code === "encryption_required";
+  /** History with encrypted messages opened (those this device holds no key for say so). */
+  const opened = async (ws: string, room: ChatRoom, messages: ChatMessage[]) => {
+    if (!messages.some((m) => m.enc !== undefined)) return messages;
+    return (await e2ee(ws)).decrypt(room, messages).catch(() => messages);
+  };
   switch (sub) {
     case undefined: case "help":
       io.out(CHAT_HELP);
@@ -189,15 +219,16 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
     case "channels": {
       const { channels } = await chat.channels(need(pos.shift(), "channels WS"));
       if (flags.json) json(channels);
-      else for (const c of channels) io.out(`#${c.name}${c.private ? " (private)" : ""}${c.archived ? " (archived)" : ""}  ${c.member_count} members${c.topic_line ? `  — ${c.topic_line}` : ""}`);
+      else for (const c of channels) io.out(`#${c.name}${c.encrypted ? " (encrypted)" : c.private ? " (private)" : ""}${c.archived ? " (archived)" : ""}  ${c.member_count} members${c.topic_line ? `  — ${c.topic_line}` : ""}`);
       return 0;
     }
     case "channel": {
       const action = pos.shift();
       if (action === "create") {
         const ws = need(pos.shift(), "channel create WS NAME"), name = need(pos.shift(), "channel create WS NAME");
-        const c = await chat.createChannel(ws, { name, private: !!flags.private, ...(str("description") ? { description: str("description") } : {}), ...(str("topic-line") ? { topic_line: str("topic-line") } : {}) });
-        io.out(flags.json ? JSON.stringify(c) : `created #${c.name} (${c.topic})`);
+        const c = await chat.createChannel(ws, { name, private: !!flags.private || !!flags.encrypted, ...(flags.encrypted ? { encrypted: true } : {}), ...(str("description") ? { description: str("description") } : {}), ...(str("topic-line") ? { topic_line: str("topic-line") } : {}) });
+        if (c.encrypted) await (await e2ee(ws)).ready({ channel: c.name });
+        io.out(flags.json ? JSON.stringify(c) : `created #${c.name} (${c.topic})${c.encrypted ? ", end-to-end encrypted" : ""}`);
         return 0;
       }
       const { ws, room } = parseRoom(pos.shift());
@@ -211,9 +242,9 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
     case "dm": {
       const ws = need(pos.shift(), "dm WS HANDLE[,HANDLE…] [MESSAGE]");
       const handles = need(pos.shift(), "dm WS HANDLE[,HANDLE…] [MESSAGE]").split(",").map((h) => h.trim().replace(/^@/, "")).filter(Boolean);
-      const dm = await chat.openDm(ws, handles);
+      const dm = await chat.openDm(ws, handles, flags.encrypted ? { encrypted: true } : {});
       if (pos.length) {
-        const m = await chat.post(ws, { dm: dm.id }, pos.join(" "), { contentType });
+        const m = dm.encrypted ? await (await e2ee(ws)).post({ dm: dm.id }, pos.join(" ")) : await chat.post(ws, { dm: dm.id }, pos.join(" "), { contentType });
         io.out(flags.json ? JSON.stringify(m) : `posted ${m.id} to ${ws.replace(/^@/, "")}/dm:${dm.id}`);
       } else io.out(flags.json ? JSON.stringify(dm) : `${ws.replace(/^@/, "")}/dm:${dm.id}  (${dm.members.map((h) => `@${h}`).join(", ")})`);
       return 0;
@@ -234,14 +265,22 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
         io.out(flags.json ? JSON.stringify(sch) : `scheduled ${sch.id} for ${when(sch.at)}`);
         return 0;
       }
-      const m = await chat.post(ws, room, message, { ...(thread ? { thread } : {}), broadcast: !!flags.broadcast, contentType, ...(attachments.length ? { attachments } : {}), ...(str("idem") ? { idempotencyKey: str("idem") } : {}) });
+      let m: Envelope;
+      try {
+        m = await chat.post(ws, room, message, { ...(thread ? { thread } : {}), broadcast: !!flags.broadcast, contentType, ...(attachments.length ? { attachments } : {}), ...(str("idem") ? { idempotencyKey: str("idem") } : {}) });
+      } catch (e) {
+        if (!encryptedRoom(e)) throw e;
+        if (attachments.length) throw new Error("this CLI sends text only to encrypted rooms");
+        m = await (await e2ee(ws)).post(room, message, { ...(thread ? { thread } : {}), broadcast: !!flags.broadcast });
+      }
       io.out(flags.json ? JSON.stringify(m) : `posted ${m.id}`);
       return 0;
     }
     case "history": case "thread": {
       const { ws, room } = parseRoom(pos.shift());
       const thread = sub === "thread" ? need(pos.shift(), "thread ROOM ID") : str("thread");
-      const page = await chat.history(ws, room, { ...(thread ? { thread } : {}), ...(str("limit") ? { limit: Number(str("limit")) } : {}), ...(str("before") ? { before: str("before") } : {}), ...(str("after") ? { after: str("after") } : {}) });
+      const raw = await chat.history(ws, room, { ...(thread ? { thread } : {}), ...(str("limit") ? { limit: Number(str("limit")) } : {}), ...(str("before") ? { before: str("before") } : {}), ...(str("after") ? { after: str("after") } : {}) });
+      const page = { ...raw, messages: await opened(ws, room, raw.messages) };
       if (flags.json) json(page);
       else {
         for (const m of page.messages) io.out(formatMessage(m));
@@ -252,8 +291,38 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
     case "edit": {
       const { ws, room } = parseRoom(pos.shift());
       const id = need(pos.shift(), "edit ROOM ID MESSAGE");
-      const m = await chat.edit(ws, room, id, await text(), { contentType });
+      const body = await text();
+      let m: Envelope;
+      try {
+        m = await chat.edit(ws, room, id, body, { contentType });
+      } catch (e) {
+        if (!encryptedRoom(e)) throw e;
+        m = await (await e2ee(ws)).edit(room, id, body);
+      }
       io.out(flags.json ? JSON.stringify(m) : `edited ${id}`);
+      return 0;
+    }
+    case "keys": {
+      const { ws, room } = parseRoom(pos.shift());
+      const e = await e2ee(ws);
+      const k = await e.ready(room);
+      const dir = await chat.roomKeys(ws, room);
+      if (flags.json) { json({ kid: k?.kid ?? null, members: dir.members }); return 0; }
+      io.out(k ? `key ${k.kid} (this device holds ${e.roomKeys(room).length})` : "no key for this device yet: a member who has it shares it when their client next opens the room");
+      for (const m of dir.members) io.out(`  @${m.handle}: ${m.devices.length ? m.devices.map((d) => `${d.name || d.device.slice(0, 12)}${k && d.kids.includes(k.kid) ? " ✓" : " (waiting)"}`).join(", ") : "no devices"}`);
+      return 0;
+    }
+    case "devices": {
+      const { devices } = await chat.devices(need(pos.shift(), "devices WS"));
+      if (flags.json) json(devices);
+      else for (const d of devices) io.out(`${d.device}  ${d.name}  ${when(Math.floor(d.created_at / 1000))}`);
+      return 0;
+    }
+    case "device": {
+      if (pos.shift() !== "remove") throw new Error("usage: subetha chat device remove WS ID");
+      const ws = need(pos.shift(), "device remove WS ID");
+      await chat.removeDevice(ws, need(pos.shift(), "device remove WS ID"));
+      io.out("removed");
       return 0;
     }
     case "delete": {

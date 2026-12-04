@@ -1,6 +1,7 @@
 // SubEtha Chat REST client (/v1/chat, spec/openapi.yaml). Wraps any SubEtha client's request(),
 // so it authenticates however that client does (token, device signature, DBA).
 import type { Envelope } from "../protocol/envelope.ts";
+import type { WrappedKey } from "../protocol/keywrap.ts";
 import { CHAT_MARKDOWN } from "./events.ts";
 import type { Effective, MechanismDef, MechanismState } from "./mechanisms.ts";
 import type { CommandArgsSchema, SystemCommand } from "./commands.ts";
@@ -18,15 +19,30 @@ export interface ChatMember { account: string; handle: string; name: string | nu
 export interface ChatChannel {
   name: string; topic: string; private: boolean; description: string; topic_line: string; guidelines: string;
   created_by: string | null; created_at: number; archived: boolean; member: boolean; member_count: number;
+  /** End-to-end encrypted (spec/chat.md §5): fixed at creation; such channels are private. */
+  encrypted?: boolean;
   /** Mechanisms the channel enabled with consent: joining means accepting them. */
   opt_ins?: string[];
 }
-export interface ChatDm { id: string; topic: string; members: string[]; created_at: number }
+export interface ChatDm { id: string; topic: string; members: string[]; created_at: number; encrypted?: boolean }
+/** A device registered for encrypted rooms (spec/chat.md §5.1). */
+export interface ChatDevice { device: string; name: string; created_at: number }
+/** An encrypted room's key directory: keys sealed to your devices, and whom to seal keys to. */
+export interface ChatRoomKeys {
+  room: string; topic: string;
+  /** Rotate when the newest key is older than this (ms since the epoch): someone left since it was made. */
+  rotate_after: number | null;
+  keys: (WrappedKey & { by: string | null; created_at: number })[];
+  members: { handle: string; devices: { device: string; name: string; kids: string[] }[] }[];
+}
 export interface ChatInvite { id: string; role: ChatRole; kind: string; max_uses: number | null; uses: number; expires: number | null; created_by: string | null; created_at: number; revoked: boolean; code?: string }
 export interface ChatMessage {
   id: string; topic: string; time: number; kind: string; thread?: string; broadcast?: boolean;
   from?: { account?: string; handle?: string; name?: string; kind?: string; agent?: string; device?: string };
-  message?: string; title?: string; content_type?: string; attachments?: unknown[]; attachment?: unknown; enc?: unknown; mentions?: string[]; deny?: string[];
+  message?: string; title?: string; content_type?: string; attachments?: unknown[]; attachment?: unknown; enc?: unknown;
+  /** Encrypted messages: the rest of the event as published; `decryptChatMessage` opens `{ ...sealed, enc, message }`. */
+  sealed?: Record<string, unknown>;
+  mentions?: string[]; deny?: string[];
   reply_count: number; last_reply_at?: number; edited_at?: number; deleted_at?: number; deleted_by?: string;
   reactions: { emoji: string; count: number; accounts: string[] }[]; pinned_by?: string; pinned_at?: number;
   /** Past the channel's retention, kept in the archive (spec/chat.md §10.1): it can be deleted, not changed. */
@@ -187,7 +203,8 @@ export class ChatClient {
 
   // channels
   channels(ws: string) { return this.t.request<{ channels: ChatChannel[] }>("GET", `/v1/chat/${wsSeg(ws)}/channels`); }
-  createChannel(ws: string, o: { name: string; private?: boolean; description?: string; topic_line?: string; guidelines?: string }) {
+  /** `encrypted`: end-to-end encrypted (spec/chat.md §5), and so private; fixed at creation. */
+  createChannel(ws: string, o: { name: string; private?: boolean; encrypted?: boolean; description?: string; topic_line?: string; guidelines?: string }) {
     return this.t.request<ChatChannel>("POST", `/v1/chat/${wsSeg(ws)}/channels`, o);
   }
   channel(ws: string, name: string) { return this.t.request<ChatChannel>("GET", roomPath(ws, { channel: name })); }
@@ -204,7 +221,24 @@ export class ChatClient {
 
   // DMs
   dms(ws: string) { return this.t.request<{ dms: ChatDm[] }>("GET", `/v1/chat/${wsSeg(ws)}/dms`); }
-  openDm(ws: string, members: string[]) { return this.t.request<ChatDm>("POST", `/v1/chat/${wsSeg(ws)}/dms`, { members }); }
+  /** The DM with these members; `encrypted` opens the end-to-end encrypted one (another room with the same people). */
+  openDm(ws: string, members: string[], o: { encrypted?: boolean } = {}) { return this.t.request<ChatDm>("POST", `/v1/chat/${wsSeg(ws)}/dms`, { members, ...(o.encrypted ? { encrypted: true } : {}) }); }
+
+  // end-to-end encrypted rooms (spec/chat.md §5.1); ChatEncryption (chat/e2ee.ts) does the cryptography
+  devices(ws: string) { return this.t.request<{ devices: ChatDevice[] }>("GET", `/v1/chat/${wsSeg(ws)}/me/devices`); }
+  /** Registers a device; `proof` is its signature of chatDeviceProof() (base64url). */
+  addDevice(ws: string, device: string, proof: string, o: { name?: string } = {}) {
+    return this.t.request<ChatDevice>("PUT", `/v1/chat/${wsSeg(ws)}/me/devices/${seg(device)}`, { proof, ...(o.name !== undefined ? { name: o.name } : {}) });
+  }
+  removeDevice(ws: string, device: string) { return this.t.request<{ removed: true }>("DELETE", `/v1/chat/${wsSeg(ws)}/me/devices/${seg(device)}`); }
+  roomKeys(ws: string, room: ChatRoom) { return this.t.request<ChatRoomKeys>("GET", `${roomPath(ws, room)}/keys`); }
+  putRoomKeys(ws: string, room: ChatRoom, keys: WrappedKey[]) { return this.t.request<{ stored: number }>("PUT", `${roomPath(ws, room)}/keys`, { keys }); }
+  /** Publishes an envelope you built (encrypted or signed): a post or reply, or with `edit` an edit of that message. */
+  postEnvelope(ws: string, room: ChatRoom, envelope: Envelope, o: { edit?: string; idempotencyKey?: string } = {}) {
+    return o.edit
+      ? this.t.request<Envelope>("PATCH", `${roomPath(ws, room)}/messages/${seg(o.edit)}`, { envelope }, idem(o.idempotencyKey))
+      : this.t.request<Envelope>("POST", `${roomPath(ws, room)}/messages`, { envelope }, idem(o.idempotencyKey));
+  }
 
   // messages
   post(ws: string, room: ChatRoom, message: string, o: PostOptions = {}) {

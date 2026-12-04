@@ -1,0 +1,47 @@
+// End-to-end encrypted rooms over REST (spec/chat.md §5.1): a member's chat devices, and the
+// room keys members seal to each other's devices. The relay stores sealed keys it can't open.
+import type { Hono } from "hono";
+import { workspaceStub } from "../durable/workspace.ts";
+import { ApiError, unwrap } from "../errors.ts";
+import { meterApiRequest } from "../keys.ts";
+import { body, requireReader, roomTopic, wsParam, type C, type PrincipalFn, type Vars } from "./routes.ts";
+
+export function registerE2eeRoutes(app: Hono<Vars>, principal: PrincipalFn) {
+  const member = async (c: C) => {
+    const p = await principal(c);
+    const id = requireReader(p, wsParam(c));
+    await meterApiRequest(c.env, id, p, "chat");
+    return id;
+  };
+  const ws = (c: C) => workspaceStub(c.env, wsParam(c));
+  const room = (c: C) => { const t = roomTopic(c, wsParam(c)); return t.slice(t.indexOf("/") + 1); };
+
+  app.get("/v1/chat/:ws/me/devices", async (c) => {
+    const id = await member(c);
+    return c.json({ devices: unwrap(await ws(c).listChatDevices(id)) });
+  });
+  app.put("/v1/chat/:ws/me/devices/:device", async (c) => {
+    const id = await member(c);
+    const b = await body(c);
+    return c.json(unwrap(await ws(c).addChatDevice(id, { device: c.req.param("device"), proof: b.proof, name: b.name })));
+  });
+  app.delete("/v1/chat/:ws/me/devices/:device", async (c) => {
+    const id = await member(c);
+    return c.json(unwrap(await ws(c).removeChatDevice(id, c.req.param("device"))));
+  });
+
+  const getKeys = async (c: C) => {
+    const id = await member(c);
+    return c.json(unwrap(await ws(c).roomKeys(id, room(c))));
+  };
+  const putKeys = async (c: C) => {
+    const id = await member(c);
+    const b = await body(c);
+    if (b.keys === undefined) throw new ApiError("bad_request", "keys is required");
+    return c.json(unwrap(await ws(c).putRoomKeys(id, room(c), b.keys)));
+  };
+  app.get("/v1/chat/:ws/channels/:c/keys", getKeys);
+  app.get("/v1/chat/:ws/dms/:dm/keys", getKeys);
+  app.put("/v1/chat/:ws/channels/:c/keys", putKeys);
+  app.put("/v1/chat/:ws/dms/:dm/keys", putKeys);
+}

@@ -322,12 +322,15 @@ console.log("vectors written to", out);
     "https://subetha.us/@acme/c_general",
   ];
   writeChat("names.json", {
-    description: "Chat topic names and permalinks (spec/chat.md §2). `channel`, `member` and `command` map names to topics. `dm`: sorted unique account ids give the topic (d_ + the first 26 base32 chars of SHA-256(\"subetha-dm-v1\\n\" + workspace + \"\\n\" + ids joined by \"\\n\")). `parse`: what a topic is (null = not a chat topic). `permalinks`: the parsed form, or null.",
+    description: "Chat topic names and permalinks (spec/chat.md §2). `channel`, `member` and `command` map names to topics. `dm`: sorted unique account ids give the topic (d_ + the first 26 base32 chars of SHA-256(\"subetha-dm-v1\\n\" + workspace + \"\\n\" + ids joined by \"\\n\"); an end-to-end encrypted DM (`encrypted: true`) uses \"subetha-dm-e2ee-v1\" instead, so the same members can have both). `parse`: what a topic is (null = not a chat topic). `permalinks`: the parsed form, or null.",
     channel: [["acme", "general"], ["acme", "dev-ops_2"]].map(([ws, ch]) => ({ workspace: ws, channel: ch, topic: chat.channelTopic(ws!, ch!) })),
     member: [["acme", "alice", "inbox"], ["acme", "bob-smith", "later"]].map(([ws, h, s]) => ({ workspace: ws, handle: h, suffix: s, topic: chat.memberTopic(ws!, h!, s) })),
     command: [{ workspace: "acme", command: "deploy", topic: chat.commandTopic("acme", "deploy") }],
     invalid_channel_names: ["General", "1st", "ops-", "a_", "", "x".repeat(63), "dev ops", "dév"].map((n) => { try { chat.channelTopic("acme", n); throw new Error(`${n} should be invalid`); } catch (e) { if ((e as Error).message.endsWith("should be invalid")) throw e; return n; } }),
-    dm: await Promise.all([[A], [A, B], [B, A, A], [A, B, C]].map(async (ids) => ({ workspace: "acme", accounts: ids, topic: await chat.dmTopic("acme", ids) }))),
+    dm: [
+      ...await Promise.all([[A], [A, B], [B, A, A], [A, B, C]].map(async (ids) => ({ workspace: "acme", accounts: ids, topic: await chat.dmTopic("acme", ids) }))),
+      ...await Promise.all([[A, B], [B, A]].map(async (ids) => ({ workspace: "acme", accounts: ids, encrypted: true, topic: await chat.dmTopic("acme", ids, { encrypted: true }) }))),
+    ],
     parse: topics.map((t) => ({ topic: t, chat: chat.parseChatTopic(t) })),
     permalinks: permalinks.map((u) => ({ url: u, parsed: chat.parsePermalink(u) })),
     build: [{ base: "https://subetha.us/", link: { workspace: "acme", channel: "general", id: "01jd5a2z3k8q9v6x7w4t1r0s2n", reply: "01JD5A2Z3K8Q9V6X7W4T1R0S2P" } }, { base: "https://subetha.us", link: { workspace: "acme", channel: "general" } }].map((c) => ({ ...c, url: chat.permalink(c.base, c.link) })),

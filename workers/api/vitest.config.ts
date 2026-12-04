@@ -28,6 +28,8 @@ export default defineConfig(async () => {
             // Chat policy: the operator's token, and no caching so a kill switch is seen at once.
             CHAT_OPERATOR_TOKEN: "operator-test",
             CHAT_POLICY_TTL_S: "0",
+            // Abuse limits (src/chat/limits.ts): scripted tests post in bursts; bots keep the defaults.
+            CHAT_RATE_BURST: "200",
             CLERK_ISSUER: "https://clerk.test",
             CLERK_JWKS: JSON.stringify({ keys: [pub] }),
             CLERK_WEBHOOK_SECRET: "whsec_dGVzdC1jbGVyay13ZWJob29rLXNlY3JldA==",

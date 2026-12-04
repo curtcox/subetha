@@ -32,6 +32,9 @@ export interface Env {
   CHAT_OPERATOR_TOKEN?: string;
   /** Seconds each isolate caches the operator's chat policy (default 10). */
   CHAT_POLICY_TTL_S?: string;
+  /** Chat abuse limits (src/chat/limits.ts); unset keeps the defaults. */
+  CHAT_RATE_PER_MIN?: string; CHAT_RATE_BURST?: string; CHAT_BOT_RATE_PER_MIN?: string; CHAT_BOT_RATE_BURST?: string;
+  CHAT_MAX_MENTIONS?: string; CHAT_BROAD_MENTIONS_PER_HOUR?: string; CHAT_DMS_PER_DAY?: string; CHAT_INVITES_PER_DAY?: string; CHAT_OPEN_INVITES?: string;
   /** Nightly D1 backups (backup.ts); a separate private bucket. */
   BACKUPS?: R2Bucket;
   BACKUP_RETENTION_DAYS?: string;

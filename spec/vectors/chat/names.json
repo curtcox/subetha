@@ -1,5 +1,5 @@
 {
-  "description": "Chat topic names and permalinks (spec/chat.md §2). `channel`, `member` and `command` map names to topics. `dm`: sorted unique account ids give the topic (d_ + the first 26 base32 chars of SHA-256(\"subetha-dm-v1\\n\" + workspace + \"\\n\" + ids joined by \"\\n\")). `parse`: what a topic is (null = not a chat topic). `permalinks`: the parsed form, or null.",
+  "description": "Chat topic names and permalinks (spec/chat.md §2). `channel`, `member` and `command` map names to topics. `dm`: sorted unique account ids give the topic (d_ + the first 26 base32 chars of SHA-256(\"subetha-dm-v1\\n\" + workspace + \"\\n\" + ids joined by \"\\n\"); an end-to-end encrypted DM (`encrypted: true`) uses \"subetha-dm-e2ee-v1\" instead, so the same members can have both). `parse`: what a topic is (null = not a chat topic). `permalinks`: the parsed form, or null.",
   "channel": [
     {
       "workspace": "acme",
@@ -76,6 +76,24 @@
         "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2V"
       ],
       "topic": "@acme/d_s24g2fghtghzutpioxmx57x5hx"
+    },
+    {
+      "workspace": "acme",
+      "accounts": [
+        "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S",
+        "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2T"
+      ],
+      "encrypted": true,
+      "topic": "@acme/d_mqouopud7n7ttfno6lsgpmiavf"
+    },
+    {
+      "workspace": "acme",
+      "accounts": [
+        "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2T",
+        "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S"
+      ],
+      "encrypted": true,
+      "topic": "@acme/d_mqouopud7n7ttfno6lsgpmiavf"
     }
   ],
   "parse": [

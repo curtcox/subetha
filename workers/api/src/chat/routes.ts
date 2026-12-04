@@ -368,7 +368,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     const id = requireReader(p, wsParam(c));
     const b = await body(c);
     await meter(c, id, p);
-    return c.json(unwrap(await ws(c).openDm(id, b.members ?? [])), 201);
+    return c.json(unwrap(await ws(c).openDm(id, b.members ?? [], b.encrypted ?? false)), 201);
   });
 
   // ---------- messages (channels and DMs) ----------
@@ -391,11 +391,27 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     requireDbaGrant(p, "subscribe", topic);
     return c.json(unwrap(await topicStub(c.env, topic).chatMessage(callerOf(p), messageId(c))));
   };
+  /**
+   * An envelope the client built itself (spec/chat.md §5: encrypted, and so carrying its own id
+   * and time; or signed), published as it is. `check` says what this route may carry.
+   */
+  const prebuilt = (c: C, topic: string, e: unknown, check: (chat: Record<string, unknown>) => string | null) => {
+    if (typeof e !== "object" || e === null || Array.isArray(e)) throw new ApiError("bad_request", "envelope must be a JSON object");
+    const env = e as Envelope;
+    if (env.topic !== topic) throw new ApiError("bad_request", `envelope.topic must be ${topic}`);
+    const chat = env.chat as Record<string, unknown> | undefined;
+    const problem = chat ? check(chat) : "envelope needs a chat header";
+    if (problem) throw new ApiError("bad_request", problem);
+    return publishEvent(c, env);
+  };
   const post = async (c: C) => {
     const p = await principal(c);
     const workspace = wsParam(c);
     const topic = roomTopic(c, workspace);
     const b = await body(c);
+    if (b.envelope !== undefined) {
+      return prebuilt(c, topic, b.envelope, (h) => (h.kind === "post" || h.kind === "reply" ? null : "envelope.chat.kind must be post or reply here (edits go to PATCH …/messages/{id})"));
+    }
     if (b.send_at !== undefined || b.delay_s !== undefined) return await schedule(c, p, workspace, topic, b);
     const thread = b.thread === undefined || b.thread === null ? undefined : String(b.thread).toUpperCase();
     // Attachments naming the poster's uploads become the stored files (chat/media.ts).
@@ -446,6 +462,10 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
   };
   const edit = async (c: C) => {
     const b = await body(c);
+    if (b.envelope !== undefined) {
+      const id = messageId(c);
+      return prebuilt(c, roomTopic(c, wsParam(c)), b.envelope, (h) => (h.kind === "edit" && typeof h.target === "string" && h.target.toUpperCase() === id ? null : `envelope.chat must be an edit of ${id}`));
+    }
     return publishEvent(c, {
       topic: roomTopic(c, wsParam(c)),
       content_type: (b.content_type as Envelope["content_type"]) ?? CHAT_MARKDOWN,

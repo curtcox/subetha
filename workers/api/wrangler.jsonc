@@ -10,7 +10,9 @@
     "ENVIRONMENT": "local",
     "BASE_URL": "http://localhost:8787",
     "DEV_BOOTSTRAP_SECRET": "local-dev-only",
-    "CHAT_OPERATOR_TOKEN": "local-operator-only"
+    "CHAT_OPERATOR_TOKEN": "local-operator-only",
+    // Local only: scripted e2e tests post in bursts (chat abuse limits, src/chat/limits.ts).
+    "CHAT_RATE_BURST": "200"
   },
   "assets": { "directory": "../../apps/site/public", "binding": "ASSETS", "run_worker_first": true },
   "durable_objects": {

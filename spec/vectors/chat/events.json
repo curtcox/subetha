@@ -238,7 +238,9 @@
           "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
         }
       },
-      "problems": []
+      "problems": [
+        "chat: react is never encrypted"
+      ]
     },
     {
       "name": "system from the relay",

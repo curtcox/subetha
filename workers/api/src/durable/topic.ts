@@ -21,6 +21,7 @@ import { searchStub } from "./search.ts";
 import { CHAT_SYSTEM_FROM, type ChatAccess, type ChatActivity, type ChatHistoryParams, type ChatMessageView, type CommandResponse } from "../chat/types.ts";
 import { CHAT_MARKDOWN, commandOf, parse, toPlainText, validateChatEvent } from "@subetha/sdk/chat";
 import { layersOf, operatorPolicy, verdict } from "../chat/policy.ts";
+import { Buckets, chatLimits } from "../chat/limits.ts";
 import type { LayerPolicy } from "@subetha/sdk/chat";
 
 const PRICES = prices as unknown as PriceTable;
@@ -122,6 +123,8 @@ export class TopicDO extends DurableObject<Env> {
   private keepalive: ReturnType<typeof setInterval> | null = null;
   private anonWindow = { minute: 0, count: 0 };
   private rateBucket: { tokens: number; at: number } | null = null;
+  /** Chat abuse limits per member (chat/limits.ts): in memory, like the topic's own rate limit. */
+  private readonly chatBuckets = new Buckets();
   /** Chat topics: who may read and post, pushed by the workspace (chat/types.ts). */
   private chatAccess: ChatAccess | null = null;
   private archiveObj: RoomArchive | null = null;
@@ -696,7 +699,10 @@ export class TopicDO extends DurableObject<Env> {
       const problems = validateChatEvent(env, { relay: true });
       if (problems.length || env.chat?.kind !== "command") throw rpcError("invalid_message", problems.join("; ") || "the relay publishes command events only");
       env = { ...env, from: { ...input.chatCommand!.from } as Envelope["from"] };
-    } else if (chat) env = prepareChatEvent(this.sql, env, caller, this.chatAccess, signed, { operator, scheduled: !!input.scheduled });
+    } else if (chat) {
+      env = prepareChatEvent(this.sql, env, caller, this.chatAccess, signed, { operator, scheduled: !!input.scheduled });
+      this.chatLimit(env, input.dryRun);
+    }
     else if (inbox) env = { ...env, from: { ...CHAT_SYSTEM_FROM } };
     // Reactions, edits, deletes and pins are delivered live but never escalate to paid transports.
     // A command topic's invocations and responses go to every subscriber (its handler may be a webhook).
@@ -904,6 +910,24 @@ export class TopicDO extends DurableObject<Env> {
     const tokens = Math.min(burst, this.rateBucket.tokens + (elapsed / 60_000) * rate);
     if (tokens < 1) throw rpcError("rate_limited", "topic rate limit exceeded");
     this.rateBucket = { tokens: tokens - 1, at: nowMs };
+  }
+
+  /** A member's chat event against the abuse limits (chat/limits.ts); a dry run only checks the message. */
+  private chatLimit(env: Envelope, dryRun: boolean) {
+    const L = chatLimits(this.env);
+    const c = env.chat!;
+    const from = env.from as { account?: string; kind?: string } | undefined;
+    const mentions = Array.isArray(c.mentions) ? c.mentions : [];
+    if (mentions.length > L.maxMentions) throw rpcError("invalid_message", `a message can mention at most ${L.maxMentions} people`);
+    if (dryRun || !from?.account) return;
+    const bot = from.kind === "bot" || from.kind === "agent";
+    const perMin = bot ? L.botPerMin : L.humanPerMin;
+    const r = this.chatBuckets.take(`m:${from.account}`, perMin / 60_000, bot ? L.botBurst : L.humanBurst);
+    if (!r.ok) throw rpcError("rate_limited", `slow down: ${bot ? "bots and agents" : "members"} can send ${perMin} events a minute in a room`, { retry_after_s: r.retryAfterS });
+    if ((c.kind === "post" || c.kind === "reply" || c.kind === "edit") && mentions.some((m) => m === "channel" || m === "here" || m === "everyone")) {
+      const b = this.chatBuckets.take(`b:${from.account}`, L.broadPerHour / 3_600_000, L.broadPerHour);
+      if (!b.ok) throw rpcError("rate_limited", `@channel, @here and @everyone: at most ${L.broadPerHour} an hour in a room`, { retry_after_s: b.retryAfterS });
+    }
   }
 
   private anonRateLimit(nowMs: number, meta: TopicMeta | null = this.meta) {

@@ -101,6 +101,8 @@ export function registerCommandRoutes(app: Hono<Vars>, principal: PrincipalFn) {
       thread = root.thread ?? root.id;
     }
     await meter(c, id, p);
+    // The relay would read the command's text: encrypted rooms have no commands (spec/chat.md §5).
+    if (await ws(c).isEncrypted(room)) throw new ApiError("encryption_required", "commands are off in end-to-end encrypted rooms: the relay would read them");
     const where = room.startsWith("c_") ? { channel: room.slice(2) } : { dm: room.slice(2) };
     if (SYSTEM_COMMAND_NAMES.has(cmd.name)) {
       const def = SYSTEM_COMMANDS.find((s) => s.name === cmd.name)!;

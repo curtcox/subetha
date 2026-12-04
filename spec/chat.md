@@ -32,7 +32,7 @@ are specified but not yet enforced; until they are, the relay applies their regi
 | Topic | Form | Purpose |
 |---|---|---|
 | Channel | `@ws/c_<channel>` | Channel `<channel>`: `[a-z]([a-z0-9_-]{0,60}[a-z0-9])?`. |
-| DM | `@ws/d_<id>` | `<id>` = the first 26 characters of base32(SHA-256(`"subetha-dm-v1\n" + ws + "\n" + ids`)), where `ids` are the members' sorted, unique account ids joined by `"\n"`. The same members always share one DM. |
+| DM | `@ws/d_<id>` | `<id>` = the first 26 characters of base32(SHA-256(`"subetha-dm-v1\n" + ws + "\n" + ids`)), where `ids` are the members' sorted, unique account ids joined by `"\n"`. The same members always share one DM; their end-to-end encrypted DM (§5) hashes `"subetha-dm-e2ee-v1"` instead. |
 | Member | `@ws/m-<handle>_<suffix>` | A member's own topics; `inbox` receives their notifications. `<suffix>`: `[a-z0-9-]{1,16}`. |
 | Command | `@ws/k_<command>` | Where a registered command's invocations are published and its handler answers (§3.5). `<command>`: `[a-z]([a-z0-9_-]{0,30}[a-z0-9])?`. |
 
@@ -363,12 +363,49 @@ delimiters are text.
 
 ## 5. Encrypted channels and DMs
 
-A channel or DM can be end-to-end encrypted (README §5), chosen when it is created. `attachments`
-are protected along with the text; the `chat` header and `from` stay in the clear, so the relay
-still keeps threads, reply counts, reactions, pins and deletes, and enforces authorship. Reaction
-emoji are in the encrypted `message`. The relay can't read encrypted content, so those channels
-have no server search, feeds, commands, link previews or AI mechanisms, and their mentions are
-only as honest as the sender's client.
+A channel or DM can be end-to-end encrypted (README §5), chosen when it is created and fixed
+after: `POST …/channels` with `encrypted: true` (such a channel is private: its members are the
+people added to it), or `POST …/dms` with `encrypted: true`, which opens the members' encrypted DM,
+a separate room from their plain one (§2). Views carry `encrypted`.
+
+- **Content is ciphertext.** In an encrypted room `post`, `reply` and `edit` events must carry
+  `enc` (else `400 encryption_required`); a plain room refuses `enc` (`400 invalid_message`). The
+  protected fields (README §5: text, title, content type, attachments, actions) are encrypted with
+  the room key. Clients build the event themselves (it carries its own `id` and `time`, which the
+  ciphertext is bound to) and send it as `envelope` to `POST …/messages` or `PATCH …/messages/{id}`.
+- **Metadata stays in the clear**, so the relay can keep the room working: the `chat` header
+  (threads, reply counts, edits, deletes, pins), `from` (authorship), and `chat.mentions` (so
+  mentions still notify; they are only as honest as the sender's client). **Reactions** are not
+  encrypted (`react`/`unreact` with `enc` are invalid), as in Matrix: the relay counts them.
+- **History.** A stored encrypted message keeps the rest of its event as `sealed`; members decrypt
+  `{ ...sealed, enc, message }`. Archive and export keep ciphertext.
+- **Off in encrypted rooms**, because the relay would have to read content: server search (never
+  indexed), feeds and incoming/outgoing webhooks (refused), commands, system commands included
+  (`400 encryption_required`), link previews (clients don't ask the relay for them) and AI
+  transforms. Notifications say "(encrypted message)". Files: a client encrypts a file itself
+  before uploading it and carries its key inside the encrypted message; the reference web app sends
+  text only to encrypted rooms.
+
+### 5.1 Room keys
+
+The room key is a 32-byte topic key (README §5) with a `kid`. The relay is its directory, not its
+keeper:
+
+1. **Devices.** A member registers each device (an Ed25519 key, README §1.3) with the workspace:
+   `PUT /v1/chat/{ws}/me/devices/{device}` with `proof`, the device's signature (base64url) of
+   `"subetha-chat-device-v1\n" + ws + "\n" + account id + "\n" + device id`. At most 10 per member.
+2. **Sealing.** A member seals the key to members' devices (README §5.1) and stores the sealed copies
+   with `PUT …/keys`; each must be for the room's topic and addressed to a device of a current
+   member. The relay can't open them.
+3. **Opening.** `GET …/keys` returns the copies sealed to the caller's devices (newest first) and
+   every member's devices with the key ids each holds: whom to seal to.
+4. **Who makes a key.** The first member to get the room ready makes the first key. A member's
+   client that holds the current key seals it (and older ones it holds) to devices that lack them,
+   so newcomers and new devices get it from whoever opens the room next.
+5. **Rotation.** When someone leaves (or is removed from the workspace), the relay drops the copies
+   sealed to their devices and sets `rotate_after`; the next client to get ready makes a new key
+   for the members that remain. Older messages stay readable with older keys. A room keeps its
+   newest 50 key ids.
 
 ## 6. Mechanisms and layered policy
 

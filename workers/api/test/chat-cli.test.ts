@@ -7,12 +7,15 @@ import { BASE, bootstrap } from "./helpers.ts";
 
 /** Runs one `subetha …` command as `token`, returning what it printed. */
 async function cli(token: string, ...argv: string[]): Promise<string[]> {
+  return cliWith({}, token, ...argv);
+}
+/** The same, with a config file that persists between runs (`cfg`). */
+async function cliWith(cfg: Config, token: string, ...argv: string[]): Promise<string[]> {
   const out: string[] = [], err: string[] = [];
-  const cfg: Config = {};
   const code = await main(argv, {
     out: (s: string) => out.push(s), err: (s: string) => err.push(s),
     env: { SUBETHA_TOKEN: token, SUBETHA_URL: BASE },
-    readConfig: async () => cfg, writeConfig: async () => {},
+    readConfig: async () => ({ ...cfg }), writeConfig: async (c: Config) => { for (const k of Object.keys(cfg)) delete (cfg as Record<string, unknown>)[k]; Object.assign(cfg, c); },
     fetch: ((input: RequestInfo | URL, init?: RequestInit) => SELF.fetch(input as string, init)) as typeof fetch,
   }, async () => "");
   if (code !== 0) throw new Error(`subetha ${argv.join(" ")} exited ${code}: ${err.join("\n")}`);
@@ -20,6 +23,38 @@ async function cli(token: string, ...argv: string[]): Promise<string[]> {
 }
 
 describe("subetha chat against the relay", () => {
+  it("encrypts and decrypts in end-to-end encrypted rooms with the machine's chat device key", async () => {
+    const alice = await bootstrap("clie2e", 5);
+    const bob = await bootstrap("clie2e-bob", 5);
+    const aCfg: Config = {}, bCfg: Config = {};
+    const a = (...argv: string[]) => cliWith(aCfg, alice.token, ...argv);
+    const b = (...argv: string[]) => cliWith(bCfg, bob.token, ...argv);
+    await a("chat", "create");
+    const [code] = await a("chat", "invite", "clie2e");
+    await b("chat", "join", "clie2e", code!, "--handle", "bob");
+    expect(await a("chat", "channel", "create", "clie2e", "vault", "--encrypted")).toEqual(["created #vault (@clie2e/c_vault), end-to-end encrypted"]);
+    expect(aCfg.chatDeviceSeed).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    await a("chat", "channel", "add", "clie2e/vault", "bob");
+    expect((await b("chat", "keys", "clie2e/vault"))[0]).toMatch(/^no key for this device yet/);
+    const shared = await a("chat", "keys", "clie2e/vault");
+    expect(shared[0]).toMatch(/^key \S+ \(this device holds 1\)$/);
+    expect(shared.slice(1).every((l) => l.endsWith("✓"))).toBe(true);
+
+    const [posted] = await b("chat", "post", "clie2e/vault", "the", "code", "is", "**42**");
+    const id = posted!.replace("posted ", "");
+    expect((await a("chat", "history", "clie2e/vault"))[0]).toMatch(new RegExp(`@bob: the code is \\*\\*42\\*\\*   ${id}$`));
+    await b("chat", "edit", "clie2e/vault", id, "the code is 7");
+    expect((await a("chat", "history", "clie2e/vault"))[0]).toMatch(/@bob: the code is 7  · \(edited\)/);
+    // Without the key (a fresh machine) it stays encrypted.
+    expect((await cli(alice.token, "chat", "history", "clie2e/vault"))[0]).toMatch(/@bob: \(encrypted\)/);
+    expect(await a("chat", "channels", "clie2e")).toContain("#vault (encrypted)  2 members");
+    expect((await a("chat", "devices", "clie2e"))[0]).toMatch(/^dev_[a-z2-7]{52}  cli  /);
+
+    const [dm] = await a("chat", "dm", "clie2e", "bob", "secret", "hello", "--encrypted");
+    const room = dm!.split(" to ")[1]!;
+    expect((await b("chat", "history", room))[0]).toMatch(/@clie2e: secret hello/);
+  });
+
   it("runs a workspace end to end", async () => {
     const alice = await bootstrap("clico", 5);
     const bob = await bootstrap("clico-bob", 5);

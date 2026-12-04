@@ -37,6 +37,8 @@ export interface ChatAccess {
   kind: "channel" | "dm" | "member" | "command";
   private: boolean;
   archived: boolean;
+  /** End-to-end encrypted (spec/chat.md §5): content must arrive encrypted. */
+  encrypted?: boolean;
   members: Record<string, ChatMemberInfo>;
   /** The workspace and channel policy layers with members' consent (spec/chat.md §6); absent on inboxes. */
   policy?: ChatPolicySnapshot;
@@ -57,6 +59,8 @@ export interface ChatMessageView {
   attachments?: unknown[];
   attachment?: unknown;
   enc?: unknown;
+  /** Encrypted messages: the rest of the event as published; decrypt `{ ...sealed, enc, message }` (spec/chat.md §5). */
+  sealed?: Record<string, unknown>;
   mentions?: string[];
   /** Mechanisms the message turned off for itself (the message layer, spec/chat.md §6). */
   deny?: string[];

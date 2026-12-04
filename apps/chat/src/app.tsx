@@ -90,7 +90,7 @@ function Sidebar() {
                 return (
                   <li key={c.name}>
                     <a href={href} class={`${href === current ? "active" : ""}${c.member ? "" : " unjoined"}${unreadClass(u)}`} aria-label={roomAria(`#${c.name}`, u)}>
-                      <span class="sigil">{c.private ? "🔒" : "#"}</span><span class="room-name">{c.name}</span><Badge u={u} />
+                      <span class="sigil" title={c.encrypted ? "End-to-end encrypted" : c.private ? "Private" : undefined}>{c.encrypted ? "🔐" : c.private ? "🔒" : "#"}</span><span class="room-name">{c.name}</span><Badge u={u} />
                     </a>
                   </li>
                 );
@@ -104,7 +104,7 @@ function Sidebar() {
                 const href = routePath({ view: "room", ws: w.ws, room: { dm: d.id } });
                 const u = S.unreads.value.get(`d_${d.id}`);
                 const label = dmLabel(d.members, w.you.handle);
-                return <li key={d.id}><a href={href} class={`${href === current ? "active" : ""}${unreadClass(u)}`} aria-label={roomAria(label, u)}><span class="sigil">@</span><span class="room-name">{label}</span><Badge u={u} /></a></li>;
+                return <li key={d.id}><a href={href} class={`${href === current ? "active" : ""}${unreadClass(u)}`} aria-label={roomAria(`${label}${d.encrypted ? " (encrypted)" : ""}`, u)}><span class="sigil" title={d.encrypted ? "End-to-end encrypted" : undefined}>{d.encrypted ? "🔐" : "@"}</span><span class="room-name">{label}</span><Badge u={u} /></a></li>;
               })}
             </ul>
           </Section>
@@ -163,10 +163,12 @@ function Section(props: { title: string; action: () => void; actionLabel: string
 function NewChannel({ done }: { done: () => void }) {
   const [name, setName] = useState("");
   const [priv, setPriv] = useState(false);
+  const [enc, setEnc] = useState(false);
   return (
-    <form class="side-form" onSubmit={async (e) => { e.preventDefault(); await S.createChannel({ name, private: priv }); done(); }}>
+    <form class="side-form" onSubmit={async (e) => { e.preventDefault(); await S.createChannel({ name, private: priv || enc, encrypted: enc }); done(); }}>
       <input aria-label="Channel name" placeholder="channel-name" value={name} onInput={(e) => setName(e.currentTarget.value)} required pattern="#?[a-zA-Z][a-zA-Z0-9_-]*" />
-      <label class="check"><input type="checkbox" checked={priv} onChange={(e) => setPriv(e.currentTarget.checked)} /> Private</label>
+      <label class="check"><input type="checkbox" checked={priv || enc} disabled={enc} onChange={(e) => setPriv(e.currentTarget.checked)} /> Private</label>
+      <label class="check" title="Only members' devices can read it. Search, feeds, webhooks, commands and link previews are off there, and it can't be changed later."><input id="newChannelEncrypted" type="checkbox" checked={enc} onChange={(e) => setEnc(e.currentTarget.checked)} /> End-to-end encrypted</label>
       <button type="submit" class="small">Create</button>
     </form>
   );
@@ -174,10 +176,12 @@ function NewChannel({ done }: { done: () => void }) {
 
 function NewDm({ done }: { done: () => void }) {
   const [who, setWho] = useState("");
+  const [enc, setEnc] = useState(false);
   const w = S.workspace.value!;
   return (
-    <form class="side-form" onSubmit={async (e) => { e.preventDefault(); await S.openDm(who.split(/[\s,]+/)); done(); }}>
+    <form class="side-form" onSubmit={async (e) => { e.preventDefault(); await S.openDm(who.split(/[\s,]+/), { encrypted: enc }); done(); }}>
       <input aria-label="Handles" placeholder="@alice, @bob" value={who} onInput={(e) => setWho(e.currentTarget.value)} list="member-handles" required />
+      <label class="check"><input id="newDmEncrypted" type="checkbox" checked={enc} onChange={(e) => setEnc(e.currentTarget.checked)} /> End-to-end encrypted</label>
       <datalist id="member-handles">{w.members.filter((m) => m.handle !== w.you.handle).map((m) => <option key={m.handle} value={m.handle} />)}</datalist>
       <button type="submit" class="small">Open</button>
     </form>
@@ -283,18 +287,21 @@ function RoomPane() {
   const isChannel = "channel" in r.room;
   const name = isChannel ? (r.room as { channel: string }).channel : null;
   const joined = !isChannel || !!ch?.member;
-  const title = isChannel ? `${ch?.private ? "🔒 " : "#"}${name}` : dmLabel(dm?.members ?? [], w.you.handle);
+  const title = isChannel ? `${ch?.encrypted ? "🔐 " : ch?.private ? "🔒 " : "#"}${name}` : `${dm?.encrypted ? "🔐 " : ""}${dmLabel(dm?.members ?? [], w.you.handle)}`;
+  const encrypted = S.isEncrypted(r.room);
+  const keyState = S.roomKeyState.value;
 
   return (
     <div class="room">
       <header class="room-head">
         <h2 id="roomTitle">{title}</h2>
+        {encrypted && <span class="badge e2ee" id="e2eeBadge" title="End-to-end encrypted: only members' devices can read it. Search, feeds, webhooks, commands and link previews are off here.">End-to-end encrypted</span>}
         {ch?.topic_line && <span class="muted topic-line">{ch.topic_line}</span>}
         <span class="spacer" />
         {ch && <span class="muted small">{ch.member_count} {ch.member_count === 1 ? "member" : "members"}</span>}
         {joined && <LevelPicker />}
         {joined && isChannel && <button class={`link small${ch?.opt_ins?.length ? " opt" : ""}`} id="roomPolicyBtn" title={ch?.opt_ins?.length ? `Opt-ins here: ${ch.opt_ins.join(", ")}` : "What's allowed in this channel"} onClick={() => S.openPanel("policy")}>🛡{ch?.opt_ins?.length ? ` ${ch.opt_ins.length}` : ""}</button>}
-        {joined && <button class="link small" id="roomIntegrationsBtn" title="Feeds and webhooks" aria-label="Feeds and webhooks" onClick={() => S.openPanel("integrations")}>🔌</button>}
+        {joined && !encrypted && <button class="link small" id="roomIntegrationsBtn" title="Feeds and webhooks" aria-label="Feeds and webhooks" onClick={() => S.openPanel("integrations")}>🔌</button>}
         <span class={`live-dot${r.live ? " on" : ""}`} title={r.live ? "Live" : "Connecting…"} aria-label={r.live ? "Live" : "Connecting"} />
         {isChannel && joined && name !== "general" && <button class="link small" onClick={() => void S.leaveChannel(name!)}>Leave</button>}
       </header>
@@ -315,16 +322,20 @@ function RoomPane() {
         <>
           <MessageList messages={r.messages} ctx={ctx} hasMore={r.hasMore} hasNewer={r.hasNewer} loading={r.loading} />
           <Ephemerals ctx={ctx} room={S.roomName(r.room)} />
-          <Composer
-            key={routePath({ view: "room", ws: r.ws, room: r.room })}
-            data={data}
-            label={`Message ${title}`}
-            placeholder={`Message ${title}`}
-            onSend={(text, attachments) => S.send(text, { attachments })}
-            onUpload={S.upload}
-            {...addEmoji()}
-            autoFocus
-          />
+          {encrypted && keyState === "waiting" ? (
+            <p class="key-waiting muted" id="keyWaiting" role="status">Waiting for a member to share this room's key with this browser. It arrives when one of them has the room open.</p>
+          ) : (
+            <Composer
+              key={routePath({ view: "room", ws: r.ws, room: r.room })}
+              data={data}
+              label={`Message ${title}`}
+              placeholder={`Message ${title}`}
+              onSend={(text, attachments) => S.send(text, { attachments })}
+              {...(encrypted ? {} : { onUpload: S.upload })}
+              {...addEmoji()}
+              autoFocus
+            />
+          )}
         </>
       )}
     </div>
@@ -478,9 +489,10 @@ function Message({ m, ctx, compact, inThread }: { m: ChatMessage; ctx: RenderCon
         ) : (
           <>
             {m.title && <div class="title">{m.title}</div>}
-            {m.enc ? <div class="body muted"><em>Encrypted message</em></div> : m.message ? <MessageBody text={m.message} contentType={m.content_type} ctx={ctx} /> : null}
+            {m.enc ? <div class="body muted"><em>{(m as S.Shown).undecryptable ? "Encrypted message: this device wasn't given its key." : "Encrypted message"}</em></div> : m.message ? <MessageBody text={m.message} contentType={m.content_type} ctx={ctx} /> : null}
             {Array.isArray(m.attachments) && m.attachments.length > 0 && <Attachments list={m.attachments as PreparedAttachment[]} />}
-            {m.message && m.content_type !== "text/plain" && !m.enc && !m.deny?.includes("link_unfurl") && <LinkPreview text={m.message} />}
+            {/* Previews are fetched by the relay: never for what was end-to-end encrypted. */}
+            {m.message && m.content_type !== "text/plain" && !m.enc && !(m as S.Shown).e2ee && !m.deny?.includes("link_unfurl") && <LinkPreview text={m.message} />}
             {m.edited_at && <span class="muted small edited" title={new Date(m.edited_at * 1000).toLocaleString()}>(edited)</span>}
           </>
         )}
@@ -638,7 +650,7 @@ function ThreadPane() {
           placeholder="Reply…"
           autoFocus
           onSend={async (text, attachments) => S.send(text, { thread: t.root, broadcast, attachments })}
-          onUpload={S.upload}
+          {...(S.room.value && S.isEncrypted(S.room.value.room) ? {} : { onUpload: S.upload })}
           {...addEmoji()}
           extra={channel ? <label class="check small"><input type="checkbox" checked={broadcast} onChange={(e) => setBroadcast(e.currentTarget.checked)} /> Also send to #{channel}</label> : null}
         />

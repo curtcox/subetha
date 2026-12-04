@@ -37,6 +37,11 @@ import {
   POLICY_SCHEMA, POLICY_TABLES, WS_SCOPE, applyPatch, auditPage, checkPatch, layerOf, recordConsent, snapshotOf, withdrawConsent,
   type PolicyAuditEntry, type PolicyChange,
 } from "./workspace-policy.ts";
+import { chatLimits } from "../chat/limits.ts";
+import {
+  E2EE_SCHEMA, MAX_CHAT_DEVICES, checkDeviceProof, checkWrappedKeys, forgetRoomKeys, pruneRoomKids,
+  type ChatDeviceView, type RoomKeysView, type RoomKeyView,
+} from "./workspace-e2ee.ts";
 
 const PRICES = prices as unknown as PriceTable;
 /** Phase 1 keeps every member in each public channel's snapshot, so workspaces are bounded. */
@@ -51,11 +56,13 @@ export interface WorkspaceInfo { workspace: string; owner: string; name: string;
 export interface MemberRecord { account: string; handle: string; name: string | null; role: ChatRole; kind: MemberKind; agent: string | null; joined_at: number }
 export interface RoomRecord {
   room: string; kind: "channel" | "dm"; name: string | null; private: boolean; description: string; topic_line: string; guidelines: string;
-  created_by: string; created_at: number; archived: boolean;
+  created_by: string; created_at: number; archived: boolean; encrypted: boolean;
 }
 export interface ChannelView {
   name: string; topic: string; private: boolean; description: string; topic_line: string; guidelines: string;
   created_by: string | null; created_at: number; archived: boolean; member: boolean; member_count: number;
+  /** End-to-end encrypted (spec/chat.md §5): fixed at creation; such channels are private. */
+  encrypted: boolean;
   /** Mechanisms this channel enabled with consent: joining means accepting them (spec/chat.md §6). */
   opt_ins: string[];
 }
@@ -72,13 +79,13 @@ export interface MechanismView {
 export interface PolicyView { workspace: string; channel: string | null; can_edit: boolean; mechanisms: MechanismView[] }
 /** A mechanism to accept when joining. */
 export interface OptIn { id: string; title: string; description: string; risk: string; consent: "member" | "unanimous" }
-export interface DmView { id: string; topic: string; members: string[]; created_at: number }
+export interface DmView { id: string; topic: string; members: string[]; created_at: number; encrypted: boolean }
 export interface EmojiRecord { name: string; file_id: string; file_name: string; type: string; created_by: string | null; created_at: number }
 /** Custom emoji per workspace (CHAT_PLAN §3.5, decision C5). */
 export const MAX_EMOJI = 500;
 export interface InviteView { id: string; role: ChatRole; kind: MemberKind; max_uses: number | null; uses: number; expires: number | null; created_by: string | null; created_at: number; revoked: boolean }
 
-type RoomRow = { room: string; kind: "channel" | "dm"; name: string | null; private: number; description: string; topic_line: string; guidelines: string; created_by: string; created_at: number; archived: number };
+type RoomRow = { room: string; kind: "channel" | "dm"; name: string | null; private: number; description: string; topic_line: string; guidelines: string; created_by: string; created_at: number; archived: number; encrypted: number; key_reset_at: number | null };
 type MemberRow = { account: string; handle: string; name: string | null; role: ChatRole; kind: MemberKind; agent: string | null; joined_at: number };
 type InviteRow = { id: string; hash: string; role: ChatRole; kind: MemberKind; max_uses: number | null; uses: number; expires: number | null; created_by: string; created_at: number; revoked: number };
 
@@ -112,6 +119,12 @@ export class WorkspaceDO extends DurableObject<Env> {
     this.sql.exec(INTEGRATIONS_SCHEMA);
     // Search feeds (Phase 8) added a column to feeds made before them.
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('feeds') WHERE name = 'query'").toArray().length) this.sql.exec("ALTER TABLE feeds ADD COLUMN query TEXT");
+    // Encrypted rooms (Phase 9).
+    this.sql.exec(E2EE_SCHEMA);
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('rooms') WHERE name = 'encrypted'").toArray().length) {
+      this.sql.exec("ALTER TABLE rooms ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0");
+      this.sql.exec("ALTER TABLE rooms ADD COLUMN key_reset_at INTEGER");
+    }
   }
 
   // ---------- helpers ----------
@@ -171,7 +184,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       : this.sql.exec<MemberRow>("SELECT * FROM members m WHERE m.role != 'guest' OR EXISTS (SELECT 1 FROM room_members rm WHERE rm.room = ? AND rm.account = m.account)", r.room).toArray();
     const members: Record<string, ChatMemberInfo> = {};
     for (const m of rows) members[m.account] = { handle: m.handle, ...(m.name ? { name: m.name } : {}), role: m.role, kind: m.kind, ...(m.agent ? { agent: m.agent } : {}) };
-    return { workspace: ws, room: r.room, kind: r.kind, private: !!r.private, archived: !!r.archived, members, policy: this.policySnap(r.room) };
+    return { workspace: ws, room: r.room, kind: r.kind, private: !!r.private, archived: !!r.archived, ...(r.encrypted ? { encrypted: true } : {}), members, policy: this.policySnap(r.room) };
   }
 
   private async syncRoom(room: string) {
@@ -218,7 +231,7 @@ export class WorkspaceDO extends DurableObject<Env> {
     return {
       name: r.name!, topic: this.topicOf(r.room), private: !!r.private, description: r.description, topic_line: r.topic_line, guidelines: r.guidelines,
       created_by: this.member(r.created_by)?.handle ?? null, created_at: r.created_at, archived: !!r.archived,
-      member: this.inRoom(r.room, actor.account), member_count: count, opt_ins: this.optIns(r.room).map((o) => o.id),
+      member: this.inRoom(r.room, actor.account), member_count: count, encrypted: !!r.encrypted, opt_ins: this.optIns(r.room).map((o) => o.id),
     };
   }
 
@@ -280,7 +293,7 @@ export class WorkspaceDO extends DurableObject<Env> {
         this.env.DB.prepare("DELETE FROM chat_workspaces WHERE handle = ?").bind(info.workspace),
       ]);
       this.ctx.storage.transactionSync(() => {
-        for (const t of ["kv", "members", "rooms", "room_members", "invites", "emoji", "commands", ...ATTENTION_TABLES, ...POLICY_TABLES]) this.sql.exec(`DELETE FROM ${t}`);
+        for (const t of ["kv", "members", "rooms", "room_members", "invites", "emoji", "commands", "chat_devices", "room_keys", ...ATTENTION_TABLES, ...POLICY_TABLES]) this.sql.exec(`DELETE FROM ${t}`);
       });
       await this.ctx.storage.deleteAlarm();
       return { deleted: true as const, topics: rooms.length };
@@ -355,6 +368,13 @@ export class WorkspaceDO extends DurableObject<Env> {
       if (me.role === "guest" || me.role === "bot") throw rpcError("forbidden", "guests and bots can't invite");
       if ((role === "admin" || role === "bot") && !ADMIN.has(me.role)) throw rpcError("forbidden", `only admins can invite a ${role}`);
       if (role === "guest") await this.notLocked("guests");
+      const L = chatLimits(this.env);
+      const now = Date.now();
+      if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM invites WHERE created_by = ? AND created_at > ?", actor, now - 86_400_000).one().n >= L.invitesPerDay) {
+        throw rpcError("rate_limited", `at most ${L.invitesPerDay} invites a day each`, { retry_after_s: 3600 });
+      }
+      const open = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM invites WHERE revoked = 0 AND (expires IS NULL OR expires > ?) AND (max_uses IS NULL OR uses < max_uses)", Math.floor(now / 1000)).one().n;
+      if (open >= L.openInvites) throw rpcError("conflict", `this workspace has ${L.openInvites} open invites: revoke some first`);
       const kind = (o.kind ?? (role === "bot" ? "bot" : "human")) as MemberKind;
       if (!MEMBER_KINDS.includes(kind)) throw rpcError("bad_request", "kind must be human, bot or agent");
       const maxUses = o.max_uses === undefined || o.max_uses === null ? null : Number(o.max_uses);
@@ -473,8 +493,11 @@ export class WorkspaceDO extends DurableObject<Env> {
       const rooms = this.sql.exec<{ room: string }>("SELECT room FROM rooms WHERE private = 0 UNION SELECT room FROM room_members WHERE account = ?", m.account).toArray();
       const inbox = this.sql.exec<{ topic: string }>("SELECT topic FROM inboxes WHERE account = ?", m.account).toArray()[0]?.topic;
       this.ctx.storage.transactionSync(() => {
+        this.sql.exec("UPDATE rooms SET key_reset_at = ? WHERE encrypted = 1 AND room IN (SELECT room FROM room_members WHERE account = ?)", Date.now(), m.account);
         this.sql.exec("DELETE FROM members WHERE account = ?", m.account);
         this.sql.exec("DELETE FROM room_members WHERE account = ?", m.account);
+        this.sql.exec("DELETE FROM room_keys WHERE account = ?", m.account);
+        this.sql.exec("DELETE FROM chat_devices WHERE account = ?", m.account);
         for (const t of ["room_prefs", "read_cursors", "thread_follows", "notifications", "inboxes", "reminders", "scheduled", "consents"]) this.sql.exec(`DELETE FROM ${t} WHERE account = ?`, m.account);
       });
       await this.env.DB.prepare("DELETE FROM chat_members WHERE workspace = ? AND account_id = ?").bind(this.info().workspace, m.account).run();
@@ -490,12 +513,16 @@ export class WorkspaceDO extends DurableObject<Env> {
   }
 
   // ---------- channels ----------
-  async createChannel(actor: string, o: { name?: unknown; private?: unknown; description?: unknown; topic_line?: unknown; guidelines?: unknown }): Promise<RpcResult<ChannelView>> {
+  async createChannel(actor: string, o: { name?: unknown; private?: unknown; encrypted?: unknown; description?: unknown; topic_line?: unknown; guidelines?: unknown }): Promise<RpcResult<ChannelView>> {
     return asResult(async () => {
       const me = this.requireMember(actor);
       if (me.role === "guest") throw rpcError("forbidden", "guests can't create channels");
       if (typeof o.name !== "string" || !CHANNEL_NAME_RE.test(o.name)) throw rpcError("bad_request", "channel name must match [a-z]([a-z0-9_-]{0,60}[a-z0-9])?");
       if (o.private !== undefined && typeof o.private !== "boolean") throw rpcError("bad_request", "private must be a boolean");
+      if (o.encrypted !== undefined && typeof o.encrypted !== "boolean") throw rpcError("bad_request", "encrypted must be a boolean");
+      // An encrypted channel's members are exactly the people added to it: they hold its key.
+      if (o.encrypted && o.private === false) throw rpcError("bad_request", "an encrypted channel is private");
+      const encrypted = o.encrypted === true;
       const room = `c_${o.name}`;
       if (this.room(room)) throw rpcError("conflict", `#${o.name} already exists`);
       if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM rooms").one().n >= MAX_ROOMS) throw rpcError("conflict", `this workspace has reached ${MAX_ROOMS} channels and DMs`);
@@ -504,7 +531,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       const guidelines = o.guidelines === undefined ? "" : text("guidelines", o.guidelines);
       await this.createTopicFor(room, "channel", () => {
         const now = Date.now();
-        this.sql.exec("INSERT INTO rooms (room, kind, name, private, description, topic_line, guidelines, created_by, created_at) VALUES (?, 'channel', ?, ?, ?, ?, ?, ?, ?)", room, o.name, o.private ? 1 : 0, description, topicLine, guidelines, actor, now);
+        this.sql.exec("INSERT INTO rooms (room, kind, name, private, encrypted, description, topic_line, guidelines, created_by, created_at) VALUES (?, 'channel', ?, ?, ?, ?, ?, ?, ?, ?)", room, o.name, o.private || encrypted ? 1 : 0, encrypted ? 1 : 0, description, topicLine, guidelines, actor, now);
         this.sql.exec("INSERT INTO room_members (room, account, added_by, joined_at) VALUES (?, ?, ?, ?)", room, actor, actor, now);
       });
       return this.channelView(me, this.room(room)!);
@@ -541,6 +568,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       const r = this.visibleChannel(me, name);
       if (r.created_by !== actor && !ADMIN.has(me.role)) throw rpcError("forbidden", "only the channel's creator or an admin can change it");
       if (patch.private !== undefined && patch.private !== !!r.private) throw rpcError("bad_request", "a channel's privacy is fixed when it is created");
+      if ((patch as { encrypted?: unknown }).encrypted !== undefined && (patch as { encrypted?: unknown }).encrypted !== !!r.encrypted) throw rpcError("bad_request", "whether a channel is encrypted is fixed when it is created");
       if (patch.archived !== undefined && typeof patch.archived !== "boolean") throw rpcError("bad_request", "archived must be a boolean");
       if (patch.archived === true && r.room === "c_general") throw rpcError("forbidden", "#general can't be archived");
       const next = {
@@ -567,7 +595,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       this.ctx.storage.transactionSync(() => {
         this.sql.exec("DELETE FROM room_members WHERE room = ?", r.room);
         this.sql.exec("DELETE FROM rooms WHERE room = ?", r.room);
-        for (const t of ["room_prefs", "read_cursors", "room_log", "thread_follows", "notifications", "scheduled"]) this.sql.exec(`DELETE FROM ${t} WHERE room = ?`, r.room);
+        for (const t of ["room_prefs", "read_cursors", "room_log", "thread_follows", "notifications", "scheduled", "room_keys"]) this.sql.exec(`DELETE FROM ${t} WHERE room = ?`, r.room);
         for (const t of ["policy", "consents"]) this.sql.exec(`DELETE FROM ${t} WHERE scope = ?`, r.room);
       });
       return { deleted: true as const };
@@ -622,7 +650,11 @@ export class WorkspaceDO extends DurableObject<Env> {
       const who = handle ? this.memberByHandle(handle) : me;
       if (who.account !== actor && !ADMIN.has(me.role)) throw rpcError("forbidden", "only admins remove others from a channel");
       if (r.room === "c_general" && who.role !== "guest") throw rpcError("forbidden", "everyone stays in #general");
-      this.sql.exec("DELETE FROM room_members WHERE room = ? AND account = ?", r.room, who.account);
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("DELETE FROM room_members WHERE room = ? AND account = ?", r.room, who.account);
+        // Their copies of the key go, and the next key the members make leaves them out.
+        if (r.encrypted) { forgetRoomKeys(this.sql, r.room, who.account); this.sql.exec("UPDATE rooms SET key_reset_at = ? WHERE room = ?", Date.now(), r.room); }
+      });
       await this.syncRoom(r.room);
       return { removed: true as const };
     });
@@ -630,23 +662,29 @@ export class WorkspaceDO extends DurableObject<Env> {
 
   // ---------- direct messages ----------
   /** The DM topic shared by the caller and `handles` (1–31 others), created on first use. */
-  async openDm(actor: string, handles: unknown): Promise<RpcResult<DmView>> {
+  async openDm(actor: string, handles: unknown, encrypted: unknown = false): Promise<RpcResult<DmView>> {
     return asResult(async () => {
       const me = this.requireMember(actor);
       if (!Array.isArray(handles) || handles.length > 31 || !handles.every((h) => typeof h === "string")) throw rpcError("bad_request", "members must be 0–31 member handles");
       const others = (handles as string[]).map((h) => this.memberByHandle(h));
       const accounts = [...new Set([actor, ...others.map((m) => m.account)])].sort();
       const ws = this.info().workspace;
-      const topic = await dmTopic(ws, accounts);
+      if (typeof encrypted !== "boolean") throw rpcError("bad_request", "encrypted must be a boolean");
+      // An encrypted DM is another room with the same people (spec/chat.md §2).
+      const topic = await dmTopic(ws, accounts, { encrypted });
       const room = topic.slice(topic.indexOf("/") + 1);
       if (!this.room(room)) {
+        const L = chatLimits(this.env);
+        if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM rooms WHERE kind = 'dm' AND created_by = ? AND created_at > ?", actor, Date.now() - 86_400_000).one().n >= L.dmsPerDay) {
+          throw rpcError("rate_limited", `at most ${L.dmsPerDay} new direct messages a day each`, { retry_after_s: 3600 });
+        }
         if (me.role === "guest" && others.some((o) => o.role !== "guest" && !ADMIN.has(o.role))) {
           // Guests may DM admins and other guests only.
           throw rpcError("forbidden", "guests can only message admins");
         }
         await this.createTopicFor(room, "dm", () => {
           const now = Date.now();
-          this.sql.exec("INSERT INTO rooms (room, kind, name, private, created_by, created_at) VALUES (?, 'dm', NULL, 1, ?, ?)", room, actor, now);
+          this.sql.exec("INSERT INTO rooms (room, kind, name, private, encrypted, created_by, created_at) VALUES (?, 'dm', NULL, 1, ?, ?, ?)", room, encrypted ? 1 : 0, actor, now);
           for (const a of accounts) this.sql.exec("INSERT INTO room_members (room, account, added_by, joined_at) VALUES (?, ?, ?, ?)", room, a, actor, now);
         });
       }
@@ -657,13 +695,104 @@ export class WorkspaceDO extends DurableObject<Env> {
   private dmView(room: string): DmView {
     const r = this.room(room)!;
     const members = this.sql.exec<{ handle: string }>("SELECT m.handle FROM room_members rm JOIN members m ON m.account = rm.account WHERE rm.room = ? ORDER BY m.handle", room).toArray().map((x) => x.handle);
-    return { id: room.slice(2), topic: this.topicOf(room), members, created_at: r.created_at };
+    return { id: room.slice(2), topic: this.topicOf(room), members, created_at: r.created_at, encrypted: !!r.encrypted };
   }
 
   async listDms(actor: string): Promise<RpcResult<DmView[]>> {
     return asResult(async () => {
       this.requireMember(actor);
       return this.sql.exec<{ room: string }>("SELECT r.room FROM rooms r JOIN room_members rm ON rm.room = r.room WHERE r.kind = 'dm' AND rm.account = ? ORDER BY r.created_at", actor).toArray().map((x) => this.dmView(x.room));
+    });
+  }
+
+  // ---------- end-to-end encrypted rooms (spec/chat.md §5.1) ----------
+  /** Registers one of the caller's devices for encrypted rooms, with its signature as proof of holding the key. */
+  async addChatDevice(actor: string, o: { device?: unknown; proof?: unknown; name?: unknown }): Promise<RpcResult<ChatDeviceView>> {
+    return asResult(async () => {
+      this.requireMember(actor);
+      const device = await checkDeviceProof(this.info().workspace, actor, o.device, o.proof);
+      const name = o.name === undefined ? "" : text("name", o.name);
+      const known = this.sql.exec("SELECT 1 FROM chat_devices WHERE account = ? AND device = ?", actor, device).toArray().length > 0;
+      if (!known && this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM chat_devices WHERE account = ?", actor).one().n >= MAX_CHAT_DEVICES) {
+        throw rpcError("conflict", `at most ${MAX_CHAT_DEVICES} devices each: remove one first`);
+      }
+      this.sql.exec("INSERT INTO chat_devices (account, device, name, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(account, device) DO UPDATE SET name = excluded.name", actor, device, name, Date.now());
+      return this.sql.exec<ChatDeviceView>("SELECT device, name, created_at FROM chat_devices WHERE account = ? AND device = ?", actor, device).one();
+    });
+  }
+
+  async listChatDevices(actor: string): Promise<RpcResult<ChatDeviceView[]>> {
+    return asResult(async () => {
+      this.requireMember(actor);
+      return this.sql.exec<ChatDeviceView>("SELECT device, name, created_at FROM chat_devices WHERE account = ? ORDER BY created_at", actor).toArray();
+    });
+  }
+
+  /** Removes a device and every key sealed to it. */
+  async removeChatDevice(actor: string, device: string): Promise<RpcResult<{ removed: true }>> {
+    return asResult(async () => {
+      this.requireMember(actor);
+      if (!this.sql.exec("SELECT 1 FROM chat_devices WHERE account = ? AND device = ?", actor, device).toArray().length) throw rpcError("not_found", "no such device");
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("DELETE FROM chat_devices WHERE account = ? AND device = ?", actor, device);
+        this.sql.exec("DELETE FROM room_keys WHERE account = ? AND device = ?", actor, device);
+      });
+      return { removed: true as const };
+    });
+  }
+
+  /** Whether a room is end-to-end encrypted (false for no such room). */
+  async isEncrypted(room: string): Promise<boolean> {
+    return !!this.room(room)?.encrypted;
+  }
+
+  /** An encrypted room the actor is in. */
+  private encryptedRoom(me: MemberRecord, room: string): RoomRow {
+    const r = this.room(room);
+    if (!r || !this.inRoom(room, me.account)) throw rpcError("not_found", room.startsWith("c_") ? `no channel #${room.slice(2)}` : "no such DM");
+    if (!r.encrypted) throw rpcError("bad_request", "this room isn't end-to-end encrypted");
+    return r;
+  }
+
+  /** The room's keys sealed to the caller's devices, and everyone's devices to seal keys to. */
+  async roomKeys(actor: string, room: string): Promise<RpcResult<RoomKeysView>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const r = this.encryptedRoom(me, room);
+      const keys = this.sql.exec<{ wrapped: string; by: string; created_at: number }>(
+        "SELECT k.wrapped, k.by, k.created_at FROM room_keys k JOIN chat_devices d ON d.account = k.account AND d.device = k.device WHERE k.room = ? AND k.account = ? ORDER BY k.created_at DESC", r.room, actor,
+      ).toArray().map((k): RoomKeyView => ({ ...JSON.parse(k.wrapped), by: this.member(k.by)?.handle ?? null, created_at: k.created_at }));
+      const devs = this.sql.exec<{ handle: string; device: string; name: string }>(
+        "SELECT m.handle, d.device, d.name FROM room_members rm JOIN members m ON m.account = rm.account JOIN chat_devices d ON d.account = rm.account WHERE rm.room = ? ORDER BY m.handle, d.created_at", r.room,
+      ).toArray();
+      const held = new Map<string, string[]>();
+      for (const k of this.sql.exec<{ device: string; kid: string }>("SELECT device, kid FROM room_keys WHERE room = ? ORDER BY created_at", r.room).toArray()) held.set(k.device, [...(held.get(k.device) ?? []), k.kid]);
+      const members = new Map<string, RoomKeysView["members"][number]>();
+      for (const h of this.sql.exec<{ handle: string }>("SELECT m.handle FROM room_members rm JOIN members m ON m.account = rm.account WHERE rm.room = ? ORDER BY m.handle", r.room).toArray()) members.set(h.handle, { handle: h.handle, devices: [] });
+      for (const d of devs) members.get(d.handle)?.devices.push({ device: d.device, name: d.name, kids: held.get(d.device) ?? [] });
+      return { room: r.room, topic: this.topicOf(r.room), rotate_after: r.key_reset_at, keys, members: [...members.values()] };
+    });
+  }
+
+  /** Stores keys a member sealed to room members' devices (the relay can't open them). */
+  async putRoomKeys(actor: string, room: string, keys: unknown): Promise<RpcResult<{ stored: number }>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const r = this.encryptedRoom(me, room);
+      const list = checkWrappedKeys(keys, this.topicOf(r.room));
+      const owners = new Map(this.sql.exec<{ account: string; device: string }>(
+        "SELECT d.account, d.device FROM chat_devices d JOIN room_members rm ON rm.account = d.account WHERE rm.room = ?", r.room,
+      ).toArray().map((d) => [d.device, d.account]));
+      list.forEach((k, i) => { if (!owners.has(k.to)) throw rpcError("forbidden", `keys[${i}] is sealed to ${k.to}, which isn't a device of a member of this room`); });
+      const now = Date.now();
+      this.ctx.storage.transactionSync(() => {
+        for (const k of list) {
+          this.sql.exec("INSERT INTO room_keys (room, kid, device, account, wrapped, by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(room, kid, device) DO UPDATE SET wrapped = excluded.wrapped, by = excluded.by, created_at = excluded.created_at",
+            r.room, k.kid, k.to, owners.get(k.to)!, JSON.stringify(k), actor, now);
+        }
+        pruneRoomKids(this.sql, r.room);
+      });
+      return { stored: list.length };
     });
   }
 
@@ -716,6 +845,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       const channel = o.channel === undefined ? (prev?.room ? prev.room.slice(2) : null) : o.channel;
       if (channel !== null && typeof channel !== "string") throw rpcError("bad_request", "channel must be a channel name or null");
       const r = channel ? this.visibleChannel(me, channel) : null;
+      if (r?.encrypted) throw rpcError("encryption_required", `#${r.name} is end-to-end encrypted: commands would read its messages`);
       if (prev && (prev.room ?? null) !== (r?.room ?? null) && !this.canEditCommand(me, prev.room ? this.room(prev.room) : null, prev)) throw rpcError("forbidden", "only its creator or an admin can move a command");
       if (!this.canEditCommand(me, r, prev)) throw rpcError("forbidden", r ? "only the channel's creator or an admin adds commands to it" : "only admins add workspace commands");
       if (!prev && this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM commands").one().n >= MAX_COMMANDS) throw rpcError("conflict", `a workspace has at most ${MAX_COMMANDS} commands`);
@@ -775,6 +905,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       const me = this.requireMember(actor);
       const r = this.readableRoom(me, room);
       if (r.archived) throw rpcError("topic_paused", "this channel is archived");
+      if (r.encrypted) throw rpcError("encryption_required", "commands are off in end-to-end encrypted rooms: the relay can't read them");
       const c = this.commandRow(name);
       if (!c || (c.room !== null && c.room !== r.room)) throw rpcError("not_found", `no command /${name} here (/help lists them)`);
       await this.need(HANDLER_MECHANISM[c.handler], actor, r.kind === "channel" ? r.room : null);
@@ -861,6 +992,7 @@ export class WorkspaceDO extends DurableObject<Env> {
         await this.need("feeds", actor, null);
       } else if (scope !== "inbox") {
         r = this.namedRoom(me, o);
+        if (r.encrypted) throw rpcError("encryption_required", "feeds are off in end-to-end encrypted rooms: the relay can't read them");
         await this.need("feeds", actor, r.kind === "channel" ? r.room : null);
         if (scope === "thread") {
           if (typeof o.thread !== "string" || !ULID_RE.test(o.thread)) throw rpcError("bad_request", "thread must be the id of its first message");
@@ -960,6 +1092,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       if (typeof o.channel !== "string") throw rpcError("bad_request", "channel is required (webhooks belong to channels)");
       const r = this.visibleChannel(me, o.channel.replace(/^#/, ""));
       if (!this.canEditHook(me, r, null)) throw rpcError("forbidden", "only the channel's creator or an admin adds webhooks to it");
+      if (r.encrypted) throw rpcError("encryption_required", "webhooks are off in end-to-end encrypted channels: the relay can't read or write their messages");
       if (r.archived) throw rpcError("topic_paused", "this channel is archived");
       if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM webhooks").one().n >= MAX_WEBHOOKS) throw rpcError("conflict", `a workspace has at most ${MAX_WEBHOOKS} webhooks`);
       const bot = this.hookBot(actor, o, null);
@@ -1742,7 +1875,7 @@ export class WorkspaceDO extends DurableObject<Env> {
 /** A delivery that retrying won't fix (policy, balance, a 4xx). */
 class HookRefused extends Error {}
 
-export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "join" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
+export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "join" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "isEncrypted" | "addChatDevice" | "listChatDevices" | "removeChatDevice" | "roomKeys" | "putRoomKeys" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
   | "onChatEvent" | "unreads" | "markRead" | "setLevel" | "followThread" | "addReminder" | "listReminders" | "updateReminder" | "deleteReminder" | "remindersCalendar"
   | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms" | "searchScope"
   | "setCommand" | "deleteCommand" | "listCommands" | "resolveCommand" | "commandHandler" | "onCommandResponse"
