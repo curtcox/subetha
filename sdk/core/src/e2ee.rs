@@ -1,10 +1,10 @@
 //! Optional end-to-end encryption (spec §5), XChaCha20-Poly1305.
 //!
-//! 1. Move the protected fields that are present (`title`, `message`, `attachment`, `click`,
-//!    `actions`, `content_type`) into a canonical JSON object `P`.
+//! 1. Move the protected fields that are present (`title`, `message`, `attachment`,
+//!    `attachments`, `click`, `actions`, `content_type`) into a canonical JSON object `P`.
 //! 2. Drop any stale `sig`, set `enc = {alg, kid, nonce}`.
 //! 3. `ct = XChaCha20-Poly1305(key, nonce, P, aad = A)`, where `A` is the canonical form of the
-//!    envelope with `enc` set and `message`, `sender`, `sig` and `hops` removed (`sender` is
+//!    envelope with `enc` set and `message`, `sender`, `sig`, `hops`, `event` and `from` removed (`sender` is
 //!    excluded because signing, which adds it, happens after encryption).
 //! 4. `message = base64url(ct)`.
 //!
@@ -24,12 +24,12 @@ use crate::random::random_bytes;
 use crate::Error;
 
 pub const ALG: &str = "xchacha20poly1305";
-pub const PROTECTED_FIELDS: [&str; 6] = ["title", "message", "attachment", "click", "actions", "content_type"];
+pub const PROTECTED_FIELDS: [&str; 7] = ["title", "message", "attachment", "attachments", "click", "actions", "content_type"];
 /// Top-level fields excluded from the AAD (spec §5 step 4).
-pub const AAD_EXCLUDED_FIELDS: [&str; 5] = ["message", "sender", "sig", "hops", "event"];
+pub const AAD_EXCLUDED_FIELDS: [&str; 6] = ["message", "sender", "sig", "hops", "event", "from"];
 
 /// The associated data for an envelope: its canonical form without `message`, `sender`,
-/// `sig` and `hops`.
+/// `sig`, `hops`, `event` and `from`.
 pub fn aad(env: &Map<String, Value>) -> Result<String, Error> {
     canonical_object_without(env, &AAD_EXCLUDED_FIELDS)
 }

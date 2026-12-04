@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import {
-  canonicalEnvelope, canonicalize, decryptEnvelope, deviceKeyFromSeed, encryptEnvelope, hexDecode, hexEncode, isTopic,
+  canonicalEnvelope, canonicalize, decryptEnvelope, deviceKeyFromSeed, e2eeAad, encryptEnvelope, hexDecode, hexEncode, isTopic,
   signEnvelope, signRequestV2, utf8, validateEnvelope, verifyEnvelope, isTopicPattern, resolveMeResource, topicPatternMatches,
   ed25519ToX25519Public, isWrappedKey, unwrapTopicKey, wrapAad, wrapTopicKey, x25519SecretFromSeed,
 } from "@subetha/sdk/protocol";
@@ -67,6 +67,11 @@ describe("signature vectors", () => {
   });
   it("hops change keeps validity", async () => expect(await verifyEnvelope(v.hops_change.envelope)).toBe(true));
   it("relay-added event keeps validity", async () => expect(await verifyEnvelope(v.event_added.envelope)).toBe(true));
+  it("relay-added from keeps validity and is outside the canonical form", async () => {
+    expect(await verifyEnvelope(v.from_added.envelope)).toBe(true);
+    expect(canonicalEnvelope(v.from_added.envelope)).toBe(v.cases[3].canonical);
+    expect(validateSchema(v.from_added.envelope), JSON.stringify(validateSchema.errors)).toBe(true);
+  });
   it("negative cases fail", async () => {
     for (const n of v.negative) expect(await verifyEnvelope(n.envelope), n.name).toBe(false);
   });
@@ -95,6 +100,29 @@ describe("e2ee vectors", () => {
     expect(await verifyEnvelope(v.encrypted_signed)).toBe(true);
     expect(await decryptEnvelope(v.encrypted_signed, hexDecode(v.key))).toEqual(v.decrypted_signed);
     expect(validateSchema(v.encrypted_signed)).toBe(true);
+  });
+  it("chat: attachments are protected, the chat header is clear, event and from are outside the AAD", async () => {
+    const c = v.chat;
+    const enc = await encryptEnvelope(c.plaintext, hexDecode(v.key), v.kid, hexDecode(v.nonce));
+    expect(enc).toEqual(c.encrypted);
+    expect(enc.attachments).toBeUndefined();
+    expect(enc.chat).toEqual(c.plaintext.chat);
+    expect(utf8.decode(e2eeAad(c.delivered))).toBe(c.aad);
+    expect(await decryptEnvelope(c.delivered, hexDecode(v.key))).toEqual(c.decrypted_delivered);
+    expect(c.decrypted_delivered).toEqual({ ...c.plaintext, event: "message", from: c.delivered.from });
+    expect(validateSchema(c.delivered), JSON.stringify(validateSchema.errors)).toBe(true);
+  });
+});
+
+describe("envelope validation vectors", () => {
+  const v = load("envelopes.json");
+  for (const c of v.valid) it(`accepts ${c.name}`, () => {
+    expect(validateEnvelope(c.envelope)).toEqual([]);
+    expect(validateSchema(c.envelope), JSON.stringify(validateSchema.errors)).toBe(true);
+  });
+  for (const c of v.invalid) it(`rejects ${c.name}`, () => {
+    expect(validateEnvelope(c.envelope)).toEqual(c.errors);
+    expect(validateSchema(c.envelope)).toBe(false);
   });
 });
 

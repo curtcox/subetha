@@ -1,0 +1,2086 @@
+{
+  "description": "SubEtha Markdown (spec/chat.md §4). Parsing `input` must yield `ast` exactly; `refs` is what the message refers to (sorted, unique) and `plain` its plain-text form.",
+  "cases": [
+    {
+      "name": "plain text",
+      "input": "hello world",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "hello world"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "hello world"
+    },
+    {
+      "name": "empty",
+      "input": "",
+      "ast": {
+        "type": "doc",
+        "children": []
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": ""
+    },
+    {
+      "name": "blank lines only",
+      "input": "\n \n\t\n",
+      "ast": {
+        "type": "doc",
+        "children": []
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": ""
+    },
+    {
+      "name": "line breaks within a paragraph",
+      "input": "one\ntwo\r\nthree",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "one"
+              },
+              {
+                "type": "break"
+              },
+              {
+                "type": "text",
+                "text": "two"
+              },
+              {
+                "type": "break"
+              },
+              {
+                "type": "text",
+                "text": "three"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "one\ntwo\nthree"
+    },
+    {
+      "name": "paragraphs",
+      "input": "one\n\n\ntwo",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "one"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "two"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "one\n\ntwo"
+    },
+    {
+      "name": "leading and trailing spaces trimmed per line",
+      "input": "  hi  \n  there",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "hi"
+              },
+              {
+                "type": "break"
+              },
+              {
+                "type": "text",
+                "text": "there"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "hi\nthere"
+    },
+    {
+      "name": "strong, em, strike, code",
+      "input": "**b** *i* _i_ ~~s~~ `c`",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "strong",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "b"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "em",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "i"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "em",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "i"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "strike",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "s"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "code",
+                "text": "c"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "b i i s c"
+    },
+    {
+      "name": "nested emphasis; a run of three stars is text",
+      "input": "**bold *and em* inside** and *em **and bold***",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "strong",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "bold "
+                  },
+                  {
+                    "type": "em",
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "and em"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "text": " inside"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": " and *em **and bold***"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "bold and em inside and *em **and bold***"
+    },
+    {
+      "name": "same delimiter nested",
+      "input": "**a **b** c**",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "strong",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "a "
+                  },
+                  {
+                    "type": "strong",
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "b"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "text": " c"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "a b c"
+    },
+    {
+      "name": "intraword delimiters stay text",
+      "input": "2*3*4 snake_case_name foo**bar** a~~b~~c",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "2*3*4 snake_case_name foo**bar** a~~b~~c"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "2*3*4 snake_case_name foo**bar** a~~b~~c"
+    },
+    {
+      "name": "unmatched delimiters",
+      "input": "*open ** and _ and ~~",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "*open ** and _ and ~~"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "*open ** and _ and ~~"
+    },
+    {
+      "name": "delimiters need non-space inside",
+      "input": "x * not em * and ** not strong **",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "x * not em * and ** not strong **"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "x * not em * and ** not strong **"
+    },
+    {
+      "name": "triple stars are text",
+      "input": "***x***",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "***x***"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "***x***"
+    },
+    {
+      "name": "single tilde is text",
+      "input": "~x~",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "~x~"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "~x~"
+    },
+    {
+      "name": "punctuation around emphasis",
+      "input": "(*em*), \"**b**\"! _u_.",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "("
+              },
+              {
+                "type": "em",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "em"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": "), \""
+              },
+              {
+                "type": "strong",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "b"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": "\"! "
+              },
+              {
+                "type": "em",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "u"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": "."
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "(em), \"b\"! u."
+    },
+    {
+      "name": "emphasis does not cross lines",
+      "input": "*one\ntwo*",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "*one"
+              },
+              {
+                "type": "break"
+              },
+              {
+                "type": "text",
+                "text": "two*"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "*one\ntwo*"
+    },
+    {
+      "name": "code spans keep everything",
+      "input": "`**not bold** @no #no :no:` and ``a ` b``",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "code",
+                "text": "**not bold** @no #no :no:"
+              },
+              {
+                "type": "text",
+                "text": " and "
+              },
+              {
+                "type": "code",
+                "text": "a ` b"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "**not bold** @no #no :no: and a ` b"
+    },
+    {
+      "name": "unclosed code span",
+      "input": "`open and ``also",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "`open and ``also"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "`open and ``also"
+    },
+    {
+      "name": "escapes",
+      "input": "\\*not em\\* \\@nobody \\#nochannel \\:no\\: \\\\ \\a",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "*not em* @nobody #nochannel :no: \\ \\a"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "*not em* @nobody #nochannel :no: \\ \\a"
+    },
+    {
+      "name": "link",
+      "input": "[the docs](https://subetha.us/docs/)",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "link",
+                "url": "https://subetha.us/docs/",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "the docs"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "the docs (https://subetha.us/docs/)"
+    },
+    {
+      "name": "link text formatting and emoji",
+      "input": "[**bold** :tada: `code` @bob #general](https://e.com)",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "link",
+                "url": "https://e.com",
+                "children": [
+                  {
+                    "type": "strong",
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "bold"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "text": " "
+                  },
+                  {
+                    "type": "emoji",
+                    "name": "tada"
+                  },
+                  {
+                    "type": "text",
+                    "text": " "
+                  },
+                  {
+                    "type": "code",
+                    "text": "code"
+                  },
+                  {
+                    "type": "text",
+                    "text": " @bob #general"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": [
+          "tada"
+        ]
+      },
+      "plain": "bold :tada: code @bob #general (https://e.com)"
+    },
+    {
+      "name": "link schemes",
+      "input": "[m](mailto:a@b.c) [s](subetha:@acme/c_general) [j](javascript:alert(1)) [f](ftp://x) [r](/relative)",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "link",
+                "url": "mailto:a@b.c",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "m"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "link",
+                "url": "subetha:@acme/c_general",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "s"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": " [j](javascript:alert(1)) [f](ftp://x) [r](/relative)"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "m (mailto:a@b.c) s (subetha:@acme/c_general) [j](javascript:alert(1)) [f](ftp://x) [r](/relative)"
+    },
+    {
+      "name": "link with escaped bracket",
+      "input": "[a\\]b](https://e.com)",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "link",
+                "url": "https://e.com",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "a]b"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "a]b (https://e.com)"
+    },
+    {
+      "name": "broken links",
+      "input": "[no url]() [space](https://e.com/a b) [](https://e.com) [unclosed](https://e.com",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "[no url]() [space]("
+              },
+              {
+                "type": "autolink",
+                "url": "https://e.com/a"
+              },
+              {
+                "type": "text",
+                "text": " b) []("
+              },
+              {
+                "type": "autolink",
+                "url": "https://e.com"
+              },
+              {
+                "type": "text",
+                "text": ") [unclosed]("
+              },
+              {
+                "type": "autolink",
+                "url": "https://e.com"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "[no url]() [space](https://e.com/a b) [](https://e.com) [unclosed](https://e.com"
+    },
+    {
+      "name": "autolinks",
+      "input": "see https://e.com/a?b=1&c=2#frag, and http://x.y.",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "see "
+              },
+              {
+                "type": "autolink",
+                "url": "https://e.com/a?b=1&c=2#frag"
+              },
+              {
+                "type": "text",
+                "text": ", and "
+              },
+              {
+                "type": "autolink",
+                "url": "http://x.y"
+              },
+              {
+                "type": "text",
+                "text": "."
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "see https://e.com/a?b=1&c=2#frag, and http://x.y."
+    },
+    {
+      "name": "autolink trailing punctuation",
+      "input": "(https://e.com/x) https://e.com/a_(b)). https://e.com/y!?",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "("
+              },
+              {
+                "type": "autolink",
+                "url": "https://e.com/x"
+              },
+              {
+                "type": "text",
+                "text": ") "
+              },
+              {
+                "type": "autolink",
+                "url": "https://e.com/a_(b)"
+              },
+              {
+                "type": "text",
+                "text": "). "
+              },
+              {
+                "type": "autolink",
+                "url": "https://e.com/y"
+              },
+              {
+                "type": "text",
+                "text": "!?"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "(https://e.com/x) https://e.com/a_(b)). https://e.com/y!?"
+    },
+    {
+      "name": "autolink needs a word boundary",
+      "input": "xhttps://e.com https:// HTTPS://E.COM/Up",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "xhttps://e.com https:// "
+              },
+              {
+                "type": "autolink",
+                "url": "HTTPS://E.COM/Up"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "xhttps://e.com https:// HTTPS://E.COM/Up"
+    },
+    {
+      "name": "mentions",
+      "input": "@alice @Bob-Smith @here @channel @everyone",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "mention",
+                "handle": "alice"
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "mention",
+                "handle": "bob-smith"
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "mention",
+                "handle": "here"
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "mention",
+                "handle": "channel"
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "mention",
+                "handle": "everyone"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [
+          "alice",
+          "bob-smith",
+          "channel",
+          "everyone",
+          "here"
+        ],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "@alice @bob-smith @here @channel @everyone"
+    },
+    {
+      "name": "mention boundaries",
+      "input": "bob@example.com @@alice @alice. @alice, (@alice) @alice-x @alice_x @-x a.@b",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "bob@example.com @@alice "
+              },
+              {
+                "type": "mention",
+                "handle": "alice"
+              },
+              {
+                "type": "text",
+                "text": ". "
+              },
+              {
+                "type": "mention",
+                "handle": "alice"
+              },
+              {
+                "type": "text",
+                "text": ", ("
+              },
+              {
+                "type": "mention",
+                "handle": "alice"
+              },
+              {
+                "type": "text",
+                "text": ") "
+              },
+              {
+                "type": "mention",
+                "handle": "alice-x"
+              },
+              {
+                "type": "text",
+                "text": " @alice_x @-x a.@b"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [
+          "alice",
+          "alice-x"
+        ],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "bob@example.com @@alice @alice. @alice, (@alice) @alice-x @alice_x @-x a.@b"
+    },
+    {
+      "name": "long handle",
+      "input": "@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa @aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "mention",
+                "handle": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              },
+              {
+                "type": "text",
+                "text": " @aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa @aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "channels",
+      "input": "#general #Dev-Ops #a #general.",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "channel",
+                "name": "general"
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "channel",
+                "name": "dev-ops"
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "channel",
+                "name": "a"
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "channel",
+                "name": "general"
+              },
+              {
+                "type": "text",
+                "text": "."
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [
+          "a",
+          "dev-ops",
+          "general"
+        ],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "#general #dev-ops #a #general."
+    },
+    {
+      "name": "channel boundaries",
+      "input": "a#b #123 &#39; ##x path/#x #ops_ #ops-",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "a#b #123 &#39; ##x path/#x #ops_ "
+              },
+              {
+                "type": "channel",
+                "name": "ops"
+              },
+              {
+                "type": "text",
+                "text": "-"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [
+          "ops"
+        ],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "a#b #123 &#39; ##x path/#x #ops_ #ops-"
+    },
+    {
+      "name": "workspace channels",
+      "input": "#@other/general #@Other/Ops #@other/ #@other #@other/123",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "channel",
+                "workspace": "other",
+                "name": "general"
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "channel",
+                "workspace": "other",
+                "name": "ops"
+              },
+              {
+                "type": "text",
+                "text": " #@other/ #@other #@other/123"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [
+          "@other/general",
+          "@other/ops"
+        ],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "#@other/general #@other/ops #@other/ #@other #@other/123"
+    },
+    {
+      "name": "message references",
+      "input": "#general/01JD5A2Z3K8Q9V6X7W4T1R0S2N #@other/ops/01jd5a2z3k8q9v6x7w4t1r0s2n #general/01JD5A2Z3K8Q9V6X7W4T1R0S2NX #general/short",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "message_ref",
+                "channel": "general",
+                "id": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "message_ref",
+                "workspace": "other",
+                "channel": "ops",
+                "id": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "channel",
+                "name": "general"
+              },
+              {
+                "type": "text",
+                "text": "/01JD5A2Z3K8Q9V6X7W4T1R0S2NX "
+              },
+              {
+                "type": "channel",
+                "name": "general"
+              },
+              {
+                "type": "text",
+                "text": "/short"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [
+          "@other/ops",
+          "general"
+        ],
+        "messages": [
+          "@other/ops/01JD5A2Z3K8Q9V6X7W4T1R0S2N",
+          "general/01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        ],
+        "emoji": []
+      },
+      "plain": "#general/01JD5A2Z3K8Q9V6X7W4T1R0S2N #@other/ops/01JD5A2Z3K8Q9V6X7W4T1R0S2N #general/01JD5A2Z3K8Q9V6X7W4T1R0S2NX #general/short"
+    },
+    {
+      "name": "federation syntax is reserved and stays text",
+      "input": "#@acme@host.example/general",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "#@acme@host.example/general"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "#@acme@host.example/general"
+    },
+    {
+      "name": "emoji",
+      "input": ":tada: :+1: :-1: :t-rex: :skin-tone-2::wave:",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "emoji",
+                "name": "tada"
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "emoji",
+                "name": "+1"
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "emoji",
+                "name": "-1"
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "emoji",
+                "name": "t-rex"
+              },
+              {
+                "type": "text",
+                "text": " "
+              },
+              {
+                "type": "emoji",
+                "name": "skin-tone-2"
+              },
+              {
+                "type": "emoji",
+                "name": "wave"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": [
+          "+1",
+          "-1",
+          "skin-tone-2",
+          "t-rex",
+          "tada",
+          "wave"
+        ]
+      },
+      "plain": ":tada: :+1: :-1: :t-rex: :skin-tone-2::wave:"
+    },
+    {
+      "name": "emoji boundaries",
+      "input": "10:30:45 :30: a:tada: :Tada: : spaced : ::",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "10:30:45 :30: a:tada: :Tada: : spaced : ::"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "10:30:45 :30: a:tada: :Tada: : spaced : ::"
+    },
+    {
+      "name": "unicode",
+      "input": "héllo 🚪 日本 **ünïcode**",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "héllo 🚪 日本 "
+              },
+              {
+                "type": "strong",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "ünïcode"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "héllo 🚪 日本 ünïcode"
+    },
+    {
+      "name": "quote",
+      "input": "> quoted **text**\n> second line",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "quote",
+            "children": [
+              {
+                "type": "paragraph",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "quoted "
+                  },
+                  {
+                    "type": "strong",
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "text"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "break"
+                  },
+                  {
+                    "type": "text",
+                    "text": "second line"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "> quoted text\n> second line"
+    },
+    {
+      "name": "nested quotes",
+      "input": "> one\n>> two\n>>> three",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "quote",
+            "children": [
+              {
+                "type": "paragraph",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "one"
+                  }
+                ]
+              },
+              {
+                "type": "quote",
+                "children": [
+                  {
+                    "type": "paragraph",
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "two"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "quote",
+                    "children": [
+                      {
+                        "type": "paragraph",
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "three"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "> one\n> > two\n> > > three"
+    },
+    {
+      "name": "quote depth limit",
+      "input": ">>>>>> six",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "quote",
+            "children": [
+              {
+                "type": "quote",
+                "children": [
+                  {
+                    "type": "quote",
+                    "children": [
+                      {
+                        "type": "quote",
+                        "children": [
+                          {
+                            "type": "paragraph",
+                            "children": [
+                              {
+                                "type": "text",
+                                "text": ">> six"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "> > > > >> six"
+    },
+    {
+      "name": "quote then paragraph",
+      "input": "> q\nnot quoted",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "quote",
+            "children": [
+              {
+                "type": "paragraph",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "q"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "not quoted"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "> q\n\nnot quoted"
+    },
+    {
+      "name": "bullet list",
+      "input": "- one\n* two\n+ three",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "list",
+            "ordered": false,
+            "items": [
+              [
+                {
+                  "type": "text",
+                  "text": "one"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "text": "two"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "text": "three"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "- one\n- two\n- three"
+    },
+    {
+      "name": "ordered list",
+      "input": "3. three\n4) four",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "list",
+            "ordered": true,
+            "start": 3,
+            "items": [
+              [
+                {
+                  "type": "text",
+                  "text": "three"
+                }
+              ],
+              [
+                {
+                  "type": "text",
+                  "text": "four"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "3. three\n4. four"
+    },
+    {
+      "name": "list then paragraph",
+      "input": "- item\nparagraph",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "list",
+            "ordered": false,
+            "items": [
+              [
+                {
+                  "type": "text",
+                  "text": "item"
+                }
+              ]
+            ]
+          },
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "paragraph"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "- item\n\nparagraph"
+    },
+    {
+      "name": "list kinds don't mix",
+      "input": "- a\n1. b",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "list",
+            "ordered": false,
+            "items": [
+              [
+                {
+                  "type": "text",
+                  "text": "a"
+                }
+              ]
+            ]
+          },
+          {
+            "type": "list",
+            "ordered": true,
+            "start": 1,
+            "items": [
+              [
+                {
+                  "type": "text",
+                  "text": "b"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "- a\n\n1. b"
+    },
+    {
+      "name": "not lists",
+      "input": "-no space\n1.no space\n2024 was good",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "-no space"
+              },
+              {
+                "type": "break"
+              },
+              {
+                "type": "text",
+                "text": "1.no space"
+              },
+              {
+                "type": "break"
+              },
+              {
+                "type": "text",
+                "text": "2024 was good"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "-no space\n1.no space\n2024 was good"
+    },
+    {
+      "name": "code block",
+      "input": "```\nlet x = *1*;\n@no #no\n```",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "code_block",
+            "text": "let x = *1*;\n@no #no"
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "let x = *1*;\n@no #no"
+    },
+    {
+      "name": "code block with language",
+      "input": "```ts\nconst a = 1\n```\nafter",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "code_block",
+            "lang": "ts",
+            "text": "const a = 1"
+          },
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "after"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "const a = 1\n\nafter"
+    },
+    {
+      "name": "unclosed code block runs to the end",
+      "input": "```py\nprint(1)\n\nprint(2)",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "code_block",
+            "lang": "py",
+            "text": "print(1)\n\nprint(2)"
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "print(1)\n\nprint(2)"
+    },
+    {
+      "name": "code block inside a quote",
+      "input": "> ```\n> code\n> ```",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "quote",
+            "children": [
+              {
+                "type": "code_block",
+                "text": "code"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "> code"
+    },
+    {
+      "name": "no headings or html",
+      "input": "# heading\n<b>html</b> &amp;",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "# heading"
+              },
+              {
+                "type": "break"
+              },
+              {
+                "type": "text",
+                "text": "<b>html</b> &amp;"
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [],
+        "channels": [],
+        "messages": [],
+        "emoji": []
+      },
+      "plain": "# heading\n<b>html</b> &amp;"
+    },
+    {
+      "name": "mixed",
+      "input": "Deployed :rocket: to #ops — cc @bob, see [log](https://e.com/log) and #ops/01JD5A2Z3K8Q9V6X7W4T1R0S2N\n- [x] done\n> @here please check",
+      "ast": {
+        "type": "doc",
+        "children": [
+          {
+            "type": "paragraph",
+            "children": [
+              {
+                "type": "text",
+                "text": "Deployed "
+              },
+              {
+                "type": "emoji",
+                "name": "rocket"
+              },
+              {
+                "type": "text",
+                "text": " to "
+              },
+              {
+                "type": "channel",
+                "name": "ops"
+              },
+              {
+                "type": "text",
+                "text": " — cc "
+              },
+              {
+                "type": "mention",
+                "handle": "bob"
+              },
+              {
+                "type": "text",
+                "text": ", see "
+              },
+              {
+                "type": "link",
+                "url": "https://e.com/log",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "log"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": " and "
+              },
+              {
+                "type": "message_ref",
+                "channel": "ops",
+                "id": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+              }
+            ]
+          },
+          {
+            "type": "list",
+            "ordered": false,
+            "items": [
+              [
+                {
+                  "type": "text",
+                  "text": "[x] done"
+                }
+              ]
+            ]
+          },
+          {
+            "type": "quote",
+            "children": [
+              {
+                "type": "paragraph",
+                "children": [
+                  {
+                    "type": "mention",
+                    "handle": "here"
+                  },
+                  {
+                    "type": "text",
+                    "text": " please check"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "refs": {
+        "mentions": [
+          "bob",
+          "here"
+        ],
+        "channels": [
+          "ops"
+        ],
+        "messages": [
+          "ops/01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        ],
+        "emoji": [
+          "rocket"
+        ]
+      },
+      "plain": "Deployed :rocket: to #ops — cc @bob, see log (https://e.com/log) and #ops/01JD5A2Z3K8Q9V6X7W4T1R0S2N\n\n- [x] done\n\n> @here please check"
+    }
+  ]
+}

@@ -82,6 +82,9 @@ def canonicalize(value: Any) -> str:
     raise CanonicalError(f"unsupported type: {type(value).__name__}")
 
 
+NON_CANONICAL_FIELDS = ("sig", "hops", "event", "from")
+
+
 def canonical_envelope(env: dict[str, Any]) -> str:
-    """Canonical form of an envelope for signing and AAD: drops ``sig`` and ``hops``."""
-    return canonicalize({k: v for k, v in env.items() if k not in ("sig", "hops", "event")})
+    """Canonical form of an envelope for signing and AAD: drops ``sig``, ``hops``, ``event`` and ``from``."""
+    return canonicalize({k: v for k, v in env.items() if k not in NON_CANONICAL_FIELDS})

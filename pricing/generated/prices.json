@@ -1022,6 +1022,226 @@
       },
       "markup": 1,
       "floor_nanos": 5000
+    },
+    "chat_event": {
+      "description": "Chat bookkeeping for one event (threads, reply counts, reactions, pins, edit history), on top of its publish",
+      "unit": "event",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 4710,
+      "components_nanos": {
+        "do_rows_written": 4000,
+        "do_rows_read": 10,
+        "cpu": 200,
+        "overhead": 500
+      },
+      "price_nanos": {
+        "standard": 13000,
+        "bulk": 12000,
+        "volume": 11000
+      },
+      "margin": {
+        "standard": 0.6377,
+        "bulk": 0.6075,
+        "volume": 0.5718
+      },
+      "markup": 1,
+      "floor_nanos": 3000
+    },
+    "chat_archive_mb_day": {
+      "description": "Keep 1 MB of chat history in the archive (beyond the topic's retention) for one day",
+      "unit": "MB-day",
+      "charge": "rent",
+      "transports": [],
+      "cost_nanos": 800,
+      "components_nanos": {
+        "r2_storage": 500,
+        "r2_class_a": 200,
+        "overhead": 100
+      },
+      "price_nanos": {
+        "standard": 2000,
+        "bulk": 1800,
+        "volume": 1600
+      },
+      "margin": {
+        "standard": 0.6,
+        "bulk": 0.5556,
+        "volume": 0.5
+      },
+      "markup": 1,
+      "floor_nanos": 400
+    },
+    "chat_history_page": {
+      "description": "Read one page (up to 100 messages) of chat history from the archive",
+      "unit": "page",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 1360,
+      "components_nanos": {
+        "r2_class_b": 360,
+        "worker_request": 300,
+        "cpu": 200,
+        "overhead": 500
+      },
+      "price_nanos": {
+        "standard": 4000,
+        "bulk": 4000,
+        "volume": 4000
+      },
+      "margin": {
+        "standard": 0.66,
+        "bulk": 0.66,
+        "volume": 0.66
+      },
+      "markup": 1,
+      "floor_nanos": 1000
+    },
+    "chat_search_index": {
+      "description": "Index one chat message for workspace search (and remove it on delete)",
+      "unit": "message",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 12800,
+      "components_nanos": {
+        "do_rows_written": 12000,
+        "cpu": 300,
+        "overhead": 500
+      },
+      "price_nanos": {
+        "standard": 29000,
+        "bulk": 26000,
+        "volume": 23000
+      },
+      "margin": {
+        "standard": 0.5586,
+        "bulk": 0.5077,
+        "volume": 0.4435
+      },
+      "markup": 1,
+      "floor_nanos": 3000
+    },
+    "chat_search_mb_day": {
+      "description": "Keep 1 MB of workspace search index for one day",
+      "unit": "MB-day",
+      "charge": "rent",
+      "transports": [],
+      "cost_nanos": 7600,
+      "components_nanos": {
+        "do_storage": 6600,
+        "overhead": 1000
+      },
+      "price_nanos": {
+        "standard": 17200,
+        "bulk": 15300,
+        "volume": 13400
+      },
+      "margin": {
+        "standard": 0.5581,
+        "bulk": 0.5033,
+        "volume": 0.4328
+      },
+      "markup": 1,
+      "floor_nanos": 2000
+    },
+    "chat_search_query": {
+      "description": "Run one workspace search",
+      "unit": "query",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 4450,
+      "components_nanos": {
+        "worker_request": 300,
+        "do_request": 150,
+        "do_rows_read": 1000,
+        "cpu": 2000,
+        "overhead": 1000
+      },
+      "price_nanos": {
+        "standard": 12000,
+        "bulk": 11000,
+        "volume": 10000
+      },
+      "margin": {
+        "standard": 0.6292,
+        "bulk": 0.5955,
+        "volume": 0.555
+      },
+      "markup": 1,
+      "floor_nanos": 3000
+    },
+    "chat_thumbnail": {
+      "description": "Make one image thumbnail (Cloudflare Images transformation) for a chat attachment",
+      "unit": "image",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 520300,
+      "components_nanos": {
+        "images_transform": 500000,
+        "worker_request": 300,
+        "overhead": 20000
+      },
+      "price_nanos": {
+        "standard": 1061000,
+        "bulk": 931000,
+        "volume": 801000
+      },
+      "margin": {
+        "standard": 0.5096,
+        "bulk": 0.4411,
+        "volume": 0.3504
+      },
+      "markup": 1,
+      "floor_nanos": 20000
+    },
+    "chat_link_preview": {
+      "description": "Fetch and cache one link preview (only where the link_unfurl mechanism applies)",
+      "unit": "preview",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 12300,
+      "components_nanos": {
+        "worker_request": 300,
+        "subrequest_cpu": 5000,
+        "kv_write": 5000,
+        "overhead": 2000
+      },
+      "price_nanos": {
+        "standard": 30000,
+        "bulk": 27000,
+        "volume": 24000
+      },
+      "margin": {
+        "standard": 0.59,
+        "bulk": 0.5444,
+        "volume": 0.4875
+      },
+      "markup": 1,
+      "floor_nanos": 5000
+    },
+    "scheduled_publish": {
+      "description": "Hold one message for delayed delivery (reminders, scheduled messages) and fire it",
+      "unit": "message",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 4300,
+      "components_nanos": {
+        "do_request": 300,
+        "do_rows_written": 3000,
+        "overhead": 1000
+      },
+      "price_nanos": {
+        "standard": 12000,
+        "bulk": 11000,
+        "volume": 10000
+      },
+      "margin": {
+        "standard": 0.6417,
+        "bulk": 0.6091,
+        "volume": 0.57
+      },
+      "markup": 1,
+      "floor_nanos": 3000
     }
   }
 }

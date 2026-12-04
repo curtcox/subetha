@@ -2,7 +2,7 @@
 // Tools call the public HTTP API in-process with the caller's credentials, so every rule
 // (auth, scopes, policies, prepaid charges) applies exactly as it does to any other client.
 import type { Hono } from "hono";
-import { isTopic } from "@subetha/sdk/protocol";
+import { CONTENT_TYPES, isTopic } from "@subetha/sdk/protocol";
 import type { Env, Principal } from "./types.ts";
 
 type App = Hono<{ Bindings: Env; Variables: { principal: Principal } }>;
@@ -28,7 +28,7 @@ export const TOOLS = [
       priority: { type: "integer", minimum: 1, maximum: 5 }, tags: { type: "array", items: { type: "string" } },
       click: { type: "string" }, icon: { type: "string" },
       actions: { type: "array", items: { type: "object" } },
-      content_type: { enum: ["text/plain", "text/markdown", "application/json", "application/octet-stream"] },
+      content_type: { enum: [...CONTENT_TYPES] },
       expires: { type: "integer", minimum: 0 }, hops: { type: "integer", minimum: 0, maximum: 16 },
       route_mode: { enum: ["any", "fast", "all", "cheap"] },
       max_cost_usd: { type: "number" }, deny: { type: "array", items: { type: "string" } },

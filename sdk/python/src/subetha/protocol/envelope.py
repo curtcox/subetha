@@ -28,8 +28,13 @@ TRANSPORTS = (
 EDGE_TRANSPORTS = ("ble", "audio", "qr", "lan")
 ROUTE_MODES = ("any", "fast", "all", "cheap")
 EVENTS = ("message", "open", "keepalive", "poll_request")
-CONTENT_TYPES = ("text/plain", "text/markdown", "application/json", "application/octet-stream")
+CONTENT_TYPES = ("text/plain", "text/markdown", "text/x-subetha-markdown", "application/json", "application/octet-stream")
 MAX_MESSAGE_BYTES = 4096
+MAX_ATTACHMENTS = 10
+FROM_KINDS = ("human", "bot", "agent", "gateway", "anonymous")
+ACCOUNT_ID_RE = re.compile(r"acct_[0-9A-HJKMNP-TV-Z]{26}")
+_HANDLE_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?")
+_CHAT_KIND_RE = re.compile(r"[a-z][a-z_]{0,31}")
 
 _SIG_RE = re.compile(r"ed25519:[A-Za-z0-9_-]{86}")
 _NONCE_RE = re.compile(r"[A-Za-z0-9_-]{32}")
@@ -75,6 +80,56 @@ def _enc_ok(v: object) -> bool:
     )
 
 
+def _attachment_ok(v: object) -> bool:
+    return (
+        isinstance(v, dict)
+        and isinstance(v.get("name"), str)
+        and isinstance(v.get("url"), str)
+        and ("size" not in v or _is_int(v["size"], 0))
+        and ("type" not in v or isinstance(v["type"], str))
+        and ("expires" not in v or _is_int(v["expires"], 0))
+    )
+
+
+def _handle_ok(v: object) -> bool:
+    return isinstance(v, str) and _HANDLE_RE.fullmatch(v) is not None
+
+
+def _ulid_or_absent(c: dict[str, Any], key: str) -> bool:
+    return key not in c or (isinstance(c[key], str) and ULID_RE.fullmatch(c[key]) is not None)
+
+
+def _chat_ok(v: object) -> bool:
+    if not isinstance(v, dict):
+        return False
+    m = v.get("mentions")
+    return (
+        _is_int(v.get("v"), 1)
+        and isinstance(v.get("kind"), str)
+        and _CHAT_KIND_RE.fullmatch(v["kind"]) is not None
+        and _ulid_or_absent(v, "thread")
+        and _ulid_or_absent(v, "target")
+        and ("broadcast" not in v or isinstance(v["broadcast"], bool))
+        and ("mentions" not in v or (isinstance(m, list) and len(m) <= 64 and all(_handle_ok(x) for x in m)))
+    )
+
+
+def _from_ok(v: object) -> bool:
+    if not isinstance(v, dict) or v.get("kind") not in FROM_KINDS:
+        return False
+    if v["kind"] == "anonymous":
+        account_ok = "account" not in v
+    else:
+        account_ok = isinstance(v.get("account"), str) and ACCOUNT_ID_RE.fullmatch(v["account"]) is not None
+    return (
+        account_ok
+        and ("handle" not in v or _handle_ok(v["handle"]))
+        and ("name" not in v or _is_str(v["name"], 128))
+        and ("agent" not in v or _is_str(v["agent"], 256))
+        and ("device" not in v or _is_str(v["device"], 128))
+    )
+
+
 def _route_ok(v: object) -> bool:
     if not isinstance(v, dict):
         return False
@@ -100,9 +155,12 @@ _CHECKS: list[tuple[str, Callable[[Any], bool], str]] = [
     ("icon", lambda v: _is_str(v, 2048), "string"),
     ("actions", lambda v: isinstance(v, list) and len(v) <= 3 and all(_action_ok(a) for a in v),
      "up to 3 actions with action and label"),
-    ("attachment", lambda v: isinstance(v, dict) and isinstance(v.get("name"), str) and isinstance(v.get("url"), str),
-     "needs name and url"),
+    ("attachment", _attachment_ok, "needs name and url"),
+    ("attachments", lambda v: isinstance(v, list) and 1 <= len(v) <= MAX_ATTACHMENTS and all(_attachment_ok(a) for a in v),
+     f"1..{MAX_ATTACHMENTS} attachments, each with name and url"),
     ("content_type", lambda v: v in CONTENT_TYPES, "unsupported content type"),
+    ("chat", _chat_ok, "invalid chat header"),
+    ("from", _from_ok, "invalid from block"),
     ("sender", lambda v: isinstance(v, str) and DEVICE_ID_RE.fullmatch(v) is not None, "must be a device id"),
     ("sig", lambda v: isinstance(v, str) and _SIG_RE.fullmatch(v) is not None, "must be ed25519:<base64url>"),
     ("enc", _enc_ok, "invalid enc block"),
@@ -156,11 +214,11 @@ def parse_priority(v: str | int | None) -> int | None:
 
 # ---- E2EE (spec §5) ----
 
-PROTECTED_FIELDS = ("title", "message", "attachment", "click", "actions", "content_type")
+PROTECTED_FIELDS = ("title", "message", "attachment", "attachments", "click", "actions", "content_type")
 
 
 def e2ee_aad(env: Envelope) -> bytes:
-    """Associated data for E2EE (spec §5): canonical envelope without message, sender, sig, hops."""
+    """Associated data for E2EE (spec §5): canonical envelope without message, sender, sig, hops, event, from."""
     return canonical_envelope({k: v for k, v in env.items() if k not in ("message", "sender")}).encode("utf-8")
 
 

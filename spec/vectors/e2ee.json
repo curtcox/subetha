@@ -1,5 +1,5 @@
 {
-  "description": "E2EE (spec §5). Encrypting `plaintext` with `key`, `kid`, and `nonce` must yield `encrypted` exactly; decrypting must restore `plaintext`. `encrypted_signed` is `encrypted` signed with signatures.devices[0]; decrypting it must yield `decrypted_signed` (sender and sig kept, enc removed). The AAD excludes message, sender, sig, and hops.",
+  "description": "E2EE (spec §5). Encrypting `plaintext` with `key`, `kid`, and `nonce` must yield `encrypted` exactly; decrypting must restore `plaintext`. `encrypted_signed` is `encrypted` signed with signatures.devices[0]; decrypting it must yield `decrypted_signed` (sender and sig kept, enc removed). The AAD excludes message, sender, sig, hops, event and from. `chat` is the same for a chat message: `attachments` is protected, the `chat` header stays in the clear, and the relay-set `event` and `from` on `delivered` don't change the AAD.",
   "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
   "kid": "topic-key-3",
   "nonce": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7",
@@ -62,6 +62,115 @@
     "click": "https://example.com/x",
     "message": "The code is 1234",
     "title": "Vault"
+  },
+  "chat": {
+    "plaintext": {
+      "id": "01JD5A2Z3K8Q9V6X7W4T1R0S2T",
+      "time": 1763750005,
+      "topic": "@acme/d_mfrggzdfmztwq2lknnwg23tpoa",
+      "content_type": "text/x-subetha-markdown",
+      "message": "Here's the **draft**",
+      "chat": {
+        "v": 1,
+        "kind": "post",
+        "mentions": [
+          "bob"
+        ]
+      },
+      "attachment": {
+        "name": "draft.pdf",
+        "url": "https://subetha.us/file/f3/draft.pdf",
+        "size": 2048,
+        "type": "application/pdf"
+      },
+      "attachments": [
+        {
+          "name": "draft.pdf",
+          "url": "https://subetha.us/file/f3/draft.pdf",
+          "size": 2048,
+          "type": "application/pdf"
+        }
+      ]
+    },
+    "encrypted": {
+      "id": "01JD5A2Z3K8Q9V6X7W4T1R0S2T",
+      "time": 1763750005,
+      "topic": "@acme/d_mfrggzdfmztwq2lknnwg23tpoa",
+      "chat": {
+        "v": 1,
+        "kind": "post",
+        "mentions": [
+          "bob"
+        ]
+      },
+      "enc": {
+        "alg": "xchacha20poly1305",
+        "kid": "topic-key-3",
+        "nonce": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3"
+      },
+      "message": "Ps5racM8x8QMCkP9UwrY4lXL8kmIPOi9byHtk8nTmlDzq4hcLzwZ7p_ZXmKjGI1a3FZD2-BKsdeK22iJSFUb7AhdlhjKyUQf7B4mTkJ_VAu4F6lyOS3Idz2WUm_2cGNDJTTHCLxivXpTNaGudvAK2P1_rmCsz_btpqUJYI5mHIctCVkhp419Xl5cf6ywtr-aD5yt-wL0iPkPMNIPWCbpnPmKeYUH67aRTh2voroasBojE8kHWhaLeof4M2LID5gmEUwkTco43_mEyB6zx3AWwZZkO_CfLw_2ROyTIaOE7p7Mnf78_tLtrnZfPLPmgdSH0PO_quXACbGWOr5x6Ih1zSWBZkJ4xdY3gmdYZENNOgFkXdWirMy_es-FHHwdj0EIfyCcGOGBusEEt_OwrXPJUEd_vFDsR1xyBpPXui1pJaUM0mV03CU"
+    },
+    "aad": "{\"chat\":{\"kind\":\"post\",\"mentions\":[\"bob\"],\"v\":1},\"enc\":{\"alg\":\"xchacha20poly1305\",\"kid\":\"topic-key-3\",\"nonce\":\"oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3\"},\"id\":\"01JD5A2Z3K8Q9V6X7W4T1R0S2T\",\"time\":1763750005,\"topic\":\"@acme/d_mfrggzdfmztwq2lknnwg23tpoa\"}",
+    "delivered": {
+      "id": "01JD5A2Z3K8Q9V6X7W4T1R0S2T",
+      "time": 1763750005,
+      "topic": "@acme/d_mfrggzdfmztwq2lknnwg23tpoa",
+      "chat": {
+        "v": 1,
+        "kind": "post",
+        "mentions": [
+          "bob"
+        ]
+      },
+      "enc": {
+        "alg": "xchacha20poly1305",
+        "kid": "topic-key-3",
+        "nonce": "oKGio6SlpqeoqaqrrK2ur7CxsrO0tba3"
+      },
+      "message": "Ps5racM8x8QMCkP9UwrY4lXL8kmIPOi9byHtk8nTmlDzq4hcLzwZ7p_ZXmKjGI1a3FZD2-BKsdeK22iJSFUb7AhdlhjKyUQf7B4mTkJ_VAu4F6lyOS3Idz2WUm_2cGNDJTTHCLxivXpTNaGudvAK2P1_rmCsz_btpqUJYI5mHIctCVkhp419Xl5cf6ywtr-aD5yt-wL0iPkPMNIPWCbpnPmKeYUH67aRTh2voroasBojE8kHWhaLeof4M2LID5gmEUwkTco43_mEyB6zx3AWwZZkO_CfLw_2ROyTIaOE7p7Mnf78_tLtrnZfPLPmgdSH0PO_quXACbGWOr5x6Ih1zSWBZkJ4xdY3gmdYZENNOgFkXdWirMy_es-FHHwdj0EIfyCcGOGBusEEt_OwrXPJUEd_vFDsR1xyBpPXui1pJaUM0mV03CU",
+      "event": "message",
+      "from": {
+        "account": "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S",
+        "handle": "alice",
+        "name": "Alice",
+        "kind": "human"
+      }
+    },
+    "decrypted_delivered": {
+      "id": "01JD5A2Z3K8Q9V6X7W4T1R0S2T",
+      "time": 1763750005,
+      "topic": "@acme/d_mfrggzdfmztwq2lknnwg23tpoa",
+      "chat": {
+        "v": 1,
+        "kind": "post",
+        "mentions": [
+          "bob"
+        ]
+      },
+      "event": "message",
+      "from": {
+        "account": "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S",
+        "handle": "alice",
+        "name": "Alice",
+        "kind": "human"
+      },
+      "attachment": {
+        "name": "draft.pdf",
+        "size": 2048,
+        "type": "application/pdf",
+        "url": "https://subetha.us/file/f3/draft.pdf"
+      },
+      "attachments": [
+        {
+          "name": "draft.pdf",
+          "size": 2048,
+          "type": "application/pdf",
+          "url": "https://subetha.us/file/f3/draft.pdf"
+        }
+      ],
+      "content_type": "text/x-subetha-markdown",
+      "message": "Here's the **draft**"
+    }
   },
   "key_wrap": {
     "description": "Wrapped topic key (spec §5.1). Wrapping `key` for `recipient_seed`'s device with `ephemeral_secret` and `nonce` must yield `wrapped` exactly; unwrapping it with `recipient_seed` must return `key`. Each entry of `invalid` must fail to unwrap with `recipient_seed`. `ed25519_to_x25519` pairs Ed25519 public keys with their Montgomery u-coordinates.",

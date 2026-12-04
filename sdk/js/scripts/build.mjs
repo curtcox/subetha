@@ -7,6 +7,7 @@ const common = { bundle: true, target: "es2022", legalComments: "none" };
 await build({ ...common, entryPoints: ["src/index.ts"], outfile: "dist/index.js", format: "esm", platform: "neutral" });
 await build({ ...common, entryPoints: ["src/protocol/index.ts"], outfile: "dist/protocol.js", format: "esm", platform: "neutral" });
 await build({ ...common, entryPoints: ["src/edge/index.ts"], outfile: "dist/edge-lib.js", format: "esm", platform: "neutral" });
+await build({ ...common, entryPoints: ["src/chat/index.ts"], outfile: "dist/chat.js", format: "esm", platform: "neutral" });
 await build({ ...common, entryPoints: ["src/edge/lan-node.ts"], outfile: "dist/edge-lan-node.js", format: "esm", platform: "node" });
 await build({ ...common, entryPoints: ["src/node-cli.ts"], outfile: "dist/cli.js", format: "esm", platform: "node" });
 await build({ ...common, entryPoints: ["src/web.ts"], outfile: "dist/sdk.js", format: "iife", platform: "browser", minify: true });
@@ -15,4 +16,4 @@ execFileSync("pnpm", ["exec", "tsc", "--project", "tsconfig.build.json"], { stdi
 mkdirSync("../../apps/site/public", { recursive: true });
 copyFileSync("dist/sdk.js", "../../apps/site/public/sdk.js");
 copyFileSync("dist/edge.js", "../../apps/site/public/edge.js");
-console.log("built dist/{index,protocol,edge-lib,edge-lan-node,cli,sdk,edge}.js + dist/types/");
+console.log("built dist/{index,protocol,edge-lib,chat,edge-lan-node,cli,sdk,edge}.js + dist/types/");

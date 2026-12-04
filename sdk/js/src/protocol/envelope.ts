@@ -20,6 +20,12 @@ export interface Action { action: "view" | "http" | "broadcast"; label: string; 
 export interface Attachment { name: string; url: string; size?: number; type?: string; expires?: number }
 export interface Route { mode?: RouteMode; max_cost_usd_micros?: number; deny?: Transport[]; allow?: Transport[]; deadline_s?: number }
 export interface Enc { alg: "xchacha20poly1305"; kid: string; nonce: string }
+/** Who published a message, as attested by the relay (spec §2.1). Never set by publishers. */
+export interface From { account?: string; handle?: string; name?: string; kind: FromKind; agent?: string; device?: string; [k: string]: unknown }
+export const FROM_KINDS = ["human", "bot", "agent", "gateway", "anonymous"] as const;
+export type FromKind = (typeof FROM_KINDS)[number];
+/** The chat header (spec/chat.md §3). Kinds beyond this version's are accepted here and checked by chat topics. */
+export interface ChatHeader { v: number; kind: string; thread?: string; target?: string; broadcast?: boolean; mentions?: string[]; [k: string]: unknown }
 
 export interface Envelope {
   id?: string;
@@ -35,7 +41,10 @@ export interface Envelope {
   icon?: string;
   actions?: Action[];
   attachment?: Attachment;
-  content_type?: "text/plain" | "text/markdown" | "application/json" | "application/octet-stream";
+  attachments?: Attachment[];
+  content_type?: ContentType;
+  chat?: ChatHeader;
+  from?: From;
   sender?: string;
   sig?: string;
   enc?: Enc;
@@ -45,7 +54,21 @@ export interface Envelope {
 }
 
 export const MAX_MESSAGE_BYTES = 4096;
-const CONTENT_TYPES = ["text/plain", "text/markdown", "application/json", "application/octet-stream"];
+export const MAX_ATTACHMENTS = 10;
+export const CONTENT_TYPES = ["text/plain", "text/markdown", "text/x-subetha-markdown", "application/json", "application/octet-stream"] as const;
+export type ContentType = (typeof CONTENT_TYPES)[number];
+export const ACCOUNT_ID_RE = /^acct_[0-9A-HJKMNP-TV-Z]{26}$/;
+const HANDLE_ONLY_RE = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/;
+const CHAT_KIND_RE = /^[a-z][a-z_]{0,31}$/;
+
+const isAttachment = (v: unknown): boolean => {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const att = v as Attachment;
+  return typeof att.name === "string" && typeof att.url === "string" &&
+    (att.size === undefined || isInt(att.size, 0)) &&
+    (att.type === undefined || typeof att.type === "string") &&
+    (att.expires === undefined || isInt(att.expires, 0));
+};
 
 const isInt = (v: unknown, min = -Infinity, max = Infinity) =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
@@ -77,15 +100,26 @@ export function validateEnvelope(env: unknown): string[] {
       (act.url === undefined || isStr(act.url, 2048)) &&
       (act.clear === undefined || typeof act.clear === "boolean");
   }), "up to 3 actions with action and label");
-  opt("attachment", (v) => {
-    if (typeof v !== "object" || v === null) return false;
-    const att = v as Attachment;
-    return typeof att.name === "string" && typeof att.url === "string" &&
-      (att.size === undefined || isInt(att.size, 0)) &&
-      (att.type === undefined || typeof att.type === "string") &&
-      (att.expires === undefined || isInt(att.expires, 0));
-  }, "needs name and url");
-  opt("content_type", (v) => CONTENT_TYPES.includes(v as string), "unsupported content type");
+  opt("attachment", isAttachment, "needs name and url");
+  opt("attachments", (v) => Array.isArray(v) && v.length >= 1 && v.length <= MAX_ATTACHMENTS && v.every(isAttachment), `1..${MAX_ATTACHMENTS} attachments, each with name and url`);
+  opt("content_type", (v) => (CONTENT_TYPES as readonly unknown[]).includes(v), "unsupported content type");
+  opt("chat", (v) => {
+    if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+    const c = v as ChatHeader;
+    const id = (x: unknown) => x === undefined || (typeof x === "string" && ULID_RE.test(x));
+    return isInt(c.v, 1) && typeof c.kind === "string" && CHAT_KIND_RE.test(c.kind) && id(c.thread) && id(c.target) &&
+      (c.broadcast === undefined || typeof c.broadcast === "boolean") &&
+      (c.mentions === undefined || (Array.isArray(c.mentions) && c.mentions.length <= 64 && c.mentions.every((m) => typeof m === "string" && HANDLE_ONLY_RE.test(m))));
+  }, "invalid chat header");
+  opt("from", (v) => {
+    if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+    const f = v as From;
+    return (FROM_KINDS as readonly string[]).includes(f.kind) &&
+      (f.kind === "anonymous" ? f.account === undefined : typeof f.account === "string" && ACCOUNT_ID_RE.test(f.account)) &&
+      (f.handle === undefined || (typeof f.handle === "string" && HANDLE_ONLY_RE.test(f.handle))) &&
+      (f.name === undefined || isStr(f.name, 128)) && (f.agent === undefined || isStr(f.agent, 256)) &&
+      (f.device === undefined || isStr(f.device, 128));
+  }, "invalid from block");
   opt("sender", (v) => typeof v === "string" && DEVICE_ID_RE.test(v), "must be a device id");
   opt("sig", (v) => typeof v === "string" && /^ed25519:[A-Za-z0-9_-]{86}$/.test(v), "must be ed25519:<base64url>");
   opt("enc", (v) => {
@@ -123,9 +157,9 @@ export function parsePriority(v: string | null | undefined): number | undefined 
 
 // ---- E2EE (spec §5) ----
 
-export const PROTECTED_FIELDS = ["title", "message", "attachment", "click", "actions", "content_type"] as const;
+export const PROTECTED_FIELDS = ["title", "message", "attachment", "attachments", "click", "actions", "content_type"] as const;
 
-/** Associated data for E2EE (spec §5): canonical envelope without message, sender, sig, hops. */
+/** Associated data for E2EE (spec §5): canonical envelope without message, sender, sig, hops, event, from. */
 export function e2eeAad(env: Envelope): Uint8Array {
   const { message: _m, sender: _s, ...rest } = env;
   return utf8.encode(canonicalEnvelope(rest));

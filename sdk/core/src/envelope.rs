@@ -22,7 +22,11 @@ use crate::Error;
 
 /// Largest `message` in bytes (UTF-8).
 pub const MAX_MESSAGE_BYTES: usize = 4096;
-pub const CONTENT_TYPES: [&str; 4] = ["text/plain", "text/markdown", "application/json", "application/octet-stream"];
+pub const CONTENT_TYPES: [&str; 5] = ["text/plain", "text/markdown", "text/x-subetha-markdown", "application/json", "application/octet-stream"];
+/// Most attachments in `attachments` (spec §2).
+pub const MAX_ATTACHMENTS: usize = 10;
+/// Relay-attested publisher kinds in `from` (spec §2.1).
+pub const FROM_KINDS: [&str; 5] = ["human", "bot", "agent", "gateway", "anonymous"];
 pub const EVENTS: [&str; 4] = ["message", "open", "keepalive", "poll_request"];
 
 /// Transport ids (spec §10).
@@ -362,6 +366,52 @@ fn is_transport_list(v: Option<&Value>) -> bool {
     }
 }
 
+fn is_attachment(v: &Value) -> bool {
+    let Some(a) = v.as_object() else { return false };
+    a.get("name").is_some_and(Value::is_string)
+        && a.get("url").is_some_and(Value::is_string)
+        && a.get("size").is_none_or(|x| is_int(x, 0, MAX_SAFE_INTEGER))
+        && a.get("type").is_none_or(Value::is_string)
+        && a.get("expires").is_none_or(|x| is_int(x, 0, MAX_SAFE_INTEGER))
+}
+
+/// A bare handle (spec §1.2) without the `@`.
+fn is_handle(s: &str) -> bool {
+    let b = s.as_bytes();
+    let ok = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit();
+    !b.is_empty() && b.len() <= 39 && ok(b[0]) && ok(b[b.len() - 1]) && b.iter().all(|&c| ok(c) || c == b'-')
+}
+
+fn is_account_id(s: &str) -> bool {
+    s.strip_prefix("acct_").is_some_and(|u| u.len() == 26 && u.bytes().all(|c| c.is_ascii_digit() || (c.is_ascii_uppercase() && !b"ILOU".contains(&c))))
+}
+
+fn is_chat_header(v: &Value) -> bool {
+    let Some(c) = v.as_object() else { return false };
+    let id = |k: &str| c.get(k).is_none_or(|x| x.as_str().is_some_and(is_ulid));
+    let kind = c.get("kind").and_then(Value::as_str).is_some_and(|k| {
+        let b = k.as_bytes();
+        !b.is_empty() && b.len() <= 32 && b[0].is_ascii_lowercase() && b.iter().all(|&x| x.is_ascii_lowercase() || x == b'_')
+    });
+    c.get("v").is_some_and(|x| is_int(x, 1, MAX_SAFE_INTEGER))
+        && kind
+        && id("thread")
+        && id("target")
+        && c.get("broadcast").is_none_or(Value::is_boolean)
+        && c.get("mentions").is_none_or(|m| m.as_array().is_some_and(|a| a.len() <= 64 && a.iter().all(|x| x.as_str().is_some_and(is_handle))))
+}
+
+fn is_from(v: &Value) -> bool {
+    let Some(f) = v.as_object() else { return false };
+    let Some(kind) = f.get("kind").and_then(Value::as_str).filter(|k| FROM_KINDS.contains(k)) else { return false };
+    let account_ok = if kind == "anonymous" { f.get("account").is_none() } else { f.get("account").and_then(Value::as_str).is_some_and(is_account_id) };
+    account_ok
+        && f.get("handle").is_none_or(|x| x.as_str().is_some_and(is_handle))
+        && f.get("name").is_none_or(|x| is_str(x, 128))
+        && f.get("agent").is_none_or(|x| is_str(x, 256))
+        && f.get("device").is_none_or(|x| is_str(x, 128))
+}
+
 fn is_b64url(s: &str, len: usize) -> bool {
     s.len() == len && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
@@ -409,12 +459,15 @@ pub fn validate_envelope(env: &Value) -> Vec<String> {
         },
         "up to 3 actions with action and label",
     );
+    opt("attachment", &is_attachment, "needs name and url");
     opt(
-        "attachment",
-        &|v| v.is_object() && v.get("name").is_some_and(Value::is_string) && v.get("url").is_some_and(Value::is_string),
-        "needs name and url",
+        "attachments",
+        &|v| v.as_array().is_some_and(|a| !a.is_empty() && a.len() <= MAX_ATTACHMENTS && a.iter().all(is_attachment)),
+        "1..10 attachments, each with name and url",
     );
     opt("content_type", &|v| v.as_str().is_some_and(|s| CONTENT_TYPES.contains(&s)), "unsupported content type");
+    opt("chat", &is_chat_header, "invalid chat header");
+    opt("from", &is_from, "invalid from block");
     opt("sender", &|v| v.as_str().is_some_and(is_device_id), "must be a device id");
     opt(
         "sig",

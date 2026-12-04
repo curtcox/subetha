@@ -60,8 +60,10 @@ A message is a superset of ntfy's message JSON:
 - Messages are kept until `expires` (12 hours by default; a topic's `retention_s` can raise it to
   30 days), so subscribers that reconnect can catch up with `since=`.
 - Optional extensions: `sender` + `sig` ([signatures](publishing.md#signed-messages)), `enc`
-  ([end-to-end encryption](publishing.md#end-to-end-encryption)), `route`, `content_type`, and
-  `hops` (edge relaying).
+  ([end-to-end encryption](publishing.md#end-to-end-encryption)), `route`, `content_type`,
+  `hops` (edge relaying), `attachments` (up to 10 files), and, for chat, the `chat` header and the
+  relay-attested `from` (who published it). Chat is planned; its profile is
+  [spec/chat.md](https://github.com/curtcox/subetha/blob/main/spec/chat.md).
 
 The normative definition is the [protocol spec](https://github.com/curtcox/subetha/blob/main/spec/README.md)
 and its [JSON Schema](https://github.com/curtcox/subetha/blob/main/spec/schema/message.schema.json).

@@ -1,0 +1,661 @@
+{
+  "description": "Chat events on channel and DM topics (spec/chat.md §3). Checking `envelope` (as the relay when `relay` is true) must return exactly `problems` (empty = accepted). `fill`: for unsigned, unencrypted chat Markdown without `chat.mentions`, the relay fills them in; `output` is the result.",
+  "cases": [
+    {
+      "name": "post",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "chat": {
+          "v": 1,
+          "kind": "post"
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "post with markdown and mentions",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "@here hi @Bob",
+        "content_type": "text/x-subetha-markdown",
+        "chat": {
+          "v": 1,
+          "kind": "post",
+          "mentions": [
+            "bob",
+            "here"
+          ]
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "post with only attachments",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "attachments": [
+          {
+            "name": "a.png",
+            "url": "https://x/a.png"
+          }
+        ],
+        "chat": {
+          "v": 1,
+          "kind": "post"
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "reply",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "+1",
+        "chat": {
+          "v": 1,
+          "kind": "reply",
+          "thread": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "reply broadcast",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "+1",
+        "chat": {
+          "v": 1,
+          "kind": "reply",
+          "thread": "01JD5A2Z3K8Q9V6X7W4T1R0S2N",
+          "broadcast": true
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "edit",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "fixed",
+        "content_type": "text/x-subetha-markdown",
+        "chat": {
+          "v": 1,
+          "kind": "edit",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "delete",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "chat": {
+          "v": 1,
+          "kind": "delete",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "react with shortcode",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": ":tada:",
+        "chat": {
+          "v": 1,
+          "kind": "react",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "react with unicode",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "🎉",
+        "chat": {
+          "v": 1,
+          "kind": "react",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "react with a ZWJ sequence",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "👩🏽‍💻",
+        "chat": {
+          "v": 1,
+          "kind": "react",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "react with a flag",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "🇺🇸",
+        "chat": {
+          "v": 1,
+          "kind": "react",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "react with a keycap",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "1️⃣",
+        "chat": {
+          "v": 1,
+          "kind": "react",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "unreact",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": ":+1:",
+        "chat": {
+          "v": 1,
+          "kind": "unreact",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "pin",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "chat": {
+          "v": 1,
+          "kind": "pin",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "unpin",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "chat": {
+          "v": 1,
+          "kind": "unpin",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "encrypted post (mentions not checked)",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "enc": {
+          "alg": "xchacha20poly1305",
+          "kid": "k1",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "message": "Y2lwaGVydGV4dA",
+        "chat": {
+          "v": 1,
+          "kind": "post",
+          "mentions": [
+            "bob"
+          ]
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "encrypted react",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "enc": {
+          "alg": "xchacha20poly1305",
+          "kid": "k1",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        },
+        "message": "Y2lwaGVydGV4dA",
+        "chat": {
+          "v": 1,
+          "kind": "react",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "system from the relay",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "alice renamed the channel",
+        "chat": {
+          "v": 1,
+          "kind": "system"
+        }
+      },
+      "relay": true,
+      "problems": []
+    },
+    {
+      "name": "no chat header",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi"
+      },
+      "problems": [
+        "chat: chat topics need a chat header"
+      ]
+    },
+    {
+      "name": "chat version 2",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "chat": {
+          "v": 2,
+          "kind": "post"
+        }
+      },
+      "problems": [
+        "chat: unsupported chat version 2"
+      ]
+    },
+    {
+      "name": "unknown kind",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "chat": {
+          "v": 1,
+          "kind": "poll"
+        }
+      },
+      "problems": [
+        "chat: unknown kind poll"
+      ]
+    },
+    {
+      "name": "reserved kind",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "/deploy",
+        "chat": {
+          "v": 1,
+          "kind": "command"
+        }
+      },
+      "problems": [
+        "chat: kind command is reserved for a later version"
+      ]
+    },
+    {
+      "name": "system from a publisher",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "fake",
+        "chat": {
+          "v": 1,
+          "kind": "system"
+        }
+      },
+      "problems": [
+        "chat: only the relay publishes system events"
+      ]
+    },
+    {
+      "name": "empty post",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "",
+        "chat": {
+          "v": 1,
+          "kind": "post"
+        }
+      },
+      "problems": [
+        "chat: post needs a message or attachments"
+      ]
+    },
+    {
+      "name": "post with thread and target",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "x",
+        "chat": {
+          "v": 1,
+          "kind": "post",
+          "thread": "01JD5A2Z3K8Q9V6X7W4T1R0S2N",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N",
+          "broadcast": false
+        }
+      },
+      "problems": [
+        "chat: post has no thread",
+        "chat: post has no target",
+        "chat: post has no broadcast"
+      ]
+    },
+    {
+      "name": "reply without thread",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "x",
+        "chat": {
+          "v": 1,
+          "kind": "reply"
+        }
+      },
+      "problems": [
+        "chat: reply needs thread"
+      ]
+    },
+    {
+      "name": "edit without message",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "chat": {
+          "v": 1,
+          "kind": "edit",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": [
+        "chat: edit needs a message"
+      ]
+    },
+    {
+      "name": "edit without target",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "x",
+        "chat": {
+          "v": 1,
+          "kind": "edit"
+        }
+      },
+      "problems": [
+        "chat: edit needs target"
+      ]
+    },
+    {
+      "name": "delete with content",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "gone",
+        "title": "t",
+        "chat": {
+          "v": 1,
+          "kind": "delete",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": [
+        "chat: delete has no message or title"
+      ]
+    },
+    {
+      "name": "react with text",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "nice",
+        "chat": {
+          "v": 1,
+          "kind": "react",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": [
+        "chat: react message must be one emoji"
+      ]
+    },
+    {
+      "name": "react with two shortcodes",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": ":a::b:",
+        "chat": {
+          "v": 1,
+          "kind": "react",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": [
+        "chat: react message must be one emoji"
+      ]
+    },
+    {
+      "name": "react with digits",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": ":30:",
+        "chat": {
+          "v": 1,
+          "kind": "react",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": [
+        "chat: react message must be one emoji"
+      ]
+    },
+    {
+      "name": "react with mentions and files",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": ":tada:",
+        "attachments": [
+          {
+            "name": "a",
+            "url": "https://x/a"
+          }
+        ],
+        "chat": {
+          "v": 1,
+          "kind": "react",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N",
+          "mentions": [
+            "bob"
+          ]
+        }
+      },
+      "problems": [
+        "chat: react has no mentions",
+        "chat: react has no attachments"
+      ]
+    },
+    {
+      "name": "html content type",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "<b>x</b>",
+        "content_type": "application/json",
+        "chat": {
+          "v": 1,
+          "kind": "post"
+        }
+      },
+      "problems": [
+        "chat: post content_type must be text/x-subetha-markdown or text/plain"
+      ]
+    },
+    {
+      "name": "mentions that don't match the message",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi @bob",
+        "content_type": "text/x-subetha-markdown",
+        "chat": {
+          "v": 1,
+          "kind": "post",
+          "mentions": [
+            "alice"
+          ]
+        }
+      },
+      "problems": [
+        "chat: mentions must be [\"bob\"]"
+      ]
+    },
+    {
+      "name": "mentions out of order",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "@here @bob",
+        "content_type": "text/x-subetha-markdown",
+        "chat": {
+          "v": 1,
+          "kind": "post",
+          "mentions": [
+            "here",
+            "bob"
+          ]
+        }
+      },
+      "problems": [
+        "chat: mentions must be [\"bob\",\"here\"]"
+      ]
+    },
+    {
+      "name": "mentions on plain text",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi @bob",
+        "chat": {
+          "v": 1,
+          "kind": "post",
+          "mentions": [
+            "bob"
+          ]
+        }
+      },
+      "problems": [
+        "chat: mentions must be []"
+      ]
+    }
+  ],
+  "fill": [
+    {
+      "input": {
+        "topic": "@acme/c_general",
+        "message": "hi @Bob and @here, see #ops",
+        "content_type": "text/x-subetha-markdown",
+        "chat": {
+          "v": 1,
+          "kind": "post"
+        }
+      },
+      "output": {
+        "topic": "@acme/c_general",
+        "message": "hi @Bob and @here, see #ops",
+        "content_type": "text/x-subetha-markdown",
+        "chat": {
+          "v": 1,
+          "kind": "post",
+          "mentions": [
+            "bob",
+            "here"
+          ]
+        }
+      }
+    },
+    {
+      "input": {
+        "topic": "@acme/c_general",
+        "message": "hi @bob",
+        "chat": {
+          "v": 1,
+          "kind": "post"
+        }
+      },
+      "output": {
+        "topic": "@acme/c_general",
+        "message": "hi @bob",
+        "chat": {
+          "v": 1,
+          "kind": "post"
+        }
+      }
+    },
+    {
+      "input": {
+        "topic": "@acme/c_general",
+        "message": "no mentions",
+        "content_type": "text/x-subetha-markdown",
+        "chat": {
+          "v": 1,
+          "kind": "post"
+        }
+      },
+      "output": {
+        "topic": "@acme/c_general",
+        "message": "no mentions",
+        "content_type": "text/x-subetha-markdown",
+        "chat": {
+          "v": 1,
+          "kind": "post"
+        }
+      }
+    },
+    {
+      "input": {
+        "topic": "@acme/c_general",
+        "message": "@bob",
+        "content_type": "text/x-subetha-markdown",
+        "sig": "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "chat": {
+          "v": 1,
+          "kind": "post"
+        }
+      },
+      "output": {
+        "topic": "@acme/c_general",
+        "message": "@bob",
+        "content_type": "text/x-subetha-markdown",
+        "sig": "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "chat": {
+          "v": 1,
+          "kind": "post"
+        }
+      }
+    },
+    {
+      "input": {
+        "topic": "@acme/c_general",
+        "message": ":tada:",
+        "content_type": "text/x-subetha-markdown",
+        "chat": {
+          "v": 1,
+          "kind": "react",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "output": {
+        "topic": "@acme/c_general",
+        "message": ":tada:",
+        "content_type": "text/x-subetha-markdown",
+        "chat": {
+          "v": 1,
+          "kind": "react",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      }
+    }
+  ]
+}

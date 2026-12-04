@@ -43,6 +43,15 @@ Generated from `pricing/costs.yaml`. Every SKU at every tier must have a margin 
 | `guarded_voice_bridge_minute` | minute | $0.000535 | $0.00207 | $0.001937 | $0.001803 | 74.2% | 72.4% | 70.3% |
 | `guarded_voice_hosted_minute` | minute | $0.0374 | $0.0544 | $0.0506 | $0.0469 | 31.2% | 26.1% | 20.2% |
 | `guarded_voice_screen` | check | $0.00000645 | $0.000018 | $0.000017 | $0.000015 | 64.2% | 62.1% | 57.0% |
+| `chat_event` | event | $0.00000471 | $0.000013 | $0.000012 | $0.000011 | 63.8% | 60.8% | 57.2% |
+| `chat_archive_mb_day` | MB-day | $0.0000008 | $0.000002 | $0.0000018 | $0.0000016 | 60.0% | 55.6% | 50.0% |
+| `chat_history_page` | page | $0.00000136 | $0.000004 | $0.000004 | $0.000004 | 66.0% | 66.0% | 66.0% |
+| `chat_search_index` | message | $0.0000128 | $0.000029 | $0.000026 | $0.000023 | 55.9% | 50.8% | 44.4% |
+| `chat_search_mb_day` | MB-day | $0.0000076 | $0.0000172 | $0.0000153 | $0.0000134 | 55.8% | 50.3% | 43.3% |
+| `chat_search_query` | query | $0.00000445 | $0.000012 | $0.000011 | $0.00001 | 62.9% | 59.6% | 55.5% |
+| `chat_thumbnail` | image | $0.0005203 | $0.001061 | $0.000931 | $0.000801 | 51.0% | 44.1% | 35.0% |
+| `chat_link_preview` | preview | $0.0000123 | $0.00003 | $0.000027 | $0.000024 | 59.0% | 54.4% | 48.8% |
+| `scheduled_publish` | message | $0.0000043 | $0.000012 | $0.000011 | $0.00001 | 64.2% | 60.9% | 57.0% |
 
 Edge transports (BLE, audio, QR, LAN) never touch the relay and are free.
 

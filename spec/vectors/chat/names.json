@@ -1,0 +1,227 @@
+{
+  "description": "Chat topic names and permalinks (spec/chat.md §2). `channel`, `member` and `command` map names to topics. `dm`: sorted unique account ids give the topic (d_ + the first 26 base32 chars of SHA-256(\"subetha-dm-v1\\n\" + workspace + \"\\n\" + ids joined by \"\\n\")). `parse`: what a topic is (null = not a chat topic). `permalinks`: the parsed form, or null.",
+  "channel": [
+    {
+      "workspace": "acme",
+      "channel": "general",
+      "topic": "@acme/c_general"
+    },
+    {
+      "workspace": "acme",
+      "channel": "dev-ops_2",
+      "topic": "@acme/c_dev-ops_2"
+    }
+  ],
+  "member": [
+    {
+      "workspace": "acme",
+      "handle": "alice",
+      "suffix": "inbox",
+      "topic": "@acme/m-alice_inbox"
+    },
+    {
+      "workspace": "acme",
+      "handle": "bob-smith",
+      "suffix": "later",
+      "topic": "@acme/m-bob-smith_later"
+    }
+  ],
+  "command": [
+    {
+      "workspace": "acme",
+      "command": "deploy",
+      "topic": "@acme/k_deploy"
+    }
+  ],
+  "invalid_channel_names": [
+    "General",
+    "1st",
+    "ops-",
+    "a_",
+    "",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "dev ops",
+    "dév"
+  ],
+  "dm": [
+    {
+      "workspace": "acme",
+      "accounts": [
+        "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S"
+      ],
+      "topic": "@acme/d_rwvot3djkygtdrslhnflux2pt7"
+    },
+    {
+      "workspace": "acme",
+      "accounts": [
+        "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S",
+        "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2T"
+      ],
+      "topic": "@acme/d_uufurq5vebyjskx3sprarmpgf3"
+    },
+    {
+      "workspace": "acme",
+      "accounts": [
+        "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2T",
+        "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S",
+        "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S"
+      ],
+      "topic": "@acme/d_uufurq5vebyjskx3sprarmpgf3"
+    },
+    {
+      "workspace": "acme",
+      "accounts": [
+        "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S",
+        "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2T",
+        "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2V"
+      ],
+      "topic": "@acme/d_s24g2fghtghzutpioxmx57x5hx"
+    }
+  ],
+  "parse": [
+    {
+      "topic": "@acme/c_general",
+      "chat": {
+        "workspace": "acme",
+        "kind": "channel",
+        "name": "general"
+      }
+    },
+    {
+      "topic": "@acme/c_a",
+      "chat": {
+        "workspace": "acme",
+        "kind": "channel",
+        "name": "a"
+      }
+    },
+    {
+      "topic": "@acme/c_dev-ops_2",
+      "chat": {
+        "workspace": "acme",
+        "kind": "channel",
+        "name": "dev-ops_2"
+      }
+    },
+    {
+      "topic": "@acme/c_General",
+      "chat": null
+    },
+    {
+      "topic": "@acme/c_1st",
+      "chat": null
+    },
+    {
+      "topic": "@acme/c_ops-",
+      "chat": null
+    },
+    {
+      "topic": "@acme/d_mfrggzdfmztwq2lknnwg23tpoa",
+      "chat": {
+        "workspace": "acme",
+        "kind": "dm",
+        "id": "mfrggzdfmztwq2lknnwg23tpoa"
+      }
+    },
+    {
+      "topic": "@acme/d_MFRGGZDFMZTWQ2LKNNWG23TPOA",
+      "chat": null
+    },
+    {
+      "topic": "@acme/m-alice_inbox",
+      "chat": {
+        "workspace": "acme",
+        "kind": "member",
+        "member": "alice",
+        "suffix": "inbox"
+      }
+    },
+    {
+      "topic": "@acme/m-bob-smith_later",
+      "chat": {
+        "workspace": "acme",
+        "kind": "member",
+        "member": "bob-smith",
+        "suffix": "later"
+      }
+    },
+    {
+      "topic": "@acme/m-alice_",
+      "chat": null
+    },
+    {
+      "topic": "@acme/k_deploy",
+      "chat": {
+        "workspace": "acme",
+        "kind": "command",
+        "name": "deploy"
+      }
+    },
+    {
+      "topic": "@acme/doorbell",
+      "chat": null
+    },
+    {
+      "topic": "t_mfrggzdfmztwq2lknnwg23tpoa",
+      "chat": null
+    }
+  ],
+  "permalinks": [
+    {
+      "url": "https://subetha.us/chat/@acme/general",
+      "parsed": {
+        "workspace": "acme",
+        "channel": "general"
+      }
+    },
+    {
+      "url": "https://subetha.us/chat/@acme/general/01jd5a2z3k8q9v6x7w4t1r0s2n",
+      "parsed": {
+        "workspace": "acme",
+        "channel": "general",
+        "id": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+      }
+    },
+    {
+      "url": "https://staging.subetha.us/chat/@acme/general/01JD5A2Z3K8Q9V6X7W4T1R0S2N?reply=01JD5A2Z3K8Q9V6X7W4T1R0S2P",
+      "parsed": {
+        "workspace": "acme",
+        "channel": "general",
+        "id": "01JD5A2Z3K8Q9V6X7W4T1R0S2N",
+        "reply": "01JD5A2Z3K8Q9V6X7W4T1R0S2P"
+      }
+    },
+    {
+      "url": "https://subetha.us/chat/@acme/General",
+      "parsed": null
+    },
+    {
+      "url": "https://subetha.us/chat/@acme/general/01JD5A2Z3K8Q9V6X7W4T1R0S2N?reply=nope",
+      "parsed": null
+    },
+    {
+      "url": "https://subetha.us/@acme/c_general",
+      "parsed": null
+    }
+  ],
+  "build": [
+    {
+      "base": "https://subetha.us/",
+      "link": {
+        "workspace": "acme",
+        "channel": "general",
+        "id": "01jd5a2z3k8q9v6x7w4t1r0s2n",
+        "reply": "01JD5A2Z3K8Q9V6X7W4T1R0S2P"
+      },
+      "url": "https://subetha.us/chat/@acme/general/01JD5A2Z3K8Q9V6X7W4T1R0S2N?reply=01JD5A2Z3K8Q9V6X7W4T1R0S2P"
+    },
+    {
+      "base": "https://subetha.us",
+      "link": {
+        "workspace": "acme",
+        "channel": "general"
+      },
+      "url": "https://subetha.us/chat/@acme/general"
+    }
+  ]
+}

@@ -105,13 +105,13 @@ unsigned or badly signed messages get `401 signature_required` / `bad_signature`
 
 Signed and encrypted messages must carry their own `id` and `time` (the SDKs set them), with
 `time` no more than 5 minutes ahead or 7 days behind the relay's clock. The relay delivers them
-exactly as sent apart from `event`, which is outside the signature, so they still verify on the
-way out.
+exactly as sent apart from `event` (and, on chat topics, the relay-attested `from`), which are
+outside the signature, so they still verify on the way out.
 
 ## End-to-end encryption
 
 With a 32-byte topic key shared out of band, the SDK encrypts `title`, `message`, `attachment`,
-`click`, `actions`, and `content_type` with XChaCha20-Poly1305 before the message leaves the
+`attachments`, `click`, `actions`, and `content_type` with XChaCha20-Poly1305 before the message leaves the
 device. The relay routes ciphertext and never sees keys. Push, email, SMS, and Slack deliveries of
 encrypted messages show a short "encrypted message" notice instead of the text.
 

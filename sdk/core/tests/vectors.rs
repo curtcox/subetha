@@ -47,7 +47,9 @@ fn every_vector_file_is_covered() {
         .filter(|n| n.ends_with(".json"))
         .collect();
     names.sort();
-    assert_eq!(names, ["canonical.json", "e2ee.json", "edge.json", "requests.json", "scopes.json", "signatures.json", "topics.json"], "new vector file: add checks for it");
+    // spec/vectors/chat/ (the chat profile, spec/chat.md) is checked by the TypeScript SDK, which the
+    // relay and the web chat use; the core has no chat layer yet.
+    assert_eq!(names, ["canonical.json", "e2ee.json", "edge.json", "envelopes.json", "requests.json", "scopes.json", "signatures.json", "topics.json"], "new vector file: add checks for it");
 }
 
 #[test]
@@ -109,6 +111,38 @@ fn hops_change_still_verifies() {
     assert_eq!(verify_map(obj(&h["envelope"])), h["valid"].as_bool().unwrap());
     let e = &v["event_added"];
     assert_eq!(verify_map(obj(&e["envelope"])), e["valid"].as_bool().unwrap());
+    // `from` is relay-attested and outside the canonical form (spec §2.1, §3).
+    let f = &v["from_added"];
+    assert_eq!(verify_map(obj(&f["envelope"])), f["valid"].as_bool().unwrap());
+    assert_eq!(canonical_envelope(obj(&f["envelope"])).unwrap(), v["cases"][3]["canonical"].as_str().unwrap());
+    assert_eq!(validate_envelope(&f["envelope"]), Vec::<String>::new());
+}
+
+#[test]
+fn envelope_validation_vectors() {
+    let v = load("envelopes.json");
+    for c in arr(&v, "valid") {
+        assert_eq!(validate_envelope(&c["envelope"]), Vec::<String>::new(), "{} must be valid", c["name"]);
+    }
+    for c in arr(&v, "invalid") {
+        let want: Vec<String> = arr(c, "errors").iter().map(|e| e.as_str().unwrap().to_string()).collect();
+        assert_eq!(validate_envelope(&c["envelope"]), want, "{}", c["name"]);
+    }
+}
+
+#[test]
+fn e2ee_chat_vectors() {
+    let v = load("e2ee.json");
+    let key = seed(&v["key"]);
+    let nonce: [u8; 24] = hex_decode(v["nonce"].as_str().unwrap()).unwrap().try_into().unwrap();
+    let c = &v["chat"];
+    let enc = encrypt_map(obj(&c["plaintext"]), &key, v["kid"].as_str().unwrap(), Some(nonce)).unwrap();
+    assert_eq!(Value::Object(enc.clone()), c["encrypted"], "ciphertext must match exactly");
+    assert!(enc.get("attachments").is_none(), "attachments are protected");
+    assert_eq!(enc["chat"], c["plaintext"]["chat"], "the chat header stays in the clear");
+    assert_eq!(aad(obj(&c["delivered"])).unwrap(), c["aad"].as_str().unwrap());
+    let dec = decrypt_map(obj(&c["delivered"]), &key).expect("delivered must decrypt");
+    assert_eq!(Value::Object(dec), c["decrypted_delivered"]);
 }
 
 #[test]

@@ -4,6 +4,13 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **Chat profile, Phase 0** ([CHAT_PLAN.md](CHAT_PLAN.md); [spec/chat.md](spec/chat.md)): the spec groundwork for SubEtha Chat, a Slack-like web UI whose channels are topics. No chat endpoints or UI yet.
+  - **Envelope** (all SDKs, schema, OpenAPI, vectors): `from`, the relay-attested publisher (`account`, `handle`, `name`, `kind`: human, bot, agent, gateway or anonymous), outside the canonical form and the E2EE associated data, so signed and encrypted messages stay valid; the relay now drops any `from` a publisher sends. `attachments` (1–10 files, protected by E2EE). The `chat` header (`v`, `kind`, `thread`, `target`, `broadcast`, `mentions`). `content_type: text/x-subetha-markdown` (also through `X-Content-Type`, `Content-Type` and the MCP `publish` tool). `here`, `channel`, `everyone` and `chat` are reserved handles. New vectors `envelopes.json` (validation messages, shared by TypeScript, Rust and Python), a signed chat message, `from` added after signing, and E2EE of a chat message.
+  - **`@subetha/sdk/chat`**: chat topic names (`c_`, `d_`, `m-<handle>_`, `k_`), DM topics, permalinks; the SubEtha Markdown parser (line-based; mentions, `#channel` and `#channel/ID` references, emoji shortcodes), reference extraction and plain-text form; chat event rules (posts, one-level replies, edits, deletes, reactions, pins); layered mechanism evaluation with consent. Pinned by `spec/vectors/chat/`.
+  - **Mechanism registry** `spec/chat-mechanisms.json`: 23 mechanisms (mass mentions, paid escalation, external images, link previews, commands, bots, agents, anonymous posts, AI, guests, …) each with an operator default and a consent rule.
+  - **Prices** for chat bookkeeping (`chat_event`), the history archive (`chat_archive_mb_day`, `chat_history_page`), search (`chat_search_index`, `chat_search_mb_day`, `chat_search_query`), thumbnails (`chat_thumbnail`), link previews (`chat_link_preview`) and delayed delivery (`scheduled_publish`).
+  - A relay test pins that FTS5 (bm25, prefix, phrase, diacritics, snippets) works in Durable Object SQLite, for per-workspace search.
+
 - **Discord, Telegram, Matrix, MQTT, and Meshtastic/LoRa transports** (PLAN §6; [docs](docs/transports.md)):
   - Protocol, JSON Schema, OpenAPI 3.1, pricing SKUs (`deliver_discord`, `deliver_telegram`, `inbound_telegram`, `deliver_matrix`, `deliver_mqtt`, `deliver_meshtastic`), Rust core, TypeScript SDK, Python SDK, console, and status page updated for all five transports.
   - **Discord**: incoming channel webhook delivery with priority-colored embeds, image attachments, token masking, and `allowed_mentions: { parse: [] }`.

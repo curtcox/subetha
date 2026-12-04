@@ -322,3 +322,62 @@ skus:
     charge: action
     components: { d1_read: 0.000001, d1_write: 0.000002, do_request: 0.00000015, cpu: 0.000001, worker_request: 0.0000003, overhead: 0.000002 }
     floor_usd: 0.000005
+
+  # ---- Chat (spec/chat.md, CHAT_PLAN.md). Every chat event is also an ordinary publish (and its
+  # deliveries); these SKUs cover what chat adds. Extra Cloudflare list prices: DO SQLite rows
+  # written $1.00/M, rows read $0.001/M, DO SQL storage $0.20/GB-mo, R2 class B $0.36/M,
+  # Images transformations $0.50/1000 unique, KV writes $5.00/M. The workspace owner pays (C1).
+  chat_event:
+    description: Chat bookkeeping for one event (threads, reply counts, reactions, pins, edit history), on top of its publish
+    unit: event
+    charge: action
+    components: { do_rows_written: 0.000004, do_rows_read: 0.00000001, cpu: 0.0000002, overhead: 0.0000005 }
+    floor_usd: 0.000003
+  chat_archive_mb_day:
+    description: Keep 1 MB of chat history in the archive (beyond the topic's retention) for one day
+    unit: MB-day
+    charge: rent
+    components: { r2_storage: 0.0000005, r2_class_a: 0.0000002, overhead: 0.0000001 }
+    floor_usd: 0.0000004
+  chat_history_page:
+    description: Read one page (up to 100 messages) of chat history from the archive
+    unit: page
+    charge: action
+    components: { r2_class_b: 0.00000036, worker_request: 0.0000003, cpu: 0.0000002, overhead: 0.0000005 }
+    floor_usd: 0.000001
+  chat_search_index:
+    description: Index one chat message for workspace search (and remove it on delete)
+    unit: message
+    charge: action
+    components: { do_rows_written: 0.000012, cpu: 0.0000003, overhead: 0.0000005 }
+    floor_usd: 0.000003
+  chat_search_mb_day:
+    description: Keep 1 MB of workspace search index for one day
+    unit: MB-day
+    charge: rent
+    components: { do_storage: 0.0000066, overhead: 0.000001 }
+    floor_usd: 0.000002
+  chat_search_query:
+    description: Run one workspace search
+    unit: query
+    charge: action
+    components: { worker_request: 0.0000003, do_request: 0.00000015, do_rows_read: 0.000001, cpu: 0.000002, overhead: 0.000001 }
+    floor_usd: 0.000003
+  chat_thumbnail:
+    description: Make one image thumbnail (Cloudflare Images transformation) for a chat attachment
+    unit: image
+    charge: action
+    components: { images_transform: 0.0005, worker_request: 0.0000003, overhead: 0.00002 }
+    floor_usd: 0.00002
+  chat_link_preview:
+    description: Fetch and cache one link preview (only where the link_unfurl mechanism applies)
+    unit: preview
+    charge: action
+    components: { worker_request: 0.0000003, subrequest_cpu: 0.000005, kv_write: 0.000005, overhead: 0.000002 }
+    floor_usd: 0.000005
+  scheduled_publish:
+    description: Hold one message for delayed delivery (reminders, scheduled messages) and fire it
+    unit: message
+    charge: action
+    components: { do_request: 0.0000003, do_rows_written: 0.000003, overhead: 0.000001 }
+    floor_usd: 0.000003

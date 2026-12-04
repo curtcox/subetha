@@ -80,11 +80,43 @@ JSON. Rules beyond the schema:
 - Integers only: no field in the envelope may contain a non-integer number. This keeps
   canonicalization trivial across languages.
 - All object keys are ASCII.
+- `attachments` (1–10 attachment objects) carries several files. A publisher that sets it SHOULD
+  also set `attachment` to the first, for ntfy clients.
+- `chat` is the chat header and `content_type: text/x-subetha-markdown` the chat Markdown dialect,
+  both defined in [chat.md](chat.md). Base validation checks only the header's shape (`v`, `kind`,
+  `thread`, `target`, `broadcast`, `mentions`) and accepts kinds it doesn't know.
+- String limits (`title`, `message`, `from.name`, …) are UTF-8 bytes. The JSON Schema's
+  `maxLength` counts characters, so validators check bytes themselves.
+
+### 2.1 `from`: the relay-attested publisher
+
+`from` says who published a message, as the relay authenticated them:
+
+```jsonc
+"from": { "account": "acct_01JD…", "handle": "alice", "name": "Alice", "kind": "human" }
+```
+
+| Field | Meaning |
+|---|---|
+| `account` | The publishing account (`acct_` + ULID). Absent when `kind` is `anonymous`. |
+| `handle`, `name` | The account's handle and display name (≤ 128 bytes), when it has them. |
+| `kind` | `human`, `bot`, `agent` (an AI acting for the account), `gateway` (posted through email, SMS, Telegram or another bridge), or `anonymous`. |
+| `agent` | For `agent`: the agent and its model or operator, free text ≤ 256 bytes. |
+| `device` | The device or token that published, when the account chooses to show it. |
+
+- Publishers never set `from`. A relay **removes** any `from` it receives on publish, and sets its
+  own on chat topics ([chat.md](chat.md) §2); other topics carry none.
+- `from` is outside the canonical form (§3) and the E2EE associated data (§5), so the relay can
+  add it to signed and encrypted envelopes without breaking them.
+- Because it isn't signed, `from` is trustworthy only on an envelope received from the relay
+  over an authenticated connection. A client MUST NOT show a `from` that arrived over an edge
+  transport (§11) or from any other peer as the author; it shows `sender` (if signed) instead.
 
 ## 3. Canonical form
 
 The canonical form of an envelope is used for signatures and E2EE associated data. It is the
-envelope with the fields `sig`, `hops`, and `event` removed (`event` is set by the relay), serialized as JSON with:
+envelope with the fields `sig`, `hops`, `event` and `from` removed (`event` and `from` are set by the
+relay), serialized as JSON with:
 
 1. object keys sorted by code point (ASCII keys, so byte order == UTF-16 order == RFC 8785 order);
 2. no insignificant whitespace;
@@ -103,7 +135,8 @@ sig = "ed25519:" + base64url_nopad( Ed25519_sign(device_sk, "subetha-sig-v1\n" |
 ```
 
 - `sender` MUST be set to the signer's device id, and it is covered by the signature.
-- `hops` is excluded so edge relays can decrement it, and `event` because the relay sets it.
+- `hops` is excluded so edge relays can decrement it, and `event` and `from` because the relay
+  sets them.
 - Relays MUST NOT add, remove, or change any other field of a signed or encrypted envelope
   (they track storage expiry separately instead of rewriting `expires`).
 - Verifiers derive the public key from `sender` (§1.3).
@@ -114,14 +147,15 @@ sig = "ed25519:" + base64url_nopad( Ed25519_sign(device_sk, "subetha-sig-v1\n" |
 
 Topic keys are 32 random bytes identified by a `kid` string. To encrypt:
 
-1. Collect the *protected* fields that are present: `title`, `message`, `attachment`, `click`,
-   `actions`, `content_type`.
+1. Collect the *protected* fields that are present: `title`, `message`, `attachment`,
+   `attachments`, `click`, `actions`, `content_type`. (The `chat` header stays in the clear so the
+   relay can keep threads and reactions; [chat.md](chat.md) §5.)
 2. Serialize them as a canonical JSON object `P`.
 3. Remove them from the envelope, then set
    `enc = { "alg": "xchacha20poly1305", "kid": <kid>, "nonce": base64url(24 random bytes) }`.
 4. Compute `ct = XChaCha20-Poly1305(key, nonce, plaintext = P, aad = A)` where `A` is the canonical
-   form (§3) of the envelope with `enc` set and the fields `message`, `sender`, `sig`, `hops`, and
-   `event` removed. (`sender` is excluded because signing, which adds it, happens after encryption.)
+   form (§3) of the envelope with `enc` set and the fields `message`, `sender`, `sig`, `hops`,
+   `event`, and `from` removed. (`sender` is excluded because signing, which adds it, happens after encryption.)
 5. Set `message = base64url_nopad(ct)`.
 
 Relays route ciphertext and never see keys. Signing happens **after** encryption, so signatures

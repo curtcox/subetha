@@ -1,0 +1,29 @@
+{
+  "description": "Chat mechanisms (spec/chat.md §6): capabilities with abuse or cost potential that the operator, a workspace and a channel can each forbid, deny, allow or inherit. `default` is the operator's state when it sets none. `consent` says how an opt-in (a lower layer allowing something denied above) is accepted: by each member for themselves (`member`), or by every current member (`unanimous`).",
+  "version": 1,
+  "mechanisms": [
+    {"id": "mention_here", "title": "@here mentions", "description": "Notifies every member of the channel who is online.", "risk": "Mass notification; with paid_escalation it can cost the owner money.", "default": "allow", "consent": "member"},
+    {"id": "mention_channel", "title": "@channel and @everyone mentions", "description": "Notifies every member of the channel or workspace.", "risk": "Mass notification; with paid_escalation it can cost the owner money.", "default": "allow", "consent": "member"},
+    {"id": "paid_escalation", "title": "Paid notification transports", "description": "Chat notifications may escalate to SMS, voice or WhatsApp through members' inbox subscriptions.", "risk": "Cost to the owner; harassment by phone.", "default": "deny", "consent": "member"},
+    {"id": "external_images", "title": "Images from other sites", "description": "Shows images linked from hosts other than the relay.", "risk": "Tracking pixels, IP disclosure and shock content.", "default": "deny", "consent": "member"},
+    {"id": "link_unfurl", "title": "Link previews", "description": "The relay fetches linked pages to show a title, description and image.", "risk": "Server-side requests to arbitrary URLs (SSRF-guarded), tracking, cost.", "default": "allow", "consent": "member"},
+    {"id": "autoplay_media", "title": "Autoplaying audio and video", "description": "Media plays without a click.", "risk": "Annoyance, bandwidth, shock content.", "default": "deny", "consent": "member"},
+    {"id": "custom_emoji_upload", "title": "Custom emoji uploads", "description": "Members may add workspace emoji.", "risk": "Offensive images; storage cost.", "default": "allow", "consent": "unanimous"},
+    {"id": "user_commands", "title": "User-defined commands", "description": "Commands registered by members, handled through a command topic.", "risk": "Spam and data sent to third-party handlers.", "default": "deny", "consent": "unanimous"},
+    {"id": "webhook_commands", "title": "Webhook command handlers", "description": "Commands handled by an HTTP endpoint outside SubEtha.", "risk": "Channel content sent to third parties.", "default": "deny", "consent": "unanimous"},
+    {"id": "mcp_commands", "title": "MCP command handlers", "description": "Commands handled by a remote MCP server.", "risk": "Channel content sent to third parties and models.", "default": "deny", "consent": "unanimous"},
+    {"id": "bots_post", "title": "Bots may post", "description": "Accounts with the bot role may post and react.", "risk": "Spam.", "default": "allow", "consent": "unanimous"},
+    {"id": "agents_post", "title": "AI agents may post", "description": "AI agents may post and react, labeled as agents.", "risk": "Spam and convincing misinformation.", "default": "allow", "consent": "unanimous"},
+    {"id": "anonymous_post", "title": "Anonymous posts", "description": "People without an account may post to a world-readable channel, within the topic's anonymous limits.", "risk": "Spam, abuse and impersonation; cost to the owner.", "default": "deny", "consent": "unanimous"},
+    {"id": "ai_transforms", "title": "AI features", "description": "Summaries, translation, asking the channel and moderation by models through the owner's provider link.", "risk": "Channel content sent to model providers; cost.", "default": "deny", "consent": "unanimous"},
+    {"id": "guests", "title": "Guests", "description": "Accounts outside the workspace may join this channel as guests.", "risk": "Data leaving the workspace.", "default": "deny", "consent": "unanimous"},
+    {"id": "external_shared_channel", "title": "Shared with another workspace", "description": "Members of another workspace may join.", "risk": "Data leaving the workspace.", "default": "deny", "consent": "unanimous"},
+    {"id": "edit_after_reply", "title": "Editing after replies", "description": "Authors may edit a message that already has replies.", "risk": "Rewriting the context replies answered.", "default": "allow", "consent": "unanimous"},
+    {"id": "delete_others", "title": "Admins delete others' messages", "description": "Channel and workspace admins may delete any message.", "risk": "Erasing history.", "default": "allow", "consent": "unanimous"},
+    {"id": "scheduled_messages", "title": "Scheduled messages", "description": "Messages may be sent later.", "risk": "Spam timed for when moderators are away.", "default": "allow", "consent": "unanimous"},
+    {"id": "reminders_to_channel", "title": "Reminders posted to the channel", "description": "Reminders may post to a channel instead of the member's inbox.", "risk": "Spam.", "default": "allow", "consent": "unanimous"},
+    {"id": "video_upload", "title": "Video uploads", "description": "Members may upload video.", "risk": "Storage and bandwidth cost; shock content.", "default": "allow", "consent": "unanimous"},
+    {"id": "large_media", "title": "Large attachments", "description": "Attachments over 5 MB (up to the 15 MB limit).", "risk": "Storage and bandwidth cost.", "default": "allow", "consent": "unanimous"},
+    {"id": "nsfw_content", "title": "Adult content", "description": "The channel may carry content marked not safe for work; it is hidden from members who haven't consented.", "risk": "Content-policy and legal exposure.", "default": "deny", "consent": "member"}
+  ]
+}

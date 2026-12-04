@@ -1,0 +1,248 @@
+# SubEtha chat profile — v1 (draft)
+
+The chat profile turns topics into Slack-like channels: posts, one level of threads, edits,
+deletes, reactions, pins, mentions and references, all carried as ordinary envelopes
+([README.md](README.md)). Anything that can publish or subscribe to a topic can take part; the web
+chat ([CHAT_PLAN.md](../CHAT_PLAN.md)) is one client among many.
+
+- `vectors/chat/*.json` pin names, Markdown, event rules and mechanism evaluation. The TypeScript
+  reference is `sdk/js/src/chat` (`@subetha/sdk/chat`); where this prose and the vectors disagree,
+  fix the prose.
+- `chat-mechanisms.json` is the registry of policy-controlled mechanisms (§6).
+
+Status: **draft**. The envelope fields (`chat`, `from`, `attachments`, the Markdown content type)
+are in the base spec and every SDK. Relay enforcement on chat topics (§2–§3) arrives with
+Phase 1 of the chat plan.
+
+## 1. Words
+
+| Word | Meaning |
+|---|---|
+| **Workspace** | A handle (`@acme`) whose account owns the chat topics and pays for fan-out (D2). |
+| **Member** | An account with a handle and a workspace role: `owner`, `admin`, `member`, `guest` or `bot`. |
+| **Channel** | A topic `@acme/c_<name>`, public or private to its members. |
+| **DM** | A topic `@acme/d_<id>` shared by 1–32 accounts. |
+| **Thread** | A root message and its replies. Replies are one level deep. |
+| **Event** | One envelope with a `chat` header (§3). |
+
+## 2. Chat topics
+
+| Topic | Form | Purpose |
+|---|---|---|
+| Channel | `@ws/c_<channel>` | Channel `<channel>`: `[a-z]([a-z0-9_-]{0,60}[a-z0-9])?`. |
+| DM | `@ws/d_<id>` | `<id>` = the first 26 characters of base32(SHA-256(`"subetha-dm-v1\n" + ws + "\n" + ids`)), where `ids` are the members' sorted, unique account ids joined by `"\n"`. The same members always share one DM. |
+| Member | `@ws/m-<handle>_<suffix>` | A member's own topics; `inbox` receives their notifications. `<suffix>`: `[a-z0-9-]{1,16}`. |
+| Command | `@ws/k_<command>` | Reserved for commands (§3.5). `<command>`: `[a-z]([a-z0-9_-]{0,30}[a-z0-9])?`. |
+
+The prefixes are namespaces (README §1.4), so a token or DBA grant can cover every channel
+(`@acme/c_*`), every DM (`@acme/d_*`), or one member's topics (`@acme/m-alice_*`; the `_`
+separator keeps that from matching `m-alice-smith_inbox`).
+
+A topic is a chat topic when its policy says so: `policy.chat = { "workspace": "@acme", "kind":
+"channel" | "dm" | "member" | "command" }`. On chat topics the relay:
+
+1. sets `from` (README §2.1) on every envelope it accepts;
+2. applies §3 to channel and DM topics, rejecting violations with `400 invalid_message`;
+3. keeps a projection (threads, reply counts, reactions, pins, edit history) for history and
+   search, and applies deletes (§3.3).
+
+`here`, `channel`, `everyone` and `chat` are reserved handles (they are mention keywords).
+
+## 3. Events
+
+The `chat` header:
+
+```jsonc
+"chat": {
+  "v": 1,                          // profile version
+  "kind": "reply",                 // §3 table
+  "thread": "01JD5Z…",             // reply: the thread's root message id
+  "target": "01JD5Z…",             // edit, delete, react, unreact, pin, unpin: the message acted on
+  "broadcast": true,               // reply: also show in the channel
+  "mentions": ["bob", "here"]      // §3.2
+}
+```
+
+| Kind | Needs | Must not have | Message |
+|---|---|---|---|
+| `post` | a message or attachments | `thread`, `target`, `broadcast` | the post (§4) |
+| `reply` | `thread`; a message or attachments | `target` | the reply |
+| `edit` | `target`, a message | `thread`, `broadcast` | the full new text |
+| `delete` | `target` | `thread`, `broadcast`, `mentions`, attachments, message, title | — |
+| `react`, `unreact` | `target`, a message that is one emoji (§3.4) | `thread`, `broadcast`, `mentions`, attachments | the emoji |
+| `pin`, `unpin` | `target` | `thread`, `broadcast`, `mentions`, attachments, message, title | — |
+| `system` | a message; published by the relay only | `thread`, `target`, `broadcast` | what happened, for people |
+| `command`, `response` | reserved for a later version; rejected in v1 | | |
+
+- `post`, `reply`, `edit` and `system` use `content_type` `text/x-subetha-markdown` or
+  `text/plain` (the default).
+- A relay rejects `v` other than 1 and kinds it doesn't know. Base validation (README §2) accepts
+  them, so older SDKs pass newer events through.
+- Every event is an ordinary message, so it keeps working on dumb transports: an ntfy client or
+  an SMS shows a reply as its text, a reaction as its emoji.
+
+### 3.1 Threads
+
+A reply names its thread's **root**. A relay rejects a reply whose `thread` is itself a reply, or
+isn't a message in the topic. Clients that reply to a reply address its root. With `broadcast`
+the reply also appears in the channel's main list.
+
+### 3.2 Mentions
+
+`chat.mentions` lists the handles a Markdown message mentions (§4: `mention` nodes), sorted by
+code point and unique, including `here`, `channel` and `everyone`. The relay uses it for
+notifications, so it must be honest:
+
+- On a readable (unencrypted) message the relay recomputes it and rejects a mismatch; plain text
+  mentions no one, so its `mentions` must be absent or empty.
+- If it is missing on an unsigned, unencrypted Markdown `post`, `reply` or `edit`, the relay fills
+  it in (signed envelopes are never changed, README §4).
+- On an encrypted message the relay can't check it; a client may send it to get notifications
+  delivered, or leave it out to keep who it mentions private.
+
+`@here`, `@channel` and `@everyone` are mechanisms (§6); without them they are just text.
+
+### 3.3 Edits and deletes
+
+- Only the author (same `from.account`) may edit or delete a message. Channel and workspace
+  admins may also delete it when `delete_others` applies (§6). Editing a message that has
+  replies needs `edit_after_reply`.
+- An edit replaces the body; the relay keeps earlier versions in the projection while the
+  message is retained.
+- A delete **purges** the target's body, attachments, edit history and search entries from
+  everything the relay controls, and keeps a tombstone (id, author, time, who deleted it) so
+  threads and links stay coherent. Copies already delivered to other transports can't be
+  recalled.
+
+### 3.4 Reactions
+
+A reaction is one emoji: `:shortcode:` (§4.3, not all digits), a keycap (`1️⃣`), or a Unicode
+emoji sequence of at most 64 bytes with no whitespace or ASCII letters and at least one
+`Extended_Pictographic` or `Regional_Indicator` code point. `react` adds the publisher's reaction
+and `unreact` removes it; the projection keeps one per (message, emoji, account). Reactions are
+delivered live but never escalate to paid transports.
+
+### 3.5 Commands (reserved)
+
+`command` and `response` events, command topics (`k_…`) and their dispatch are specified with
+the commands phase of the chat plan.
+
+## 4. SubEtha Markdown
+
+`content_type: text/x-subetha-markdown`. A small, line-based dialect chosen to be reproduced
+exactly in any language; parsers never fail (anything unrecognized is text). Output is an AST
+(`vectors/chat/markdown.json`):
+
+```
+Doc     = { type: "doc", children: Block[] }
+Block   = paragraph{children} | code_block{lang?, text} | quote{children: Block[]}
+        | list{ordered, start?, items: Inline[][]}
+Inline  = text{text} | strong | em | strike {children} | code{text} | link{url, children}
+        | autolink{url} | mention{handle} | channel{workspace?, name}
+        | message_ref{workspace?, channel, id} | emoji{name} | break
+```
+
+### 4.1 Blocks
+
+Lines are split on `\n` (`\r\n` and `\r` are normalized first). In order of precedence:
+
+1. **Code block**: a line `` ``` `` (up to 3 leading spaces, then an optional language
+   `[A-Za-z0-9_+.#-]{0,32}`) opens it; a line of just `` ``` `` closes it, or the end of the
+   message does. Content is verbatim.
+2. **Quote**: consecutive lines starting with `>` (up to 3 leading spaces, then `>` and one
+   optional space). The stripped lines are parsed as blocks, up to 4 levels deep; deeper `>`
+   is text.
+3. **List**: consecutive lines starting with `-`, `*` or `+` and a space (bulleted), or 1–9 digits,
+   `.` or `)` and a space (numbered, `start` = the first number). The two kinds don't mix. Each
+   item is one line of inline content; lists don't nest.
+4. **Blank** lines separate blocks.
+5. Otherwise a **paragraph** runs until a blank line or the start of another block. Each line is
+   trimmed of spaces and tabs, and lines are joined with `break` nodes (a newline is a line
+   break, as in chat).
+
+There are no headings, tables, raw HTML or indented code blocks; `#` starts a channel reference.
+
+### 4.2 Inlines
+
+Inline content never spans lines. A line is scanned left to right for atoms; text between them
+is collected; then emphasis is matched.
+
+| Atom | Syntax | Rule |
+|---|---|---|
+| Escape | `\` + ASCII punctuation | The punctuation is literal text. |
+| Code | `` `…` `` | A run of N backticks to the next run of exactly N; verbatim. Unclosed runs are text. |
+| Link | `[text](url)` | `text` is non-empty and runs to the first unescaped `]`; `url` has no whitespace, ≤ 2048 bytes, and starts with `http://`, `https://`, `mailto:` or `subetha:` (case-insensitive). Text is parsed for code, emoji and emphasis only. Anything else is text. |
+| Autolink | `http://…`, `https://…` | At a word boundary (not after a letter or digit), up to whitespace, `<` or `>`. Trailing `.,:;!?'"` are dropped, and a trailing `)` when the URL has more `)` than `(`. |
+| Mention | `@handle` | Not after a word character, `@`, `.` or `#`. A handle (README §1.2, any case, folded to lower case) not followed by a word character or `@`. So `bob@example.com` and `@bob_x` are text. |
+| Channel | `#name`, `#@ws/name` | Not after a word character, `&`, `#` or `/`. `name` starts with a letter (`#123` is text), case-folded; not followed by a word character. |
+| Message ref | `#name/ID`, `#@ws/name/ID` | As a channel, then `/` and a ULID (upper-cased) not followed by a word character. |
+| Emoji | `:name:` | Not after a letter or digit; `name` is `[a-z0-9_+-]{1,64}`, not all digits. Names are resolved by renderers (§4.3). |
+
+Word characters are `[A-Za-z0-9_]`. `#@ws@host/…` is reserved for federation and stays text.
+
+**Emphasis**: `**` (strong), `*` or `_` (em), `~~` (strike). A run of three or more `*`, two or
+more `_`, or a single `~` is text. A delimiter can open if the next character isn't whitespace
+and the previous one isn't a letter or digit; it can close if the previous character isn't
+whitespace and the next isn't a letter or digit (so `2*3*4`, `snake_case` and `foo**bar**` are
+text). Delimiters are matched with a stack: a closer pairs with the nearest earlier opener of the
+same kind with something between them, and openers between the two become text. Unpaired
+delimiters are text.
+
+### 4.3 Rendering
+
+- Renderers escape all text; they never emit HTML from the source.
+- `emoji` names resolve to the workspace's custom emoji, then the system set; unknown names
+  render as `:name:`.
+- `channel` and `message_ref` render as chips with the channel's current name and privacy; one
+  the viewer can't read renders as "private channel".
+- `toPlainText` (in the reference) gives the plain form used by SMS, push and email subjects;
+  its output is in the vectors.
+- `extractRefs` gives the sorted, unique mentions, channels (`name` or `@ws/name`), messages
+  (`channel/ID`) and emoji a message refers to.
+
+## 5. Encrypted channels and DMs
+
+A channel or DM can be end-to-end encrypted (README §5), chosen when it is created. `attachments`
+are protected along with the text; the `chat` header and `from` stay in the clear, so the relay
+still keeps threads, reply counts, reactions, pins and deletes, and enforces authorship. Reaction
+emoji are in the encrypted `message`. The relay can't read encrypted content, so those channels
+have no server search, feeds, commands, link previews or AI mechanisms, and their mentions are
+only as honest as the sender's client.
+
+## 6. Mechanisms and layered policy
+
+Each capability with abuse or cost potential is a **mechanism** in `chat-mechanisms.json`
+(`id`, `title`, `description`, `risk`, `default`, `consent`). Four layers set each one:
+**operator** → **workspace** → **channel** → **message**.
+
+| State | Meaning |
+|---|---|
+| `forbid` | Off, and no lower layer can enable it. |
+| `deny` | Off; a lower layer may enable it, with consent. |
+| `allow` | On; a lower layer may turn it off. |
+| `inherit` | Use the layer above (a missing entry means the same). The operator can't inherit; its missing entries use `default`. |
+
+Evaluation, top-down from the operator's state:
+
+- once `forbid`, lower settings are ignored (and reported as ignored);
+- `forbid` or `deny` below replaces the state and clears any consent scope;
+- `allow` below a `deny` enables it with **consent collected at that layer** (workspace or
+  channel); `allow` below an `allow` changes nothing;
+- a message can only narrow: its `allow` is ignored and validation reports it.
+
+Consent rules (`consent`):
+
+- `member`: the mechanism applies only to members who accepted it at the consent scope (e.g. only
+  they get `@channel` SMS escalation or see adult content). Joining a channel or workspace whose
+  policy has opt-ins means accepting them.
+- `unanimous`: it applies to nobody until every current member of the scope has accepted.
+
+Withdrawing consent takes effect at once. The operator can move any mechanism to `forbid`
+globally as a kill switch. The relay enforces the effective state at publish and fan-out; clients
+only reflect it.
+
+## 7. Permalinks
+
+`https://<host>/chat/@<ws>/<channel>` links a channel, `…/<channel>/<ID>` a message, and
+`…/<channel>/<ID>?reply=<ID>` a reply in its thread. IDs are upper-cased. In message text the same
+targets are `#channel` and `#channel/ID` (§4.2), and `subetha:@ws/c_channel#ID` in native apps.

@@ -1,0 +1,593 @@
+{
+  "description": "Envelope validation (spec §2 and the JSON Schema). Every `valid` envelope must validate with no problems; validating each `invalid` envelope must return exactly `errors`, in order (SDK validators report the same messages).",
+  "valid": [
+    {
+      "name": "minimal",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi"
+      }
+    },
+    {
+      "name": "chat post",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "content_type": "text/x-subetha-markdown",
+        "chat": {
+          "v": 1,
+          "kind": "post",
+          "mentions": [
+            "bob",
+            "here"
+          ]
+        }
+      }
+    },
+    {
+      "name": "chat reply in broadcast",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "chat": {
+          "v": 1,
+          "kind": "reply",
+          "thread": "01JD5A2Z3K8Q9V6X7W4T1R0S2N",
+          "broadcast": true
+        }
+      }
+    },
+    {
+      "name": "chat kind from a later version, extra keys",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "chat": {
+          "v": 2,
+          "kind": "poll_vote",
+          "x_future": [
+            1,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "name": "ten attachments",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "attachments": [
+          {
+            "name": "f0.png",
+            "url": "https://subetha.us/file/f0/f0.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f1.png",
+            "url": "https://subetha.us/file/f1/f1.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f2.png",
+            "url": "https://subetha.us/file/f2/f2.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f3.png",
+            "url": "https://subetha.us/file/f3/f3.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f4.png",
+            "url": "https://subetha.us/file/f4/f4.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f5.png",
+            "url": "https://subetha.us/file/f5/f5.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f6.png",
+            "url": "https://subetha.us/file/f6/f6.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f7.png",
+            "url": "https://subetha.us/file/f7/f7.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f8.png",
+            "url": "https://subetha.us/file/f8/f8.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f9.png",
+            "url": "https://subetha.us/file/f9/f9.png",
+            "size": 10,
+            "type": "image/png"
+          }
+        ]
+      }
+    },
+    {
+      "name": "from human",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "from": {
+          "account": "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S",
+          "handle": "alice",
+          "name": "Alice",
+          "kind": "human"
+        }
+      }
+    },
+    {
+      "name": "from agent with device",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "from": {
+          "account": "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S",
+          "kind": "agent",
+          "agent": "triage-bot (claude)",
+          "device": "dev_x"
+        }
+      }
+    },
+    {
+      "name": "from anonymous",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "from": {
+          "kind": "anonymous"
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "attachments empty",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "attachments": []
+      },
+      "errors": [
+        "attachments: 1..10 attachments, each with name and url"
+      ]
+    },
+    {
+      "name": "eleven attachments",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "attachments": [
+          {
+            "name": "f0.png",
+            "url": "https://subetha.us/file/f0/f0.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f1.png",
+            "url": "https://subetha.us/file/f1/f1.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f2.png",
+            "url": "https://subetha.us/file/f2/f2.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f3.png",
+            "url": "https://subetha.us/file/f3/f3.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f4.png",
+            "url": "https://subetha.us/file/f4/f4.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f5.png",
+            "url": "https://subetha.us/file/f5/f5.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f6.png",
+            "url": "https://subetha.us/file/f6/f6.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f7.png",
+            "url": "https://subetha.us/file/f7/f7.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f8.png",
+            "url": "https://subetha.us/file/f8/f8.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f9.png",
+            "url": "https://subetha.us/file/f9/f9.png",
+            "size": 10,
+            "type": "image/png"
+          },
+          {
+            "name": "f10.png",
+            "url": "https://subetha.us/file/f10/f10.png",
+            "size": 10,
+            "type": "image/png"
+          }
+        ]
+      },
+      "errors": [
+        "attachments: 1..10 attachments, each with name and url"
+      ]
+    },
+    {
+      "name": "attachment without url",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "attachments": [
+          {
+            "name": "x"
+          }
+        ]
+      },
+      "errors": [
+        "attachments: 1..10 attachments, each with name and url"
+      ]
+    },
+    {
+      "name": "attachment with negative size",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "attachment": {
+          "name": "x",
+          "url": "https://x",
+          "size": -1
+        }
+      },
+      "errors": [
+        "attachment: needs name and url"
+      ]
+    },
+    {
+      "name": "unknown content type",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "content_type": "text/html"
+      },
+      "errors": [
+        "content_type: unsupported content type"
+      ]
+    },
+    {
+      "name": "chat not an object",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "chat": [
+          "post"
+        ]
+      },
+      "errors": [
+        "chat: invalid chat header"
+      ]
+    },
+    {
+      "name": "chat without v",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "chat": {
+          "kind": "post"
+        }
+      },
+      "errors": [
+        "chat: invalid chat header"
+      ]
+    },
+    {
+      "name": "chat v 0",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "chat": {
+          "v": 0,
+          "kind": "post"
+        }
+      },
+      "errors": [
+        "chat: invalid chat header"
+      ]
+    },
+    {
+      "name": "chat kind upper case",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "chat": {
+          "v": 1,
+          "kind": "Post"
+        }
+      },
+      "errors": [
+        "chat: invalid chat header"
+      ]
+    },
+    {
+      "name": "chat thread not a ULID",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "chat": {
+          "v": 1,
+          "kind": "reply",
+          "thread": "01JD5A2Z3K8Q9V6X7W4T1R0S2"
+        }
+      },
+      "errors": [
+        "chat: invalid chat header"
+      ]
+    },
+    {
+      "name": "chat target with I",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "chat": {
+          "v": 1,
+          "kind": "react",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2I"
+        }
+      },
+      "errors": [
+        "chat: invalid chat header"
+      ]
+    },
+    {
+      "name": "chat mention with @",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "chat": {
+          "v": 1,
+          "kind": "post",
+          "mentions": [
+            "@bob"
+          ]
+        }
+      },
+      "errors": [
+        "chat: invalid chat header"
+      ]
+    },
+    {
+      "name": "chat 65 mentions",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "chat": {
+          "v": 1,
+          "kind": "post",
+          "mentions": [
+            "u0",
+            "u1",
+            "u2",
+            "u3",
+            "u4",
+            "u5",
+            "u6",
+            "u7",
+            "u8",
+            "u9",
+            "u10",
+            "u11",
+            "u12",
+            "u13",
+            "u14",
+            "u15",
+            "u16",
+            "u17",
+            "u18",
+            "u19",
+            "u20",
+            "u21",
+            "u22",
+            "u23",
+            "u24",
+            "u25",
+            "u26",
+            "u27",
+            "u28",
+            "u29",
+            "u30",
+            "u31",
+            "u32",
+            "u33",
+            "u34",
+            "u35",
+            "u36",
+            "u37",
+            "u38",
+            "u39",
+            "u40",
+            "u41",
+            "u42",
+            "u43",
+            "u44",
+            "u45",
+            "u46",
+            "u47",
+            "u48",
+            "u49",
+            "u50",
+            "u51",
+            "u52",
+            "u53",
+            "u54",
+            "u55",
+            "u56",
+            "u57",
+            "u58",
+            "u59",
+            "u60",
+            "u61",
+            "u62",
+            "u63",
+            "u64"
+          ]
+        }
+      },
+      "errors": [
+        "chat: invalid chat header"
+      ]
+    },
+    {
+      "name": "chat broadcast not boolean",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "chat": {
+          "v": 1,
+          "kind": "reply",
+          "broadcast": "yes"
+        }
+      },
+      "errors": [
+        "chat: invalid chat header"
+      ]
+    },
+    {
+      "name": "from unknown kind",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "from": {
+          "account": "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S",
+          "kind": "robot"
+        }
+      },
+      "errors": [
+        "from: invalid from block"
+      ]
+    },
+    {
+      "name": "from anonymous with account",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "from": {
+          "account": "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S",
+          "kind": "anonymous"
+        }
+      },
+      "errors": [
+        "from: invalid from block"
+      ]
+    },
+    {
+      "name": "from human without account",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "from": {
+          "kind": "human",
+          "handle": "alice"
+        }
+      },
+      "errors": [
+        "from: invalid from block"
+      ]
+    },
+    {
+      "name": "from bad account id",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "from": {
+          "account": "acct_alice",
+          "kind": "human"
+        }
+      },
+      "errors": [
+        "from: invalid from block"
+      ]
+    },
+    {
+      "name": "from handle upper case",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "from": {
+          "account": "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S",
+          "handle": "Alice",
+          "kind": "human"
+        }
+      },
+      "errors": [
+        "from: invalid from block"
+      ]
+    },
+    {
+      "name": "from name over 128 bytes",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "hi",
+        "from": {
+          "account": "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S",
+          "name": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+          "kind": "human"
+        }
+      },
+      "errors": [
+        "from: invalid from block"
+      ]
+    },
+    {
+      "name": "several problems in order",
+      "envelope": {
+        "topic": "nope",
+        "chat": {},
+        "attachments": [],
+        "from": {},
+        "content_type": "x"
+      },
+      "errors": [
+        "topic: invalid topic name",
+        "attachments: 1..10 attachments, each with name and url",
+        "content_type: unsupported content type",
+        "chat: invalid chat header",
+        "from: invalid from block"
+      ]
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 // Parsing ntfy-compatible publish and subscribe requests (spec §8).
-import { isTopic, parsePriority, type Envelope, type RouteMode, type Transport, TRANSPORTS, MAX_MESSAGE_BYTES, utf8 } from "@subetha/sdk/protocol";
+import { CONTENT_TYPES, isTopic, parsePriority, type Envelope, type RouteMode, type Transport, TRANSPORTS, MAX_MESSAGE_BYTES, utf8 } from "@subetha/sdk/protocol";
 import { ApiError } from "./errors.ts";
 import type { SubscriptionFilter } from "./types.ts";
 
@@ -144,13 +144,11 @@ export async function parseHeaderPublish(req: Request, topic: string): Promise<P
     env.content_type = "text/markdown";
   } else if (ctHdr) {
     const norm = ctHdr.split(";")[0]!.trim().toLowerCase();
-    if (!["text/plain", "text/markdown", "application/json", "application/octet-stream"].includes(norm)) {
-      throw new ApiError("invalid_message", "unsupported X-Content-Type");
-    }
+    if (!(CONTENT_TYPES as readonly string[]).includes(norm)) throw new ApiError("invalid_message", "unsupported X-Content-Type");
     env.content_type = norm as Envelope["content_type"];
   } else if (!file) {
     const rawCt = req.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-    if (rawCt && ["text/markdown", "application/json", "application/octet-stream"].includes(rawCt)) {
+    if (rawCt && rawCt !== "text/plain" && (CONTENT_TYPES as readonly string[]).includes(rawCt)) {
       env.content_type = rawCt as Envelope["content_type"];
     }
   }

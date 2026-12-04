@@ -11,6 +11,7 @@
     },
     "./protocol": "./src/protocol/index.ts",
     "./edge": "./src/edge/index.ts",
+    "./chat": "./src/chat/index.ts",
     "./edge/lan-node": "./src/edge/lan-node.ts"
   },
   "bin": {
@@ -46,6 +47,10 @@
       "./edge": {
         "types": "./dist/types/edge/index.d.ts",
         "import": "./dist/edge-lib.js"
+      },
+      "./chat": {
+        "types": "./dist/types/chat/index.d.ts",
+        "import": "./dist/chat.js"
       },
       "./edge/lan-node": {
         "types": "./dist/types/edge/lan-node.d.ts",

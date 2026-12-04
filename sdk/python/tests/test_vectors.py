@@ -28,7 +28,9 @@ from subetha.protocol import (
 )
 
 VECTORS = Path(__file__).resolve().parents[3] / "spec" / "vectors"
-KNOWN = {"canonical.json", "e2ee.json", "requests.json", "scopes.json", "signatures.json", "topics.json"}
+KNOWN = {"canonical.json", "e2ee.json", "envelopes.json", "requests.json", "scopes.json", "signatures.json", "topics.json"}
+# spec/vectors/chat/ (the chat profile, spec/chat.md) is checked by the TypeScript SDK, which the relay
+# and the web chat use; the Python SDK has no chat layer yet.
 # Edge framings (spec §11) run on devices; the Python SDK talks to the relay only.
 NOT_APPLICABLE = {"edge.json"}
 
@@ -105,6 +107,28 @@ def test_hops_change_keeps_validity():
     assert verify_envelope(SIGS["event_added"]["envelope"]) is SIGS["event_added"]["valid"]
 
 
+def test_relay_added_from_is_outside_the_canonical_form():
+    f = SIGS["from_added"]
+    assert verify_envelope(f["envelope"]) is f["valid"]
+    assert canonical_envelope(f["envelope"]) == SIGS["cases"][3]["canonical"]
+    assert validate_envelope(f["envelope"]) == []
+
+
+# ---- envelope validation ----
+
+ENVS = load("envelopes.json")
+
+
+@pytest.mark.parametrize("case", ENVS["valid"], ids=[c["name"] for c in ENVS["valid"]])
+def test_envelope_valid(case):
+    assert validate_envelope(case["envelope"]) == []
+
+
+@pytest.mark.parametrize("case", ENVS["invalid"], ids=[c["name"] for c in ENVS["invalid"]])
+def test_envelope_invalid(case):
+    assert validate_envelope(case["envelope"]) == case["errors"]
+
+
 @pytest.mark.parametrize("case", SIGS["negative"], ids=[n["name"] for n in SIGS["negative"]])
 def test_negative_signatures(case):
     assert verify_envelope(case["envelope"]) is False
@@ -155,6 +179,17 @@ def test_e2ee_aad_excludes_sender_sig_hops():
     assert e2ee_aad(E2EE["encrypted"]) == expected
     assert e2ee_aad(E2EE["encrypted_signed"]) == expected
     assert e2ee_aad({**E2EE["encrypted_signed"], "hops": 3}) == expected
+
+
+def test_e2ee_chat():
+    c = E2EE["chat"]
+    key = hex_decode(E2EE["key"])
+    enc = encrypt_envelope(copy.deepcopy(c["plaintext"]), key, E2EE["kid"], hex_decode(E2EE["nonce"]))
+    assert enc == c["encrypted"]
+    assert "attachments" not in enc
+    assert enc["chat"] == c["plaintext"]["chat"]
+    assert e2ee_aad(c["delivered"]) == c["aad"].encode("utf-8")
+    assert decrypt_envelope(c["delivered"], key) == c["decrypted_delivered"]
 
 
 # ---- device-signed requests (spec §8.1) ----

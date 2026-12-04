@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  base64urlEncode, canonicalEnvelope, canonicalize, decryptEnvelope, ed25519ToX25519Public, wrapAad, wrapTopicKey, x25519SecretFromSeed, deviceKeyFromSeed, encryptEnvelope, headersToSign, hexDecode, hexEncode, isTopicPattern, requestSigningInputV2, resolveMeResource, topicPatternMatches, signEnvelope, signRequestV2, utf8, type Json,
+  base64urlEncode, canonicalEnvelope, canonicalize, decryptEnvelope, validateEnvelope, ed25519ToX25519Public, wrapAad, wrapTopicKey, x25519SecretFromSeed, deviceKeyFromSeed, encryptEnvelope, headersToSign, hexDecode, hexEncode, isTopicPattern, requestSigningInputV2, resolveMeResource, topicPatternMatches, signEnvelope, signRequestV2, utf8, type Envelope, type Json,
 } from "@subetha/sdk/protocol";
 import {
   audioFrameSamples, audioTones, base45Encode, chunk, encodeBeacon, FountainEncoder, frameBlocks, LAN_CHUNK_MTU, modulate, robustSolitonCdf, SplitMix64,
@@ -57,6 +57,54 @@ write("topics.json", {
   });
 }
 
+// What a relay attests about a publisher (spec §2.1); outside the canonical form.
+const FROM_ALICE = { account: "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S", handle: "alice", name: "Alice", kind: "human" as const };
+
+// ---- envelope validation ----
+{
+  const base = { topic: "@acme/c_general", message: "hi" };
+  const att = (n: number) => ({ name: `f${n}.png`, url: `https://subetha.us/file/f${n}/f${n}.png`, size: 10, type: "image/png" });
+  const valid: { name: string; envelope: Record<string, unknown> }[] = [
+    { name: "minimal", envelope: base },
+    { name: "chat post", envelope: { ...base, content_type: "text/x-subetha-markdown", chat: { v: 1, kind: "post", mentions: ["bob", "here"] } } },
+    { name: "chat reply in broadcast", envelope: { ...base, chat: { v: 1, kind: "reply", thread: "01JD5A2Z3K8Q9V6X7W4T1R0S2N", broadcast: true } } },
+    { name: "chat kind from a later version, extra keys", envelope: { ...base, chat: { v: 2, kind: "poll_vote", x_future: [1, 2] } } },
+    { name: "ten attachments", envelope: { ...base, attachments: Array.from({ length: 10 }, (_, i) => att(i)) } },
+    { name: "from human", envelope: { ...base, from: FROM_ALICE } },
+    { name: "from agent with device", envelope: { ...base, from: { account: "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S", kind: "agent", agent: "triage-bot (claude)", device: "dev_x" } } },
+    { name: "from anonymous", envelope: { ...base, from: { kind: "anonymous" } } },
+  ];
+  const invalid: { name: string; envelope: Record<string, unknown> }[] = [
+    { name: "attachments empty", envelope: { ...base, attachments: [] } },
+    { name: "eleven attachments", envelope: { ...base, attachments: Array.from({ length: 11 }, (_, i) => att(i)) } },
+    { name: "attachment without url", envelope: { ...base, attachments: [{ name: "x" }] } },
+    { name: "attachment with negative size", envelope: { ...base, attachment: { name: "x", url: "https://x", size: -1 } } },
+    { name: "unknown content type", envelope: { ...base, content_type: "text/html" } },
+    { name: "chat not an object", envelope: { ...base, chat: ["post"] } },
+    { name: "chat without v", envelope: { ...base, chat: { kind: "post" } } },
+    { name: "chat v 0", envelope: { ...base, chat: { v: 0, kind: "post" } } },
+    { name: "chat kind upper case", envelope: { ...base, chat: { v: 1, kind: "Post" } } },
+    { name: "chat thread not a ULID", envelope: { ...base, chat: { v: 1, kind: "reply", thread: "01JD5A2Z3K8Q9V6X7W4T1R0S2" } } },
+    { name: "chat target with I", envelope: { ...base, chat: { v: 1, kind: "react", target: "01JD5A2Z3K8Q9V6X7W4T1R0S2I" } } },
+    { name: "chat mention with @", envelope: { ...base, chat: { v: 1, kind: "post", mentions: ["@bob"] } } },
+    { name: "chat 65 mentions", envelope: { ...base, chat: { v: 1, kind: "post", mentions: Array.from({ length: 65 }, (_, i) => `u${i}`) } } },
+    { name: "chat broadcast not boolean", envelope: { ...base, chat: { v: 1, kind: "reply", broadcast: "yes" } } },
+    { name: "from unknown kind", envelope: { ...base, from: { account: "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S", kind: "robot" } } },
+    { name: "from anonymous with account", envelope: { ...base, from: { account: "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S", kind: "anonymous" } } },
+    { name: "from human without account", envelope: { ...base, from: { kind: "human", handle: "alice" } } },
+    { name: "from bad account id", envelope: { ...base, from: { account: "acct_alice", kind: "human" } } },
+    { name: "from handle upper case", envelope: { ...base, from: { account: "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S", handle: "Alice", kind: "human" } } },
+    { name: "from name over 128 bytes", envelope: { ...base, from: { account: "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S", name: "n".repeat(129), kind: "human" } } },
+    { name: "several problems in order", envelope: { topic: "nope", chat: {}, attachments: [], from: {}, content_type: "x" } },
+  ];
+  for (const c of valid) if (validateEnvelope(c.envelope).length) throw new Error(`${c.name} should be valid: ${validateEnvelope(c.envelope)}`);
+  write("envelopes.json", {
+    description: "Envelope validation (spec §2 and the JSON Schema). Every `valid` envelope must validate with no problems; validating each `invalid` envelope must return exactly `errors`, in order (SDK validators report the same messages).",
+    valid,
+    invalid: invalid.map((c) => ({ ...c, errors: validateEnvelope(c.envelope) })),
+  });
+}
+
 // ---- signatures ----
 const seeds = [
   "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
@@ -72,6 +120,8 @@ const envs = [
   { id: "01JD5A2Z3K8Q9V6X7W4T1R0S2M", time: 1763750000, topic: "@alice/doorbell", message: "Opened" },
   { id: "01JD5A2Z3K8Q9V6X7W4T1R0S2N", time: 1763750001, expires: 1763836400, topic: "@alice/doorbell", title: "Front door", message: "Opened", priority: 4, tags: ["door", "warning"], hops: 2, route: { mode: "any", max_cost_usd_micros: 20000, deny: ["sms"], deadline_s: 60 } },
   { id: "01JD5A2Z3K8Q9V6X7W4T1R0S2P", time: 1763750002, topic: "t_mfrggzdfmztwq2lknnwg23tpoa", message: "héllo 🚪\nline2", content_type: "text/plain", actions: [{ action: "view", label: "Open", url: "https://example.com" }], x_future_field: { nested: [1, 2, 3] } },
+  // A chat reply (spec/chat.md): chat header, several attachments, the chat Markdown content type.
+  { id: "01JD5A2Z3K8Q9V6X7W4T1R0S2R", time: 1763750004, topic: "@acme/c_general", content_type: "text/x-subetha-markdown", message: "Deployed :rocket: see #ops cc @bob", chat: { v: 1, kind: "reply", thread: "01JD5A2Z3K8Q9V6X7W4T1R0S2N", mentions: ["bob"] }, attachment: { name: "log.txt", url: "https://subetha.us/file/f1/log.txt", size: 120, type: "text/plain" }, attachments: [{ name: "log.txt", url: "https://subetha.us/file/f1/log.txt", size: 120, type: "text/plain" }, { name: "graph.png", url: "https://subetha.us/file/f2/graph.png", size: 5120, type: "image/png" }] },
 ];
 const sigCases = [];
 for (let i = 0; i < envs.length; i++) {
@@ -89,11 +139,12 @@ const negative = [
   { name: "non-canonical sender id (unused low bits set)", envelope: { ...good, sender: (good.sender as string).slice(0, -1) + String.fromCharCode((good.sender as string).charCodeAt(55) + 1) } },
 ];
 write("signatures.json", {
-  description: "Device ids (spec §1.3) and Ed25519 envelope signatures (spec §4). `signed` must verify; signing `unsigned` with `seed` must yield `signed.sig` exactly. Changing `hops` or adding the relay-set `event` (event_added) must not affect verification. Every `negative` envelope must fail verification.",
+  description: "Device ids (spec §1.3) and Ed25519 envelope signatures (spec §4). `signed` must verify; signing `unsigned` with `seed` must yield `signed.sig` exactly. Changing `hops` or adding the relay-set `event` (event_added) or `from` (from_added, on the chat case) must not affect verification. Every `negative` envelope must fail verification.",
   devices,
   cases: sigCases,
   hops_change: { envelope: { ...good, hops: 0 }, valid: true },
   event_added: { envelope: { ...good, event: "message" }, valid: true },
+  from_added: { envelope: { ...(sigCases[3]!.signed as Record<string, unknown>), event: "message", from: FROM_ALICE }, valid: true },
   negative: negative.map((n) => ({ name: n.name, envelope: JSON.parse(JSON.stringify(n.envelope)) })),
 });
 
@@ -139,7 +190,7 @@ const encrypted = await encryptEnvelope(plain, key, "topic-key-3", nonce);
 const signer = await deviceKeyFromSeed(hexDecode(seeds[0]!));
 const encSigned = await signEnvelope(encrypted, signer);
 write("e2ee.json", {
-  description: "E2EE (spec §5). Encrypting `plaintext` with `key`, `kid`, and `nonce` must yield `encrypted` exactly; decrypting must restore `plaintext`. `encrypted_signed` is `encrypted` signed with signatures.devices[0]; decrypting it must yield `decrypted_signed` (sender and sig kept, enc removed). The AAD excludes message, sender, sig, and hops.",
+  description: "E2EE (spec §5). Encrypting `plaintext` with `key`, `kid`, and `nonce` must yield `encrypted` exactly; decrypting must restore `plaintext`. `encrypted_signed` is `encrypted` signed with signatures.devices[0]; decrypting it must yield `decrypted_signed` (sender and sig kept, enc removed). The AAD excludes message, sender, sig, hops, event and from. `chat` is the same for a chat message: `attachments` is protected, the `chat` header stays in the clear, and the relay-set `event` and `from` on `delivered` don't change the AAD.",
   key: hexEncode(key),
   kid: "topic-key-3",
   nonce: hexEncode(nonce),
@@ -149,6 +200,17 @@ write("e2ee.json", {
   encrypted,
   encrypted_signed: encSigned,
   decrypted_signed: await decryptEnvelope(encSigned, key),
+  chat: await (async () => {
+    const chatPlain = {
+      id: "01JD5A2Z3K8Q9V6X7W4T1R0S2T", time: 1763750005, topic: "@acme/d_mfrggzdfmztwq2lknnwg23tpoa", content_type: "text/x-subetha-markdown" as const,
+      message: "Here's the **draft**", chat: { v: 1, kind: "post", mentions: ["bob"] },
+      attachment: { name: "draft.pdf", url: "https://subetha.us/file/f3/draft.pdf", size: 2048, type: "application/pdf" },
+      attachments: [{ name: "draft.pdf", url: "https://subetha.us/file/f3/draft.pdf", size: 2048, type: "application/pdf" }],
+    };
+    const chatEnc = await encryptEnvelope(chatPlain, key, "topic-key-3", nonce);
+    const delivered = { ...chatEnc, event: "message" as const, from: FROM_ALICE };
+    return { plaintext: chatPlain, encrypted: chatEnc, aad: canonicalEnvelope({ ...chatEnc, message: undefined }), delivered, decrypted_delivered: await decryptEnvelope(delivered, key) };
+  })(),
   key_wrap: await (async () => {
     // §5.1: `key` wrapped for signatures.devices[0] with a fixed ephemeral secret and nonce.
     const ephemeral = hexDecode("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");
@@ -240,3 +302,196 @@ write("e2ee.json", {
   });
 }
 console.log("vectors written to", out);
+
+// ---- chat profile (spec/chat.md) → vectors/chat/ ----
+{
+  const chat = await import("@subetha/sdk/chat");
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(join(out, "chat"), { recursive: true });
+  const writeChat = (name: string, data: unknown) => write(join("chat", name), data);
+
+  // Names and permalinks (§2).
+  const A = "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S", B = "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2T", C = "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2V";
+  const topics = ["@acme/c_general", "@acme/c_a", "@acme/c_dev-ops_2", "@acme/c_General", "@acme/c_1st", "@acme/c_ops-", "@acme/d_mfrggzdfmztwq2lknnwg23tpoa", "@acme/d_MFRGGZDFMZTWQ2LKNNWG23TPOA", "@acme/m-alice_inbox", "@acme/m-bob-smith_later", "@acme/m-alice_", "@acme/k_deploy", "@acme/doorbell", "t_mfrggzdfmztwq2lknnwg23tpoa"];
+  const permalinks = [
+    "https://subetha.us/chat/@acme/general",
+    "https://subetha.us/chat/@acme/general/01jd5a2z3k8q9v6x7w4t1r0s2n",
+    "https://staging.subetha.us/chat/@acme/general/01JD5A2Z3K8Q9V6X7W4T1R0S2N?reply=01JD5A2Z3K8Q9V6X7W4T1R0S2P",
+    "https://subetha.us/chat/@acme/General",
+    "https://subetha.us/chat/@acme/general/01JD5A2Z3K8Q9V6X7W4T1R0S2N?reply=nope",
+    "https://subetha.us/@acme/c_general",
+  ];
+  writeChat("names.json", {
+    description: "Chat topic names and permalinks (spec/chat.md §2). `channel`, `member` and `command` map names to topics. `dm`: sorted unique account ids give the topic (d_ + the first 26 base32 chars of SHA-256(\"subetha-dm-v1\\n\" + workspace + \"\\n\" + ids joined by \"\\n\")). `parse`: what a topic is (null = not a chat topic). `permalinks`: the parsed form, or null.",
+    channel: [["acme", "general"], ["acme", "dev-ops_2"]].map(([ws, ch]) => ({ workspace: ws, channel: ch, topic: chat.channelTopic(ws!, ch!) })),
+    member: [["acme", "alice", "inbox"], ["acme", "bob-smith", "later"]].map(([ws, h, s]) => ({ workspace: ws, handle: h, suffix: s, topic: chat.memberTopic(ws!, h!, s) })),
+    command: [{ workspace: "acme", command: "deploy", topic: chat.commandTopic("acme", "deploy") }],
+    invalid_channel_names: ["General", "1st", "ops-", "a_", "", "x".repeat(63), "dev ops", "dév"].map((n) => { try { chat.channelTopic("acme", n); throw new Error(`${n} should be invalid`); } catch (e) { if ((e as Error).message.endsWith("should be invalid")) throw e; return n; } }),
+    dm: await Promise.all([[A], [A, B], [B, A, A], [A, B, C]].map(async (ids) => ({ workspace: "acme", accounts: ids, topic: await chat.dmTopic("acme", ids) }))),
+    parse: topics.map((t) => ({ topic: t, chat: chat.parseChatTopic(t) })),
+    permalinks: permalinks.map((u) => ({ url: u, parsed: chat.parsePermalink(u) })),
+    build: [{ base: "https://subetha.us/", link: { workspace: "acme", channel: "general", id: "01jd5a2z3k8q9v6x7w4t1r0s2n", reply: "01JD5A2Z3K8Q9V6X7W4T1R0S2P" } }, { base: "https://subetha.us", link: { workspace: "acme", channel: "general" } }].map((c) => ({ ...c, url: chat.permalink(c.base, c.link) })),
+  });
+
+  // SubEtha Markdown (§4).
+  const md: [string, string][] = [
+    ["plain text", "hello world"],
+    ["empty", ""],
+    ["blank lines only", "\n \n\t\n"],
+    ["line breaks within a paragraph", "one\ntwo\r\nthree"],
+    ["paragraphs", "one\n\n\ntwo"],
+    ["leading and trailing spaces trimmed per line", "  hi  \n  there"],
+    ["strong, em, strike, code", "**b** *i* _i_ ~~s~~ `c`"],
+    ["nested emphasis; a run of three stars is text", "**bold *and em* inside** and *em **and bold***"],
+    ["same delimiter nested", "**a **b** c**"],
+    ["intraword delimiters stay text", "2*3*4 snake_case_name foo**bar** a~~b~~c"],
+    ["unmatched delimiters", "*open ** and _ and ~~"],
+    ["delimiters need non-space inside", "x * not em * and ** not strong **"],
+    ["triple stars are text", "***x***"],
+    ["single tilde is text", "~x~"],
+    ["punctuation around emphasis", "(*em*), \"**b**\"! _u_."],
+    ["emphasis does not cross lines", "*one\ntwo*"],
+    ["code spans keep everything", "`**not bold** @no #no :no:` and ``a ` b``"],
+    ["unclosed code span", "`open and ``also"],
+    ["escapes", "\\*not em\\* \\@nobody \\#nochannel \\:no\\: \\\\ \\a"],
+    ["link", "[the docs](https://subetha.us/docs/)"],
+    ["link text formatting and emoji", "[**bold** :tada: `code` @bob #general](https://e.com)"],
+    ["link schemes", "[m](mailto:a@b.c) [s](subetha:@acme/c_general) [j](javascript:alert(1)) [f](ftp://x) [r](/relative)"],
+    ["link with escaped bracket", "[a\\]b](https://e.com)"],
+    ["broken links", "[no url]() [space](https://e.com/a b) [](https://e.com) [unclosed](https://e.com"],
+    ["autolinks", "see https://e.com/a?b=1&c=2#frag, and http://x.y."],
+    ["autolink trailing punctuation", "(https://e.com/x) https://e.com/a_(b)). https://e.com/y!?"],
+    ["autolink needs a word boundary", "xhttps://e.com https:// HTTPS://E.COM/Up"],
+    ["mentions", "@alice @Bob-Smith @here @channel @everyone"],
+    ["mention boundaries", "bob@example.com @@alice @alice. @alice, (@alice) @alice-x @alice_x @-x a.@b"],
+    ["long handle", "@" + "a".repeat(39) + " @" + "a".repeat(40)],
+    ["channels", "#general #Dev-Ops #a #general."],
+    ["channel boundaries", "a#b #123 &#39; ##x path/#x #ops_ #ops-"],
+    ["workspace channels", "#@other/general #@Other/Ops #@other/ #@other #@other/123"],
+    ["message references", "#general/01JD5A2Z3K8Q9V6X7W4T1R0S2N #@other/ops/01jd5a2z3k8q9v6x7w4t1r0s2n #general/01JD5A2Z3K8Q9V6X7W4T1R0S2NX #general/short"],
+    ["federation syntax is reserved and stays text", "#@acme@host.example/general"],
+    ["emoji", ":tada: :+1: :-1: :t-rex: :skin-tone-2::wave:"],
+    ["emoji boundaries", "10:30:45 :30: a:tada: :Tada: : spaced : ::"],
+    ["unicode", "héllo 🚪 日本 **ünïcode**"],
+    ["quote", "> quoted **text**\n> second line"],
+    ["nested quotes", "> one\n>> two\n>>> three"],
+    ["quote depth limit", ">>>>>> six"],
+    ["quote then paragraph", "> q\nnot quoted"],
+    ["bullet list", "- one\n* two\n+ three"],
+    ["ordered list", "3. three\n4) four"],
+    ["list then paragraph", "- item\nparagraph"],
+    ["list kinds don't mix", "- a\n1. b"],
+    ["not lists", "-no space\n1.no space\n2024 was good"],
+    ["code block", "```\nlet x = *1*;\n@no #no\n```"],
+    ["code block with language", "```ts\nconst a = 1\n```\nafter"],
+    ["unclosed code block runs to the end", "```py\nprint(1)\n\nprint(2)"],
+    ["code block inside a quote", "> ```\n> code\n> ```"],
+    ["no headings or html", "# heading\n<b>html</b> &amp;"],
+    ["mixed", "Deployed :rocket: to #ops — cc @bob, see [log](https://e.com/log) and #ops/01JD5A2Z3K8Q9V6X7W4T1R0S2N\n- [x] done\n> @here please check"],
+  ];
+  writeChat("markdown.json", {
+    description: "SubEtha Markdown (spec/chat.md §4). Parsing `input` must yield `ast` exactly; `refs` is what the message refers to (sorted, unique) and `plain` its plain-text form.",
+    cases: md.map(([name, input]) => { const ast = chat.parse(input); return { name, input, ast, refs: chat.extractRefs(ast), plain: chat.toPlainText(ast) }; }),
+  });
+
+  // Chat events (§3).
+  const T = "@acme/c_general";
+  const ID = "01JD5A2Z3K8Q9V6X7W4T1R0S2N";
+  const MD = "text/x-subetha-markdown";
+  const ev = (chatHeader: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ topic: T, ...extra, chat: { v: 1, ...chatHeader } });
+  const encStub = { enc: { alg: "xchacha20poly1305", kid: "k1", nonce: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }, message: "Y2lwaGVydGV4dA" };
+  const events: { name: string; envelope: Record<string, unknown>; relay?: boolean }[] = [
+    { name: "post", envelope: ev({ kind: "post" }, { message: "hi" }) },
+    { name: "post with markdown and mentions", envelope: ev({ kind: "post", mentions: ["bob", "here"] }, { message: "@here hi @Bob", content_type: MD }) },
+    { name: "post with only attachments", envelope: ev({ kind: "post" }, { attachments: [{ name: "a.png", url: "https://x/a.png" }] }) },
+    { name: "reply", envelope: ev({ kind: "reply", thread: ID }, { message: "+1" }) },
+    { name: "reply broadcast", envelope: ev({ kind: "reply", thread: ID, broadcast: true }, { message: "+1" }) },
+    { name: "edit", envelope: ev({ kind: "edit", target: ID }, { message: "fixed", content_type: MD }) },
+    { name: "delete", envelope: ev({ kind: "delete", target: ID }) },
+    { name: "react with shortcode", envelope: ev({ kind: "react", target: ID }, { message: ":tada:" }) },
+    { name: "react with unicode", envelope: ev({ kind: "react", target: ID }, { message: "🎉" }) },
+    { name: "react with a ZWJ sequence", envelope: ev({ kind: "react", target: ID }, { message: "👩🏽‍💻" }) },
+    { name: "react with a flag", envelope: ev({ kind: "react", target: ID }, { message: "🇺🇸" }) },
+    { name: "react with a keycap", envelope: ev({ kind: "react", target: ID }, { message: "1️⃣" }) },
+    { name: "unreact", envelope: ev({ kind: "unreact", target: ID }, { message: ":+1:" }) },
+    { name: "pin", envelope: ev({ kind: "pin", target: ID }) },
+    { name: "unpin", envelope: ev({ kind: "unpin", target: ID }) },
+    { name: "encrypted post (mentions not checked)", envelope: ev({ kind: "post", mentions: ["bob"] }, { ...encStub }) },
+    { name: "encrypted react", envelope: ev({ kind: "react", target: ID }, { ...encStub }) },
+    { name: "system from the relay", envelope: ev({ kind: "system" }, { message: "alice renamed the channel" }), relay: true },
+    { name: "no chat header", envelope: { topic: T, message: "hi" } },
+    { name: "chat version 2", envelope: ev({ v: 2, kind: "post" }, { message: "hi" }) },
+    { name: "unknown kind", envelope: ev({ kind: "poll" }, { message: "hi" }) },
+    { name: "reserved kind", envelope: ev({ kind: "command" }, { message: "/deploy" }) },
+    { name: "system from a publisher", envelope: ev({ kind: "system" }, { message: "fake" }) },
+    { name: "empty post", envelope: ev({ kind: "post" }, { message: "" }) },
+    { name: "post with thread and target", envelope: ev({ kind: "post", thread: ID, target: ID, broadcast: false }, { message: "x" }) },
+    { name: "reply without thread", envelope: ev({ kind: "reply" }, { message: "x" }) },
+    { name: "edit without message", envelope: ev({ kind: "edit", target: ID }) },
+    { name: "edit without target", envelope: ev({ kind: "edit" }, { message: "x" }) },
+    { name: "delete with content", envelope: ev({ kind: "delete", target: ID }, { message: "gone", title: "t" }) },
+    { name: "react with text", envelope: ev({ kind: "react", target: ID }, { message: "nice" }) },
+    { name: "react with two shortcodes", envelope: ev({ kind: "react", target: ID }, { message: ":a::b:" }) },
+    { name: "react with digits", envelope: ev({ kind: "react", target: ID }, { message: ":30:" }) },
+    { name: "react with mentions and files", envelope: ev({ kind: "react", target: ID, mentions: ["bob"] }, { message: ":tada:", attachments: [{ name: "a", url: "https://x/a" }] }) },
+    { name: "html content type", envelope: ev({ kind: "post" }, { message: "<b>x</b>", content_type: "application/json" }) },
+    { name: "mentions that don't match the message", envelope: ev({ kind: "post", mentions: ["alice"] }, { message: "hi @bob", content_type: MD }) },
+    { name: "mentions out of order", envelope: ev({ kind: "post", mentions: ["here", "bob"] }, { message: "@here @bob", content_type: MD }) },
+    { name: "mentions on plain text", envelope: ev({ kind: "post", mentions: ["bob"] }, { message: "hi @bob" }) },
+  ];
+  const fill = [
+    ev({ kind: "post" }, { message: "hi @Bob and @here, see #ops", content_type: MD }),
+    ev({ kind: "post" }, { message: "hi @bob" }),
+    ev({ kind: "post" }, { message: "no mentions", content_type: MD }),
+    ev({ kind: "post" }, { message: "@bob", content_type: MD, sig: "ed25519:" + "A".repeat(86) }),
+    ev({ kind: "react", target: ID }, { message: ":tada:", content_type: MD }),
+  ];
+  writeChat("events.json", {
+    description: "Chat events on channel and DM topics (spec/chat.md §3). Checking `envelope` (as the relay when `relay` is true) must return exactly `problems` (empty = accepted). `fill`: for unsigned, unencrypted chat Markdown without `chat.mentions`, the relay fills them in; `output` is the result.",
+    cases: events.map((c) => ({ ...c, problems: chat.validateChatEvent(c.envelope as Envelope, { relay: c.relay }) })),
+    fill: fill.map((input) => ({ input, output: chat.withMentions(input as Envelope) })),
+  });
+
+  // Mechanisms (§6). A fixed registry so the vectors don't move when the real one grows.
+  const registry = { version: 1, mechanisms: [
+    { id: "per_member", title: "t", description: "d", risk: "r", default: "deny" as const, consent: "member" as const },
+    { id: "everyone", title: "t", description: "d", risk: "r", default: "deny" as const, consent: "unanimous" as const },
+    { id: "on", title: "t", description: "d", risk: "r", default: "allow" as const, consent: "unanimous" as const },
+    { id: "off", title: "t", description: "d", risk: "r", default: "forbid" as const, consent: "member" as const },
+  ] };
+  const scenarios: { name: string; policies: Record<string, Record<string, string>> }[] = [
+    { name: "defaults", policies: {} },
+    { name: "operator overrides defaults", policies: { operator: { per_member: "allow", on: "deny", off: "deny" } } },
+    { name: "workspace turns off", policies: { workspace: { on: "deny" } } },
+    { name: "channel opts in to denied mechanisms", policies: { channel: { per_member: "allow", everyone: "allow", on: "allow" } } },
+    { name: "workspace opts in, channel inherits", policies: { workspace: { per_member: "allow" }, channel: { per_member: "inherit" } } },
+    { name: "workspace opts in, channel allows again", policies: { workspace: { per_member: "allow" }, channel: { per_member: "allow" } } },
+    { name: "workspace denies, channel opts in", policies: { workspace: { on: "deny" }, channel: { on: "allow" } } },
+    { name: "workspace forbids", policies: { workspace: { on: "forbid", per_member: "forbid" }, channel: { on: "allow", per_member: "allow" } } },
+    { name: "operator forbids", policies: { operator: { on: "forbid" }, workspace: { on: "allow" }, channel: { on: "deny" }, message: { on: "deny" } } },
+    { name: "a message narrows", policies: { message: { on: "deny" } } },
+    { name: "a message can't widen", policies: { message: { per_member: "allow" } } },
+    { name: "a message forbids after a channel opt-in", policies: { channel: { per_member: "allow" }, message: { per_member: "forbid" } } },
+  ];
+  const consents: { name: string; consented: ("workspace" | "channel")[]; all: boolean }[] = [
+    { name: "nobody consented", consented: [], all: false },
+    { name: "this member consented in the channel", consented: ["channel"], all: false },
+    { name: "this member consented in the workspace", consented: ["workspace"], all: false },
+    { name: "everyone consented in the channel", consented: ["channel"], all: true },
+  ];
+  const layerChecks: { layer: "operator" | "workspace" | "channel" | "message"; policy: Record<string, string> }[] = [
+    { layer: "workspace", policy: { on: "deny", per_member: "inherit" } },
+    { layer: "operator", policy: { on: "inherit" } },
+    { layer: "message", policy: { on: "allow", off: "deny" } },
+    { layer: "channel", policy: { nope: "allow", on: "maybe" } },
+  ];
+  writeChat("mechanisms.json", {
+    description: "Layered chat mechanisms (spec/chat.md §6) over `registry`. For each scenario, evaluating every mechanism must give `effective`; `applies` says whether each mechanism applies to a member with the given consents. `layer_checks`: problems validating one layer's settings.",
+    registry,
+    scenarios: scenarios.map((s) => {
+      const effective = chat.evaluateAll(registry, s.policies as never);
+      return { ...s, effective, applies: consents.map((c) => ({ ...c, result: Object.fromEntries(Object.entries(effective).map(([id, e]) => [id, chat.appliesTo(e, c.consented, c.all)])) })) };
+    }),
+    layer_checks: layerChecks.map((c) => ({ ...c, problems: chat.validateLayer(registry, c.layer, c.policy as never) })),
+  });
+}

@@ -22,9 +22,9 @@ in the text as **[C n]**.
 5. **Policies are layered and mechanisms are named.** Every feature with abuse potential is a
    registered *mechanism* that the operator, workspace and channel can each allow or forbid
    (§7).
-6. **Degrade gracefully.** A chat event must still make sense on a dumb transport: every chat
-   envelope carries a plain-text `message` fallback (`"↳ alice replied in #general: …"`,
-   `"alice reacted 🎉 to …"`).
+6. **Degrade gracefully.** A chat event must still make sense on a dumb transport: its `message`
+   is the text people read (a reply's text, a reaction's emoji), and the Markdown has a defined
+   plain-text form for SMS, push and email.
 
 ## 2. Concepts (mapping Slack → SubEtha)
 
@@ -36,13 +36,14 @@ in the text as **[C n]**.
 | Private channel | topic with `allowed_readers` = member group, optionally E2EE **[C3]** | topic policy, wrapped topic keys (spec §5.1) |
 | DM / group DM | private channel with a generated name `@acme/d_<hash>` | same |
 | Thread | replies whose `chat.thread` = root message id; one level only | envelope extension |
-| Notifications | each member's **inbox topic** `@acme/u_<member>_inbox`, routed by SubEtha to push, email, SMS, Telegram… with escalation | subscriptions, escalation, acks |
+| Notifications | each member's **inbox topic** `@acme/m-<handle>_inbox`, routed by SubEtha to push, email, SMS, Telegram… with escalation | subscriptions, escalation, acks |
 | Reminder | scheduled publish to the member's inbox topic | new scheduler (§5.6) |
 | Slash command | command message to a command topic, or a webhook | topics, webhooks, MCP |
 | Custom emoji | workspace emoji pack in R2 | attachments |
 
-The `c_`, `d_`, `u_` prefixes use the existing namespace-prefix grammar (spec §1.4), so tokens and
-DBA grants can be scoped to "all channels" (`@acme/c_*`) or "my inbox" (`@acme/u_alice_*`).
+The `c_`, `d_`, `m-<handle>_` and `k_` prefixes use the existing namespace-prefix grammar (spec
+§1.4), so tokens and DBA grants can be scoped to "all channels" (`@acme/c_*`) or "my topics"
+(`@acme/m-alice_*`). The exact names are in [spec/chat.md](spec/chat.md) §2.
 
 ## 3. Feature design
 
@@ -50,7 +51,7 @@ DBA grants can be scoped to "all channels" (`@acme/c_*`) or "my inbox" (`@acme/u
 
 - **Post** to a channel: `chat.kind = "post"`.
 - **Reply** (one level): `chat.kind = "reply"`, `chat.thread = <root id>`. A reply to a reply is
-  normalized by the relay to the root. Optional `chat.broadcast: true` = "also send to channel".
+  rejected; clients address the root. Optional `chat.broadcast: true` = "also send to channel".
 - **Edit / delete**: `chat.kind = "edit" | "delete"`, `chat.target = <id>`. Only the author (or
   a channel/workspace admin for delete). Edits carry the full new body; history keeps prior
   versions for the retention period. A delete **purges** the body from the TopicDO, the archive,
@@ -64,19 +65,21 @@ DBA grants can be scoped to "all channels" (`@acme/c_*`) or "my inbox" (`@acme/u
 
 ### 3.2 Rich text: SubEtha Markdown (`text/x-subetha-markdown`)
 
-A small, specified, CommonMark-based dialect (spec + conformance vectors, like the envelope):
+A small, line-based dialect with conformance vectors, like the envelope
+([spec/chat.md](spec/chat.md) §4):
 
-- CommonMark inline subset: bold, italic, strike, inline code, code blocks (with language),
-  block quotes, lists, links (`[text](url)`) and autolinks. **No raw HTML**, no headings bigger
-  than h3, images only via attachments or allowed hosts (mechanism `external_images`).
+- Bold, italic, strike, inline code, code blocks (with language), block quotes, single-level
+  lists, links (`[text](url)`, http/https/mailto/subetha only) and autolinks. **No raw HTML**
+  and no headings; images only via attachments or allowed hosts (mechanism `external_images`).
 - **Channel references**: `#general` (same workspace), `#@other/general` (another workspace on
   this relay), `#general/01JD5Z…` (message link). `#@handle@host/general` is reserved for
-  federation and rejected for now **[C12]**. Rendered as live chips with the channel's name and privacy.
+  federation and stays text for now **[C12]**. Rendered as live chips with the channel's name and privacy.
 - **Mentions**: `@alice`, `@here`, `@channel` (the last two are mechanism-gated, §7).
-- **Emoji**: `:tada:` shortcodes and raw Unicode; custom emoji `:acme-shipit:`.
-- The relay **parses on publish** and fills `chat.refs` (channels, messages), `chat.mentions`
-  and `chat.emoji` so subscribers, bots and the notification fan-out don't need a parser, and so
-  policy can be enforced on mentions server-side.
+- **Emoji**: `:tada:` shortcodes and raw Unicode; custom emoji use the same shortcode syntax.
+- Senders put the mentioned handles in `chat.mentions`. The relay checks them against the text
+  (or fills them in for unsigned messages), so the notification fan-out and mention policies
+  don't trust the client. Channel and message references and emoji are found by parsing; the
+  parser is shared, so bots don't need to write one.
 - Sanitizing renderer shared by the UI, RSS and email (`sdk/js/src/chat/markdown.ts`), tested
   against the vectors; a Rust/Python port can follow for native SDKs.
 
@@ -94,7 +97,8 @@ A small, specified, CommonMark-based dialect (spec + conformance vectors, like t
 ### 3.4 Media: images, sound, video
 
 - Uses the existing attachment path (R2, 15 MB cap, rent) but allows **up to 10 attachments per
-  message** in `chat.files[]` (the ntfy `attachment` field keeps the first, for compatibility).
+  message** in the new top-level `attachments` (the ntfy `attachment` field keeps the first, for
+  compatibility; both are encrypted in E2EE channels).
 - Inline players: `<img>` with thumbnails from Cloudflare Images transformations (a priced
   SKU); `<audio>` and `<video>` played straight from R2 with HTTP range requests and a poster
   frame the uploading client generates. No transcoding in v1 (Cloudflare Stream is deferred)
@@ -111,10 +115,10 @@ A small, specified, CommonMark-based dialect (spec + conformance vectors, like t
   rendered natively by default; an optional image set (Twemoji, CC-BY 4.0) for consistent
   look — vendored, hashed, served from the Worker's static assets.
 - **Custom emoji**: images (PNG/GIF/WebP, ≤ 256 KB, ≤ 128×128) uploaded per **workspace**
-  only, not per channel or per user, and not shared across workspaces **[C5]**; shortcode
-  namespace `:ws-name:`; who may add is a role +
+  only, not per channel or per user, and not shared across workspaces **[C5]**; their names
+  can't shadow system shortcodes; who may add is a role +
   mechanism (`custom_emoji_upload`); every upload is attributed and can be removed by admins.
-- **Reactions**: `chat.kind = "react" | "unreact"`, `chat.target`, `chat.emoji`. The projection
+- **Reactions**: `chat.kind = "react" | "unreact"`, `chat.target`, and the emoji as the message. The projection
   keeps per-message counts and reactor lists; the fan-out sends reactions live (WebSocket) but
   **never to paid transports** unless the reacted-to author asked for it.
 
@@ -187,44 +191,37 @@ exported as iCalendar (`/v1/chat/{ws}/me/reminders.ics`).
 
 ## 4. Protocol and data model
 
-### 4.1 Envelope extension (spec change, v0 → v0.x)
+### 4.1 Envelope extension (done in Phase 0)
 
-Add one optional object `chat` (preserved by all relays already, spec §2) and one relay-attested
-field `from`:
+The base envelope gained `chat`, `from`, `attachments` and `text/x-subetha-markdown` in every SDK
+([spec/README.md](spec/README.md) §2, §2.1); the chat rules are in [spec/chat.md](spec/chat.md):
 
 ```jsonc
 {
   "id": "01JD5Z8W3V6X0M3K9Q2T4R7B1C", "topic": "@acme/c_general",
   "content_type": "text/x-subetha-markdown",
   "message": "Deployed :rocket: — see #ops/01JD5Y… cc @bob",
-  "chat": {
-    "v": 1,
-    "kind": "reply",                         // post|reply|edit|delete|react|unreact|pin|unpin|system|command|response
-    "thread": "01JD5Y…",                     // reply: thread root
-    "target": null,                          // edit/delete/react/pin: message acted on
-    "emoji": null,                           // react/unreact
-    "files": [ { "name": "…", "url": "…", "type": "video/mp4", "size": 0, "w": 0, "h": 0, "dur_ms": 0, "thumb": "…" } ],
-    "broadcast": false,
-    "refs":     [ "@acme/c_ops#01JD5Y…" ],    // relay-filled
-    "mentions": [ "acct_…" ],                // relay-filled
-    "fallback": "alice replied in #general: Deployed 🚀 …"
-  },
+  "chat": { "v": 1, "kind": "reply", "thread": "01JD5Y…", "broadcast": false, "mentions": ["bob"] },
+  "attachments": [ { "name": "log.txt", "url": "…", "type": "text/plain", "size": 120 } ],
   "from": { "account": "acct_…", "handle": "alice", "name": "Alice", "kind": "human" }  // relay-set
 }
 ```
 
 - `from` is set by the relay from the authenticated caller (like `event`), excluded from the
-  canonical form so signed envelopes stay valid, and stripped if a publisher tries to send it.
-  `kind` is `human | bot | agent | gateway | anonymous`; it's how the UI labels bots and AIs.
-- `content_type` gains `text/x-subetha-markdown`.
-- New schema `spec/schema/chat.schema.json`, vectors `spec/vectors/chat-*.json` (envelopes,
-  normalization of replies-to-replies, Markdown → AST, reference extraction).
+  canonical form and the E2EE associated data so signed and encrypted envelopes stay valid, and
+  dropped if a publisher sends it. `kind` is `human | bot | agent | gateway | anonymous`; it's how
+  the UI labels bots and AIs. It is only trusted on envelopes received from the relay.
+- The `chat` header stays in the clear under E2EE, so the relay can keep threads and reactions;
+  `attachments` and the text are encrypted.
+- Vectors: `spec/vectors/envelopes.json`, chat cases in `signatures.json` and `e2ee.json`, and
+  `spec/vectors/chat/` (names, Markdown, events, mechanisms).
 
 ### 4.2 Chat profile on a topic
 
-A topic opts in with `policy.chat = { workspace: "@acme", kind: "channel"|"dm"|"inbox"|"commands" }`.
-For chat topics the TopicDO additionally: validates `chat` events, enforces author rules
-(edit/delete own), normalizes threads, fills `refs`/`mentions`, and updates projection tables:
+A topic opts in with `policy.chat = { workspace: "@acme", kind: "channel"|"dm"|"member"|"command" }`.
+For chat topics the TopicDO additionally: sets `from`, validates `chat` events
+(`validateChatEvent`), enforces author rules (edit/delete own), checks thread roots, checks or
+fills `mentions`, and updates projection tables:
 
 ```
 chat_messages(id PK, seq, author, thread, kind, body_json, edited_at, deleted, reply_count, last_reply_at)
@@ -376,7 +373,7 @@ Each phase ends with tests green (`pnpm -r test`, vectors, Playwright) and docs 
 
 | Phase | Scope | Exit criteria |
 |---|---|---|
-| **0. Spec** | `spec/chat.md`, chat schema, Markdown dialect, vectors; mechanism registry v1; pricing SKUs; FTS5-in-DO spike | Vectors pass in TS, Rust, Python; pricing invariants green |
+| **0. Spec** ✅ | `spec/chat.md`, envelope fields, Markdown dialect, vectors; mechanism registry v1; pricing SKUs; FTS5-in-DO spike | Done: vectors pass in TS, Rust, Python; pricing invariants green |
 | **1. Core chat backend** | `from` attestation, chat profile in TopicDO, WorkspaceDO, channels/members/invites, posts/replies/edits/deletes, history API, OpenAPI, CLI basics | curl and CLI can run a workspace end to end |
 | **2. Web UI MVP** | `apps/chat`: sign-in, sidebar, channel and thread panes, composer with Markdown and `#channel`/`@member` autocomplete, permalinks, live updates | Playwright: two users chat, thread, link a message |
 | **3. Rich content** | emoji set + picker, reactions, custom emoji, multi-attachment uploads, image/audio/video players, thumbnails, unfurls (gated) | E2E: upload video, react with custom emoji |
@@ -398,8 +395,10 @@ Phases 6–7 can run in parallel with 3–4 once Phase 1 lands.
   commands or AI transforms; the UI must make that trade-off visible.
 - **Retention economics**: chat expects years of history; the archive tier (§5.7) must be priced
   so storage never runs at a loss, including R2 operations on reads.
-- **FTS5 in Durable Object SQLite**: confirm availability and index size limits in a Phase 0
-  spike; the fallback is per-workspace D1 databases.
+- **FTS5 in Durable Object SQLite**: works in workerd (pinned by
+  `workers/api/test/chat-search-spike.test.ts`) and Cloudflare lists FTS5 among the supported
+  extensions; each object holds up to 10 GB, so very large workspaces may need the index split
+  by year. The fallback is per-workspace D1 databases.
 - **Moderation and legal**: user-generated media and public channels need reporting, takedown
   and a content policy; the legal drafts in `docs/legal/` need a chat section.
 - **Spec churn**: `from` and the canonical-form exclusion touch every SDK; land it first.

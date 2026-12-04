@@ -1,0 +1,6 @@
+// Chat profile helpers (spec/chat.md): topic names, SubEtha Markdown, chat event rules and
+// layered mechanism policies. Shared by the relay, the web chat, bots and the CLI.
+export * from "./names.ts";
+export * from "./markdown.ts";
+export * from "./events.ts";
+export * from "./mechanisms.ts";

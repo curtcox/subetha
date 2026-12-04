@@ -1,0 +1,1244 @@
+{
+  "description": "Layered chat mechanisms (spec/chat.md §6) over `registry`. For each scenario, evaluating every mechanism must give `effective`; `applies` says whether each mechanism applies to a member with the given consents. `layer_checks`: problems validating one layer's settings.",
+  "registry": {
+    "version": 1,
+    "mechanisms": [
+      {
+        "id": "per_member",
+        "title": "t",
+        "description": "d",
+        "risk": "r",
+        "default": "deny",
+        "consent": "member"
+      },
+      {
+        "id": "everyone",
+        "title": "t",
+        "description": "d",
+        "risk": "r",
+        "default": "deny",
+        "consent": "unanimous"
+      },
+      {
+        "id": "on",
+        "title": "t",
+        "description": "d",
+        "risk": "r",
+        "default": "allow",
+        "consent": "unanimous"
+      },
+      {
+        "id": "off",
+        "title": "t",
+        "description": "d",
+        "risk": "r",
+        "default": "forbid",
+        "consent": "member"
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "name": "defaults",
+      "policies": {},
+      "effective": {
+        "per_member": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "everyone": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "on": {
+          "enabled": true,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "off": {
+          "enabled": false,
+          "locked": true,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        }
+      },
+      "applies": [
+        {
+          "name": "nobody consented",
+          "consented": [],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the workspace",
+          "consented": [
+            "workspace"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        },
+        {
+          "name": "everyone consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": true,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "operator overrides defaults",
+      "policies": {
+        "operator": {
+          "per_member": "allow",
+          "on": "deny",
+          "off": "deny"
+        }
+      },
+      "effective": {
+        "per_member": {
+          "enabled": true,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "everyone": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "on": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "off": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        }
+      },
+      "applies": [
+        {
+          "name": "nobody consented",
+          "consented": [],
+          "all": false,
+          "result": {
+            "per_member": true,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": false,
+          "result": {
+            "per_member": true,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the workspace",
+          "consented": [
+            "workspace"
+          ],
+          "all": false,
+          "result": {
+            "per_member": true,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        },
+        {
+          "name": "everyone consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": true,
+          "result": {
+            "per_member": true,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "workspace turns off",
+      "policies": {
+        "workspace": {
+          "on": "deny"
+        }
+      },
+      "effective": {
+        "per_member": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "everyone": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "on": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "workspace",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "off": {
+          "enabled": false,
+          "locked": true,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        }
+      },
+      "applies": [
+        {
+          "name": "nobody consented",
+          "consented": [],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the workspace",
+          "consented": [
+            "workspace"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        },
+        {
+          "name": "everyone consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": true,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "channel opts in to denied mechanisms",
+      "policies": {
+        "channel": {
+          "per_member": "allow",
+          "everyone": "allow",
+          "on": "allow"
+        }
+      },
+      "effective": {
+        "per_member": {
+          "enabled": true,
+          "locked": false,
+          "decided_by": "channel",
+          "consent_scope": "channel",
+          "consent_rule": "member",
+          "ignored": []
+        },
+        "everyone": {
+          "enabled": true,
+          "locked": false,
+          "decided_by": "channel",
+          "consent_scope": "channel",
+          "consent_rule": "unanimous",
+          "ignored": []
+        },
+        "on": {
+          "enabled": true,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "off": {
+          "enabled": false,
+          "locked": true,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        }
+      },
+      "applies": [
+        {
+          "name": "nobody consented",
+          "consented": [],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": false,
+          "result": {
+            "per_member": true,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the workspace",
+          "consented": [
+            "workspace"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        },
+        {
+          "name": "everyone consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": true,
+          "result": {
+            "per_member": true,
+            "everyone": true,
+            "on": true,
+            "off": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "workspace opts in, channel inherits",
+      "policies": {
+        "workspace": {
+          "per_member": "allow"
+        },
+        "channel": {
+          "per_member": "inherit"
+        }
+      },
+      "effective": {
+        "per_member": {
+          "enabled": true,
+          "locked": false,
+          "decided_by": "workspace",
+          "consent_scope": "workspace",
+          "consent_rule": "member",
+          "ignored": []
+        },
+        "everyone": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "on": {
+          "enabled": true,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "off": {
+          "enabled": false,
+          "locked": true,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        }
+      },
+      "applies": [
+        {
+          "name": "nobody consented",
+          "consented": [],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the workspace",
+          "consented": [
+            "workspace"
+          ],
+          "all": false,
+          "result": {
+            "per_member": true,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        },
+        {
+          "name": "everyone consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": true,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "workspace opts in, channel allows again",
+      "policies": {
+        "workspace": {
+          "per_member": "allow"
+        },
+        "channel": {
+          "per_member": "allow"
+        }
+      },
+      "effective": {
+        "per_member": {
+          "enabled": true,
+          "locked": false,
+          "decided_by": "workspace",
+          "consent_scope": "workspace",
+          "consent_rule": "member",
+          "ignored": []
+        },
+        "everyone": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "on": {
+          "enabled": true,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "off": {
+          "enabled": false,
+          "locked": true,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        }
+      },
+      "applies": [
+        {
+          "name": "nobody consented",
+          "consented": [],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the workspace",
+          "consented": [
+            "workspace"
+          ],
+          "all": false,
+          "result": {
+            "per_member": true,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        },
+        {
+          "name": "everyone consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": true,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "workspace denies, channel opts in",
+      "policies": {
+        "workspace": {
+          "on": "deny"
+        },
+        "channel": {
+          "on": "allow"
+        }
+      },
+      "effective": {
+        "per_member": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "everyone": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "on": {
+          "enabled": true,
+          "locked": false,
+          "decided_by": "channel",
+          "consent_scope": "channel",
+          "consent_rule": "unanimous",
+          "ignored": []
+        },
+        "off": {
+          "enabled": false,
+          "locked": true,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        }
+      },
+      "applies": [
+        {
+          "name": "nobody consented",
+          "consented": [],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the workspace",
+          "consented": [
+            "workspace"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        },
+        {
+          "name": "everyone consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": true,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "workspace forbids",
+      "policies": {
+        "workspace": {
+          "on": "forbid",
+          "per_member": "forbid"
+        },
+        "channel": {
+          "on": "allow",
+          "per_member": "allow"
+        }
+      },
+      "effective": {
+        "per_member": {
+          "enabled": false,
+          "locked": true,
+          "decided_by": "workspace",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": [
+            "channel"
+          ]
+        },
+        "everyone": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "on": {
+          "enabled": false,
+          "locked": true,
+          "decided_by": "workspace",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": [
+            "channel"
+          ]
+        },
+        "off": {
+          "enabled": false,
+          "locked": true,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        }
+      },
+      "applies": [
+        {
+          "name": "nobody consented",
+          "consented": [],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the workspace",
+          "consented": [
+            "workspace"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        },
+        {
+          "name": "everyone consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": true,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "operator forbids",
+      "policies": {
+        "operator": {
+          "on": "forbid"
+        },
+        "workspace": {
+          "on": "allow"
+        },
+        "channel": {
+          "on": "deny"
+        },
+        "message": {
+          "on": "deny"
+        }
+      },
+      "effective": {
+        "per_member": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "everyone": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "on": {
+          "enabled": false,
+          "locked": true,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": [
+            "workspace",
+            "channel",
+            "message"
+          ]
+        },
+        "off": {
+          "enabled": false,
+          "locked": true,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        }
+      },
+      "applies": [
+        {
+          "name": "nobody consented",
+          "consented": [],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the workspace",
+          "consented": [
+            "workspace"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        },
+        {
+          "name": "everyone consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": true,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "a message narrows",
+      "policies": {
+        "message": {
+          "on": "deny"
+        }
+      },
+      "effective": {
+        "per_member": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "everyone": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "on": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "message",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "off": {
+          "enabled": false,
+          "locked": true,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        }
+      },
+      "applies": [
+        {
+          "name": "nobody consented",
+          "consented": [],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the workspace",
+          "consented": [
+            "workspace"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        },
+        {
+          "name": "everyone consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": true,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": false,
+            "off": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "a message can't widen",
+      "policies": {
+        "message": {
+          "per_member": "allow"
+        }
+      },
+      "effective": {
+        "per_member": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "everyone": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "on": {
+          "enabled": true,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "off": {
+          "enabled": false,
+          "locked": true,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        }
+      },
+      "applies": [
+        {
+          "name": "nobody consented",
+          "consented": [],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the workspace",
+          "consented": [
+            "workspace"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        },
+        {
+          "name": "everyone consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": true,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "a message forbids after a channel opt-in",
+      "policies": {
+        "channel": {
+          "per_member": "allow"
+        },
+        "message": {
+          "per_member": "forbid"
+        }
+      },
+      "effective": {
+        "per_member": {
+          "enabled": false,
+          "locked": true,
+          "decided_by": "message",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "everyone": {
+          "enabled": false,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "on": {
+          "enabled": true,
+          "locked": false,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        },
+        "off": {
+          "enabled": false,
+          "locked": true,
+          "decided_by": "operator",
+          "consent_scope": null,
+          "consent_rule": null,
+          "ignored": []
+        }
+      },
+      "applies": [
+        {
+          "name": "nobody consented",
+          "consented": [],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        },
+        {
+          "name": "this member consented in the workspace",
+          "consented": [
+            "workspace"
+          ],
+          "all": false,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        },
+        {
+          "name": "everyone consented in the channel",
+          "consented": [
+            "channel"
+          ],
+          "all": true,
+          "result": {
+            "per_member": false,
+            "everyone": false,
+            "on": true,
+            "off": false
+          }
+        }
+      ]
+    }
+  ],
+  "layer_checks": [
+    {
+      "layer": "workspace",
+      "policy": {
+        "on": "deny",
+        "per_member": "inherit"
+      },
+      "problems": []
+    },
+    {
+      "layer": "operator",
+      "policy": {
+        "on": "inherit"
+      },
+      "problems": [
+        "operator.on: the operator layer can't inherit"
+      ]
+    },
+    {
+      "layer": "message",
+      "policy": {
+        "on": "allow",
+        "off": "deny"
+      },
+      "problems": [
+        "message.on: a message can only narrow"
+      ]
+    },
+    {
+      "layer": "channel",
+      "policy": {
+        "nope": "allow",
+        "on": "maybe"
+      },
+      "problems": [
+        "channel.nope: unknown mechanism",
+        "channel.on: invalid state"
+      ]
+    }
+  ]
+}

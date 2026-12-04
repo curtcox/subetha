@@ -51,6 +51,7 @@
             "enum": [
               "text/plain",
               "text/markdown",
+              "text/x-subetha-markdown",
               "application/json",
               "application/octet-stream"
             ]

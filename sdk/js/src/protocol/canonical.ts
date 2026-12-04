@@ -54,8 +54,11 @@ export function canonicalize(value: Json | undefined): string {
   );
 }
 
-/** Canonical form of an envelope for signing: drops `sig`, `hops`, and the relay-set `event`. */
+/** Fields outside the canonical form (spec §3): `sig`, `hops`, and the relay-set `event` and `from`. */
+export const NON_CANONICAL_FIELDS = ["sig", "hops", "event", "from"] as const;
+
+/** Canonical form of an envelope for signing: drops `sig`, `hops`, and the relay-set `event` and `from`. */
 export function canonicalEnvelope(env: Record<string, unknown>): string {
-  const { sig: _sig, hops: _hops, event: _event, ...rest } = env;
+  const { sig: _sig, hops: _hops, event: _event, from: _from, ...rest } = env;
   return canonicalize(rest as Json);
 }

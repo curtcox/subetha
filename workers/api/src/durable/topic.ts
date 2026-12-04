@@ -433,8 +433,10 @@ export class TopicDO extends DurableObject<Env> {
     if (effectiveAccountPaused) throw rpcError("topic_paused", "account is paused");
     if (meta.policy.paused) throw rpcError("topic_paused");
 
-    // Signatures (spec §4).
+    // `from` is relay-attested (spec §2.1) and outside the signature, so a publisher's own is dropped.
     let env = { ...input.envelope };
+    delete env.from;
+    // Signatures (spec §4).
     if (env.sig !== undefined || meta.policy.require_signature) {
       if (env.sig === undefined) throw rpcError("signature_required");
       if (!(await verifyEnvelope(env))) throw rpcError("bad_signature");
