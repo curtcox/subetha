@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# SubEtha Chat over plain HTTP: a workspace, an invite, a channel, a thread, and history.
+# Run as the workspace owner (your handle is the workspace); "me" below is your handle.
+set -euo pipefail
+SUBETHA_URL="${SUBETHA_URL:-https://subetha.us}"
+H=(-H "Authorization: Bearer $SUBETHA_TOKEN" -H "Content-Type: application/json")
+
+curl -sS "${H[@]}" -d '{"name":"Acme"}' "$SUBETHA_URL/v1/chat/workspaces"          # @me + #general
+curl -sS "${H[@]}" -d '{"role":"member","max_uses":10}' "$SUBETHA_URL/v1/chat/me/invites" | jq -r .code
+# Teammates join with: curl -d '{"code":"inv_…","handle":"bob"}' …/v1/chat/me/join
+curl -sS "${H[@]}" -d '{"name":"ops","private":true,"topic_line":"On call"}' "$SUBETHA_URL/v1/chat/me/channels"
+
+# Post (SubEtha Markdown by default), then reply in its thread.
+ROOT=$(curl -sS "${H[@]}" -d '{"message":"Disk 91% on db-1 cc @bob"}' "$SUBETHA_URL/v1/chat/me/channels/ops/messages" | jq -r .id)
+curl -sS "${H[@]}" -d "{\"message\":\"Cleared old WAL files\",\"thread\":\"$ROOT\"}" "$SUBETHA_URL/v1/chat/me/channels/ops/messages"
+curl -sS "${H[@]}" -X PUT "$SUBETHA_URL/v1/chat/me/channels/ops/messages/$ROOT/reactions/%3Aeyes%3A"
+
+# Any ntfy-style publish to a channel topic is a post, attributed to you by the relay.
+curl -sS -H "Authorization: Bearer $SUBETHA_TOKEN" -d "backup finished" "$SUBETHA_URL/@me/c_ops"
+
+# History: the channel's main list, then one thread; page with ?before=ID / ?after=ID.
+curl -sS "${H[@]}" "$SUBETHA_URL/v1/chat/me/channels/ops/messages?limit=20" | jq '.messages[] | {id, from: .from.handle, message, reply_count}'
+curl -sS "${H[@]}" "$SUBETHA_URL/v1/chat/me/channels/ops/messages?thread=$ROOT"
+
+# Live: the channel is a topic, so every subscribe transport works.
+curl -sS -N -H "Authorization: Bearer $SUBETHA_TOKEN" "$SUBETHA_URL/@me/c_ops/json"

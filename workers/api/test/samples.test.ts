@@ -131,6 +131,13 @@ describe("docs samples (TypeScript)", () => {
     expect((await run("tokens")).denied).toBe("forbidden");
   });
 
+  it("chat.ts", async () => {
+    const { root, messages, thread } = await run("chat");
+    expect(root.chat).toEqual({ v: 1, kind: "post" });
+    expect(messages).toEqual([expect.objectContaining({ id: root.id, reply_count: 1, reactions: [expect.objectContaining({ emoji: ":tada:", count: 1 })] })]);
+    expect(thread.map((m: { message: string }) => m.message)).toEqual(["Deploying **v2.4** to production :rocket:", "Smoke tests green"]);
+  });
+
   it("topic-policy.ts", async () => {
     expect((await run("topic-policy")).status).toBe(200);
   });

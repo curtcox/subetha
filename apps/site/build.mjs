@@ -63,6 +63,7 @@ const NAV = [
   ["devices", "Devices"],
   ["static-web-apps", "Static web apps"],
   ["alerts", "Alerts & acknowledgements"],
+  ["chat", "SubEtha Chat"],
   ["guarded-voice", "Guarded-line voice bridge"],
   ["sdks", "SDKs & CLI"],
   ["agents", "Agents (MCP, llms.txt)"],

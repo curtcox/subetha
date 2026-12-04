@@ -1,0 +1,68 @@
+// Shared shapes for SubEtha Chat on the relay (spec/chat.md, CHAT_PLAN.md §4).
+
+export const CHAT_ROLES = ["owner", "admin", "member", "guest", "bot"] as const;
+export type ChatRole = (typeof CHAT_ROLES)[number];
+/** How a member's messages are labelled (`from.kind`); gateways and anonymous posters aren't members. */
+export const MEMBER_KINDS = ["human", "bot", "agent"] as const;
+export type MemberKind = (typeof MEMBER_KINDS)[number];
+
+/** `policy.chat` on a topic: which workspace it belongs to and what it is. */
+export interface ChatPolicy {
+  workspace: string; // "@acme"
+  kind: "channel" | "dm" | "member" | "command";
+}
+
+/** What a chat topic knows about one member who may read and post in it. */
+export interface ChatMemberInfo {
+  handle: string;
+  name?: string;
+  role: ChatRole;
+  kind: MemberKind;
+  agent?: string;
+}
+
+/**
+ * The access snapshot a WorkspaceDO pushes to each of its channel and DM topics: who may read and
+ * post, and what the relay attests about them in `from`.
+ */
+export interface ChatAccess {
+  workspace: string; // "acme"
+  room: string; // "c_general" | "d_<id>"
+  kind: "channel" | "dm";
+  private: boolean;
+  archived: boolean;
+  members: Record<string, ChatMemberInfo>;
+}
+
+/** One message as the history API returns it: the current body plus the projection's state. */
+export interface ChatMessageView {
+  id: string;
+  topic: string;
+  time: number;
+  kind: string;
+  thread?: string;
+  broadcast?: boolean;
+  from?: Record<string, unknown>;
+  message?: string;
+  title?: string;
+  content_type?: string;
+  attachments?: unknown[];
+  attachment?: unknown;
+  enc?: unknown;
+  mentions?: string[];
+  reply_count: number;
+  last_reply_at?: number;
+  edited_at?: number;
+  deleted_at?: number;
+  deleted_by?: string;
+  reactions: { emoji: string; count: number; accounts: string[] }[];
+  pinned_by?: string;
+  pinned_at?: number;
+}
+
+export interface ChatHistoryParams {
+  before?: string;
+  after?: string;
+  thread?: string;
+  limit?: number;
+}

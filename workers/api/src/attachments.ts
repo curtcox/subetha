@@ -43,6 +43,17 @@ export async function deleteTopicAttachments(env: Env, topic: string): Promise<n
   return deleted;
 }
 
+/** Deletes the attachments uploaded with specific messages of a topic (chat deletes purge them). */
+export async function deleteMessageAttachments(env: Env, topic: string, messageIds: string[]): Promise<number> {
+  if (!messageIds.length) return 0;
+  const marks = messageIds.map(() => "?").join(", ");
+  const { results } = await env.DB.prepare(`SELECT id FROM files WHERE topic = ? AND upper(message_id) IN (${marks})`).bind(topic, ...messageIds.map((m) => m.toUpperCase())).all<{ id: string }>();
+  if (!results.length) return 0;
+  if (env.FILES) await env.FILES.delete(results.map((r) => `att/${r.id}`));
+  await env.DB.batch(results.map((r) => env.DB.prepare("DELETE FROM files WHERE id = ?").bind(r.id)));
+  return results.length;
+}
+
 /** Deletes all R2 attachments and D1 metadata rows owned by an account (e.g. after freeze grace period). */
 export async function deleteAccountAttachments(env: Env, accountId: string): Promise<number> {
   let deleted = 0;

@@ -2,6 +2,7 @@ import type { Envelope, RouteMode, Transport } from "@subetha/sdk/protocol";
 import type { AccountDO } from "./durable/account.ts";
 import type { DbaGrant } from "./dba.ts";
 import type { TopicDO } from "./durable/topic.ts";
+import type { WorkspaceDO } from "./durable/workspace.ts";
 import type { PlannedDelivery, QueuedSubscription, SubscriptionFilter, TopicPolicy } from "./model.ts";
 
 export type { PlannedDelivery, QueuedSubscription, SubscriptionFilter, TopicPolicy } from "./model.ts";
@@ -26,6 +27,7 @@ export interface Env {
   BACKUPS?: R2Bucket;
   BACKUP_RETENTION_DAYS?: string;
   TOPIC: DurableObjectNamespace<TopicDO>;
+  WORKSPACE: DurableObjectNamespace<WorkspaceDO>;
   ACCOUNT: DurableObjectNamespace<AccountDO>;
   DELIVERY?: Queue<DeliveryJob>;
   ASSETS?: Fetcher;
@@ -139,6 +141,8 @@ export interface PublishInput {
   autoCreateTier?: string;
   /** Account kill-switch state to apply if the topic is auto-created. */
   autoCreateAccountPaused?: boolean;
+  /** The topic is named like a chat room of an existing workspace: never auto-create it. */
+  chatWorkspace?: boolean;
   idempotencyKey: string | null;
   bodyHash: string;
   dryRun: boolean;
@@ -170,6 +174,8 @@ export interface PublishResult {
   dry_run: boolean;
   /** Storage expiry epoch seconds (always set, even when signed/encrypted envelopes omit `expires`). */
   store_until?: number;
+  /** Chat deletes: ids of stored messages the delete purged (the target and its edits). */
+  purged?: string[];
   /**
    * Set only for a publish that asked (PublishInput.transform): nothing was stored or charged;
    * `message` is the finalized envelope to transform and publish again.

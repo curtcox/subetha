@@ -71,6 +71,8 @@ tags:
     description: Inbound provider webhooks. Called by Stripe, Twilio, and Slack, not by clients.
   - name: mcp
     description: Remote MCP server for agents (Streamable HTTP, API tokens or OAuth via Clerk).
+  - name: chat
+    description: SubEtha Chat workspaces, channels, DMs and messages (spec/chat.md, CHAT_PLAN.md).
   - name: dev
     description: Local development only.
 
@@ -2939,6 +2941,719 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  # ------------------------------------------------------------------ chat (spec/chat.md)
+  /v1/chat/workspaces:
+    get:
+      tags: [chat]
+      operationId: chatListWorkspaces
+      summary: Your chat workspaces
+      responses:
+        "200":
+          description: Workspaces the caller is a member of.
+          content:
+            application/json:
+              schema: { type: object, properties: { workspaces: { type: array, items: { type: object, properties: { workspace: { type: string }, handle: { type: string }, role: { $ref: "#/components/schemas/ChatRole" }, joined_at: { type: integer } } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [chat]
+      operationId: chatCreateWorkspace
+      summary: Create a workspace
+      description: |
+        A workspace is your account's own handle (`@acme`): your account owns its topics and pays for
+        fan-out, storage and reads (D2); each poster pays their own publishes. Creates a public `#general`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { workspace: { type: string, description: "Defaults to (and must be) your account handle." }, name: { type: string, maxLength: 128 }, description: { type: string, maxLength: 1024 }, display_name: { type: string, description: Your member name. } } }
+      responses:
+        "201":
+          description: The workspace and its #general.
+          content:
+            application/json:
+              schema: { type: object, properties: { workspace: { $ref: "#/components/schemas/ChatWorkspace" }, general: { $ref: "#/components/schemas/ChatChannel" } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatGetWorkspace
+      summary: Get a workspace
+      responses:
+        "200":
+          description: The workspace (members only).
+          content:
+            application/json:
+              schema: { allOf: [ { $ref: "#/components/schemas/ChatWorkspace" }, { type: object, properties: { member_count: { type: integer }, you: { $ref: "#/components/schemas/ChatMember" } } } ] }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [chat]
+      operationId: chatUpdateWorkspace
+      summary: Rename or describe a workspace (admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { name: { type: string, maxLength: 128 }, description: { type: string, maxLength: 1024 } } }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatWorkspace" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatDeleteWorkspace
+      summary: Delete a workspace (owner)
+      description: |
+        Deletes every channel and DM topic with its history and attachments.
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema: { type: object, properties: { deleted: { type: boolean }, topics: { type: integer } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/invites:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    post:
+      tags: [chat]
+      operationId: chatCreateInvite
+      summary: Create an invite code
+      description: |
+        Members invite `member`s and `guest`s; admins also invite `admin`s and `bot`s. The `code` is
+        shown once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { role: { type: string, enum: [admin, member, guest, bot], default: member }, kind: { type: string, enum: [human, bot, agent], description: "How messages are labelled (`from.kind`); defaults to bot for role bot, else human." }, max_uses: { type: [integer, "null"], minimum: 1, maximum: 10000 }, expires_in_s: { type: integer, minimum: 60, maximum: 7776000, default: 604800 } } }
+      responses:
+        "201":
+          description: The invite and its code.
+          content:
+            application/json:
+              schema: { allOf: [ { $ref: "#/components/schemas/ChatInvite" }, { type: object, properties: { code: { type: string, pattern: "^inv_[a-z2-7]{32}$" } } } ] }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    get:
+      tags: [chat]
+      operationId: chatListInvites
+      summary: List invites
+      description: |
+        Admins see all; members see their own.
+      responses:
+        "200":
+          description: Invites.
+          content:
+            application/json:
+              schema: { type: object, properties: { invites: { type: array, items: { $ref: "#/components/schemas/ChatInvite" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/invites/{invite}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/InviteId"
+    delete:
+      tags: [chat]
+      operationId: chatRevokeInvite
+      summary: Revoke an invite
+      responses:
+        "200":
+          description: Revoked.
+          content:
+            application/json:
+              schema: { type: object, properties: { revoked: { type: boolean } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/join:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    post:
+      tags: [chat]
+      operationId: chatJoin
+      summary: Join with an invite code
+      description: |
+        `handle` is your handle in this workspace (how others `@mention` you); it defaults to your
+        account handle. `agent` names the model or program behind an agent or bot (`from.agent`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { code: { type: string }, handle: { type: string }, name: { type: string, maxLength: 128 }, agent: { type: string, maxLength: 256 } } }
+      responses:
+        "201":
+          description: Your membership.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatMember" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/members:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatListMembers
+      summary: List members
+      responses:
+        "200":
+          description: Members.
+          content:
+            application/json:
+              schema: { type: object, properties: { members: { type: array, items: { $ref: "#/components/schemas/ChatMember" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/members/{handle}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/MemberHandle"
+    patch:
+      tags: [chat]
+      operationId: chatUpdateMember
+      summary: Change a member
+      description: |
+        Members change their own `name` and `agent`; admins change `role` and `kind`. The owner's role
+        never changes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { role: { type: string, enum: [admin, member, guest, bot] }, kind: { type: string, enum: [human, bot, agent] }, name: { type: [string, "null"] }, agent: { type: [string, "null"] } } }
+      responses:
+        "200":
+          description: The member.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatMember" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatRemoveMember
+      summary: Leave, or remove a member (admins)
+      description: |
+        Access to every channel and DM ends at once, including open streams.
+      responses:
+        "200":
+          description: Removed.
+          content:
+            application/json:
+              schema: { type: object, properties: { removed: { type: boolean } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatListChannels
+      summary: List channels
+      description: |
+        Public channels, and private ones you belong to.
+      responses:
+        "200":
+          description: Channels.
+          content:
+            application/json:
+              schema: { type: object, properties: { channels: { type: array, items: { $ref: "#/components/schemas/ChatChannel" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [chat]
+      operationId: chatCreateChannel
+      summary: Create a channel
+      description: |
+        Creates topic `@ws/c_<name>`. Privacy is fixed at creation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { name: { type: string, pattern: "^[a-z](?:[a-z0-9_-]{0,60}[a-z0-9])?$" }, private: { type: boolean, default: false }, description: { type: string, maxLength: 1024 }, topic_line: { type: string, maxLength: 256 }, guidelines: { type: string, maxLength: 8192 } } }
+      responses:
+        "201":
+          description: The channel.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatChannel" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+    get:
+      tags: [chat]
+      operationId: chatGetChannel
+      summary: Get a channel
+      responses:
+        "200":
+          description: The channel.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatChannel" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [chat]
+      operationId: chatUpdateChannel
+      summary: Change a channel's resources or archive it
+      description: |
+        The creator or an admin. An archived channel can be read but not posted to.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { description: { type: string }, topic_line: { type: string }, guidelines: { type: string }, archived: { type: boolean } } }
+      responses:
+        "200":
+          description: The channel.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatChannel" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatDeleteChannel
+      summary: Delete a channel and its history (admins)
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema: { type: object, properties: { deleted: { type: boolean } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}/members:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+    get:
+      tags: [chat]
+      operationId: chatListChannelMembers
+      summary: List a channel's members
+      responses:
+        "200":
+          description: Members who joined.
+          content:
+            application/json:
+              schema: { type: object, properties: { members: { type: array, items: { type: object, properties: { handle: { type: string }, role: { $ref: "#/components/schemas/ChatRole" }, kind: { type: string }, joined_at: { type: integer } } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [chat]
+      operationId: chatAddChannelMember
+      summary: Join a channel, or add a member
+      description: |
+        Without `handle`: join a public channel yourself. Members of a private channel may add others;
+        only admins add guests.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { handle: { type: string } } }
+      responses:
+        "201":
+          description: Added.
+          content:
+            application/json:
+              schema: { type: object, properties: { added: { type: boolean } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}/members/{handle}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+      - $ref: "#/components/parameters/MemberHandle"
+    delete:
+      tags: [chat]
+      operationId: chatRemoveChannelMember
+      summary: Leave a channel, or remove a member (admins)
+      responses:
+        "200":
+          description: Removed.
+          content:
+            application/json:
+              schema: { type: object, properties: { removed: { type: boolean } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/dms:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatListDms
+      summary: List your DMs
+      responses:
+        "200":
+          description: DMs.
+          content:
+            application/json:
+              schema: { type: object, properties: { dms: { type: array, items: { $ref: "#/components/schemas/ChatDm" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [chat]
+      operationId: chatOpenDm
+      summary: Open a DM
+      description: |
+        The DM shared by you and `members` (0–31 other handles); the same members always get the same
+        topic `@ws/d_<id>` (spec/chat.md §2).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { members: { type: array, maxItems: 31, items: { type: string } } } }
+      responses:
+        "201":
+          description: The DM.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatDm" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}/messages:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+    get:
+      tags: [chat]
+      operationId: chatHistoryChannel
+      summary: Read history
+      description: |
+        Oldest first. Without `thread`: the main list (posts, system events and broadcast replies).
+        With `thread`: the root and its replies. `before`/`after` page by message id; with neither,
+        the newest page. Paid by the workspace like a poll (D2); tokens need `subscribe` scope.
+      parameters:
+        - $ref: "#/components/parameters/ChatBefore"
+        - $ref: "#/components/parameters/ChatAfter"
+        - $ref: "#/components/parameters/ChatThread"
+        - $ref: "#/components/parameters/ChatLimit"
+      responses:
+        "200":
+          description: A page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatHistory" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [chat]
+      operationId: chatPostChannel
+      summary: Post or reply
+      description: |
+        Publishes a chat `post` (or a `reply` with `thread`) as the caller, exactly like `POST /`:
+        the same scopes, `Idempotency-Key`, pricing (`publish` + `chat_event`) and errors. The relay
+        sets `from` and fills `chat.mentions`. `content_type` defaults to `text/x-subetha-markdown`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChatPostRequest" }
+      responses:
+        "200":
+          description: The stored envelope.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}/messages/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+      - $ref: "#/components/parameters/ChatMessageId"
+    get:
+      tags: [chat]
+      operationId: chatGetChannelMessage
+      summary: Get one message
+      responses:
+        "200":
+          description: The message.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatMessage" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [chat]
+      operationId: chatEditChannelMessage
+      summary: Edit your message
+      description: |
+        Publishes an `edit` with the full new text; earlier versions stay in the projection.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { message: { type: string }, title: { type: string }, content_type: { type: string, enum: [text/plain, text/x-subetha-markdown] }, attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } } } }
+      responses:
+        "200":
+          description: The edit event.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatDeleteChannelMessage
+      summary: Delete a message
+      description: |
+        The author, or an admin. Purges the body, its edits, reactions, pin and attachments, and keeps a
+        tombstone (spec/chat.md §3.3).
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The delete event.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}/messages/{id}/reactions/{emoji}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+      - $ref: "#/components/parameters/ChatMessageId"
+      - $ref: "#/components/parameters/ChatEmoji"
+    put:
+      tags: [chat]
+      operationId: chatReactChannel
+      summary: React
+      responses:
+        "200":
+          description: The react event.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatUnreactChannel
+      summary: Remove your reaction
+      responses:
+        "200":
+          description: The unreact event.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}/messages/{id}/pin:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+      - $ref: "#/components/parameters/ChatMessageId"
+    put:
+      tags: [chat]
+      operationId: chatPinChannel
+      summary: Pin
+      responses:
+        "200":
+          description: The pin event.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatUnpinChannel
+      summary: Unpin
+      responses:
+        "200":
+          description: The unpin event.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/dms/{dm}/messages:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Dm"
+    get:
+      tags: [chat]
+      operationId: chatHistoryDm
+      summary: Read history
+      description: |
+        Oldest first. Without `thread`: the main list (posts, system events and broadcast replies).
+        With `thread`: the root and its replies. `before`/`after` page by message id; with neither,
+        the newest page. Paid by the workspace like a poll (D2); tokens need `subscribe` scope.
+      parameters:
+        - $ref: "#/components/parameters/ChatBefore"
+        - $ref: "#/components/parameters/ChatAfter"
+        - $ref: "#/components/parameters/ChatThread"
+        - $ref: "#/components/parameters/ChatLimit"
+      responses:
+        "200":
+          description: A page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatHistory" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [chat]
+      operationId: chatPostDm
+      summary: Post or reply
+      description: |
+        Publishes a chat `post` (or a `reply` with `thread`) as the caller, exactly like `POST /`:
+        the same scopes, `Idempotency-Key`, pricing (`publish` + `chat_event`) and errors. The relay
+        sets `from` and fills `chat.mentions`. `content_type` defaults to `text/x-subetha-markdown`.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChatPostRequest" }
+      responses:
+        "200":
+          description: The stored envelope.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/dms/{dm}/messages/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Dm"
+      - $ref: "#/components/parameters/ChatMessageId"
+    get:
+      tags: [chat]
+      operationId: chatGetDmMessage
+      summary: Get one message
+      responses:
+        "200":
+          description: The message.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatMessage" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [chat]
+      operationId: chatEditDmMessage
+      summary: Edit your message
+      description: |
+        Publishes an `edit` with the full new text; earlier versions stay in the projection.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { message: { type: string }, title: { type: string }, content_type: { type: string, enum: [text/plain, text/x-subetha-markdown] }, attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } } } }
+      responses:
+        "200":
+          description: The edit event.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatDeleteDmMessage
+      summary: Delete a message
+      description: |
+        The author, or an admin. Purges the body, its edits, reactions, pin and attachments, and keeps a
+        tombstone (spec/chat.md §3.3).
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The delete event.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/dms/{dm}/messages/{id}/reactions/{emoji}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Dm"
+      - $ref: "#/components/parameters/ChatMessageId"
+      - $ref: "#/components/parameters/ChatEmoji"
+    put:
+      tags: [chat]
+      operationId: chatReactDm
+      summary: React
+      responses:
+        "200":
+          description: The react event.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatUnreactDm
+      summary: Remove your reaction
+      responses:
+        "200":
+          description: The unreact event.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/dms/{dm}/messages/{id}/pin:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Dm"
+      - $ref: "#/components/parameters/ChatMessageId"
+    put:
+      tags: [chat]
+      operationId: chatPinDm
+      summary: Pin
+      responses:
+        "200":
+          description: The pin event.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatUnpinDm
+      summary: Unpin
+      responses:
+        "200":
+          description: The unpin event.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Envelope" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2990,6 +3705,70 @@ components:
       description: ntfy-style `?auth=<base64url("Bearer <token>")>`, used by browsers for WebSockets.
 
   parameters:
+    Workspace:
+      name: ws
+      in: path
+      required: true
+      description: The workspace handle, with or without `@`.
+      schema: { type: string }
+      examples:
+        workspace: { value: acme }
+    Channel:
+      name: c
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[a-z](?:[a-z0-9_-]{0,60}[a-z0-9])?$" }
+      examples:
+        general: { value: general }
+    Dm:
+      name: dm
+      in: path
+      required: true
+      description: The 26 base32 characters after `d_` in the DM's topic.
+      schema: { type: string, pattern: "^[a-z2-7]{26}$" }
+    ChatMessageId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$" }
+    ChatEmoji:
+      name: emoji
+      in: path
+      required: true
+      description: "One emoji, URL-encoded: `:shortcode:` or a Unicode emoji (spec/chat.md §3.4)."
+      schema: { type: string }
+      examples:
+        shortcode: { value: ":tada:" }
+    MemberHandle:
+      name: handle
+      in: path
+      required: true
+      description: A member's handle in the workspace.
+      schema: { type: string }
+    InviteId:
+      name: invite
+      in: path
+      required: true
+      schema: { type: string, pattern: "^invite_[0-9A-HJKMNP-TV-Z]{26}$" }
+    ChatBefore:
+      name: before
+      in: query
+      description: Messages before this id.
+      schema: { type: string }
+    ChatAfter:
+      name: after
+      in: query
+      description: Messages after this id.
+      schema: { type: string }
+    ChatThread:
+      name: thread
+      in: query
+      description: A root message id; returns that thread.
+      schema: { type: string }
+    ChatLimit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
     Topic:
       name: topic
       in: path
@@ -3225,6 +4004,108 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    ChatRole: { type: string, enum: [owner, admin, member, guest, bot] }
+    ChatWorkspace:
+      type: object
+      properties:
+        workspace: { type: string, description: The handle. }
+        owner: { type: string, description: The paying account. }
+        name: { type: string }
+        description: { type: string }
+        created_at: { type: integer }
+    ChatMember:
+      type: object
+      properties:
+        account: { type: string }
+        handle: { type: string }
+        name: { type: [string, "null"] }
+        role: { $ref: "#/components/schemas/ChatRole" }
+        kind: { type: string, enum: [human, bot, agent] }
+        agent: { type: [string, "null"] }
+        joined_at: { type: integer }
+    ChatInvite:
+      type: object
+      properties:
+        id: { type: string }
+        role: { $ref: "#/components/schemas/ChatRole" }
+        kind: { type: string, enum: [human, bot, agent] }
+        max_uses: { type: [integer, "null"] }
+        uses: { type: integer }
+        expires: { type: [integer, "null"] }
+        created_by: { type: [string, "null"], description: The inviter's member handle. }
+        created_at: { type: integer }
+        revoked: { type: boolean }
+    ChatChannel:
+      type: object
+      properties:
+        name: { type: string }
+        topic: { type: string, description: "`@ws/c_<name>`: subscribe to it like any topic." }
+        private: { type: boolean }
+        description: { type: string }
+        topic_line: { type: string }
+        guidelines: { type: string }
+        created_by: { type: [string, "null"] }
+        created_at: { type: integer }
+        archived: { type: boolean }
+        member: { type: boolean, description: You joined it. }
+        member_count: { type: integer, description: Members who can read it. }
+    ChatDm:
+      type: object
+      properties:
+        id: { type: string }
+        topic: { type: string }
+        members: { type: array, items: { type: string } }
+        created_at: { type: integer }
+    ChatPostRequest:
+      type: object
+      properties:
+        message: { type: string }
+        content_type: { type: string, enum: [text/plain, text/x-subetha-markdown], default: text/x-subetha-markdown }
+        title: { type: string }
+        thread: { type: string, description: Reply in this thread (its root's id). }
+        broadcast: { type: boolean, description: "A reply that also shows in the channel." }
+        attachments: { type: array, maxItems: 10, items: { $ref: "#/components/schemas/Attachment" } }
+        attachment: { $ref: "#/components/schemas/Attachment" }
+        priority: { type: integer, minimum: 1, maximum: 5 }
+        tags: { type: array, items: { type: string } }
+    ChatMessage:
+      type: object
+      description: A message's current state from the chat projection. A deleted message keeps only its tombstone (no body).
+      properties:
+        id: { type: string }
+        topic: { type: string }
+        time: { type: integer }
+        kind: { type: string, enum: [post, reply, system] }
+        thread: { type: string }
+        broadcast: { type: boolean }
+        from: { type: object, description: "Relay-attested author (spec §2.1)." }
+        message: { type: string }
+        title: { type: string }
+        content_type: { type: string }
+        attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } }
+        attachment: { $ref: "#/components/schemas/Attachment" }
+        enc: { type: object }
+        mentions: { type: array, items: { type: string } }
+        reply_count: { type: integer }
+        last_reply_at: { type: integer }
+        edited_at: { type: integer }
+        deleted_at: { type: integer }
+        deleted_by: { type: string }
+        reactions:
+          type: array
+          items:
+            type: object
+            properties:
+              emoji: { type: string }
+              count: { type: integer }
+              accounts: { type: array, items: { type: string } }
+        pinned_by: { type: string }
+        pinned_at: { type: integer }
+    ChatHistory:
+      type: object
+      properties:
+        messages: { type: array, items: { $ref: "#/components/schemas/ChatMessage" } }
+        has_more: { type: boolean }
     TransformSettings:
       type: object
       additionalProperties: false
@@ -3518,6 +4399,13 @@ components:
             start: { type: string, pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" }
             end: { type: string, pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" }
             tz: { type: string, description: "Optional IANA timezone (e.g. `America/Chicago`). Defaults to `UTC`." }
+        chat:
+          type: object
+          readOnly: true
+          description: "Set on chat topics by their workspace (spec/chat.md §2); such topics are managed with /v1/chat."
+          properties:
+            workspace: { type: string }
+            kind: { type: string, enum: [channel, dm, member, command] }
 
     TopicMeta:
       type: object

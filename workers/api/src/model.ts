@@ -29,6 +29,8 @@ export interface TopicPolicy {
   email_senders?: string[];
   /** "HH:MM"–"HH:MM" (optional IANA tz, default UTC): paid transports are suppressed. */
   quiet_hours?: { start: string; end: string; tz?: string };
+  /** Chat topics only, set by the workspace (spec/chat.md §2); never by PUT /v1/topics. */
+  chat?: { workspace: string; kind: "channel" | "dm" | "member" | "command" };
 }
 
 export interface SubscriptionFilter {

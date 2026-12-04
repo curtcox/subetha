@@ -14,6 +14,8 @@ import type { Caller, DeliveryJob, Env, PublishInput, PublishResult, QueuedSubsc
 import { accountStub } from "./account.ts";
 import type { PlannedDelivery } from "../model.ts";
 import { emitMetric, estimatedCostMicros } from "../telemetry.ts";
+import { applyChatEvent, CHAT_SCHEMA, CHAT_TABLES, chatHistory, chatMessage, CONTENT_KINDS, expireChat, prepareChatEvent } from "./topic-chat.ts";
+import type { ChatAccess, ChatHistoryParams, ChatMessageView } from "../chat/types.ts";
 
 const PRICES = prices as unknown as PriceTable;
 const LEASE_MICROS = 10_000; // 1¢
@@ -68,8 +70,8 @@ interface Lease { ref: string; granted: number; remaining: number; at: number }
 type StreamFormat = "json" | "sse" | "raw";
 /** The capped token or DBA credential/month identity a connection's hourly rent also counts against. */
 interface RentToken { id: string; account: string; daily: number | null; total: number | null }
-interface Stream { id: string; format: StreamFormat; filter: SubscriptionFilter; deviceId?: string | null; rentToken?: RentToken | null; send: (b: Uint8Array) => void; close: () => void }
-interface WsAttachment { id: string; filter: SubscriptionFilter; deviceId?: string | null; rentToken?: RentToken | null }
+interface Stream { id: string; format: StreamFormat; filter: SubscriptionFilter; deviceId?: string | null; account?: string | null; rentToken?: RentToken | null; send: (b: Uint8Array) => void; close: () => void }
+interface WsAttachment { id: string; filter: SubscriptionFilter; deviceId?: string | null; account?: string | null; rentToken?: RentToken | null }
 /** As capTokenRead: capped tokens and every DBA credential identity carry what their connections cost. */
 const rentTokenOf = (c: Caller): RentToken | null =>
   c.tokenId && c.accountId && (c.caps.daily != null || c.caps.total != null || c.tokenId.startsWith("dba:")) ? { id: c.tokenId, account: c.accountId, daily: c.caps.daily, total: c.caps.total } : null;
@@ -112,6 +114,8 @@ export class TopicDO extends DurableObject<Env> {
   private keepalive: ReturnType<typeof setInterval> | null = null;
   private anonWindow = { minute: 0, count: 0 };
   private rateBucket: { tokens: number; at: number } | null = null;
+  /** Chat topics: who may read and post, pushed by the workspace (chat/types.ts). */
+  private chatAccess: ChatAccess | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -123,7 +127,8 @@ export class TopicDO extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS traces (id TEXT PRIMARY KEY, json TEXT NOT NULL, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sent (ref TEXT PRIMARY KEY, at INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, until INTEGER NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, until INTEGER NOT NULL);
+      ${CHAT_SCHEMA}`);
     ctx.blockConcurrencyWhile(async () => {
       this.meta = this.kvGet<TopicMeta>("meta");
       this.transform = this.kvGet<TransformSummary>("transform");
@@ -131,6 +136,7 @@ export class TopicDO extends DurableObject<Env> {
       this.accountPaused = this.kvGet<boolean>("account_paused") ?? false;
       this.leases = this.kvGet<Lease[]>("leases") ?? [];
       this.nanoDebt = this.kvGet<number>("nano_debt") ?? 0;
+      this.chatAccess = this.kvGet<ChatAccess>("chat_access");
     });
   }
 
@@ -176,8 +182,9 @@ export class TopicDO extends DurableObject<Env> {
     this.transform = null;
     this.rateBucket = null;
     this.nanoDebt = 0;
+    this.chatAccess = null;
     this.ctx.storage.transactionSync(() => {
-      for (const tbl of ["messages", "idem", "acks", "subs", "traces", "kv", "sent", "seen"]) {
+      for (const tbl of ["messages", "idem", "acks", "subs", "traces", "kv", "sent", "seen", ...CHAT_TABLES]) {
         this.sql.exec(`DELETE FROM ${tbl}`);
       }
     });
@@ -209,6 +216,59 @@ export class TopicDO extends DurableObject<Env> {
     this.transform = transform;
     if (transform) this.kvPut("transform", transform);
     else this.sql.exec("DELETE FROM kv WHERE k = 'transform'");
+  }
+
+  /**
+   * Chat topics: the workspace's access snapshot (who may read and post, and their `from`).
+   * Live connections of accounts that lost access are closed.
+   */
+  async setChatAccess(access: ChatAccess): Promise<void> {
+    this.chatAccess = access;
+    this.kvPut("chat_access", access);
+    const allowed = (a: string | null | undefined) => !!a && (a === this.meta?.owner || !!access.members[a]);
+    for (const [id, s] of this.streams) {
+      if (!allowed(s.account)) { s.close(); this.streams.delete(id); }
+    }
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment() as WsAttachment | null;
+      if (a && !allowed(a.account)) { try { ws.close(4403, "no longer a member"); } catch { /* closed */ } }
+    }
+  }
+
+  /** A page of chat history (topic-chat.ts), read like a poll: paid by the owner (D2). */
+  async chatHistory(caller: Caller, params: ChatHistoryParams): Promise<RpcResult<{ messages: ChatMessageView[]; has_more: boolean }>> {
+    return asResult(async () => {
+      this.checkChat(caller);
+      const page = chatHistory(this.sql, this.meta!.name, params);
+      await this.chargeRead(caller, page.messages.length);
+      return page;
+    });
+  }
+
+  /** One chat message's current view, or not_found. */
+  async chatMessage(caller: Caller, id: string): Promise<RpcResult<ChatMessageView>> {
+    return asResult(async () => {
+      this.checkChat(caller);
+      const m = chatMessage(this.sql, this.meta!.name, id);
+      if (!m) throw rpcError("not_found", "no such message in this channel (unknown or expired)");
+      await this.chargeRead(caller, 1);
+      return m;
+    });
+  }
+
+  private checkChat(caller: Caller) {
+    if (!this.meta?.policy.chat) throw rpcError("not_found", "not a chat topic");
+    this.checkRead(caller, "poll");
+  }
+
+  private async chargeRead(caller: Caller, messages: number) {
+    const cost = actionPriceMicros(PRICES, "api_request", this.tier()) + messages * actionPriceMicros(PRICES, "deliver_live", this.tier());
+    const tracked = await this.capTokenRead(caller, cost);
+    const paid = await this.spendOwnerCapped(cost);
+    if (paid !== "ok") {
+      if (tracked) await this.refundTokenRead(caller, cost);
+      throw this.spendFailureError(paid, false, cost);
+    }
   }
 
   async getMeta(): Promise<TopicMeta | null> {
@@ -406,6 +466,8 @@ export class TopicDO extends DurableObject<Env> {
 
   private canRead(c: Caller): boolean {
     const m = this.meta!;
+    // Chat topics are read by the members in the workspace's snapshot (and the paying owner).
+    if (m.policy.chat) return !!c.accountId && (c.accountId === m.owner || !!this.chatAccess?.members[c.accountId]);
     return m.name.startsWith("t_") || c.accountId === m.owner || !!m.policy.public_read || idMatch(m.policy.allowed_readers, c);
   }
 
@@ -422,6 +484,7 @@ export class TopicDO extends DurableObject<Env> {
     let effectiveTransports = this.accountTransports;
     let effectiveAccountPaused = this.accountPaused;
     if (pendingCreate) {
+      if (input.chatWorkspace) throw rpcError("not_found", "no such channel or DM in this workspace");
       if (!input.autoCreateOwner) throw rpcError("no_funded_owner", "topic has no owner; create it first");
       meta = { name: input.envelope.topic, owner: input.autoCreateOwner, policy: {}, created_at: Date.now(), tier: input.autoCreateTier ?? "standard" };
       if (input.autoCreateAccountTransports) effectiveTransports = input.autoCreateAccountTransports;
@@ -444,7 +507,12 @@ export class TopicDO extends DurableObject<Env> {
     const signed = env.sig !== undefined;
     if (env.sender !== undefined && !signed) throw rpcError("invalid_message", "sender is only accepted on signed messages");
     const signer: Caller = signed ? { ...caller, deviceId: env.sender as string } : caller;
-    if (!this.canPublish(signer, meta)) throw rpcError("forbidden", "not allowed to publish to this topic");
+    // Chat topics (spec/chat.md §2): members only, events checked against the projection, `from` attested.
+    // The membership check comes first; the event itself is checked after duplicate detection,
+    // so a retried edit or delete is answered as a duplicate rather than refused.
+    const chat = !!meta.policy.chat && !pendingCreate;
+    if (chat) prepareChatEvent(this.sql, env, caller, this.chatAccess, signed, { membershipOnly: true });
+    else if (!this.canPublish(signer, meta)) throw rpcError("forbidden", "not allowed to publish to this topic");
     const anonymous = caller.accountId === null;
     const tier = meta.tier ?? "standard";
 
@@ -514,6 +582,10 @@ export class TopicDO extends DurableObject<Env> {
       }
     }
 
+    if (chat) env = prepareChatEvent(this.sql, env, caller, this.chatAccess, signed);
+    // Reactions, edits, deletes and pins are delivered live but never escalate to paid transports.
+    const liveOnly = chat && !CONTENT_KINDS.has(env.chat!.kind);
+
     // A topic with a model transform hands the finalized envelope back to a caller that can run it
     // (only unsigned, unencrypted messages: a rewrite would break either). Nothing is charged yet.
     // Moderation only reads a message, so signed ones are screened too; other transforms rewrite it.
@@ -527,7 +599,7 @@ export class TopicDO extends DurableObject<Env> {
     const live = pendingCreate ? [] : this.liveSubscribers(env);
     const plan = planDeliveries({
       liveSubscribers: live,
-      queued: pendingCreate ? [] : this.queuedSubs(),
+      queued: pendingCreate || liveOnly ? [] : this.queuedSubs(),
       mode: input.route.mode,
       priority: env.priority ?? 3,
       allowLists: [input.route.allow, caller.transports, effectiveTransports.allow],
@@ -544,6 +616,7 @@ export class TopicDO extends DurableObject<Env> {
       mms: mmsMedia(env) !== null,
     });
     let publishPrice = actionPriceMicros(PRICES, "publish", tier);
+    if (chat) publishPrice += actionPriceMicros(PRICES, "chat_event", tier);
     if (input.attachmentBytes) {
       const mbDays = (input.attachmentBytes / 1_048_576) * ((storeUntil - nowSec) / 86400);
       publishPrice += actionPriceMicros(PRICES, "attachment_upload", tier) + Math.ceil(rentNanos(PRICES, "attachment_mb_day", mbDays, tier) / 1000);
@@ -639,8 +712,13 @@ export class TopicDO extends DurableObject<Env> {
 
     // Store and fan out (store canonical uppercase id for case-insensitive dedupe/traces/since while preserving env.id verbatim in json).
     const json = JSON.stringify(env);
+    let purged: string[] = [];
     this.ctx.storage.transactionSync(() => {
       this.sql.exec("INSERT INTO messages (id, time, expires, json) VALUES (?, ?, ?, ?)", idKey, time, storeUntil, json);
+      if (chat) {
+        const seq = this.sql.exec<{ seq: number }>("SELECT seq FROM messages WHERE id = ?", idKey).one().seq;
+        purged = applyChatEvent(this.sql, { ...env, id: idKey }, seq, storeUntil);
+      }
       if (signed) this.sql.exec("INSERT OR IGNORE INTO seen (id, until) VALUES (?, ?)", idKey, time + MAX_MESSAGE_AGE_S + MAX_CLOCK_SKEW_S);
       if (input.idempotencyKey) this.sql.exec("INSERT OR REPLACE INTO idem (key, body_hash, message_id, created) VALUES (?, ?, ?, ?)", input.idempotencyKey, input.bodyHash, idKey, nowMs);
     });
@@ -687,7 +765,7 @@ export class TopicDO extends DurableObject<Env> {
     });
     this.trace(idKey, { published: nowMs, plan: plan.deliveries, dropped: plan.dropped, cost_micros: { publish: publishPrice, live: liveCost, queued: queuedCost, retention_nanos: retentionNanos }, publisher: caller.tokenId ?? caller.deviceId ?? caller.accountId ?? "anonymous", ...(input.transformed ? { transform: input.transformed } : {}) }, traceUntil);
     await this.ensureAlarm();
-    return { message: env, created_topic: created, duplicate: false, cost_micros: callerCost, plan: caller.accountId === meta.owner ? plan.deliveries : [], dry_run: false, store_until: storeUntil };
+    return { message: env, created_topic: created, duplicate: false, cost_micros: callerCost, plan: caller.accountId === meta.owner ? plan.deliveries : [], dry_run: false, store_until: storeUntil, ...(purged.length ? { purged } : {}) };
   }
 
   private topicRateLimit(nowMs: number, meta: TopicMeta | null = this.meta) {
@@ -885,7 +963,7 @@ export class TopicDO extends DurableObject<Env> {
       const pair = new WebSocketPair();
       const [client, server] = [pair[0], pair[1]];
       this.ctx.acceptWebSocket(server);
-      server.serializeAttachment({ id, filter: params.filter, deviceId: params.caller.deviceId, rentToken: rentTokenOf(params.caller) } satisfies WsAttachment);
+      server.serializeAttachment({ id, filter: params.filter, deviceId: params.caller.deviceId, account: params.caller.accountId, rentToken: rentTokenOf(params.caller) } satisfies WsAttachment);
       server.send(JSON.stringify(openEvt));
       for (const m of backlog) server.send(JSON.stringify(m));
       return new Response(null, { status: 101, webSocket: client });
@@ -897,7 +975,7 @@ export class TopicDO extends DurableObject<Env> {
       cancel: () => { this.streams.delete(id); },
     });
     const stream: Stream = {
-      id, format: params.format, filter: params.filter, deviceId: params.caller.deviceId, rentToken: rentTokenOf(params.caller),
+      id, format: params.format, filter: params.filter, deviceId: params.caller.deviceId, account: params.caller.accountId, rentToken: rentTokenOf(params.caller),
       send: (b) => { try { controller.enqueue(b); } catch { this.streams.delete(id); } },
       close: () => { try { controller.close(); } catch { /* already closed */ } },
     };
@@ -972,6 +1050,7 @@ export class TopicDO extends DurableObject<Env> {
     this.sql.exec("DELETE FROM traces WHERE expires < ?", Math.floor(now / 1000));
     this.sql.exec("DELETE FROM idem WHERE created < ?", now - 86_400_000);
     this.sql.exec("DELETE FROM sent WHERE at < ?", now - 7 * 86_400_000);
+    expireChat(this.sql, Math.floor(now / 1000));
     // Connection rent since the last alarm.
     const conns = this.streams.size + this.ctx.getWebSockets().length;
     const last = this.kvGet<number>("rent_at") ?? now;
@@ -1040,7 +1119,7 @@ export class TopicDO extends DurableObject<Env> {
 }
 
 /** Typed RPC surface (Envelope's index signature defeats the generated Rpc types). */
-export type TopicRpc = Pick<TopicDO, "configure" | "setTransform" | "destroy" | "setAccountTransports" | "setAccountPaused" | "setTier" | "getMeta" | "subscriberCounts" | "setSubscriptions" | "publish" | "checkAuth" | "poll" | "fetch" | "recordDelivery" | "getTrace" | "ack" | "ackAs" | "isAcked" | "markSent" | "wasSent" | "flushLeases" | "closeDevice">;
+export type TopicRpc = Pick<TopicDO, "configure" | "setTransform" | "destroy" | "setAccountTransports" | "setAccountPaused" | "setTier" | "getMeta" | "subscriberCounts" | "setSubscriptions" | "publish" | "checkAuth" | "poll" | "fetch" | "recordDelivery" | "getTrace" | "ack" | "ackAs" | "isAcked" | "markSent" | "wasSent" | "flushLeases" | "closeDevice" | "setChatAccess" | "chatHistory" | "chatMessage">;
 
 export function topicStub(env: Env, topic: string): TopicRpc {
   return env.TOPIC.get(env.TOPIC.idFromName(topic)) as unknown as TopicRpc;

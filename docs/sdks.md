@@ -72,6 +72,8 @@ attaches a fresh signing key through this machine's DBA device (enroll it first 
 `dba enroll --aud subetha.us --action subetha:publish --action subetha:subscribe`) and saves it,
 so the CLI signs requests without storing a bearer token. `subetha pub --file PATH` uploads an
 attachment, and `subetha trace` / `subetha ack` inspect or acknowledge messages.
+`subetha chat …` runs [SubEtha Chat](chat.md) workspaces (`subetha chat help`), and `ChatClient`
+from `@subetha/sdk/chat` does the same from code.
 
 ## Python
 

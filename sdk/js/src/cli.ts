@@ -1,4 +1,5 @@
-// `subetha` CLI: pub | sub | tail | poll | cost | route | trace | ack | login | logout | whoami | lan | balance | prices | token | topics | devices
+// `subetha` CLI: pub | sub | tail | poll | cost | route | trace | ack | login | logout | whoami | lan | balance | prices | token | topics | devices | chat
+import { chatCommand } from "./chat-cli.ts";
 import { SubEtha, SubEthaError, type PublishOptions } from "./client.ts";
 import { GossipNode } from "./edge/gossip.ts";
 import type { LanHandle, LanOptions } from "./edge/lan-node.ts";
@@ -57,6 +58,7 @@ Usage:
   subetha token create --scopes publish:@me/* [--daily-cap USD] [--total-cap USD] [--expires-hours H]
                        [--transports a,b] [--deny-transports a,b] [--origins URL] [--ips CIDR] [--name NAME]
   subetha token list | token revoke <id>
+  subetha chat …                 SubEtha Chat: workspaces, channels, DMs, posts, threads (subetha chat help)
 
 Environment: SUBETHA_TOKEN, SUBETHA_URL (override the saved login).`;
 
@@ -337,6 +339,8 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
         if (sub === "revoke" && pos[0]) { await client.revokeToken(pos[0]); io.out("revoked"); return 0; }
         throw new Error("usage: subetha token create|list|revoke");
       }
+      case "chat":
+        return await chatCommand(client, pos, flags, io, readStdin);
       default:
         io.err(`unknown command: ${cmd}\n\n${HELP}`);
         return 1;

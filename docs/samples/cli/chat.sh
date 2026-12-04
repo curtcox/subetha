@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# SubEtha Chat from the CLI (subetha chat help). ROOM is WORKSPACE/CHANNEL or WORKSPACE/dm:ID.
+set -euo pipefail
+
+npx subetha chat create --name "Acme"                 # your handle becomes workspace @me, with #general
+CODE=$(npx subetha chat invite me --role member)      # give this to a teammate:
+#   npx subetha chat join me "$CODE" --handle bob
+npx subetha chat invite me --role bot --kind agent    # an AI agent's account joins with this
+npx subetha chat channel create me ops --private --description "On call"
+npx subetha chat channel add me/ops bob
+
+npx subetha chat post me/ops "Disk 91% on db-1 cc @bob"
+npx subetha chat history me/ops                       # [12:03] @me: Disk 91% … 01JD…
+npx subetha chat reply me/ops 01JD5Z8W3V6X0M3K9Q2T4R7B1C "Cleared old WAL files"
+npx subetha chat thread me/ops 01JD5Z8W3V6X0M3K9Q2T4R7B1C
+npx subetha chat react me/ops 01JD5Z8W3V6X0M3K9Q2T4R7B1C :eyes:
+echo "multi-line\nnotes" | npx subetha chat post me/general
+npx subetha chat dm me bob "got a minute?"
+npx subetha chat tail me/ops                          # live (Ctrl-C to stop)

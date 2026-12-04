@@ -1,7 +1,9 @@
 import { summaryCredentialIds } from "./summary-credentials.ts";
 // HTTP API: ntfy-compatible publish/subscribe plus the /v1 control plane (spec §8, PLAN §7).
 import { refuseSensitiveToAgents, runForAgent } from "./agent-traffic";
-import { deleteTopicAttachments, discardAttachment, recordAttachment, storeAttachment } from "./attachments.ts";
+import { deleteMessageAttachments, deleteTopicAttachments, discardAttachment, recordAttachment, storeAttachment } from "./attachments.ts";
+import { parseChatTopic } from "@subetha/sdk/chat";
+import { isWorkspace, registerChatRoutes } from "./chat/routes.ts";
 import { Hono, type Context } from "hono";
 import { canonicalize, COVERED_REQUEST_HEADERS, isTopic, validateEnvelope, ulid, type Envelope, type Json } from "@subetha/sdk/protocol";
 import { actionPriceMicros, topupSplit, tierFor, type PriceTable } from "@subetha/pricing";
@@ -706,6 +708,7 @@ app.put("/v1/topics/:topic{.+}", async (c) => {
   const stub = topicStub(c.env, name);
   const existing = await stub.getMeta();
   if (existing && existing.owner !== id) throw new ApiError("forbidden", "topic belongs to another account");
+  await refuseChatTopic(c, name, existing);
   if (!existing && (await autoCreateOwnerFor(c.env, id, name)) !== id) throw new ApiError("forbidden", "you can only create topics in your own @handle namespace or secret t_ topics");
   const acct = await getAccount(c.env, id);
   const meta: TopicMeta & { tier: string } = { name, owner: id, policy, created_at: existing?.created_at ?? Date.now(), tier: tierFor(PRICES, acct?.topups_12mo_micros ?? 0) };
@@ -723,6 +726,7 @@ app.delete("/v1/topics/:topic{.+}", async (c) => {
   const stub = topicStub(c.env, name);
   const existing = await stub.getMeta();
   if (!existing || existing.owner !== id) throw new ApiError("not_found");
+  await refuseChatTopic(c, name, existing);
   await dropTransform(c.env, name, (w) => c.executionCtx.waitUntil(w));
   await stub.destroy();
   await deleteTopicAttachments(c.env, name);
@@ -735,6 +739,14 @@ app.delete("/v1/topics/:topic{.+}", async (c) => {
   await audit(c.env, id, actorOf(p), "topic.delete", { name });
   return c.json({ deleted: true });
 });
+
+/** Chat rooms are managed through /v1/chat (their policy carries the workspace's access rules). */
+async function refuseChatTopic(c: C, name: string, existing: TopicMeta | null) {
+  const room = parseChatTopic(name);
+  if (existing?.policy.chat || (room && (await isWorkspace(c.env, room.workspace)))) {
+    throw new ApiError("conflict", "this topic belongs to a chat workspace; manage it with /v1/chat");
+  }
+}
 
 app.get("/v1/traces/:id", async (c) => {
   const p = await principal(c);
@@ -758,6 +770,7 @@ app.post("/v1/ack", async (c) => {
 });
 
 registerControlRoutes(app, principal);
+registerChatRoutes(app, principal, (c, parsed) => doPublish(c, parsed));
 registerIngestRoutes(app, principal);
 registerPaymentRoutes(app, principal);
 registerKeyRoutes(app, principal);
@@ -813,7 +826,9 @@ async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
   let result;
   let transform: Record<string, unknown> | null = null;
   try {
-    const autoOwner = await autoCreateOwnerFor(c.env, caller.accountId, env.topic);
+    const room = parseChatTopic(env.topic);
+    const chatWorkspace = !!room && (await isWorkspace(c.env, room.workspace));
+    const autoOwner = chatWorkspace ? null : await autoCreateOwnerFor(c.env, caller.accountId, env.topic);
     const autoOwnerAcct = autoOwner ? await getAccount(c.env, autoOwner) : null;
     const autoAccountTransports = autoOwner ? accountTransportsOf(autoOwnerAcct) : undefined;
     const autoCreateTier = autoOwner ? tierFor(PRICES, autoOwnerAcct?.topups_12mo_micros ?? 0) : undefined;
@@ -824,6 +839,7 @@ async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
       autoCreateAccountTransports: autoAccountTransports,
       autoCreateTier,
       autoCreateAccountPaused: !!autoOwnerAcct?.paused,
+      chatWorkspace,
       idempotencyKey: parsed.idempotencyKey,
       bodyHash,
       dryRun: parsed.dryRun,
@@ -845,6 +861,8 @@ async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
     throw e;
   }
   if (fileId && !parsed.dryRun) await recordAttachment(c.env, fileId, parsed.file!, env.topic, result);
+  // A chat delete purged messages: their uploaded files go too (spec/chat.md §3.3).
+  if (result.purged?.length) c.executionCtx.waitUntil(deleteMessageAttachments(c.env, env.topic, result.purged));
   if (result.created_topic) c.executionCtx.waitUntil(recordTopic(c.env, { name: env.topic, owner: caller.accountId!, policy: {}, created_at: Date.now() }));
   const headers: Record<string, string> = { "x-cost-micros": String(result.cost_micros), "x-message-id": result.message.id ?? "", ...(transform ? { "x-transform": transform.ok ? "ok" : `failed; reason=${String(transform.reason)}` } : {}) };
   if (result.dry_run) return c.json({ dry_run: true, operation: "publish", price_microdollars: result.cost_micros, estimate_usd_micros: result.cost_micros, plan: result.plan, message: result.message }, 200, headers);

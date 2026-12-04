@@ -6,6 +6,7 @@ import type { DeliveryJob, Env } from "./types.ts";
 
 export { AccountDO } from "./durable/account.ts";
 export { TopicDO } from "./durable/topic.ts";
+export { WorkspaceDO } from "./durable/workspace.ts";
 
 export default {
   fetch: app.fetch,

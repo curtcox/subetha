@@ -1,0 +1,121 @@
+// SubEtha Chat REST client (/v1/chat, spec/openapi.yaml). Wraps any SubEtha client's request(),
+// so it authenticates however that client does (token, device signature, DBA).
+import type { Envelope } from "../protocol/envelope.ts";
+import { CHAT_MARKDOWN } from "./events.ts";
+
+/** Anything with SubEtha's request(): a `SubEtha` client. */
+export interface ChatTransport {
+  request<T = unknown>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T>;
+}
+
+export type ChatRole = "owner" | "admin" | "member" | "guest" | "bot";
+export interface ChatWorkspace { workspace: string; owner: string; name: string; description: string; created_at: number }
+export interface ChatMember { account: string; handle: string; name: string | null; role: ChatRole; kind: "human" | "bot" | "agent"; agent: string | null; joined_at: number }
+export interface ChatChannel {
+  name: string; topic: string; private: boolean; description: string; topic_line: string; guidelines: string;
+  created_by: string | null; created_at: number; archived: boolean; member: boolean; member_count: number;
+}
+export interface ChatDm { id: string; topic: string; members: string[]; created_at: number }
+export interface ChatInvite { id: string; role: ChatRole; kind: string; max_uses: number | null; uses: number; expires: number | null; created_by: string | null; created_at: number; revoked: boolean; code?: string }
+export interface ChatMessage {
+  id: string; topic: string; time: number; kind: string; thread?: string; broadcast?: boolean;
+  from?: { account?: string; handle?: string; name?: string; kind?: string; agent?: string; device?: string };
+  message?: string; title?: string; content_type?: string; attachments?: unknown[]; attachment?: unknown; enc?: unknown; mentions?: string[];
+  reply_count: number; last_reply_at?: number; edited_at?: number; deleted_at?: number; deleted_by?: string;
+  reactions: { emoji: string; count: number; accounts: string[] }[]; pinned_by?: string; pinned_at?: number;
+}
+export interface ChatHistory { messages: ChatMessage[]; has_more: boolean }
+
+/** A channel (`{ channel: "general" }`) or a DM (`{ dm: "<26 base32>" }`) in a workspace. */
+export type ChatRoom = { channel: string } | { dm: string };
+
+export interface PostOptions {
+  thread?: string;
+  broadcast?: boolean;
+  title?: string;
+  contentType?: "text/plain" | "text/x-subetha-markdown";
+  attachments?: Envelope["attachments"];
+  idempotencyKey?: string;
+}
+
+const seg = (s: string) => encodeURIComponent(s);
+const wsSeg = (ws: string) => seg(ws.replace(/^@/, ""));
+const roomPath = (ws: string, r: ChatRoom) => `/v1/chat/${wsSeg(ws)}/${"channel" in r ? `channels/${seg(r.channel)}` : `dms/${seg(r.dm)}`}`;
+const idem = (k?: string): Record<string, string> => (k ? { "idempotency-key": k } : {});
+
+/**
+ * ```ts
+ * const chat = new ChatClient(new SubEtha({ token }));
+ * await chat.post("acme", { channel: "general" }, "Deployed :rocket:");
+ * ```
+ */
+export class ChatClient {
+  private readonly t: ChatTransport;
+  constructor(transport: ChatTransport) {
+    this.t = transport;
+  }
+
+  // workspaces
+  workspaces() { return this.t.request<{ workspaces: { workspace: string; handle: string; role: ChatRole; joined_at: number }[] }>("GET", "/v1/chat/workspaces"); }
+  createWorkspace(o: { workspace?: string; name?: string; description?: string; display_name?: string } = {}) {
+    return this.t.request<{ workspace: ChatWorkspace; general: ChatChannel }>("POST", "/v1/chat/workspaces", o);
+  }
+  workspace(ws: string) { return this.t.request<ChatWorkspace & { member_count: number; you: ChatMember }>("GET", `/v1/chat/${wsSeg(ws)}`); }
+  updateWorkspace(ws: string, patch: { name?: string; description?: string }) { return this.t.request<ChatWorkspace>("PATCH", `/v1/chat/${wsSeg(ws)}`, patch); }
+  deleteWorkspace(ws: string) { return this.t.request<{ deleted: true; topics: number }>("DELETE", `/v1/chat/${wsSeg(ws)}`); }
+
+  // invites and members
+  invite(ws: string, o: { role?: ChatRole; kind?: string; max_uses?: number; expires_in_s?: number } = {}) { return this.t.request<ChatInvite & { code: string }>("POST", `/v1/chat/${wsSeg(ws)}/invites`, o); }
+  invites(ws: string) { return this.t.request<{ invites: ChatInvite[] }>("GET", `/v1/chat/${wsSeg(ws)}/invites`); }
+  revokeInvite(ws: string, id: string) { return this.t.request<{ revoked: true }>("DELETE", `/v1/chat/${wsSeg(ws)}/invites/${seg(id)}`); }
+  join(ws: string, code: string, o: { handle?: string; name?: string; agent?: string } = {}) { return this.t.request<ChatMember>("POST", `/v1/chat/${wsSeg(ws)}/join`, { code, ...o }); }
+  members(ws: string) { return this.t.request<{ members: ChatMember[] }>("GET", `/v1/chat/${wsSeg(ws)}/members`); }
+  updateMember(ws: string, handle: string, patch: { role?: ChatRole; kind?: string; name?: string | null; agent?: string | null }) {
+    return this.t.request<ChatMember>("PATCH", `/v1/chat/${wsSeg(ws)}/members/${seg(handle)}`, patch);
+  }
+  removeMember(ws: string, handle: string) { return this.t.request<{ removed: true }>("DELETE", `/v1/chat/${wsSeg(ws)}/members/${seg(handle)}`); }
+
+  // channels
+  channels(ws: string) { return this.t.request<{ channels: ChatChannel[] }>("GET", `/v1/chat/${wsSeg(ws)}/channels`); }
+  createChannel(ws: string, o: { name: string; private?: boolean; description?: string; topic_line?: string; guidelines?: string }) {
+    return this.t.request<ChatChannel>("POST", `/v1/chat/${wsSeg(ws)}/channels`, o);
+  }
+  channel(ws: string, name: string) { return this.t.request<ChatChannel>("GET", roomPath(ws, { channel: name })); }
+  updateChannel(ws: string, name: string, patch: { description?: string; topic_line?: string; guidelines?: string; archived?: boolean }) {
+    return this.t.request<ChatChannel>("PATCH", roomPath(ws, { channel: name }), patch);
+  }
+  deleteChannel(ws: string, name: string) { return this.t.request<{ deleted: true }>("DELETE", roomPath(ws, { channel: name })); }
+  channelMembers(ws: string, name: string) { return this.t.request<{ members: { handle: string; role: ChatRole; kind: string; joined_at: number }[] }>("GET", `${roomPath(ws, { channel: name })}/members`); }
+  /** Join a public channel (no handle), or add a member. */
+  addToChannel(ws: string, name: string, handle?: string) { return this.t.request<{ added: true }>("POST", `${roomPath(ws, { channel: name })}/members`, handle ? { handle } : {}); }
+  removeFromChannel(ws: string, name: string, handle: string) { return this.t.request<{ removed: true }>("DELETE", `${roomPath(ws, { channel: name })}/members/${seg(handle)}`); }
+
+  // DMs
+  dms(ws: string) { return this.t.request<{ dms: ChatDm[] }>("GET", `/v1/chat/${wsSeg(ws)}/dms`); }
+  openDm(ws: string, members: string[]) { return this.t.request<ChatDm>("POST", `/v1/chat/${wsSeg(ws)}/dms`, { members }); }
+
+  // messages
+  post(ws: string, room: ChatRoom, message: string, o: PostOptions = {}) {
+    return this.t.request<Envelope>("POST", `${roomPath(ws, room)}/messages`, {
+      message, content_type: o.contentType ?? CHAT_MARKDOWN,
+      ...(o.thread ? { thread: o.thread } : {}), ...(o.broadcast ? { broadcast: true } : {}),
+      ...(o.title ? { title: o.title } : {}), ...(o.attachments ? { attachments: o.attachments } : {}),
+    }, idem(o.idempotencyKey));
+  }
+  reply(ws: string, room: ChatRoom, thread: string, message: string, o: Omit<PostOptions, "thread"> = {}) { return this.post(ws, room, message, { ...o, thread }); }
+  edit(ws: string, room: ChatRoom, id: string, message: string, o: Pick<PostOptions, "contentType" | "title" | "idempotencyKey"> = {}) {
+    return this.t.request<Envelope>("PATCH", `${roomPath(ws, room)}/messages/${seg(id)}`, { message, content_type: o.contentType ?? CHAT_MARKDOWN, ...(o.title ? { title: o.title } : {}) }, idem(o.idempotencyKey));
+  }
+  delete(ws: string, room: ChatRoom, id: string, o: { idempotencyKey?: string } = {}) { return this.t.request<Envelope>("DELETE", `${roomPath(ws, room)}/messages/${seg(id)}`, undefined, idem(o.idempotencyKey)); }
+  react(ws: string, room: ChatRoom, id: string, emoji: string) { return this.t.request<Envelope>("PUT", `${roomPath(ws, room)}/messages/${seg(id)}/reactions/${seg(emoji)}`); }
+  unreact(ws: string, room: ChatRoom, id: string, emoji: string) { return this.t.request<Envelope>("DELETE", `${roomPath(ws, room)}/messages/${seg(id)}/reactions/${seg(emoji)}`); }
+  pin(ws: string, room: ChatRoom, id: string) { return this.t.request<Envelope>("PUT", `${roomPath(ws, room)}/messages/${seg(id)}/pin`); }
+  unpin(ws: string, room: ChatRoom, id: string) { return this.t.request<Envelope>("DELETE", `${roomPath(ws, room)}/messages/${seg(id)}/pin`); }
+  message(ws: string, room: ChatRoom, id: string) { return this.t.request<ChatMessage>("GET", `${roomPath(ws, room)}/messages/${seg(id)}`); }
+  history(ws: string, room: ChatRoom, o: { before?: string; after?: string; thread?: string; limit?: number } = {}) {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(o)) if (v !== undefined) q.set(k, String(v));
+    const qs = q.toString();
+    return this.t.request<ChatHistory>("GET", `${roomPath(ws, room)}/messages${qs ? `?${qs}` : ""}`);
+  }
+}

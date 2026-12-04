@@ -11,8 +11,10 @@ chat ([CHAT_PLAN.md](../CHAT_PLAN.md)) is one client among many.
 - `chat-mechanisms.json` is the registry of policy-controlled mechanisms (§6).
 
 Status: **draft**. The envelope fields (`chat`, `from`, `attachments`, the Markdown content type)
-are in the base spec and every SDK. Relay enforcement on chat topics (§2–§3) arrives with
-Phase 1 of the chat plan.
+are in the base spec and every SDK. The relay enforces §2–§3 on channel and DM topics, and
+`/v1/chat` (spec/openapi.yaml) manages workspaces, members, channels and DMs. Mechanisms (§6)
+are specified but not yet enforced; until they are, the relay applies their registry defaults
+(e.g. no anonymous posting, admins may delete others' messages, edits after replies allowed).
 
 ## 1. Words
 
@@ -39,12 +41,34 @@ The prefixes are namespaces (README §1.4), so a token or DBA grant can cover ev
 separator keeps that from matching `m-alice-smith_inbox`).
 
 A topic is a chat topic when its policy says so: `policy.chat = { "workspace": "@acme", "kind":
-"channel" | "dm" | "member" | "command" }`. On chat topics the relay:
+"channel" | "dm" | "member" | "command" }`. Only the workspace sets it, when it creates the room;
+the topic-management API refuses to configure or delete chat topics, and publishing to a
+workspace's unused room name doesn't create a topic. On chat topics the relay:
 
-1. sets `from` (README §2.1) on every envelope it accepts;
-2. applies §3 to channel and DM topics, rejecting violations with `400 invalid_message`;
+1. accepts envelopes only from members who may see the room (§2.1), and sets `from`
+   (README §2.1) on every envelope it accepts;
+2. applies §3 to channel and DM topics, rejecting violations with `400 invalid_message` (and
+   `403 forbidden` or `409 conflict` for author and state rules);
 3. keeps a projection (threads, reply counts, reactions, pins, edit history) for history and
    search, and applies deletes (§3.3).
+
+### 2.1 Workspaces and access
+
+A workspace's owner is the account holding its handle. Members join with an invite code and pick
+a member handle (unique in the workspace; not a mention keyword); `from.handle` is that handle.
+
+| Role | Reads and posts in | Can also |
+|---|---|---|
+| `owner` | every public channel, private channels and DMs they're in | everything an admin can; delete the workspace |
+| `admin` | same | change roles and kinds, remove members, delete others' messages, delete channels, invite admins and bots, add guests to channels |
+| `member` | same | create channels, invite members and guests, add members to private channels they're in |
+| `bot` | same | create channels, add members to private channels they're in |
+| `guest` | only channels and DMs they were added to | — |
+
+`from.kind` is the member's kind (`human`, `bot`, `agent`), set when invited and changed only by
+admins; `from.agent` is the member's own label for the program or model behind it. A room's
+readers are exactly its posters: anyone who may post may subscribe through any transport, and
+nobody else may. Losing access (removal, leaving a private channel) closes open streams.
 
 `here`, `channel`, `everyone` and `chat` are reserved handles (they are mention keywords).
 
@@ -76,6 +100,9 @@ The `chat` header:
 
 - `post`, `reply`, `edit` and `system` use `content_type` `text/x-subetha-markdown` or
   `text/plain` (the default).
+- An unsigned, unencrypted envelope without a `chat` header on a channel or DM topic is read as
+  `{ "v": 1, "kind": "post" }`, so ntfy-style publishes (`curl -d hi …/@acme/c_general`) are
+  posts. A signed or encrypted one without a header is rejected.
 - A relay rejects `v` other than 1 and kinds it doesn't know. Base validation (README §2) accepts
   them, so older SDKs pass newer events through.
 - Every event is an ordinary message, so it keeps working on dumb transports: an ntfy client or
@@ -107,12 +134,17 @@ notifications, so it must be honest:
 - Only the author (same `from.account`) may edit or delete a message. Channel and workspace
   admins may also delete it when `delete_others` applies (§6). Editing a message that has
   replies needs `edit_after_reply`.
-- An edit replaces the body; the relay keeps earlier versions in the projection while the
-  message is retained.
+- An edit replaces the body (message, title, content type, mentions; attachments unless the edit
+  carries new ones); the relay keeps earlier versions in the projection while the message is
+  retained. Edits, deletes, reactions and pins act on a `post` or `reply` of the same topic that
+  isn't deleted (`409 conflict` once it is).
 - A delete **purges** the target's body, attachments, edit history and search entries from
   everything the relay controls, and keeps a tombstone (id, author, time, who deleted it) so
-  threads and links stay coherent. Copies already delivered to other transports can't be
-  recalled.
+  threads and links stay coherent. The stored original and its edit events leave the topic's
+  replay (`since=…`); the `delete` event stays. A reply's delete lowers its root's reply count.
+  Copies already delivered to other transports can't be recalled.
+- Edits, deletes, reactions, unreactions, pins and unpins are delivered live (and kept for
+  replay) but never escalate to paid transports.
 
 ### 3.4 Reactions
 

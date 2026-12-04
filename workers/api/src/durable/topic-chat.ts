@@ -1,0 +1,245 @@
+// The chat profile inside a TopicDO (spec/chat.md §2–§3, CHAT_PLAN.md §4.2): checks chat events
+// before they are paid for, attests `from`, and keeps the projection (threads, reply counts,
+// reactions, pins, edit history, delete tombstones) that the history API reads.
+import { validateChatEvent, withMentions } from "@subetha/sdk/chat";
+import type { Envelope } from "@subetha/sdk/protocol";
+import { rpcError } from "../errors.ts";
+import type { Caller } from "../types.ts";
+import type { ChatAccess, ChatHistoryParams, ChatMessageView } from "../chat/types.ts";
+
+export const CHAT_TABLES = ["chat_messages", "chat_reactions", "chat_pins", "chat_versions"];
+
+export const CHAT_SCHEMA = `CREATE TABLE IF NOT EXISTS chat_messages (id TEXT PRIMARY KEY, seq INTEGER NOT NULL, kind TEXT NOT NULL, author TEXT, from_json TEXT, thread TEXT, broadcast INTEGER NOT NULL DEFAULT 0, time INTEGER NOT NULL, expires INTEGER NOT NULL, body TEXT, edited_at INTEGER, deleted_at INTEGER, deleted_by TEXT, reply_count INTEGER NOT NULL DEFAULT 0, last_reply_at INTEGER);
+  CREATE INDEX IF NOT EXISTS chat_messages_seq ON chat_messages(seq);
+  CREATE INDEX IF NOT EXISTS chat_messages_thread ON chat_messages(thread, seq);
+  CREATE TABLE IF NOT EXISTS chat_reactions (target TEXT NOT NULL, emoji TEXT NOT NULL, account TEXT NOT NULL, time INTEGER NOT NULL, PRIMARY KEY (target, emoji, account));
+  CREATE TABLE IF NOT EXISTS chat_pins (target TEXT PRIMARY KEY, by TEXT NOT NULL, time INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS chat_versions (target TEXT NOT NULL, event_id TEXT NOT NULL, time INTEGER NOT NULL, body TEXT, PRIMARY KEY (target, event_id));`;
+
+/** Distinct emoji one message can carry (CHAT_PLAN.md §10: reactions are the hottest event). */
+export const MAX_REACTION_EMOJI = 50;
+export const DEFAULT_HISTORY_LIMIT = 50;
+export const MAX_HISTORY_LIMIT = 100;
+/** Kinds that carry content and may escalate to paid transports; the rest are delivered live only. */
+export const CONTENT_KINDS = new Set(["post", "reply", "system"]);
+const ADMIN_ROLES = new Set(["owner", "admin"]);
+const BODY_FIELDS = ["message", "title", "content_type", "attachments", "attachment", "enc"] as const;
+
+type Row = {
+  id: string; seq: number; kind: string; author: string | null; from_json: string | null; thread: string | null; broadcast: number;
+  time: number; expires: number; body: string | null; edited_at: number | null; deleted_at: number | null; deleted_by: string | null;
+  reply_count: number; last_reply_at: number | null;
+};
+
+type Body = Partial<Record<(typeof BODY_FIELDS)[number], unknown>> & { mentions?: string[] };
+
+function bodyOf(env: Envelope): Body {
+  const b: Body = {};
+  for (const k of BODY_FIELDS) if (env[k] !== undefined) b[k] = env[k];
+  if (env.chat?.mentions?.length) b.mentions = env.chat.mentions;
+  return b;
+}
+
+function row(sql: SqlStorage, id: string | undefined): Row | null {
+  if (!id) return null;
+  return sql.exec<Row>("SELECT * FROM chat_messages WHERE id = ?", id.toUpperCase()).toArray()[0] ?? null;
+}
+
+/** The message an edit, delete, reaction or pin acts on: a live post or reply in this topic. */
+function liveTarget(sql: SqlStorage, id: string | undefined, kind: string): Row {
+  const t = row(sql, id);
+  if (!t || (t.kind !== "post" && t.kind !== "reply")) throw rpcError("invalid_message", `chat: ${kind} target must be a post or reply in this topic`);
+  if (t.deleted_at !== null) throw rpcError("conflict", "that message was deleted");
+  return t;
+}
+
+/**
+ * Checks a chat event from `caller` against the topic's access snapshot and projection, and
+ * returns the envelope to store: `from` attested, a missing header on an unsigned plain publish
+ * read as a `post`, and missing mentions filled (spec/chat.md §3.2). Throws on anything the
+ * relay rejects. Nothing is written here: the caller pays first, then calls applyChatEvent.
+ */
+export function prepareChatEvent(sql: SqlStorage, input: Envelope, caller: Caller, access: ChatAccess | null, signed: boolean, opts: { membershipOnly?: boolean } = {}): Envelope {
+  if (!access) throw rpcError("forbidden", "this chat topic isn't set up");
+  if (access.archived) throw rpcError("topic_paused", "this channel is archived");
+  const acct = caller.accountId;
+  if (!acct) throw rpcError("forbidden", "anonymous posting isn't enabled in this channel");
+  const member = access.members[acct];
+  if (!member) throw rpcError("forbidden", "not a member of this channel");
+  if (opts.membershipOnly) return input;
+
+  let env = input;
+  // ntfy-style publishes (`curl -d hi …/@acme/c_general`) are posts.
+  if (env.chat === undefined && !signed && env.enc === undefined) env = { ...env, chat: { v: 1, kind: "post" } };
+  env = withMentions(env);
+  const problems = validateChatEvent(env);
+  if (problems.length) throw rpcError("invalid_message", problems.join("; "));
+  const c = env.chat!;
+  switch (c.kind) {
+    case "reply": {
+      const root = row(sql, c.thread);
+      if (!root || root.kind !== "post") throw rpcError("invalid_message", "chat: thread must be a post in this topic (replies are one level deep)");
+      if (root.deleted_at !== null) throw rpcError("conflict", "that thread's root was deleted");
+      break;
+    }
+    case "edit": {
+      const t = liveTarget(sql, c.target, "edit");
+      if (t.author !== acct) throw rpcError("forbidden", "only the author can edit a message");
+      break;
+    }
+    case "delete": {
+      const t = liveTarget(sql, c.target, "delete");
+      if (t.author !== acct && !ADMIN_ROLES.has(member.role)) throw rpcError("forbidden", "only the author or an admin can delete a message");
+      break;
+    }
+    case "react": {
+      const t = liveTarget(sql, c.target, "react");
+      const emoji = String(env.message);
+      const kinds = sql.exec<{ emoji: string }>("SELECT DISTINCT emoji FROM chat_reactions WHERE target = ?", t.id).toArray().map((r) => r.emoji);
+      if (!kinds.includes(emoji) && kinds.length >= MAX_REACTION_EMOJI) throw rpcError("invalid_message", `chat: a message can carry at most ${MAX_REACTION_EMOJI} different reactions`);
+      break;
+    }
+    case "unreact": case "pin": case "unpin":
+      liveTarget(sql, c.target, c.kind);
+      break;
+  }
+  const device = signed ? (env.sender as string | undefined) : caller.deviceId ?? undefined;
+  env = { ...env, from: { account: acct, handle: member.handle, ...(member.name ? { name: member.name } : {}), kind: member.kind, ...(member.agent ? { agent: member.agent } : {}), ...(device ? { device } : {}) } };
+  return env;
+}
+
+/**
+ * Updates the projection for a stored chat event (inside the publish transaction). Returns the
+ * ids of stored messages a delete purged, so the caller can drop their attachments too.
+ */
+export function applyChatEvent(sql: SqlStorage, env: Envelope, seq: number, expires: number): string[] {
+  const c = env.chat;
+  if (!c) return [];
+  const id = env.id!.toUpperCase();
+  const time = env.time!;
+  const acct = (env.from?.account as string | undefined) ?? null;
+  switch (c.kind) {
+    case "post": case "reply": case "system": {
+      const thread = c.kind === "reply" ? c.thread!.toUpperCase() : null;
+      sql.exec(
+        "INSERT OR IGNORE INTO chat_messages (id, seq, kind, author, from_json, thread, broadcast, time, expires, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        id, seq, c.kind, acct, env.from ? JSON.stringify(env.from) : null, thread, c.broadcast ? 1 : 0, time, expires, JSON.stringify(bodyOf(env)),
+      );
+      if (thread) sql.exec("UPDATE chat_messages SET reply_count = reply_count + 1, last_reply_at = ? WHERE id = ?", time, thread);
+      return [];
+    }
+    case "edit": {
+      const t = row(sql, c.target);
+      if (!t || t.deleted_at !== null) return [];
+      const prev = JSON.parse(t.body ?? "{}") as Body;
+      const next = bodyOf(env);
+      // An edit carries the full new text; attachments stay unless it replaces them.
+      const merged: Body = { ...next };
+      if (next.attachments === undefined && prev.attachments !== undefined) merged.attachments = prev.attachments;
+      if (next.attachment === undefined && prev.attachment !== undefined) merged.attachment = prev.attachment;
+      sql.exec("INSERT OR IGNORE INTO chat_versions (target, event_id, time, body) VALUES (?, ?, ?, ?)", t.id, id, time, t.body);
+      sql.exec("UPDATE chat_messages SET body = ?, edited_at = ? WHERE id = ?", JSON.stringify(merged), time, t.id);
+      return [];
+    }
+    case "delete": {
+      const t = row(sql, c.target);
+      if (!t || t.deleted_at !== null) return [];
+      // Purge: the original, every edit of it, its edit history, reactions and pin (spec/chat.md §3.3).
+      const purged = [t.id, ...sql.exec<{ event_id: string }>("SELECT event_id FROM chat_versions WHERE target = ?", t.id).toArray().map((r) => r.event_id)];
+      for (const p of purged) sql.exec("DELETE FROM messages WHERE id = ?", p);
+      sql.exec("DELETE FROM chat_versions WHERE target = ?", t.id);
+      sql.exec("DELETE FROM chat_reactions WHERE target = ?", t.id);
+      sql.exec("DELETE FROM chat_pins WHERE target = ?", t.id);
+      sql.exec("UPDATE chat_messages SET body = NULL, deleted_at = ?, deleted_by = ? WHERE id = ?", time, acct, t.id);
+      if (t.thread) sql.exec("UPDATE chat_messages SET reply_count = MAX(0, reply_count - 1) WHERE id = ?", t.thread);
+      return purged;
+    }
+    case "react":
+      sql.exec("INSERT OR IGNORE INTO chat_reactions (target, emoji, account, time) VALUES (?, ?, ?, ?)", c.target!.toUpperCase(), String(env.message), acct, time);
+      return [];
+    case "unreact":
+      sql.exec("DELETE FROM chat_reactions WHERE target = ? AND emoji = ? AND account = ?", c.target!.toUpperCase(), String(env.message), acct);
+      return [];
+    case "pin":
+      sql.exec("INSERT OR REPLACE INTO chat_pins (target, by, time) VALUES (?, ?, ?)", c.target!.toUpperCase(), acct, time);
+      return [];
+    case "unpin":
+      sql.exec("DELETE FROM chat_pins WHERE target = ?", c.target!.toUpperCase());
+      return [];
+  }
+  return [];
+}
+
+/** Drops projection rows whose messages have expired (the topic's retention). */
+export function expireChat(sql: SqlStorage, nowSec: number) {
+  const gone = sql.exec<{ id: string }>("SELECT id FROM chat_messages WHERE expires < ?", nowSec).toArray();
+  if (!gone.length) return;
+  for (const { id } of gone) {
+    sql.exec("DELETE FROM chat_reactions WHERE target = ?", id);
+    sql.exec("DELETE FROM chat_pins WHERE target = ?", id);
+    sql.exec("DELETE FROM chat_versions WHERE target = ?", id);
+  }
+  sql.exec("DELETE FROM chat_messages WHERE expires < ?", nowSec);
+}
+
+function view(sql: SqlStorage, topic: string, r: Row): ChatMessageView {
+  const v: ChatMessageView = { id: r.id, topic, time: r.time, kind: r.kind, reply_count: r.reply_count, reactions: [] };
+  if (r.thread) v.thread = r.thread;
+  if (r.broadcast) v.broadcast = true;
+  if (r.from_json) v.from = JSON.parse(r.from_json);
+  if (r.body) Object.assign(v, JSON.parse(r.body));
+  if (r.last_reply_at !== null) v.last_reply_at = r.last_reply_at;
+  if (r.edited_at !== null) v.edited_at = r.edited_at;
+  if (r.deleted_at !== null) {
+    v.deleted_at = r.deleted_at;
+    if (r.deleted_by) v.deleted_by = r.deleted_by;
+  }
+  const reactions = new Map<string, string[]>();
+  for (const x of sql.exec<{ emoji: string; account: string }>("SELECT emoji, account FROM chat_reactions WHERE target = ? ORDER BY time, emoji", r.id)) {
+    reactions.set(x.emoji, [...(reactions.get(x.emoji) ?? []), x.account]);
+  }
+  v.reactions = [...reactions].map(([emoji, accounts]) => ({ emoji, count: accounts.length, accounts }));
+  const pin = sql.exec<{ by: string; time: number }>("SELECT by, time FROM chat_pins WHERE target = ?", r.id).toArray()[0];
+  if (pin) { v.pinned_by = pin.by; v.pinned_at = pin.time; }
+  return v;
+}
+
+/** One message's view, or null. */
+export function chatMessage(sql: SqlStorage, topic: string, id: string): ChatMessageView | null {
+  const r = row(sql, id);
+  return r ? view(sql, topic, r) : null;
+}
+
+/**
+ * A page of history, oldest first. Without `thread`: the channel's main list (posts, system
+ * events and broadcast replies). With `thread`: the root and its replies. `before`/`after` are
+ * message ids; with neither, the newest page.
+ */
+export function chatHistory(sql: SqlStorage, topic: string, p: ChatHistoryParams): { messages: ChatMessageView[]; has_more: boolean } {
+  const limit = Math.max(1, Math.min(p.limit ?? DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT));
+  const seqOf = (id: string) => {
+    const r = row(sql, id);
+    if (!r) throw rpcError("not_found", `no message ${id} in this channel`);
+    return r.seq;
+  };
+  let where: string;
+  const args: (string | number)[] = [];
+  if (p.thread) {
+    const root = row(sql, p.thread);
+    if (!root || root.kind !== "post") throw rpcError("not_found", "no such thread in this channel");
+    where = "(id = ? OR thread = ?)";
+    args.push(root.id, root.id);
+  } else {
+    where = "(thread IS NULL OR broadcast = 1)";
+  }
+  let rows: Row[];
+  if (p.after) {
+    rows = sql.exec<Row>(`SELECT * FROM chat_messages WHERE ${where} AND seq > ? ORDER BY seq ASC LIMIT ?`, ...args, seqOf(p.after), limit + 1).toArray();
+    const more = rows.length > limit;
+    return { messages: rows.slice(0, limit).map((r) => view(sql, topic, r)), has_more: more };
+  }
+  const before = p.before ? seqOf(p.before) : Number.MAX_SAFE_INTEGER;
+  rows = sql.exec<Row>(`SELECT * FROM chat_messages WHERE ${where} AND seq < ? ORDER BY seq DESC LIMIT ?`, ...args, before, limit + 1).toArray();
+  const more = rows.length > limit;
+  return { messages: rows.slice(0, limit).reverse().map((r) => view(sql, topic, r)), has_more: more };
+}

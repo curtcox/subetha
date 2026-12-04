@@ -374,7 +374,7 @@ Each phase ends with tests green (`pnpm -r test`, vectors, Playwright) and docs 
 | Phase | Scope | Exit criteria |
 |---|---|---|
 | **0. Spec** ✅ | `spec/chat.md`, envelope fields, Markdown dialect, vectors; mechanism registry v1; pricing SKUs; FTS5-in-DO spike | Done: vectors pass in TS, Rust, Python; pricing invariants green |
-| **1. Core chat backend** | `from` attestation, chat profile in TopicDO, WorkspaceDO, channels/members/invites, posts/replies/edits/deletes, history API, OpenAPI, CLI basics | curl and CLI can run a workspace end to end |
+| **1. Core chat backend** ✅ | `from` attestation, chat profile in TopicDO, WorkspaceDO, channels/members/invites, posts/replies/edits/deletes, history API, OpenAPI, CLI basics | Done: `workers/api/test/chat.test.ts` (REST) and `chat-cli.test.ts` (the CLI against the relay) run a workspace end to end; [docs/chat.md](docs/chat.md) |
 | **2. Web UI MVP** | `apps/chat`: sign-in, sidebar, channel and thread panes, composer with Markdown and `#channel`/`@member` autocomplete, permalinks, live updates | Playwright: two users chat, thread, link a message |
 | **3. Rich content** | emoji set + picker, reactions, custom emoji, multi-attachment uploads, image/audio/video players, thumbnails, unfurls (gated) | E2E: upload video, react with custom emoji |
 | **4. Attention** | follow/mute/ignore, unreads, follow messages, inbox topics, notification routing + ack-on-read, reminders + delayed publish, iCal | Escalation test: unread mention → push → (staging) SMS |
@@ -385,6 +385,15 @@ Each phase ends with tests green (`pnpm -r test`, vectors, Playwright) and docs 
 | **9. Hardening** | optional per-channel E2EE, load tests, abuse tuning, accessibility audit, docs | Launch checklist |
 
 Phases 6–7 can run in parallel with 3–4 once Phase 1 lands.
+
+**Phase 1 notes.** The WorkspaceDO pushes each room an access snapshot (members who may read and
+post, with what `from` says about them); the TopicDO checks it on publish and on every read path,
+and closes the streams of members who lose access. Public channels include every non-guest member
+in their snapshot, so Phase 1 caps a workspace at 1,000 members and 500 rooms; groups, custom
+emoji, commands and workspace policy (the rest of §4.3) come with their phases. Mechanisms are not
+enforced yet: the relay applies the registry defaults (no anonymous posting, `delete_others` for
+admins, `edit_after_reply` allowed). The load test named in §10 is still to do. MCP chat tools
+moved to Phase 6 with commands and bots.
 
 ## 10. Risks
 
