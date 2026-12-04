@@ -22,6 +22,8 @@ instance, a separate Firebase project) for staging.
 | `CACHE` | KV | Token/account cache, Slack OAuth state, telephony circuit breaker. |
 | `FILES` | R2 | Attachments (`att/<id>`). Without it, `X-Filename` uploads return `unsupported`. |
 | `TOPIC`, `ACCOUNT` | Durable Objects | `TopicDO` (fan-out, buffer, traces), `AccountDO` (balance ledger). |
+| `WORKSPACE`, `SEARCH` | Durable Objects | SubEtha Chat: `WorkspaceDO` (members, rooms, policy, notifications, encrypted-room keys), `SearchDO` (per-workspace FTS5 index). See [docs/chat-operations.md](../docs/chat-operations.md). |
+| `IMAGES` | Images (optional) | Chat image thumbnails; without it, images are served full size. |
 | `DELIVERY` | Queue (producer + consumer) | Paid deliveries. Without it, only live transports work. |
 | `ASSETS` | Static assets | `apps/site/public` (landing page, console, docs, `sdk.js`, `sw.js`). |
 | `RL_AUTH`, `RL_ANON` | Rate Limiting | Per-credential and per-IP request limits. |
@@ -147,6 +149,17 @@ applications in the Clerk dashboard, so clients can register themselves.
 | Name | Where to get it |
 |---|---|
 | `TRANSFORM_KEYS_SECRET` | A random string (`openssl rand -hex 32`) that seals topic transforms' devicebasedauth.org keys and credentials in D1 (`transform-keys.ts`). Without it `PUT /v1/transforms` answers 503 (outside local development). Changing it makes existing transforms unusable: their owners set them up again. |
+
+### SubEtha Chat
+
+| Name | What it is |
+|---|---|
+| `CHAT_OPERATOR_TOKEN` | A random value (32+ characters) that authorizes `PUT /v1/chat/operator/policy` (the relay-wide kill switches). Without it the operator layer can't be changed. |
+
+Chat's variables (`CHAT_LINK_UNFURL`, `CHAT_POLICY_TTL_S` and the abuse limits `CHAT_RATE_PER_MIN`,
+`CHAT_RATE_BURST`, `CHAT_BOT_RATE_PER_MIN`, `CHAT_BOT_RATE_BURST`, `CHAT_MAX_MENTIONS`,
+`CHAT_BROAD_MENTIONS_PER_HOUR`, `CHAT_DMS_PER_DAY`, `CHAT_INVITES_PER_DAY`, `CHAT_OPEN_INVITES`) are
+described in [docs/chat-operations.md](../docs/chat-operations.md#configuration); all are optional.
 
 ## GitHub Actions secrets (not Worker secrets)
 

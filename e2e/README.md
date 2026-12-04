@@ -80,3 +80,12 @@ What's covered:
   two matches in #general (not Alice's private channel) with the words highlighted; modifiers
   narrow, a bad one is explained, and a result opens the message highlighted at its permalink.
   Alice sees all three, ranks by relevance and saves the search as a feed whose items are marked.
+- SubEtha Chat encryption (`tests/chat-e2ee.spec.ts`): Alice makes an end-to-end encrypted
+  channel in the app and posts; the relay's history holds only ciphertext and commands are
+  refused; Bob, added later, waits for the key until Alice's app shares it with his browser, then
+  reads the message, answers live, and search finds nothing.
+- SubEtha Chat accessibility (`tests/chat-a11y.spec.ts`): axe-core (WCAG 2.1 A and AA) over
+  sign-in, the room, a thread, the emoji picker, search, the new-channel dialog and the
+  notifications, policy and integrations panels, in light and dark; then the keyboard — the skip
+  link, arrow keys through messages, reacting without a mouse, Escape to the composer — the live
+  region and reduced motion.

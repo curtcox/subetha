@@ -382,7 +382,7 @@ Each phase ends with tests green (`pnpm -r test`, vectors, Playwright) and docs 
 | **6. Commands & bots** ✅ | system commands, user commands (topic/webhook/MCP), bot accounts, MCP chat tools, response API | Done: `e2e/tests/chat-commands.spec.ts` — a Python bot over MQTT (paho, through `subetha-mqtt` and an aedes broker) answers `/deploy` typed in the app; `workers/api/test/chat-mcp.test.ts` — an MCP agent waits for a mention and answers it in the thread |
 | **7. Automation surfaces** ✅ | RSS/Atom/JSON Feed, incoming/outgoing webhooks with Slack-format payloads, LSP + VS Code extension | Done: `e2e/tests/chat-integrations.spec.ts` — a Slack Block Kit payload posted to a hook made in the app renders unchanged, and the channel's RSS and Atom pass feedparser (JSON Feed checked against 1.1); `editors/chat-lsp` and `editors/vscode` tests run in CI's `pnpm test` |
 | **8. History & search** ✅ | R2 archive beyond retention, per-workspace keyword search, export (JSON/NDJSON) | Done: `workers/api/test-scale/` (CI job `chat-scale`) — a 1M-message channel loads and searches within the targets in the Phase 8 notes; `e2e/tests/chat-search.spec.ts` searches from the app |
-| **9. Hardening** | optional per-channel E2EE, load tests, abuse tuning, accessibility audit, docs | Launch checklist |
+| **9. Hardening** ✅ | optional per-channel E2EE, load tests, abuse tuning, accessibility audit, docs | Done: the launch checklist in [docs/chat-operations.md](docs/chat-operations.md) (its CI items green; the rest are deployment steps); `workers/api/test/chat-e2ee.test.ts` and `e2e/tests/chat-e2ee.spec.ts` (an encrypted channel readable in members' browsers, ciphertext on the relay); `workers/api/test-scale/chat-load.scale.ts` (a busy channel within the Phase 9 targets); `workers/api/test/chat-limits.test.ts`; `e2e/tests/chat-a11y.spec.ts` (axe, WCAG 2.1 AA, keyboard) |
 
 Phases 6–7 can run in parallel with 3–4 once Phase 1 lands.
 
@@ -392,15 +392,15 @@ and closes the streams of members who lose access. Public channels include every
 in their snapshot, so Phase 1 caps a workspace at 1,000 members and 500 rooms; groups, custom
 emoji, commands and workspace policy (the rest of §4.3) come with their phases. Mechanisms are not
 enforced yet: the relay applies the registry defaults (no anonymous posting, `delete_others` for
-admins, `edit_after_reply` allowed). The load test named in §10 is still to do. MCP chat tools
+admins, `edit_after_reply` allowed). The load test named in §10 came in Phase 9. MCP chat tools
 moved to Phase 6 with commands and bots.
 
 **Phase 2 notes.** The web app is `apps/chat` (Preact + signals, CodeMirror 6 composer, Vite into
 `apps/site/public/chat`); the Worker serves `/chat/` for its deep links. It subscribes to the open
 room only (one WebSocket per tab); Phase 4 adds a second one for the member's inbox, which drives unread and mention badges.
 Sign-in takes an API token, or goes through the console (devicebasedauth.org or a token) and
-back; Clerk sessions and making the browser a DBA device (signed posts, E2EE rooms) are still to
-do. Quick reactions and `:emoji:` used a small built-in set until Phase 3. DMs, which §7 of the spec doesn't give permalinks, use `/chat/@ws/~<id>`. Not yet:
+back; Clerk sessions and making the browser a DBA device (signed posts) are still to do (the
+browser became a chat device for encrypted rooms in Phase 9). Quick reactions and `:emoji:` used a small built-in set until Phase 3. DMs, which §7 of the spec doesn't give permalinks, use `/chat/@ws/~<id>`. Not yet:
 virtualized lists, "new messages" line, jump-to-date, details pane, slash commands, toolbar,
 offline outbox, string catalog. The E2E test lives in `e2e/tests/` with the console's.
 
@@ -527,11 +527,51 @@ Measured 2026-12-04 (one run): 122,085 messages hot and 877,915 archived in 1,75
 indexing 136 s. Production adds network and cold-start time that local workerd doesn't have, so
 the targets leave room; the CI job guards against regressions.
 
+**Phase 9 notes.** Encrypted rooms (C3) reuse the protocol's own E2EE (README §5, §5.1) rather
+than MLS or Signal-style ratchets: a room key is a 32-byte topic key, sealed by members' clients
+to each member device and kept by the relay only in sealed form (`durable/workspace-e2ee.ts`);
+messages are encrypted envelopes posted as they are (`POST …/messages {envelope}`). Devices are
+per workspace — an Ed25519 key that registers with a signature over the workspace, account and
+device id — so the browser, the CLI and SDK programs each have their own, and no DBA device is
+needed. Keys rotate lazily: removing a member deletes their sealed copies and marks the room, and
+the next member client to get ready makes a new key that leaves them out; there's no forward
+secrecy within a key's lifetime, and a relay that lied about membership could add a device of its
+own (members can list devices; key transparency is future work). Reactions, mentions and the
+thread stay in the clear so the relay can count, notify and thread; search, previews, feeds,
+webhooks, commands and AI are refused in encrypted rooms (`400 encryption_required`), and the
+app doesn't attach files there (uploads aren't encrypted yet). Abuse limits (`chat/limits.ts`)
+are token buckets in each room's TopicDO for sending, mentions and `@channel`, and counts in the
+WorkspaceDO for invites and new DMs; Worker variables tune them (docs/chat-operations.md). The
+accessibility audit runs axe-core over the app's screens in light and dark; it found an ARIA
+misuse and contrast failures (white on the dark scheme's accent, red on tinted backgrounds),
+fixed with an `--on-accent` colour. Keyboard reading (one Tab stop per message list, arrows,
+Escape to the composer), a skip link and an always-present status region came with it. Not yet:
+encrypted uploads, key verification UI, a screen-reader pass by a person, and a Slack Web API
+shim (C11).
+
+**Phase 9 targets** (`workers/api/test-scale/chat-load.scale.ts`, CI job `chat-scale`): 100
+members in #general, 50 of them watching over WebSocket, a tenth of posts mentioning someone;
+local workerd, one run.
+
+| Measure | Target | Measured |
+|---|---|---|
+| Publish latency at 25 posts/s, median | ≤ 150 ms | 14 ms |
+| Publish latency at 25 posts/s, p95 | ≤ 400 ms | 26 ms |
+| Delivery to every watcher at 25 posts/s, median | ≤ 200 ms | 13 ms |
+| Delivery to every watcher at 25 posts/s, p95 | ≤ 500 ms | 25 ms |
+| Throughput, all 100 members posting 10 at once | ≥ 40 posts/s | 82 posts/s (1,000 posts, 50,000 deliveries in 12 s) |
+| Lost or reordered deliveries | 0 | 0 (62,500 deliveries) |
+| A member sending 250 at once | held to their burst | 200 accepted, 50 refused (`429`); others unaffected |
+
+Measured 2026-12-04. A busy channel is one TopicDO, so its ceiling is one object's throughput;
+in production that is higher than local workerd's single process, which runs the Worker, the
+room, the workspace and every watcher's socket together.
+
 ## 10. Risks
 
 - **TopicDO hot spots**: a busy channel is one DO. Projection writes add load; reactions are the
-  most frequent event. Mitigation: batch projection writes, cap reactions per message, measure in
-  the load test early (Phase 1).
+  most frequent event. Mitigation: batch projection writes, cap reactions per message, per-member
+  rate limits; measured by the Phase 9 load test (82 posts/s with 50 watchers in local workerd).
 - **E2EE vs server features**: E2EE channels can't have server-side search, unfurls, feeds,
   commands or AI transforms; the UI must make that trade-off visible.
 - **Retention economics**: chat expects years of history; the archive tier (§5.7) must be priced

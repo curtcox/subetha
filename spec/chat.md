@@ -488,6 +488,23 @@ and, for an opt-in, `consent`. What is checked where:
 | `ai_transforms` | `/ask`. |
 | Others | Reserved for features not yet built (shared channels, channel reminders, adult content). |
 
+### 6.4 Rate limits
+
+Alongside policy, a relay bounds how fast a member can act, per room for sending and per
+workspace for the rest. A refusal is `429 rate_limited` with a `Retry-After` header and
+`retry_after_s` in the body; a message with too many mentions is `400 invalid_message`. The
+reference relay's defaults, which its operator can change:
+
+| Limit | Default |
+|---|---|
+| Chat events (posts, replies, edits, deletes, reactions, pins) per member per room | 60 a minute, 20 at once; members of kind `bot` or `agent` 30 a minute, 10 at once |
+| Members mentioned in one message | 50 |
+| `@here`, `@channel`, `@everyone` per member per room | 10 an hour |
+| New DMs a member opens | 100 a day |
+| Invites a member makes | 50 a day; a workspace holds at most 200 open (`409 conflict` past it) |
+
+Clients should wait `retry_after_s` before trying again and should not retry a `400`.
+
 ## 7. Permalinks
 
 `https://<host>/chat/@<ws>/<channel>` links a channel, `…/<channel>/<ID>` a message, and

@@ -41,12 +41,6 @@ const pct = (xs: number[], p: number) => { const s = [...xs].sort((a, b) => a - 
 
 type Member = { account_id: string; token: string; handle: string };
 
-/** A dev account, each from its own address: the anonymous limit is per IP (60 a minute). */
-async function account(handle: string, n: number): Promise<Member> {
-  const r = await SELF.fetch(`${BASE}/v1/dev/bootstrap`, { method: "POST", headers: { "cf-connecting-ip": `10.9.${n >> 8}.${n & 255}` }, body: JSON.stringify({ secret: "test-secret", handle, credit_usd: 20 }) });
-  if (r.status !== 201) throw new Error(`bootstrap: ${r.status} ${await r.text()}`);
-  return r.json();
-}
 
 async function call(token: string, method: string, path: string, body?: unknown) {
   return SELF.fetch(`${BASE}${path}`, { method, headers: auth(token, { "content-type": "application/json" }), ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
@@ -79,7 +73,7 @@ describe(`a busy channel: ${MEMBERS} members, ${SUBSCRIBERS} watching`, () => {
     const members: Member[] = [];
     for (let i = 0; i < MEMBERS; i += 20) {
       members.push(...(await Promise.all(Array.from({ length: Math.min(20, MEMBERS - i) }, async (_, k) => {
-        const m = await account(`load-m${i + k}`, i + k);
+        const m = await bootstrap(`load-m${i + k}`, 20);
         const r = await call(m.token, "POST", "/v1/chat/load/join", { code: inv.code, handle: `m${i + k}` });
         if (r.status !== 201) throw new Error(`join: ${r.status} ${await r.text()}`);
         return { ...m, handle: `m${i + k}` };

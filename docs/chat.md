@@ -9,8 +9,10 @@ the roadmap (web UI, notifications, reminders, commands, feeds, search) is in
 
 Status: workspaces, members, invites, channels, DMs, messages, history, files, media players,
 custom emoji, unreads and notifications, reminders, policies, slash commands, bots, feeds,
-webhooks and editor support are live over REST, MCP, the CLI and the web app at
-[subetha.us/chat/](https://subetha.us/chat/). Search comes next.
+webhooks, editor support, the history archive, search and export, and end-to-end encrypted
+channels and DMs are live over REST, MCP, the CLI and the web app at
+[subetha.us/chat/](https://subetha.us/chat/). Relay operators: see
+[Running SubEtha Chat](chat-operations.md).
 
 ## Words
 
@@ -52,6 +54,13 @@ invite code; owners and admins hand out codes with **Invite people**.
   room, the open thread or your inbox, and lists the channel's webhooks; a channel's creator or an
   admin adds them there. Feed and webhook URLs are shown once.
 - **Message actions**: copy link, pin, edit and delete your own (admins can delete any).
+- **Encrypted rooms**: tick *End-to-end encrypted* when creating a channel or DM (🔐 in the
+  sidebar). Each browser you sign in from is a device with its own key; see below.
+- **Keyboard and screen readers**: *Skip to the conversation* is the first Tab stop. A message
+  list is one Tab stop: ↑/↓, Home and End move between messages, Tab reaches the focused
+  message's actions, Escape returns to the composer. New messages and the app's notices are
+  announced politely; the app follows your light or dark setting and reduced motion, and is
+  checked against WCAG 2.1 AA in CI.
 - **Permalinks**: a message's time links to it. `/chat/@acme/general` opens a channel,
   `/chat/@acme/general/ID` scrolls to a message, and `/chat/@acme/general/ID?reply=ID` opens its
   thread at a reply. In text, `#general/ID` links a message and `#general` a channel; channels
@@ -206,6 +215,40 @@ Both use `GET /v1/chat/{ws}/complete?q=#gen`. See
 
 <!-- include: samples/ts/chat-integrations.ts#snippet -->
 
+## Encrypted channels and DMs
+
+A channel or DM can be **end-to-end encrypted**, chosen when it's made
+(`POST /v1/chat/{ws}/channels {"name": "board", "encrypted": true}`, `POST …/dms {"members": [...],
+"encrypted": true}`, `subetha chat channel create acme board --encrypted`, or the checkbox in the
+app). Encrypted channels are private, and an encrypted DM is a separate room from the plain DM
+with the same people. The relay stores and delivers only ciphertext: message text, titles,
+attachments and actions are encrypted in the member's client (XChaCha20-Poly1305 under the room's
+key, README §5); who posted, when, the thread, reactions and mentions stay readable so that
+threads, unread counts and notifications still work.
+
+- **Devices.** Each place you read from — a browser, the CLI's config, an SDK program — has its
+  own Ed25519 device key and registers it with the workspace (`PUT /v1/chat/{ws}/me/devices/{id}`
+  with a signature proving it holds the key; ten per member). The app keeps its key in the
+  browser; the CLI in its config file.
+- **Room keys.** The first member to post makes a random 32-byte room key and seals a copy to
+  every member device (X25519, README §5.1); the relay keeps only those sealed copies
+  (`GET`/`PUT …/channels/{c}/keys`). When someone joins, or adds a device, the next member client
+  to open the room seals the keys to them, so new members read the history from before they
+  joined. Until then the app says *this device wasn't given its key* and checks again every few
+  seconds. When someone leaves, their copies are deleted and the next client to post makes a new
+  key that leaves them out (older messages stay readable to everyone still there).
+- **What's off.** Whatever would make the relay read messages: search, link previews, feeds,
+  webhooks, slash commands (built-in and registered) and AI transforms; the app also turns off
+  attaching files, which the relay would store unencrypted. Posting
+  plain text to an encrypted room is `400 encryption_required`; so is making a feed, webhook or
+  command for one.
+- **Trust.** The relay can't read messages, but it does say who the members and their devices
+  are; a relay that lied could add a device of its own to receive future keys. Members can list
+  a room's devices (`subetha chat keys acme/board`) and should check ones they don't recognize.
+  Lose every device and you lose the keys: there is no recovery from the relay.
+
+<!-- include: samples/ts/chat-e2ee.ts#snippet -->
+
 ## What the relay guarantees
 
 - **Who said it.** Every message on a chat topic carries `from` — the member's account, handle,
@@ -314,3 +357,10 @@ per search); members pay only the API request to search or export. See
 | Retention | 30 days in the channel, then the archive (unless `history_archive` is off) |
 | Search | 100 results a page; by relevance, 1,000 deep; queries up to 1,000 characters |
 | Export | 1,000 messages a JSON page; NDJSON streams everything |
+| Chat devices (encrypted rooms) | 10 per member; a room keeps its 50 newest keys |
+| Sending in a room | 60 events a minute per member (20 at once); bots and agents 30 (10 at once) |
+| Mentions | 50 people per message; `@channel`, `@here` and `@everyone` 10 times an hour per member per room |
+| Invites and DMs | 50 invites and 100 new DMs a day per member; 200 open invites per workspace |
+
+Past a sending limit the relay answers `429 rate_limited` with `Retry-After` and
+`retry_after_s` (the seconds until you can send again). A relay operator can change these limits.

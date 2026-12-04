@@ -189,6 +189,13 @@ describe("docs samples (TypeScript)", () => {
     expect((all as { message?: string }[]).map((m) => m.message)).toContain("Deploy of **v2** to staging failed, rolling back");
   });
 
+  it("chat-e2ee.ts", async () => {
+    const { stored, readable } = await run("chat-e2ee");
+    expect((stored as { message: string; enc?: unknown }[])[0]!.enc).toBeTruthy();
+    expect((stored as { message: string }[])[0]!.message).not.toContain("revenue");
+    expect((readable as { message?: string }[]).map((m) => m.message)).toEqual(["Q3 numbers are **in**: revenue +18%"]);
+  });
+
   it("topic-policy.ts", async () => {
     expect((await run("topic-policy")).status).toBe(200);
   });

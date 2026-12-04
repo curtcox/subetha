@@ -145,6 +145,8 @@ app.use("*", async (c, next) => {
   const path = new URL(c.req.url).pathname;
   if (path.startsWith("/v1/hooks/") || path === "/v1/health" || path === "/v1/status" || path === "/v1/config") return next();
   if (isAssetRequest(c.req.method, path)) return next();
+  // The dev bootstrap only exists locally behind its secret; test suites make many accounts at once.
+  if (path === "/v1/dev/bootstrap" && c.env.ENVIRONMENT === "local") return next();
   const p = await principal(c);
   const limiter = p.kind === "anonymous" ? c.env.RL_ANON : c.env.RL_AUTH;
   if (limiter) {
