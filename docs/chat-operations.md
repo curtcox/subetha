@@ -102,7 +102,8 @@ The relay-side work is done and tested in CI; these are the steps for a deployme
       navigation.
 
 **Before opening it to people**
-- [ ] `CHAT_OPERATOR_TOKEN` set as a secret in staging and production; a test `PUT` of the
+- [ ] `CHAT_OPERATOR_TOKEN` set as a GitHub Environment secret for staging and production (the
+      deploy workflow pushes it to the Worker); a test `PUT` of the
       operator policy succeeds and shows in the audit.
 - [ ] Decide `CHAT_LINK_UNFURL` (off by default) and review the `CHAT_*` limits for the audience.
 - [ ] `FILES`, `IMAGES`, `CACHE`, `WORKSPACE` and `SEARCH` bound in each environment (the
