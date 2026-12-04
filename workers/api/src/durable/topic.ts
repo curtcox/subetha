@@ -15,7 +15,8 @@ import { accountStub } from "./account.ts";
 import type { PlannedDelivery } from "../model.ts";
 import { emitMetric, estimatedCostMicros } from "../telemetry.ts";
 import { applyChatEvent, CHAT_SCHEMA, CHAT_TABLES, chatHistory, chatMessage, CONTENT_KINDS, expireChat, prepareChatEvent } from "./topic-chat.ts";
-import type { ChatAccess, ChatHistoryParams, ChatMessageView } from "../chat/types.ts";
+import { CHAT_SYSTEM_FROM, type ChatAccess, type ChatActivity, type ChatHistoryParams, type ChatMessageView } from "../chat/types.ts";
+import { parse, toPlainText } from "@subetha/sdk/chat";
 
 const PRICES = prices as unknown as PriceTable;
 const LEASE_MICROS = 10_000; // 1¢
@@ -225,7 +226,7 @@ export class TopicDO extends DurableObject<Env> {
   async setChatAccess(access: ChatAccess): Promise<void> {
     this.chatAccess = access;
     this.kvPut("chat_access", access);
-    const allowed = (a: string | null | undefined) => !!a && (a === this.meta?.owner || !!access.members[a]);
+    const allowed = (a: string | null | undefined) => !!a && ((access.kind !== "member" && a === this.meta?.owner) || !!access.members[a]);
     for (const [id, s] of this.streams) {
       if (!allowed(s.account)) { s.close(); this.streams.delete(id); }
     }
@@ -459,6 +460,29 @@ export class TopicDO extends DurableObject<Env> {
     }
   }
 
+  /** Tells the room's workspace about a stored post, reply or delete; failures are only logged. */
+  private async reportActivity(meta: TopicMeta, env: Envelope, id: string, time: number) {
+    try {
+      const ws = meta.policy.chat!.workspace.replace(/^@/, "");
+      const c = env.chat!;
+      const from = env.from as { account?: string; handle?: string } | undefined;
+      let text = "";
+      if (env.enc !== undefined) text = "(encrypted message)";
+      else if (typeof env.message === "string") text = env.content_type === "text/plain" ? env.message : toPlainText(parse(env.message));
+      if (!text && Array.isArray(env.attachments)) text = env.attachments.map((a) => `[${(a as { name?: string }).name ?? "file"}]`).join(" ");
+      const a: ChatActivity = {
+        room: meta.name.slice(meta.name.indexOf("/") + 1), id, kind: c.kind, time,
+        ...(c.thread ? { thread: c.thread.toUpperCase() } : {}), ...(c.broadcast ? { broadcast: true } : {}), ...(c.target ? { target: c.target.toUpperCase() } : {}),
+        author: from?.account ?? null, ...(from?.handle ? { handle: from.handle } : {}),
+        mentions: Array.isArray(c.mentions) ? c.mentions : [], text: [...text].length > 500 ? [...text].slice(0, 499).join("") + "…" : text,
+      };
+      const stub = this.env.WORKSPACE.get(this.env.WORKSPACE.idFromName(ws)) as unknown as { onChatEvent(a: ChatActivity): Promise<unknown> };
+      await stub.onChatEvent(a);
+    } catch (e) {
+      console.error("chat activity", meta.name, e);
+    }
+  }
+
   // ---------- permissions ----------
   private canPublish(c: Caller, m: TopicMeta = this.meta!): boolean {
     return c.accountId === m.owner || !!m.policy.public_publish || idMatch(m.policy.allowed_publishers, c);
@@ -467,6 +491,8 @@ export class TopicDO extends DurableObject<Env> {
   private canRead(c: Caller): boolean {
     const m = this.meta!;
     // Chat topics are read by the members in the workspace's snapshot (and the paying owner).
+    // A member's inbox is theirs alone, not the paying owner's.
+    if (m.policy.chat?.kind === "member") return !!c.accountId && !!this.chatAccess?.members[c.accountId];
     if (m.policy.chat) return !!c.accountId && (c.accountId === m.owner || !!this.chatAccess?.members[c.accountId]);
     return m.name.startsWith("t_") || c.accountId === m.owner || !!m.policy.public_read || idMatch(m.policy.allowed_readers, c);
   }
@@ -510,8 +536,12 @@ export class TopicDO extends DurableObject<Env> {
     // Chat topics (spec/chat.md §2): members only, events checked against the projection, `from` attested.
     // The membership check comes first; the event itself is checked after duplicate detection,
     // so a retried edit or delete is answered as a duplicate rather than refused.
-    const chat = !!meta.policy.chat && !pendingCreate;
+    // A member topic (an inbox, spec/chat.md §8) takes only what the relay publishes there.
+    const inbox = !pendingCreate && meta.policy.chat?.kind === "member";
+    if (inbox && !input.chatSystem) throw rpcError("forbidden", "only the relay publishes to a member's inbox");
+    const chat = !!meta.policy.chat && !pendingCreate && !inbox;
     if (chat) prepareChatEvent(this.sql, env, caller, this.chatAccess, signed, { membershipOnly: true });
+    else if (inbox) { /* the relay's own publish */ }
     else if (!this.canPublish(signer, meta)) throw rpcError("forbidden", "not allowed to publish to this topic");
     const anonymous = caller.accountId === null;
     const tier = meta.tier ?? "standard";
@@ -583,6 +613,7 @@ export class TopicDO extends DurableObject<Env> {
     }
 
     if (chat) env = prepareChatEvent(this.sql, env, caller, this.chatAccess, signed);
+    else if (inbox) env = { ...env, from: { ...CHAT_SYSTEM_FROM } };
     // Reactions, edits, deletes and pins are delivered live but never escalate to paid transports.
     const liveOnly = chat && !CONTENT_KINDS.has(env.chat!.kind);
 
@@ -644,7 +675,9 @@ export class TopicDO extends DurableObject<Env> {
     // and retention. Both daily counters are checked and incremented with no await in between,
     // so concurrent publishes can't all pass the same check; failures below roll them back.
     this.topicRateLimit(nowMs, meta);
-    const queuedCost = queued.reduce((n, d) => n + d.cost_micros, 0);
+    // A chat member's paid transports on their own inbox are theirs to pay (QueuedSubscription.payer).
+    const subPayers = new Map(this.queuedSubs().map((s) => [s.id, s.payer ?? meta.owner]));
+    const queuedCost = queued.filter((d) => (subPayers.get(d.subscriber) ?? meta.owner) === meta.owner).reduce((n, d) => n + d.cost_micros, 0);
     const ownerCost = liveCost + (anonymous ? publishPrice : 0);
     const ownerTotal = ownerCost + queuedCost;
     const ownerAll = ownerTotal + retentionMicros;
@@ -723,6 +756,8 @@ export class TopicDO extends DurableObject<Env> {
       if (input.idempotencyKey) this.sql.exec("INSERT OR REPLACE INTO idem (key, body_hash, message_id, created) VALUES (?, ?, ?, ?)", input.idempotencyKey, input.bodyHash, idKey, nowMs);
     });
     this.broadcast(env, liveAllowedIds);
+    // Unreads, thread follows and notifications are the workspace's (spec/chat.md §8).
+    if (chat && env.chat && ["post", "reply", "system", "delete"].includes(env.chat.kind)) this.ctx.waitUntil(this.reportActivity(meta, env, idKey, time));
 
     // Queued (paid) transports: reserve per job; the delivery consumer settles.
     const jobs: { body: DeliveryJob; delaySeconds?: number }[] = [];
@@ -734,14 +769,15 @@ export class TopicDO extends DurableObject<Env> {
         const sub = subs.get(d.subscriber);
         if (!sub || !this.env.DELIVERY) continue;
         const ref = `dlv:${idKey}:${sub.id}:${ulid()}`;
-        const r = await accountStub(this.env, meta.owner).reserve(d.cost_micros, ref, null, {}, d.transport === "sms" || d.transport === "voice" || d.transport === "whatsapp" ? "telephony" : null, d.sku ? `sku=${d.sku}` : undefined);
+        const payer = sub.payer ?? meta.owner;
+        const r = await accountStub(this.env, payer).reserve(d.cost_micros, ref, null, {}, d.transport === "sms" || d.transport === "voice" || d.transport === "whatsapp" ? "telephony" : null, d.sku ? `sku=${d.sku}` : undefined);
         if (!r.ok) {
           this.trace(idKey, {}, traceUntil);
           await this.recordDelivery(idKey, { sub: sub.id, transport: d.transport, result: "not sent", error: r.code });
           continue;
         }
         const deadline_ms = input.route.deadlineS ? nowMs + input.route.deadlineS * 1000 : undefined;
-        jobs.push({ body: { topic: meta.name, owner: meta.owner, message: env, sub: { ...sub, after_s: d.after_s }, reservation: { ref, micros: d.cost_micros }, attempt: 0, sku: d.sku, mode: input.route.mode, ...(deadline_ms ? { deadline_ms } : {}), ...(publisherExpires !== undefined ? { expires_ms: publisherExpires * 1000 } : {}) }, delaySeconds: d.after_s || undefined });
+        jobs.push({ body: { topic: meta.name, owner: payer, message: env, sub: { ...sub, after_s: d.after_s }, reservation: { ref, micros: d.cost_micros }, attempt: 0, sku: d.sku, mode: input.route.mode, ...(deadline_ms ? { deadline_ms } : {}), ...(publisherExpires !== undefined ? { expires_ms: publisherExpires * 1000 } : {}) }, delaySeconds: d.after_s || undefined });
       }
       if (jobs.length && this.env.DELIVERY) {
         // Cloudflare Queues sendBatch accepts at most 100 messages per call.
@@ -752,7 +788,7 @@ export class TopicDO extends DurableObject<Env> {
       }
     } catch (e) {
       // Give every unsent reservation back rather than leaving it stranded.
-      for (const j of jobs.slice(sentCount)) await owner.release(j.body.reservation.ref).catch(() => {});
+      for (const j of jobs.slice(sentCount)) await (j.body.owner === meta.owner ? owner : accountStub(this.env, j.body.owner)).release(j.body.reservation.ref).catch(() => {});
       await this.recordDelivery(idKey, { result: "queue failed", error: String((e as Error).message ?? e) });
     }
 

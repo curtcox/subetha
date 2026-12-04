@@ -205,9 +205,10 @@ async function sendCode(env: Env, e: EndpointRecord, code: string, p: Principal)
 /** Push the topic's current verified subscriptions into its Durable Object. */
 export async function syncTopicSubscriptions(env: Env, topic: string) {
   const { results } = await env.DB.prepare(
-    `SELECT s.id, s.filter, s.after_s, s.min_priority, e.id AS endpoint_id, e.kind, e.address, a.telephony_countries
+    `SELECT s.id, s.filter, s.after_s, s.min_priority, e.id AS endpoint_id, e.kind, e.address, e.account_id, a.telephony_countries
      FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id JOIN accounts a ON a.id = e.account_id
-     WHERE s.topic = ? AND s.paused = 0 AND e.verified_at IS NOT NULL AND a.frozen_since IS NULL`).bind(topic).all<{ id: string; filter: string; after_s: number; min_priority: number | null; endpoint_id: string; kind: Transport; address: string; telephony_countries: string | null }>();
+     WHERE s.topic = ? AND s.paused = 0 AND e.verified_at IS NOT NULL AND a.frozen_since IS NULL`).bind(topic).all<{ id: string; filter: string; after_s: number; min_priority: number | null; endpoint_id: string; kind: Transport; address: string; account_id: string; telephony_countries: string | null }>();
+  const owner = results.length ? (await topicStub(env, topic).getMeta())?.owner : undefined;
   const subs: QueuedSubscription[] = [];
   for (const r of results) {
     // Numbers outside the US deliver only while the owner keeps their country enabled.
@@ -218,6 +219,8 @@ export async function syncTopicSubscriptions(env: Env, topic: string) {
       id: r.id, transport: r.kind, endpoint: r.endpoint_id, address: r.kind === "webpush" ? undefined : r.address,
       filter: JSON.parse(r.filter) as SubscriptionFilter, after_s: r.after_s || undefined, min_priority: r.min_priority ?? undefined,
       ...((r.kind === "sms" || r.kind === "voice") && country && country !== "US" ? { country } : {}),
+      // A chat member's own endpoints on their inbox: phone transports are theirs to pay (spec/chat.md §8.3).
+      ...(isPhone && owner && r.account_id !== owner ? { payer: r.account_id } : {}),
     });
   }
   await topicStub(env, topic).setSubscriptions(subs);
@@ -456,7 +459,11 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     if (!body.topic || !isTopic(body.topic)) throw new ApiError("invalid_topic");
     const meta = await topicStub(c.env, body.topic).getMeta();
     if (!meta) throw new ApiError("not_found", "no such topic");
-    if (meta.owner !== accountId) throw new ApiError("forbidden", "only the topic owner can add endpoint subscriptions (the owner pays for delivery)");
+    // A chat member routes their own inbox (spec/chat.md §8.3), not even the workspace owner who
+    // pays for it; any other topic's paying owner decides.
+    if (meta.policy.chat?.kind === "member") {
+      if (meta.policy.chat.member !== accountId) throw new ApiError("forbidden", "only the member routes their own chat inbox");
+    } else if (meta.owner !== accountId) throw new ApiError("forbidden", "only the topic owner can add endpoint subscriptions (the owner pays for delivery)");
     const ep = await c.env.DB.prepare("SELECT id FROM endpoints WHERE id = ? AND account_id = ?").bind(body.endpoint_id ?? "", accountId).first();
     if (!ep) throw new ApiError("not_found", "no such endpoint");
     const after = body.after_s ?? 0;

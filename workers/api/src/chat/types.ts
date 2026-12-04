@@ -27,8 +27,9 @@ export interface ChatMemberInfo {
  */
 export interface ChatAccess {
   workspace: string; // "acme"
-  room: string; // "c_general" | "d_<id>"
-  kind: "channel" | "dm";
+  room: string; // "c_general" | "d_<id>" | "m-alice_inbox"
+  /** A member topic (an inbox) is read by its member only and written by the relay only. */
+  kind: "channel" | "dm" | "member";
   private: boolean;
   archived: boolean;
   members: Record<string, ChatMemberInfo>;
@@ -66,3 +67,24 @@ export interface ChatHistoryParams {
   thread?: string;
   limit?: number;
 }
+
+/**
+ * What a channel or DM topic tells its workspace after storing a chat event, for unreads, thread
+ * follows and notifications (spec/chat.md §8). `text` is the plain-text form, cut short.
+ */
+export interface ChatActivity {
+  room: string; // "c_general" | "d_<id>"
+  id: string;
+  kind: string;
+  thread?: string;
+  broadcast?: boolean;
+  target?: string;
+  author: string | null;
+  handle?: string;
+  mentions: string[];
+  text: string;
+  time: number;
+}
+
+/** `from` on what the relay itself publishes to a member's inbox (`chat` is a reserved handle). */
+export const CHAT_SYSTEM_FROM = { handle: "chat", name: "SubEtha Chat", kind: "gateway" } as const;

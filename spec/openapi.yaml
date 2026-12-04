@@ -3360,6 +3360,319 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/me/unreads:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatUnreads
+      summary: Your unreads and inbox topic
+      description: |
+        Unread counts for the channels you joined and your DMs, and your inbox topic
+        (`@ws/m-<handle>_inbox`), where the relay publishes your notifications (spec/chat.md §8).
+        Subscribe to the inbox to hear about new ones; route it with `POST /v1/subscriptions`.
+      responses:
+        "200":
+          description: Your rooms.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  inbox: { type: string }
+                  rooms: { type: array, items: { $ref: "#/components/schemas/ChatRoomUnread" } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/me/reminders:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatListReminders
+      summary: Your reminders
+      parameters:
+        - { name: all, in: query, required: false, description: "`1`: fired ones too.", schema: { type: string, enum: ["1"] } }
+      responses:
+        "200":
+          description: Soonest first.
+          content:
+            application/json:
+              schema: { type: object, properties: { reminders: { type: array, items: { $ref: "#/components/schemas/ChatReminder" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [chat]
+      operationId: chatAddReminder
+      summary: Add a reminder
+      description: |
+        Published to your inbox at `at` (or `in_s` from now; at most a year ahead). About a message:
+        pass `channel` or `dm` and `message_id`; `text` then defaults to its plain text. Charged
+        `scheduled_publish`. At most 200 pending.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text: { type: string, maxLength: 1000 }
+                at: { oneOf: [{ type: integer, description: Unix seconds }, { type: string, format: date-time }] }
+                in_s: { type: integer, minimum: 0 }
+                channel: { type: string }
+                dm: { type: string }
+                message_id: { type: string }
+      responses:
+        "201":
+          description: The reminder.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatReminder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/me/reminders/{rid}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - { name: rid, in: path, required: true, schema: { type: string } }
+    patch:
+      tags: [chat]
+      operationId: chatUpdateReminder
+      summary: Change or snooze a reminder
+      description: A new `at` or `in_s` on a fired reminder makes it pending again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text: { type: string, maxLength: 1000 }
+                at: { oneOf: [{ type: integer }, { type: string, format: date-time }] }
+                in_s: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: The reminder.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatReminder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatDeleteReminder
+      summary: Delete a reminder
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema: { type: object, properties: { deleted: { type: boolean } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/me/reminders.ics:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatRemindersCalendar
+      summary: Your pending reminders as iCalendar
+      description: RFC 5545, one event with a display alarm per reminder. Calendar apps pass the credential as `?auth=` (base64url of `Bearer <token>`).
+      responses:
+        "200":
+          description: The calendar.
+          content:
+            text/calendar:
+              schema: { type: string }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/me/scheduled:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatListScheduled
+      summary: Your scheduled posts
+      description: Posts sent with `send_at` or `delay_s` (spec/chat.md §8.5).
+      parameters:
+        - { name: all, in: query, required: false, description: "`1`: sent, failed and canceled ones too.", schema: { type: string, enum: ["1"] } }
+      responses:
+        "200":
+          description: Soonest first.
+          content:
+            application/json:
+              schema: { type: object, properties: { scheduled: { type: array, items: { $ref: "#/components/schemas/ChatScheduled" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/me/scheduled/{sid}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - { name: sid, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [chat]
+      operationId: chatCancelScheduled
+      summary: Cancel a scheduled post
+      responses:
+        "200":
+          description: The canceled post.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatScheduled" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}/read:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+    put:
+      tags: [chat]
+      operationId: chatMarkReadChannel
+      summary: Mark read
+      description: |
+        Moves your read cursor forward to `id` (never back) and acknowledges your notifications about
+        main-list messages up to it, which stops their escalation. With `thread` (a root id) it
+        acknowledges that thread's notifications up to `id` instead (spec/chat.md §8.1).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string, description: The last message read. }
+                thread: { type: string, description: A thread's root id. }
+      responses:
+        "200":
+          description: How many notifications were acknowledged.
+          content:
+            application/json:
+              schema: { type: object, properties: { acked: { type: integer } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}/level:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+    put:
+      tags: [chat]
+      operationId: chatSetLevelChannel
+      summary: Follow, mute or ignore
+      description: "`follow` (default): unreads and notifications; `mute`: unreads, notified only for `@you`; `ignore`: neither (spec/chat.md §8.1)."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [level], properties: { level: { $ref: "#/components/schemas/ChatLevel" } } }
+      responses:
+        "200":
+          description: The level.
+          content:
+            application/json:
+              schema: { type: object, properties: { level: { $ref: "#/components/schemas/ChatLevel" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}/messages/{id}/follow:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+      - $ref: "#/components/parameters/ChatMessageId"
+    get:
+      tags: [chat]
+      operationId: chatFollowStateChannel
+      summary: Whether you follow a thread
+      description: The thread `id` starts or belongs to. You follow threads you start, reply in, or are mentioned in a reply of.
+      responses:
+        "200": { $ref: "#/components/responses/ChatFollow" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [chat]
+      operationId: chatFollowChannel
+      summary: Follow a thread
+      responses:
+        "200": { $ref: "#/components/responses/ChatFollow" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatUnfollowChannel
+      summary: Stop following a thread
+      responses:
+        "200": { $ref: "#/components/responses/ChatFollow" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/dms/{dm}/read:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Dm"
+    put:
+      tags: [chat]
+      operationId: chatMarkReadDm
+      summary: Mark read
+      description: |
+        Moves your read cursor forward to `id` (never back) and acknowledges your notifications about
+        main-list messages up to it, which stops their escalation. With `thread` (a root id) it
+        acknowledges that thread's notifications up to `id` instead (spec/chat.md §8.1).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string, description: The last message read. }
+                thread: { type: string, description: A thread's root id. }
+      responses:
+        "200":
+          description: How many notifications were acknowledged.
+          content:
+            application/json:
+              schema: { type: object, properties: { acked: { type: integer } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/dms/{dm}/level:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Dm"
+    put:
+      tags: [chat]
+      operationId: chatSetLevelDm
+      summary: Follow, mute or ignore
+      description: "`follow` (default): unreads and notifications; `mute`: unreads, notified only for `@you`; `ignore`: neither (spec/chat.md §8.1)."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [level], properties: { level: { $ref: "#/components/schemas/ChatLevel" } } }
+      responses:
+        "200":
+          description: The level.
+          content:
+            application/json:
+              schema: { type: object, properties: { level: { $ref: "#/components/schemas/ChatLevel" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/dms/{dm}/messages/{id}/follow:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Dm"
+      - $ref: "#/components/parameters/ChatMessageId"
+    get:
+      tags: [chat]
+      operationId: chatFollowStateDm
+      summary: Whether you follow a thread
+      description: The thread `id` starts or belongs to. You follow threads you start, reply in, or are mentioned in a reply of.
+      responses:
+        "200": { $ref: "#/components/responses/ChatFollow" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [chat]
+      operationId: chatFollowDm
+      summary: Follow a thread
+      responses:
+        "200": { $ref: "#/components/responses/ChatFollow" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatUnfollowDm
+      summary: Stop following a thread
+      responses:
+        "200": { $ref: "#/components/responses/ChatFollow" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/emoji:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -3488,6 +3801,11 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Envelope" }
+        "202":
+          description: Scheduled (`send_at` or `delay_s`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatScheduled" }
         "400": { $ref: "#/components/responses/Error" }
         "402": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
@@ -3657,6 +3975,11 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Envelope" }
+        "202":
+          description: Scheduled (`send_at` or `delay_s`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatScheduled" }
         "400": { $ref: "#/components/responses/Error" }
         "402": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
@@ -4103,6 +4426,11 @@ components:
       schema: { type: string }
 
   responses:
+    ChatFollow:
+      description: The thread and whether you follow it.
+      content:
+        application/json:
+          schema: { type: object, properties: { thread: { type: string }, following: { type: boolean } } }
     Published:
       description: The stored envelope, or a dry-run estimate when `X-Dry-Run` was set.
       headers:
@@ -4182,6 +4510,42 @@ components:
         topic: { type: string }
         members: { type: array, items: { type: string } }
         created_at: { type: integer }
+    ChatLevel: { type: string, enum: [follow, mute, ignore] }
+    ChatRoomUnread:
+      type: object
+      properties:
+        room: { type: string, description: "`c_<name>` or `d_<id>`." }
+        kind: { type: string, enum: [channel, dm] }
+        channel: { type: string }
+        dm: { type: string }
+        level: { $ref: "#/components/schemas/ChatLevel" }
+        unread: { type: integer, description: Main-list messages after your read cursor, not yours. }
+        mentions: { type: integer, description: "Unacknowledged `@you`, `@channel`/`@here`/`@everyone` and DM notifications." }
+        threads: { type: integer, description: Unacknowledged replies in threads you follow. }
+        last_read: { type: string, nullable: true }
+        last_id: { type: string, nullable: true }
+    ChatReminder:
+      type: object
+      properties:
+        id: { type: string }
+        at: { type: integer }
+        text: { type: string }
+        room: { type: string, nullable: true }
+        message_id: { type: string, nullable: true }
+        created_at: { type: integer }
+        state: { type: string, enum: [pending, fired] }
+        fired_at: { type: integer, nullable: true }
+    ChatScheduled:
+      type: object
+      properties:
+        id: { type: string }
+        room: { type: string }
+        at: { type: integer }
+        message: { type: string }
+        created_at: { type: integer }
+        state: { type: string, enum: [pending, sent, failed, canceled] }
+        message_id: { type: string, nullable: true }
+        error: { type: string, nullable: true }
     ChatPostRequest:
       type: object
       properties:
@@ -4194,6 +4558,8 @@ components:
         attachment: { $ref: "#/components/schemas/Attachment" }
         priority: { type: integer, minimum: 1, maximum: 5 }
         tags: { type: array, items: { type: string } }
+        send_at: { oneOf: [{ type: integer, description: Unix seconds }, { type: string, format: date-time }], description: "Schedule the post instead (text only; answered `202` with a `ChatScheduled`, spec/chat.md §8.5)." }
+        delay_s: { type: integer, minimum: 0, description: Schedule the post this many seconds from now. }
     ChatMessage:
       type: object
       description: A message's current state from the chat projection. A deleted message keeps only its tombstone (no body).

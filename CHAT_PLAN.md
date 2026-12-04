@@ -377,7 +377,7 @@ Each phase ends with tests green (`pnpm -r test`, vectors, Playwright) and docs 
 | **1. Core chat backend** ✅ | `from` attestation, chat profile in TopicDO, WorkspaceDO, channels/members/invites, posts/replies/edits/deletes, history API, OpenAPI, CLI basics | Done: `workers/api/test/chat.test.ts` (REST) and `chat-cli.test.ts` (the CLI against the relay) run a workspace end to end; [docs/chat.md](docs/chat.md) |
 | **2. Web UI MVP** ✅ | `apps/chat`: sign-in, sidebar, channel and thread panes, composer with Markdown and `#channel`/`@member` autocomplete, permalinks, live updates | Done: `e2e/tests/chat.spec.ts` — two users chat, thread, link a message |
 | **3. Rich content** ✅ | emoji set + picker, reactions, custom emoji, multi-attachment uploads, image/audio/video players, thumbnails, unfurls (gated) | Done: `e2e/tests/chat.spec.ts` — upload a video, react with a custom emoji |
-| **4. Attention** | follow/mute/ignore, unreads, follow messages, inbox topics, notification routing + ack-on-read, reminders + delayed publish, iCal | Escalation test: unread mention → push → (staging) SMS |
+| **4. Attention** ✅ | follow/mute/ignore, unreads, follow messages, inbox topics, notification routing + ack-on-read, reminders + delayed publish, iCal | Done: `workers/api/test/chat-attention.test.ts` (push and SMS plans, ack-on-read skips SMS) and `e2e/tests/chat.spec.ts` — an unread mention reaches SMS through mock Twilio, and reading the next one in the app stops it |
 | **5. Policies** | layered mechanisms, consent flow, operator kill switch, audit, UI explanations | Tests prove `forbid` can't be bypassed via REST, MCP, webhook or edge |
 | **6. Commands & bots** | system commands, user commands (topic/webhook/MCP), bot accounts, MCP chat tools, response API | A Python bot over MQTT answers `/deploy`; an MCP agent answers a mention |
 | **7. Automation surfaces** | RSS/Atom/JSON Feed, incoming/outgoing webhooks with Slack-format payloads, LSP + VS Code extension | Feed validators pass; LSP tested in CI; a Slack-format webhook posts unchanged |
@@ -397,7 +397,7 @@ moved to Phase 6 with commands and bots.
 
 **Phase 2 notes.** The web app is `apps/chat` (Preact + signals, CodeMirror 6 composer, Vite into
 `apps/site/public/chat`); the Worker serves `/chat/` for its deep links. It subscribes to the open
-room only (one WebSocket per tab), so unread and mention badges wait for Phase 4's inbox topics.
+room only (one WebSocket per tab); Phase 4 adds a second one for the member's inbox, which drives unread and mention badges.
 Sign-in takes an API token, or goes through the console (devicebasedauth.org or a token) and
 back; Clerk sessions and making the browser a DBA device (signed posts, E2EE rooms) are still to
 do. Quick reactions and `:emoji:` used a small built-in set until Phase 3. DMs, which §7 of the spec doesn't give permalinks, use `/chat/@ws/~<id>`. Not yet:
@@ -416,6 +416,23 @@ the WorkspaceDO (500 per workspace). Link previews are implemented (SSRF guards,
 off behind `CHAT_LINK_UNFURL` until Phase 5's consent flow; the app shows them only when the relay
 answers, and never loads their images (`external_images`). Mechanisms are still not enforced:
 `custom_emoji_upload` and `link_unfurl` take effect in Phase 5.
+
+**Phase 4 notes.** Member state lives in the **WorkspaceDO**, not a MemberDO per member: one
+object already knows who can see each room, so working out a message's recipients is one call,
+and workspaces are capped at 1,000 members. A MemberDO can split it off if that cap rises. Rooms'
+topics report each post, reply, system message and delete to the workspace after storing it
+(`onChatEvent`); the workspace keeps levels, read cursors, a main-list log for unread counts,
+thread follows, sent notifications, reminders and scheduled posts (`durable/workspace-attention.ts`,
+spec/chat.md §8). Unreads are fetched (`GET /me/unreads`) on open, focus, every minute and
+whenever a notification arrives on the member's inbox WebSocket, not pushed for every room.
+Paid transports on a member's inbox are paid by the member (`QueuedSubscription.payer`), so a
+workspace owner never funds someone else's SMS; free transports and the notification publish are
+the owner's (C1). `paid_escalation` is still unenforced until Phase 5. Edits and reactions don't
+notify yet ("optionally reactions" in §3.6), drafts and a server-side "Later" list beyond
+reminders aren't built, and reminder text isn't parsed from natural language (`/remind` comes
+with Phase 6 commands); the app offers fixed choices (20 minutes … next week). Scheduled posts
+are API and CLI only. The e2e test covers SMS; Web Push can't run under `wrangler dev`
+(VAPID over https), so push is covered by the worker tests' plan.
 
 ## 10. Risks
 

@@ -2,7 +2,7 @@
 // call the actions; nothing else talks to the relay.
 import { batch, computed, signal } from "@preact/signals";
 import { SubEtha, type Envelope, type Subscription } from "@subetha/sdk";
-import { ChatClient, type ChatChannel, type ChatDm, type ChatEmoji, type ChatMember, type ChatMessage, type ChatPreview, type ChatRoom, type ChatUpload } from "@subetha/sdk/chat";
+import { ChatClient, type ChatChannel, type ChatDm, type ChatEmoji, type ChatLevel, type ChatMember, type ChatMessage, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatUpload } from "@subetha/sdk/chat";
 import type { Attachment } from "@subetha/sdk";
 import { bumpReplies, merge, replace, upsert, viewOf } from "./messages.ts";
 import { parseRoute, roomKey, roomTopic, routePath, sameRoom, type Route } from "./route.ts";
@@ -47,6 +47,14 @@ export const booting = signal(true);
 /** The open workspace's custom emoji: name → image URL. */
 export const customEmoji = signal<ReadonlyMap<string, string>>(new Map());
 export const customEmojiList = signal<ChatEmoji[]>([]);
+/** Unread state per room (`c_general`, `d_<id>`), and the viewer's inbox topic (spec/chat.md §8). */
+export const unreads = signal<ReadonlyMap<string, ChatRoomUnread>>(new Map());
+export const inboxTopic = signal<string | null>(null);
+/** Whether the viewer follows the open thread (null: not known yet). */
+export const threadFollowing = signal<boolean | null>(null);
+export const reminders = signal<ChatReminder[]>([]);
+/** A side panel in place of the room: the viewer's reminders, or where their notifications go. */
+export const panel = signal<null | "reminders" | "notifications">(null);
 
 export const currentChannel = computed(() => {
   const r = room.value, w = workspace.value;
@@ -59,6 +67,12 @@ export const currentDm = computed(() => {
   if (!r || !w || !("dm" in r.room)) return null;
   const id = r.room.dm;
   return w.dms.find((d) => d.id === id) ?? null;
+});
+/** The open room's name as the relay keys it (`c_<name>`, `d_<id>`). */
+export const roomName = (r: ChatRoom) => ("channel" in r ? `c_${r.channel}` : `d_${r.dm}`);
+export const currentUnread = computed(() => {
+  const r = room.value;
+  return r ? unreads.value.get(roomName(r.room)) ?? null : null;
 });
 export const canAdmin = computed(() => ["owner", "admin"].includes(workspace.value?.you.role ?? ""));
 
@@ -130,6 +144,10 @@ export function signOut() {
     thread.value = null;
     customEmoji.value = new Map();
     customEmojiList.value = [];
+    unreads.value = new Map();
+    inboxTopic.value = null;
+    reminders.value = [];
+    panel.value = null;
   });
   se = chat = null;
 }
@@ -158,7 +176,8 @@ async function applyRoute(r: Route, force = false) {
   try {
     if (r.view === "home") {
       closeLive();
-      batch(() => { workspace.value = null; room.value = null; thread.value = null; });
+      closeInbox();
+      batch(() => { workspace.value = null; room.value = null; thread.value = null; unreads.value = new Map(); inboxTopic.value = null; });
       return;
     }
     if (force || workspace.value?.ws !== r.ws) await openWorkspace(r.ws);
@@ -169,6 +188,7 @@ async function applyRoute(r: Route, force = false) {
       else batch(() => { room.value = null; thread.value = null; });
       return;
     }
+    panel.value = null;
     const cur = room.value;
     const fresh = force || !cur || cur.ws !== r.ws || !sameRoom(cur.room, r.room);
     if (fresh || (r.id && !cur!.messages.some((m) => m.id === r.id))) await openRoom(r.ws, r.room, r.id);
@@ -189,13 +209,16 @@ async function applyRoute(r: Route, force = false) {
 
 async function openWorkspace(ws: string) {
   closeLive();
-  batch(() => { room.value = null; thread.value = null; });
+  closeInbox();
+  batch(() => { room.value = null; thread.value = null; unreads.value = new Map(); inboxTopic.value = null; reminders.value = []; panel.value = null; });
   const c = api();
   const [info, channels, dms, members, emoji] = await Promise.all([c.workspace(ws), c.channels(ws), c.dms(ws), c.members(ws), c.emoji(ws).catch(() => ({ emoji: [] }))]);
   batch(() => {
     workspace.value = { ws, name: info.name, description: info.description, you: info.you, channels: channels.channels, dms: dms.dms, members: members.members };
     setEmoji(emoji.emoji);
   });
+  await refreshUnreads();
+  goInbox(ws);
 }
 
 // ---------- custom emoji ----------
@@ -404,6 +427,7 @@ async function openRoom(ws: string, r: ChatRoom, around?: string) {
   if (roomKey(room.value?.ws ?? "", room.value?.room ?? r) !== key) return;
   room.value = { ...room.value!, messages, hasMore, hasNewer, loading: false };
   goLive(ws, r);
+  void markSeen();
 }
 
 export async function loadOlder() {
@@ -428,7 +452,10 @@ export function jumpToLatest() {
 export async function openThread(root: string) {
   const r = room.value;
   if (!r) return;
-  if (thread.value?.root !== root) thread.value = { root, messages: r.messages.filter((m) => m.id === root), loading: true };
+  if (thread.value?.root !== root) {
+    thread.value = { root, messages: r.messages.filter((m) => m.id === root), loading: true };
+    threadFollowing.value = null;
+  }
   try {
     let messages: ChatMessage[] = [];
     let before: string | undefined;
@@ -440,6 +467,8 @@ export async function openThread(root: string) {
       before = page.messages[0]!.id;
     }
     if (thread.value?.root === root) thread.value = { root, messages: merge(thread.value.messages, messages), loading: false };
+    void loadThreadFollow(root);
+    void markThreadSeen();
   } catch (e) {
     if (thread.value?.root === root) thread.value = { ...thread.value, loading: false };
     fail(e);
@@ -486,6 +515,7 @@ async function onLive(key: string, env: Envelope) {
     case "post":
     case "system":
       if (!r.hasNewer) room.value = { ...r, messages: upsert(r.messages, viewOf(env)) };
+      void markSeen();
       return;
     case "reply": {
       const v = viewOf(env);
@@ -493,7 +523,11 @@ async function onLive(key: string, env: Envelope) {
       if (c.broadcast && !r.hasNewer) messages = upsert(messages, v);
       room.value = { ...r, messages };
       const t = thread.value;
-      if (t && t.root === c.thread) thread.value = { ...t, messages: upsert(bumpReplies(t.messages, t.root, v.time), v) };
+      if (t && t.root === c.thread) {
+        thread.value = { ...t, messages: upsert(bumpReplies(t.messages, t.root, v.time), v) };
+        void markThreadSeen();
+      }
+      if (c.broadcast) void markSeen();
       return;
     }
     default:
@@ -581,4 +615,206 @@ export async function copyLink(m: ChatMessage) {
   } catch {
     say(link);
   }
+}
+
+// ---------- attention: unreads, levels, follows, reminders (spec/chat.md §8) ----------
+
+let unreadSeq = 0;
+/** Re-reads every room's unread counts (on open, on inbox events, on focus, and every minute). */
+export async function refreshUnreads() {
+  const w = workspace.value;
+  if (!w || !chat) return;
+  const seq = ++unreadSeq;
+  try {
+    const u = await chat.unreads(w.ws);
+    if (seq !== unreadSeq || workspace.value?.ws !== w.ws) return;
+    batch(() => {
+      unreads.value = new Map(u.rooms.map((x) => [x.room, x]));
+      inboxTopic.value = u.inbox;
+    });
+  } catch { /* the next refresh tries again */ }
+}
+
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+function refreshSoon() {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => void refreshUnreads(), 250);
+}
+
+let inbox: Subscription | null = null;
+let poller: ReturnType<typeof setInterval> | undefined;
+const onFocus = () => { if (document.visibilityState === "visible") { refreshSoon(); void markSeen(); } };
+
+function closeInbox() {
+  inbox?.close();
+  inbox = null;
+  clearInterval(poller);
+  removeEventListener("focus", onFocus);
+  document.removeEventListener("visibilitychange", onFocus);
+}
+
+/** Follows the viewer's inbox live: each notification refreshes the counts (and is shown, unless it's about what they're looking at). */
+function goInbox(ws: string) {
+  closeInbox();
+  const topic = inboxTopic.value;
+  if (!se || !topic) return;
+  inbox = se.subscribe(topic, (env) => onNotification(ws, env), { autoAck: false, raw: true });
+  poller = setInterval(() => void refreshUnreads(), 60_000);
+  addEventListener("focus", onFocus);
+  document.addEventListener("visibilitychange", onFocus);
+}
+
+function onNotification(ws: string, env: Envelope) {
+  if (workspace.value?.ws !== ws || env.chat?.kind !== "notify") return;
+  refreshSoon();
+  const reason = env.chat.reason as string | undefined;
+  if (reason === "reminder") void loadReminders();
+  const r = room.value;
+  const here = r && typeof env.chat.room === "string" && roomName(r.room) === env.chat.room && document.visibilityState === "visible";
+  if (!here && env.title) say(`${env.title}${env.message ? `: ${env.message}` : ""}`);
+}
+
+const seenSent = new Map<string, string>();
+/** Marks the open room read up to its newest message, while the viewer can see it. */
+export async function markSeen() {
+  const r = room.value, w = workspace.value;
+  if (!r || !w || !chat || r.loading || r.hasNewer || document.visibilityState !== "visible") return;
+  const last = [...r.messages].reverse().find((m) => !m.thread || m.broadcast);
+  if (!last) return;
+  const key = roomName(r.room);
+  const u = unreads.value.get(key);
+  if (!u) return; // not a room the viewer has joined
+  if ((u.last_read && u.last_read >= last.id && !u.mentions) || seenSent.get(`${w.ws}/${key}`) === last.id) return;
+  seenSent.set(`${w.ws}/${key}`, last.id);
+  try {
+    await chat.markRead(w.ws, r.room, last.id);
+    const next = new Map(unreads.value);
+    next.set(key, { ...u, unread: 0, mentions: 0, last_read: last.id > (u.last_read ?? "") ? last.id : u.last_read });
+    unreads.value = next;
+  } catch { seenSent.delete(`${w.ws}/${key}`); }
+}
+
+/** Marks the open thread read, acknowledging its notifications. */
+async function markThreadSeen() {
+  const r = room.value, w = workspace.value, t = thread.value;
+  if (!r || !w || !t || !chat || document.visibilityState !== "visible") return;
+  const last = t.messages[t.messages.length - 1];
+  if (!last) return;
+  try {
+    const { acked } = await chat.markRead(w.ws, r.room, last.id, t.root);
+    if (acked) refreshSoon();
+  } catch { /* not important */ }
+}
+
+export async function setLevel(level: ChatLevel) {
+  const r = room.value, w = workspace.value;
+  if (!r || !w) return;
+  try {
+    await api().setLevel(w.ws, r.room, level);
+    await refreshUnreads();
+    say(level === "follow" ? "You'll be notified about @channel and @here here." : level === "mute" ? "Muted: you'll be notified only when mentioned by name." : "Ignored: no unreads or notifications from here.");
+  } catch (e) { fail(e); }
+}
+
+async function loadThreadFollow(root: string) {
+  const r = room.value, w = workspace.value;
+  if (!r || !w || !chat) return;
+  try {
+    const f = await chat.follow(w.ws, r.room, root);
+    if (thread.value?.root === root) threadFollowing.value = f.following;
+  } catch { /* unknown */ }
+}
+
+export async function toggleThreadFollow() {
+  const r = room.value, w = workspace.value, t = thread.value;
+  if (!r || !w || !t) return;
+  try {
+    const f = await api().follow(w.ws, r.room, t.root, !threadFollowing.value);
+    threadFollowing.value = f.following;
+  } catch (e) { fail(e); }
+}
+
+/** "Remind me about this" on a message: in `inS` seconds. */
+export async function remindAbout(m: ChatMessage, inS: number) {
+  const r = room.value, w = workspace.value;
+  if (!r || !w) return;
+  try {
+    const rem = await api().remind(w.ws, { in_s: inS }, { room: r.room, message_id: m.id });
+    say(`I'll remind you ${new Date(rem.at * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`);
+    await loadReminders();
+  } catch (e) { fail(e); }
+}
+
+export async function loadReminders() {
+  const w = workspace.value;
+  if (!w || !chat) return;
+  try {
+    const { reminders: list } = await chat.reminders(w.ws, { all: true });
+    if (workspace.value?.ws === w.ws) reminders.value = list;
+  } catch (e) { fail(e); }
+}
+
+export async function snoozeReminder(id: string, inS: number) {
+  const w = workspace.value;
+  if (!w) return;
+  try { await api().updateReminder(w.ws, id, { in_s: inS }); await loadReminders(); } catch (e) { fail(e); }
+}
+
+export async function deleteReminder(id: string) {
+  const w = workspace.value;
+  if (!w) return;
+  try { await api().deleteReminder(w.ws, id); await loadReminders(); } catch (e) { fail(e); }
+}
+
+/** The reminders' calendar feed URL (carries the signed-in token, so treat it like a password). */
+export function calendarUrl(): string | null {
+  const w = workspace.value;
+  if (!w || !chat || !token.value) return null;
+  const auth = btoa(`Bearer ${token.value}`).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return `${location.origin}${chat.calendarPath(w.ws)}?auth=${auth}`;
+}
+
+/** The link a reminder opens: its message, or its room. */
+export function reminderLink(r: ChatReminder): string | null {
+  const w = workspace.value;
+  if (!w || !r.room) return null;
+  const roomRef: ChatRoom = r.room.startsWith("c_") ? { channel: r.room.slice(2) } : { dm: r.room.slice(2) };
+  return routePath({ view: "room", ws: w.ws, room: roomRef, ...(r.message_id ? { id: r.message_id } : {}) });
+}
+
+export function openPanel(p: "reminders" | "notifications" | null) {
+  panel.value = p;
+  if (p === "reminders") void loadReminders();
+}
+
+// ---------- notification routing (the viewer's own endpoints on their inbox) ----------
+
+export interface EndpointRow { id: string; kind: string; address: string; verified: boolean }
+export interface InboxRoute { id: string; endpoint_id: string; after_s: number; min_priority: number | null; paused: boolean }
+
+/** The viewer's endpoints and which of them their inbox goes to. */
+export async function loadRouting(): Promise<{ endpoints: EndpointRow[]; routes: InboxRoute[] } | null> {
+  if (!se) return null;
+  const topic = inboxTopic.value;
+  const [eps, subs] = await Promise.all([se.listEndpoints(), se.listSubscriptions()]);
+  return {
+    endpoints: eps.endpoints.map((e) => ({ id: String(e.id), kind: String(e.kind), address: String(e.address ?? ""), verified: !!e.verified_at || e.verified === true })),
+    routes: subs.subscriptions.filter((x) => x.topic === topic).map((x) => ({ id: String(x.id), endpoint_id: String(x.endpoint_id), after_s: Number(x.after_s ?? 0), min_priority: (x.min_priority as number | null) ?? null, paused: !!x.paused })),
+  };
+}
+
+/** Routes the inbox to an endpoint: after `afterS` seconds unread, for notifications of at least `minPriority`. */
+export async function routeInbox(endpointId: string, afterS: number, minPriority: number | null): Promise<boolean> {
+  const topic = inboxTopic.value;
+  if (!se || !topic) return false;
+  try {
+    await se.createSubscription({ topic, endpoint_id: endpointId, after_s: afterS, min_priority: minPriority });
+    say("Notifications routed");
+    return true;
+  } catch (e) { fail(e); return false; }
+}
+
+export async function unrouteInbox(id: string): Promise<boolean> {
+  if (!se) return false;
+  try { await se.deleteSubscription(id); return true; } catch (e) { fail(e); return false; }
 }

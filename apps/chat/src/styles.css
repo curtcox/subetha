@@ -200,3 +200,28 @@ img.emoji.custom { height: 1.35em; width: auto; max-width: 3em; vertical-align: 
   .composer-bar .hint { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+
+/* ---------- attention (Phase 4): unreads, levels, reminders, notification routing ---------- */
+.rooms a .room-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.rooms a.unread { font-weight: 700; }
+.rooms a.muted, .rooms a.ignored { opacity: .55; }
+.rooms a.ignored.unread { font-weight: 400; }
+.badge-count { flex: none; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.badge-count.threads { background: var(--line); color: var(--fg); }
+.rooms a.active .badge-count { background: #fff; color: var(--accent); }
+.side-links { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 8px; }
+.side-links .on { text-decoration: underline; }
+select.level { width: auto; padding: 2px 4px; font-size: 12px; }
+.menu { position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; min-width: 170px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px #0007; padding: 4px; display: flex; flex-direction: column; }
+.menu button { background: none; border: 0; color: var(--fg); text-align: left; padding: 6px 10px; border-radius: 6px; font-size: 13px; }
+.menu button:hover, .menu button:focus-visible { background: var(--hover); }
+.panel { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.panel-body { overflow: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+.panel-body h3 { margin: 12px 0 4px; font-size: 14px; }
+.reminders, .routes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.reminder { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.routes li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.route-form { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; max-width: 520px; }
+.route-form button { grid-column: 2; justify-self: start; }
+code.wrap { display: block; word-break: break-all; white-space: normal; }
+@media (max-width: 640px) { .route-form { grid-template-columns: 1fr; } .route-form button { grid-column: 1; } .reminder { flex-direction: column; align-items: flex-start; } }

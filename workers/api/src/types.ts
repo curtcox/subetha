@@ -147,6 +147,11 @@ export interface PublishInput {
   autoCreateAccountPaused?: boolean;
   /** The topic is named like a chat room of an existing workspace: never auto-create it. */
   chatWorkspace?: boolean;
+  /**
+   * The relay itself publishes (a chat notification to a member's inbox, spec/chat.md §8). Only
+   * internal code sets this; member topics refuse every other publish.
+   */
+  chatSystem?: boolean;
   idempotencyKey: string | null;
   bodyHash: string;
   dryRun: boolean;

@@ -2,7 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { useComputed } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ChatMessage, ChatPreview } from "@subetha/sdk/chat";
+import type { ChatLevel, ChatMessage, ChatPreview, ChatRoomUnread } from "@subetha/sdk/chat";
 import { Composer, type ComposerData } from "./composer.tsx";
 import { emojiView, QUICK_REACTIONS } from "./emoji.ts";
 import { Emoji, firstLink, MessageBody, type RenderContext } from "./markdown.tsx";
@@ -56,7 +56,7 @@ function Shell() {
     <div class={`shell${showThread ? " with-thread" : ""}`}>
       <Sidebar />
       <main class="main">
-        {r.view === "home" || !ws ? <Home /> : S.room.value ? <RoomPane /> : <NoRoom />}
+        {r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
       </main>
       {showThread && <ThreadPane />}
     </div>
@@ -85,10 +85,11 @@ function Sidebar() {
             <ul class="rooms">
               {w.channels.filter((c) => !c.archived).map((c) => {
                 const href = routePath({ view: "room", ws: w.ws, room: { channel: c.name } });
+                const u = S.unreads.value.get(`c_${c.name}`);
                 return (
                   <li key={c.name}>
-                    <a href={href} class={`${href === current ? "active" : ""}${c.member ? "" : " unjoined"}`}>
-                      <span class="sigil">{c.private ? "🔒" : "#"}</span>{c.name}
+                    <a href={href} class={`${href === current ? "active" : ""}${c.member ? "" : " unjoined"}${unreadClass(u)}`} aria-label={roomAria(`#${c.name}`, u)}>
+                      <span class="sigil">{c.private ? "🔒" : "#"}</span><span class="room-name">{c.name}</span><Badge u={u} />
                     </a>
                   </li>
                 );
@@ -100,10 +101,16 @@ function Sidebar() {
             <ul class="rooms">
               {w.dms.map((d) => {
                 const href = routePath({ view: "room", ws: w.ws, room: { dm: d.id } });
-                return <li key={d.id}><a href={href} class={href === current ? "active" : ""}><span class="sigil">@</span>{dmLabel(d.members, w.you.handle)}</a></li>;
+                const u = S.unreads.value.get(`d_${d.id}`);
+                const label = dmLabel(d.members, w.you.handle);
+                return <li key={d.id}><a href={href} class={`${href === current ? "active" : ""}${unreadClass(u)}`} aria-label={roomAria(label, u)}><span class="sigil">@</span><span class="room-name">{label}</span><Badge u={u} /></a></li>;
               })}
             </ul>
           </Section>
+          <div class="side-links">
+            <button class={`link small${S.panel.value === "reminders" ? " on" : ""}`} id="remindersBtn" onClick={() => S.openPanel(S.panel.value === "reminders" ? null : "reminders")}>⏰ Reminders</button>
+            <button class={`link small${S.panel.value === "notifications" ? " on" : ""}`} id="notificationsBtn" onClick={() => S.openPanel(S.panel.value === "notifications" ? null : "notifications")}>🔔 Notifications</button>
+          </div>
           {S.canAdmin.value && (
             <div class="side-actions">
               <button class="secondary small" id="inviteBtn" onClick={async () => { setForm("invite"); setInvite(await S.createInvite()); }}>Invite people</button>
@@ -123,6 +130,20 @@ function Sidebar() {
       </div>
     </nav>
   );
+}
+
+/** Bold for unread messages (not in ignored rooms), dimmed when muted or ignored. */
+const unreadClass = (u: ChatRoomUnread | undefined) =>
+  !u ? "" : `${u.unread > 0 || u.mentions > 0 ? " unread" : ""}${u.level !== "follow" ? ` ${u.level}d` : ""}`;
+const roomAria = (name: string, u: ChatRoomUnread | undefined) => {
+  if (!u) return name;
+  const bits = [u.mentions ? `${u.mentions} mention${u.mentions === 1 ? "" : "s"}` : "", u.unread ? `${u.unread} unread` : "", u.threads ? `${u.threads} thread repl${u.threads === 1 ? "y" : "ies"}` : ""].filter(Boolean);
+  return bits.length ? `${name}, ${bits.join(", ")}` : name;
+};
+
+function Badge({ u }: { u: ChatRoomUnread | undefined }) {
+  const n = (u?.mentions ?? 0) + (u?.threads ?? 0);
+  return n > 0 ? <span class={`badge-count${u!.mentions ? "" : " threads"}`} aria-hidden="true">{n > 99 ? "99+" : n}</span> : null;
 }
 
 const dmLabel = (members: string[], self: string) => members.filter((m) => m !== self).join(", ") || `${self} (you)`;
@@ -265,6 +286,7 @@ function RoomPane() {
         {ch?.topic_line && <span class="muted topic-line">{ch.topic_line}</span>}
         <span class="spacer" />
         {ch && <span class="muted small">{ch.member_count} {ch.member_count === 1 ? "member" : "members"}</span>}
+        {joined && <LevelPicker />}
         <span class={`live-dot${r.live ? " on" : ""}`} title={r.live ? "Live" : "Connecting…"} aria-label={r.live ? "Live" : "Connecting"} />
         {isChannel && joined && name !== "general" && <button class="link small" onClick={() => void S.leaveChannel(name!)}>Leave</button>}
       </header>
@@ -294,6 +316,49 @@ function RoomPane() {
         </>
       )}
     </div>
+  );
+}
+
+const LEVEL_LABELS: Record<ChatLevel, string> = { follow: "🔔 All activity", mute: "🔕 Mentions only", ignore: "🚫 Nothing" };
+
+/** follow / mute / ignore for the open room (spec/chat.md §8.1). */
+function LevelPicker() {
+  const u = S.currentUnread.value;
+  if (!u) return null;
+  return (
+    <select class="level small" id="roomLevel" aria-label="Notifications for this room" title="Notifications for this room" value={u.level}
+      onChange={(e) => void S.setLevel(e.currentTarget.value as ChatLevel)}>
+      {(Object.keys(LEVEL_LABELS) as ChatLevel[]).map((l) => <option key={l} value={l}>{LEVEL_LABELS[l]}</option>)}
+    </select>
+  );
+}
+
+const REMIND_CHOICES: [string, () => number][] = [
+  ["In 20 minutes", () => 20 * 60],
+  ["In 1 hour", () => 3600],
+  ["In 3 hours", () => 3 * 3600],
+  ["Tomorrow at 9:00", () => { const t = new Date(); t.setDate(t.getDate() + 1); t.setHours(9, 0, 0, 0); return Math.round((t.getTime() - Date.now()) / 1000); }],
+  ["Next week", () => 7 * 86400],
+];
+
+function RemindMenu({ m }: { m: ChatMessage }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (root.current && !root.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+  return (
+    <span class="picker-anchor" ref={root}>
+      <button class="icon" title="Remind me about this" aria-label="Remind me about this" aria-expanded={open} onClick={() => setOpen(!open)}>⏰</button>
+      {open && (
+        <div class="menu" role="menu" aria-label="Remind me">
+          {REMIND_CHOICES.map(([label, inS]) => <button key={label} role="menuitem" onClick={() => { setOpen(false); void S.remindAbout(m, inS()); }}>{label}</button>)}
+        </div>
+      )}
+    </span>
   );
 }
 
@@ -414,6 +479,7 @@ function Message({ m, ctx, compact, inThread }: { m: ChatMessage; ctx: RenderCon
             {picking && <EmojiPicker label="Add reaction" custom={ctx.emoji} onPick={(c) => void S.toggleReaction(m, `:${c.name}:`)} onClose={() => setPicking(false)} {...(adder ? { onAdd: adder } : {})} />}
           </span>
           {isRoot && !inThread && <button class="icon" title="Reply in thread" aria-label="Reply in thread" onClick={() => S.showThread(m.id)}>💬</button>}
+          <RemindMenu m={m} />
           <button class="icon" title="Copy link" aria-label="Copy link" onClick={() => void S.copyLink(m)}>🔗</button>
           <button class="icon" title={m.pinned_at ? "Unpin" : "Pin"} aria-label={m.pinned_at ? "Unpin" : "Pin"} onClick={() => void S.togglePin(m)}>📌</button>
           {mine && m.message !== undefined && !m.enc && <button class="icon" title="Edit" aria-label="Edit" onClick={() => { setDraft(m.message ?? ""); setEditing(true); }}>✏️</button>}
@@ -516,6 +582,12 @@ function ThreadPane() {
         <h2>Thread</h2>
         {channel && <span class="muted small">#{channel}</span>}
         <span class="spacer" />
+        {S.threadFollowing.value !== null && (
+          <button class="secondary small" id="followThread" aria-pressed={S.threadFollowing.value} onClick={() => void S.toggleThreadFollow()}
+            title={S.threadFollowing.value ? "You're notified of replies here" : "Get notified of replies here"}>
+            {S.threadFollowing.value ? "Following" : "Follow"}
+          </button>
+        )}
         <button class="icon" aria-label="Close thread" title="Close thread" onClick={S.closeThread}>✕</button>
       </header>
       <div class="messages" ref={scroller}>
@@ -537,5 +609,114 @@ function ThreadPane() {
         />
       )}
     </aside>
+  );
+}
+
+// ---------- reminders and notification settings ----------
+
+const when = (t: number) => new Date(t * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+function RemindersPanel() {
+  const list = S.reminders.value;
+  const pending = list.filter((r) => r.state === "pending");
+  const fired = list.filter((r) => r.state === "fired").reverse();
+  const cal = S.calendarUrl();
+  const row = (r: (typeof list)[number]) => {
+    const link = S.reminderLink(r);
+    return (
+      <li key={r.id} class="reminder">
+        <div>
+          {link ? <a href={link}>{r.text}</a> : <span>{r.text}</span>}
+          <div class="muted small">{r.state === "fired" ? `Reminded ${when(r.fired_at ?? r.at)}` : when(r.at)}</div>
+        </div>
+        <div class="row-actions">
+          <button class="secondary small" onClick={() => void S.snoozeReminder(r.id, 3600)}>{r.state === "fired" ? "Again in 1 h" : "+1 h"}</button>
+          <button class="secondary small" aria-label={`Delete reminder: ${r.text}`} onClick={() => void S.deleteReminder(r.id)}>Delete</button>
+        </div>
+      </li>
+    );
+  };
+  return (
+    <div class="panel" aria-label="Reminders">
+      <header class="room-head"><h2>Reminders</h2><span class="spacer" /><button class="icon" aria-label="Close" onClick={() => S.openPanel(null)}>✕</button></header>
+      <div class="panel-body">
+        <p class="muted small">Use ⏰ on a message to be reminded about it. Reminders arrive in your notifications (and wherever you route them).</p>
+        <h3>Upcoming</h3>
+        {pending.length ? <ul class="reminders" id="pendingReminders">{pending.map(row)}</ul> : <p class="muted">Nothing scheduled.</p>}
+        {fired.length > 0 && (<><h3>Done</h3><ul class="reminders">{fired.map(row)}</ul></>)}
+        {cal && (
+          <details class="small">
+            <summary>Add to a calendar app</summary>
+            <p class="muted">Subscribe to this feed. It contains your sign-in token: don't share it.</p>
+            <code class="wrap">{cal}</code>
+          </details>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const DELAYS: [number, string][] = [[0, "right away"], [60, "after 1 minute unread"], [300, "after 5 minutes unread"], [900, "after 15 minutes unread"], [3600, "after 1 hour unread"]];
+const PRIORITIES: [number | "", string][] = [["", "everything"], [4, "mentions, DMs and reminders"], [5, "urgent only"]];
+
+function NotificationsPanel() {
+  const [data, setData] = useState<Awaited<ReturnType<typeof S.loadRouting>> | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  const [ep, setEp] = useState("");
+  const [delay, setDelay] = useState(300);
+  const [minp, setMinp] = useState<number | "">(4);
+  const reload = () => S.loadRouting().then(setData).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+  useEffect(() => { void reload(); }, [S.inboxTopic.value]);
+  const kindLabel = (k: string) => ({ sms: "SMS", voice: "Voice call", webpush: "Browser push", email: "Email", whatsapp: "WhatsApp" } as Record<string, string>)[k] ?? k;
+  const routed = new Set(data?.routes.map((r) => r.endpoint_id));
+  const usable = data?.endpoints.filter((e) => e.verified && !routed.has(e.id)) ?? [];
+  return (
+    <div class="panel" aria-label="Notification settings">
+      <header class="room-head"><h2>Notifications</h2><span class="spacer" /><button class="icon" aria-label="Close" onClick={() => S.openPanel(null)}>✕</button></header>
+      <div class="panel-body">
+        <p class="muted small">
+          Mentions, DMs, replies in threads you follow and reminders go to your inbox{S.inboxTopic.value && <> (<code>{S.inboxTopic.value}</code>)</>}.
+          Send them on to your phone or browser: reading a message here stops anything still waiting.
+          SMS and calls are paid from your own balance.
+        </p>
+        {error ? <p class="error small">{error}. Endpoints are managed with a console session or an admin token: <a href="/console/">open the console</a>.</p> : data === undefined ? <p class="muted">Loading…</p> : (
+          <>
+            <h3>Routed to</h3>
+            {data!.routes.length ? (
+              <ul class="routes" id="inboxRoutes">
+                {data!.routes.map((r) => {
+                  const e = data!.endpoints.find((x) => x.id === r.endpoint_id);
+                  return (
+                    <li key={r.id}>
+                      <span>{e ? `${kindLabel(e.kind)} ${e.address}` : r.endpoint_id}</span>
+                      <span class="muted small"> · {DELAYS.find(([d]) => d === r.after_s)?.[1] ?? `after ${r.after_s} s unread`} · {PRIORITIES.find(([p]) => p === (r.min_priority ?? ""))?.[1] ?? `priority ≥ ${r.min_priority}`}</span>
+                      <button class="link small" onClick={async () => { if (await S.unrouteInbox(r.id)) void reload(); }}>Remove</button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : <p class="muted">Nowhere yet: you see notifications only while this app is open.</p>}
+            {usable.length > 0 ? (
+              <form class="route-form" onSubmit={async (e) => { e.preventDefault(); if (ep && (await S.routeInbox(ep, delay, minp === "" ? null : minp))) { setEp(""); void reload(); } }}>
+                <label for="routeEndpoint">Also send to</label>
+                <select id="routeEndpoint" value={ep} onChange={(e) => setEp(e.currentTarget.value)} required>
+                  <option value="">Choose…</option>
+                  {usable.map((e) => <option key={e.id} value={e.id}>{kindLabel(e.kind)} {e.address}</option>)}
+                </select>
+                <label for="routeDelay">When</label>
+                <select id="routeDelay" value={String(delay)} onChange={(e) => setDelay(Number(e.currentTarget.value))}>
+                  {DELAYS.map(([d, l]) => <option key={d} value={String(d)}>{l}</option>)}
+                </select>
+                <label for="routePriority">For</label>
+                <select id="routePriority" value={String(minp)} onChange={(e) => setMinp(e.currentTarget.value === "" ? "" : Number(e.currentTarget.value))}>
+                  {PRIORITIES.map(([p, l]) => <option key={l} value={String(p)}>{l}</option>)}
+                </select>
+                <button type="submit" class="small" id="routeAdd">Add</button>
+              </form>
+            ) : <p class="muted small">Add and verify a phone number, email or browser push endpoint in the <a href="/console/">console</a> to route notifications to it.</p>}
+          </>
+        )}
+      </div>
+    </div>
   );
 }

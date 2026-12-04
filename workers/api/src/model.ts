@@ -30,7 +30,7 @@ export interface TopicPolicy {
   /** "HH:MM"–"HH:MM" (optional IANA tz, default UTC): paid transports are suppressed. */
   quiet_hours?: { start: string; end: string; tz?: string };
   /** Chat topics only, set by the workspace (spec/chat.md §2); never by PUT /v1/topics. */
-  chat?: { workspace: string; kind: "channel" | "dm" | "member" | "command" };
+  chat?: { workspace: string; kind: "channel" | "dm" | "member" | "command"; /** Member topics: whose they are. */ member?: string };
 }
 
 export interface SubscriptionFilter {
@@ -51,6 +51,11 @@ export interface QueuedSubscription {
   min_priority?: number;
   /** ISO country of an SMS/voice number outside the US: priced per destination (PLAN §8, rule 5). */
   country?: string;
+  /**
+   * Who pays this subscription's deliveries when it isn't the topic owner: a chat member's paid
+   * transports on their own inbox (spec/chat.md §8.3).
+   */
+  payer?: string;
 }
 
 export interface PlannedDelivery {

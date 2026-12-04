@@ -23,7 +23,7 @@ export const MAX_KEYS_PER_TOPIC = 1000;
  * Charges one api_request to the caller's account (PLAN §8 rule 0: no free relay usage), within the
  * caller's token caps, and returns the price. Key-store calls and /v1/whoami use it.
  */
-export async function meterApiRequest(env: Env, accountId: string, p: Principal, what: string, sku: "api_request" | "attachment_upload" | "chat_link_preview" = "api_request"): Promise<number> {
+export async function meterApiRequest(env: Env, accountId: string, p: Principal, what: string, sku: "api_request" | "attachment_upload" | "chat_link_preview" | "scheduled_publish" = "api_request"): Promise<number> {
   const tier = await accountTier(env, accountId);
   const price = actionPriceMicros(PRICES, sku, tier);
   const caller = callerOf(p);

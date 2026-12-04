@@ -1,7 +1,7 @@
 // `subetha chat` and ChatClient: the REST calls they make and what they print.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { main, type Config } from "../src/cli.ts";
-import { formatMessage, parseRoom } from "../src/chat-cli.ts";
+import { formatMessage, parseRoom, parseWhen } from "../src/chat-cli.ts";
 import { ChatClient } from "../src/chat/index.ts";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -25,6 +25,56 @@ function server(...bodies: unknown[]) {
 const MSG = { id: "01JD5Z8W3V6X0M3K9Q2T4R7B1C", topic: "@acme/c_general", time: 1733313780, kind: "post", from: { handle: "bob", kind: "human" }, message: "Deployed :rocket:", reply_count: 2, edited_at: 1733313800, reactions: [{ emoji: ":tada:", count: 1, accounts: ["acct_x"] }] };
 
 describe("subetha chat", () => {
+  it("parses times", () => {
+    expect(parseWhen("90s")).toEqual({ in_s: 90 });
+    expect(parseWhen("2h")).toEqual({ in_s: 7200 });
+    expect(parseWhen("1d")).toEqual({ in_s: 86400 });
+    expect(parseWhen("1767000000")).toEqual({ at: 1767000000 });
+    expect(parseWhen("2026-12-24T09:00:00Z")).toEqual({ at: "2026-12-24T09:00:00Z" });
+    expect(() => parseWhen("soon")).toThrow(/30m/);
+  });
+
+  it("reads unreads, marks read, sets levels, follows, reminds and schedules", async () => {
+    const calls = server(
+      { inbox: "@acme/m-bob_inbox", rooms: [{ room: "c_general", kind: "channel", channel: "general", level: "follow", unread: 3, mentions: 1, threads: 0 }, { room: "c_random", kind: "channel", channel: "random", level: "mute", unread: 0, mentions: 0, threads: 2 }] },
+      { acked: 1 },
+      { level: "mute" },
+      { thread: "01JD0000000000000000000001", following: false },
+      { id: "rem_1", at: 1767000000, text: "ship it", state: "pending" },
+      { id: "sched_1", at: 1767003600, room: "c_general", message: "morning", state: "pending" },
+      { scheduled: [{ id: "sched_1", at: 1767003600, room: "c_general", message: "morning", state: "failed", error: "this channel is archived" }] },
+    );
+    const t = io();
+    const run = (...a: string[]) => main(["chat", ...a], t.io, async () => "");
+    await run("unreads", "acme");
+    await run("read", "acme/general", "01JD0000000000000000000002");
+    await run("level", "acme/random", "mute");
+    await run("follow", "acme/general", "01JD0000000000000000000001", "--remove");
+    await run("remind", "acme", "2h", "ship", "it", "--room", "acme/general", "--message", "01JD0000000000000000000001");
+    await run("post", "acme/general", "morning", "--at", "1767003600");
+    await run("scheduled", "acme", "--all");
+    expect(calls.map((c) => [c.method, c.url.replace("https://x.test", ""), c.body])).toEqual([
+      ["GET", "/v1/chat/acme/me/unreads", undefined],
+      ["PUT", "/v1/chat/acme/channels/general/read", { id: "01JD0000000000000000000002" }],
+      ["PUT", "/v1/chat/acme/channels/random/level", { level: "mute" }],
+      ["DELETE", "/v1/chat/acme/channels/general/messages/01JD0000000000000000000001/follow", undefined],
+      ["POST", "/v1/chat/acme/me/reminders", { in_s: 7200, text: "ship it", channel: "general", message_id: "01JD0000000000000000000001" }],
+      ["POST", "/v1/chat/acme/channels/general/messages", { message: "morning", content_type: "text/x-subetha-markdown", send_at: 1767003600 }],
+      ["GET", "/v1/chat/acme/me/scheduled?all=1", undefined],
+    ]);
+    expect(t.out).toEqual([
+      "#general  3 unread · 1 mentions",
+      "#random  2 thread replies · mute",
+      "inbox: @acme/m-bob_inbox",
+      "read (1 notification acknowledged)",
+      "muted #random",
+      "not following thread 01JD0000000000000000000001",
+      "reminder rem_1 at 2025-12-29 09:20Z: ship it",
+      "scheduled sched_1 for 2025-12-29 10:20Z",
+      "2025-12-29 10:20Z  #general: morning  (failed: this channel is archived)   sched_1",
+    ]);
+  });
+
   it("parses rooms", () => {
     expect(parseRoom("acme/general")).toEqual({ ws: "acme", room: { channel: "general" }, topic: "@acme/c_general" });
     expect(parseRoom("@acme/#ops-alerts")).toEqual({ ws: "acme", room: { channel: "ops-alerts" }, topic: "@acme/c_ops-alerts" });

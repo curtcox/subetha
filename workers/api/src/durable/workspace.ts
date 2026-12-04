@@ -3,18 +3,23 @@
 // room's topic (owned by the workspace's account, which pays fan-out, D2) and pushes an access
 // snapshot (chat/types.ts) to it whenever who may read or post there changes.
 import { DurableObject } from "cloudflare:workers";
-import { CHANNEL_NAME_RE, dmTopic, MENTION_KEYWORDS, WORKSPACE_RE } from "@subetha/sdk/chat";
+import { CHANNEL_NAME_RE, dmTopic, memberTopic, MENTION_KEYWORDS, WORKSPACE_RE } from "@subetha/sdk/chat";
 import { tierFor, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
-import { ulid } from "@subetha/sdk/protocol";
+import { ULID_RE, ulid, type Envelope } from "@subetha/sdk/protocol";
 import { asResult, rpcError, type RpcResult } from "../errors.ts";
 import { accountTransportsOf, getAccount, recordTopic } from "../accounts.ts";
 import { deleteTopicAttachments } from "../attachments.ts";
 import { emojiTopic, uploadsTopic } from "../chat/media.ts";
 import { randomBase32, sha256Hex } from "../crypto.ts";
 import { topicStub } from "./topic.ts";
-import { CHAT_ROLES, MEMBER_KINDS, type ChatAccess, type ChatMemberInfo, type ChatRole, type MemberKind } from "../chat/types.ts";
-import type { Env, TopicMeta } from "../types.ts";
+import { CHAT_ROLES, MEMBER_KINDS, type ChatAccess, type ChatActivity, type ChatMemberInfo, type ChatRole, type MemberKind } from "../chat/types.ts";
+import type { Caller, Env, PublishInput, TopicMeta } from "../types.ts";
+import {
+  ATTENTION_SCHEMA, ATTENTION_TABLES, LEVELS, MAX_AHEAD_S, MAX_REMINDERS, MAX_SCHEDULED, REASON_PRIORITY, autoFollow, isFollowing, logActivity, markRead,
+  messageUrl, nextDue, notificationTitle, recipients, remindersIcs, setFollow, unreadFor,
+  type Level, type Reason, type ReminderView, type RoomUnread, type ScheduledView,
+} from "./workspace-attention.ts";
 
 const PRICES = prices as unknown as PriceTable;
 /** Phase 1 keeps every member in each public channel's snapshot, so workspaces are bounded. */
@@ -69,6 +74,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       CREATE INDEX IF NOT EXISTS room_members_account ON room_members(account);
       CREATE TABLE IF NOT EXISTS invites (id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL, role TEXT NOT NULL, kind TEXT NOT NULL, max_uses INTEGER, uses INTEGER NOT NULL DEFAULT 0, expires INTEGER, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS emoji (name TEXT PRIMARY KEY, file_id TEXT NOT NULL, file_name TEXT NOT NULL, type TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL);`);
+    this.sql.exec(ATTENTION_SCHEMA);
   }
 
   // ---------- helpers ----------
@@ -143,12 +149,12 @@ export class WorkspaceDO extends DurableObject<Env> {
     for (const { room } of rows) await this.syncRoom(room);
   }
 
-  private async createTopic(room: string, kind: "channel" | "dm") {
+  private async createTopic(room: string, kind: "channel" | "dm" | "member", member?: string) {
     const info = this.info();
     const acct = await getAccount(this.env, info.owner);
     const meta: TopicMeta = {
       name: this.topicOf(room), owner: info.owner, created_at: Date.now(), tier: tierFor(PRICES, acct?.topups_12mo_micros ?? 0),
-      policy: { chat: { workspace: `@${info.workspace}`, kind }, retention_s: CHAT_RETENTION_S },
+      policy: { chat: { workspace: `@${info.workspace}`, kind, ...(member ? { member } : {}) }, retention_s: CHAT_RETENTION_S },
     };
     const stub = topicStub(this.env, meta.name);
     const existing = await stub.getMeta();
@@ -222,6 +228,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       const info = this.info();
       const rooms = this.sql.exec<{ room: string }>("SELECT room FROM rooms").toArray();
       for (const { room } of rooms) await this.dropTopic(room);
+      for (const { topic } of this.sql.exec<{ topic: string }>("SELECT topic FROM inboxes").toArray()) await this.dropTopic(topic.slice(topic.indexOf("/") + 1));
       // Custom emoji and uploads not yet posted live outside the rooms' topics.
       await deleteTopicAttachments(this.env, emojiTopic(info.workspace));
       await deleteTopicAttachments(this.env, uploadsTopic(info.workspace));
@@ -230,8 +237,9 @@ export class WorkspaceDO extends DurableObject<Env> {
         this.env.DB.prepare("DELETE FROM chat_workspaces WHERE handle = ?").bind(info.workspace),
       ]);
       this.ctx.storage.transactionSync(() => {
-        for (const t of ["kv", "members", "rooms", "room_members", "invites", "emoji"]) this.sql.exec(`DELETE FROM ${t}`);
+        for (const t of ["kv", "members", "rooms", "room_members", "invites", "emoji", ...ATTENTION_TABLES]) this.sql.exec(`DELETE FROM ${t}`);
       });
+      await this.ctx.storage.deleteAlarm();
       return { deleted: true as const, topics: rooms.length };
     });
   }
@@ -411,11 +419,15 @@ export class WorkspaceDO extends DurableObject<Env> {
       if (m.account !== actor && !ADMIN.has(me.role)) throw rpcError("forbidden", "only admins remove members");
       if (m.role === "owner") throw rpcError("forbidden", "the owner can't leave; delete the workspace instead");
       const rooms = this.sql.exec<{ room: string }>("SELECT room FROM rooms WHERE private = 0 UNION SELECT room FROM room_members WHERE account = ?", m.account).toArray();
+      const inbox = this.sql.exec<{ topic: string }>("SELECT topic FROM inboxes WHERE account = ?", m.account).toArray()[0]?.topic;
       this.ctx.storage.transactionSync(() => {
         this.sql.exec("DELETE FROM members WHERE account = ?", m.account);
         this.sql.exec("DELETE FROM room_members WHERE account = ?", m.account);
+        for (const t of ["room_prefs", "read_cursors", "thread_follows", "notifications", "inboxes", "reminders", "scheduled"]) this.sql.exec(`DELETE FROM ${t} WHERE account = ?`, m.account);
       });
       await this.env.DB.prepare("DELETE FROM chat_members WHERE workspace = ? AND account_id = ?").bind(this.info().workspace, m.account).run();
+      // Their inbox, and the endpoints they routed it to, go with them.
+      if (inbox) await this.dropTopic(inbox.slice(inbox.indexOf("/") + 1));
       for (const { room } of rooms) await this.syncRoom(room);
       return { removed: true as const };
     });
@@ -495,6 +507,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       this.ctx.storage.transactionSync(() => {
         this.sql.exec("DELETE FROM room_members WHERE room = ?", r.room);
         this.sql.exec("DELETE FROM rooms WHERE room = ?", r.room);
+        for (const t of ["room_prefs", "read_cursors", "room_log", "thread_follows", "notifications", "scheduled"]) this.sql.exec(`DELETE FROM ${t} WHERE room = ?`, r.room);
       });
       return { deleted: true as const };
     });
@@ -591,9 +604,340 @@ export class WorkspaceDO extends DurableObject<Env> {
       return this.topicOf(this.visibleChannel(me, name).room);
     });
   }
+
+  // ---------- attention (spec/chat.md §8) ----------
+  /** A channel or DM the member can read: `c_<name>` or `d_<id>`. */
+  private readableRoom(me: MemberRecord, room: string): RoomRow {
+    const r = this.room(room);
+    if (!r || (r.kind === "channel" ? !this.canSee(me, r) : !this.inRoom(room, me.account))) throw rpcError("not_found", room.startsWith("c_") ? `no channel #${room.slice(2)}` : "no such DM");
+    return r;
+  }
+
+  private inboxCreating = new Map<string, Promise<string>>();
+  /** The member's inbox topic (`@ws/m-<handle>_inbox`), created on first use: read by them alone, published to by the relay. */
+  private async ensureInbox(m: MemberRecord): Promise<string> {
+    const known = this.sql.exec<{ topic: string }>("SELECT topic FROM inboxes WHERE account = ?", m.account).toArray()[0]?.topic;
+    if (known) return known;
+    let p = this.inboxCreating.get(m.account);
+    if (!p) {
+      p = (async () => {
+        const ws = this.info().workspace;
+        const topic = memberTopic(ws, m.handle);
+        const room = topic.slice(topic.indexOf("/") + 1);
+        await this.createTopic(room, "member", m.account);
+        const access: ChatAccess = { workspace: ws, room, kind: "member", private: true, archived: false, members: { [m.account]: { handle: m.handle, ...(m.name ? { name: m.name } : {}), role: m.role, kind: m.kind } } };
+        await topicStub(this.env, topic).setChatAccess(access);
+        this.sql.exec("INSERT OR IGNORE INTO inboxes (account, topic) VALUES (?, ?)", m.account, topic);
+        return topic;
+      })().finally(() => this.inboxCreating.delete(m.account));
+      this.inboxCreating.set(m.account, p);
+    }
+    return p;
+  }
+
+  /** The relay's publish to a member's inbox, paid by the workspace owner (D2). Returns the inbox message id. */
+  private async publishToInbox(m: MemberRecord, env: Omit<Envelope, "topic">, idem: string): Promise<string | null> {
+    const topic = await this.ensureInbox(m);
+    const owner = this.info().owner;
+    const caller: Caller = { accountId: owner, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
+    const input: PublishInput = {
+      envelope: { ...env, topic } as Envelope, caller, autoCreateOwner: null, chatSystem: true, idempotencyKey: idem, bodyHash: idem, dryRun: false,
+      route: { mode: "any", maxCost: null, deny: [], allow: null },
+    };
+    const r = await topicStub(this.env, topic).publish(input);
+    if (!r.ok) { console.error("chat inbox publish", topic, r.error); return null; }
+    return r.value.message.id ?? null;
+  }
+
+  /** Publishes one notification and records it for unread counts and ack-on-read. */
+  private async notify(m: MemberRecord, n: { reason: Reason; room: string; message_id: string; thread?: string; by?: string; text: string }) {
+    const r = this.room(n.room);
+    if (!r) return;
+    const ws = this.info().workspace;
+    const id = await this.publishToInbox(m, {
+      title: notificationTitle(n.reason, n.by, n.room),
+      message: n.text || "(no text)",
+      content_type: "text/plain",
+      priority: REASON_PRIORITY[n.reason],
+      tags: ["chat", n.reason],
+      click: messageUrl(this.env.BASE_URL, ws, n.room, n.message_id, n.thread),
+      chat: { v: 1, kind: "notify", reason: n.reason, room: n.room, target: n.message_id, ...(n.thread ? { thread: n.thread } : {}), ...(n.by ? { by: n.by } : {}) },
+    }, `n:${n.message_id}:${m.account}`);
+    if (id) this.sql.exec("INSERT OR IGNORE INTO notifications (account, inbox_id, room, message_id, thread, reason, time) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      m.account, id, n.room, n.message_id, n.thread ?? null, n.reason, Math.floor(Date.now() / 1000));
+  }
+
+  /** Acknowledges inbox messages (stopping their escalation). */
+  private async ackInbox(account: string, ids: string[]) {
+    if (!ids.length) return;
+    const topic = this.sql.exec<{ topic: string }>("SELECT topic FROM inboxes WHERE account = ?", account).toArray()[0]?.topic;
+    if (!topic) return;
+    const stub = topicStub(this.env, topic);
+    for (const id of ids) await stub.ack(id, "read").catch((e) => console.error("chat ack", topic, e));
+  }
+
+  /**
+   * Called by a room's topic after it stores a post, reply, system message or delete (never by
+   * a client): records unread state and thread follows, and notifies the members it concerns.
+   */
+  async onChatEvent(a: ChatActivity): Promise<void> {
+    if (!this.sql.exec("SELECT 1 FROM kv WHERE k = 'info'").toArray().length) return;
+    const r = this.room(a.room);
+    if (!r) return;
+    logActivity(this.sql, a);
+    if (a.kind !== "post" && a.kind !== "reply") return;
+    const root = a.kind === "reply" && a.thread ? a.thread : a.id;
+    const mentioned = a.mentions.map((h) => this.member(this.sql.exec<{ account: string }>("SELECT account FROM members WHERE handle = ?", h).toArray()[0]?.account ?? "")).filter((m): m is MemberRecord => !!m);
+    if (a.author) {
+      // Posting (or replying) follows the thread and means you've read up to there.
+      autoFollow(this.sql, a.room, root, [a.author]);
+      const seen = a.kind === "post" || a.broadcast ? markRead(this.sql, a.author, a.room, a.id) : markRead(this.sql, a.author, a.room, a.id, a.thread);
+      await this.ackInbox(a.author, seen);
+    }
+    const access = this.access(r);
+    const list = recipients(this.sql, a, {
+      roomKind: r.kind,
+      joined: this.sql.exec<{ account: string }>("SELECT account FROM room_members WHERE room = ?", a.room).toArray().map((x) => x.account),
+      canSee: (acct) => !!access.members[acct],
+      accountOf: (h) => this.sql.exec<{ account: string }>("SELECT account FROM members WHERE handle = ?", h).toArray()[0]?.account ?? null,
+    });
+    if (a.kind === "reply") autoFollow(this.sql, a.room, root, mentioned.filter((m) => !!access.members[m.account]).map((m) => m.account));
+    for (let i = 0; i < list.length; i += 16) {
+      await Promise.all(list.slice(i, i + 16).map(async ({ account, reason }) => {
+        const m = this.member(account);
+        if (!m) return;
+        try {
+          await this.notify(m, { reason, room: a.room, message_id: a.id, ...(a.kind === "reply" && a.thread ? { thread: a.thread } : {}), ...(a.handle ? { by: a.handle } : {}), text: a.text });
+        } catch (e) {
+          console.error("chat notify", a.room, account, e);
+        }
+      }));
+    }
+  }
+
+  /** The member's rooms with unread counts and levels, and their inbox topic (to subscribe to). */
+  async unreads(actor: string): Promise<RpcResult<{ inbox: string; rooms: (RoomUnread & { kind: "channel" | "dm"; channel?: string; dm?: string })[] }>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const inbox = await this.ensureInbox(me);
+      const rows = this.sql.exec<{ room: string; kind: "channel" | "dm"; name: string | null; joined_at: number }>(
+        "SELECT r.room, r.kind, r.name, rm.joined_at FROM rooms r JOIN room_members rm ON rm.room = r.room WHERE rm.account = ? ORDER BY r.kind, r.name, r.created_at", actor).toArray();
+      const u = unreadFor(this.sql, actor, rows.map((r) => ({ room: r.room, joinedAt: r.joined_at })));
+      return { inbox, rooms: u.map((x, i) => ({ ...x, kind: rows[i]!.kind, ...(rows[i]!.kind === "channel" ? { channel: rows[i]!.name! } : { dm: rows[i]!.room.slice(2) }) })) };
+    });
+  }
+
+  /** Marks a room read up to `id` (or, with `thread`, that thread), acknowledging the notifications it covers. */
+  async markRead(actor: string, room: string, id: string, thread?: string | null): Promise<RpcResult<{ acked: number }>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      this.readableRoom(me, room);
+      if (!ULID_RE.test(id) || (thread && !ULID_RE.test(thread))) throw rpcError("bad_request", "id and thread are message ids");
+      const ids = markRead(this.sql, actor, room, id.toUpperCase(), thread ? thread.toUpperCase() : undefined);
+      await this.ackInbox(actor, ids);
+      return { acked: ids.length };
+    });
+  }
+
+  /** follow (the default), mute (notified only for @-mentions of you) or ignore (no unreads, no notifications). */
+  async setLevel(actor: string, room: string, level: unknown): Promise<RpcResult<{ level: Level }>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      this.readableRoom(me, room);
+      if (!LEVELS.includes(level as Level)) throw rpcError("bad_request", "level must be follow, mute or ignore");
+      if (level === "follow") this.sql.exec("DELETE FROM room_prefs WHERE account = ? AND room = ?", actor, room);
+      else this.sql.exec("INSERT INTO room_prefs (account, room, level) VALUES (?, ?, ?) ON CONFLICT(account, room) DO UPDATE SET level = excluded.level", actor, room, level);
+      return { level: level as Level };
+    });
+  }
+
+  /** Follows or unfollows a thread (`root` is its first message); `on` omitted reads the state. */
+  async followThread(actor: string, room: string, root: string, on?: boolean): Promise<RpcResult<{ following: boolean }>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      this.readableRoom(me, room);
+      if (on !== undefined) setFollow(this.sql, room, root, actor, on);
+      return { following: isFollowing(this.sql, room, root, actor) };
+    });
+  }
+
+  // ---------- reminders and scheduled posts ----------
+  private when(o: { at?: unknown; in_s?: unknown }): number {
+    const now = Math.floor(Date.now() / 1000);
+    let at: number;
+    if (o.in_s !== undefined && o.at !== undefined) throw rpcError("bad_request", "pass at or in_s, not both");
+    if (o.in_s !== undefined) {
+      if (!Number.isInteger(o.in_s) || (o.in_s as number) < 0) throw rpcError("bad_request", "in_s must be a whole number of seconds ≥ 0");
+      at = now + (o.in_s as number);
+    } else if (typeof o.at === "number" && Number.isInteger(o.at)) at = o.at;
+    else if (typeof o.at === "string" && !Number.isNaN(Date.parse(o.at))) at = Math.floor(Date.parse(o.at) / 1000);
+    else throw rpcError("bad_request", "at (Unix seconds or an RFC 3339 time) or in_s is required");
+    if (at < now - 60) throw rpcError("bad_request", "that time has passed");
+    if (at > now + MAX_AHEAD_S) throw rpcError("bad_request", "at most a year ahead");
+    return Math.max(at, now);
+  }
+
+  private async rearm() {
+    const due = nextDue(this.sql);
+    if (due === null) await this.ctx.storage.deleteAlarm();
+    else await this.ctx.storage.setAlarm(Math.max(due * 1000, Date.now()));
+  }
+
+  private reminderView(r: Record<string, SqlStorageValue>): ReminderView {
+    return { id: r.id as string, at: r.at as number, text: r.text as string, room: (r.room as string | null) ?? null, message_id: (r.message_id as string | null) ?? null, created_at: r.created_at as number, state: r.state as ReminderView["state"], fired_at: (r.fired_at as number | null) ?? null };
+  }
+
+  async addReminder(actor: string, o: { at?: unknown; in_s?: unknown; text?: unknown; room?: string | null; message_id?: string | null }): Promise<RpcResult<ReminderView>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const at = this.when(o);
+      if (typeof o.text !== "string" || !o.text.trim() || [...o.text].length > 1000) throw rpcError("bad_request", "text must be 1–1000 characters");
+      if (o.room) this.readableRoom(me, o.room);
+      if (o.message_id && (!o.room || !ULID_RE.test(o.message_id))) throw rpcError("bad_request", "message_id needs its room");
+      if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM reminders WHERE account = ? AND state = 'pending'", actor).one().n >= MAX_REMINDERS) throw rpcError("conflict", `at most ${MAX_REMINDERS} pending reminders`);
+      const id = `rem_${ulid()}`;
+      const now = Math.floor(Date.now() / 1000);
+      this.sql.exec("INSERT INTO reminders (id, account, at, text, room, message_id, created_at, state) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')", id, actor, at, o.text, o.room ?? null, o.message_id?.toUpperCase() ?? null, now);
+      await this.rearm();
+      return this.reminderView(this.sql.exec("SELECT * FROM reminders WHERE id = ?", id).one());
+    });
+  }
+
+  async listReminders(actor: string, all = false): Promise<RpcResult<ReminderView[]>> {
+    return asResult(async () => {
+      this.requireMember(actor);
+      return this.sql.exec(`SELECT * FROM reminders WHERE account = ? ${all ? "" : "AND state = 'pending'"} ORDER BY at`, actor).toArray().map((r) => this.reminderView(r));
+    });
+  }
+
+  /** Changes a reminder's text or time; a new time on a fired reminder snoozes it (pending again). */
+  async updateReminder(actor: string, id: string, patch: { at?: unknown; in_s?: unknown; text?: unknown }): Promise<RpcResult<ReminderView>> {
+    return asResult(async () => {
+      this.requireMember(actor);
+      const r = this.sql.exec("SELECT * FROM reminders WHERE id = ? AND account = ?", id, actor).toArray()[0];
+      if (!r) throw rpcError("not_found", "no such reminder");
+      if (patch.text !== undefined && (typeof patch.text !== "string" || !patch.text.trim() || [...patch.text].length > 1000)) throw rpcError("bad_request", "text must be 1–1000 characters");
+      const at = patch.at !== undefined || patch.in_s !== undefined ? this.when(patch) : (r.at as number);
+      const state = patch.at !== undefined || patch.in_s !== undefined ? "pending" : (r.state as string);
+      this.sql.exec("UPDATE reminders SET at = ?, text = ?, state = ?, fired_at = CASE WHEN ? = 'pending' THEN NULL ELSE fired_at END WHERE id = ?", at, (patch.text as string | undefined) ?? (r.text as string), state, state, id);
+      await this.rearm();
+      return this.reminderView(this.sql.exec("SELECT * FROM reminders WHERE id = ?", id).one());
+    });
+  }
+
+  async deleteReminder(actor: string, id: string): Promise<RpcResult<{ deleted: true }>> {
+    return asResult(async () => {
+      this.requireMember(actor);
+      if (!this.sql.exec("SELECT 1 FROM reminders WHERE id = ? AND account = ?", id, actor).toArray().length) throw rpcError("not_found", "no such reminder");
+      this.sql.exec("DELETE FROM reminders WHERE id = ?", id);
+      await this.rearm();
+      return { deleted: true as const };
+    });
+  }
+
+  /** The member's pending reminders as an iCalendar feed. */
+  async remindersCalendar(actor: string): Promise<RpcResult<string>> {
+    return asResult(async () => {
+      this.requireMember(actor);
+      const ws = this.info().workspace;
+      const list = this.sql.exec("SELECT * FROM reminders WHERE account = ? AND state = 'pending' ORDER BY at", actor).toArray().map((r) => this.reminderView(r));
+      return remindersIcs(ws, list, (r) => (r.room && r.message_id ? messageUrl(this.env.BASE_URL, ws, r.room, r.message_id) : r.room ? `${this.env.BASE_URL}/chat/@${ws}/${r.room.startsWith("c_") ? r.room.slice(2) : `~${r.room.slice(2)}`}` : null));
+    });
+  }
+
+  private scheduledView(r: Record<string, SqlStorageValue>): ScheduledView {
+    const body = JSON.parse(r.body as string) as Envelope;
+    return { id: r.id as string, room: r.room as string, at: r.at as number, message: body.message ?? "", created_at: r.created_at as number, state: r.state as ScheduledView["state"], message_id: (r.message_id as string | null) ?? null, error: (r.error as string | null) ?? null };
+  }
+
+  /** Holds a post (already checked by a dry run) to publish as its author at `at`. */
+  async schedulePost(actor: string, o: { room: string; at?: unknown; in_s?: unknown; envelope: Envelope }): Promise<RpcResult<ScheduledView>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      this.readableRoom(me, o.room);
+      const at = this.when(o);
+      if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM scheduled WHERE account = ? AND state = 'pending'", actor).one().n >= MAX_SCHEDULED) throw rpcError("conflict", `at most ${MAX_SCHEDULED} scheduled messages`);
+      const id = `sched_${ulid()}`;
+      this.sql.exec("INSERT INTO scheduled (id, account, room, at, body, created_at, state) VALUES (?, ?, ?, ?, ?, ?, 'pending')", id, actor, o.room, at, JSON.stringify(o.envelope), Math.floor(Date.now() / 1000));
+      await this.rearm();
+      return this.scheduledView(this.sql.exec("SELECT * FROM scheduled WHERE id = ?", id).one());
+    });
+  }
+
+  async listScheduled(actor: string, all = false): Promise<RpcResult<ScheduledView[]>> {
+    return asResult(async () => {
+      this.requireMember(actor);
+      return this.sql.exec(`SELECT * FROM scheduled WHERE account = ? ${all ? "" : "AND state = 'pending'"} ORDER BY at`, actor).toArray().map((r) => this.scheduledView(r));
+    });
+  }
+
+  async cancelScheduled(actor: string, id: string): Promise<RpcResult<ScheduledView>> {
+    return asResult(async () => {
+      this.requireMember(actor);
+      const r = this.sql.exec("SELECT * FROM scheduled WHERE id = ? AND account = ?", id, actor).toArray()[0];
+      if (!r) throw rpcError("not_found", "no such scheduled message");
+      if (r.state !== "pending") throw rpcError("conflict", `already ${r.state as string}`);
+      this.sql.exec("UPDATE scheduled SET state = 'canceled' WHERE id = ?", id);
+      await this.rearm();
+      return this.scheduledView(this.sql.exec("SELECT * FROM scheduled WHERE id = ?", id).one());
+    });
+  }
+
+  /** Fires due reminders (to the member's inbox) and publishes due scheduled posts (as their authors). */
+  override async alarm() {
+    if (!this.sql.exec("SELECT 1 FROM kv WHERE k = 'info'").toArray().length) return;
+    const now = Math.floor(Date.now() / 1000);
+    const ws = this.info().workspace;
+    for (const r of this.sql.exec("SELECT * FROM reminders WHERE state = 'pending' AND at <= ? ORDER BY at LIMIT 50", now).toArray()) {
+      const m = this.member(r.account as string);
+      this.sql.exec("UPDATE reminders SET state = 'fired', fired_at = ? WHERE id = ?", now, r.id);
+      if (!m) continue;
+      try {
+        const room = r.room as string | null, msg = r.message_id as string | null;
+        const inboxId = await this.publishToInbox(m, {
+          title: notificationTitle("reminder", undefined, room ?? ""), message: r.text as string, content_type: "text/plain", priority: REASON_PRIORITY.reminder, tags: ["chat", "reminder"],
+          ...(room ? { click: msg ? messageUrl(this.env.BASE_URL, ws, room, msg) : `${this.env.BASE_URL}/chat/@${ws}/${room.startsWith("c_") ? room.slice(2) : `~${room.slice(2)}`}` } : {}),
+          chat: { v: 1, kind: "notify", reason: "reminder", reminder: r.id as string, ...(room ? { room } : {}), ...(msg ? { target: msg } : {}) },
+        }, `r:${r.id as string}:${r.at as number}`);
+        if (inboxId) {
+          this.sql.exec("UPDATE reminders SET inbox_id = ? WHERE id = ?", inboxId, r.id);
+          this.sql.exec("INSERT OR IGNORE INTO notifications (account, inbox_id, room, message_id, thread, reason, time) VALUES (?, ?, ?, ?, NULL, 'reminder', ?)", m.account, inboxId, room ?? "", msg ?? "", now);
+        }
+      } catch (e) {
+        console.error("chat reminder", r.id, e);
+      }
+    }
+    for (const s of this.sql.exec("SELECT * FROM scheduled WHERE state = 'pending' AND at <= ? ORDER BY at LIMIT 20", now).toArray()) {
+      const id = s.id as string;
+      const m = this.member(s.account as string);
+      // A retried alarm publishes again with the same idempotency key, so nothing posts twice.
+      if (!m) { this.sql.exec("UPDATE scheduled SET state = 'failed', error = 'no longer a member' WHERE id = ?", id); continue; }
+      const envelope = JSON.parse(s.body as string) as Envelope;
+      const caller: Caller = { accountId: m.account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
+      let error: string | null = null;
+      try {
+        const r = await topicStub(this.env, envelope.topic).publish({ envelope, caller, autoCreateOwner: null, chatWorkspace: true, idempotencyKey: `sched:${id}`, bodyHash: id, dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null } });
+        if (r.ok) this.sql.exec("UPDATE scheduled SET state = 'sent', message_id = ? WHERE id = ?", r.value.message.id ?? null, id);
+        else error = r.error.message ?? r.error.code;
+      } catch (e) {
+        error = e instanceof Error ? e.message : String(e);
+      }
+      if (error !== null) {
+        this.sql.exec("UPDATE scheduled SET state = 'failed', error = ? WHERE id = ?", error, id);
+        const room = s.room as string;
+        await this.publishToInbox(m, {
+          title: `Your scheduled message to ${room.startsWith("c_") ? `#${room.slice(2)}` : "a direct message"} wasn't sent`, message: error, content_type: "text/plain",
+          priority: 4, tags: ["chat", "scheduled", "warning"], chat: { v: 1, kind: "notify", reason: "scheduled", room, scheduled: id },
+        }, `s:${id}`).catch((e) => console.error("chat scheduled notice", id, e));
+      }
+    }
+    await this.rearm();
+  }
 }
 
-export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "join" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji">;
+export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "join" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
+  | "onChatEvent" | "unreads" | "markRead" | "setLevel" | "followThread" | "addReminder" | "listReminders" | "updateReminder" | "deleteReminder" | "remindersCalendar"
+  | "schedulePost" | "listScheduled" | "cancelScheduled">;
 
 export function workspaceStub(env: Env, workspace: string): WorkspaceRpc {
   return env.WORKSPACE.get(env.WORKSPACE.idFromName(workspace)) as unknown as WorkspaceRpc;

@@ -331,3 +331,93 @@ only reflect it.
 `https://<host>/chat/@<ws>/<channel>` links a channel, `…/<channel>/<ID>` a message, and
 `…/<channel>/<ID>?reply=<ID>` a reply in its thread. IDs are upper-cased. In message text the same
 targets are `#channel` and `#channel/ID` (§4.2), and `subetha:@ws/c_channel#ID` in native apps.
+
+## 8. Attention
+
+Unreads, notifications, reminders and scheduled posts. The workspace keeps this state for each
+member (one WorkspaceDO per workspace); channel and DM topics tell it about every stored post,
+reply, system message and delete. REST paths are under `/v1/chat/{ws}` (OpenAPI tag `chat`).
+
+### 8.1 Levels and unreads
+
+Each member has a level per room: `follow` (the default), `mute` or `ignore`
+(`PUT …/channels/{c}/level`, `…/dms/{dm}/level`, `{"level": …}`).
+
+| Level | Unread count | Notified for |
+|---|---|---|
+| `follow` | yes | `@handle`, `@here`/`@channel`/`@everyone`, DMs, followed threads |
+| `mute` | yes | `@handle` only |
+| `ignore` | no | nothing |
+
+`GET /me/unreads` returns the member's inbox topic and, for each channel they joined and each DM:
+`unread` (main-list messages — posts, broadcast replies and system messages — after their read
+cursor, not their own), `mentions` (unacknowledged `dm`, `mention` and `channel` notifications),
+`threads` (unacknowledged `thread` notifications), `last_read`, `last_id` and `level`. A room
+never read counts from when the member joined it. Deleted messages stop counting.
+
+`PUT …/read` `{"id": ID}` moves the read cursor forward (never back) and acknowledges the
+notifications about main-list messages up to `ID`; with `"thread": ROOT` it acknowledges that
+thread's notifications up to `ID` instead and leaves the cursor. Posting in a room marks it read
+up to the post; replying marks the thread read.
+
+### 8.2 Notifications and thread follows
+
+A post or reply notifies each member once, for the strongest reason: `dm` (every message in a DM
+they're in), `mention` (`@handle`, if they can read the room), `channel` (`@here`, `@channel`,
+`@everyone`: the room's joined members) and `thread` (a reply in a thread they follow). Never the
+author; levels apply as in §8.1. Members follow a thread when they start it, reply in it or are
+`@`-mentioned in a reply; `PUT|DELETE …/messages/{id}/follow` follows or unfollows the thread
+`id` starts or belongs to (`GET` reads it).
+
+A notification is a message the relay publishes to the member's **inbox topic**
+`@ws/m-<handle>_inbox` (spec/protocol.md naming): only that member can read it, nobody can
+publish to it, and `from` is `{"handle": "chat", "name": "SubEtha Chat", "kind": "gateway"}`.
+
+```json
+{ "topic": "@acme/m-bob_inbox", "title": "@alice mentioned you in #general",
+  "message": "@bob can you look?", "content_type": "text/plain", "priority": 4,
+  "tags": ["chat", "mention"], "click": "https://subetha.org/chat/@acme/general/01JD…",
+  "chat": { "v": 1, "kind": "notify", "reason": "mention", "room": "c_general",
+            "target": "01JD…", "by": "alice" } }
+```
+
+`title`s: `@x sent you a direct message`, `@x mentioned you in #c`, `@x notified #c`,
+`@x replied to a thread in #c`, `Reminder`. `message` is the plain text (at most 500
+characters; `(encrypted message)` for E2EE). `dm`, `mention` and `reminder` are priority 4;
+`channel` and `thread` 3 (default). `chat.thread` is set for replies, and `click` is the
+permalink (§7; DMs use `/chat/@ws/~<id>/…`). Reading the message (§8.1) acknowledges the inbox
+message, which stops any escalation step not yet sent.
+
+### 8.3 Routing
+
+The member routes their inbox with ordinary subscriptions (`POST /v1/subscriptions` with their
+own endpoint, `after_s`, `min_priority`), as for any topic: for example browser push at once and
+SMS after five minutes unread for priority ≥ 4. Only the member may route their inbox — not even
+the workspace owner, whose account owns the topic. The owner pays for publishing notifications
+and for free transports; **SMS, voice and WhatsApp to the member's own endpoints are paid by the
+member** (each reservation is made on their account). Mechanism `paid_escalation` (§6) is
+enforced from Phase 5.
+
+### 8.4 Reminders
+
+`POST /me/reminders` with `text` and `at` (Unix seconds or RFC 3339) or `in_s`; with
+`channel`/`dm` and `message_id` it is about a message the member can read, and `text` defaults to
+that message's plain text. At `at` the relay publishes a `reason: "reminder"` notification
+(`chat.reminder` is its id). `GET /me/reminders` lists pending ones (`?all=1` also fired ones),
+`PATCH /me/reminders/{id}` changes the text or time (a new time on a fired reminder snoozes it),
+`DELETE` removes it. Reminders are at most a year ahead, 200 pending per member; each is charged
+`scheduled_publish` when created.
+
+`GET /me/reminders.ics` is the pending reminders as an iCalendar feed (RFC 5545): one `VEVENT`
+with a display alarm per reminder, `URL` set to the message's permalink. Calendar apps pass the
+credential as `?auth=` (base64url of `Bearer <token>`).
+
+### 8.5 Scheduled posts
+
+A post with `send_at` (Unix seconds or RFC 3339) or `delay_s` is held instead of published:
+`202` with `{id, room, at, message, state: "pending"}`. It is text only (no attachments), checked
+by a dry run when scheduled, and charged `scheduled_publish` then; at `send_at` it is published
+as the author, with the normal publish price. If that fails (the author left, the channel was
+archived) the post is marked `failed` with the reason and the author gets a `reason: "scheduled"`
+notification. `GET /me/scheduled` (`?all=1`) lists them; `DELETE /me/scheduled/{id}` cancels a
+pending one. At most 100 pending per member.

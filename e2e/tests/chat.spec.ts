@@ -1,8 +1,9 @@
 // SubEtha Chat (apps/chat). Phase 2 exit: two people chat, reply in a thread and link a message,
 // each in their own browser, with live updates between them. Phase 3 exit: upload a video and
-// react with a custom emoji.
+// react with a custom emoji. Phase 4 exit: an unread mention escalates to SMS, and reading it in
+// the app stops the escalation.
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { auth, bootstrap, type DevAccount } from "./helpers.ts";
+import { auth, bootstrap, callsTo, verifiedPhone, type DevAccount } from "./helpers.ts";
 
 async function chatAs(browser: Browser, who: DevAccount): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
@@ -214,6 +215,60 @@ test("upload a video and react with a custom emoji", async ({ browser, request }
   await expect(aliceDemo.locator('.reaction img.emoji.custom[alt=":shipit:"]')).toBeVisible();
   await expect(aliceDemo.locator(".reaction")).toHaveText(" 1");
   await expect(demo.locator(".reaction.mine")).toBeVisible();
+});
+
+test("an unread mention escalates to SMS; reading it in the app stops the escalation", async ({ browser, request }) => {
+  test.setTimeout(90_000);
+  const alice = await bootstrap(request, 5);
+  const bob = await bootstrap(request, 5);
+  const ws = alice.handle;
+  expect((await request.post("/v1/chat/workspaces", { headers: auth(alice.token), data: {} })).status()).toBe(201);
+  const invite = (await (await request.post(`/v1/chat/${ws}/invites`, { headers: auth(alice.token), data: {} })).json()) as { code: string };
+  expect((await request.post(`/v1/chat/${ws}/join`, { headers: auth(bob.token), data: { code: invite.code } })).status()).toBe(201);
+  expect((await request.post(`/v1/chat/${ws}/channels`, { headers: auth(alice.token), data: { name: "random" } })).status()).toBe(201);
+  expect((await request.post(`/v1/chat/${ws}/channels/random/members`, { headers: auth(bob.token), data: {} })).status()).toBe(201);
+  const phone = await verifiedPhone(request, bob.token, "sms");
+
+  // Bob routes his notifications to his phone, after a minute unread, in the app.
+  const b = await chatAs(browser, bob);
+  await b.goto(`/chat/@${ws}/random`);
+  await expect(b.locator("#roomTitle")).toHaveText("#random");
+  await b.locator("#notificationsBtn").click();
+  await b.locator("#routeEndpoint").selectOption({ label: `SMS ${(await (await request.get("/v1/endpoints", { headers: auth(bob.token) })).json() as { endpoints: { id: string; address: string }[] }).endpoints.find((e) => e.id === phone.id)!.address}` });
+  await b.locator("#routeDelay").selectOption("60");
+  await b.locator("#routePriority").selectOption("4");
+  await b.locator("#routeAdd").click();
+  await expect(b.locator("#inboxRoutes li")).toContainText("after 1 minute unread");
+  // (A shorter wait keeps the test quick.)
+  const subs = (await (await request.get("/v1/subscriptions", { headers: auth(bob.token) })).json()) as { subscriptions: { id: string; topic: string }[] };
+  const route = subs.subscriptions.find((x) => x.topic === `@${ws}/m-${bob.handle}_inbox`)!;
+  expect((await request.patch(`/v1/subscriptions/${route.id}`, { headers: auth(bob.token), data: { after_s: 8 } })).ok()).toBe(true);
+  await b.getByRole("link", { name: "#random" }).click();
+  await expect(b.locator("#roomTitle")).toHaveText("#random");
+
+  // A mention Bob doesn't read reaches his phone; the app marks #general unread meanwhile.
+  const post = async (text: string) => (await (await request.post(`/v1/chat/${ws}/channels/general/messages`, { headers: auth(alice.token), data: { message: text } })).json()) as { id: string };
+  await post(`@${bob.handle} the deploy is broken`);
+  const general = b.locator(".rooms a", { hasText: "general" });
+  await expect(general).toHaveClass(/unread/);
+  await expect(general.locator(".badge-count")).toHaveText("1");
+  await expect.poll(async () => (await callsTo(request, phone.number)).filter((c) => c.body?.includes("the deploy is broken")).length, { timeout: 40_000 }).toBe(1);
+
+  // The next one he reads in the app before the minute is up: nothing is sent.
+  await post(`@${bob.handle} rolled back, all good`);
+  await expect(general.locator(".badge-count")).toHaveText("2");
+  await general.click();
+  await expect(message(b, ".main", "rolled back")).toBeVisible();
+  await expect(general).not.toHaveClass(/unread/);
+  await expect(general.locator(".badge-count")).toHaveCount(0);
+  const inbox = (await (await request.get(`/@${ws}/m-${bob.handle}_inbox/json?poll=1&since=all`, { headers: auth(bob.token) })).text()).trim().split("\n").map((l) => JSON.parse(l) as { id: string; message?: string });
+  const second = inbox.find((m) => m.message?.includes("rolled back"))!;
+  const traceUrl = `/v1/traces/${second.id}?topic=${encodeURIComponent(`@${ws}/m-${bob.handle}_inbox`)}`;
+  await expect.poll(async () => {
+    const t = (await (await request.get(traceUrl, { headers: auth(alice.token) })).json()) as { events?: { result?: string }[] };
+    return (t.events ?? []).some((e) => e.result === "skipped: acked");
+  }, { timeout: 40_000 }).toBe(true);
+  expect((await callsTo(request, phone.number)).filter((c) => c.body?.includes("rolled back"))).toHaveLength(0);
 });
 
 test("chat deep links need a sign-in and come back after it", async ({ page }) => {

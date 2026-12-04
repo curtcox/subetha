@@ -3,8 +3,8 @@
 // topic (so tokens, DBA grants, idempotency and pricing work as for any publish), and history is
 // read from the topic's chat projection.
 import type { Context, Hono } from "hono";
-import { CHAT_MARKDOWN, CUSTOM_EMOJI_RE, WORKSPACE_RE, isReaction, isSystemShortcode } from "@subetha/sdk/chat";
-import { ULID_RE, ulid, type Envelope } from "@subetha/sdk/protocol";
+import { CHAT_MARKDOWN, CUSTOM_EMOJI_RE, WORKSPACE_RE, isReaction, isSystemShortcode, parse, toPlainText } from "@subetha/sdk/chat";
+import { ULID_RE, ulid, validateEnvelope, type Envelope } from "@subetha/sdk/protocol";
 import { audit, getAccount } from "../accounts.ts";
 import { actorOf, callerOf, requireAccount, requireTopics, scopeAllows } from "../auth.ts";
 import { requireDbaGrant } from "../dba.ts";
@@ -61,6 +61,12 @@ function roomTopic(c: C, ws: string): string {
   const dm = c.req.param("dm")!;
   if (!/^[a-z2-7]{26}$/.test(dm)) throw new ApiError("not_found", "no such DM");
   return `@${ws}/d_${dm}`;
+}
+
+/** The WorkspaceDO's name for the room a route names: `c_<name>` or `d_<id>`. */
+function roomName(c: C, ws: string): string {
+  const t = roomTopic(c, ws);
+  return t.slice(t.indexOf("/") + 1);
 }
 
 function messageId(c: C): string {
@@ -293,6 +299,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     const workspace = wsParam(c);
     const topic = roomTopic(c, workspace);
     const b = await body(c);
+    if (b.send_at !== undefined || b.delay_s !== undefined) return await schedule(c, p, workspace, topic, b);
     const thread = b.thread === undefined || b.thread === null ? undefined : String(b.thread).toUpperCase();
     // Attachments naming the poster's uploads become the stored files (chat/media.ts).
     const up = p.kind === "anonymous" ? { attachments: b.attachments as Envelope["attachments"], ids: [], bytes: 0 } : await resolveUploads(c.env, workspace, requireAccount(p), b.attachments);
@@ -310,6 +317,35 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
       ...(b.tags !== undefined ? { tags: b.tags as string[] } : {}),
       chat: thread ? { v: 1, kind: "reply", thread, ...(b.broadcast ? { broadcast: true } : {}) } : { v: 1, kind: "post" },
     }, { ids: up.ids, bytes: up.bytes });
+  };
+  /**
+   * A post held for later (spec/chat.md §8.5): text only, checked now by a dry run, charged
+   * scheduled_publish, then published as the caller by the workspace at `send_at`.
+   */
+  const schedule = async (c: C, p: Principal, workspace: string, topic: string, b: Record<string, unknown>) => {
+    const id = requireReader(p, workspace);
+    if (p.kind === "token" && !scopeAllows(p.scopes, "publish", topic)) throw new ApiError("forbidden", "token lacks publish scope for this topic");
+    requireDbaGrant(p, "publish", topic);
+    if (b.attachments !== undefined || b.attachment !== undefined) throw new ApiError("bad_request", "scheduled messages are text only (no attachments)");
+    if (b.send_at !== undefined && b.delay_s !== undefined) throw new ApiError("bad_request", "pass send_at or delay_s, not both");
+    const thread = b.thread === undefined || b.thread === null ? undefined : String(b.thread).toUpperCase();
+    const envelope: Envelope = {
+      topic,
+      content_type: (b.content_type as Envelope["content_type"]) ?? CHAT_MARKDOWN,
+      ...(b.message !== undefined ? { message: b.message as string } : {}),
+      ...(b.title !== undefined ? { title: b.title as string } : {}),
+      ...(b.priority !== undefined ? { priority: b.priority as Envelope["priority"] } : {}),
+      ...(b.tags !== undefined ? { tags: b.tags as string[] } : {}),
+      chat: thread ? { v: 1, kind: "reply", thread, ...(b.broadcast ? { broadcast: true } : {}) } : { v: 1, kind: "post" },
+    };
+    const problems = validateEnvelope(envelope);
+    if (problems.length) throw new ApiError("invalid_message", problems.join("; "));
+    // The dry run checks membership, the room and the event as a real publish would.
+    unwrap(await topicStub(c.env, topic).publish({ envelope, caller: callerOf(p), autoCreateOwner: null, chatWorkspace: true, idempotencyKey: null, bodyHash: "", dryRun: true, route: ROUTE }));
+    if (c.req.query("dry_run") === "1") return c.json({ dry_run: true, operation: "schedule" });
+    await meter(c, id, p, "scheduled_publish");
+    const view = unwrap(await workspaceStub(c.env, workspace).schedulePost(id, { room: topic.slice(topic.indexOf("/") + 1), ...(b.send_at !== undefined ? { at: b.send_at } : { in_s: b.delay_s }), envelope }));
+    return c.json(view, 202);
   };
   const edit = async (c: C) => {
     const b = await body(c);
@@ -413,6 +449,111 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     }
     await c.env.CACHE.put(key, JSON.stringify(preview), { expirationTtl: preview.unavailable ? 3600 : 86400 });
     return c.json(preview);
+  });
+
+  // ---------- attention: unreads, levels, follows, reminders, scheduled (spec/chat.md §8) ----------
+  app.get("/v1/chat/:ws/me/unreads", async (c) => {
+    const { p, id } = await member(c);
+    await meter(c, id, p);
+    return c.json(unwrap(await ws(c).unreads(id)));
+  });
+
+  const markRead = async (c: C) => {
+    const { p, id } = await member(c);
+    const b = await body(c);
+    if (typeof b.id !== "string" || !ULID_RE.test(b.id)) throw new ApiError("bad_request", "id (the last message read) is required");
+    if (b.thread !== undefined && b.thread !== null && (typeof b.thread !== "string" || !ULID_RE.test(b.thread))) throw new ApiError("bad_request", "thread must be a message id");
+    await meter(c, id, p);
+    return c.json(unwrap(await ws(c).markRead(id, roomName(c, wsParam(c)), b.id, (b.thread as string | undefined) ?? null)));
+  };
+  app.put("/v1/chat/:ws/channels/:c/read", markRead);
+  app.put("/v1/chat/:ws/dms/:dm/read", markRead);
+
+  const setLevel = async (c: C) => {
+    const { p, id } = await member(c);
+    const b = await body(c);
+    await meter(c, id, p);
+    return c.json(unwrap(await ws(c).setLevel(id, roomName(c, wsParam(c)), b.level)));
+  };
+  app.put("/v1/chat/:ws/channels/:c/level", setLevel);
+  app.put("/v1/chat/:ws/dms/:dm/level", setLevel);
+
+  /** Follow state of the thread a message starts or belongs to. */
+  const follow = (on: boolean | undefined) => async (c: C) => {
+    const { p, id } = await member(c);
+    const topic = roomTopic(c, wsParam(c));
+    await meter(c, id, p);
+    const m = unwrap(await topicStub(c.env, topic).chatMessage(callerOf(p), messageId(c)));
+    const root = m.thread ?? m.id;
+    return c.json({ thread: root, ...unwrap(await ws(c).followThread(id, roomName(c, wsParam(c)), root, on)) });
+  };
+  app.get("/v1/chat/:ws/channels/:c/messages/:id/follow", follow(undefined));
+  app.get("/v1/chat/:ws/dms/:dm/messages/:id/follow", follow(undefined));
+  app.put("/v1/chat/:ws/channels/:c/messages/:id/follow", follow(true));
+  app.put("/v1/chat/:ws/dms/:dm/messages/:id/follow", follow(true));
+  app.delete("/v1/chat/:ws/channels/:c/messages/:id/follow", follow(false));
+  app.delete("/v1/chat/:ws/dms/:dm/messages/:id/follow", follow(false));
+
+  app.get("/v1/chat/:ws/me/reminders", async (c) => {
+    const { p, id } = await member(c);
+    await meter(c, id, p);
+    return c.json({ reminders: unwrap(await ws(c).listReminders(id, c.req.query("all") === "1")) });
+  });
+
+  app.post("/v1/chat/:ws/me/reminders", async (c) => {
+    const { p, id } = await member(c);
+    const workspace = wsParam(c);
+    const b = await body(c);
+    let room: string | null = null;
+    if (typeof b.channel === "string") room = `c_${b.channel.replace(/^#/, "")}`;
+    else if (typeof b.dm === "string") room = `d_${b.dm.replace(/^~/, "")}`;
+    let text = b.text;
+    let messageIdOf: string | null = null;
+    if (b.message_id !== undefined) {
+      if (!room || typeof b.message_id !== "string" || !ULID_RE.test(b.message_id)) throw new ApiError("bad_request", "message_id needs channel or dm");
+      // The message must be one the member can read; its text is the default reminder.
+      const m = unwrap(await topicStub(c.env, `@${workspace}/${room}`).chatMessage(callerOf(p), b.message_id.toUpperCase()));
+      messageIdOf = m.id;
+      if (text === undefined) {
+        const plain = m.enc !== undefined ? "" : m.content_type === "text/plain" ? (m.message ?? "") : toPlainText(parse(m.message ?? ""));
+        const where = room.startsWith("c_") ? `#${room.slice(2)}` : "a direct message";
+        text = plain ? `${[...plain].length > 200 ? [...plain].slice(0, 199).join("") + "…" : plain}` : `A message in ${where}`;
+      }
+    }
+    await meter(c, id, p, "scheduled_publish");
+    return c.json(unwrap(await ws(c).addReminder(id, { at: b.at, in_s: b.in_s, text, room, message_id: messageIdOf })), 201);
+  });
+
+  app.patch("/v1/chat/:ws/me/reminders/:rid", async (c) => {
+    const { p, id } = await member(c);
+    const b = await body(c);
+    await meter(c, id, p);
+    return c.json(unwrap(await ws(c).updateReminder(id, c.req.param("rid"), { at: b.at, in_s: b.in_s, text: b.text })));
+  });
+
+  app.delete("/v1/chat/:ws/me/reminders/:rid", async (c) => {
+    const { p, id } = await member(c);
+    await meter(c, id, p);
+    return c.json(unwrap(await ws(c).deleteReminder(id, c.req.param("rid"))));
+  });
+
+  /** Calendar apps fetch this with the credential in `?auth=` (spec §6.2). */
+  app.get("/v1/chat/:ws/me/reminders.ics", async (c) => {
+    const { p, id } = await member(c);
+    await meter(c, id, p);
+    return c.body(unwrap(await ws(c).remindersCalendar(id)), 200, { "content-type": "text/calendar; charset=utf-8", "cache-control": "private, max-age=300" });
+  });
+
+  app.get("/v1/chat/:ws/me/scheduled", async (c) => {
+    const { p, id } = await member(c);
+    await meter(c, id, p);
+    return c.json({ scheduled: unwrap(await ws(c).listScheduled(id, c.req.query("all") === "1")) });
+  });
+
+  app.delete("/v1/chat/:ws/me/scheduled/:sid", async (c) => {
+    const { p, id } = await member(c);
+    await meter(c, id, p);
+    return c.json(unwrap(await ws(c).cancelScheduled(id, c.req.param("sid"))));
   });
 
   app.get("/v1/chat/:ws/channels/:c/messages", history);

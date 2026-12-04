@@ -26,6 +26,16 @@ export const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and
   subetha chat upload WS FILE                     upload a file to attach to a later post
   subetha chat emoji WS | emoji add WS NAME FILE | emoji remove WS NAME   custom emoji
 
+  Attention (WHEN is 30s, 10m, 2h, 1d, an RFC 3339 time or Unix seconds):
+  subetha chat unreads WS                         unread counts, mentions, levels, your inbox topic
+  subetha chat read ROOM ID [--thread ID]         mark read up to ID (acknowledges notifications)
+  subetha chat level ROOM follow|mute|ignore
+  subetha chat follow ROOM ID [--remove]          follow (or stop following) a message's thread
+  subetha chat remind WS WHEN [TEXT] [--room ROOM [--message ID]]
+  subetha chat reminders WS [--all] | reminder snooze WS ID WHEN | reminder delete WS ID
+  subetha chat post ROOM MESSAGE --at WHEN        schedule a post (text only)
+  subetha chat scheduled WS [--all] | scheduled cancel WS ID
+
   MESSAGE defaults to stdin (or is empty with --file). Messages are SubEtha Markdown unless --plain.`;
 
 type Flags = Record<string, string | true>;
@@ -41,6 +51,17 @@ export function parseRoom(ref: string | undefined): { ws: string; room: ChatRoom
   const [, ws, channel, dm] = m as unknown as [string, string, string | undefined, string | undefined];
   return channel ? { ws, room: { channel }, topic: `@${ws}/c_${channel}` } : { ws, room: { dm: dm! }, topic: `@${ws}/d_${dm}` };
 }
+
+/** WHEN: `30s`, `10m`, `2h`, `1d`, an RFC 3339 time or Unix seconds. */
+export function parseWhen(s: string | undefined): { in_s: number } | { at: number | string } {
+  const d = s ? /^(\d+)([smhd])$/.exec(s) : null;
+  if (d) return { in_s: Number(d[1]) * { s: 1, m: 60, h: 3600, d: 86400 }[d[2] as "s"] };
+  if (s && /^\d{9,}$/.test(s)) return { at: Number(s) };
+  if (s && !Number.isNaN(Date.parse(s))) return { at: s };
+  throw new Error(`expected a time like 30m, 2h, 1d or 2026-12-24T09:00:00Z, got ${JSON.stringify(s ?? "")}`);
+}
+
+const when = (t: number) => new Date(t * 1000).toISOString().replace(/:\d{2}\.\d{3}Z$/, "Z").replace("T", " ");
 
 const hhmm = (t: number) => new Date(t * 1000).toISOString().slice(11, 16);
 
@@ -159,6 +180,13 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
         attachments.push({ name: u.name, url: u.url, type: u.type, size: u.size, ...(u.width ? { width: u.width, height: u.height } : {}) });
       }
       const message = attachments.length && !pos.length ? "" : await text();
+      if (str("at")) {
+        if (attachments.length) throw new Error("scheduled posts are text only");
+        const w = parseWhen(str("at"));
+        const sch = await chat.schedule(ws, room, message, "in_s" in w ? { delay_s: w.in_s } : { send_at: w.at }, { ...(thread ? { thread } : {}), broadcast: !!flags.broadcast, contentType });
+        io.out(flags.json ? JSON.stringify(sch) : `scheduled ${sch.id} for ${when(sch.at)}`);
+        return 0;
+      }
       const m = await chat.post(ws, room, message, { ...(thread ? { thread } : {}), broadcast: !!flags.broadcast, contentType, ...(attachments.length ? { attachments } : {}), ...(str("idem") ? { idempotencyKey: str("idem") } : {}) });
       io.out(flags.json ? JSON.stringify(m) : `posted ${m.id}`);
       return 0;
@@ -231,6 +259,71 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
         if (flags.json) json(emoji);
         else for (const e of emoji) io.out(`:${e.name}:  ${e.url}`);
       }
+      return 0;
+    }
+    case "unreads": {
+      const u = await chat.unreads(need(pos.shift(), "unreads WS"));
+      if (flags.json) { json(u); return 0; }
+      for (const r of u.rooms) {
+        const name = r.channel ? `#${r.channel}` : `dm:${r.dm}`;
+        const bits = [r.unread ? `${r.unread} unread` : "", r.mentions ? `${r.mentions} mentions` : "", r.threads ? `${r.threads} thread replies` : "", r.level !== "follow" ? r.level : ""].filter(Boolean);
+        io.out(`${name}${bits.length ? `  ${bits.join(" · ")}` : ""}`);
+      }
+      io.out(`inbox: ${u.inbox}`);
+      return 0;
+    }
+    case "read": {
+      const { ws, room } = parseRoom(pos.shift());
+      const r = await chat.markRead(ws, room, need(pos.shift(), "read ROOM ID [--thread ID]"), str("thread"));
+      io.out(flags.json ? JSON.stringify(r) : `read (${r.acked} notification${r.acked === 1 ? "" : "s"} acknowledged)`);
+      return 0;
+    }
+    case "level": {
+      const { ws, room } = parseRoom(pos.shift());
+      const level = need(pos.shift(), "level ROOM follow|mute|ignore") as "follow";
+      await chat.setLevel(ws, room, level);
+      io.out(`${level === "follow" ? "following" : level === "mute" ? "muted" : "ignoring"} ${"channel" in room ? `#${room.channel}` : `dm:${room.dm}`}`);
+      return 0;
+    }
+    case "follow": {
+      const { ws, room } = parseRoom(pos.shift());
+      const r = await chat.follow(ws, room, need(pos.shift(), "follow ROOM ID [--remove]"), !flags.remove);
+      io.out(`${r.following ? "following" : "not following"} thread ${r.thread}`);
+      return 0;
+    }
+    case "remind": {
+      const ws = need(pos.shift(), "remind WS WHEN [TEXT]");
+      const w = parseWhen(need(pos.shift(), "remind WS WHEN [TEXT]"));
+      const ref = str("room") ? parseRoom(str("room")) : undefined;
+      if (str("message") && !ref) throw new Error("--message needs --room");
+      const r = await chat.remind(ws, w as { in_s: number }, { ...(pos.length ? { text: pos.join(" ") } : {}), ...(ref ? { room: ref.room } : {}), ...(str("message") ? { message_id: str("message") } : {}) });
+      io.out(flags.json ? JSON.stringify(r) : `reminder ${r.id} at ${when(r.at)}: ${r.text}`);
+      return 0;
+    }
+    case "reminders": {
+      const { reminders } = await chat.reminders(need(pos.shift(), "reminders WS [--all]"), { all: !!flags.all });
+      if (flags.json) json(reminders);
+      else for (const r of reminders) io.out(`${when(r.at)}  ${r.text}${r.state !== "pending" ? `  (${r.state})` : ""}   ${r.id}`);
+      return 0;
+    }
+    case "reminder": {
+      const action = pos.shift();
+      const ws = need(pos.shift(), "reminder snooze|delete WS ID …"), id = need(pos.shift(), "reminder snooze|delete WS ID …");
+      if (action === "delete") { await chat.deleteReminder(ws, id); io.out(`deleted ${id}`); return 0; }
+      if (action === "snooze") { const r = await chat.updateReminder(ws, id, parseWhen(need(pos.shift(), "reminder snooze WS ID WHEN"))); io.out(`snoozed to ${when(r.at)}`); return 0; }
+      throw new Error("usage: subetha chat reminder snooze WS ID WHEN | reminder delete WS ID");
+    }
+    case "scheduled": {
+      if (pos[0] === "cancel") {
+        pos.shift();
+        const ws = need(pos.shift(), "scheduled cancel WS ID"), id = need(pos.shift(), "scheduled cancel WS ID");
+        await chat.cancelScheduled(ws, id);
+        io.out(`canceled ${id}`);
+        return 0;
+      }
+      const { scheduled } = await chat.scheduled(need(pos.shift(), "scheduled WS [--all]"), { all: !!flags.all });
+      if (flags.json) json(scheduled);
+      else for (const x of scheduled) io.out(`${when(x.at)}  ${x.room.startsWith("c_") ? `#${x.room.slice(2)}` : `dm:${x.room.slice(2)}`}: ${x.message}${x.state !== "pending" ? `  (${x.state}${x.error ? `: ${x.error}` : ""})` : ""}   ${x.id}`);
       return 0;
     }
     default:

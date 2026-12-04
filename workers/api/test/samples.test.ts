@@ -145,6 +145,15 @@ describe("docs samples (TypeScript)", () => {
     expect(message.reactions).toEqual([expect.objectContaining({ emoji: ":shipit:", count: 1 })]);
   });
 
+  it("chat-attention.ts", async () => {
+    const { inbox, rooms, reminder, later, unreads } = await run("chat-attention");
+    expect(inbox).toMatch(/^@[a-z0-9-]+\/m-[a-z0-9-]+_inbox$/);
+    expect(rooms).toEqual([expect.objectContaining({ channel: "general", unread: 0 })]);
+    expect(reminder).toMatchObject({ text: "Release notes are up", state: "pending" });
+    expect(later).toMatchObject({ message: "Standup in 10 minutes", state: "pending" });
+    expect(unreads.rooms[0]).toMatchObject({ level: "mute", unread: 0 });
+  });
+
   it("topic-policy.ts", async () => {
     expect((await run("topic-policy")).status).toBe(200);
   });

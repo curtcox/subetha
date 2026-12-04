@@ -35,6 +35,24 @@ export interface ChatPreview { url: string; title?: string; description?: string
 /** A channel (`{ channel: "general" }`) or a DM (`{ dm: "<26 base32>" }`) in a workspace. */
 export type ChatRoom = { channel: string } | { dm: string };
 
+/** follow: unreads and notifications; mute: unreads, notified only when @-mentioned; ignore: neither (spec/chat.md §8.1). */
+export type ChatLevel = "follow" | "mute" | "ignore";
+export interface ChatRoomUnread {
+  room: string; kind: "channel" | "dm"; channel?: string; dm?: string; level: ChatLevel;
+  /** Main-list messages after your read cursor, not counting your own. */
+  unread: number;
+  /** Unread @-mentions of you, @channel/@here/@everyone, and DM messages. */
+  mentions: number;
+  /** Unread replies in threads you follow. */
+  threads: number;
+  last_read: string | null; last_id: string | null;
+}
+export interface ChatUnreads { inbox: string; rooms: ChatRoomUnread[] }
+export interface ChatReminder { id: string; at: number; text: string; room: string | null; message_id: string | null; created_at: number; state: "pending" | "fired"; fired_at: number | null }
+export interface ChatScheduled { id: string; room: string; at: number; message: string; created_at: number; state: "pending" | "sent" | "failed" | "canceled"; message_id: string | null; error: string | null }
+/** When: `at` (Unix seconds or an RFC 3339 time) or `in_s` seconds from now. */
+export type ChatWhen = { at: number | string; in_s?: never } | { in_s: number; at?: never };
+
 export interface PostOptions {
   thread?: string;
   broadcast?: boolean;
@@ -133,6 +151,38 @@ export class ChatClient {
   removeEmoji(ws: string, name: string) { return this.t.request<{ removed: true }>("DELETE", `/v1/chat/${wsSeg(ws)}/emoji/${seg(name.replace(/^:|:$/g, ""))}`); }
   /** A link preview, if the relay offers them (403 otherwise). */
   unfurl(ws: string, url: string) { return this.t.request<ChatPreview>("GET", `/v1/chat/${wsSeg(ws)}/unfurl?url=${seg(url)}`); }
+
+  // attention (spec/chat.md §8)
+  /** Your rooms' unread counts and levels, and your inbox topic (subscribe to it for notifications). */
+  unreads(ws: string) { return this.t.request<ChatUnreads>("GET", `/v1/chat/${wsSeg(ws)}/me/unreads`); }
+  /** Marks a room read up to `id` (or, with `thread`, that thread), acknowledging its notifications. */
+  markRead(ws: string, room: ChatRoom, id: string, thread?: string) { return this.t.request<{ acked: number }>("PUT", `${roomPath(ws, room)}/read`, { id, ...(thread ? { thread } : {}) }); }
+  setLevel(ws: string, room: ChatRoom, level: ChatLevel) { return this.t.request<{ level: ChatLevel }>("PUT", `${roomPath(ws, room)}/level`, { level }); }
+  /** Follow state of the thread a message starts or belongs to; `on` changes it. */
+  follow(ws: string, room: ChatRoom, id: string, on?: boolean) {
+    return this.t.request<{ thread: string; following: boolean }>(on === undefined ? "GET" : on ? "PUT" : "DELETE", `${roomPath(ws, room)}/messages/${seg(id)}/follow`);
+  }
+  reminders(ws: string, o: { all?: boolean } = {}) { return this.t.request<{ reminders: ChatReminder[] }>("GET", `/v1/chat/${wsSeg(ws)}/me/reminders${o.all ? "?all=1" : ""}`); }
+  /** A reminder to your inbox; about a message with `room` + `message_id` (its text is the default). */
+  remind(ws: string, when: ChatWhen, o: { text?: string; room?: ChatRoom; message_id?: string } = {}) {
+    return this.t.request<ChatReminder>("POST", `/v1/chat/${wsSeg(ws)}/me/reminders`, {
+      ...when, ...(o.text !== undefined ? { text: o.text } : {}), ...(o.room ? ("channel" in o.room ? { channel: o.room.channel } : { dm: o.room.dm }) : {}), ...(o.message_id ? { message_id: o.message_id } : {}),
+    });
+  }
+  /** Changes a reminder; a new time snoozes a fired one. */
+  updateReminder(ws: string, id: string, patch: Partial<{ at: number | string; in_s: number; text: string }>) { return this.t.request<ChatReminder>("PATCH", `/v1/chat/${wsSeg(ws)}/me/reminders/${seg(id)}`, patch); }
+  deleteReminder(ws: string, id: string) { return this.t.request<{ deleted: true }>("DELETE", `/v1/chat/${wsSeg(ws)}/me/reminders/${seg(id)}`); }
+  /** The path of your reminders' iCalendar feed (calendar apps pass the credential as `?auth=`). */
+  calendarPath(ws: string) { return `/v1/chat/${wsSeg(ws)}/me/reminders.ics`; }
+  /** Posts later, as you: text only, checked now (spec/chat.md §8.5). */
+  schedule(ws: string, room: ChatRoom, message: string, when: { send_at: number | string } | { delay_s: number }, o: Omit<PostOptions, "attachments" | "idempotencyKey"> = {}) {
+    return this.t.request<ChatScheduled>("POST", `${roomPath(ws, room)}/messages`, {
+      message, content_type: o.contentType ?? CHAT_MARKDOWN, ...when,
+      ...(o.thread ? { thread: o.thread } : {}), ...(o.broadcast ? { broadcast: true } : {}), ...(o.title ? { title: o.title } : {}),
+    });
+  }
+  scheduled(ws: string, o: { all?: boolean } = {}) { return this.t.request<{ scheduled: ChatScheduled[] }>("GET", `/v1/chat/${wsSeg(ws)}/me/scheduled${o.all ? "?all=1" : ""}`); }
+  cancelScheduled(ws: string, id: string) { return this.t.request<ChatScheduled>("DELETE", `/v1/chat/${wsSeg(ws)}/me/scheduled/${seg(id)}`); }
 
   history(ws: string, room: ChatRoom, o: { before?: string; after?: string; thread?: string; limit?: number } = {}) {
     const q = new URLSearchParams();

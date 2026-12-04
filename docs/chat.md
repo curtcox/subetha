@@ -76,6 +76,29 @@ and reactions. See [spec/chat.md §3.6–3.8](https://github.com/curtcox/subetha
 Link previews (`GET /v1/chat/{ws}/unfurl?url=…`) are off until operators enable the
 `link_unfurl` mechanism; with them off, the app shows no previews.
 
+## Unreads, notifications and reminders
+
+Each member has a level per channel or DM — `follow` (default), `mute` (notified only for
+`@you`) or `ignore` — and a read cursor. `GET /v1/chat/{ws}/me/unreads` returns unread and
+mention counts for your rooms, and your **inbox topic** `@ws/m-<handle>_inbox`. The relay
+publishes a notification there for each `@mention`, DM message, `@here`/`@channel`/`@everyone`,
+reply in a thread you follow (you follow threads you start, reply in or are mentioned in) and
+reminder. Only you can read your inbox.
+
+Route the inbox like any topic, with your own endpoints and escalation: browser push at once,
+SMS after five minutes unread, a call for urgent ones. **Reading the message** — in the app, or
+`PUT …/channels/{c}/read` — acknowledges the notification, so later steps aren't sent. SMS, voice
+and WhatsApp to your own numbers are paid from your balance; everything else about notifications
+is the workspace owner's. In the app: 🔔 Notifications in the sidebar, the bell menu in a room's
+header, ⏰ on a message, *Follow* in a thread.
+
+Reminders (`POST /me/reminders`) arrive in your inbox at the time you set and are listed in the
+app under ⏰ Reminders; `GET /me/reminders.ics?auth=…` is an iCalendar feed of them. A post with
+`send_at` or `delay_s` is scheduled: held, then published as you. See
+[spec/chat.md §8](https://github.com/curtcox/subetha/blob/main/spec/chat.md#8-attention).
+
+<!-- include: samples/ts/chat-attention.ts#snippet -->
+
 ## What the relay guarantees
 
 - **Who said it.** Every message on a chat topic carries `from` — the member's account, handle,
@@ -117,7 +140,10 @@ and history bookkeeping), paid by the member who sends it. Delivery to the membe
 storage and history pages are paid by the workspace owner. Managing the workspace (channels,
 invites, members) is one API request per call. Each attached file or custom emoji is
 `attachment_upload` for the member who adds it; the workspace owner pays file storage, downloads
-and thumbnails (`chat_thumbnail`). See [Pricing & billing](pricing.md).
+and thumbnails (`chat_thumbnail`). Notifications to members' inboxes are publishes paid by the
+workspace owner, as is their delivery — except SMS, voice and WhatsApp to a member's own numbers,
+which that member pays. A reminder or scheduled post is `scheduled_publish` when you create it
+(the scheduled post is then a normal publish when it goes out). See [Pricing & billing](pricing.md).
 
 ## Limits
 
@@ -130,4 +156,6 @@ and thumbnails (`chat_thumbnail`). See [Pricing & billing](pricing.md).
 | Files per message | 10 |
 | Custom emoji per workspace | 500 (PNG, GIF or WebP; 128×128; 256 KB) |
 | History page | 100 messages |
+| Pending reminders per member | 200 (up to a year ahead) |
+| Pending scheduled posts per member | 100 (text only) |
 | Retention | 30 days |
