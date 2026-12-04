@@ -2,6 +2,7 @@ import { summaryCredentialIds } from "./summary-credentials.ts";
 // HTTP API: ntfy-compatible publish/subscribe plus the /v1 control plane (spec §8, PLAN §7).
 import { refuseSensitiveToAgents, runForAgent } from "./agent-traffic";
 import { deleteMessageAttachments, deleteTopicAttachments, discardAttachment, recordAttachment, storeAttachment } from "./attachments.ts";
+import { bindUploads, parseRange, servesInline, thumbnail } from "./chat/media.ts";
 import { parseChatTopic } from "@subetha/sdk/chat";
 import { isWorkspace, registerChatRoutes } from "./chat/routes.ts";
 import { Hono, type Context } from "hono";
@@ -848,7 +849,8 @@ async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
       idempotencyKey: parsed.idempotencyKey,
       bodyHash,
       dryRun: parsed.dryRun,
-      attachmentBytes: parsed.file?.bytes.length,
+      attachmentBytes: parsed.file?.bytes.length ?? (parsed.uploads?.bytes || undefined),
+      attachmentCount: parsed.uploads?.ids.length,
       route: parsed.route,
     };
     const stub = topicStub(c.env, env.topic);
@@ -866,6 +868,12 @@ async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
     throw e;
   }
   if (fileId && !parsed.dryRun) await recordAttachment(c.env, fileId, parsed.file!, env.topic, result);
+  // Chat uploads named by the message now belong to it (chat/media.ts).
+  if (parsed.uploads?.ids.length && !parsed.dryRun && !result.duplicate && result.message.id) {
+    const meta = await topicStub(c.env, env.topic).getMeta();
+    const expires = result.store_until ?? result.message.expires ?? Math.floor(Date.now() / 1000) + 12 * 3600;
+    await bindUploads(c.env, parsed.uploads.ids, env.topic, meta!.owner, result.message.id, expires);
+  }
   // A chat delete purged messages: their uploaded files go too (spec/chat.md §3.3).
   if (result.purged?.length) c.executionCtx.waitUntil(deleteMessageAttachments(c.env, env.topic, result.purged));
   if (result.created_topic) c.executionCtx.waitUntil(recordTopic(c.env, { name: env.topic, owner: caller.accountId!, policy: {}, created_at: Date.now() }));
@@ -875,7 +883,7 @@ async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
 }
 
 app.get("/file/:id/:name?", async (c) => {
-  const row = await c.env.DB.prepare("SELECT * FROM files WHERE id = ?").bind(c.req.param("id")).first<{ id: string; owner_account_id: string; name: string; type: string; expires: number }>();
+  const row = await c.env.DB.prepare("SELECT * FROM files WHERE id = ?").bind(c.req.param("id")).first<{ id: string; owner_account_id: string; name: string; type: string; size: number; expires: number; topic: string }>();
   if (!row || !c.env.FILES || row.expires < Math.floor(Date.now() / 1000)) throw new ApiError("not_found", "attachment expired or not found");
   // Downloads are metered like any other request, paid by the topic owner.
   const dlTier = await accountTier(c.env, row.owner_account_id);
@@ -888,16 +896,33 @@ app.get("/file/:id/:name?", async (c) => {
     }
     throw new ApiError("insufficient_balance", "the topic owner's balance can't cover this download", { required_microdollars: dlPrice, payer: "topic_owner" });
   }
-  const obj = await c.env.FILES.get(`att/${row.id}`);
-  if (!obj) throw new ApiError("not_found");
-  const inline = /^(image|video|audio)\/|^text\/plain|^application\/pdf/.test(row.type);
-  return new Response(obj.body, { headers: {
+  const inline = servesInline(row.type);
+  const headers: Record<string, string> = {
     "content-type": inline ? row.type : "application/octet-stream",
     "content-disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(row.name)}`,
     "x-content-type-options": "nosniff",
     "content-security-policy": "default-src 'none'; sandbox",
-    "cache-control": "private, max-age=3600",
-  } });
+    // Custom emoji never change (a new image is a new file); everything else is private.
+    "cache-control": row.topic.endsWith("/emoji") ? "public, max-age=604800, immutable" : "private, max-age=3600",
+    "accept-ranges": "bytes",
+  };
+  // ?w=320|640: an image thumbnail (Cloudflare Images), made once and charged to the file's payer.
+  const w = Number(c.req.query("w") ?? 0);
+  if (w) {
+    const thumb = await thumbnail(c.env, row.id, row.type, w, async () => {
+      const price = actionPriceMicros(PRICES, "chat_thumbnail", dlTier);
+      const r = await accountStub(c.env, row.owner_account_id).charge(price, `thumb:${row.id}:${w}`, null, {});
+      if (!r.ok) throw new ApiError("insufficient_balance", "the topic owner's balance can't cover a thumbnail", { required_microdollars: price, payer: "topic_owner" });
+    });
+    if (thumb) return new Response(thumb.body, { headers: { ...headers, "content-type": "image/webp", "content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(row.name.replace(/\.[^.]*$/, ""))}.webp`, "accept-ranges": "none" } });
+  }
+  // Range requests let players seek in audio and video.
+  const range = parseRange(c.req.header("range"), row.size);
+  if (range === "unsatisfiable") return new Response(null, { status: 416, headers: { "content-range": `bytes */${row.size}` } });
+  const obj = await c.env.FILES.get(`att/${row.id}`, range ? { range } : {});
+  if (!obj) throw new ApiError("not_found");
+  if (!range) return new Response(obj.body, { headers: { ...headers, "content-length": String(obj.size) } });
+  return new Response(obj.body, { status: 206, headers: { ...headers, "content-length": String(range.length), "content-range": `bytes ${range.offset}-${range.offset + range.length - 1}/${obj.size}` } });
 });
 
 app.post("/", async (c) => {

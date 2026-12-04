@@ -619,7 +619,7 @@ export class TopicDO extends DurableObject<Env> {
     if (chat) publishPrice += actionPriceMicros(PRICES, "chat_event", tier);
     if (input.attachmentBytes) {
       const mbDays = (input.attachmentBytes / 1_048_576) * ((storeUntil - nowSec) / 86400);
-      publishPrice += actionPriceMicros(PRICES, "attachment_upload", tier) + Math.ceil(rentNanos(PRICES, "attachment_mb_day", mbDays, tier) / 1000);
+      publishPrice += actionPriceMicros(PRICES, "attachment_upload", tier) * (input.attachmentCount ?? 1) + Math.ceil(rentNanos(PRICES, "attachment_mb_day", mbDays, tier) / 1000);
     }
     const liveAll = new Set(live.map((l) => l.id));
     const livePlanned = plan.deliveries.filter((d) => liveAll.has(d.subscriber));

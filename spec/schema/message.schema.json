@@ -73,7 +73,11 @@
         "url": { "type": "string" },
         "size": { "type": "integer", "minimum": 0 },
         "type": { "type": "string" },
-        "expires": { "type": "integer" }
+        "expires": { "type": "integer" },
+        "width": { "type": "integer", "minimum": 1, "description": "Chat: image or video width in pixels." },
+        "height": { "type": "integer", "minimum": 1, "description": "Chat: image or video height in pixels." },
+        "duration": { "type": "integer", "minimum": 0, "description": "Chat: audio or video length in whole seconds." },
+        "poster": { "type": "string", "description": "Chat: URL of a still image shown before a video plays." }
       }
     },
     "chat": {

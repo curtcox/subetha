@@ -5,3 +5,4 @@ export * from "./markdown.ts";
 export * from "./events.ts";
 export * from "./mechanisms.ts";
 export * from "./client.ts";
+export * from "./emoji.ts";

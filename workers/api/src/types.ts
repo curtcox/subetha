@@ -23,6 +23,10 @@ export interface Env {
   DB: D1Database;
   CACHE: KVNamespace;
   FILES?: R2Bucket;
+  /** Cloudflare Images: thumbnails of chat image attachments (chat/media.ts). */
+  IMAGES?: ImagesBinding;
+  /** "on" turns on chat link previews (mechanism link_unfurl; off until its consent flow ships). */
+  CHAT_LINK_UNFURL?: string;
   /** Nightly D1 backups (backup.ts); a separate private bucket. */
   BACKUPS?: R2Bucket;
   BACKUP_RETENTION_DAYS?: string;
@@ -148,6 +152,8 @@ export interface PublishInput {
   dryRun: boolean;
   /** Size of an attachment uploaded with this publish (charged upload + retention to the publisher). */
   attachmentBytes?: number;
+  /** How many files those bytes are (chat posts carry up to 10); each is one attachment_upload. */
+  attachmentCount?: number;
   route: { mode: RouteMode; maxCost: number | null; deny: Transport[]; allow: Transport[] | null; deadlineS?: number | null };
   /**
    * "ask": a caller that can run the topic's model transform (transforms.ts) wants to be told

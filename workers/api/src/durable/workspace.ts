@@ -10,6 +10,7 @@ import { ulid } from "@subetha/sdk/protocol";
 import { asResult, rpcError, type RpcResult } from "../errors.ts";
 import { accountTransportsOf, getAccount, recordTopic } from "../accounts.ts";
 import { deleteTopicAttachments } from "../attachments.ts";
+import { emojiTopic, uploadsTopic } from "../chat/media.ts";
 import { randomBase32, sha256Hex } from "../crypto.ts";
 import { topicStub } from "./topic.ts";
 import { CHAT_ROLES, MEMBER_KINDS, type ChatAccess, type ChatMemberInfo, type ChatRole, type MemberKind } from "../chat/types.ts";
@@ -35,6 +36,9 @@ export interface ChannelView {
   created_by: string | null; created_at: number; archived: boolean; member: boolean; member_count: number;
 }
 export interface DmView { id: string; topic: string; members: string[]; created_at: number }
+export interface EmojiRecord { name: string; file_id: string; file_name: string; type: string; created_by: string | null; created_at: number }
+/** Custom emoji per workspace (CHAT_PLAN §3.5, decision C5). */
+export const MAX_EMOJI = 500;
 export interface InviteView { id: string; role: ChatRole; kind: MemberKind; max_uses: number | null; uses: number; expires: number | null; created_by: string | null; created_at: number; revoked: boolean }
 
 type RoomRow = { room: string; kind: "channel" | "dm"; name: string | null; private: number; description: string; topic_line: string; guidelines: string; created_by: string; created_at: number; archived: number };
@@ -63,7 +67,8 @@ export class WorkspaceDO extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS rooms (room TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT UNIQUE, private INTEGER NOT NULL, description TEXT NOT NULL DEFAULT '', topic_line TEXT NOT NULL DEFAULT '', guidelines TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL, created_at INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS room_members (room TEXT NOT NULL, account TEXT NOT NULL, added_by TEXT, joined_at INTEGER NOT NULL, PRIMARY KEY (room, account));
       CREATE INDEX IF NOT EXISTS room_members_account ON room_members(account);
-      CREATE TABLE IF NOT EXISTS invites (id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL, role TEXT NOT NULL, kind TEXT NOT NULL, max_uses INTEGER, uses INTEGER NOT NULL DEFAULT 0, expires INTEGER, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);`);
+      CREATE TABLE IF NOT EXISTS invites (id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL, role TEXT NOT NULL, kind TEXT NOT NULL, max_uses INTEGER, uses INTEGER NOT NULL DEFAULT 0, expires INTEGER, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS emoji (name TEXT PRIMARY KEY, file_id TEXT NOT NULL, file_name TEXT NOT NULL, type TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL);`);
   }
 
   // ---------- helpers ----------
@@ -217,14 +222,64 @@ export class WorkspaceDO extends DurableObject<Env> {
       const info = this.info();
       const rooms = this.sql.exec<{ room: string }>("SELECT room FROM rooms").toArray();
       for (const { room } of rooms) await this.dropTopic(room);
+      // Custom emoji and uploads not yet posted live outside the rooms' topics.
+      await deleteTopicAttachments(this.env, emojiTopic(info.workspace));
+      await deleteTopicAttachments(this.env, uploadsTopic(info.workspace));
       await this.env.DB.batch([
         this.env.DB.prepare("DELETE FROM chat_members WHERE workspace = ?").bind(info.workspace),
         this.env.DB.prepare("DELETE FROM chat_workspaces WHERE handle = ?").bind(info.workspace),
       ]);
       this.ctx.storage.transactionSync(() => {
-        for (const t of ["kv", "members", "rooms", "room_members", "invites"]) this.sql.exec(`DELETE FROM ${t}`);
+        for (const t of ["kv", "members", "rooms", "room_members", "invites", "emoji"]) this.sql.exec(`DELETE FROM ${t}`);
       });
       return { deleted: true as const, topics: rooms.length };
+    });
+  }
+
+  // ---------- custom emoji ----------
+
+  async listEmoji(actor: string): Promise<RpcResult<EmojiRecord[]>> {
+    return asResult(async () => {
+      this.requireMember(actor);
+      return this.sql.exec<EmojiRecord & Record<string, SqlStorageValue>>("SELECT e.name, e.file_id, e.file_name, e.type, m.handle AS created_by, e.created_at FROM emoji e LEFT JOIN members m ON m.account = e.created_by ORDER BY e.name").toArray();
+    });
+  }
+
+  /**
+   * Who may add custom emoji, checked before the image is stored: members, admins and the owner
+   * (not guests or bots; mechanism custom_emoji_upload). Returns the account that will own the
+   * file (the workspace owner, who pays its downloads).
+   */
+  async canAddEmoji(actor: string, name: string): Promise<RpcResult<{ owner: string }>> {
+    return asResult(async () => {
+      const m = this.requireMember(actor);
+      if (m.role === "guest" || m.role === "bot") throw rpcError("forbidden", "guests and bots can't add custom emoji");
+      if (this.sql.exec("SELECT 1 FROM emoji WHERE name = ?", name).toArray().length) throw rpcError("conflict", `:${name}: already exists in this workspace`);
+      if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM emoji").one().n >= MAX_EMOJI) throw rpcError("conflict", `a workspace has at most ${MAX_EMOJI} custom emoji`);
+      return { owner: this.info().owner };
+    });
+  }
+
+  async addEmoji(actor: string, e: { name: string; file_id: string; file_name: string; type: string }): Promise<RpcResult<EmojiRecord>> {
+    return asResult(async () => {
+      const m = this.requireMember(actor);
+      if (m.role === "guest" || m.role === "bot") throw rpcError("forbidden", "guests and bots can't add custom emoji");
+      if (this.sql.exec("SELECT 1 FROM emoji WHERE name = ?", e.name).toArray().length) throw rpcError("conflict", `:${e.name}: already exists in this workspace`);
+      const created_at = Math.floor(Date.now() / 1000);
+      this.sql.exec("INSERT INTO emoji (name, file_id, file_name, type, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)", e.name, e.file_id, e.file_name, e.type, actor, created_at);
+      return { ...e, created_by: m.handle, created_at };
+    });
+  }
+
+  /** Removes a custom emoji: its creator or an admin. Returns the file to delete. */
+  async removeEmoji(actor: string, name: string): Promise<RpcResult<{ file_id: string }>> {
+    return asResult(async () => {
+      const m = this.requireMember(actor);
+      const e = this.sql.exec<{ file_id: string; created_by: string }>("SELECT file_id, created_by FROM emoji WHERE name = ?", name).toArray()[0];
+      if (!e) throw rpcError("not_found", `no custom emoji :${name}:`);
+      if (e.created_by !== actor && !ADMIN.has(m.role)) throw rpcError("forbidden", "only its creator or an admin can remove a custom emoji");
+      this.sql.exec("DELETE FROM emoji WHERE name = ?", name);
+      return { file_id: e.file_id };
     });
   }
 
@@ -538,7 +593,7 @@ export class WorkspaceDO extends DurableObject<Env> {
   }
 }
 
-export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "join" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic">;
+export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "join" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji">;
 
 export function workspaceStub(env: Env, workspace: string): WorkspaceRpc {
   return env.WORKSPACE.get(env.WORKSPACE.idFromName(workspace)) as unknown as WorkspaceRpc;

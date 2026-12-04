@@ -17,7 +17,11 @@ export const EDGE_TRANSPORTS: readonly Transport[] = ["ble", "audio", "qr", "lan
 export type RouteMode = "any" | "fast" | "all" | "cheap";
 
 export interface Action { action: "view" | "http" | "broadcast"; label: string; url?: string; clear?: boolean; [k: string]: unknown }
-export interface Attachment { name: string; url: string; size?: number; type?: string; expires?: number }
+export interface Attachment {
+  name: string; url: string; size?: number; type?: string; expires?: number;
+  /** Chat media hints (spec/chat.md §3.6): pixels, whole seconds, and a video's still image URL. */
+  width?: number; height?: number; duration?: number; poster?: string;
+}
 export interface Route { mode?: RouteMode; max_cost_usd_micros?: number; deny?: Transport[]; allow?: Transport[]; deadline_s?: number }
 export interface Enc { alg: "xchacha20poly1305"; kid: string; nonce: string }
 /** Who published a message, as attested by the relay (spec §2.1). Never set by publishers. */

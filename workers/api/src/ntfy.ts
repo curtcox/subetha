@@ -73,6 +73,8 @@ export const MAX_JSON_BODY_BYTES = 16 * 1024;
 
 export interface ParsedPublish {
   file?: { name: string; bytes: Uint8Array; type: string };
+  /** Chat uploads this message attaches (chat/media.ts): charged with it, bound to it after. */
+  uploads?: { ids: string[]; bytes: number };
   envelope: Envelope;
   route: { mode: RouteMode; maxCost: number | null; deny: Transport[]; allow: Transport[] | null; deadlineS: number | null };
   dryRun: boolean;

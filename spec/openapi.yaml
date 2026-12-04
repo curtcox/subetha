@@ -2320,20 +2320,35 @@ paths:
       description: |
         Attachment URLs are returned in `attachment.url` when a file is published with
         `X-Filename`. Anyone with the URL can download until the message expires; each download is
-        charged to the topic owner as one API request. Images, audio, video, plain text, and PDF are
-        served inline; everything else as a download. `/file/{id}` (without the name) also works.
+        charged to the topic owner as one API request. PNG, JPEG, GIF, WebP and AVIF images, common
+        audio and video, plain text, and PDF are served inline; everything else (SVG included) as a
+        download. `/file/{id}` (without the name) also works. Chat uploads and custom emoji are files
+        too (`/v1/chat/{ws}/uploads`, `/v1/chat/{ws}/emoji/{name}`).
+
+        `Range: bytes=…` returns `206` with that part (players seek in audio and video); a range past
+        the end is `416`. `?w=320` or `?w=640` returns a WebP thumbnail of a PNG, JPEG, WebP or AVIF
+        image (made once with Cloudflare Images and charged to the same payer as `chat_thumbnail`);
+        other widths, other types, or a relay without Images get the original.
       security: []
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
         - { name: name, in: path, required: true, schema: { type: string } }
+        - { name: w, in: query, required: false, description: Thumbnail width., schema: { type: integer, enum: [320, 640] } }
+        - { name: Range, in: header, required: false, schema: { type: string }, example: "bytes=0-1023" }
       responses:
         "200":
           description: The file.
           content:
             application/octet-stream:
               schema: { type: string, format: binary }
+        "206":
+          description: Part of the file (`Content-Range` says which).
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
         "402": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "416": { description: The range is outside the file. }
 
   # ------------------------------------------------------------------ hooks
   /v1/hooks/stripe:
@@ -3315,6 +3330,117 @@ paths:
               schema: { $ref: "#/components/schemas/ChatDm" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/uploads:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    post:
+      tags: [chat]
+      operationId: chatUpload
+      summary: Upload a file to attach to a message
+      description: |
+        The request body is the file (up to 15 MB). Its type is read from its bytes, not
+        `Content-Type` (which only tells audio from video for containers that hold either); unknown
+        binary is `application/octet-stream` and downloads. Put the returned `url` in a post's
+        `attachments` within an hour: the post is charged `attachment_upload` per file plus storage
+        rent for the message's retention, and the file is kept (and purged) with the message. An
+        upload not posted within the hour is deleted. Costs one API request.
+      parameters:
+        - { name: name, in: query, required: false, description: The file name (or `X-Filename`)., schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: The stored upload.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatUpload" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/emoji:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatListEmoji
+      summary: List the workspace's custom emoji
+      responses:
+        "200":
+          description: Custom emoji, by name.
+          content:
+            application/json:
+              schema: { type: object, properties: { emoji: { type: array, items: { $ref: "#/components/schemas/ChatEmoji" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/emoji/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - { name: name, in: path, required: true, description: "The shortcode, without colons: 1–64 of `a-z 0-9 _ + -`, not all digits.", schema: { type: string, pattern: "^(?!\\d+$)[a-z0-9_+-]{1,64}$" } }
+    put:
+      tags: [chat]
+      operationId: chatAddEmoji
+      summary: Add a custom emoji
+      description: |
+        The body is a PNG, GIF or WebP image of at most 256 KB and 128×128 pixels. Names can't be
+        a standard emoji's shortcode (`409`). Members, admins and the owner may add emoji (not guests
+        or bots); it's charged `attachment_upload` and kept until it's removed or the workspace is
+        deleted. Use it as `:name:` in messages and reactions.
+      requestBody:
+        required: true
+        content:
+          image/png: { schema: { type: string, format: binary } }
+          image/gif: { schema: { type: string, format: binary } }
+          image/webp: { schema: { type: string, format: binary } }
+      responses:
+        "201":
+          description: The emoji.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatEmoji" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatRemoveEmoji
+      summary: Remove a custom emoji
+      description: Its creator or a workspace admin. The image is deleted.
+      responses:
+        "200":
+          description: Removed.
+          content:
+            application/json:
+              schema: { type: object, properties: { removed: { const: true } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/unfurl:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatUnfurl
+      summary: A link preview
+      description: |
+        The title, description, site name and image of a linked page (Open Graph, Twitter card or
+        HTML tags), fetched by the relay and cached for a day. Mechanism `link_unfurl`: off (`403`)
+        unless the operator sets `CHAT_LINK_UNFURL=on`, until the consent flow lands. Only http(s)
+        on standard ports to public hosts; every redirect is re-checked; 5 s and 512 KB limits. A
+        page that can't be previewed returns `unavailable` with the reason. One API request, plus
+        `chat_link_preview` when the relay fetches the page.
+      parameters:
+        - { name: url, in: query, required: true, schema: { type: string, format: uri } }
+      responses:
+        "200":
+          description: The preview.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatPreview" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/channels/{c}/messages:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -4246,6 +4372,44 @@ components:
         size: { type: integer, minimum: 0 }
         type: { type: string }
         expires: { type: integer }
+        width: { type: integer, minimum: 1, description: "Chat: image or video width in pixels." }
+        height: { type: integer, minimum: 1, description: "Chat: image or video height in pixels." }
+        duration: { type: integer, minimum: 0, description: "Chat: audio or video length in whole seconds." }
+        poster: { type: string, description: "Chat: a still image (another upload) shown before a video plays." }
+
+    ChatUpload:
+      type: object
+      required: [id, name, type, size, url, expires]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        type: { type: string, description: The type read from the file's bytes. }
+        size: { type: integer }
+        url: { type: string, description: Put this in a post's `attachments`. }
+        expires: { type: integer, description: Unix seconds; deleted then unless posted. }
+        width: { type: integer }
+        height: { type: integer }
+
+    ChatEmoji:
+      type: object
+      required: [name, url, type, created_at]
+      properties:
+        name: { type: string }
+        url: { type: string }
+        type: { type: string }
+        created_by: { type: [string, "null"], description: Member handle. }
+        created_at: { type: integer }
+
+    ChatPreview:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string, description: The page's URL after redirects. }
+        title: { type: string }
+        description: { type: string }
+        site_name: { type: string }
+        image: { type: string }
+        unavailable: { type: string, description: Why there's no preview. }
 
     DryRun:
       type: object

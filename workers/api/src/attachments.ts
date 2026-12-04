@@ -3,6 +3,7 @@
 import { ulid, type Envelope } from "@subetha/sdk/protocol";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
+import { deleteR2Files } from "./chat/media.ts";
 import type { Env } from "./types.ts";
 
 export interface AttachmentFile { name: string; type: string; bytes: Uint8Array }
@@ -17,7 +18,7 @@ export async function storeAttachment(env: Env, file: AttachmentFile, dryRun = f
 }
 
 export async function discardAttachment(env: Env, fileId: string) {
-  await env.FILES?.delete(`att/${fileId}`);
+  if (env.FILES) await deleteR2Files(env.FILES, [fileId]);
 }
 
 /** After the publish: record the file against the stored message, or drop it for a duplicate. */
@@ -35,7 +36,7 @@ export async function deleteTopicAttachments(env: Env, topic: string): Promise<n
   for (let round = 0; round < 50; round++) {
     const { results } = await env.DB.prepare("SELECT id FROM files WHERE topic = ? LIMIT 1000").bind(topic).all<{ id: string }>();
     if (!results.length) break;
-    if (env.FILES) await env.FILES.delete(results.map((r) => `att/${r.id}`));
+    if (env.FILES) await deleteR2Files(env.FILES, results.map((r) => r.id));
     await env.DB.batch(results.map((r) => env.DB.prepare("DELETE FROM files WHERE id = ?").bind(r.id)));
     deleted += results.length;
     if (results.length < 1000) break;
@@ -49,7 +50,7 @@ export async function deleteMessageAttachments(env: Env, topic: string, messageI
   const marks = messageIds.map(() => "?").join(", ");
   const { results } = await env.DB.prepare(`SELECT id FROM files WHERE topic = ? AND upper(message_id) IN (${marks})`).bind(topic, ...messageIds.map((m) => m.toUpperCase())).all<{ id: string }>();
   if (!results.length) return 0;
-  if (env.FILES) await env.FILES.delete(results.map((r) => `att/${r.id}`));
+  if (env.FILES) await deleteR2Files(env.FILES, results.map((r) => r.id));
   await env.DB.batch(results.map((r) => env.DB.prepare("DELETE FROM files WHERE id = ?").bind(r.id)));
   return results.length;
 }
@@ -60,7 +61,7 @@ export async function deleteAccountAttachments(env: Env, accountId: string): Pro
   for (let round = 0; round < 50; round++) {
     const { results } = await env.DB.prepare("SELECT id FROM files WHERE owner_account_id = ? LIMIT 1000").bind(accountId).all<{ id: string }>();
     if (!results.length) break;
-    if (env.FILES) await env.FILES.delete(results.map((r) => `att/${r.id}`));
+    if (env.FILES) await deleteR2Files(env.FILES, results.map((r) => r.id));
     await env.DB.batch(results.map((r) => env.DB.prepare("DELETE FROM files WHERE id = ?").bind(r.id)));
     deleted += results.length;
     if (results.length < 1000) break;

@@ -20,6 +20,7 @@ import { renewTransforms } from "./transforms.ts";
 import { dropAccountCredentials, renewEndpointCredentials } from "./as-me.ts";
 import { dropAccountVoiceCredentials, renewVoiceCredentials } from "./guarded-voice-creds.ts";
 import { sweepExpiredVoiceSessions } from "./guarded-voice.ts";
+import { deleteR2Files } from "./chat/media.ts";
 
 const PRICES = prices as unknown as PriceTable;
 const GRACE_DAYS = 30;
@@ -370,7 +371,7 @@ export async function deleteExpiredFiles(env: Env, now: number) {
   for (let round = 0; round < 50; round++) {
     const { results } = await env.DB.prepare("SELECT id FROM files WHERE expires < ? LIMIT 1000").bind(Math.floor(now / 1000)).all<{ id: string }>();
     if (!results.length) return;
-    await env.FILES.delete(results.map((r) => `att/${r.id}`));
+    await deleteR2Files(env.FILES, results.map((r) => r.id));
     await env.DB.batch(results.map((r) => env.DB.prepare("DELETE FROM files WHERE id = ?").bind(r.id)));
     if (results.length < 1000) return;
   }
