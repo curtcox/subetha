@@ -6,6 +6,8 @@ import type { Envelope } from "@subetha/sdk/protocol";
 import { rpcError } from "../errors.ts";
 import type { Caller } from "../types.ts";
 import type { ChatAccess, ChatHistoryParams, ChatMessageView } from "../chat/types.ts";
+import { layersOf, mediaMechanisms, mentionMechanisms, requireMechanism } from "../chat/policy.ts";
+import type { LayerPolicy } from "@subetha/sdk/chat";
 
 export const CHAT_TABLES = ["chat_messages", "chat_reactions", "chat_pins", "chat_versions"];
 
@@ -31,12 +33,13 @@ type Row = {
   reply_count: number; last_reply_at: number | null;
 };
 
-type Body = Partial<Record<(typeof BODY_FIELDS)[number], unknown>> & { mentions?: string[] };
+type Body = Partial<Record<(typeof BODY_FIELDS)[number], unknown>> & { mentions?: string[]; deny?: string[] };
 
 function bodyOf(env: Envelope): Body {
   const b: Body = {};
   for (const k of BODY_FIELDS) if (env[k] !== undefined) b[k] = env[k];
   if (env.chat?.mentions?.length) b.mentions = env.chat.mentions;
+  if (env.chat?.deny?.length) b.deny = env.chat.deny;
   return b;
 }
 
@@ -59,7 +62,7 @@ function liveTarget(sql: SqlStorage, id: string | undefined, kind: string): Row 
  * read as a `post`, and missing mentions filled (spec/chat.md §3.2). Throws on anything the
  * relay rejects. Nothing is written here: the caller pays first, then calls applyChatEvent.
  */
-export function prepareChatEvent(sql: SqlStorage, input: Envelope, caller: Caller, access: ChatAccess | null, signed: boolean, opts: { membershipOnly?: boolean } = {}): Envelope {
+export function prepareChatEvent(sql: SqlStorage, input: Envelope, caller: Caller, access: ChatAccess | null, signed: boolean, opts: { membershipOnly?: boolean; operator?: LayerPolicy; scheduled?: boolean } = {}): Envelope {
   if (!access) throw rpcError("forbidden", "this chat topic isn't set up");
   if (access.archived) throw rpcError("topic_paused", "this channel is archived");
   const acct = caller.accountId;
@@ -75,6 +78,18 @@ export function prepareChatEvent(sql: SqlStorage, input: Envelope, caller: Calle
   const problems = validateChatEvent(env);
   if (problems.length) throw rpcError("invalid_message", problems.join("; "));
   const c = env.chat!;
+  // Policy (spec/chat.md §6): every mechanism this event uses must apply to its author here.
+  const snap = access.policy;
+  const layers = layersOf(opts.operator ?? {}, snap, Array.isArray(c.deny) ? c.deny : undefined);
+  const need = (id: string) => requireMechanism(id, layers, snap, acct);
+  if (member.kind === "bot") need("bots_post");
+  if (member.kind === "agent") need("agents_post");
+  if (opts.scheduled) need("scheduled_messages");
+  if (c.kind === "post" || c.kind === "reply" || c.kind === "edit") {
+    for (const id of mentionMechanisms(c.mentions)) need(id);
+    const atts = [...(Array.isArray(env.attachments) ? env.attachments : []), ...(env.attachment ? [env.attachment] : [])] as { type?: unknown; size?: unknown }[];
+    for (const id of mediaMechanisms(atts)) need(id);
+  }
   switch (c.kind) {
     case "reply": {
       const root = row(sql, c.thread);
@@ -85,11 +100,13 @@ export function prepareChatEvent(sql: SqlStorage, input: Envelope, caller: Calle
     case "edit": {
       const t = liveTarget(sql, c.target, "edit");
       if (t.author !== acct) throw rpcError("forbidden", "only the author can edit a message");
+      if (t.reply_count > 0) need("edit_after_reply");
       break;
     }
     case "delete": {
       const t = liveTarget(sql, c.target, "delete");
       if (t.author !== acct && !ADMIN_ROLES.has(member.role)) throw rpcError("forbidden", "only the author or an admin can delete a message");
+      if (t.author !== acct) need("delete_others");
       break;
     }
     case "react": {

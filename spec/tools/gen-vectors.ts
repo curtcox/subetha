@@ -437,6 +437,10 @@ console.log("vectors written to", out);
     { name: "html content type", envelope: ev({ kind: "post" }, { message: "<b>x</b>", content_type: "application/json" }) },
     { name: "mentions that don't match the message", envelope: ev({ kind: "post", mentions: ["alice"] }, { message: "hi @bob", content_type: MD }) },
     { name: "mentions out of order", envelope: ev({ kind: "post", mentions: ["here", "bob"] }, { message: "@here @bob", content_type: MD }) },
+    { name: "post narrowing its mechanisms", envelope: ev({ kind: "post", deny: ["link_unfurl", "external_images"] }, { message: "see https://example.com" }) },
+    { name: "deny that isn't a list of mechanism ids", envelope: ev({ kind: "post", deny: ["Link Unfurl"] }, { message: "x" }) },
+    { name: "deny with duplicates", envelope: ev({ kind: "reply", thread: ID, deny: ["link_unfurl", "link_unfurl"] }, { message: "x" }) },
+    { name: "deny on a reaction", envelope: ev({ kind: "react", target: ID, deny: ["link_unfurl"] }, { message: ":tada:" }) },
     { name: "mentions on plain text", envelope: ev({ kind: "post", mentions: ["bob"] }, { message: "hi @bob" }) },
   ];
   const fill = [

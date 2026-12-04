@@ -326,6 +326,53 @@ Withdrawing consent takes effect at once. The operator can move any mechanism to
 globally as a kill switch. The relay enforces the effective state at publish and fan-out; clients
 only reflect it.
 
+### 6.1 Where the layers live
+
+- **Operator**: set by the relay's operator (`PUT /v1/chat/operator/policy` with the
+  `X-Operator-Token` header), audited, and public at `GET /v1/chat/mechanisms`. A change reaches
+  every workspace within the relay's policy cache time (seconds). A relay that doesn't fetch link
+  previews reports `link_unfurl` as `forbid` ("not set up on this relay").
+- **Workspace** and **channel**: `GET`/`PUT /v1/chat/{ws}/policy` and
+  `…/channels/{c}/policy`. Admins edit the workspace layer; a channel's creator or an admin edits
+  the channel layer. A layer can't `allow` what a layer above forbids (`403`). Every change is
+  announced in the channel as a `system` event (`#general` for workspace changes) and audited
+  (`GET /v1/chat/{ws}/policy/audit`, admins).
+- **Message**: `chat.deny` on a post, reply or edit, 1–16 distinct mechanism ids. It only narrows
+  (e.g. `["link_unfurl"]`: no preview for this message).
+
+### 6.2 Consent
+
+Consent is per account, scope (workspace or channel) and mechanism, and is tied to the **version**
+of the layer's setting: every change of that setting asks everyone again. Members accept with
+`POST …/policy/consent {"mechanisms": [...]}` and withdraw with `DELETE
+…/policy/consent/{mechanism}`. Whoever sets the `allow` that creates a consent need has accepted
+it. `unanimous` counts every workspace member for the workspace scope and every joined member for
+a channel. Joining a workspace, or joining a channel yourself, requires `accept` listing every
+opt-in at that scope; without it the relay answers `409 consent_required` with `mechanisms` (id,
+title, description, risk, consent). A member removed from the workspace loses their consents.
+
+### 6.3 Enforcement
+
+Every way into a chat topic — the chat API, `POST /`, ntfy-style publishes, MCP tools, ingest
+webhooks, signed envelopes from edges, and scheduled posts when they fire — goes through one
+check at publish time. A refusal is `403 mechanism_off` with `mechanism`, `decided_by`, `locked`
+and, for an opt-in, `consent`. What is checked where:
+
+| Mechanism | Checked |
+|---|---|
+| `mention_here`, `mention_channel` | Posts, replies and edits that mention `@here`, `@channel`/`@everyone`; fan-out notifies only members it applies to. |
+| `paid_escalation` | Inbox fan-out: SMS, voice and WhatsApp subscriptions are skipped for members it doesn't apply to. |
+| `link_unfurl` | Link previews (and per message, `chat.deny`). |
+| `bots_post`, `agents_post` | Any publish by a member of kind `bot` or `agent`. |
+| `video_upload`, `large_media` | Uploads and attachments: `video/*`, and files over 5 MB. |
+| `custom_emoji_upload` | Adding workspace emoji. |
+| `guests` | Inviting guests, making a member a guest, adding a guest to a channel. |
+| `edit_after_reply`, `delete_others` | Editing a post that has replies; deleting someone else's message. |
+| `scheduled_messages` | Scheduling, and again when the post fires. |
+| `anonymous_post` | Always refused in v1. |
+| `external_images`, `autoplay_media` | Clients (the relay doesn't serve them). |
+| Others | Reserved for features not yet built (commands, AI transforms, shared channels, channel reminders, adult content). |
+
 ## 7. Permalinks
 
 `https://<host>/chat/@<ws>/<channel>` links a channel, `…/<channel>/<ID>` a message, and

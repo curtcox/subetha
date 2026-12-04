@@ -29,7 +29,7 @@ export interface From { account?: string; handle?: string; name?: string; kind: 
 export const FROM_KINDS = ["human", "bot", "agent", "gateway", "anonymous"] as const;
 export type FromKind = (typeof FROM_KINDS)[number];
 /** The chat header (spec/chat.md §3). Kinds beyond this version's are accepted here and checked by chat topics. */
-export interface ChatHeader { v: number; kind: string; thread?: string; target?: string; broadcast?: boolean; mentions?: string[]; [k: string]: unknown }
+export interface ChatHeader { v: number; kind: string; thread?: string; target?: string; broadcast?: boolean; mentions?: string[]; deny?: string[]; [k: string]: unknown }
 
 export interface Envelope {
   id?: string;

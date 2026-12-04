@@ -88,7 +88,8 @@ reminder. Only you can read your inbox.
 Route the inbox like any topic, with your own endpoints and escalation: browser push at once,
 SMS after five minutes unread, a call for urgent ones. **Reading the message** — in the app, or
 `PUT …/channels/{c}/read` — acknowledges the notification, so later steps aren't sent. SMS, voice
-and WhatsApp to your own numbers are paid from your balance; everything else about notifications
+and WhatsApp to your own numbers are paid from your balance, and get chat notifications only when
+the workspace allows paid escalation and you opt in (below); everything else about notifications
 is the workspace owner's. In the app: 🔔 Notifications in the sidebar, the bell menu in a room's
 header, ⏰ on a message, *Follow* in a thread.
 
@@ -99,6 +100,25 @@ app under ⏰ Reminders; `GET /me/reminders.ics?auth=…` is an iCalendar feed o
 
 <!-- include: samples/ts/chat-attention.ts#snippet -->
 
+## Policies
+
+Features with abuse or cost risk — `@channel`, SMS escalation, link previews, bots posting,
+video uploads, guests and more — are **mechanisms**. The relay's operator, the workspace and each
+channel set every one to **forbidden** (no layer below can turn it on), **off** or **on**; a
+message can only narrow. Turning on what a layer above has off makes it an **opt-in**: it applies
+only to members who accept it (or, for some, once every member has). Joining a workspace or
+channel with opt-ins means accepting them, and a change is announced in the channel.
+
+The relay enforces the result for every app, bot and API — the chat API, plain publishes, MCP,
+webhooks, edges and scheduled posts — and refuses with `403 mechanism_off` and the reason (e.g.
+"@channel and @everyone mentions (mention_channel) is forbidden in this channel"). In the app:
+🛡 Policy in the sidebar or a channel's header shows what applies to you and why, lets admins and
+channel creators change it, and keeps the audit; 🔔 Notifications has the paid-escalation opt-in.
+`GET /v1/chat/mechanisms` lists every mechanism and what the relay allows. See
+[spec/chat.md §6](https://github.com/curtcox/subetha/blob/main/spec/chat.md#6-mechanisms-and-layered-policy).
+
+<!-- include: samples/ts/chat-policy.ts#snippet -->
+
 ## What the relay guarantees
 
 - **Who said it.** Every message on a chat topic carries `from` — the member's account, handle,
@@ -107,7 +127,7 @@ app under ⏰ Reminders; `GET /me/reminders.ics?auth=…` is an iCalendar feed o
   AI agents are ordinary members: invite them with `role: "bot"` and `kind: "bot"` or `"agent"`.
 - **Members only.** Only members who may see a room can read it (history or any subscribe
   transport) or post to it; removing a member, or taking them out of a private channel, ends
-  their access at once, open streams included. Anonymous posting is off.
+  their access at once, open streams included. Anonymous posting is off, and policy holds whichever way a message arrives (see Policies).
 - **Valid events.** Replies must name a post in the same channel, only the author edits, only
   the author or an admin deletes, and a reaction is one emoji. Violations are `400
   invalid_message` (or `403`/`409`); `chat.mentions` is checked against the Markdown, or filled in

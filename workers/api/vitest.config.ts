@@ -25,6 +25,9 @@ export default defineConfig(async () => {
             // Existing rent tests use the old daily cadence; test/rent-period.test.ts covers weekly.
             RENT_PERIOD_DAYS: "1",
             DEV_BOOTSTRAP_SECRET: "test-secret",
+            // Chat policy: the operator's token, and no caching so a kill switch is seen at once.
+            CHAT_OPERATOR_TOKEN: "operator-test",
+            CHAT_POLICY_TTL_S: "0",
             CLERK_ISSUER: "https://clerk.test",
             CLERK_JWKS: JSON.stringify({ keys: [pub] }),
             CLERK_WEBHOOK_SECRET: "whsec_dGVzdC1jbGVyay13ZWJob29rLXNlY3JldA==",

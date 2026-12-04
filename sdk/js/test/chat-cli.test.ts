@@ -75,6 +75,50 @@ describe("subetha chat", () => {
     ]);
   });
 
+  it("reads and sets policies, consents and reads the audit log", async () => {
+    const eff = (o: Record<string, unknown>) => ({ enabled: true, locked: false, decided_by: "operator", consent_scope: null, consent_rule: null, ignored: [], ...o });
+    const calls = server(
+      { workspace: "acme", channel: "ops", can_edit: true, mechanisms: [
+        { id: "bots_post", operator: null, workspace: null, channel: null, effective: eff({}), applies: true },
+        { id: "mention_channel", operator: null, workspace: "deny", channel: "allow", effective: eff({ decided_by: "channel", consent_scope: "channel", consent_rule: "member" }), applies: false, reason: "@channel and @everyone mentions (mention_channel) is on in this channel only for members who accept it", accepted: false, accepted_count: 2, of: 3 },
+        { id: "video_upload", operator: "forbid", workspace: null, channel: null, effective: eff({ enabled: false, locked: true }), applies: false, reason: "Video uploads (video_upload) is forbidden on this relay" },
+      ] },
+      { changes: [{ mechanism: "mention_channel", from: "inherit", to: "allow" }], policy: {} },
+      {},
+      {},
+      { entries: [{ id: 2, time: 1767000000000, actor: "acct_x", actor_handle: "bob", action: "consent.accept", scope: "c_ops", mechanism: "mention_channel", detail: { version: 1 } }, { id: 1, time: 1766999000000, actor: "acct_y", actor_handle: "acme", action: "policy.set", scope: "workspace", mechanism: "mention_channel", detail: { from: "inherit", to: "deny" } }], has_more: false },
+      {},
+      {},
+    );
+    const t = io();
+    const run = (...a: string[]) => main(["chat", ...a], t.io, async () => "");
+    await run("policy", "acme/ops");
+    await run("policy", "set", "acme/ops", "mention_channel=allow");
+    await run("policy", "accept", "acme/ops", "mention_channel");
+    await run("policy", "withdraw", "acme", "paid_escalation");
+    await run("policy", "audit", "acme");
+    await run("join", "acme", "inv_x", "--accept", "bots_post,paid_escalation");
+    await run("channel", "join", "acme/ops", "--accept", "mention_channel");
+    expect(calls.map((c) => [c.method, c.url.replace("https://x.test", ""), c.body])).toEqual([
+      ["GET", "/v1/chat/acme/channels/ops/policy", undefined],
+      ["PUT", "/v1/chat/acme/channels/ops/policy", { mechanisms: { mention_channel: "allow" } }],
+      ["POST", "/v1/chat/acme/channels/ops/policy/consent", { mechanisms: ["mention_channel"] }],
+      ["DELETE", "/v1/chat/acme/policy/consent/paid_escalation", undefined],
+      ["GET", "/v1/chat/acme/policy/audit", undefined],
+      ["POST", "/v1/chat/acme/join", { code: "inv_x", accept: ["bots_post", "paid_escalation"] }],
+      ["POST", "/v1/chat/acme/channels/ops/members", { accept: ["mention_channel"] }],
+    ]);
+    expect(t.out.slice(0, 7)).toEqual([
+      "mention_channel          opt-in (member, 2/3 accepted)  [channel]  — @channel and @everyone mentions (mention_channel) is on in this channel only for members who accept it",
+      "video_upload             forbidden  [operator]  — Video uploads (video_upload) is forbidden on this relay",
+      "mention_channel: inherit → allow",
+      "accepted mention_channel in #ops",
+      "withdrew paid_escalation",
+      "2025-12-29T09:20:00.000Z  @bob  #ops: accepted mention_channel",
+      "2025-12-29T09:03:20.000Z  @acme  workspace: set mention_channel inherit → deny",
+    ]);
+  });
+
   it("parses rooms", () => {
     expect(parseRoom("acme/general")).toEqual({ ws: "acme", room: { channel: "general" }, topic: "@acme/c_general" });
     expect(parseRoom("@acme/#ops-alerts")).toEqual({ ws: "acme", room: { channel: "ops-alerts" }, topic: "@acme/c_ops-alerts" });

@@ -10,11 +10,11 @@ export const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and
   subetha chat workspaces                         workspaces you belong to
   subetha chat create [--name N] [--description D] make your handle a workspace (with #general)
   subetha chat invite WS [--role member|guest|admin|bot] [--kind human|bot|agent] [--max-uses N]
-  subetha chat join WS CODE [--handle H] [--name N] [--agent A]
+  subetha chat join WS CODE [--handle H] [--name N] [--agent A] [--accept MECH[,MECH…]]
   subetha chat members WS
   subetha chat channels WS
   subetha chat channel create WS NAME [--private] [--description D] [--topic-line T]
-  subetha chat channel join|leave ROOM | channel add ROOM HANDLE | channel archive ROOM
+  subetha chat channel join|leave ROOM [--accept MECH,…] | channel add ROOM HANDLE | channel archive ROOM
   subetha chat dm WS HANDLE[,HANDLE…] [MESSAGE]   open (and post to) a DM
   subetha chat post ROOM [MESSAGE] [--thread ID] [--broadcast] [--plain] [--file PATH[,PATH…]]
   subetha chat reply ROOM ID [MESSAGE]
@@ -35,6 +35,13 @@ export const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and
   subetha chat reminders WS [--all] | reminder snooze WS ID WHEN | reminder delete WS ID
   subetha chat post ROOM MESSAGE --at WHEN        schedule a post (text only)
   subetha chat scheduled WS [--all] | scheduled cancel WS ID
+
+  Policies (TARGET is WS for the workspace, or a channel ROOM; spec/chat.md §6):
+  subetha chat policy TARGET [--all]              mechanisms: state, who decided, whether they apply to you
+  subetha chat policy set TARGET MECH=STATE …     forbid|deny|allow|inherit (admins; a channel's creator)
+  subetha chat policy accept TARGET MECH[,MECH…] | policy withdraw TARGET MECH   your consent
+  subetha chat policy audit WS [--channel C]      changes and consents (admins)
+  subetha chat mechanisms                         the registry and the operator's states
 
   MESSAGE defaults to stdin (or is empty with --file). Messages are SubEtha Markdown unless --plain.`;
 
@@ -105,6 +112,15 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
     if (!io.readFile) throw new Error("files need filesystem access");
     return io.readFile(path);
   };
+  const accept = () => str("accept")?.split(",").map((x) => x.trim()).filter(Boolean);
+  /** TARGET: a workspace (`acme`) or a channel room (`acme/ops`). */
+  const target = (t: string | undefined, usage: string) => {
+    const v = need(t, usage);
+    if (!v.includes("/")) return { ws: v, channel: undefined as string | undefined };
+    const { ws, room } = parseRoom(v);
+    if (!("channel" in room)) throw new Error("policies are set on a workspace or a channel, not a DM");
+    return { ws, channel: room.channel };
+  };
   const need = <T>(v: T | undefined, usage: string): T => { if (v === undefined || v === "") throw new Error(`usage: subetha chat ${usage}`); return v; };
   switch (sub) {
     case undefined: case "help":
@@ -129,7 +145,7 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
     }
     case "join": {
       const ws = need(pos.shift(), "join WS CODE"), code = need(pos.shift(), "join WS CODE");
-      const m = await chat.join(ws, code, { ...(str("handle") ? { handle: str("handle") } : {}), ...(str("name") ? { name: str("name") } : {}), ...(str("agent") ? { agent: str("agent") } : {}) });
+      const m = await chat.join(ws, code, { ...(str("handle") ? { handle: str("handle") } : {}), ...(str("name") ? { name: str("name") } : {}), ...(str("agent") ? { agent: str("agent") } : {}), ...(accept() ? { accept: accept() } : {}) });
       io.out(flags.json ? JSON.stringify(m) : `joined @${ws.replace(/^@/, "")} as @${m.handle} (${m.role})`);
       return 0;
     }
@@ -155,7 +171,7 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
       }
       const { ws, room } = parseRoom(pos.shift());
       if (!("channel" in room)) throw new Error("channel commands take a channel, not a DM");
-      if (action === "join") { await chat.addToChannel(ws, room.channel); io.out(`joined #${room.channel}`); return 0; }
+      if (action === "join") { await chat.addToChannel(ws, room.channel, undefined, accept() ? { accept: accept() } : {}); io.out(`joined #${room.channel}`); return 0; }
       if (action === "leave") { const me = await chat.workspace(ws); await chat.removeFromChannel(ws, room.channel, me.you.handle); io.out(`left #${room.channel}`); return 0; }
       if (action === "add") { const h = need(pos.shift(), "channel add ROOM HANDLE"); await chat.addToChannel(ws, room.channel, h.replace(/^@/, "")); io.out(`added @${h.replace(/^@/, "")} to #${room.channel}`); return 0; }
       if (action === "archive") { await chat.updateChannel(ws, room.channel, { archived: !flags.undo }); io.out(`${flags.undo ? "unarchived" : "archived"} #${room.channel}`); return 0; }
@@ -324,6 +340,64 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
       const { scheduled } = await chat.scheduled(need(pos.shift(), "scheduled WS [--all]"), { all: !!flags.all });
       if (flags.json) json(scheduled);
       else for (const x of scheduled) io.out(`${when(x.at)}  ${x.room.startsWith("c_") ? `#${x.room.slice(2)}` : `dm:${x.room.slice(2)}`}: ${x.message}${x.state !== "pending" ? `  (${x.state}${x.error ? `: ${x.error}` : ""})` : ""}   ${x.id}`);
+      return 0;
+    }
+    case "mechanisms": {
+      const r = await chat.mechanisms();
+      if (flags.json) { json(r); return 0; }
+      for (const m of r.mechanisms) io.out(`${m.id.padEnd(24)} ${m.operator.padEnd(7)} ${m.title}${m.reason ? `  (${m.reason})` : ""}`);
+      return 0;
+    }
+    case "policy": {
+      const action = ["set", "accept", "withdraw", "audit"].includes(pos[0] ?? "") ? pos.shift() : undefined;
+      if (action === "audit") {
+        const ws = need(pos.shift(), "policy audit WS [--channel C]");
+        const r = await chat.policyAudit(ws, { ...(str("channel") ? { channel: str("channel")!.replace(/^#/, "") } : {}), ...(str("limit") ? { limit: Number(str("limit")) } : {}) });
+        if (flags.json) { json(r); return 0; }
+        for (const e of r.entries) {
+          const where = e.scope === "workspace" ? "workspace" : `#${e.scope.slice(2)}`;
+          const what = e.action === "policy.set" ? `set ${e.mechanism} ${(e.detail as { from?: string })?.from ?? ""} → ${(e.detail as { to?: string })?.to ?? ""}` : `${e.action === "consent.accept" ? "accepted" : "withdrew"} ${e.mechanism}`;
+          io.out(`${new Date(e.time).toISOString()}  @${e.actor_handle ?? "?"}  ${where}: ${what}`);
+        }
+        return 0;
+      }
+      const usage = action ? `policy ${action} TARGET …` : "policy TARGET";
+      const { ws, channel } = target(pos.shift(), usage);
+      if (action === "set") {
+        if (!pos.length) throw new Error("usage: subetha chat policy set TARGET MECH=STATE …");
+        const patch: Record<string, "forbid"> = {};
+        for (const kv of pos) {
+          const [k, v] = kv.split("=");
+          if (!k || !v) throw new Error(`expected MECH=STATE, got ${kv}`);
+          patch[k] = v as "forbid";
+        }
+        const r = await chat.setPolicy(ws, patch, channel);
+        if (flags.json) json(r);
+        else io.out(r.changes.length ? r.changes.map((c) => `${c.mechanism}: ${c.from} → ${c.to}`).join("\n") : "no change");
+        return 0;
+      }
+      if (action === "accept") {
+        const ids = need(pos.shift(), "policy accept TARGET MECH[,MECH…]").split(",").map((x) => x.trim()).filter(Boolean);
+        await chat.consent(ws, ids, channel);
+        io.out(`accepted ${ids.join(", ")}${channel ? ` in #${channel}` : ""}`);
+        return 0;
+      }
+      if (action === "withdraw") {
+        const id = need(pos.shift(), "policy withdraw TARGET MECH");
+        await chat.withdrawConsent(ws, id, channel);
+        io.out(`withdrew ${id}${channel ? ` in #${channel}` : ""}`);
+        return 0;
+      }
+      const p = await chat.policy(ws, channel);
+      if (flags.json) { json(p); return 0; }
+      for (const m of p.mechanisms) {
+        const e = m.effective;
+        // Without --all, only what differs from the defaults or needs you.
+        const interesting = flags.all || m.operator || m.workspace || m.channel || e.consent_scope;
+        if (!interesting) continue;
+        const state = e.locked ? "forbidden" : e.enabled ? (e.consent_scope ? `opt-in (${e.consent_rule}, ${m.accepted_count}/${m.of} accepted)` : "on") : "off";
+        io.out(`${m.id.padEnd(24)} ${state}  [${e.decided_by}]${m.applies ? "" : `  — ${m.reason}`}`);
+      }
       return 0;
     }
     default:

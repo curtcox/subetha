@@ -17,6 +17,8 @@ import type { Env, Principal } from "../types.ts";
 import { sha256Hex } from "../crypto.ts";
 import { deleteR2Files, EMOJI_EXPIRES, emojiTopic, fileUrl, imageSize, MAX_EMOJI_BYTES, MAX_EMOJI_SIDE, MAX_UPLOAD_BYTES, resolveUploads, sniffType, storeUpload } from "./media.ts";
 import { fetchPreview, unfurlRefusal, type Preview } from "./unfurl.ts";
+import { forgetOperatorPolicy, isState, mechanismDef, mediaMechanisms, operatorPolicy, REGISTRY } from "./policy.ts";
+import { timingSafeEqual } from "../crypto.ts";
 
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
 type C = Context<Vars>;
@@ -121,6 +123,48 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     return c.json(r, 201);
   });
 
+  // ---------- the operator's policy layer (spec/chat.md §6) ----------
+  const operatorView = async (env: Env) => {
+    const { results } = await env.DB.prepare("SELECT mechanism, state, reason, set_at FROM chat_operator_policy").all<{ mechanism: string; state: string; reason: string | null; set_at: number }>();
+    const rows = new Map(results.map((r) => [r.mechanism, r]));
+    const op = await operatorPolicy(env);
+    return {
+      version: REGISTRY.version,
+      mechanisms: REGISTRY.mechanisms.map((m) => {
+        const r = rows.get(m.id);
+        return { ...m, operator: op[m.id] ?? m.default, ...(r ? { set_at: r.set_at, ...(r.reason ? { reason: r.reason } : {}) } : op[m.id] ? { reason: "not set up on this relay" } : {}) };
+      }),
+    };
+  };
+
+  /** The mechanism registry with the operator's states (public: anyone may read the rules). */
+  app.get("/v1/chat/mechanisms", async (c) => c.json(await operatorView(c.env)));
+
+  /** The operator changes its layer (the kill switch), with `X-Operator-Token`: `{ mechanisms: { id: state | null }, reason? }`. */
+  app.put("/v1/chat/operator/policy", async (c) => {
+    const want = c.env.CHAT_OPERATOR_TOKEN;
+    // Its own header: Authorization is an account credential everywhere else.
+    const got = c.req.header("x-operator-token") ?? "";
+    if (!want || !got || !timingSafeEqual(got, want)) throw new ApiError("unauthorized", "the operator's chat policy needs the operator token");
+    const b = await body(c);
+    const m = b.mechanisms;
+    if (typeof m !== "object" || m === null || Array.isArray(m) || !Object.keys(m).length) throw new ApiError("bad_request", "mechanisms must be a non-empty object of { mechanism: state | null }");
+    const reason = b.reason === undefined || b.reason === null ? null : String(b.reason).slice(0, 500);
+    const now = Date.now();
+    const stmts: D1PreparedStatement[] = [];
+    for (const [id, st] of Object.entries(m as Record<string, unknown>)) {
+      if (!mechanismDef(id)) throw new ApiError("bad_request", `${id}: unknown mechanism`);
+      if (st !== null && (!isState(st) || st === "inherit")) throw new ApiError("bad_request", `${id}: the operator sets forbid, deny or allow (null returns to the default)`);
+      stmts.push(st === null
+        ? c.env.DB.prepare("DELETE FROM chat_operator_policy WHERE mechanism = ?").bind(id)
+        : c.env.DB.prepare("INSERT INTO chat_operator_policy (mechanism, state, reason, set_at) VALUES (?, ?, ?, ?) ON CONFLICT(mechanism) DO UPDATE SET state = excluded.state, reason = excluded.reason, set_at = excluded.set_at").bind(id, st, reason, now));
+      stmts.push(c.env.DB.prepare("INSERT INTO chat_operator_audit (mechanism, state, reason, time) VALUES (?, ?, ?, ?)").bind(id, st as string | null, reason, now));
+    }
+    await c.env.DB.batch(stmts);
+    forgetOperatorPolicy();
+    return c.json(await operatorView(c.env));
+  });
+
   app.get("/v1/chat/:ws", async (c) => {
     const p = await principal(c);
     const id = requireReader(p, wsParam(c));
@@ -174,7 +218,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     await meter(c, id, p);
     const acct = await getAccount(c.env, id);
     const handle = typeof b.handle === "string" ? b.handle : acct?.handle ?? null;
-    const m = unwrap(await ws(c).join(id, { code: b.code, handle, name: b.name, agent: b.agent }));
+    const m = unwrap(await ws(c).join(id, { code: b.code, handle, name: b.name, agent: b.agent, accept: b.accept }));
     await audit(c.env, id, actorOf(p), "chat.workspace.join", { workspace: wsParam(c), handle: m.handle });
     return c.json(m, 201);
   });
@@ -248,7 +292,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     const id = requireTopics(p);
     const b = await body(c);
     await meter(c, id, p);
-    return c.json(unwrap(await ws(c).addChannelMember(id, c.req.param("c"), typeof b.handle === "string" ? b.handle : null)), 201);
+    return c.json(unwrap(await ws(c).addChannelMember(id, c.req.param("c"), typeof b.handle === "string" ? b.handle : null, b.accept)), 201);
   });
 
   app.delete("/v1/chat/:ws/channels/:c/members/:handle", async (c) => {
@@ -256,6 +300,59 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     const id = requireTopics(p);
     await meter(c, id, p);
     return c.json(unwrap(await ws(c).removeChannelMember(id, c.req.param("c"), c.req.param("handle"))));
+  });
+
+  // ---------- policies and consent (spec/chat.md §6) ----------
+  const getPolicy = async (c: C) => {
+    const p = await principal(c);
+    const id = requireReader(p, wsParam(c));
+    await meter(c, id, p);
+    return c.json(unwrap(await ws(c).policy(id, c.req.param("c") ?? null)));
+  };
+  const putPolicy = async (c: C) => {
+    const p = await principal(c);
+    const id = requireTopics(p);
+    const b = await body(c);
+    await meter(c, id, p);
+    const r = unwrap(await ws(c).setPolicy(id, c.req.param("c") ?? null, b.mechanisms));
+    if (r.changes.length) await audit(c.env, id, actorOf(p), "chat.policy.set", { workspace: wsParam(c), ...(c.req.param("c") ? { channel: c.req.param("c") } : {}), changes: r.changes });
+    return c.json(r);
+  };
+  const postConsent = async (c: C) => {
+    const p = await principal(c);
+    const id = requireTopics(p);
+    const b = await body(c);
+    await meter(c, id, p);
+    const r = unwrap(await ws(c).consent(id, c.req.param("c") ?? null, b.mechanisms));
+    await audit(c.env, id, actorOf(p), "chat.consent.accept", { workspace: wsParam(c), ...(c.req.param("c") ? { channel: c.req.param("c") } : {}), mechanisms: b.mechanisms });
+    return c.json(r);
+  };
+  const deleteConsent = async (c: C) => {
+    const p = await principal(c);
+    const id = requireTopics(p);
+    await meter(c, id, p);
+    const mech = c.req.param("mechanism")!;
+    const r = unwrap(await ws(c).withdrawConsent(id, c.req.param("c") ?? null, mech));
+    await audit(c.env, id, actorOf(p), "chat.consent.withdraw", { workspace: wsParam(c), ...(c.req.param("c") ? { channel: c.req.param("c") } : {}), mechanism: mech });
+    return c.json(r);
+  };
+  app.get("/v1/chat/:ws/policy", getPolicy);
+  app.put("/v1/chat/:ws/policy", putPolicy);
+  app.get("/v1/chat/:ws/channels/:c/policy", getPolicy);
+  app.put("/v1/chat/:ws/channels/:c/policy", putPolicy);
+  app.post("/v1/chat/:ws/policy/consent", postConsent);
+  app.post("/v1/chat/:ws/channels/:c/policy/consent", postConsent);
+  app.delete("/v1/chat/:ws/policy/consent/:mechanism", deleteConsent);
+  app.delete("/v1/chat/:ws/channels/:c/policy/consent/:mechanism", deleteConsent);
+  app.get("/v1/chat/:ws/policy/audit", async (c) => {
+    const p = await principal(c);
+    const id = requireReader(p, wsParam(c));
+    const limit = c.req.query("limit") === undefined ? 50 : Number(c.req.query("limit"));
+    if (!(Number.isInteger(limit) && limit >= 1 && limit <= 200)) throw new ApiError("bad_request", "limit must be 1–200");
+    const before = c.req.query("before") === undefined ? null : Number(c.req.query("before"));
+    if (before !== null && !(Number.isInteger(before) && before > 0)) throw new ApiError("bad_request", "before must be an entry id");
+    await meter(c, id, p);
+    return c.json(unwrap(await ws(c).policyAudit(id, { limit, before, channel: c.req.query("channel") || null })));
   });
 
   // ---------- direct messages ----------
@@ -315,7 +412,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
       ...(first !== undefined ? { attachment: first as Envelope["attachment"] } : {}),
       ...(b.priority !== undefined ? { priority: b.priority as Envelope["priority"] } : {}),
       ...(b.tags !== undefined ? { tags: b.tags as string[] } : {}),
-      chat: thread ? { v: 1, kind: "reply", thread, ...(b.broadcast ? { broadcast: true } : {}) } : { v: 1, kind: "post" },
+      chat: { ...(thread ? { v: 1, kind: "reply", thread, ...(b.broadcast ? { broadcast: true } : {}) } : { v: 1, kind: "post" }), ...(b.deny !== undefined ? { deny: b.deny as string[] } : {}) },
     }, { ids: up.ids, bytes: up.bytes });
   };
   /**
@@ -336,12 +433,12 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
       ...(b.title !== undefined ? { title: b.title as string } : {}),
       ...(b.priority !== undefined ? { priority: b.priority as Envelope["priority"] } : {}),
       ...(b.tags !== undefined ? { tags: b.tags as string[] } : {}),
-      chat: thread ? { v: 1, kind: "reply", thread, ...(b.broadcast ? { broadcast: true } : {}) } : { v: 1, kind: "post" },
+      chat: { ...(thread ? { v: 1, kind: "reply", thread, ...(b.broadcast ? { broadcast: true } : {}) } : { v: 1, kind: "post" }), ...(b.deny !== undefined ? { deny: b.deny as string[] } : {}) },
     };
     const problems = validateEnvelope(envelope);
     if (problems.length) throw new ApiError("invalid_message", problems.join("; "));
     // The dry run checks membership, the room and the event as a real publish would.
-    unwrap(await topicStub(c.env, topic).publish({ envelope, caller: callerOf(p), autoCreateOwner: null, chatWorkspace: true, idempotencyKey: null, bodyHash: "", dryRun: true, route: ROUTE }));
+    unwrap(await topicStub(c.env, topic).publish({ envelope, caller: callerOf(p), autoCreateOwner: null, chatWorkspace: true, scheduled: true, idempotencyKey: null, bodyHash: "", dryRun: true, route: ROUTE }));
     if (c.req.query("dry_run") === "1") return c.json({ dry_run: true, operation: "schedule" });
     await meter(c, id, p, "scheduled_publish");
     const view = unwrap(await workspaceStub(c.env, workspace).schedulePost(id, { room: topic.slice(topic.indexOf("/") + 1), ...(b.send_at !== undefined ? { at: b.send_at } : { in_s: b.delay_s }), envelope }));
@@ -355,7 +452,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
       ...(b.message !== undefined ? { message: b.message as string } : {}),
       ...(b.title !== undefined ? { title: b.title as string } : {}),
       ...(b.attachments !== undefined ? { attachments: b.attachments as Envelope["attachments"] } : {}),
-      chat: { v: 1, kind: "edit", target: messageId(c) },
+      chat: { v: 1, kind: "edit", target: messageId(c), ...(b.deny !== undefined ? { deny: b.deny as string[] } : {}) },
     });
   };
   const target = (kind: "delete" | "pin" | "unpin") => async (c: C) =>
@@ -380,7 +477,15 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     const bytes = await rawBody(c, MAX_UPLOAD_BYTES);
     await meter(c, id, p);
     const name = c.req.query("name") ?? c.req.header("x-filename") ?? "file";
-    return c.json(await storeUpload(c.env, wsParam(c), id, { name, declared: c.req.header("content-type") ?? "", bytes }), 201);
+    // Early check against the workspace (and, with ?channel=, that channel); posting checks again.
+    const declared = c.req.header("content-type") ?? "";
+    const needs = mediaMechanisms([{ type: declared.startsWith("video/") ? declared : sniffType(bytes), size: bytes.length }]);
+    if (needs.length) {
+      const v = unwrap(await ws(c).mechanisms(id, needs, c.req.query("channel") || null));
+      const off = needs.find((m) => !v[m]?.applies);
+      if (off) throw new ApiError("mechanism_off", v[off]?.reason, { mechanism: off });
+    }
+    return c.json(await storeUpload(c.env, wsParam(c), id, { name, declared, bytes }), 201);
   });
 
   app.get("/v1/chat/:ws/emoji", async (c) => {
@@ -432,7 +537,9 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
 
   app.get("/v1/chat/:ws/unfurl", async (c) => {
     const { p, id } = await member(c);
-    if (c.env.CHAT_LINK_UNFURL !== "on") throw new ApiError("forbidden", "link previews are off on this relay (mechanism link_unfurl)");
+    // Mechanism link_unfurl, for this member (in the channel named by ?channel=, else workspace-wide).
+    const v = unwrap(await ws(c).mechanisms(id, ["link_unfurl"], c.req.query("channel") || null)).link_unfurl!;
+    if (!v.applies) throw new ApiError("mechanism_off", v.reason, { mechanism: "link_unfurl" });
     const url = c.req.query("url") ?? "";
     const refused = unfurlRefusal(url);
     if (refused) throw new ApiError("bad_request", refused);

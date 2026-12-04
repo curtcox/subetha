@@ -2,7 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { useComputed } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ChatLevel, ChatMessage, ChatPreview, ChatRoomUnread } from "@subetha/sdk/chat";
+import type { ChatLevel, ChatMechanismView, ChatMessage, ChatPolicy, ChatPreview, ChatRoomUnread, MechanismState } from "@subetha/sdk/chat";
 import { Composer, type ComposerData } from "./composer.tsx";
 import { emojiView, QUICK_REACTIONS } from "./emoji.ts";
 import { Emoji, firstLink, MessageBody, type RenderContext } from "./markdown.tsx";
@@ -56,7 +56,7 @@ function Shell() {
     <div class={`shell${showThread ? " with-thread" : ""}`}>
       <Sidebar />
       <main class="main">
-        {r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
+        {r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.panel.value === "policy" ? <PolicyPanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
       </main>
       {showThread && <ThreadPane />}
     </div>
@@ -110,6 +110,7 @@ function Sidebar() {
           <div class="side-links">
             <button class={`link small${S.panel.value === "reminders" ? " on" : ""}`} id="remindersBtn" onClick={() => S.openPanel(S.panel.value === "reminders" ? null : "reminders")}>⏰ Reminders</button>
             <button class={`link small${S.panel.value === "notifications" ? " on" : ""}`} id="notificationsBtn" onClick={() => S.openPanel(S.panel.value === "notifications" ? null : "notifications")}>🔔 Notifications</button>
+            <button class={`link small${S.panel.value === "policy" ? " on" : ""}`} id="policyBtn" onClick={() => S.openPanel(S.panel.value === "policy" ? null : "policy")}>🛡 Policy</button>
           </div>
           {S.canAdmin.value && (
             <div class="side-actions">
@@ -224,6 +225,9 @@ function Home() {
           <label for="joinHandle">Your handle there (optional)</label>
           <input id="joinHandle" placeholder={mine ?? ""} value={handle} onInput={(e) => setHandle(e.currentTarget.value)} />
           <button type="submit" id="joinBtn">Join</button>
+          {S.pendingOptIns.value?.scope === "workspace" && S.pendingOptIns.value.target === jws.replace(/^@/, "").trim().toLowerCase() && (
+            <OptInPrompt where={`@${S.pendingOptIns.value.target}`} onAccept={(ids) => void S.joinWorkspace({ workspace: jws, code, handle, accept: ids })} />
+          )}
         </form>
       </div>
     </div>
@@ -287,6 +291,7 @@ function RoomPane() {
         <span class="spacer" />
         {ch && <span class="muted small">{ch.member_count} {ch.member_count === 1 ? "member" : "members"}</span>}
         {joined && <LevelPicker />}
+        {joined && isChannel && <button class={`link small${ch?.opt_ins?.length ? " opt" : ""}`} id="roomPolicyBtn" title={ch?.opt_ins?.length ? `Opt-ins here: ${ch.opt_ins.join(", ")}` : "What's allowed in this channel"} onClick={() => S.openPanel("policy")}>🛡{ch?.opt_ins?.length ? ` ${ch.opt_ins.length}` : ""}</button>}
         <span class={`live-dot${r.live ? " on" : ""}`} title={r.live ? "Live" : "Connecting…"} aria-label={r.live ? "Live" : "Connecting"} />
         {isChannel && joined && name !== "general" && <button class="link small" onClick={() => void S.leaveChannel(name!)}>Leave</button>}
       </header>
@@ -296,7 +301,10 @@ function RoomPane() {
             <div class="card narrow">
               <p>You haven't joined <b>#{name}</b>.</p>
               {ch.description && <p class="muted">{ch.description}</p>}
-              <button id="joinChannel" onClick={() => void S.joinChannel(name!)}>Join #{name}</button>
+              {ch.opt_ins?.length ? <p class="muted small">This channel turns on {ch.opt_ins.join(", ")}; joining means accepting {ch.opt_ins.length === 1 ? "it" : "them"}.</p> : null}
+              {S.pendingOptIns.value?.scope === "channel" && S.pendingOptIns.value.target === name
+                ? <OptInPrompt where={`#${name}`} onAccept={(ids) => void S.joinChannel(name!, ids)} />
+                : <button id="joinChannel" onClick={() => void S.joinChannel(name!)}>Join #{name}</button>}
             </div>
           ) : <p class="muted">This channel doesn't exist, or it's private.</p>}
         </div>
@@ -446,7 +454,7 @@ function Message({ m, ctx, compact, inThread }: { m: ChatMessage; ctx: RenderCon
             {m.title && <div class="title">{m.title}</div>}
             {m.enc ? <div class="body muted"><em>Encrypted message</em></div> : m.message ? <MessageBody text={m.message} contentType={m.content_type} ctx={ctx} /> : null}
             {Array.isArray(m.attachments) && m.attachments.length > 0 && <Attachments list={m.attachments as PreparedAttachment[]} />}
-            {m.message && m.content_type !== "text/plain" && !m.enc && <LinkPreview text={m.message} />}
+            {m.message && m.content_type !== "text/plain" && !m.enc && !m.deny?.includes("link_unfurl") && <LinkPreview text={m.message} />}
             {m.edited_at && <span class="muted small edited" title={new Date(m.edited_at * 1000).toLocaleString()}>(edited)</span>}
           </>
         )}
@@ -670,6 +678,9 @@ function NotificationsPanel() {
   const kindLabel = (k: string) => ({ sms: "SMS", voice: "Voice call", webpush: "Browser push", email: "Email", whatsapp: "WhatsApp" } as Record<string, string>)[k] ?? k;
   const routed = new Set(data?.routes.map((r) => r.endpoint_id));
   const usable = data?.endpoints.filter((e) => e.verified && !routed.has(e.id)) ?? [];
+  // SMS, calls and WhatsApp from chat need mechanism paid_escalation (workspace-wide here).
+  const paid = S.wsPolicy.value?.mechanisms.find((m) => m.id === "paid_escalation");
+  const phone = (k: string) => k === "sms" || k === "voice" || k === "whatsapp";
   return (
     <div class="panel" aria-label="Notification settings">
       <header class="room-head"><h2>Notifications</h2><span class="spacer" /><button class="icon" aria-label="Close" onClick={() => S.openPanel(null)}>✕</button></header>
@@ -679,6 +690,7 @@ function NotificationsPanel() {
           Send them on to your phone or browser: reading a message here stops anything still waiting.
           SMS and calls are paid from your own balance.
         </p>
+        {paid && <PaidEscalation m={paid} />}
         {error ? <p class="error small">{error}. Endpoints are managed with a console session or an admin token: <a href="/console/">open the console</a>.</p> : data === undefined ? <p class="muted">Loading…</p> : (
           <>
             <h3>Routed to</h3>
@@ -689,6 +701,7 @@ function NotificationsPanel() {
                   return (
                     <li key={r.id}>
                       <span>{e ? `${kindLabel(e.kind)} ${e.address}` : r.endpoint_id}</span>
+                      {e && phone(e.kind) && paid && !paid.applies && <span class="warn small" title={paid.reason}> · paused by policy</span>}
                       <span class="muted small"> · {DELAYS.find(([d]) => d === r.after_s)?.[1] ?? `after ${r.after_s} s unread`} · {PRIORITIES.find(([p]) => p === (r.min_priority ?? ""))?.[1] ?? `priority ≥ ${r.min_priority}`}</span>
                       <button class="link small" onClick={async () => { if (await S.unrouteInbox(r.id)) void reload(); }}>Remove</button>
                     </li>
@@ -701,7 +714,7 @@ function NotificationsPanel() {
                 <label for="routeEndpoint">Also send to</label>
                 <select id="routeEndpoint" value={ep} onChange={(e) => setEp(e.currentTarget.value)} required>
                   <option value="">Choose…</option>
-                  {usable.map((e) => <option key={e.id} value={e.id}>{kindLabel(e.kind)} {e.address}</option>)}
+                  {usable.map((e) => <option key={e.id} value={e.id}>{kindLabel(e.kind)} {e.address}{phone(e.kind) && paid && !paid.applies ? " (needs paid escalation)" : ""}</option>)}
                 </select>
                 <label for="routeDelay">When</label>
                 <select id="routeDelay" value={String(delay)} onChange={(e) => setDelay(Number(e.currentTarget.value))}>
@@ -718,5 +731,139 @@ function NotificationsPanel() {
         )}
       </div>
     </div>
+  );
+}
+
+// ---------- policies (spec/chat.md §6) ----------
+
+/** Asks to accept opt-in mechanisms before joining (the relay answered consent_required). */
+function OptInPrompt({ where, onAccept }: { where: string; onAccept: (ids: string[]) => void }) {
+  const p = S.pendingOptIns.value;
+  if (!p) return null;
+  return (
+    <div class="optins" id="optInPrompt" role="group" aria-label={`Opt-ins for ${where}`}>
+      <p class="small">Joining {where} means accepting:</p>
+      <ul>
+        {p.list.map((o) => (
+          <li key={o.id}><b>{o.title}</b> <code class="small">{o.id}</code><div class="muted small">{o.description} Risk: {o.risk}{o.consent === "unanimous" ? " It applies once every member accepts." : ""}</div></li>
+        ))}
+      </ul>
+      <button type="button" id="acceptOptIns" onClick={() => onAccept(p.list.map((o) => o.id))}>Accept and join</button>
+      <button type="button" class="link small" onClick={() => { S.pendingOptIns.value = null; }}>Cancel</button>
+    </div>
+  );
+}
+
+/** Why SMS, calls and WhatsApp do or don't get chat notifications, and the consent button. */
+function PaidEscalation({ m }: { m: ChatMechanismView }) {
+  const e = m.effective;
+  if (m.applies) {
+    return (
+      <p class="small ok" id="paidStatus">
+        SMS, calls and WhatsApp get your chat notifications{e.consent_scope ? <> (you accepted this; <button class="link small" onClick={() => void S.withdrawMechanism(m.id, null)}>withdraw</button>)</> : null}.
+      </p>
+    );
+  }
+  return (
+    <div class="notice small" id="paidStatus">
+      <p><b>SMS, calls and WhatsApp won't get chat notifications.</b> {m.reason}.</p>
+      {e.consent_scope === "workspace" && !m.accepted && (
+        <p>Risk: {m.risk} <button class="small" id="acceptPaid" onClick={() => void S.acceptMechanisms([m.id], null)}>Allow paid escalation for me</button></p>
+      )}
+      {!e.enabled && !e.locked && S.canAdmin.value && <p class="muted">As an admin you can allow it for the workspace under <button class="link small" onClick={() => S.openPanel("policy")}>🛡 Policy</button>; members then opt in.</p>}
+    </div>
+  );
+}
+
+const STATE_LABEL: Record<string, string> = { forbid: "forbidden", deny: "off", allow: "on", inherit: "inherit" };
+const LAYER_LABEL: Record<string, string> = { operator: "the relay", workspace: "the workspace", channel: "this channel", message: "the message" };
+
+function PolicyPanel() {
+  const channel = S.room.value && "channel" in S.room.value.room && S.currentChannel.value?.member ? S.room.value.room.channel : null;
+  const [scope, setScope] = useState<"workspace" | "channel">(channel ? "channel" : "workspace");
+  const [all, setAll] = useState(false);
+  const which = scope === "channel" && channel ? "channel" : "workspace";
+  const p: ChatPolicy | null = which === "channel" ? S.roomPolicy.value : S.wsPolicy.value;
+  const ch = which === "channel" ? channel : null;
+  return (
+    <div class="panel" aria-label="Policy">
+      <header class="room-head">
+        <h2>Policy</h2>
+        {channel && (
+          <div class="seg" role="tablist">
+            <button role="tab" aria-selected={which === "channel"} class={which === "channel" ? "on" : ""} onClick={() => setScope("channel")}>#{channel}</button>
+            <button role="tab" aria-selected={which === "workspace"} class={which === "workspace" ? "on" : ""} onClick={() => setScope("workspace")}>Workspace</button>
+          </div>
+        )}
+        <span class="spacer" />
+        <button class="icon" aria-label="Close" onClick={() => S.openPanel(null)}>✕</button>
+      </header>
+      <div class="panel-body">
+        <p class="muted small">
+          Features with abuse or cost risk are mechanisms. The relay, the workspace and each channel set them: <b>forbidden</b> (no
+          lower layer can turn it on), <b>off</b> (a lower layer may turn it on, with members' consent) or <b>on</b>. The relay
+          enforces them for every app, bot and API.
+        </p>
+        {!p ? <p class="muted">Loading…</p> : (
+          <>
+            <label class="small"><input type="checkbox" checked={all} onChange={(e) => setAll(e.currentTarget.checked)} /> Show every mechanism</label>
+            <ul class="mechanisms" id="mechanisms">
+              {p.mechanisms.filter((m) => all || m.operator || m.workspace || m.channel || m.effective.consent_scope || !m.effective.enabled).map((m) => (
+                <MechanismRow key={m.id} m={m} canEdit={p.can_edit} channel={ch} />
+              ))}
+            </ul>
+            {S.policyAudit.value && S.policyAudit.value.length > 0 && (
+              <>
+                <h3>Recent changes</h3>
+                <ul class="audit small" id="policyAudit">
+                  {S.policyAudit.value.slice(0, 20).map((e) => (
+                    <li key={e.id}>
+                      <span class="muted">{new Date(e.time).toLocaleString()}</span> @{e.actor_handle ?? "?"} {e.scope === "workspace" ? "" : `in #${e.scope.slice(2)} `}
+                      {e.action === "policy.set" ? <>set <code>{e.mechanism}</code> to {STATE_LABEL[(e.detail as { to?: string })?.to ?? ""] ?? (e.detail as { to?: string })?.to}</> : <>{e.action === "consent.accept" ? "accepted" : "withdrew"} <code>{e.mechanism}</code></>}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MechanismRow({ m, canEdit, channel }: { m: ChatMechanismView; canEdit: boolean; channel: string | null }) {
+  const e = m.effective;
+  const here = channel ? "channel" : "workspace";
+  const mine = (channel ? m.channel : m.workspace) ?? "inherit";
+  // A layer can't raise what a layer above forbids.
+  const lockedAbove = e.locked && e.decided_by !== here;
+  const status = e.locked ? "Forbidden" : !e.enabled ? "Off" : e.consent_scope ? `Opt-in · ${m.accepted_count}/${m.of} accepted` : "On";
+  const askHere = e.consent_scope === here;
+  return (
+    <li class={`mech${m.applies ? " applies" : ""}`} data-mech={m.id}>
+      <div class="mech-head">
+        <b>{m.title}</b> <code class="small">{m.id}</code>
+        <span class={`chip ${e.locked ? "forbid" : e.enabled ? (e.consent_scope ? "opt" : "on") : "off"}`}>{status}</span>
+      </div>
+      <div class="muted small">{m.description} Risk: {m.risk}</div>
+      <div class="small">
+        {m.applies ? "Applies to you here." : <span class="warn">{m.reason}.</span>} <span class="muted">Decided by {LAYER_LABEL[e.decided_by]}{e.ignored.length ? `; ignored below: ${e.ignored.join(", ")}` : ""}.</span>
+      </div>
+      <div class="mech-actions">
+        {askHere && (m.accepted
+          ? <button class="link small" data-withdraw={m.id} onClick={() => void S.withdrawMechanism(m.id, channel)}>Withdraw my consent</button>
+          : <button class="small" data-accept={m.id} onClick={() => void S.acceptMechanisms([m.id], channel)}>Accept</button>)}
+        {canEdit && (
+          <label class="small">
+            {channel ? "This channel:" : "Workspace:"}{" "}
+            <select data-set={m.id} value={mine} disabled={lockedAbove} title={lockedAbove ? `Forbidden by ${LAYER_LABEL[e.decided_by]}: no lower layer can turn it on` : undefined}
+              onChange={(ev) => void S.setMechanism(m.id, ev.currentTarget.value as MechanismState, channel)}>
+              {(["inherit", "allow", "deny", "forbid"] as const).map((st) => <option key={st} value={st}>{st === "inherit" ? "inherit" : st === "allow" ? "on (allow)" : st === "deny" ? "off (deny)" : "forbid"}</option>)}
+            </select>
+          </label>
+        )}
+      </div>
+    </li>
   );
 }

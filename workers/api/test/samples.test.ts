@@ -154,6 +154,14 @@ describe("docs samples (TypeScript)", () => {
     expect(unreads.rooms[0]).toMatchObject({ level: "mute", unread: 0 });
   });
 
+  it("chat-policy.ts", async () => {
+    const { mechanisms, refused, paid, entries } = await run("chat-policy");
+    expect(mechanisms.length).toBeGreaterThan(20);
+    expect(refused).toMatch(/forbidden in this channel/);
+    expect(paid).toMatchObject({ workspace: "allow", applies: true, accepted: true });
+    expect((entries as { action: string }[]).map((e) => e.action)).toEqual(expect.arrayContaining(["policy.set", "consent.accept"]));
+  });
+
   it("topic-policy.ts", async () => {
     expect((await run("topic-policy")).status).toBe(200);
   });

@@ -20,6 +20,12 @@ import {
   messageUrl, nextDue, notificationTitle, recipients, remindersIcs, setFollow, unreadFor,
   type Level, type Reason, type ReminderView, type RoomUnread, type ScheduledView,
 } from "./workspace-attention.ts";
+import { effectiveOf, layersOf, mechanismDef, operatorPolicy, REGISTRY, requireMechanism, verdict, type ChatPolicySnapshot, type ConsentScope } from "../chat/policy.ts";
+import type { Effective, LayerPolicy, MechanismState } from "@subetha/sdk/chat";
+import {
+  POLICY_SCHEMA, POLICY_TABLES, WS_SCOPE, applyPatch, auditPage, checkPatch, layerOf, recordConsent, snapshotOf, withdrawConsent,
+  type PolicyAuditEntry, type PolicyChange,
+} from "./workspace-policy.ts";
 
 const PRICES = prices as unknown as PriceTable;
 /** Phase 1 keeps every member in each public channel's snapshot, so workspaces are bounded. */
@@ -39,7 +45,22 @@ export interface RoomRecord {
 export interface ChannelView {
   name: string; topic: string; private: boolean; description: string; topic_line: string; guidelines: string;
   created_by: string | null; created_at: number; archived: boolean; member: boolean; member_count: number;
+  /** Mechanisms this channel enabled with consent: joining means accepting them (spec/chat.md §6). */
+  opt_ins: string[];
 }
+/** One mechanism as a member sees it in a workspace or channel (GET …/policy). */
+export interface MechanismView {
+  id: string; title: string; description: string; risk: string; default: MechanismState; consent: "member" | "unanimous";
+  operator: MechanismState | null; workspace: MechanismState | null; channel?: MechanismState | null;
+  effective: Effective;
+  /** Whether it applies to you here; `reason` says why not. */
+  applies: boolean; reason?: string;
+  /** When it needs consent: whether you accepted, and how many of the scope's members have. */
+  accepted?: boolean; accepted_count?: number; of?: number;
+}
+export interface PolicyView { workspace: string; channel: string | null; can_edit: boolean; mechanisms: MechanismView[] }
+/** A mechanism to accept when joining. */
+export interface OptIn { id: string; title: string; description: string; risk: string; consent: "member" | "unanimous" }
 export interface DmView { id: string; topic: string; members: string[]; created_at: number }
 export interface EmojiRecord { name: string; file_id: string; file_name: string; type: string; created_by: string | null; created_at: number }
 /** Custom emoji per workspace (CHAT_PLAN §3.5, decision C5). */
@@ -75,6 +96,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS invites (id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL, role TEXT NOT NULL, kind TEXT NOT NULL, max_uses INTEGER, uses INTEGER NOT NULL DEFAULT 0, expires INTEGER, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS emoji (name TEXT PRIMARY KEY, file_id TEXT NOT NULL, file_name TEXT NOT NULL, type TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL);`);
     this.sql.exec(ATTENTION_SCHEMA);
+    this.sql.exec(POLICY_SCHEMA);
   }
 
   // ---------- helpers ----------
@@ -134,7 +156,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       : this.sql.exec<MemberRow>("SELECT * FROM members m WHERE m.role != 'guest' OR EXISTS (SELECT 1 FROM room_members rm WHERE rm.room = ? AND rm.account = m.account)", r.room).toArray();
     const members: Record<string, ChatMemberInfo> = {};
     for (const m of rows) members[m.account] = { handle: m.handle, ...(m.name ? { name: m.name } : {}), role: m.role, kind: m.kind, ...(m.agent ? { agent: m.agent } : {}) };
-    return { workspace: ws, room: r.room, kind: r.kind, private: !!r.private, archived: !!r.archived, members };
+    return { workspace: ws, room: r.room, kind: r.kind, private: !!r.private, archived: !!r.archived, members, policy: this.policySnap(r.room) };
   }
 
   private async syncRoom(room: string) {
@@ -176,7 +198,7 @@ export class WorkspaceDO extends DurableObject<Env> {
     return {
       name: r.name!, topic: this.topicOf(r.room), private: !!r.private, description: r.description, topic_line: r.topic_line, guidelines: r.guidelines,
       created_by: this.member(r.created_by)?.handle ?? null, created_at: r.created_at, archived: !!r.archived,
-      member: this.inRoom(r.room, actor.account), member_count: count,
+      member: this.inRoom(r.room, actor.account), member_count: count, opt_ins: this.optIns(r.room).map((o) => o.id),
     };
   }
 
@@ -237,7 +259,7 @@ export class WorkspaceDO extends DurableObject<Env> {
         this.env.DB.prepare("DELETE FROM chat_workspaces WHERE handle = ?").bind(info.workspace),
       ]);
       this.ctx.storage.transactionSync(() => {
-        for (const t of ["kv", "members", "rooms", "room_members", "invites", "emoji", ...ATTENTION_TABLES]) this.sql.exec(`DELETE FROM ${t}`);
+        for (const t of ["kv", "members", "rooms", "room_members", "invites", "emoji", ...ATTENTION_TABLES, ...POLICY_TABLES]) this.sql.exec(`DELETE FROM ${t}`);
       });
       await this.ctx.storage.deleteAlarm();
       return { deleted: true as const, topics: rooms.length };
@@ -262,6 +284,7 @@ export class WorkspaceDO extends DurableObject<Env> {
     return asResult(async () => {
       const m = this.requireMember(actor);
       if (m.role === "guest" || m.role === "bot") throw rpcError("forbidden", "guests and bots can't add custom emoji");
+      await this.need("custom_emoji_upload", actor, null);
       if (this.sql.exec("SELECT 1 FROM emoji WHERE name = ?", name).toArray().length) throw rpcError("conflict", `:${name}: already exists in this workspace`);
       if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM emoji").one().n >= MAX_EMOJI) throw rpcError("conflict", `a workspace has at most ${MAX_EMOJI} custom emoji`);
       return { owner: this.info().owner };
@@ -272,6 +295,7 @@ export class WorkspaceDO extends DurableObject<Env> {
     return asResult(async () => {
       const m = this.requireMember(actor);
       if (m.role === "guest" || m.role === "bot") throw rpcError("forbidden", "guests and bots can't add custom emoji");
+      await this.need("custom_emoji_upload", actor, null);
       if (this.sql.exec("SELECT 1 FROM emoji WHERE name = ?", e.name).toArray().length) throw rpcError("conflict", `:${e.name}: already exists in this workspace`);
       const created_at = Math.floor(Date.now() / 1000);
       this.sql.exec("INSERT INTO emoji (name, file_id, file_name, type, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)", e.name, e.file_id, e.file_name, e.type, actor, created_at);
@@ -309,6 +333,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       if (!CHAT_ROLES.includes(role) || role === "owner") throw rpcError("bad_request", "role must be admin, member, guest or bot");
       if (me.role === "guest" || me.role === "bot") throw rpcError("forbidden", "guests and bots can't invite");
       if ((role === "admin" || role === "bot") && !ADMIN.has(me.role)) throw rpcError("forbidden", `only admins can invite a ${role}`);
+      if (role === "guest") await this.notLocked("guests");
       const kind = (o.kind ?? (role === "bot" ? "bot" : "human")) as MemberKind;
       if (!MEMBER_KINDS.includes(kind)) throw rpcError("bad_request", "kind must be human, bot or agent");
       const maxUses = o.max_uses === undefined || o.max_uses === null ? null : Number(o.max_uses);
@@ -347,9 +372,10 @@ export class WorkspaceDO extends DurableObject<Env> {
   }
 
   /** Redeems an invite code. `handle` defaults to the account's own handle. */
-  async join(account: string, o: { code: string; handle?: string | null; name?: unknown; agent?: unknown }): Promise<RpcResult<MemberRecord>> {
+  async join(account: string, o: { code: string; handle?: string | null; name?: unknown; agent?: unknown; accept?: unknown }): Promise<RpcResult<MemberRecord>> {
     return asResult(async () => {
       this.info();
+      await this.opLayer();
       const hash = await sha256Hex(String(o.code ?? ""));
       const inv = this.sql.exec<InviteRow>("SELECT * FROM invites WHERE hash = ?", hash).toArray()[0];
       const now = Math.floor(Date.now() / 1000);
@@ -363,15 +389,19 @@ export class WorkspaceDO extends DurableObject<Env> {
       if (this.sql.exec("SELECT 1 FROM members WHERE handle = ?", handle).toArray().length) throw rpcError("conflict", `@${handle} is taken in this workspace; pass another handle`);
       const name = o.name === undefined || o.name === null ? null : text("name", o.name);
       const agent = o.agent === undefined || o.agent === null ? null : text("agent", o.agent);
+      // Joining a workspace whose policy has opt-ins means accepting them (spec/chat.md §6).
+      const accepted = this.requireAccepted(null, o.accept);
       const rec: MemberRecord = { account, handle, name, role: inv.role, kind: inv.kind, agent, joined_at: Date.now() };
       this.ctx.storage.transactionSync(() => {
+        for (const id of accepted) recordConsent(this.sql, account, WS_SCOPE, id, rec.joined_at);
         this.sql.exec("INSERT INTO members (account, handle, name, role, kind, agent, joined_at, invited_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", account, handle, name, rec.role, rec.kind, agent, rec.joined_at, inv.created_by);
         this.sql.exec("UPDATE invites SET uses = uses + 1 WHERE id = ?", inv.id);
         // Everyone but guests joins #general.
         if (rec.role !== "guest" && this.room("c_general")) this.sql.exec("INSERT OR IGNORE INTO room_members (room, account, added_by, joined_at) VALUES ('c_general', ?, ?, ?)", account, inv.created_by, rec.joined_at);
       });
       await this.d1Member(rec);
-      await this.syncRoomsFor(account);
+      // A new member can end a workspace-wide unanimous opt-in, which every room's snapshot carries.
+      await this.syncRoomsFor(this.optIns(null).length ? null : account);
       return rec;
     });
   }
@@ -397,6 +427,7 @@ export class WorkspaceDO extends DurableObject<Env> {
         if (!ADMIN.has(me.role)) throw rpcError("forbidden", "only admins change roles");
         if (m.role === "owner" || patch.role === "owner") throw rpcError("forbidden", "the owner's role can't change");
         if (!CHAT_ROLES.includes(patch.role as ChatRole)) throw rpcError("bad_request", "role must be admin, member, guest or bot");
+        if (patch.role === "guest") await this.notLocked("guests");
         next.role = patch.role as ChatRole;
       }
       if (patch.kind !== undefined && patch.kind !== m.kind) {
@@ -423,12 +454,13 @@ export class WorkspaceDO extends DurableObject<Env> {
       this.ctx.storage.transactionSync(() => {
         this.sql.exec("DELETE FROM members WHERE account = ?", m.account);
         this.sql.exec("DELETE FROM room_members WHERE account = ?", m.account);
-        for (const t of ["room_prefs", "read_cursors", "thread_follows", "notifications", "inboxes", "reminders", "scheduled"]) this.sql.exec(`DELETE FROM ${t} WHERE account = ?`, m.account);
+        for (const t of ["room_prefs", "read_cursors", "thread_follows", "notifications", "inboxes", "reminders", "scheduled", "consents"]) this.sql.exec(`DELETE FROM ${t} WHERE account = ?`, m.account);
       });
       await this.env.DB.prepare("DELETE FROM chat_members WHERE workspace = ? AND account_id = ?").bind(this.info().workspace, m.account).run();
       // Their inbox, and the endpoints they routed it to, go with them.
       if (inbox) await this.dropTopic(inbox.slice(inbox.indexOf("/") + 1));
-      for (const { room } of rooms) await this.syncRoom(room);
+      if (this.sql.exec("SELECT 1 FROM policy WHERE scope = ? AND state = 'allow'", WS_SCOPE).toArray().length) await this.syncRoomsFor(null);
+      else for (const { room } of rooms) await this.syncRoom(room);
       return { removed: true as const };
     });
   }
@@ -465,6 +497,7 @@ export class WorkspaceDO extends DurableObject<Env> {
   async listChannels(actor: string): Promise<RpcResult<ChannelView[]>> {
     return asResult(async () => {
       const me = this.requireMember(actor);
+      await this.opLayer();
       return this.sql.exec<RoomRow>("SELECT * FROM rooms WHERE kind = 'channel' ORDER BY name").toArray().filter((r) => this.canSee(me, r)).map((r) => this.channelView(me, r));
     });
   }
@@ -472,6 +505,7 @@ export class WorkspaceDO extends DurableObject<Env> {
   async getChannel(actor: string, name: string): Promise<RpcResult<ChannelView>> {
     return asResult(async () => {
       const me = this.requireMember(actor);
+      await this.opLayer();
       return this.channelView(me, this.visibleChannel(me, name));
     });
   }
@@ -508,6 +542,7 @@ export class WorkspaceDO extends DurableObject<Env> {
         this.sql.exec("DELETE FROM room_members WHERE room = ?", r.room);
         this.sql.exec("DELETE FROM rooms WHERE room = ?", r.room);
         for (const t of ["room_prefs", "read_cursors", "room_log", "thread_follows", "notifications", "scheduled"]) this.sql.exec(`DELETE FROM ${t} WHERE room = ?`, r.room);
+        for (const t of ["policy", "consents"]) this.sql.exec(`DELETE FROM ${t} WHERE scope = ?`, r.room);
       });
       return { deleted: true as const };
     });
@@ -527,7 +562,7 @@ export class WorkspaceDO extends DurableObject<Env> {
    * Adds a member to a channel (`handle` omitted: yourself, joining a public channel). Private
    * channels: any of their members may add others. Guests are added only by admins.
    */
-  async addChannelMember(actor: string, name: string, handle?: string | null): Promise<RpcResult<{ added: true }>> {
+  async addChannelMember(actor: string, name: string, handle?: string | null, accept?: unknown): Promise<RpcResult<{ added: true }>> {
     return asResult(async () => {
       const me = this.requireMember(actor);
       const r = this.room(`c_${name}`);
@@ -538,8 +573,17 @@ export class WorkspaceDO extends DurableObject<Env> {
       if (!r.private && !self && !this.canSee(me, r)) throw rpcError("not_found", `no channel #${name}`);
       if (self && me.role === "guest" && !this.inRoom(r.room, actor)) throw rpcError("forbidden", "guests are added to channels by admins");
       if (who.role === "guest" && !ADMIN.has(me.role)) throw rpcError("forbidden", "only admins add guests to channels");
-      this.sql.exec("INSERT OR IGNORE INTO room_members (room, account, added_by, joined_at) VALUES (?, ?, ?, ?)", r.room, who.account, actor, Date.now());
-      if (r.private || who.role === "guest") await this.syncRoom(r.room);
+      if (who.role === "guest") await this.need("guests", actor, r.room);
+      await this.opLayer();
+      // Joining a channel yourself means accepting its opt-ins; someone added by others accepts later, or not.
+      const accepted = self && !this.inRoom(r.room, actor) ? this.requireAccepted(r.room, accept) : [];
+      const now = Date.now();
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("INSERT OR IGNORE INTO room_members (room, account, added_by, joined_at) VALUES (?, ?, ?, ?)", r.room, who.account, actor, now);
+        for (const id of accepted) recordConsent(this.sql, who.account, r.room, id, now);
+      });
+      // The snapshot carries unanimity among the channel's members, so a join can change it.
+      await this.syncRoom(r.room);
       return { added: true as const };
     });
   }
@@ -553,7 +597,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       if (who.account !== actor && !ADMIN.has(me.role)) throw rpcError("forbidden", "only admins remove others from a channel");
       if (r.room === "c_general" && who.role !== "guest") throw rpcError("forbidden", "everyone stays in #general");
       this.sql.exec("DELETE FROM room_members WHERE room = ? AND account = ?", r.room, who.account);
-      if (r.private || who.role === "guest") await this.syncRoom(r.room);
+      await this.syncRoom(r.room);
       return { removed: true as const };
     });
   }
@@ -605,6 +649,221 @@ export class WorkspaceDO extends DurableObject<Env> {
     });
   }
 
+  // ---------- policies (spec/chat.md §6, CHAT_PLAN.md §7) ----------
+  /** The operator's layer as last read (refreshed by opLayer before anything that decides). */
+  private op: LayerPolicy = {};
+  private async opLayer(): Promise<LayerPolicy> {
+    this.op = await operatorPolicy(this.env);
+    return this.op;
+  }
+  private allAccounts(): string[] {
+    return this.sql.exec<{ account: string }>("SELECT account FROM members").toArray().map((r) => r.account);
+  }
+  private joinedAccounts(room: string): string[] {
+    return this.sql.exec<{ account: string }>("SELECT account FROM room_members WHERE room = ?", room).toArray().map((r) => r.account);
+  }
+  /** The workspace and (for a channel) channel layers with current consent, as a room's topic gets them. */
+  private policySnap(room: string | null): ChatPolicySnapshot {
+    const channel = room?.startsWith("c_") ? room : null;
+    return snapshotOf(this.sql, channel, this.allAccounts(), channel ? this.joinedAccounts(channel) : []);
+  }
+  /** Throws mechanism_off unless `id` applies to `account` (in `room`, or workspace-wide). */
+  private async need(id: string, account: string | null, room: string | null) {
+    const snap = this.policySnap(room);
+    requireMechanism(id, layersOf(await this.opLayer(), snap), snap, account);
+  }
+  /** Throws mechanism_off if `id` is forbidden above the workspace's members (operator or workspace). */
+  private async notLocked(id: string) {
+    const e = effectiveOf(id, { operator: await this.opLayer(), workspace: layerOf(this.sql, WS_SCOPE) });
+    if (e.locked) throw rpcError("mechanism_off", `${mechanismDef(id)!.title} (${id}) is forbidden ${e.decided_by === "operator" ? "on this relay" : "in this workspace"}`, { mechanism: id, decided_by: e.decided_by, locked: true, consent: null });
+  }
+  /** Does paid_escalation apply to `account` for notices about `room` (or the workspace)? */
+  private async paidFor(account: string, room: string | null): Promise<boolean> {
+    const snap = this.policySnap(room);
+    return verdict("paid_escalation", layersOf(await this.opLayer(), snap), snap, account).ok;
+  }
+  /** Mechanisms that ask for consent at a scope (a channel's room, or the workspace), using the last operator layer read. */
+  private optIns(room: string | null): OptIn[] {
+    const kind: ConsentScope = room ? "channel" : "workspace";
+    const layers = layersOf(this.op, this.policySnap(room));
+    if (!room) layers.channel = {};
+    return REGISTRY.mechanisms.filter((m) => effectiveOf(m.id, layers).consent_scope === kind).map((m) => ({ id: m.id, title: m.title, description: m.description, risk: m.risk, consent: m.consent }));
+  }
+  /** Checks that a joiner accepted every opt-in at the scope; returns them to record. */
+  private requireAccepted(room: string | null, accept: unknown): string[] {
+    const list = this.optIns(room);
+    if (!list.length) return [];
+    const got = Array.isArray(accept) ? new Set(accept.filter((x) => typeof x === "string")) : new Set<string>();
+    const missing = list.filter((o) => !got.has(o.id));
+    if (missing.length) {
+      throw rpcError("consent_required", `joining ${room ? `#${room.slice(2)}` : "this workspace"} means accepting: ${missing.map((o) => o.id).join(", ")} (pass "accept": [...])`, { mechanisms: list });
+    }
+    return list.map((o) => o.id);
+  }
+  /** Re-pushes snapshots after consent at a scope changed. */
+  private async syncScope(room: string | null) {
+    if (room) await this.syncRoom(room);
+    else await this.syncRoomsFor(null);
+  }
+  /** Posts a relay `system` event in a channel (policy changes), paid by the owner. */
+  private async announce(room: string, message: string) {
+    if (!this.room(room)) return;
+    const owner = this.info().owner;
+    const caller: Caller = { accountId: owner, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
+    const topic = this.topicOf(room);
+    const r = await topicStub(this.env, topic).publish({
+      envelope: { topic, message, content_type: "text/plain", tags: ["chat", "policy"], chat: { v: 1, kind: "system" } } as Envelope,
+      caller, autoCreateOwner: null, chatSystem: true, idempotencyKey: null, bodyHash: "", dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null },
+    });
+    if (!r.ok) console.error("chat announce", topic, r.error);
+  }
+
+  private policyScope(me: MemberRecord, channel: string | null | undefined): { r: RoomRow | null; scope: string; kind: ConsentScope } {
+    const r = channel ? this.visibleChannel(me, channel) : null;
+    return { r, scope: r?.room ?? WS_SCOPE, kind: r ? "channel" : "workspace" };
+  }
+
+  private policyView(me: MemberRecord, r: RoomRow | null): PolicyView {
+    const snap = this.policySnap(r?.room ?? null);
+    const layers = layersOf(this.op, snap);
+    if (!r) layers.channel = {};
+    const scopeMembers: Record<ConsentScope, string[]> = { workspace: this.allAccounts(), channel: r ? this.joinedAccounts(r.room) : [] };
+    const mechanisms = REGISTRY.mechanisms.map((def): MechanismView => {
+      const v = verdict(def.id, layers, snap, me.account);
+      const s = v.effective.consent_scope;
+      const view: MechanismView = {
+        id: def.id, title: def.title, description: def.description, risk: def.risk, default: def.default, consent: def.consent,
+        operator: this.op[def.id] ?? null, workspace: snap.workspace[def.id] ?? null, ...(r ? { channel: snap.channel[def.id] ?? null } : {}),
+        effective: v.effective, applies: v.ok, ...(v.ok ? {} : { reason: v.reason }),
+      };
+      if (s) {
+        const accepted = new Set(snap.consent[s][def.id] ?? []);
+        view.accepted = accepted.has(me.account);
+        view.accepted_count = scopeMembers[s].filter((a) => accepted.has(a)).length;
+        view.of = scopeMembers[s].length;
+      }
+      return view;
+    });
+    const can_edit = ADMIN.has(me.role) || (!!r && r.created_by === me.account);
+    return { workspace: this.info().workspace, channel: r?.name ?? null, can_edit, mechanisms };
+  }
+
+  /** The workspace's (or a channel's) policy as the member sees it. */
+  async policy(actor: string, channel?: string | null): Promise<RpcResult<PolicyView>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const { r } = this.policyScope(me, channel);
+      await this.opLayer();
+      return this.policyView(me, r);
+    });
+  }
+
+  /**
+   * Changes the workspace's layer (admins) or a channel's (its creator or an admin). Enabling a
+   * mechanism denied above asks members for consent, and the one enabling it accepts it. The
+   * change is announced in the channel (#general for the workspace) and audited.
+   */
+  async setPolicy(actor: string, channel: string | null, mechanisms: unknown): Promise<RpcResult<{ changes: PolicyChange[]; policy: PolicyView }>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const { r, scope, kind } = this.policyScope(me, channel);
+      if (!r && !ADMIN.has(me.role)) throw rpcError("forbidden", "only admins change the workspace's policy");
+      if (r && r.created_by !== actor && !ADMIN.has(me.role)) throw rpcError("forbidden", "only the channel's creator or an admin can change its policy");
+      const patch = checkPatch(kind, mechanisms);
+      const op = await this.opLayer();
+      const above = r ? { operator: op, workspace: layerOf(this.sql, WS_SCOPE) } : { operator: op };
+      for (const [id, st] of Object.entries(patch)) {
+        if (st !== "allow") continue;
+        const e = effectiveOf(id, above);
+        if (e.locked) {
+          throw rpcError("mechanism_off", `${mechanismDef(id)!.title} (${id}) is forbidden ${e.decided_by === "operator" ? "on this relay" : "in this workspace"}; no lower layer can enable it`, { mechanism: id, decided_by: e.decided_by, locked: true, consent: null });
+        }
+      }
+      const now = Date.now();
+      const changes = this.ctx.storage.transactionSync(() => applyPatch(this.sql, scope, patch, actor, now));
+      if (changes.length) {
+        const layers = layersOf(op, this.policySnap(r?.room ?? null));
+        if (!r) layers.channel = {};
+        const lines: string[] = [];
+        for (const c of changes) {
+          const def = mechanismDef(c.mechanism)!;
+          const e = effectiveOf(c.mechanism, layers);
+          let line = `@${me.handle} set ${def.title} (${c.mechanism}) to ${c.to} ${r ? "in this channel" : "for the workspace"}.`;
+          if (c.to === "allow" && e.consent_scope === kind) {
+            recordConsent(this.sql, actor, scope, c.mechanism, now);
+            line += def.consent === "unanimous" ? " It takes effect once every member accepts it." : " It applies only to members who accept it.";
+            line += ` Risk: ${def.risk}`;
+          }
+          lines.push(line);
+        }
+        await this.syncScope(r?.room ?? null);
+        await this.announce(r?.room ?? "c_general", lines.join("\n"));
+      }
+      return { changes, policy: this.policyView(me, r) };
+    });
+  }
+
+  /** Accepts mechanisms that ask for consent at the workspace or a channel. */
+  async consent(actor: string, channel: string | null, mechanisms: unknown): Promise<RpcResult<PolicyView>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const { r, scope, kind } = this.policyScope(me, channel);
+      if (!Array.isArray(mechanisms) || !mechanisms.length || !mechanisms.every((x) => typeof x === "string")) throw rpcError("bad_request", "mechanisms must be a non-empty list of mechanism ids");
+      await this.opLayer();
+      const asks = new Set(this.optIns(r?.room ?? null).map((o) => o.id));
+      for (const id of mechanisms as string[]) {
+        if (!mechanismDef(id)) throw rpcError("bad_request", `${id}: unknown mechanism`);
+        if (!asks.has(id)) throw rpcError("bad_request", `${id} doesn't ask for consent ${r ? "in this channel" : "in this workspace"}`);
+      }
+      const now = Date.now();
+      let changed = false;
+      for (const id of mechanisms as string[]) changed = recordConsent(this.sql, actor, scope, id, now) || changed;
+      if (changed) await this.syncScope(r?.room ?? null);
+      void kind;
+      return this.policyView(me, r);
+    });
+  }
+
+  /** Withdraws consent; it takes effect at once. */
+  async withdrawConsent(actor: string, channel: string | null, mechanism: string): Promise<RpcResult<PolicyView>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const { r, scope } = this.policyScope(me, channel);
+      if (!mechanismDef(mechanism)) throw rpcError("not_found", `no mechanism ${mechanism}`);
+      await this.opLayer();
+      if (withdrawConsent(this.sql, actor, scope, mechanism, Date.now())) await this.syncScope(r?.room ?? null);
+      return this.policyView(me, r);
+    });
+  }
+
+  /** Policy changes and consents, newest first (admins). */
+  async policyAudit(actor: string, o: { limit?: number; before?: number | null; channel?: string | null }): Promise<RpcResult<{ entries: (PolicyAuditEntry & { actor_handle: string | null })[]; has_more: boolean }>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const { r } = this.policyScope(me, o.channel);
+      if (!ADMIN.has(me.role)) throw rpcError("forbidden", "only admins read the policy audit log");
+      const page = auditPage(this.sql, o.limit ?? 50, o.before ?? null, r?.room ?? null);
+      return { entries: page.entries.map((e) => ({ ...e, actor_handle: e.actor ? this.member(e.actor)?.handle ?? null : null })), has_more: page.has_more };
+    });
+  }
+
+  /** Whether mechanisms apply to the actor (in a channel, or workspace-wide), for checks made outside a publish. */
+  async mechanisms(actor: string, ids: string[], channel?: string | null): Promise<RpcResult<Record<string, { applies: boolean; reason?: string }>>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const { r } = this.policyScope(me, channel);
+      const snap = this.policySnap(r?.room ?? null);
+      const layers = layersOf(await this.opLayer(), snap);
+      const out: Record<string, { applies: boolean; reason?: string }> = {};
+      for (const id of ids) {
+        if (!mechanismDef(id)) throw rpcError("bad_request", `${id}: unknown mechanism`);
+        const v = verdict(id, layers, snap, actor);
+        out[id] = v.ok ? { applies: true } : { applies: false, reason: v.reason };
+      }
+      return out;
+    });
+  }
+
   // ---------- attention (spec/chat.md §8) ----------
   /** A channel or DM the member can read: `c_<name>` or `d_<id>`. */
   private readableRoom(me: MemberRecord, room: string): RoomRow {
@@ -636,12 +895,12 @@ export class WorkspaceDO extends DurableObject<Env> {
   }
 
   /** The relay's publish to a member's inbox, paid by the workspace owner (D2). Returns the inbox message id. */
-  private async publishToInbox(m: MemberRecord, env: Omit<Envelope, "topic">, idem: string): Promise<string | null> {
+  private async publishToInbox(m: MemberRecord, env: Omit<Envelope, "topic">, idem: string, paid: boolean): Promise<string | null> {
     const topic = await this.ensureInbox(m);
     const owner = this.info().owner;
     const caller: Caller = { accountId: owner, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
     const input: PublishInput = {
-      envelope: { ...env, topic } as Envelope, caller, autoCreateOwner: null, chatSystem: true, idempotencyKey: idem, bodyHash: idem, dryRun: false,
+      envelope: { ...env, topic } as Envelope, caller, autoCreateOwner: null, chatSystem: true, noPaidTransports: !paid, idempotencyKey: idem, bodyHash: idem, dryRun: false,
       route: { mode: "any", maxCost: null, deny: [], allow: null },
     };
     const r = await topicStub(this.env, topic).publish(input);
@@ -650,7 +909,7 @@ export class WorkspaceDO extends DurableObject<Env> {
   }
 
   /** Publishes one notification and records it for unread counts and ack-on-read. */
-  private async notify(m: MemberRecord, n: { reason: Reason; room: string; message_id: string; thread?: string; by?: string; text: string }) {
+  private async notify(m: MemberRecord, n: { reason: Reason; room: string; message_id: string; thread?: string; by?: string; text: string }, paid: boolean) {
     const r = this.room(n.room);
     if (!r) return;
     const ws = this.info().workspace;
@@ -662,7 +921,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       tags: ["chat", n.reason],
       click: messageUrl(this.env.BASE_URL, ws, n.room, n.message_id, n.thread),
       chat: { v: 1, kind: "notify", reason: n.reason, room: n.room, target: n.message_id, ...(n.thread ? { thread: n.thread } : {}), ...(n.by ? { by: n.by } : {}) },
-    }, `n:${n.message_id}:${m.account}`);
+    }, `n:${n.message_id}:${m.account}`, paid);
     if (id) this.sql.exec("INSERT OR IGNORE INTO notifications (account, inbox_id, room, message_id, thread, reason, time) VALUES (?, ?, ?, ?, ?, ?, ?)",
       m.account, id, n.room, n.message_id, n.thread ?? null, n.reason, Math.floor(Date.now() / 1000));
   }
@@ -702,12 +961,19 @@ export class WorkspaceDO extends DurableObject<Env> {
       accountOf: (h) => this.sql.exec<{ account: string }>("SELECT account FROM members WHERE handle = ?", h).toArray()[0]?.account ?? null,
     });
     if (a.kind === "reply") autoFollow(this.sql, a.room, root, mentioned.filter((m) => !!access.members[m.account]).map((m) => m.account));
-    for (let i = 0; i < list.length; i += 16) {
-      await Promise.all(list.slice(i, i + 16).map(async ({ account, reason }) => {
+    // Policy at fan-out (spec/chat.md §6): @here/@channel reach only members the mechanism
+    // applies to, and only members paid_escalation applies to get SMS, voice or WhatsApp.
+    const snap = access.policy!;
+    const layers = layersOf(await this.opLayer(), snap);
+    const broad = a.mentions.some((x) => x === "channel" || x === "everyone") ? "mention_channel" : "mention_here";
+    const sendTo = list.filter((x) => x.reason !== "channel" || verdict(broad, layers, snap, x.account).ok);
+    for (let i = 0; i < sendTo.length; i += 16) {
+      await Promise.all(sendTo.slice(i, i + 16).map(async ({ account, reason }) => {
         const m = this.member(account);
         if (!m) return;
         try {
-          await this.notify(m, { reason, room: a.room, message_id: a.id, ...(a.kind === "reply" && a.thread ? { thread: a.thread } : {}), ...(a.handle ? { by: a.handle } : {}), text: a.text });
+          const paid = verdict("paid_escalation", layers, snap, account).ok;
+          await this.notify(m, { reason, room: a.room, message_id: a.id, ...(a.kind === "reply" && a.thread ? { thread: a.thread } : {}), ...(a.handle ? { by: a.handle } : {}), text: a.text }, paid);
         } catch (e) {
           console.error("chat notify", a.room, account, e);
         }
@@ -855,6 +1121,7 @@ export class WorkspaceDO extends DurableObject<Env> {
     return asResult(async () => {
       const me = this.requireMember(actor);
       this.readableRoom(me, o.room);
+      await this.need("scheduled_messages", actor, o.room);
       const at = this.when(o);
       if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM scheduled WHERE account = ? AND state = 'pending'", actor).one().n >= MAX_SCHEDULED) throw rpcError("conflict", `at most ${MAX_SCHEDULED} scheduled messages`);
       const id = `sched_${ulid()}`;
@@ -898,7 +1165,7 @@ export class WorkspaceDO extends DurableObject<Env> {
           title: notificationTitle("reminder", undefined, room ?? ""), message: r.text as string, content_type: "text/plain", priority: REASON_PRIORITY.reminder, tags: ["chat", "reminder"],
           ...(room ? { click: msg ? messageUrl(this.env.BASE_URL, ws, room, msg) : `${this.env.BASE_URL}/chat/@${ws}/${room.startsWith("c_") ? room.slice(2) : `~${room.slice(2)}`}` } : {}),
           chat: { v: 1, kind: "notify", reason: "reminder", reminder: r.id as string, ...(room ? { room } : {}), ...(msg ? { target: msg } : {}) },
-        }, `r:${r.id as string}:${r.at as number}`);
+        }, `r:${r.id as string}:${r.at as number}`, await this.paidFor(m.account, room && this.room(room) ? room : null));
         if (inboxId) {
           this.sql.exec("UPDATE reminders SET inbox_id = ? WHERE id = ?", inboxId, r.id);
           this.sql.exec("INSERT OR IGNORE INTO notifications (account, inbox_id, room, message_id, thread, reason, time) VALUES (?, ?, ?, ?, NULL, 'reminder', ?)", m.account, inboxId, room ?? "", msg ?? "", now);
@@ -916,7 +1183,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       const caller: Caller = { accountId: m.account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
       let error: string | null = null;
       try {
-        const r = await topicStub(this.env, envelope.topic).publish({ envelope, caller, autoCreateOwner: null, chatWorkspace: true, idempotencyKey: `sched:${id}`, bodyHash: id, dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null } });
+        const r = await topicStub(this.env, envelope.topic).publish({ envelope, caller, autoCreateOwner: null, chatWorkspace: true, scheduled: true, idempotencyKey: `sched:${id}`, bodyHash: id, dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null } });
         if (r.ok) this.sql.exec("UPDATE scheduled SET state = 'sent', message_id = ? WHERE id = ?", r.value.message.id ?? null, id);
         else error = r.error.message ?? r.error.code;
       } catch (e) {
@@ -928,7 +1195,7 @@ export class WorkspaceDO extends DurableObject<Env> {
         await this.publishToInbox(m, {
           title: `Your scheduled message to ${room.startsWith("c_") ? `#${room.slice(2)}` : "a direct message"} wasn't sent`, message: error, content_type: "text/plain",
           priority: 4, tags: ["chat", "scheduled", "warning"], chat: { v: 1, kind: "notify", reason: "scheduled", room, scheduled: id },
-        }, `s:${id}`).catch((e) => console.error("chat scheduled notice", id, e));
+        }, `s:${id}`, await this.paidFor(m.account, this.room(room) ? room : null)).catch((e) => console.error("chat scheduled notice", id, e));
       }
     }
     await this.rearm();
@@ -937,7 +1204,7 @@ export class WorkspaceDO extends DurableObject<Env> {
 
 export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "join" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
   | "onChatEvent" | "unreads" | "markRead" | "setLevel" | "followThread" | "addReminder" | "listReminders" | "updateReminder" | "deleteReminder" | "remindersCalendar"
-  | "schedulePost" | "listScheduled" | "cancelScheduled">;
+  | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms">;
 
 export function workspaceStub(env: Env, workspace: string): WorkspaceRpc {
   return env.WORKSPACE.get(env.WORKSPACE.idFromName(workspace)) as unknown as WorkspaceRpc;

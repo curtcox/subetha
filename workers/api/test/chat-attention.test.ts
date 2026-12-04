@@ -161,10 +161,23 @@ describe("chat escalation", () => {
     const ownerSms = (await call(owner.token, "POST", "/v1/endpoints", { kind: "webhook", address: "https://hooks.example.com/o" })).body;
     expect((await call(owner.token, "POST", "/v1/subscriptions", { topic: inbox, endpoint_id: ownerSms.id })).status).toBe(403);
 
+    // paid_escalation is denied by default: the workspace opts in, and only members who accept get SMS.
+    expect((await call(owner.token, "PUT", "/v1/chat/att4/policy", { mechanisms: { paid_escalation: "allow" } })).status).toBe(200);
+    await post(owner.token, "att4", "channels/general", "@bob before you accepted");
+    const n0 = await until(async () => {
+      const m = (await poll(bob.token, inbox)).messages.find((x) => x.message === "@bob before you accepted");
+      expect(m).toBeDefined();
+      return m!;
+    });
+    const trace0 = (await topicStub(E, inbox).getTrace(n0.id!, { accountId: owner.account_id, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null })) as { ok: true; value: Json };
+    expect(trace0.value.plan).toEqual([]);
+    await call(bob.token, "PUT", "/v1/chat/att4/channels/general/read", { id: n0.chat!.target as string });
+    expect((await call(bob.token, "POST", "/v1/chat/att4/policy/consent", { mechanisms: ["paid_escalation"] })).status).toBe(200);
+
     const bobBefore = await balance(bob.token);
     await post(owner.token, "att4", "channels/general", "@bob prod is down");
     const n = await until(async () => {
-      const m = (await poll(bob.token, inbox)).messages[0];
+      const m = (await poll(bob.token, inbox)).messages.find((x) => x.message === "@bob prod is down");
       expect(m).toBeDefined();
       return m!;
     });
@@ -182,7 +195,7 @@ describe("chat escalation", () => {
     // An unread one goes out.
     await post(owner.token, "att4", "channels/general", "@bob still down");
     const n2 = await until(async () => {
-      const m = (await poll(bob.token, inbox)).messages[1];
+      const m = (await poll(bob.token, inbox)).messages.find((x) => x.message === "@bob still down");
       expect(m).toBeDefined();
       return m!;
     });

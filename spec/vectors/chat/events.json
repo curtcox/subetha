@@ -533,6 +533,76 @@
       ]
     },
     {
+      "name": "post narrowing its mechanisms",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "see https://example.com",
+        "chat": {
+          "v": 1,
+          "kind": "post",
+          "deny": [
+            "link_unfurl",
+            "external_images"
+          ]
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "deny that isn't a list of mechanism ids",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "x",
+        "chat": {
+          "v": 1,
+          "kind": "post",
+          "deny": [
+            "Link Unfurl"
+          ]
+        }
+      },
+      "problems": [
+        "chat: deny must be 1-16 distinct mechanism ids"
+      ]
+    },
+    {
+      "name": "deny with duplicates",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": "x",
+        "chat": {
+          "v": 1,
+          "kind": "reply",
+          "thread": "01JD5A2Z3K8Q9V6X7W4T1R0S2N",
+          "deny": [
+            "link_unfurl",
+            "link_unfurl"
+          ]
+        }
+      },
+      "problems": [
+        "chat: deny must be 1-16 distinct mechanism ids"
+      ]
+    },
+    {
+      "name": "deny on a reaction",
+      "envelope": {
+        "topic": "@acme/c_general",
+        "message": ":tada:",
+        "chat": {
+          "v": 1,
+          "kind": "react",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N",
+          "deny": [
+            "link_unfurl"
+          ]
+        }
+      },
+      "problems": [
+        "chat: react has no deny"
+      ]
+    },
+    {
       "name": "mentions on plain text",
       "envelope": {
         "topic": "@acme/c_general",

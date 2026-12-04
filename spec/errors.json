@@ -12,9 +12,11 @@
   "forbidden": { "http": 403, "description": "Token scope or policy forbids this action." },
   "spend_cap_exceeded": { "http": 403, "description": "A token, topic, or account spend cap would be exceeded." },
   "transport_denied": { "http": 403, "description": "Policy leaves no allowed transport for a required delivery." },
+  "mechanism_off": { "http": 403, "description": "A chat mechanism is forbidden, off, or needs consent here (spec/chat.md §6). Body carries mechanism, decided_by and consent." },
   "topic_paused": { "http": 403, "description": "Topic, device, or account kill switch is on." },
   "not_found": { "http": 404, "description": "No such resource." },
   "conflict": { "http": 409, "description": "Resource already exists or idempotency key reused with a different body." },
+  "consent_required": { "http": 409, "description": "Joining needs accepting the opt-in mechanisms listed in mechanisms (spec/chat.md §6)." },
   "rate_limited": { "http": 429, "description": "Rate or burst limit reached. Retry-After is set." },
   "internal": { "http": 500, "description": "Unexpected error." },
   "provider_unavailable": { "http": 503, "description": "An upstream provider is unavailable." }

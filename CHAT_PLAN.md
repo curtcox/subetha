@@ -378,7 +378,7 @@ Each phase ends with tests green (`pnpm -r test`, vectors, Playwright) and docs 
 | **2. Web UI MVP** ✅ | `apps/chat`: sign-in, sidebar, channel and thread panes, composer with Markdown and `#channel`/`@member` autocomplete, permalinks, live updates | Done: `e2e/tests/chat.spec.ts` — two users chat, thread, link a message |
 | **3. Rich content** ✅ | emoji set + picker, reactions, custom emoji, multi-attachment uploads, image/audio/video players, thumbnails, unfurls (gated) | Done: `e2e/tests/chat.spec.ts` — upload a video, react with a custom emoji |
 | **4. Attention** ✅ | follow/mute/ignore, unreads, follow messages, inbox topics, notification routing + ack-on-read, reminders + delayed publish, iCal | Done: `workers/api/test/chat-attention.test.ts` (push and SMS plans, ack-on-read skips SMS) and `e2e/tests/chat.spec.ts` — an unread mention reaches SMS through mock Twilio, and reading the next one in the app stops it |
-| **5. Policies** | layered mechanisms, consent flow, operator kill switch, audit, UI explanations | Tests prove `forbid` can't be bypassed via REST, MCP, webhook or edge |
+| **5. Policies** ✅ | layered mechanisms, consent flow, operator kill switch, audit, UI explanations | Done: `workers/api/test/chat-policy.test.ts` — a `forbid` holds through the chat API, `POST /`, ntfy publishes, MCP, ingest webhooks, signed edge envelopes and scheduled posts; `e2e/tests/chat.spec.ts` — a channel forbids `@channel` and members see why, opt-in join |
 | **6. Commands & bots** | system commands, user commands (topic/webhook/MCP), bot accounts, MCP chat tools, response API | A Python bot over MQTT answers `/deploy`; an MCP agent answers a mention |
 | **7. Automation surfaces** | RSS/Atom/JSON Feed, incoming/outgoing webhooks with Slack-format payloads, LSP + VS Code extension | Feed validators pass; LSP tested in CI; a Slack-format webhook posts unchanged |
 | **8. History & search** | R2 archive beyond retention, per-workspace keyword search, export (JSON/NDJSON) | 1M-message channel loads and searches within targets |
@@ -427,12 +427,30 @@ spec/chat.md §8). Unreads are fetched (`GET /me/unreads`) on open, focus, every
 whenever a notification arrives on the member's inbox WebSocket, not pushed for every room.
 Paid transports on a member's inbox are paid by the member (`QueuedSubscription.payer`), so a
 workspace owner never funds someone else's SMS; free transports and the notification publish are
-the owner's (C1). `paid_escalation` is still unenforced until Phase 5. Edits and reactions don't
+the owner's (C1). `paid_escalation` was unenforced until Phase 5. Edits and reactions don't
 notify yet ("optionally reactions" in §3.6), drafts and a server-side "Later" list beyond
 reminders aren't built, and reminder text isn't parsed from natural language (`/remind` comes
 with Phase 6 commands); the app offers fixed choices (20 minutes … next week). Scheduled posts
 are API and CLI only. The e2e test covers SMS; Web Push can't run under `wrangler dev`
 (VAPID over https), so push is covered by the worker tests' plan.
+
+**Phase 5 notes.** The operator layer is a D1 table (`chat_operator_policy`, audited) written with
+`PUT /v1/chat/operator/policy` and an `X-Operator-Token` secret rather than an account role, cached
+per isolate for `CHAT_POLICY_TTL_S` (10 s). The workspace and channel layers, consents and the
+audit live in the WorkspaceDO (`durable/workspace-policy.ts`), which pushes each room a policy
+snapshot (layers, who accepted what, whether a unanimous opt-in is complete) with its access
+snapshot; the TopicDO combines it with the operator layer and the message's `chat.deny` at publish
+time (`chat/policy.ts`). Every way of publishing reaches `TopicDO.publish`, so one check covers
+them all; checks outside a topic (uploads, emoji, unfurls, guests, scheduling) ask the workspace.
+Consent is tied to the version of the setting it accepted, so changing a mechanism asks again.
+Joining a workspace or channel with opt-ins needs `accept`; policy changes are announced as
+`system` messages. `paid_escalation` now defaults to off: SMS, voice and WhatsApp on a member's
+inbox need the workspace to allow it and the member to opt in. `link_unfurl` is `forbid` from the
+operator unless `CHAT_LINK_UNFURL` is on. Not enforced yet, because their features don't exist:
+commands (Phase 6), `ai_transforms`, `external_shared_channel`, `reminders_to_channel`,
+`nsfw_content` (no classification; it is only an opt-in flag a channel can carry);
+`external_images` and `autoplay_media` are client-side and the app already does neither.
+Bots and agents are told apart by member `kind`, which the inviter sets.
 
 ## 10. Risks
 

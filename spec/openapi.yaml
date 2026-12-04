@@ -2957,6 +2957,61 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
 
   # ------------------------------------------------------------------ chat (spec/chat.md)
+  /v1/chat/mechanisms:
+    get:
+      tags: [chat]
+      operationId: chatMechanisms
+      summary: The mechanism registry and the operator's layer
+      description: |
+        Every chat capability with abuse or cost potential (spec/chat.md §6), with the operator's
+        state on this relay (its override, else the registry default). Public.
+      security: []
+      responses:
+        "200":
+          description: The registry.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: integer }
+                  mechanisms:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: "#/components/schemas/ChatMechanism"
+                        - type: object
+                          properties:
+                            operator: { $ref: "#/components/schemas/ChatMechanismState" }
+                            reason: { type: string, description: Why the operator set it. }
+                            set_at: { type: integer }
+  /v1/chat/operator/policy:
+    put:
+      tags: [chat]
+      operationId: chatSetOperatorPolicy
+      summary: Change the operator's layer (the kill switch)
+      description: |
+        For the relay's operator, with `X-Operator-Token`. `forbid` turns a mechanism off everywhere
+        on the relay, and no workspace or channel can turn it back on; relays see the change within
+        seconds (each isolate caches the layer for `CHAT_POLICY_TTL_S`, default 10). `null` returns a
+        mechanism to the registry default. Every change is logged.
+      security: []
+      parameters:
+        - { name: X-Operator-Token, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mechanisms]
+              properties:
+                mechanisms: { type: object, additionalProperties: { type: [string, "null"], enum: [forbid, deny, allow, null] } }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        "200": { description: The registry with the new states. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
   /v1/chat/workspaces:
     get:
       tags: [chat]
@@ -3099,7 +3154,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, properties: { code: { type: string }, handle: { type: string }, name: { type: string, maxLength: 128 }, agent: { type: string, maxLength: 256 } } }
+            schema: { type: object, properties: { code: { type: string }, handle: { type: string }, name: { type: string, maxLength: 128 }, agent: { type: string, maxLength: 256 }, accept: { type: array, items: { type: string }, description: "The workspace's opt-in mechanisms you accept; joining without all of them answers `409 consent_required` listing them." } } }
       responses:
         "201":
           description: Your membership.
@@ -3265,12 +3320,14 @@ paths:
       summary: Join a channel, or add a member
       description: |
         Without `handle`: join a public channel yourself. Members of a private channel may add others;
-        only admins add guests.
+        only admins add guests, and only where mechanism `guests` applies. Joining yourself means
+        accepting the channel's opt-ins (`accept`); without them the answer is `409 consent_required`
+        with the list.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, properties: { handle: { type: string } } }
+            schema: { type: object, properties: { handle: { type: string }, accept: { type: array, items: { type: string } } } }
       responses:
         "201":
           description: Added.
@@ -3279,6 +3336,7 @@ paths:
               schema: { type: object, properties: { added: { type: boolean } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/channels/{c}/members/{handle}:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -3482,6 +3540,119 @@ paths:
             text/calendar:
               schema: { type: string }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/policy:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatGetPolicy
+      summary: The workspace's policy as you see it
+      responses:
+        "200": { $ref: "#/components/responses/ChatPolicy" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [chat]
+      operationId: chatSetPolicy
+      summary: Change the workspace's layer (admins)
+      description: |
+        `{ mechanisms: { id: forbid | deny | allow | inherit | null } }`. Allowing a mechanism the
+        operator denies asks members for consent (you accept it yourself); allowing one the operator
+        forbids is refused (`mechanism_off`). Changes are announced in #general as a relay `system`
+        event and written to the policy audit log.
+      requestBody: { $ref: "#/components/requestBodies/ChatPolicyPatch" }
+      responses:
+        "200": { $ref: "#/components/responses/ChatPolicyChanged" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}/policy:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+    get:
+      tags: [chat]
+      operationId: chatGetChannelPolicy
+      summary: A channel's policy as you see it
+      responses:
+        "200": { $ref: "#/components/responses/ChatPolicy" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [chat]
+      operationId: chatSetChannelPolicy
+      summary: Change a channel's layer (its creator or an admin)
+      description: As for the workspace, below its layer; announced in the channel.
+      requestBody: { $ref: "#/components/requestBodies/ChatPolicyPatch" }
+      responses:
+        "200": { $ref: "#/components/responses/ChatPolicyChanged" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/policy/consent:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    post:
+      tags: [chat]
+      operationId: chatConsent
+      summary: Accept workspace opt-ins
+      description: "`{ mechanisms: [id, …] }`: mechanisms that ask for consent at the workspace. Recorded per member, mechanism and policy version."
+      requestBody: { $ref: "#/components/requestBodies/ChatConsent" }
+      responses:
+        "200": { $ref: "#/components/responses/ChatPolicy" }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}/policy/consent:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+    post:
+      tags: [chat]
+      operationId: chatChannelConsent
+      summary: Accept a channel's opt-ins
+      requestBody: { $ref: "#/components/requestBodies/ChatConsent" }
+      responses:
+        "200": { $ref: "#/components/responses/ChatPolicy" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/policy/consent/{mechanism}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - { name: mechanism, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [chat]
+      operationId: chatWithdrawConsent
+      summary: Withdraw consent (takes effect at once)
+      responses:
+        "200": { $ref: "#/components/responses/ChatPolicy" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}/policy/consent/{mechanism}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+      - { name: mechanism, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [chat]
+      operationId: chatWithdrawChannelConsent
+      summary: Withdraw consent in a channel
+      responses:
+        "200": { $ref: "#/components/responses/ChatPolicy" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/policy/audit:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatPolicyAudit
+      summary: The policy audit log (admins)
+      description: Layer changes, consents and withdrawals, newest first.
+      parameters:
+        - { name: channel, in: query, required: false, schema: { type: string } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: before, in: query, required: false, description: An entry id, schema: { type: integer } }
+      responses:
+        "200":
+          description: A page of entries.
+          content:
+            application/json:
+              schema: { type: object, properties: { entries: { type: array, items: { $ref: "#/components/schemas/ChatPolicyAuditEntry" } }, has_more: { type: boolean } } }
+        "403": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/me/scheduled:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -4414,6 +4585,21 @@ components:
       in: query
       schema: { type: string }
 
+  requestBodies:
+    ChatPolicyPatch:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [mechanisms]
+            properties:
+              mechanisms: { type: object, additionalProperties: { type: [string, "null"], enum: [forbid, deny, allow, inherit, null] } }
+    ChatConsent:
+      required: true
+      content:
+        application/json:
+          schema: { type: object, required: [mechanisms], properties: { mechanisms: { type: array, minItems: 1, items: { type: string } } } }
   headers:
     XCostMicros:
       description: µ$ charged to the caller for this request (or estimated, for dry runs).
@@ -4426,6 +4612,20 @@ components:
       schema: { type: string }
 
   responses:
+    ChatPolicy:
+      description: The workspace's or channel's policy as you see it.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ChatPolicy" }
+    ChatPolicyChanged:
+      description: What changed, and the policy now.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              changes: { type: array, items: { type: object, properties: { mechanism: { type: string }, from: { $ref: "#/components/schemas/ChatMechanismState" }, to: { $ref: "#/components/schemas/ChatMechanismState" } } } }
+              policy: { $ref: "#/components/schemas/ChatPolicy" }
     ChatFollow:
       description: The thread and whether you follow it.
       content:
@@ -4458,6 +4658,58 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    ChatMechanismState: { type: string, enum: [forbid, deny, allow, inherit] }
+    ChatMechanism:
+      type: object
+      description: One entry of spec/chat-mechanisms.json.
+      properties:
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        risk: { type: string }
+        default: { $ref: "#/components/schemas/ChatMechanismState" }
+        consent: { type: string, enum: [member, unanimous] }
+    ChatPolicy:
+      type: object
+      properties:
+        workspace: { type: string }
+        channel: { type: [string, "null"] }
+        can_edit: { type: boolean, description: You may change this layer. }
+        mechanisms:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/ChatMechanism"
+              - type: object
+                properties:
+                  operator: { type: [string, "null"], description: "The operator's override (null: the default)." }
+                  workspace: { type: [string, "null"] }
+                  channel: { type: [string, "null"] }
+                  effective:
+                    type: object
+                    properties:
+                      enabled: { type: boolean }
+                      locked: { type: boolean, description: Forbidden above; no lower layer can enable it. }
+                      decided_by: { type: string, enum: [operator, workspace, channel, message] }
+                      consent_scope: { type: [string, "null"], enum: [workspace, channel, null] }
+                      consent_rule: { type: [string, "null"], enum: [member, unanimous, null] }
+                      ignored: { type: array, items: { type: string } }
+                  applies: { type: boolean, description: Whether it applies to you here. }
+                  reason: { type: string, description: Why not. }
+                  accepted: { type: boolean }
+                  accepted_count: { type: integer }
+                  of: { type: integer, description: Members of the consent scope. }
+    ChatPolicyAuditEntry:
+      type: object
+      properties:
+        id: { type: integer }
+        time: { type: integer, description: Unix milliseconds. }
+        actor: { type: [string, "null"] }
+        actor_handle: { type: [string, "null"] }
+        action: { type: string, enum: [policy.set, consent.accept, consent.withdraw] }
+        scope: { type: string, description: "`workspace` or the channel's room (`c_<name>`)." }
+        mechanism: { type: [string, "null"] }
+        detail: { type: [object, "null"] }
     ChatRole: { type: string, enum: [owner, admin, member, guest, bot] }
     ChatWorkspace:
       type: object
@@ -4503,6 +4755,7 @@ components:
         archived: { type: boolean }
         member: { type: boolean, description: You joined it. }
         member_count: { type: integer, description: Members who can read it. }
+        opt_ins: { type: array, items: { type: string }, description: "Mechanisms the channel enabled with consent: joining means accepting them (spec/chat.md §6)." }
     ChatDm:
       type: object
       properties:
@@ -4560,6 +4813,7 @@ components:
         tags: { type: array, items: { type: string } }
         send_at: { oneOf: [{ type: integer, description: Unix seconds }, { type: string, format: date-time }], description: "Schedule the post instead (text only; answered `202` with a `ChatScheduled`, spec/chat.md §8.5)." }
         delay_s: { type: integer, minimum: 0, description: Schedule the post this many seconds from now. }
+        deny: { type: array, maxItems: 16, items: { type: string }, description: "Mechanisms this message turns off for itself (the message layer, spec/chat.md §6), e.g. `[\"link_unfurl\"]`." }
     ChatMessage:
       type: object
       description: A message's current state from the chat projection. A deleted message keeps only its tombstone (no body).
@@ -4578,6 +4832,7 @@ components:
         attachment: { $ref: "#/components/schemas/Attachment" }
         enc: { type: object }
         mentions: { type: array, items: { type: string } }
+        deny: { type: array, items: { type: string }, description: Mechanisms the message turned off for itself. }
         reply_count: { type: integer }
         last_reply_at: { type: integer }
         edited_at: { type: integer }
@@ -4816,9 +5071,11 @@ components:
             - forbidden
             - spend_cap_exceeded
             - transport_denied
+            - mechanism_off
             - topic_paused
             - not_found
             - conflict
+            - consent_required
             - rate_limited
             - internal
             - provider_unavailable
@@ -4826,6 +5083,8 @@ components:
         message: { type: string }
         shortfall_usd_micros: { type: integer, description: "On `insufficient_balance`: how much more is needed." }
         payer: { type: string, description: "`topic_owner` when the owner's balance, not the caller's, was short." }
+        mechanism: { type: string, description: "On `mechanism_off`: the mechanism (spec/chat.md §6); with `decided_by`, `locked` and `consent`." }
+        mechanisms: { type: array, items: { type: object }, description: "On `consent_required`: the opt-ins to accept (`id`, `title`, `description`, `risk`, `consent`)." }
       additionalProperties: true
       example: { error: insufficient_balance, http: 402, message: "balance cannot cover the worst-case cost", shortfall_usd_micros: 1234 }
 

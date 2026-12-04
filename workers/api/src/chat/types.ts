@@ -1,4 +1,5 @@
 // Shared shapes for SubEtha Chat on the relay (spec/chat.md, CHAT_PLAN.md §4).
+import type { ChatPolicySnapshot } from "./policy.ts";
 
 export const CHAT_ROLES = ["owner", "admin", "member", "guest", "bot"] as const;
 export type ChatRole = (typeof CHAT_ROLES)[number];
@@ -33,6 +34,8 @@ export interface ChatAccess {
   private: boolean;
   archived: boolean;
   members: Record<string, ChatMemberInfo>;
+  /** The workspace and channel policy layers with members' consent (spec/chat.md §6); absent on inboxes. */
+  policy?: ChatPolicySnapshot;
 }
 
 /** One message as the history API returns it: the current body plus the projection's state. */
@@ -51,6 +54,8 @@ export interface ChatMessageView {
   attachment?: unknown;
   enc?: unknown;
   mentions?: string[];
+  /** Mechanisms the message turned off for itself (the message layer, spec/chat.md §6). */
+  deny?: string[];
   reply_count: number;
   last_reply_at?: number;
   edited_at?: number;

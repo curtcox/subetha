@@ -9,7 +9,8 @@
   "vars": {
     "ENVIRONMENT": "local",
     "BASE_URL": "http://localhost:8787",
-    "DEV_BOOTSTRAP_SECRET": "local-dev-only"
+    "DEV_BOOTSTRAP_SECRET": "local-dev-only",
+    "CHAT_OPERATOR_TOKEN": "local-operator-only"
   },
   "assets": { "directory": "../../apps/site/public", "binding": "ASSETS", "run_worker_first": true },
   "durable_objects": {

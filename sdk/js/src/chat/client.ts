@@ -2,6 +2,7 @@
 // so it authenticates however that client does (token, device signature, DBA).
 import type { Envelope } from "../protocol/envelope.ts";
 import { CHAT_MARKDOWN } from "./events.ts";
+import type { Effective, MechanismDef, MechanismState } from "./mechanisms.ts";
 
 /** Anything with SubEtha's request(): a `SubEtha` client. */
 export interface ChatTransport {
@@ -16,13 +17,15 @@ export interface ChatMember { account: string; handle: string; name: string | nu
 export interface ChatChannel {
   name: string; topic: string; private: boolean; description: string; topic_line: string; guidelines: string;
   created_by: string | null; created_at: number; archived: boolean; member: boolean; member_count: number;
+  /** Mechanisms the channel enabled with consent: joining means accepting them. */
+  opt_ins?: string[];
 }
 export interface ChatDm { id: string; topic: string; members: string[]; created_at: number }
 export interface ChatInvite { id: string; role: ChatRole; kind: string; max_uses: number | null; uses: number; expires: number | null; created_by: string | null; created_at: number; revoked: boolean; code?: string }
 export interface ChatMessage {
   id: string; topic: string; time: number; kind: string; thread?: string; broadcast?: boolean;
   from?: { account?: string; handle?: string; name?: string; kind?: string; agent?: string; device?: string };
-  message?: string; title?: string; content_type?: string; attachments?: unknown[]; attachment?: unknown; enc?: unknown; mentions?: string[];
+  message?: string; title?: string; content_type?: string; attachments?: unknown[]; attachment?: unknown; enc?: unknown; mentions?: string[]; deny?: string[];
   reply_count: number; last_reply_at?: number; edited_at?: number; deleted_at?: number; deleted_by?: string;
   reactions: { emoji: string; count: number; accounts: string[] }[]; pinned_by?: string; pinned_at?: number;
 }
@@ -51,6 +54,19 @@ export interface ChatUnreads { inbox: string; rooms: ChatRoomUnread[] }
 export interface ChatReminder { id: string; at: number; text: string; room: string | null; message_id: string | null; created_at: number; state: "pending" | "fired"; fired_at: number | null }
 export interface ChatScheduled { id: string; room: string; at: number; message: string; created_at: number; state: "pending" | "sent" | "failed" | "canceled"; message_id: string | null; error: string | null }
 /** When: `at` (Unix seconds or an RFC 3339 time) or `in_s` seconds from now. */
+/** One mechanism as a member sees it in a workspace or channel (spec/chat.md §6). */
+export interface ChatMechanismView extends MechanismDef {
+  operator: MechanismState | null; workspace: MechanismState | null; channel?: MechanismState | null;
+  effective: Effective;
+  /** Whether it applies to you here; `reason` says why not. */
+  applies: boolean; reason?: string;
+  accepted?: boolean; accepted_count?: number; of?: number;
+}
+export interface ChatPolicy { workspace: string; channel: string | null; can_edit: boolean; mechanisms: ChatMechanismView[] }
+export interface ChatPolicyChange { mechanism: string; from: MechanismState; to: MechanismState }
+export interface ChatPolicyAuditEntry { id: number; time: number; actor: string | null; actor_handle: string | null; action: string; scope: string; mechanism: string | null; detail: Record<string, unknown> | null }
+/** The mechanism registry with the operator's states (GET /v1/chat/mechanisms). */
+export interface ChatMechanisms { version: number; mechanisms: (MechanismDef & { operator: MechanismState; reason?: string; set_at?: number })[] }
 export type ChatWhen = { at: number | string; in_s?: never } | { in_s: number; at?: never };
 
 export interface PostOptions {
@@ -60,6 +76,8 @@ export interface PostOptions {
   contentType?: "text/plain" | "text/x-subetha-markdown";
   attachments?: Envelope["attachments"];
   idempotencyKey?: string;
+  /** Mechanisms this message turns off for itself, e.g. `["link_unfurl"]`. */
+  deny?: string[];
 }
 
 const seg = (s: string) => encodeURIComponent(s);
@@ -96,7 +114,8 @@ export class ChatClient {
   invite(ws: string, o: { role?: ChatRole; kind?: string; max_uses?: number; expires_in_s?: number } = {}) { return this.t.request<ChatInvite & { code: string }>("POST", `/v1/chat/${wsSeg(ws)}/invites`, o); }
   invites(ws: string) { return this.t.request<{ invites: ChatInvite[] }>("GET", `/v1/chat/${wsSeg(ws)}/invites`); }
   revokeInvite(ws: string, id: string) { return this.t.request<{ revoked: true }>("DELETE", `/v1/chat/${wsSeg(ws)}/invites/${seg(id)}`); }
-  join(ws: string, code: string, o: { handle?: string; name?: string; agent?: string } = {}) { return this.t.request<ChatMember>("POST", `/v1/chat/${wsSeg(ws)}/join`, { code, ...o }); }
+  /** `accept` lists the workspace's opt-in mechanisms; without them joining is refused (`consent_required`). */
+  join(ws: string, code: string, o: { handle?: string; name?: string; agent?: string; accept?: string[] } = {}) { return this.t.request<ChatMember>("POST", `/v1/chat/${wsSeg(ws)}/join`, { code, ...o }); }
   members(ws: string) { return this.t.request<{ members: ChatMember[] }>("GET", `/v1/chat/${wsSeg(ws)}/members`); }
   updateMember(ws: string, handle: string, patch: { role?: ChatRole; kind?: string; name?: string | null; agent?: string | null }) {
     return this.t.request<ChatMember>("PATCH", `/v1/chat/${wsSeg(ws)}/members/${seg(handle)}`, patch);
@@ -115,7 +134,9 @@ export class ChatClient {
   deleteChannel(ws: string, name: string) { return this.t.request<{ deleted: true }>("DELETE", roomPath(ws, { channel: name })); }
   channelMembers(ws: string, name: string) { return this.t.request<{ members: { handle: string; role: ChatRole; kind: string; joined_at: number }[] }>("GET", `${roomPath(ws, { channel: name })}/members`); }
   /** Join a public channel (no handle), or add a member. */
-  addToChannel(ws: string, name: string, handle?: string) { return this.t.request<{ added: true }>("POST", `${roomPath(ws, { channel: name })}/members`, handle ? { handle } : {}); }
+  addToChannel(ws: string, name: string, handle?: string, o: { accept?: string[] } = {}) {
+    return this.t.request<{ added: true }>("POST", `${roomPath(ws, { channel: name })}/members`, { ...(handle ? { handle } : {}), ...(o.accept ? { accept: o.accept } : {}) });
+  }
   removeFromChannel(ws: string, name: string, handle: string) { return this.t.request<{ removed: true }>("DELETE", `${roomPath(ws, { channel: name })}/members/${seg(handle)}`); }
 
   // DMs
@@ -127,7 +148,7 @@ export class ChatClient {
     return this.t.request<Envelope>("POST", `${roomPath(ws, room)}/messages`, {
       message, content_type: o.contentType ?? CHAT_MARKDOWN,
       ...(o.thread ? { thread: o.thread } : {}), ...(o.broadcast ? { broadcast: true } : {}),
-      ...(o.title ? { title: o.title } : {}), ...(o.attachments ? { attachments: o.attachments } : {}),
+      ...(o.title ? { title: o.title } : {}), ...(o.attachments ? { attachments: o.attachments } : {}), ...(o.deny ? { deny: o.deny } : {}),
     }, idem(o.idempotencyKey));
   }
   reply(ws: string, room: ChatRoom, thread: string, message: string, o: Omit<PostOptions, "thread"> = {}) { return this.post(ws, room, message, { ...o, thread }); }
@@ -183,6 +204,27 @@ export class ChatClient {
   }
   scheduled(ws: string, o: { all?: boolean } = {}) { return this.t.request<{ scheduled: ChatScheduled[] }>("GET", `/v1/chat/${wsSeg(ws)}/me/scheduled${o.all ? "?all=1" : ""}`); }
   cancelScheduled(ws: string, id: string) { return this.t.request<ChatScheduled>("DELETE", `/v1/chat/${wsSeg(ws)}/me/scheduled/${seg(id)}`); }
+
+  // policies (spec/chat.md §6)
+  /** The registry with the operator's states (public). */
+  mechanisms() { return this.t.request<ChatMechanisms>("GET", "/v1/chat/mechanisms"); }
+  /** The workspace's policy, or a channel's, as you see it. */
+  policy(ws: string, channel?: string) { return this.t.request<ChatPolicy>("GET", `${channel ? roomPath(ws, { channel }) : `/v1/chat/${wsSeg(ws)}`}/policy`); }
+  /** Changes the workspace's layer (admins) or a channel's (its creator or an admin); `null` or `inherit` clears. */
+  setPolicy(ws: string, mechanisms: Record<string, MechanismState | null>, channel?: string) {
+    return this.t.request<{ changes: ChatPolicyChange[]; policy: ChatPolicy }>("PUT", `${channel ? roomPath(ws, { channel }) : `/v1/chat/${wsSeg(ws)}`}/policy`, { mechanisms });
+  }
+  /** Accepts opt-in mechanisms at the workspace or a channel. */
+  consent(ws: string, mechanisms: string[], channel?: string) { return this.t.request<ChatPolicy>("POST", `${channel ? roomPath(ws, { channel }) : `/v1/chat/${wsSeg(ws)}`}/policy/consent`, { mechanisms }); }
+  /** Withdraws consent; it takes effect at once. */
+  withdrawConsent(ws: string, mechanism: string, channel?: string) { return this.t.request<ChatPolicy>("DELETE", `${channel ? roomPath(ws, { channel }) : `/v1/chat/${wsSeg(ws)}`}/policy/consent/${seg(mechanism)}`); }
+  /** Policy changes and consents, newest first (admins). */
+  policyAudit(ws: string, o: { channel?: string; limit?: number; before?: number } = {}) {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(o)) if (v !== undefined) q.set(k, String(v));
+    const qs = q.toString();
+    return this.t.request<{ entries: ChatPolicyAuditEntry[]; has_more: boolean }>("GET", `/v1/chat/${wsSeg(ws)}/policy/audit${qs ? `?${qs}` : ""}`);
+  }
 
   history(ws: string, room: ChatRoom, o: { before?: string; after?: string; thread?: string; limit?: number } = {}) {
     const q = new URLSearchParams();

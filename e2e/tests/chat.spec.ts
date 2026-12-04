@@ -1,7 +1,7 @@
 // SubEtha Chat (apps/chat). Phase 2 exit: two people chat, reply in a thread and link a message,
 // each in their own browser, with live updates between them. Phase 3 exit: upload a video and
 // react with a custom emoji. Phase 4 exit: an unread mention escalates to SMS, and reading it in
-// the app stops the escalation.
+// the app stops the escalation. Phase 5: policies explained in the app, and opt-in joins.
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { auth, bootstrap, callsTo, verifiedPhone, type DevAccount } from "./helpers.ts";
 
@@ -228,12 +228,17 @@ test("an unread mention escalates to SMS; reading it in the app stops the escala
   expect((await request.post(`/v1/chat/${ws}/channels`, { headers: auth(alice.token), data: { name: "random" } })).status()).toBe(201);
   expect((await request.post(`/v1/chat/${ws}/channels/random/members`, { headers: auth(bob.token), data: {} })).status()).toBe(201);
   const phone = await verifiedPhone(request, bob.token, "sms");
+  // Paid escalation is off by default; Alice allows it and members opt in.
+  expect((await request.put(`/v1/chat/${ws}/policy`, { headers: auth(alice.token), data: { mechanisms: { paid_escalation: "allow" } } })).ok()).toBe(true);
 
-  // Bob routes his notifications to his phone, after a minute unread, in the app.
+  // Bob opts in, then routes his notifications to his phone, after a minute unread, in the app.
   const b = await chatAs(browser, bob);
   await b.goto(`/chat/@${ws}/random`);
   await expect(b.locator("#roomTitle")).toHaveText("#random");
   await b.locator("#notificationsBtn").click();
+  await expect(b.locator("#paidStatus")).toContainText("won't get chat notifications");
+  await b.locator("#acceptPaid").click();
+  await expect(b.locator("#paidStatus")).toContainText("get your chat notifications (you accepted this");
   await b.locator("#routeEndpoint").selectOption({ label: `SMS ${(await (await request.get("/v1/endpoints", { headers: auth(bob.token) })).json() as { endpoints: { id: string; address: string }[] }).endpoints.find((e) => e.id === phone.id)!.address}` });
   await b.locator("#routeDelay").selectOption("60");
   await b.locator("#routePriority").selectOption("4");
@@ -269,6 +274,51 @@ test("an unread mention escalates to SMS; reading it in the app stops the escala
     return (t.events ?? []).some((e) => e.result === "skipped: acked");
   }, { timeout: 40_000 }).toBe(true);
   expect((await callsTo(request, phone.number)).filter((c) => c.body?.includes("rolled back"))).toHaveLength(0);
+});
+
+test("a channel admin forbids @channel and turns on an opt-in; members see why and accept to join", async ({ browser, request }) => {
+  const alice = await bootstrap(request, 5);
+  const bob = await bootstrap(request, 5);
+  const ws = alice.handle;
+  expect((await request.post("/v1/chat/workspaces", { headers: auth(alice.token), data: {} })).status()).toBe(201);
+  const invite = (await (await request.post(`/v1/chat/${ws}/invites`, { headers: auth(alice.token), data: {} })).json()) as { code: string };
+  expect((await request.post(`/v1/chat/${ws}/join`, { headers: auth(bob.token), data: { code: invite.code } })).status()).toBe(201);
+  for (const name of ["ops", "after-dark"]) expect((await request.post(`/v1/chat/${ws}/channels`, { headers: auth(alice.token), data: { name } })).status()).toBe(201);
+  expect((await request.post(`/v1/chat/${ws}/channels/ops/members`, { headers: auth(bob.token), data: {} })).status()).toBe(201);
+
+  // Alice forbids @channel in #ops from the Policy panel; the channel hears about it.
+  const a = await chatAs(browser, alice);
+  await a.goto(`/chat/@${ws}/ops`);
+  await expect(a.locator("#roomTitle")).toHaveText("#ops");
+  await a.locator("#roomPolicyBtn").click();
+  await a.getByRole("checkbox", { name: "Show every mechanism" }).check();
+  await a.locator('select[data-set="mention_channel"]').selectOption("forbid");
+  await expect(a.locator('[data-mech="mention_channel"] .chip')).toHaveText("Forbidden");
+  await expect(a.locator("#policyAudit")).toContainText("set mention_channel to");
+  await a.getByRole("button", { name: "Close" }).click();
+  await expect(message(a, ".main", "mention_channel")).toBeVisible();
+
+  // Bob's app explains the refusal; the relay refuses it whatever the client.
+  const b = await chatAs(browser, bob);
+  await b.goto(`/chat/@${ws}/ops`);
+  await expect(b.locator("#roomTitle")).toHaveText("#ops");
+  await type(b, ".main", "@channel standup in 5");
+  await b.keyboard.press("Enter");
+  await expect(b.locator(".toast.error")).toContainText("forbidden in this channel");
+  const r = await request.post(`/v1/chat/${ws}/channels/ops/messages`, { headers: auth(bob.token), data: { message: "@channel standup in 5" } });
+  expect(r.status()).toBe(403);
+  expect(((await r.json()) as { error: string; mechanism: string })).toMatchObject({ error: "mechanism_off", mechanism: "mention_channel" });
+
+  // A channel that turns on an opt-in asks before you join it.
+  expect((await request.put(`/v1/chat/${ws}/channels/after-dark/policy`, { headers: auth(alice.token), data: { mechanisms: { nsfw_content: "allow" } } })).ok()).toBe(true);
+  await b.goto(`/chat/@${ws}/after-dark`);
+  await expect(b.getByText("This channel turns on nsfw_content")).toBeVisible();
+  await b.locator("#joinChannel").click();
+  await expect(b.locator("#optInPrompt")).toContainText("nsfw_content");
+  await b.locator("#acceptOptIns").click();
+  await expect(b.locator(".main .composer")).toBeVisible();
+  await b.locator("#roomPolicyBtn").click();
+  await expect(b.locator('[data-mech="nsfw_content"] [data-withdraw]')).toBeVisible();
 });
 
 test("chat deep links need a sign-in and come back after it", async ({ page }) => {

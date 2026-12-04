@@ -16,7 +16,8 @@ import type { PlannedDelivery } from "../model.ts";
 import { emitMetric, estimatedCostMicros } from "../telemetry.ts";
 import { applyChatEvent, CHAT_SCHEMA, CHAT_TABLES, chatHistory, chatMessage, CONTENT_KINDS, expireChat, prepareChatEvent } from "./topic-chat.ts";
 import { CHAT_SYSTEM_FROM, type ChatAccess, type ChatActivity, type ChatHistoryParams, type ChatMessageView } from "../chat/types.ts";
-import { parse, toPlainText } from "@subetha/sdk/chat";
+import { parse, toPlainText, validateChatEvent } from "@subetha/sdk/chat";
+import { operatorPolicy } from "../chat/policy.ts";
 
 const PRICES = prices as unknown as PriceTable;
 const LEASE_MICROS = 10_000; // 1¢
@@ -61,6 +62,8 @@ export function deliveryState(t: TraceRecord, acked: boolean): { state: Delivery
   return { state, delivered, pending, failed, skipped, not_sent: notSent };
 }
 const ALARM_MS = 60_000;
+/** Transports mechanism paid_escalation covers. */
+const PAID_PHONE: ReadonlySet<string> = new Set(["sms", "voice", "whatsapp"]);
 const RENT_FLUSH_MICROS = 30;
 const KEEPALIVE_MS = 45_000;
 const MAX_BACKLOG = 1000;
@@ -505,6 +508,8 @@ export class TopicDO extends DurableObject<Env> {
   private async publishInner(input: PublishInput): Promise<PublishResult> {
     // Read before any check below: a KV read lets other requests interleave.
     const dest = await this.destPrices();
+    // Chat topics check the operator's policy layer (cached per isolate; the kill switch).
+    const operator = this.meta?.policy.chat && this.meta.policy.chat.kind !== "member" ? await operatorPolicy(this.env) : {};
     const pendingCreate = !this.meta;
     let meta: TopicMeta;
     let effectiveTransports = this.accountTransports;
@@ -540,7 +545,9 @@ export class TopicDO extends DurableObject<Env> {
     const inbox = !pendingCreate && meta.policy.chat?.kind === "member";
     if (inbox && !input.chatSystem) throw rpcError("forbidden", "only the relay publishes to a member's inbox");
     const chat = !!meta.policy.chat && !pendingCreate && !inbox;
-    if (chat) prepareChatEvent(this.sql, env, caller, this.chatAccess, signed, { membershipOnly: true });
+    // The relay's own `system` events in a channel (policy changes), paid by the owner.
+    const system = chat && !!input.chatSystem;
+    if (chat && !system) prepareChatEvent(this.sql, env, caller, this.chatAccess, signed, { membershipOnly: true });
     else if (inbox) { /* the relay's own publish */ }
     else if (!this.canPublish(signer, meta)) throw rpcError("forbidden", "not allowed to publish to this topic");
     const anonymous = caller.accountId === null;
@@ -612,7 +619,11 @@ export class TopicDO extends DurableObject<Env> {
       }
     }
 
-    if (chat) env = prepareChatEvent(this.sql, env, caller, this.chatAccess, signed);
+    if (system) {
+      const problems = validateChatEvent(env, { relay: true });
+      if (problems.length || env.chat?.kind !== "system") throw rpcError("invalid_message", problems.join("; ") || "the relay publishes system events only");
+      env = { ...env, from: { ...CHAT_SYSTEM_FROM } };
+    } else if (chat) env = prepareChatEvent(this.sql, env, caller, this.chatAccess, signed, { operator, scheduled: !!input.scheduled });
     else if (inbox) env = { ...env, from: { ...CHAT_SYSTEM_FROM } };
     // Reactions, edits, deletes and pins are delivered live but never escalate to paid transports.
     const liveOnly = chat && !CONTENT_KINDS.has(env.chat!.kind);
@@ -630,7 +641,8 @@ export class TopicDO extends DurableObject<Env> {
     const live = pendingCreate ? [] : this.liveSubscribers(env);
     const plan = planDeliveries({
       liveSubscribers: live,
-      queued: pendingCreate || liveOnly ? [] : this.queuedSubs(),
+      // An inbox notice paid_escalation doesn't apply to leaves out the phone transports.
+      queued: pendingCreate || liveOnly ? [] : this.queuedSubs().filter((q) => !(inbox && input.noPaidTransports && PAID_PHONE.has(q.transport))),
       mode: input.route.mode,
       priority: env.priority ?? 3,
       allowLists: [input.route.allow, caller.transports, effectiveTransports.allow],

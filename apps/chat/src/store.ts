@@ -2,7 +2,7 @@
 // call the actions; nothing else talks to the relay.
 import { batch, computed, signal } from "@preact/signals";
 import { SubEtha, type Envelope, type Subscription } from "@subetha/sdk";
-import { ChatClient, type ChatChannel, type ChatDm, type ChatEmoji, type ChatLevel, type ChatMember, type ChatMessage, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatUpload } from "@subetha/sdk/chat";
+import { ChatClient, type ChatChannel, type ChatDm, type ChatEmoji, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatUpload, type MechanismState } from "@subetha/sdk/chat";
 import type { Attachment } from "@subetha/sdk";
 import { bumpReplies, merge, replace, upsert, viewOf } from "./messages.ts";
 import { parseRoute, roomKey, roomTopic, routePath, sameRoom, type Route } from "./route.ts";
@@ -54,7 +54,15 @@ export const inboxTopic = signal<string | null>(null);
 export const threadFollowing = signal<boolean | null>(null);
 export const reminders = signal<ChatReminder[]>([]);
 /** A side panel in place of the room: the viewer's reminders, or where their notifications go. */
-export const panel = signal<null | "reminders" | "notifications">(null);
+export type Panel = null | "reminders" | "notifications" | "policy";
+export const panel = signal<Panel>(null);
+/** The workspace's policy as the viewer sees it, and the open channel's (spec/chat.md §6). */
+export const wsPolicy = signal<ChatPolicy | null>(null);
+export const roomPolicy = signal<ChatPolicy | null>(null);
+/** Opt-ins to accept before joining (the relay answered consent_required). */
+export interface OptIn { id: string; title: string; description: string; risk: string; consent: "member" | "unanimous" }
+export const pendingOptIns = signal<{ scope: "workspace" | "channel"; target: string; list: OptIn[] } | null>(null);
+export const policyAudit = signal<ChatPolicyAuditEntry[] | null>(null);
 
 export const currentChannel = computed(() => {
   const r = room.value, w = workspace.value;
@@ -210,7 +218,7 @@ async function applyRoute(r: Route, force = false) {
 async function openWorkspace(ws: string) {
   closeLive();
   closeInbox();
-  batch(() => { room.value = null; thread.value = null; unreads.value = new Map(); inboxTopic.value = null; reminders.value = []; panel.value = null; });
+  batch(() => { room.value = null; thread.value = null; unreads.value = new Map(); inboxTopic.value = null; reminders.value = []; panel.value = null; wsPolicy.value = null; roomPolicy.value = null; });
   const c = api();
   const [info, channels, dms, members, emoji] = await Promise.all([c.workspace(ws), c.channels(ws), c.dms(ws), c.members(ws), c.emoji(ws).catch(() => ({ emoji: [] }))]);
   batch(() => {
@@ -219,6 +227,7 @@ async function openWorkspace(ws: string) {
   });
   await refreshUnreads();
   goInbox(ws);
+  void loadPolicy();
 }
 
 // ---------- custom emoji ----------
@@ -285,6 +294,8 @@ const previews = new Map<string, Promise<ChatPreview | null>>();
 export function linkPreview(url: string): Promise<ChatPreview | null> {
   const w = workspace.value;
   if (!w || unfurlOff) return Promise.resolve(null);
+  const lu = mechanism("link_unfurl");
+  if (lu && !lu.applies) return Promise.resolve(null);
   const key = `${w.ws} ${url}`;
   let p = previews.get(key);
   if (!p) {
@@ -326,13 +337,24 @@ export async function createWorkspace(o: { workspace: string; name?: string }) {
   } catch (e) { fail(e); }
 }
 
-export async function joinWorkspace(o: { workspace: string; code: string; handle?: string }) {
+/** The opt-ins in a consent_required answer, or null for any other error. */
+function optInsOf(e: unknown): OptIn[] | null {
+  const err = e as { code?: string; body?: { mechanisms?: OptIn[] } };
+  return err.code === "consent_required" && Array.isArray(err.body?.mechanisms) ? err.body!.mechanisms! : null;
+}
+
+export async function joinWorkspace(o: { workspace: string; code: string; handle?: string; accept?: string[] }) {
   const ws = o.workspace.replace(/^@/, "").trim().toLowerCase();
   try {
-    await api().join(ws, o.code.trim(), o.handle ? { handle: o.handle.trim() } : {});
+    await api().join(ws, o.code.trim(), { ...(o.handle ? { handle: o.handle.trim() } : {}), ...(o.accept ? { accept: o.accept } : {}) });
+    pendingOptIns.value = null;
     await refreshWorkspaces();
     navigate({ view: "workspace", ws });
-  } catch (e) { fail(e); }
+  } catch (e) {
+    const list = optInsOf(e);
+    if (list) pendingOptIns.value = { scope: "workspace", target: ws, list };
+    else fail(e);
+  }
 }
 
 export async function createInvite(): Promise<string | null> {
@@ -353,14 +375,20 @@ export async function createChannel(o: { name: string; private: boolean; descrip
   } catch (e) { fail(e); }
 }
 
-export async function joinChannel(name: string) {
+/** Joins a public channel; one with opt-ins asks the viewer to accept them first (`accept`). */
+export async function joinChannel(name: string, accept?: string[]) {
   const w = workspace.value;
   if (!w) return;
   try {
-    await api().addToChannel(w.ws, name);
+    await api().addToChannel(w.ws, name, undefined, accept ? { accept } : {});
+    pendingOptIns.value = null;
     await refreshWorkspace();
     await applyRoute(route.value, true);
-  } catch (e) { fail(e); }
+  } catch (e) {
+    const list = optInsOf(e);
+    if (list) pendingOptIns.value = { scope: "channel", target: name, list };
+    else fail(e);
+  }
 }
 
 export async function leaveChannel(name: string) {
@@ -391,6 +419,8 @@ async function openRoom(ws: string, r: ChatRoom, around?: string) {
   closeLive();
   const key = roomKey(ws, r);
   room.value = { ws, room: r, messages: [], hasMore: false, hasNewer: false, loading: true, live: false };
+  roomPolicy.value = null;
+  void loadPolicy();
   const isMember = "dm" in r || !!workspace.value?.channels.find((c) => c.name === r.channel)?.member;
   if (!isMember) {
     // A public channel the viewer hasn't joined: they can read it once they join.
@@ -516,6 +546,8 @@ async function onLive(key: string, env: Envelope) {
     case "system":
       if (!r.hasNewer) room.value = { ...r, messages: upsert(r.messages, viewOf(env)) };
       void markSeen();
+      // System messages announce policy changes, among others: what applies here may have moved.
+      if (c.kind === "system") void loadPolicy();
       return;
     case "reply": {
       const v = viewOf(env);
@@ -556,6 +588,9 @@ export async function send(text: string, o: { thread?: string; broadcast?: boole
   const r = room.value;
   const files = o.attachments?.length ? o.attachments : undefined;
   if (!r || (!text.trim() && !files)) return false;
+  // The relay enforces policy; this only explains it before a round trip.
+  const blocked = broadMentions(text).map((id) => mechanism(id)).find((m) => m && !m.applies);
+  if (blocked) { say(blocked.reason ?? `${blocked.title} is off here`, true); return false; }
   try {
     const env = await api().post(r.ws, r.room, text, { ...(o.thread ? { thread: o.thread } : {}), ...(o.broadcast ? { broadcast: true } : {}), ...(files ? { attachments: files } : {}) });
     // The live stream brings it too; show it now in case the stream is reconnecting.
@@ -782,9 +817,82 @@ export function reminderLink(r: ChatReminder): string | null {
   return routePath({ view: "room", ws: w.ws, room: roomRef, ...(r.message_id ? { id: r.message_id } : {}) });
 }
 
-export function openPanel(p: "reminders" | "notifications" | null) {
+export function openPanel(p: Panel) {
   panel.value = p;
   if (p === "reminders") void loadReminders();
+  if (p === "policy" || p === "notifications") void loadPolicy();
+  if (p === "policy") void loadPolicyAudit();
+}
+
+// ---------- policies (spec/chat.md §6): the relay decides; the app explains ----------
+
+/** The open channel's name, if a channel is open. */
+const openChannel = () => {
+  const r = room.value?.room;
+  return r && "channel" in r ? r.channel : null;
+};
+
+export async function loadPolicy() {
+  const w = workspace.value;
+  if (!w) return;
+  const ch = openChannel();
+  try {
+    const [wp, rp] = await Promise.all([api().policy(w.ws), ch && currentChannel.value?.member ? api().policy(w.ws, ch) : Promise.resolve(null)]);
+    if (workspace.value?.ws !== w.ws) return;
+    batch(() => { wsPolicy.value = wp; if (openChannel() === ch) roomPolicy.value = rp; });
+  } catch { /* an older relay: no policies */ }
+}
+
+/** A mechanism as it applies to the viewer here (the open channel, else the workspace). */
+export function mechanism(id: string): ChatMechanismView | undefined {
+  return (roomPolicy.value ?? wsPolicy.value)?.mechanisms.find((m) => m.id === id);
+}
+
+/** Mechanisms a message's mention keywords use. */
+export function broadMentions(text: string): string[] {
+  const out = new Set<string>();
+  for (const m of text.matchAll(/(?:^|[^\w@])@(here|channel|everyone)\b/gi)) out.add(m[1]!.toLowerCase() === "here" ? "mention_here" : "mention_channel");
+  return [...out];
+}
+
+export async function setMechanism(id: string, state: MechanismState, channel: string | null) {
+  const w = workspace.value;
+  if (!w) return;
+  try {
+    const r = await api().setPolicy(w.ws, { [id]: state }, channel ?? undefined);
+    if (channel) roomPolicy.value = r.policy; else wsPolicy.value = r.policy;
+    say(r.changes.length ? `${id} set to ${state}` : "No change");
+    await loadPolicy();
+    void loadPolicyAudit();
+  } catch (e) { fail(e); }
+}
+
+export async function acceptMechanisms(ids: string[], channel: string | null) {
+  const w = workspace.value;
+  if (!w) return;
+  try {
+    const p = await api().consent(w.ws, ids, channel ?? undefined);
+    if (channel) roomPolicy.value = p; else wsPolicy.value = p;
+    say("Accepted");
+    await loadPolicy();
+  } catch (e) { fail(e); }
+}
+
+export async function withdrawMechanism(id: string, channel: string | null) {
+  const w = workspace.value;
+  if (!w) return;
+  try {
+    const p = await api().withdrawConsent(w.ws, id, channel ?? undefined);
+    if (channel) roomPolicy.value = p; else wsPolicy.value = p;
+    say("Consent withdrawn");
+    await loadPolicy();
+  } catch (e) { fail(e); }
+}
+
+export async function loadPolicyAudit() {
+  const w = workspace.value;
+  if (!w || !canAdmin.value) { policyAudit.value = null; return; }
+  try { policyAudit.value = (await api().policyAudit(w.ws, { limit: 50 })).entries; } catch { policyAudit.value = null; }
 }
 
 // ---------- notification routing (the viewer's own endpoints on their inbox) ----------

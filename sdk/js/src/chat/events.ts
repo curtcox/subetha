@@ -4,6 +4,10 @@
 import type { ChatHeader, Envelope } from "../protocol/envelope.ts";
 import { utf8 } from "../protocol/encoding.ts";
 import { mentionsOf } from "./markdown.ts";
+import { MECHANISM_ID_RE } from "./mechanisms.ts";
+
+/** A message can narrow at most this many mechanisms (`chat.deny`, spec/chat.md §6). */
+export const MAX_MESSAGE_DENY = 16;
 
 export const CHAT_VERSION = 1;
 /** Kinds a publisher may send in v1. */
@@ -70,8 +74,16 @@ export function validateChatEvent(env: Envelope, opts: ChatCheckOptions = {}): s
       const want = ct === CHAT_MARKDOWN && typeof env.message === "string" ? mentionsOf(env.message) : [];
       if (!sameList(c.mentions!, want)) errs.push(`chat: mentions must be ${JSON.stringify(want)}`);
     }
+    // The message layer (spec/chat.md §6): mechanisms this message turns off for itself.
+    if (present(c.deny)) {
+      const d = c.deny;
+      if (!Array.isArray(d) || d.length === 0 || d.length > MAX_MESSAGE_DENY || !d.every((x) => typeof x === "string" && MECHANISM_ID_RE.test(x)) || new Set(d).size !== d.length) {
+        errs.push(`chat: deny must be 1-${MAX_MESSAGE_DENY} distinct mechanism ids`);
+      }
+    }
   } else {
     if (present(c.mentions)) errs.push(`chat: ${kind} has no mentions`);
+    if (present(c.deny)) errs.push(`chat: ${kind} has no deny`);
     if (hasFiles(env)) errs.push(`chat: ${kind} has no attachments`);
     if (kind === "react" || kind === "unreact") {
       if (!encrypted && !isReaction(env.message)) errs.push(`chat: ${kind} message must be one emoji`);

@@ -25,8 +25,12 @@ export interface Env {
   FILES?: R2Bucket;
   /** Cloudflare Images: thumbnails of chat image attachments (chat/media.ts). */
   IMAGES?: ImagesBinding;
-  /** "on" turns on chat link previews (mechanism link_unfurl; off until its consent flow ships). */
+  /** "on" lets the relay fetch link previews; otherwise the operator layer forbids link_unfurl. */
   CHAT_LINK_UNFURL?: string;
+  /** X-Operator-Token secret for the operator's chat policy (PUT /v1/chat/operator/policy, the kill switch). */
+  CHAT_OPERATOR_TOKEN?: string;
+  /** Seconds each isolate caches the operator's chat policy (default 10). */
+  CHAT_POLICY_TTL_S?: string;
   /** Nightly D1 backups (backup.ts); a separate private bucket. */
   BACKUPS?: R2Bucket;
   BACKUP_RETENTION_DAYS?: string;
@@ -152,6 +156,10 @@ export interface PublishInput {
    * internal code sets this; member topics refuse every other publish.
    */
   chatSystem?: boolean;
+  /** With chatSystem on an inbox: leave out SMS, voice and WhatsApp (mechanism paid_escalation). */
+  noPaidTransports?: boolean;
+  /** A scheduled post firing (mechanism scheduled_messages is checked again when it does). */
+  scheduled?: boolean;
   idempotencyKey: string | null;
   bodyHash: string;
   dryRun: boolean;
