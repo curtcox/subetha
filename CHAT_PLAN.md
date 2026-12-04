@@ -4,8 +4,8 @@
 > subscribe to a topic (curl, ntfy clients, SDKs, MCP agents, SMS, email, LoRa…) is a
 > first-class chat participant, and the chat adds no private side channel the API can't reach.
 
-Status: **draft for review**. Section 11 lists the questions that must be answered before
-Phase 1 starts; the plan below uses the *recommended* answer for each, marked **[Q n]**.
+Status: **planned, not implemented**. The design decisions are recorded in §11 and referenced
+in the text as **[C n]**.
 
 ## 1. Principles
 
@@ -30,10 +30,10 @@ Phase 1 starts; the plan below uses the *recommended* answer for each, marked **
 
 | Slack | SubEtha Chat | Built on |
 |---|---|---|
-| Workspace | **Workspace** = a handle, e.g. `@acme` | an account (or org account **[Q1]**) that owns the topics and pays for fan-out |
+| Workspace | **Workspace** = a handle, e.g. `@acme` | one paying account **[C1]** that owns the topics and pays for fan-out |
 | Member | **Member** = a SubEtha account with a workspace role (`owner`, `admin`, `member`, `guest`, `bot`) | accounts, DBA devices, API tokens |
 | Channel | **Channel** `#general` = topic `@acme/c_general` | topic + chat profile (§4.2) |
-| Private channel | topic with `allowed_readers` = member group, optionally E2EE **[Q3]** | topic policy, wrapped topic keys (spec §5.1) |
+| Private channel | topic with `allowed_readers` = member group, optionally E2EE **[C3]** | topic policy, wrapped topic keys (spec §5.1) |
 | DM / group DM | private channel with a generated name `@acme/d_<hash>` | same |
 | Thread | replies whose `chat.thread` = root message id; one level only | envelope extension |
 | Notifications | each member's **inbox topic** `@acme/u_<member>_inbox`, routed by SubEtha to push, email, SMS, Telegram… with escalation | subscriptions, escalation, acks |
@@ -53,8 +53,10 @@ DBA grants can be scoped to "all channels" (`@acme/c_*`) or "my inbox" (`@acme/u
   normalized by the relay to the root. Optional `chat.broadcast: true` = "also send to channel".
 - **Edit / delete**: `chat.kind = "edit" | "delete"`, `chat.target = <id>`. Only the author (or
   a channel/workspace admin for delete). Edits carry the full new body; history keeps prior
-  versions for the retention period. Deletes tombstone the projection; the original envelope
-  expires on its normal schedule (and is purged immediately on admin delete **[Q6]**).
+  versions for the retention period. A delete **purges** the body from the TopicDO, the archive,
+  the search index and edit history at once, leaving a tombstone (id, author, time, deleted by)
+  so threads and links stay coherent **[C6]**. Copies already delivered to email, SMS or other
+  outside transports can't be recalled; the UI says so.
 - **Permalinks**: `https://subetha.us/chat/@acme/general` (channel),
   `…/general/01JD5Z…` (message), `…/general/01JD5Z…?reply=01JD60…` (reply in thread). Also a
   compact in-text form `#general/01JD5Z…` and a URI `subetha:@acme/c_general#01JD5Z…` for
@@ -67,8 +69,9 @@ A small, specified, CommonMark-based dialect (spec + conformance vectors, like t
 - CommonMark inline subset: bold, italic, strike, inline code, code blocks (with language),
   block quotes, lists, links (`[text](url)`) and autolinks. **No raw HTML**, no headings bigger
   than h3, images only via attachments or allowed hosts (mechanism `external_images`).
-- **Channel references**: `#general` (same workspace), `#@other/general` (another workspace),
-  `#general/01JD5Z…` (message link). Rendered as live chips with the channel's name and privacy.
+- **Channel references**: `#general` (same workspace), `#@other/general` (another workspace on
+  this relay), `#general/01JD5Z…` (message link). `#@handle@host/general` is reserved for
+  federation and rejected for now **[C12]**. Rendered as live chips with the channel's name and privacy.
 - **Mentions**: `@alice`, `@here`, `@channel` (the last two are mechanism-gated, §7).
 - **Emoji**: `:tada:` shortcodes and raw Unicode; custom emoji `:acme-shipit:`.
 - The relay **parses on publish** and fills `chat.refs` (channels, messages), `chat.mentions`
@@ -77,7 +80,7 @@ A small, specified, CommonMark-based dialect (spec + conformance vectors, like t
 - Sanitizing renderer shared by the UI, RSS and email (`sdk/js/src/chat/markdown.ts`), tested
   against the vectors; a Rust/Python port can follow for native SDKs.
 
-### 3.3 Editor support for channel references **[Q4]**
+### 3.3 Editor support for channel references **[C4]**
 
 - **Web composer**: CodeMirror 6 editing SubEtha Markdown source with a WYSIWYG-ish preview:
   autocomplete for `#channel`, `@member`, `:emoji:`, `/command`; references turn into chips;
@@ -92,9 +95,10 @@ A small, specified, CommonMark-based dialect (spec + conformance vectors, like t
 
 - Uses the existing attachment path (R2, 15 MB cap, rent) but allows **up to 10 attachments per
   message** in `chat.files[]` (the ntfy `attachment` field keeps the first, for compatibility).
-- Inline players: `<img>` (with server-generated thumbnails via Cloudflare Images or a
-  resize Worker **[Q7]**), `<audio>`, `<video>` with poster frames; no autoplay unless the
-  channel enables mechanism `autoplay_media`.
+- Inline players: `<img>` with thumbnails from Cloudflare Images transformations (a priced
+  SKU); `<audio>` and `<video>` played straight from R2 with HTTP range requests and a poster
+  frame the uploading client generates. No transcoding in v1 (Cloudflare Stream is deferred)
+  **[C7]**. No autoplay unless the channel enables mechanism `autoplay_media`.
 - Uploads go straight to R2 with a presigned URL (`POST /v1/chat/{ws}/uploads`) so large video
   doesn't stream through the Worker; MIME sniffed and checked against an allowlist; SVG served
   as a download only.
@@ -106,8 +110,9 @@ A small, specified, CommonMark-based dialect (spec + conformance vectors, like t
 - **System set**: Unicode 15.1 emoji with shortcodes and keywords from Emojibase (MIT) and
   rendered natively by default; an optional image set (Twemoji, CC-BY 4.0) for consistent
   look — vendored, hashed, served from the Worker's static assets.
-- **Custom emoji**: images (PNG/GIF/WebP, ≤ 256 KB, ≤ 128×128) uploaded per **workspace**,
-  optionally per **channel** **[Q5]**; shortcode namespace `:ws-name:`; who may add is a role +
+- **Custom emoji**: images (PNG/GIF/WebP, ≤ 256 KB, ≤ 128×128) uploaded per **workspace**
+  only, not per channel or per user, and not shared across workspaces **[C5]**; shortcode
+  namespace `:ws-name:`; who may add is a role +
   mechanism (`custom_emoji_upload`); every upload is attributed and can be removed by admins.
 - **Reactions**: `chat.kind = "react" | "unreact"`, `chat.target`, `chat.emoji`. The projection
   keeps per-message counts and reactor lists; the fan-out sends reactions live (WebSocket) but
@@ -128,7 +133,9 @@ threads (configurable).
 
 Each member has an inbox topic. Mentions, followed-thread replies, DMs and reminders are
 published there by the chat fan-out, and the member's own SubEtha subscriptions decide where
-they go: Web Push now, SMS after 5 minutes if unread, voice for `@oncall` in `#incidents`…
+they go. The workspace owner pays for inbox delivery; paid transports (SMS, voice, WhatsApp)
+need mechanism `paid_escalation`, and a member can instead forward their inbox to a topic on
+their own account and pay for it themselves **[C1]**. For example: Web Push now, SMS after 5 minutes if unread, voice for `@oncall` in `#incidents`…
 Reading the message in the UI **acks** it, which stops escalation. This is the feature Slack can't
 match, and it falls out of what SubEtha already does.
 
@@ -161,10 +168,17 @@ exported as iCalendar (`/v1/chat/{ws}/me/reminders.ics`).
 ### 3.10 Channels: public, private, resources
 
 - **Create**: name, public/private, description, topic line, icon, guidelines (Markdown),
-  default notification level, retention **[Q2]**, policy profile (§7).
+  default notification level, retention (hot window, plus archive **[C2]**), E2EE on/off
+  (off by default, fixed at creation **[C3]**), policy profile (§7).
 - **Public**: readable by all workspace members (`allowed_readers` = workspace group); optional
   "world-readable" (`public_read`) for open communities and public RSS.
-- **Private**: members only; invite by admins/members per channel setting; optional E2EE.
+- **Private**: members only; invite by admins/members per channel setting; optional E2EE
+  **[C3]**. An E2EE channel has no server search, feeds, commands, unfurls or AI mechanisms,
+  and the UI shows that before it is created.
+- **World-readable channels** may accept anonymous posts only if mechanism `anonymous_post` is
+  enabled (operator default `deny`), using the topic's existing anonymous rate and spend limits.
+  Members may post from email, SMS or Telegram through the existing inbound paths, labeled
+  `from.kind = gateway` **[C13]**.
 - **Channel resources**: description, topic line, guidelines, **bookmarks** (links, files,
   other channels), **pinned messages**, **channel files** (a gallery of attachments), bound
   **bots/commands**, linked **SubEtha subscriptions** (e.g. bridged Slack/Discord/Matrix
@@ -228,7 +242,7 @@ chat_versions(id, version, body_json, time)             -- edit history
 | TopicDO (existing) | + chat projection tables above |
 | D1 `0028_chat.sql` | cross-workspace lookups: handle → workspace, account → workspaces, public channel listing, mechanism registry |
 | R2 | uploads, thumbnails, custom emoji, **history archive** (§5.7) |
-| D1 FTS5 or Vectorize **[Q8]** | search index |
+| `SearchDO` (one per workspace) | keyword search index (SQLite FTS5), fed by the chat projection **[C8]** |
 
 ## 5. Server work
 
@@ -245,7 +259,7 @@ chat_versions(id, version, body_json, time)             -- edit history
 6. **Scheduler** — a general **delayed publish** primitive (DO alarms; spec's `X-Delay`, now
    rejected, becomes supported for chat topics first). Reminders are built on it; scheduled
    messages come for free.
-7. **History beyond retention [Q2]** — chat topics keep the hot window in the TopicDO and roll
+7. **History beyond retention [C2]** — chat topics keep the hot window in the TopicDO and roll
    older messages into R2 NDJSON segments (per channel per day) with a small index, billed as
    storage rent; history API reads both transparently.
 8. **Commands** — registry, dispatch (topic / webhook / MCP), response API, timeouts, ephemeral
@@ -254,13 +268,14 @@ chat_versions(id, version, body_json, time)             -- edit history
 10. **Pricing** — new SKUs in `pricing/costs.yaml` (chat event publish, reaction, projection
     write, archive storage GB-month, thumbnail, unfurl fetch, reminder), with the existing margin
     invariants. **Who pays** follows D2: the workspace owner pays fan-out, storage and reads;
-    each poster pays their publish **[Q1]**.
+    each poster pays their publish **[C1]**.
 
 ## 6. Web UI (`apps/chat`, served at `subetha.us/chat/`)
 
 - **Stack**: TypeScript, **Preact + signals** (small, fast, no build-time server), CodeMirror 6
   composer, the existing `@subetha/sdk` for transport (WebSocket with SSE fallback, E2EE,
-  device keys), Vite build into `apps/site/public/chat` so the same Worker serves it **[Q9]**.
+  device keys), Vite build into `apps/site/public/chat` so the same Worker serves it, under the
+  name **SubEtha Chat** **[C9]**.
 - **Layout**: workspace switcher · sidebar (channels grouped: starred, channels, DMs, apps;
   unread/mention badges; muted dimmed; "Browse channels" for ignored/unjoined) · channel pane
   (virtualized message list, day dividers, "new messages" line, jump-to-date) · thread pane ·
@@ -318,7 +333,7 @@ Layers, highest first: **operator** (subetha.us: legal and cost limits) → **wo
 is computed once per change and cached in the TopicDO, and enforced on the server at publish
 and fan-out — the UI only reflects it (grays out the button, explains why, links to the policy).
 
-### 7.3 Consent for opt-in mechanisms **[Q10]**
+### 7.3 Consent for opt-in mechanisms **[C10]**
 
 To turn on a `deny` mechanism in a channel:
 
@@ -326,9 +341,11 @@ To turn on a `deny` mechanism in a channel:
    risk text.
 2. Members **consent** individually (a button / `/policy accept`); consent is recorded per
    member, per mechanism, per policy version, and is part of the audit log.
-3. Recommended rule: the mechanism takes effect only for **consenting members** (e.g. only they
-   receive `@channel` SMS escalation, only they see autoplayed video), and joining a channel
-   whose policy has opt-ins requires accepting them. Alternatives in Q10.
+3. The mechanism takes effect only for **consenting members** (e.g. only they receive
+   `@channel` SMS escalation, only they see autoplayed video), and joining a channel whose
+   policy has opt-ins requires accepting them. A mechanism that can't be applied per member
+   (e.g. `anonymous_post`) takes effect only once every current member has consented; members
+   who decline it can leave.
 4. Withdrawing consent is immediate. Raising a channel above the workspace's `forbid` is
    impossible; the operator can flip any mechanism to `forbid` globally (kill switch), which
    takes effect within seconds through the cached policy.
@@ -349,7 +366,8 @@ Everything the UI does is available without it:
 | **CLI** | `subetha chat post #general "…"`, `tail`, `thread`, `react`, `remind`, with `$EDITOR` + LSP |
 | **Bot accounts** | a member with role `bot`, authenticated as a DBA device or scoped token (`publish:@acme/c_*`), `from.kind = bot`, rate-limited, mechanism-gated |
 | **AI agents** | `from.kind = agent` + the model/operator in `from.agent`; `llms.txt` section for chat; structured replies (`content_type: application/json` with a Markdown fallback) |
-| **Bridges** | existing Slack/Discord/Matrix/Telegram senders become channel bridges; optional Slack Web API shim (`chat.postMessage`, `conversations.history`) **[Q11]** |
+| **Bridges** | existing Slack/Discord/Matrix/Telegram senders become channel bridges |
+| **Slack compatibility** | incoming webhooks accept Slack's payload (`text`, `blocks` text, `username`, `icon_emoji`), and webhook commands send Slack's slash-command form fields, so many existing integrations work by changing a URL. A Slack Web API shim is deferred **[C11]** |
 
 ## 9. Phases
 
@@ -358,16 +376,16 @@ Each phase ends with tests green (`pnpm -r test`, vectors, Playwright) and docs 
 
 | Phase | Scope | Exit criteria |
 |---|---|---|
-| **0. Decisions & spec** | Answer §11; `spec/chat.md`, chat schema, Markdown dialect, vectors; mechanism registry v1; pricing SKUs | Vectors pass in TS, Rust, Python; pricing invariants green |
+| **0. Spec** | `spec/chat.md`, chat schema, Markdown dialect, vectors; mechanism registry v1; pricing SKUs; FTS5-in-DO spike | Vectors pass in TS, Rust, Python; pricing invariants green |
 | **1. Core chat backend** | `from` attestation, chat profile in TopicDO, WorkspaceDO, channels/members/invites, posts/replies/edits/deletes, history API, OpenAPI, CLI basics | curl and CLI can run a workspace end to end |
 | **2. Web UI MVP** | `apps/chat`: sign-in, sidebar, channel and thread panes, composer with Markdown and `#channel`/`@member` autocomplete, permalinks, live updates | Playwright: two users chat, thread, link a message |
 | **3. Rich content** | emoji set + picker, reactions, custom emoji, multi-attachment uploads, image/audio/video players, thumbnails, unfurls (gated) | E2E: upload video, react with custom emoji |
 | **4. Attention** | follow/mute/ignore, unreads, follow messages, inbox topics, notification routing + ack-on-read, reminders + delayed publish, iCal | Escalation test: unread mention → push → (staging) SMS |
 | **5. Policies** | layered mechanisms, consent flow, operator kill switch, audit, UI explanations | Tests prove `forbid` can't be bypassed via REST, MCP, webhook or edge |
 | **6. Commands & bots** | system commands, user commands (topic/webhook/MCP), bot accounts, MCP chat tools, response API | A Python bot over MQTT answers `/deploy`; an MCP agent answers a mention |
-| **7. Automation surfaces** | RSS/Atom/JSON Feed, incoming/outgoing webhooks, LSP + VS Code extension, Slack shim (if Q11) | Feed validators pass; LSP tested in CI |
-| **8. History & search** | R2 archive beyond retention, search index, export (JSON/NDJSON) | 1M-message channel loads and searches within targets |
-| **9. Hardening** | private-channel E2EE (if Q3), load tests, abuse tuning, accessibility audit, docs | Launch checklist |
+| **7. Automation surfaces** | RSS/Atom/JSON Feed, incoming/outgoing webhooks with Slack-format payloads, LSP + VS Code extension | Feed validators pass; LSP tested in CI; a Slack-format webhook posts unchanged |
+| **8. History & search** | R2 archive beyond retention, per-workspace keyword search, export (JSON/NDJSON) | 1M-message channel loads and searches within targets |
+| **9. Hardening** | optional per-channel E2EE, load tests, abuse tuning, accessibility audit, docs | Launch checklist |
 
 Phases 6–7 can run in parallel with 3–4 once Phase 1 lands.
 
@@ -378,40 +396,28 @@ Phases 6–7 can run in parallel with 3–4 once Phase 1 lands.
   the load test early (Phase 1).
 - **E2EE vs server features**: E2EE channels can't have server-side search, unfurls, feeds,
   commands or AI transforms; the UI must make that trade-off visible.
-- **Retention economics**: chat expects years of history; today's 30-day cap and rent model
-  need an archive tier priced so storage never runs at a loss (§5.7).
+- **Retention economics**: chat expects years of history; the archive tier (§5.7) must be priced
+  so storage never runs at a loss, including R2 operations on reads.
+- **FTS5 in Durable Object SQLite**: confirm availability and index size limits in a Phase 0
+  spike; the fallback is per-workspace D1 databases.
 - **Moderation and legal**: user-generated media and public channels need reporting, takedown
   and a content policy; the legal drafts in `docs/legal/` need a chat section.
 - **Spec churn**: `from` and the canonical-form exclusion touch every SDK; land it first.
 
-## 11. Questions
+## 11. Decisions
 
-1. **Tenancy and billing.** Is a workspace simply a SubEtha handle owned by one paying account
-   (recommended for v1), or do we need organization accounts with several admins and a shared
-   balance? Should members ever pay for their own reads/notifications instead of the owner?
-2. **History retention.** Chat users expect permanent history. Is an R2 archive tier (priced
-   storage rent, unlimited age) acceptable, or should chat stay within the 30-day retention cap?
-3. **Private channels and E2EE.** Should private channels/DMs be end-to-end encrypted by default
-   (losing server search, feeds, commands, unfurls and AI there), optional per channel
-   (recommended), or never?
-4. **"Editor support" for channel references.** Is the in-browser composer enough, or do you also
-   want the language server + VS Code extension (recommended) — or a different editor target?
-5. **Custom emoji scope.** Per workspace only (recommended), or also per channel and per user?
-   Shared across workspaces?
-6. **Deletion semantics.** Should a delete purge the original envelope from storage and archives
-   immediately (privacy), or tombstone it while keeping it until normal expiry (audit)?
-7. **Media processing.** OK to depend on Cloudflare Images / Stream for thumbnails and video
-   transcoding (cost, but simple), or keep to raw R2 with client-generated thumbnails?
-8. **Search.** In scope for the first release? Keyword (D1 FTS5) only, or semantic search too?
-9. **Where it lives.** `subetha.us/chat/` from the existing Worker (recommended), or a separate
-   app/subdomain (e.g. `chat.subetha.us`) and product name? Is Preact + CodeMirror acceptable,
-   or is there a preferred framework?
-10. **Consent rule for opt-in mechanisms.** Recommended: an enabled `deny` mechanism applies only
-    to members who consented, and joining requires accepting. Alternatives: a majority vote of
-    members, admin-only decision with notice, or unanimous consent.
-11. **Slack compatibility.** Should we accept Slack-format incoming webhooks and offer a Slack Web
-    API shim so existing Slack bots work unchanged?
-12. **Federation.** Should workspaces on self-hosted relays be able to share channels
-    (`#@acme@other.example/general`), or is cross-workspace limited to one relay for now?
-13. **Guests and anonymous participants.** Should world-readable channels allow anonymous or
-    email/SMS-only participants to post (the topic already supports `public_publish`)?
+| # | Question | Decision |
+|---|---|---|
+| C1 | Tenancy and billing | A workspace is a handle owned by one paying account. Each poster pays for their publish; the owner pays fan-out, storage, reads and inbox delivery. Paid notification transports need `paid_escalation`; members may forward their inbox to a topic on their own account. Organization accounts (several admins, shared balance) come later. |
+| C2 | History retention | Unlimited history through an R2 archive tier, billed as storage rent; the TopicDO keeps the hot window (up to the 30-day retention). |
+| C3 | Private channels and E2EE | E2EE is optional per channel (and per DM), off by default, chosen at creation. E2EE channels give up server search, feeds, commands, unfurls and AI. |
+| C4 | Editor support | The web composer (CodeMirror) plus a language server and a VS Code extension with a TextMate grammar. |
+| C5 | Custom emoji scope | Per workspace only. |
+| C6 | Deletion | Purge everywhere the relay controls, immediately, leaving a tombstone. |
+| C7 | Media processing | Cloudflare Images for image thumbnails; audio and video from R2 with range requests and client-made posters; no transcoding (Stream deferred). |
+| C8 | Search | Keyword search in the first release (Phase 8), SQLite FTS5 in a per-workspace `SearchDO`; semantic search later. |
+| C9 | Where it lives | `subetha.us/chat/`, served by the existing Worker, named SubEtha Chat; Preact + signals + CodeMirror 6, built with Vite. |
+| C10 | Consent for opt-in mechanisms | An enabled `deny` mechanism applies only to consenting members, and joining requires accepting the channel's opt-ins; mechanisms that can't be per member need every current member's consent. |
+| C11 | Slack compatibility | Slack-format incoming webhooks and slash-command payloads; no Web API shim for now. |
+| C12 | Federation | One relay for now. The reference grammar reserves `#@handle@host/channel` so federation can be added without a syntax change. |
+| C13 | Guests and anonymous posters | Anonymous posting only in world-readable channels with `anonymous_post` enabled (operator default `deny`), within the topic's anonymous limits; members can post through inbound email, SMS and Telegram as `from.kind = gateway`. |

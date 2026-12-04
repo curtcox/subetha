@@ -197,7 +197,7 @@ Clerk ↔ DBA linking, and a real Stripe top-up.
 ### Planned, not implemented
 
 - **SubEtha Chat**: a Slack-like web UI whose channels are topics, with feeds, commands, bots
-  and layered channel policies. Draft plan and open questions in [CHAT_PLAN.md](CHAT_PLAN.md).
+  and layered channel policies. Plan and decisions in [CHAT_PLAN.md](CHAT_PLAN.md).
 - **P2PMFA guarded-line voice bridge** and **telephone-band research**: requirements in
   [docs/p2pmfa-dependencies.md](docs/p2pmfa-dependencies.md). The voice bridge needs a reviewed
   consent/legal policy before a hosted release.
