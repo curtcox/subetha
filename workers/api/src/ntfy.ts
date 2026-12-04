@@ -3,7 +3,7 @@ import { CONTENT_TYPES, isTopic, parsePriority, type Envelope, type RouteMode, t
 import { ApiError } from "./errors.ts";
 import type { SubscriptionFilter } from "./types.ts";
 
-const RESERVED = new Set(["v1", "console", "docs", "file", "mcp", "sdk.js", "llms.txt", "llms-full.txt", "openapi.yaml", ".well-known", "favicon.ico", "static", "assets", "hooks", "robots.txt"]);
+const RESERVED = new Set(["v1", "console", "chat", "docs", "file", "mcp", "sdk.js", "llms.txt", "llms-full.txt", "openapi.yaml", ".well-known", "favicon.ico", "static", "assets", "hooks", "robots.txt"]);
 const FORMATS = new Set(["json", "sse", "raw", "ws", "auth"]);
 
 export interface TopicPath { topics: string[]; format: string | null }

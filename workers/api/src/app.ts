@@ -150,6 +150,11 @@ app.use("*", async (c, next) => {
   await next();
 });
 
+/** A SubEtha Chat route (not a file under /chat/assets/), served by the app's index page. */
+export function isChatPage(path: string): boolean {
+  return path === "/chat" || (path.startsWith("/chat/") && !path.startsWith("/chat/assets/") && !/\.[A-Za-z0-9]+$/.test(path));
+}
+
 /** A GET the catch-all route hands to the static assets (site, docs, console, sdk.js). */
 export function isAssetRequest(method: string, path: string): boolean {
   if (method !== "GET") return false;
@@ -982,7 +987,11 @@ app.all("*", async (c) => {
   const url = new URL(c.req.url);
   const tp = parseTopicPath(url.pathname);
   if (!tp) {
-    if (c.env.ASSETS && c.req.method === "GET") return c.env.ASSETS.fetch(c.req.raw);
+    if (c.env.ASSETS && c.req.method === "GET") {
+      // SubEtha Chat is a single-page app: its permalinks (/chat/@acme/general/<ID>) load /chat/.
+      if (isChatPage(url.pathname)) return c.env.ASSETS.fetch(new Request(new URL("/chat/", url), c.req.raw));
+      return c.env.ASSETS.fetch(c.req.raw);
+    }
     throw new ApiError("not_found");
   }
   const method = c.req.method;

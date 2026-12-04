@@ -7,8 +7,9 @@ equal terms. The protocol is in [spec/chat.md](https://github.com/curtcox/subeth
 the roadmap (web UI, notifications, reminders, commands, feeds, search) is in
 [CHAT_PLAN.md](https://github.com/curtcox/subetha/blob/main/CHAT_PLAN.md).
 
-Status: the backend (workspaces, members, invites, channels, DMs, messages and history) is live
-over REST and the CLI. The web UI comes next.
+Status: workspaces, members, invites, channels, DMs, messages and history are live over REST, the
+CLI and the web app at [subetha.us/chat/](https://subetha.us/chat/). Rich content (an emoji
+picker, custom emoji, uploads), unreads and notifications, policies, commands and feeds come next.
 
 ## Words
 
@@ -19,6 +20,28 @@ over REST and the CLI. The web UI comes next.
 | **Channel** | Topic `@acme/c_<name>`. Public channels are open to every member except guests; private ones only to the members added to them. |
 | **DM** | Topic `@acme/d_<id>`, shared by a fixed set of 1–32 members. |
 | **Thread** | A post and its replies. Replies are one level deep; a reply can also be *broadcast* to the channel. |
+
+## In the browser
+
+Open [subetha.us/chat/](https://subetha.us/chat/) and sign in: **Sign in with the console**
+(devicebasedauth.org or an API token there, then back to the chat), or paste an API token with
+`publish` and `subscribe`. Create the workspace named after your handle, or join one with an
+invite code; owners and admins hand out codes with **Invite people**.
+
+- **Rooms**: public and private channels and DMs in the sidebar; join a public channel from its
+  page. Messages arrive live over the topic's WebSocket (JSON stream as a fallback).
+- **Composer**: SubEtha Markdown (`**bold**`, `_italic_`, `` `code` ``, lists, quotes, code
+  blocks); `@` completes members, `#` channels and `:` emoji; references are highlighted as you
+  type. Enter sends, Shift+Enter starts a new line. Pasting a chat link inserts a `#channel/ID`
+  reference.
+- **Threads**: reply in a thread from a message's toolbar or its reply count; tick *Also send to
+  #channel* to broadcast the reply.
+- **Message actions**: quick reactions, copy link, pin, edit and delete your own (admins can
+  delete any).
+- **Permalinks**: a message's time links to it. `/chat/@acme/general` opens a channel,
+  `/chat/@acme/general/ID` scrolls to a message, and `/chat/@acme/general/ID?reply=ID` opens its
+  thread at a reply. In text, `#general/ID` links a message and `#general` a channel; channels
+  you can't see show as "private channel".
 
 ## With curl
 

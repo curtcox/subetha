@@ -1,4 +1,4 @@
-// Starts the relay for the e2e tests: builds the SDK bundle and the site, applies the D1 migrations
+// Starts the relay for the e2e tests: builds the SDK bundle, the site and SubEtha Chat, applies the D1 migrations
 // to a fresh local state directory, then runs `wrangler dev` on the given port.
 import { execFileSync, spawn } from "node:child_process";
 import { rmSync } from "node:fs";
@@ -18,6 +18,7 @@ const run = (args, cwd = root) => execFileSync("pnpm", args, { cwd, env, stdio: 
 if (!process.env.E2E_SKIP_BUILD) {
   run(["--filter", "@subetha/sdk", "build"]);
   run(["--filter", "@subetha/site", "build"]);
+  run(["--filter", "@subetha/chat", "build"]);
 }
 rmSync(state, { recursive: true, force: true });
 run(["exec", "wrangler", "d1", "migrations", "apply", "DB", "--local", "--persist-to", state], api);

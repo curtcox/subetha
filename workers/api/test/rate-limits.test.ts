@@ -1,6 +1,6 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { isAssetRequest } from "../src/app.ts";
+import { isAssetRequest, isChatPage } from "../src/app.ts";
 import { BASE } from "./helpers.ts";
 
 // The anonymous limiter is 60 requests a minute per IP (wrangler.jsonc). Each test uses its own
@@ -43,5 +43,12 @@ describe("rate limits", () => {
     expect(isAssetRequest("GET", "/t_abcdefghijklmnopqrstuvwxyz/sse")).toBe(false);
     expect(isAssetRequest("GET", "/@alice/doorbell")).toBe(false); // redirects to the console
     expect(isAssetRequest("GET", "/%E0%A4%A")).toBe(false);
+    // SubEtha Chat's permalinks are pages, not topics.
+    expect(isAssetRequest("GET", "/chat/@acme/general/01JD5Z0000000000000000000A")).toBe(true);
+  });
+
+  it("serves SubEtha Chat routes from its index page", () => {
+    for (const p of ["/chat", "/chat/", "/chat/@acme", "/chat/@acme/general", "/chat/@acme/general/01JD5Z0000000000000000000A", "/chat/@acme/~abcdefghijklmnopqrstuvwxyz"]) expect(isChatPage(p)).toBe(true);
+    for (const p of ["/chat/assets/index-abc.js", "/chat/index.html", "/chat/favicon.svg", "/console/", "/@acme/c_general"]) expect(isChatPage(p)).toBe(false);
   });
 });

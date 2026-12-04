@@ -181,6 +181,13 @@ async function refresh() {
     }
     throw e;
   }
+  // SubEtha Chat sends people here to sign in (apps/chat/src/store.ts); send them back once the
+  // browser holds a token the chat can use.
+  const back = session("subetha.returnTo");
+  if (back !== null && load("subetha.token")) {
+    session("subetha.returnTo", null);
+    if (/^\/chat\/[^/\\]/.test(back) || back === "/chat/") { location.replace(back); return; }
+  }
   // Accounts made by signing in with devicebasedauth.org start without a handle.
   $("create").hidden = !!me.handle;
   $("app").hidden = false;

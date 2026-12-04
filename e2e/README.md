@@ -1,7 +1,8 @@
 # Browser end-to-end tests
 
-Playwright tests that drive the web console (`apps/site/public/console`) against the real relay
-Worker under `wrangler dev`. `serve.mjs` builds the SDK bundle and the site, applies the D1
+Playwright tests that drive the web console (`apps/site/public/console`) and SubEtha Chat
+(`apps/chat`, `tests/chat.spec.ts`) against the real relay Worker under `wrangler dev`.
+`serve.mjs` builds the SDK bundle, the site and the chat app, applies the D1
 migrations to a fresh state directory (`e2e/.state`), and starts `wrangler dev` on port 8788,
 with Twilio pointed at a local mock (`mock-twilio.mjs`, on the port two above) that records each
 SMS and call and lists them at `GET /__calls?to=+1…`.
@@ -20,7 +21,7 @@ pnpm --filter @subetha/e2e e2e
 | Variable | Effect |
 |---|---|
 | `E2E_PORT` | Port for `wrangler dev` (default 8788) |
-| `E2E_SKIP_BUILD=1` | Skip the SDK and site builds |
+| `E2E_SKIP_BUILD=1` | Skip the SDK, site and chat builds |
 | `E2E_CHROMIUM` | Path to a Chromium binary to use instead of Playwright's download |
 
 Outside CI, a server already listening on the port is reused, so you can keep one running with

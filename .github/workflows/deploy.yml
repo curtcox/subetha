@@ -75,12 +75,14 @@ jobs:
       - if: steps.preflight.outputs.ready == 'true'
         run: pnpm install --frozen-lockfile
 
-      # The Worker serves apps/site/public as static assets: sdk.js and the docs are build outputs.
-      - name: Build sdk.js and the site
+      # The Worker serves apps/site/public as static assets: sdk.js, the docs and SubEtha Chat
+      # (apps/chat → apps/site/public/chat) are build outputs.
+      - name: Build sdk.js, the site and SubEtha Chat
         if: steps.preflight.outputs.ready == 'true'
         run: |
           pnpm --filter @subetha/sdk build
           SITE_URL="$BASE_URL" APP_URL="$BASE_URL" pnpm --filter @subetha/site build
+          pnpm --filter @subetha/chat build
 
       - name: Apply D1 migrations
         if: steps.preflight.outputs.ready == 'true'

@@ -30,6 +30,8 @@ curl -H "Authorization: Bearer $SUBETHA_TOKEN" https://subetha.us/@me/backups/js
 - **Gateways** (`gateways/`): Reticulum/LXMF, MQTT, and Meshtastic/LoRa bridges, plus an APNs HTTP/2 relay.
 - **Site** (`apps/site`): landing page, web console, docs, pricing calculator, route simulator,
   API explorer and the Edge lab (sound, QR and Bluetooth between browsers).
+- **SubEtha Chat** (`apps/chat`, at `/chat/`): Slack-style channels, threads and DMs whose rooms
+  are topics ([docs/chat.md](docs/chat.md)).
 - **Pricing** (`pricing/`): generated price table with margin invariants enforced in CI.
 
 ## Repository layout
@@ -50,9 +52,10 @@ gateways/mqtt/       Python MQTT bidirectional gateway
 gateways/meshtastic/ Python Meshtastic/LoRa bidirectional gateway
 gateways/apns-relay/ HTTP/1.1 → HTTP/2 relay for APNs (Node, no dependencies)
 apps/site/        landing page, web console, tools (src/ → tools.js), docs builder (build.mjs)
+apps/chat/        SubEtha Chat web app (Preact, signals, CodeMirror; Vite → apps/site/public/chat)
 docs/             developer docs (Markdown), samples/ (runnable, CI-tested), legal/ (drafts)
 infra/            Cloudflare setup, secrets manifest, zone notes
-e2e/              Playwright tests: the console against the relay under wrangler dev
+e2e/              Playwright tests: the console and SubEtha Chat against the relay under wrangler dev
 scripts/          file-size check, load test, D1 restore from nightly backups
 .github/workflows ci.yml, mobile.yml, pages.yml, deploy.yml, nightly.yml, release.yml, file-size-check.yml
 ```
@@ -79,6 +82,7 @@ fails if the committed copies are stale.
 pnpm install
 pnpm --filter @subetha/sdk build     # builds sdk.js into apps/site/public
 pnpm --filter @subetha/site build    # docs, llms.txt, openapi.yaml into apps/site/public
+pnpm --filter @subetha/chat build    # SubEtha Chat into apps/site/public/chat
 pnpm --filter @subetha/api exec wrangler d1 migrations apply DB --local
 pnpm --filter @subetha/api dev       # wrangler dev on http://localhost:8787
 

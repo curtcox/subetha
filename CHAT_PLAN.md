@@ -375,7 +375,7 @@ Each phase ends with tests green (`pnpm -r test`, vectors, Playwright) and docs 
 |---|---|---|
 | **0. Spec** ✅ | `spec/chat.md`, envelope fields, Markdown dialect, vectors; mechanism registry v1; pricing SKUs; FTS5-in-DO spike | Done: vectors pass in TS, Rust, Python; pricing invariants green |
 | **1. Core chat backend** ✅ | `from` attestation, chat profile in TopicDO, WorkspaceDO, channels/members/invites, posts/replies/edits/deletes, history API, OpenAPI, CLI basics | Done: `workers/api/test/chat.test.ts` (REST) and `chat-cli.test.ts` (the CLI against the relay) run a workspace end to end; [docs/chat.md](docs/chat.md) |
-| **2. Web UI MVP** | `apps/chat`: sign-in, sidebar, channel and thread panes, composer with Markdown and `#channel`/`@member` autocomplete, permalinks, live updates | Playwright: two users chat, thread, link a message |
+| **2. Web UI MVP** ✅ | `apps/chat`: sign-in, sidebar, channel and thread panes, composer with Markdown and `#channel`/`@member` autocomplete, permalinks, live updates | Done: `e2e/tests/chat.spec.ts` — two users chat, thread, link a message |
 | **3. Rich content** | emoji set + picker, reactions, custom emoji, multi-attachment uploads, image/audio/video players, thumbnails, unfurls (gated) | E2E: upload video, react with custom emoji |
 | **4. Attention** | follow/mute/ignore, unreads, follow messages, inbox topics, notification routing + ack-on-read, reminders + delayed publish, iCal | Escalation test: unread mention → push → (staging) SMS |
 | **5. Policies** | layered mechanisms, consent flow, operator kill switch, audit, UI explanations | Tests prove `forbid` can't be bypassed via REST, MCP, webhook or edge |
@@ -394,6 +394,16 @@ emoji, commands and workspace policy (the rest of §4.3) come with their phases.
 enforced yet: the relay applies the registry defaults (no anonymous posting, `delete_others` for
 admins, `edit_after_reply` allowed). The load test named in §10 is still to do. MCP chat tools
 moved to Phase 6 with commands and bots.
+
+**Phase 2 notes.** The web app is `apps/chat` (Preact + signals, CodeMirror 6 composer, Vite into
+`apps/site/public/chat`); the Worker serves `/chat/` for its deep links. It subscribes to the open
+room only (one WebSocket per tab), so unread and mention badges wait for Phase 4's inbox topics.
+Sign-in takes an API token, or goes through the console (devicebasedauth.org or a token) and
+back; Clerk sessions and making the browser a DBA device (signed posts, E2EE rooms) are still to
+do. Quick reactions and `:emoji:` use a small built-in set; the full set, picker and custom emoji
+are Phase 3. DMs, which §7 of the spec doesn't give permalinks, use `/chat/@ws/~<id>`. Not yet:
+virtualized lists, "new messages" line, jump-to-date, details pane, slash commands, toolbar,
+uploads, offline outbox, string catalog. The E2E test lives in `e2e/tests/` with the console's.
 
 ## 10. Risks
 

@@ -1,0 +1,489 @@
+// App state (Preact signals) and the actions that change it. Components read the signals and
+// call the actions; nothing else talks to the relay.
+import { batch, computed, signal } from "@preact/signals";
+import { SubEtha, type Envelope, type Subscription } from "@subetha/sdk";
+import { ChatClient, type ChatChannel, type ChatDm, type ChatMember, type ChatMessage, type ChatRoom } from "@subetha/sdk/chat";
+import { bumpReplies, merge, replace, upsert, viewOf } from "./messages.ts";
+import { parseRoute, roomKey, roomTopic, routePath, sameRoom, type Route } from "./route.ts";
+
+export const TOKEN_KEY = "subetha.token";
+/** The console sends people back here after they sign in (apps/site/public/console/console.js). */
+export const RETURN_KEY = "subetha.returnTo";
+
+function load(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } }
+function store(k: string, v: string | null) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* private mode */ } }
+
+export interface Me { id: string; handle: string | null }
+export interface WorkspaceEntry { workspace: string; handle: string; role: string }
+export interface WorkspaceState { ws: string; name: string; description: string; you: ChatMember; channels: ChatChannel[]; dms: ChatDm[]; members: ChatMember[] }
+export interface RoomState {
+  ws: string;
+  room: ChatRoom;
+  messages: ChatMessage[];
+  /** Older messages exist before the first one shown. */
+  hasMore: boolean;
+  /** Newer messages exist after the last one shown (a permalink opened a window into history). */
+  hasNewer: boolean;
+  loading: boolean;
+  live: boolean;
+}
+export interface ThreadState { root: string; messages: ChatMessage[]; loading: boolean }
+
+let se: SubEtha | null = null;
+let chat: ChatClient | null = null;
+
+export const token = signal<string | null>(load(TOKEN_KEY));
+export const me = signal<Me | null>(null);
+export const route = signal<Route>({ view: "home" });
+export const workspaces = signal<WorkspaceEntry[]>([]);
+export const workspace = signal<WorkspaceState | null>(null);
+export const room = signal<RoomState | null>(null);
+export const thread = signal<ThreadState | null>(null);
+/** The message (or reply) a permalink points at, highlighted until the next navigation. */
+export const highlight = signal<string | null>(null);
+export const toast = signal<{ text: string; error: boolean } | null>(null);
+export const booting = signal(true);
+
+export const currentChannel = computed(() => {
+  const r = room.value, w = workspace.value;
+  if (!r || !w || !("channel" in r.room)) return null;
+  const name = r.room.channel;
+  return w.channels.find((c) => c.name === name) ?? null;
+});
+export const currentDm = computed(() => {
+  const r = room.value, w = workspace.value;
+  if (!r || !w || !("dm" in r.room)) return null;
+  const id = r.room.dm;
+  return w.dms.find((d) => d.id === id) ?? null;
+});
+export const canAdmin = computed(() => ["owner", "admin"].includes(workspace.value?.you.role ?? ""));
+
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+export function say(text: string, error = false) {
+  toast.value = { text, error };
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.value = null; }, error ? 8000 : 3000);
+}
+const fail = (e: unknown) => say(e instanceof Error ? e.message : String(e), true);
+
+function api(): ChatClient {
+  if (!chat) throw new Error("not signed in");
+  return chat;
+}
+
+// ---------- session ----------
+
+export async function start() {
+  addEventListener("popstate", () => void applyRoute(parseRoute(location.pathname, location.search)));
+  try {
+    if (token.value) await connect(token.value);
+  } finally {
+    booting.value = false;
+  }
+  await applyRoute(parseRoute(location.pathname, location.search));
+}
+
+async function connect(t: string): Promise<boolean> {
+  se = new SubEtha({ baseUrl: location.origin, token: t });
+  chat = new ChatClient(se);
+  try {
+    const a = await se.account();
+    const list = await chat.workspaces();
+    batch(() => {
+      me.value = { id: a.id, handle: a.handle };
+      workspaces.value = list.workspaces;
+    });
+    return true;
+  } catch (e) {
+    se = chat = null;
+    me.value = null;
+    if ((e as { status?: number }).status === 401) {
+      store(TOKEN_KEY, null);
+      token.value = null;
+      say("That token wasn't accepted. Sign in again.", true);
+    } else fail(e);
+    return false;
+  }
+}
+
+export async function signIn(t: string) {
+  t = t.trim();
+  if (!t) return;
+  store(TOKEN_KEY, t);
+  token.value = t;
+  if (await connect(t)) await applyRoute(route.value, true);
+}
+
+export function signOut() {
+  closeLive();
+  store(TOKEN_KEY, null);
+  batch(() => {
+    token.value = null;
+    me.value = null;
+    workspaces.value = [];
+    workspace.value = null;
+    room.value = null;
+    thread.value = null;
+  });
+  se = chat = null;
+}
+
+/** Hands sign-in to the console (devicebasedauth.org, or a token), which sends people back here. */
+export function signInWithConsole() {
+  try { sessionStorage.setItem(RETURN_KEY, location.pathname + location.search); } catch { /* ignore */ }
+  location.assign("/console/");
+}
+
+// ---------- navigation ----------
+
+export function navigate(r: Route | string, replaceState = false) {
+  const next = typeof r === "string" ? parseRoute(new URL(r, location.origin).pathname, new URL(r, location.origin).search) : r;
+  const path = routePath(next);
+  if (path !== location.pathname + location.search) history[replaceState ? "replaceState" : "pushState"](null, "", path);
+  void applyRoute(next);
+}
+
+let routeSeq = 0;
+async function applyRoute(r: Route, force = false) {
+  const seq = ++routeSeq;
+  route.value = r;
+  highlight.value = r.view === "room" ? (r.reply ?? r.id ?? null) : null;
+  if (!chat) return;
+  try {
+    if (r.view === "home") {
+      closeLive();
+      batch(() => { workspace.value = null; room.value = null; thread.value = null; });
+      return;
+    }
+    if (force || workspace.value?.ws !== r.ws) await openWorkspace(r.ws);
+    if (seq !== routeSeq || !workspace.value) return;
+    if (r.view === "workspace") {
+      const general = workspace.value.channels.find((c) => c.name === "general" && c.member) ?? workspace.value.channels.find((c) => c.member);
+      if (general) navigate({ view: "room", ws: r.ws, room: { channel: general.name } }, true);
+      else batch(() => { room.value = null; thread.value = null; });
+      return;
+    }
+    const cur = room.value;
+    const fresh = force || !cur || cur.ws !== r.ws || !sameRoom(cur.room, r.room);
+    if (fresh || (r.id && !cur!.messages.some((m) => m.id === r.id))) await openRoom(r.ws, r.room, r.id);
+    if (seq !== routeSeq) return;
+    if (r.id && r.reply) await openThread(r.id);
+    else if (r.id) {
+      // A permalink to a reply opens its thread.
+      const target = room.value?.messages.find((m) => m.id === r.id);
+      if (target?.thread && !target.broadcast) return navigate({ ...r, id: target.thread, reply: target.id }, true);
+      if (fresh) thread.value = null;
+    } else if (fresh) thread.value = null;
+  } catch (e) {
+    if (seq === routeSeq) fail(e);
+  }
+}
+
+// ---------- workspaces ----------
+
+async function openWorkspace(ws: string) {
+  closeLive();
+  batch(() => { room.value = null; thread.value = null; });
+  const c = api();
+  const [info, channels, dms, members] = await Promise.all([c.workspace(ws), c.channels(ws), c.dms(ws), c.members(ws)]);
+  workspace.value = { ws, name: info.name, description: info.description, you: info.you, channels: channels.channels, dms: dms.dms, members: members.members };
+}
+
+async function refreshWorkspace() {
+  const w = workspace.value;
+  if (!w) return;
+  const c = api();
+  const [channels, dms, members] = await Promise.all([c.channels(w.ws), c.dms(w.ws), c.members(w.ws)]);
+  if (workspace.value?.ws === w.ws) workspace.value = { ...workspace.value, channels: channels.channels, dms: dms.dms, members: members.members };
+}
+
+async function refreshWorkspaces() {
+  workspaces.value = (await api().workspaces()).workspaces;
+}
+
+export async function createWorkspace(o: { workspace: string; name?: string }) {
+  try {
+    const r = await api().createWorkspace({ workspace: o.workspace.replace(/^@/, "").trim().toLowerCase(), ...(o.name ? { name: o.name } : {}) });
+    await refreshWorkspaces();
+    navigate({ view: "room", ws: r.workspace.workspace.replace(/^@/, ""), room: { channel: r.general.name } });
+  } catch (e) { fail(e); }
+}
+
+export async function joinWorkspace(o: { workspace: string; code: string; handle?: string }) {
+  const ws = o.workspace.replace(/^@/, "").trim().toLowerCase();
+  try {
+    await api().join(ws, o.code.trim(), o.handle ? { handle: o.handle.trim() } : {});
+    await refreshWorkspaces();
+    navigate({ view: "workspace", ws });
+  } catch (e) { fail(e); }
+}
+
+export async function createInvite(): Promise<string | null> {
+  const w = workspace.value;
+  if (!w) return null;
+  try {
+    return (await api().invite(w.ws, { max_uses: 10, expires_in_s: 7 * 86400 })).code;
+  } catch (e) { fail(e); return null; }
+}
+
+export async function createChannel(o: { name: string; private: boolean; description?: string }) {
+  const w = workspace.value;
+  if (!w) return;
+  try {
+    const ch = await api().createChannel(w.ws, { name: o.name.replace(/^#/, "").trim().toLowerCase(), private: o.private, ...(o.description ? { description: o.description } : {}) });
+    await refreshWorkspace();
+    navigate({ view: "room", ws: w.ws, room: { channel: ch.name } });
+  } catch (e) { fail(e); }
+}
+
+export async function joinChannel(name: string) {
+  const w = workspace.value;
+  if (!w) return;
+  try {
+    await api().addToChannel(w.ws, name);
+    await refreshWorkspace();
+    await applyRoute(route.value, true);
+  } catch (e) { fail(e); }
+}
+
+export async function leaveChannel(name: string) {
+  const w = workspace.value;
+  if (!w) return;
+  try {
+    await api().removeFromChannel(w.ws, name, w.you.handle);
+    await refreshWorkspace();
+    navigate({ view: "workspace", ws: w.ws });
+  } catch (e) { fail(e); }
+}
+
+export async function openDm(handles: string[]) {
+  const w = workspace.value;
+  if (!w) return;
+  try {
+    const dm = await api().openDm(w.ws, handles.map((h) => h.replace(/^@/, "").trim().toLowerCase()).filter(Boolean));
+    await refreshWorkspace();
+    navigate({ view: "room", ws: w.ws, room: { dm: dm.id } });
+  } catch (e) { fail(e); }
+}
+
+// ---------- rooms ----------
+
+const PAGE = 50;
+
+async function openRoom(ws: string, r: ChatRoom, around?: string) {
+  closeLive();
+  const key = roomKey(ws, r);
+  room.value = { ws, room: r, messages: [], hasMore: false, hasNewer: false, loading: true, live: false };
+  const isMember = "dm" in r || !!workspace.value?.channels.find((c) => c.name === r.channel)?.member;
+  if (!isMember) {
+    // A public channel the viewer hasn't joined: they can read it once they join.
+    room.value = { ...room.value, loading: false };
+    return;
+  }
+  const c = api();
+  let messages: ChatMessage[];
+  let hasMore: boolean, hasNewer = false;
+  if (around) {
+    const target = await c.message(ws, r, around).catch(() => null);
+    if (!target) {
+      say("That message is gone (deleted or past the channel's retention).", true);
+      const page = await c.history(ws, r, { limit: PAGE });
+      messages = page.messages;
+      hasMore = page.has_more;
+    } else {
+      const anchor = target.thread && !target.broadcast ? target.thread : target.id;
+      const [before, after, root] = await Promise.all([
+        c.history(ws, r, { before: anchor, limit: PAGE / 2 }),
+        c.history(ws, r, { after: anchor, limit: PAGE }),
+        anchor === target.id ? Promise.resolve(target) : c.message(ws, r, anchor),
+      ]);
+      messages = merge(before.messages, [root, ...after.messages]);
+      if (anchor !== target.id) messages = upsert(messages, target);
+      hasMore = before.has_more;
+      hasNewer = after.has_more;
+    }
+  } else {
+    const page = await c.history(ws, r, { limit: PAGE });
+    messages = page.messages;
+    hasMore = page.has_more;
+  }
+  if (roomKey(room.value?.ws ?? "", room.value?.room ?? r) !== key) return;
+  room.value = { ...room.value!, messages, hasMore, hasNewer, loading: false };
+  goLive(ws, r);
+}
+
+export async function loadOlder() {
+  const r = room.value;
+  if (!r || !r.hasMore || !r.messages.length) return;
+  try {
+    const page = await api().history(r.ws, r.room, { before: r.messages[0]!.id, limit: PAGE });
+    if (room.value !== r && room.value?.messages[0]?.id !== r.messages[0]?.id) return;
+    room.value = { ...room.value!, messages: merge(page.messages, room.value!.messages), hasMore: page.has_more };
+  } catch (e) { fail(e); }
+}
+
+export function jumpToLatest() {
+  const r = room.value;
+  if (!r) return;
+  navigate({ view: "room", ws: r.ws, room: r.room });
+  void openRoom(r.ws, r.room);
+}
+
+// ---------- threads ----------
+
+export async function openThread(root: string) {
+  const r = room.value;
+  if (!r) return;
+  if (thread.value?.root !== root) thread.value = { root, messages: r.messages.filter((m) => m.id === root), loading: true };
+  try {
+    let messages: ChatMessage[] = [];
+    let before: string | undefined;
+    // Threads are short; page through them oldest-last until the root comes back.
+    for (let i = 0; i < 10; i++) {
+      const page = await api().history(r.ws, r.room, { thread: root, limit: 100, ...(before ? { before } : {}) });
+      messages = merge(page.messages, messages);
+      if (!page.has_more || !page.messages.length) break;
+      before = page.messages[0]!.id;
+    }
+    if (thread.value?.root === root) thread.value = { root, messages: merge(thread.value.messages, messages), loading: false };
+  } catch (e) {
+    if (thread.value?.root === root) thread.value = { ...thread.value, loading: false };
+    fail(e);
+  }
+}
+
+/** Opens a thread pane without changing the URL (a permalink names one reply, not a pane). */
+export function showThread(root: string) {
+  highlight.value = null;
+  void openThread(root);
+}
+
+export function closeThread() {
+  const r = room.value;
+  thread.value = null;
+  if (r && route.value.view === "room" && route.value.reply) navigate({ view: "room", ws: r.ws, room: r.room });
+}
+
+// ---------- live updates ----------
+
+let sub: Subscription | null = null;
+
+function closeLive() {
+  sub?.close();
+  sub = null;
+}
+
+function goLive(ws: string, r: ChatRoom) {
+  if (!se) return;
+  const key = roomKey(ws, r);
+  sub = se.subscribe(roomTopic(ws, r), (env) => onLive(key, env), {
+    autoAck: false,
+    raw: true,
+    onOpen: () => { if (room.value && roomKey(room.value.ws, room.value.room) === key) room.value = { ...room.value, live: true }; },
+    onError: () => { if (room.value && roomKey(room.value.ws, room.value.room) === key) room.value = { ...room.value, live: false }; },
+  });
+}
+
+async function onLive(key: string, env: Envelope) {
+  const r = room.value;
+  const c = env.chat;
+  if (!r || roomKey(r.ws, r.room) !== key || !c || !env.id) return;
+  switch (c.kind) {
+    case "post":
+    case "system":
+      if (!r.hasNewer) room.value = { ...r, messages: upsert(r.messages, viewOf(env)) };
+      return;
+    case "reply": {
+      const v = viewOf(env);
+      let messages = bumpReplies(r.messages, c.thread!, v.time);
+      if (c.broadcast && !r.hasNewer) messages = upsert(messages, v);
+      room.value = { ...r, messages };
+      const t = thread.value;
+      if (t && t.root === c.thread) thread.value = { ...t, messages: upsert(bumpReplies(t.messages, t.root, v.time), v) };
+      return;
+    }
+    default:
+      if (c.target) await refreshMessage(c.target);
+  }
+}
+
+/** Re-reads a message after an edit, reaction, pin or delete changed it. */
+async function refreshMessage(id: string) {
+  const r = room.value;
+  if (!r) return;
+  const inRoom = r.messages.some((m) => m.id === id);
+  const inThread = !!thread.value?.messages.some((m) => m.id === id);
+  if (!inRoom && !inThread) return;
+  try {
+    const m = await api().message(r.ws, r.room, id);
+    if (room.value && roomKey(room.value.ws, room.value.room) === roomKey(r.ws, r.room)) room.value = { ...room.value, messages: replace(room.value.messages, m) };
+    if (thread.value) thread.value = { ...thread.value, messages: replace(thread.value.messages, m) };
+  } catch { /* gone past retention */ }
+}
+
+// ---------- messages ----------
+
+/** Posts to the open room, or replies in the open thread. Returns false if it failed. */
+export async function send(text: string, o: { thread?: string; broadcast?: boolean } = {}): Promise<boolean> {
+  const r = room.value;
+  if (!r || !text.trim()) return false;
+  try {
+    const env = await api().post(r.ws, r.room, text, { ...(o.thread ? { thread: o.thread } : {}), ...(o.broadcast ? { broadcast: true } : {}) });
+    // The live stream brings it too; show it now in case the stream is reconnecting.
+    void onLive(roomKey(r.ws, r.room), env);
+    return true;
+  } catch (e) { fail(e); return false; }
+}
+
+export async function edit(id: string, text: string): Promise<boolean> {
+  const r = room.value;
+  if (!r) return false;
+  try { await api().edit(r.ws, r.room, id, text); await refreshMessage(id); return true; } catch (e) { fail(e); return false; }
+}
+
+export async function remove(id: string) {
+  const r = room.value;
+  if (!r) return;
+  try { await api().delete(r.ws, r.room, id); await refreshMessage(id); } catch (e) { fail(e); }
+}
+
+export async function toggleReaction(m: ChatMessage, emoji: string) {
+  const r = room.value, mine = me.value;
+  if (!r || !mine) return;
+  const reacted = m.reactions.some((x) => x.emoji === emoji && x.accounts.includes(mine.id));
+  try {
+    if (reacted) await api().unreact(r.ws, r.room, m.id, emoji);
+    else await api().react(r.ws, r.room, m.id, emoji);
+    await refreshMessage(m.id);
+  } catch (e) { fail(e); }
+}
+
+export async function togglePin(m: ChatMessage) {
+  const r = room.value;
+  if (!r) return;
+  try {
+    if (m.pinned_at) await api().unpin(r.ws, r.room, m.id);
+    else await api().pin(r.ws, r.room, m.id);
+    await refreshMessage(m.id);
+  } catch (e) { fail(e); }
+}
+
+/** The permalink of a message (a reply links into its root's thread). */
+export function messageLink(m: ChatMessage): string {
+  const r = room.value;
+  if (!r) return location.href;
+  const target: Route = m.thread && !m.broadcast
+    ? { view: "room", ws: r.ws, room: r.room, id: m.thread, reply: m.id }
+    : { view: "room", ws: r.ws, room: r.room, id: m.id };
+  return location.origin + routePath(target);
+}
+
+export async function copyLink(m: ChatMessage) {
+  const link = messageLink(m);
+  try {
+    await navigator.clipboard.writeText(link);
+    say("Link copied");
+  } catch {
+    say(link);
+  }
+}
