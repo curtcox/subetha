@@ -20,6 +20,7 @@ import { actorOf, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
 import { deleteDeviceEndpoints } from "./notify.ts";
+import { dropAccountVoiceCredentials } from "./guarded-voice-creds.ts";
 import type { Env, Principal } from "./types.ts";
 import { stageSiteEvent } from "./site-event-producer.ts";
 import { createOidcClient, createSiteAuth, type DbaPayload, type SiteAuth, type SiteAuthResult } from "./vendor/devicebasedauth/site.js";
@@ -345,6 +346,7 @@ export function registerDbaRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     // Another DBA account's devices no longer act for this account: their push endpoints go.
     if (previous && previous.dba_account !== dbaAccount) {
       await deleteDeviceEndpoints(c.env, accountId, null, "devicebasedauth.org account unlinked");
+      await dropAccountVoiceCredentials(c.env, accountId, "credential_revoked");
       await stageSiteEvent(c.env, accountId, { type: "account.link_removed", id: `${previous.dba_account}${Date.now()}`, dbaAccount: previous.dba_account, data: {} });
     }
     await dropLinkCache(c.env, dbaAccount);
@@ -359,6 +361,7 @@ export function registerDbaRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     if (!row) throw new ApiError("not_found", "no devicebasedauth.org account is linked");
     await dropLinkCache(c.env, row.dba_account);
     await deleteDeviceEndpoints(c.env, accountId, null, "devicebasedauth.org account unlinked");
+    await dropAccountVoiceCredentials(c.env, accountId, "credential_revoked");
     await audit(c.env, accountId, actorOf(p), "dba.unlink", { dba_account: row.dba_account });
     await stageSiteEvent(c.env, accountId, { type: "account.link_removed", id: `${row.dba_account}${Date.now()}`, dbaAccount: row.dba_account, data: {} });
     return c.json({ linked: false });

@@ -2440,6 +2440,292 @@ paths:
               schema: { type: string }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  # ------------------------------------------------------------------ guarded-line voice bridge (P2PMFA)
+  /v1/voice/credentials:
+    get:
+      tags: [endpoints]
+      operationId: listVoiceCredentials
+      summary: List guarded-line voice provider credentials (DBA-linked, no secrets)
+      responses:
+        "200": { description: "`{ credentials: [...] }`." }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [endpoints]
+      operationId: createVoiceCredential
+      summary: Enroll a devicebasedauth.org Twilio credential for guarded-line voice calls
+      description: |
+        User-owned Twilio credentials live only in devicebasedauth.org's provider links (`lnk_…`);
+        SubEtha never accepts or stores raw Twilio Account SIDs or Auth Tokens. Feature-gated off
+        by default (`GUARDED_VOICE_ENABLED`) until the consent/legal policy is reviewed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [link, from_number]
+              properties:
+                provider: { type: string, enum: [twilio] }
+                link: { type: string, pattern: "^lnk_[0-9A-Z]{16}$" }
+                from_number: { type: string }
+                name: { type: string, maxLength: 100 }
+                budget_usd_per_month: { type: number }
+                lifetime_days: { type: integer, minimum: 1, maximum: 30 }
+      responses:
+        "202": { description: Pending DBA enrollment (`approval_url`). }
+        "400": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/voice/credentials/{id}:
+    get:
+      tags: [endpoints]
+      operationId: getVoiceCredential
+      summary: Get one guarded-line voice credential's state
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Credential state (never secrets). }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [endpoints]
+      operationId: deleteVoiceCredential
+      summary: Delete a guarded-line voice credential, revoke it at DBA, and end active sessions
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "`{ deleted: true }`." }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/voice/credentials/{id}/finish:
+    post:
+      tags: [endpoints]
+      operationId: finishVoiceCredential
+      summary: Finish enrolling a guarded-line voice credential after approving on devicebasedauth.org
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Updated credential state. }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/voice/sessions:
+    get:
+      tags: [endpoints]
+      operationId: listVoiceSessions
+      summary: List guarded-line two-way voice sessions
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [active] } }
+      responses:
+        "200": { description: "`{ sessions: [...] }`." }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [endpoints]
+      operationId: createVoiceSession
+      summary: Create a guarded-line two-way voice session and reserve a max-duration prepaid hold
+      description: |
+        Enforces all-party consent disclosure, fail-closed screening, max-duration prepaid cost holds,
+        abuse limits, and no covert recording/voiceprints/stored third-party audio. Idempotent with
+        `Idempotency-Key`. Feature-gated off by default until legal review completes.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [caller_number, protected_number]
+              properties:
+                caller_number: { type: string }
+                protected_number: { type: string }
+                credential_id: { type: string }
+                topic: { type: string }
+                jurisdiction: { type: string }
+                announcement: { type: string }
+                max_duration_s: { type: integer, minimum: 60, maximum: 900 }
+                hold_timeout_s: { type: integer, minimum: 10, maximum: 300 }
+                fail_closed_action: { type: string, enum: [hold, end] }
+                auto_connect: { type: boolean }
+      responses:
+        "201": { description: Created session with explicit state and reservation details. }
+        "400": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/voice/sessions/{id}:
+    get:
+      tags: [endpoints]
+      operationId: getVoiceSession
+      summary: Get one guarded-line voice session, enforcing hold timeouts, budget caps, and revocation
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Session state and audit event timeline. }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/voice/sessions/{id}/connect:
+    post:
+      tags: [endpoints]
+      operationId: connectVoiceSession
+      summary: Dial both legs with mandatory consent disclosure TwiML (idempotent)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Session state (`announcing`, or `X-Duplicate: 1` if already connected). }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/voice/sessions/{id}/screen:
+    post:
+      tags: [endpoints]
+      operationId: screenVoiceSession
+      summary: Run or record fail-closed safety screening (strictly refused before both parties hear announcement and consent)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                verdict: { type: string, enum: [pass, flag, error] }
+                text_snippet: { type: string }
+                categories: { type: array, items: { type: string } }
+                runbook_id: { type: string }
+      responses:
+        "200": { description: Updated session state (flagged or errored checks fail closed to `holding` or `ended`). }
+        "400": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/voice/sessions/{id}/hold:
+    post:
+      tags: [endpoints]
+      operationId: holdVoiceSession
+      summary: Place the guarded-line session on hold with a bounded timeout (idempotent)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+                hold_timeout_s: { type: integer, minimum: 10, maximum: 300 }
+      responses:
+        "200": { description: Updated session state (`holding`). }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/voice/sessions/{id}/join:
+    post:
+      tags: [endpoints]
+      operationId: joinVoiceSession
+      summary: Join both legs into a non-recorded two-way conference (requires announcement, all-party consent, and passed screening; idempotent)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Updated session state (`joined`). }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/voice/sessions/{id}/end:
+    post:
+      tags: [endpoints]
+      operationId: endVoiceSession
+      summary: End a guarded-line session, hang up legs, and settle/release the prepaid hold (idempotent)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, enum: [completed, cancelled] }
+      responses:
+        "200": { description: Terminal session state (`ended`). }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/hooks/twilio/guarded/{id}/consent:
+    post:
+      tags: [hooks]
+      operationId: twilioGuardedConsent
+      summary: Guarded-line DTMF consent callback (signature-checked and replay-protected)
+      security: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: leg, in: query, required: true, schema: { type: string, enum: [caller, protected] } }
+        - { name: t, in: query, required: true, schema: { type: string } }
+        - { name: X-Twilio-Signature, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { type: object, additionalProperties: { type: string } }
+      responses:
+        "200":
+          description: TwiML.
+          content:
+            text/xml:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/hooks/twilio/guarded/{id}/announcement-failed:
+    post:
+      tags: [hooks]
+      operationId: twilioGuardedAnnouncementFailed
+      summary: Guarded-line announcement failure/timeout callback (fails closed, signature-checked)
+      security: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: leg, in: query, required: true, schema: { type: string, enum: [caller, protected] } }
+        - { name: t, in: query, required: true, schema: { type: string } }
+        - { name: X-Twilio-Signature, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { type: object, additionalProperties: { type: string } }
+      responses:
+        "200":
+          description: TwiML.
+          content:
+            text/xml:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/hooks/twilio/guarded/{id}/status:
+    post:
+      tags: [hooks]
+      operationId: twilioGuardedStatus
+      summary: Guarded-line leg/conference status callback (replay- and sequence-protected, settles holds)
+      security: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: leg, in: query, required: true, schema: { type: string, enum: [caller, protected, conference] } }
+        - { name: t, in: query, required: true, schema: { type: string } }
+        - { name: X-Twilio-Signature, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { type: object, additionalProperties: { type: string } }
+      responses:
+        "200":
+          description: TwiML.
+          content:
+            text/xml:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /v1/ingest-sources:
     get:
       tags: [hooks]

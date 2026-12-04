@@ -32,6 +32,8 @@ export const SENSITIVE_ROUTES: ReadonlyArray<readonly [string, RegExp]> = Object
   ["POST", /^\/v1\/slack\/bindings$/],
   ["POST", /^\/v1\/ingest-sources$/], ["POST", /^\/v1\/ingest-sources\/[^/]+\/secret$/],
   ["POST", /^\/v1\/push\/credentials$/], ["PATCH", /^\/v1\/push\/credentials\/[^/]+$/],
+  ["POST", /^\/v1\/voice\/credentials$/], ["POST", /^\/v1\/voice\/credentials\/[^/]+\/finish$/],
+  ["POST", /^\/v1\/voice\/sessions$/], ["POST", /^\/v1\/voice\/sessions\/[^/]+\/(connect|join)$/],
 ] as const);
 
 export function isSensitive(method: string, path: string): boolean {

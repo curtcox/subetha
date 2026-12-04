@@ -18,6 +18,8 @@ import type { Env } from "./types.ts";
 import { IDEMPOTENCY_TTL_MS } from "./idempotency.ts";
 import { renewTransforms } from "./transforms.ts";
 import { dropAccountCredentials, renewEndpointCredentials } from "./as-me.ts";
+import { dropAccountVoiceCredentials, renewVoiceCredentials } from "./guarded-voice-creds.ts";
+import { sweepExpiredVoiceSessions } from "./guarded-voice.ts";
 
 const PRICES = prices as unknown as PriceTable;
 const GRACE_DAYS = 30;
@@ -55,6 +57,8 @@ export async function runCron(cron: string, env: Env, now: number) {
     // Topic transforms' devicebasedauth.org credentials, renewed a week before they end.
     await renewTransforms(env, now).catch((e) => console.error("renewTransforms", e));
     await renewEndpointCredentials(env, now).catch((e) => console.error("renewEndpointCredentials", e));
+    await renewVoiceCredentials(env, now).catch((e) => console.error("renewVoiceCredentials", e));
+    await sweepExpiredVoiceSessions(env, now).catch((e) => console.error("sweepExpiredVoiceSessions", e));
     // Device codes live 10 minutes; approved ones are kept a day for the device's last poll.
     await env.DB.prepare("DELETE FROM device_codes WHERE expires_at < ?").bind(now - 86_400_000).run();
     await env.DB.prepare("DELETE FROM verify_sends WHERE sent_at < ?").bind(now - 86_400_000).run();
@@ -138,6 +142,7 @@ export async function meterRent(env: Env, now: number) {
     } else if (now - a.frozen_since > GRACE_DAYS * 86_400_000) {
       await deleteAccountAttachments(env, a.id);
       await dropAccountCredentials(env, a.id);
+      await dropAccountVoiceCredentials(env, a.id, "cancelled");
       await env.DB.batch([
         env.DB.prepare("DELETE FROM subscriptions WHERE endpoint_id IN (SELECT id FROM endpoints WHERE account_id = ?)").bind(a.id),
         env.DB.prepare("DELETE FROM slack_bindings WHERE account_id = ?").bind(a.id),

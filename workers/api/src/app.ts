@@ -30,6 +30,8 @@ import { registerSiteEventRoutes, stageSiteEvent } from "./site-event-producer.t
 import { registerLeakedKeyRoutes } from "./leaked-keys.ts";
 import { dropTransform, registerTransformRoutes } from "./transforms.ts";
 import { registerAsMeRoutes } from "./as-me.ts";
+import { registerGuardedVoiceRoutes } from "./guarded-voice.ts";
+import { isGuardedVoiceEnabled } from "./guarded-voice-creds.ts";
 import { runTransform } from "./transform-run.ts";
 import { registerAskRoute } from "./topic-ask.ts";
 import { registerDbaSigninRoutes } from "./dba-signin.ts";
@@ -197,6 +199,7 @@ app.get("/v1/status", async (c) => {
     sms: !!(e.DELIVERY && e.TWILIO_ACCOUNT_SID) && !circuit,
     voice: !!(e.DELIVERY && e.TWILIO_ACCOUNT_SID) && !circuit,
     whatsapp: !!(e.DELIVERY && e.TWILIO_ACCOUNT_SID && e.TWILIO_WHATSAPP_FROM) && !circuit,
+    guarded_voice: isGuardedVoiceEnabled(e) && !circuit,
     lxmf: !!(e.DELIVERY && e.LXMF_GATEWAY_URL),
     meshtastic: !!(e.DELIVERY && e.MESHTASTIC_GATEWAY_URL),
   };
@@ -209,7 +212,7 @@ app.get("/v1/config", (c) => {
   const twilio = !!(c.env.TWILIO_ACCOUNT_SID && c.env.TWILIO_AUTH_TOKEN);
   return c.json({
     environment: c.env.ENVIRONMENT, clerk_publishable_key: c.env.CLERK_PUBLISHABLE_KEY ?? null, clerk_signup_mode: c.env.CLERK_SIGNUP_MODE ?? null, vapid_public_key: c.env.VAPID_PUBLIC_KEY ?? null,
-    telephony: { sms: twilio && !!c.env.TWILIO_FROM, voice: twilio && !!c.env.TWILIO_FROM, whatsapp: twilio && !!c.env.TWILIO_WHATSAPP_FROM },
+    telephony: { sms: twilio && !!c.env.TWILIO_FROM, voice: twilio && !!c.env.TWILIO_FROM, whatsapp: twilio && !!c.env.TWILIO_WHATSAPP_FROM, guarded_voice: isGuardedVoiceEnabled(c.env) },
   });
 });
 
@@ -761,6 +764,7 @@ registerKeyRoutes(app, principal);
 registerDbaRoutes(app, principal);
 registerTransformRoutes(app, principal);
 registerAsMeRoutes(app, principal);
+registerGuardedVoiceRoutes(app, principal);
 registerAskRoute(app, principal);
 registerSiteEventRoutes(app as never);
 registerLeakedKeyRoutes(app as never);
