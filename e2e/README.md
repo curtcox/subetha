@@ -76,3 +76,7 @@ What's covered:
   context) and the app renders it; a feed of the channel is valid RSS 2.0 and Atom 1.0 to Python's
   feedparser (installed in CI; skipped locally without it) and the browser's XML parser, valid
   JSON Feed 1.1, and stops when revoked.
+- SubEtha Chat search (`tests/chat-search.spec.ts`): Bob searches from the sidebar and sees his
+  two matches in #general (not Alice's private channel) with the words highlighted; modifiers
+  narrow, a bad one is explained, and a result opens the message highlighted at its permalink.
+  Alice sees all three, ranks by relevance and saves the search as a feed whose items are marked.

@@ -35,6 +35,15 @@ export const CHAT_TOOLS = [
     inputSchema: { type: "object", required: ["workspace"], properties: { workspace, channel, dm, thread: { ...messageId, description: "A thread's first message: read that thread" }, before: { ...messageId, description: "Only messages before this one" }, limit: { type: "integer", minimum: 1, maximum: 100, default: 50 } } },
   },
   {
+    name: "chat_search",
+    title: "Search chat",
+    annotations: READ,
+    scope: "subscribe",
+    thirdParty: ["results[].snippet"],
+    description: "Search a workspace's messages you can read: words, \"phrases\", -exclusions, prefix*, and in:#channel, from:@handle (or from:me), before:/after:/on:/during: dates (YYYY-MM-DD, YYYY-MM, YYYY, today, yesterday), has:link, has:file, is:thread. Results are newest first (or by relevance), each with a snippet, where it is and a permalink; read around one with chat_history.",
+    inputSchema: { type: "object", required: ["workspace", "query"], properties: { workspace, query: { type: "string", maxLength: 1000 }, sort: { type: "string", enum: ["recent", "relevant"], default: "recent" }, limit: { type: "integer", minimum: 1, maximum: 100, default: 20 }, cursor: { type: "string", description: "The cursor of the previous page" } } },
+  },
+  {
     name: "chat_post",
     title: "Post to chat",
     annotations: POST,
@@ -192,6 +201,11 @@ export async function runChatTool(name: string, a: Args, call: Call): Promise<un
       const q = new URLSearchParams();
       for (const k of ["thread", "before", "limit"]) if (a[k] !== undefined) q.set(k, String(a[k]));
       return json(call, `${room(a)}/messages${q.size ? `?${q}` : ""}`);
+    }
+    case "chat_search": {
+      const q = new URLSearchParams({ q: String(a.query ?? "") });
+      for (const k of ["sort", "limit", "cursor"]) if (a[k] !== undefined) q.set(k, String(a[k]));
+      return json(call, `/v1/chat/${ws(a)}/search?${q}`);
     }
     case "chat_post":
       return send(call, "POST", `${room(a)}/messages`, { message: String(a.message ?? "") });

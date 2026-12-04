@@ -3,6 +3,7 @@ import type { AccountDO } from "./durable/account.ts";
 import type { DbaGrant } from "./dba.ts";
 import type { TopicDO } from "./durable/topic.ts";
 import type { WorkspaceDO } from "./durable/workspace.ts";
+import type { SearchDO } from "./durable/search.ts";
 import type { PlannedDelivery, QueuedSubscription, SubscriptionFilter, TopicPolicy } from "./model.ts";
 
 export type { PlannedDelivery, QueuedSubscription, SubscriptionFilter, TopicPolicy } from "./model.ts";
@@ -36,6 +37,8 @@ export interface Env {
   BACKUP_RETENTION_DAYS?: string;
   TOPIC: DurableObjectNamespace<TopicDO>;
   WORKSPACE: DurableObjectNamespace<WorkspaceDO>;
+  /** Per-workspace chat search index (durable/search.ts). */
+  SEARCH: DurableObjectNamespace<SearchDO>;
   ACCOUNT: DurableObjectNamespace<AccountDO>;
   DELIVERY?: Queue<DeliveryJob>;
   ASSETS?: Fetcher;

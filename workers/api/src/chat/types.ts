@@ -65,6 +65,8 @@ export interface ChatMessageView {
   edited_at?: number;
   deleted_at?: number;
   deleted_by?: string;
+  /** Past retention, read from the archive (spec/chat.md §10.1). */
+  archived?: boolean;
   reactions: { emoji: string; count: number; accounts: string[] }[];
   pinned_by?: string;
   pinned_at?: number;

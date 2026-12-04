@@ -381,7 +381,7 @@ Each phase ends with tests green (`pnpm -r test`, vectors, Playwright) and docs 
 | **5. Policies** ✅ | layered mechanisms, consent flow, operator kill switch, audit, UI explanations | Done: `workers/api/test/chat-policy.test.ts` — a `forbid` holds through the chat API, `POST /`, ntfy publishes, MCP, ingest webhooks, signed edge envelopes and scheduled posts; `e2e/tests/chat.spec.ts` — a channel forbids `@channel` and members see why, opt-in join |
 | **6. Commands & bots** ✅ | system commands, user commands (topic/webhook/MCP), bot accounts, MCP chat tools, response API | Done: `e2e/tests/chat-commands.spec.ts` — a Python bot over MQTT (paho, through `subetha-mqtt` and an aedes broker) answers `/deploy` typed in the app; `workers/api/test/chat-mcp.test.ts` — an MCP agent waits for a mention and answers it in the thread |
 | **7. Automation surfaces** ✅ | RSS/Atom/JSON Feed, incoming/outgoing webhooks with Slack-format payloads, LSP + VS Code extension | Done: `e2e/tests/chat-integrations.spec.ts` — a Slack Block Kit payload posted to a hook made in the app renders unchanged, and the channel's RSS and Atom pass feedparser (JSON Feed checked against 1.1); `editors/chat-lsp` and `editors/vscode` tests run in CI's `pnpm test` |
-| **8. History & search** | R2 archive beyond retention, per-workspace keyword search, export (JSON/NDJSON) | 1M-message channel loads and searches within targets |
+| **8. History & search** ✅ | R2 archive beyond retention, per-workspace keyword search, export (JSON/NDJSON) | Done: `workers/api/test-scale/` (CI job `chat-scale`) — a 1M-message channel loads and searches within the targets in the Phase 8 notes; `e2e/tests/chat-search.spec.ts` searches from the app |
 | **9. Hardening** | optional per-channel E2EE, load tests, abuse tuning, accessibility audit, docs | Launch checklist |
 
 Phases 6–7 can run in parallel with 3–4 once Phase 1 lands.
@@ -490,6 +490,42 @@ scanner — offsets from the reference Markdown parser, so the editor and the ap
 a mention — and the lookup API for completion; the VS Code extension bundles it and keeps the
 token in VS Code's secret storage. Not yet: publishing the extension to the Marketplace and the
 server to npm, and `/command` argument completion in the editor.
+
+**Phase 8 notes.** The archive (`durable/topic-archive.ts`) is per message, not per thread: at
+retention the alarm writes the message's current view to an R2 NDJSON segment (500 messages or
+512 KB) and keeps an index row (`chat_archive`: id, seq, segment, thread, author, time, delete
+state) in the TopicDO, so paging, thread reads and deletes never scan R2 and a page reads one or
+two segments (an LRU of 16 parsed segments per room). A chunk whose messages changed while its
+segment was written is abandoned and retried, so the archive never holds a stale view. Archived
+messages are read-only except delete; a delete marks the index at once and a later pass rewrites
+the segment without the text. Rent (`chat_archive_mb_day`) is charged from the alarm; while it's
+unpaid nothing new is archived, which keeps messages hot rather than losing them. Search
+(`durable/search.ts`) is one `SearchDO` per workspace with an external-content FTS5 table whose
+rowids follow ULID time, so newest-first is an index walk; rooms queue index changes in an outbox
+inside the publish transaction (`durable/topic-search.ts`) and send them after, so a crash loses
+nothing. The relay decides who may search what (WorkspaceDO `searchScope`); the SearchDO only
+filters by the rooms it's given. Not yet: semantic search (C8), search inside encrypted rooms
+(impossible server-side), the Slack-style `in:@member` DM filter, and restoring archived history
+into a new workspace from an export.
+
+**Phase 8 targets** (`workers/api/test-scale/chat-scale.scale.ts`, CI job `chat-scale`): one
+channel of 1,000,000 messages over two years (a tenth replies, 90-day retention, so ~88% archived),
+seeded through the production projection and archived and indexed by the TopicDO's own alarm
+work; then the REST API timed through the Worker in local workerd, median of 7:
+
+| Request | Target | Measured |
+|---|---|---|
+| Latest history page (50) | ≤ 100 ms | 6 ms |
+| History page deep in the archive (cold R2 segment) | ≤ 250 ms | 5 ms |
+| Permalink to an archived message (cold) | ≤ 250 ms | 5 ms |
+| Search, newest first (a word in 5% of messages) | ≤ 250 ms | 11 ms |
+| Search, a rare word | ≤ 250 ms | 11 ms |
+| Search, by relevance (the 5% word) | ≤ 1 s | 100 ms |
+
+Measured 2026-12-04 (one run): 122,085 messages hot and 877,915 archived in 1,756 segments
+(371 MB of NDJSON), a 480 MB search index; seeding took 52 s and the alarm's archiving and
+indexing 136 s. Production adds network and cold-start time that local workerd doesn't have, so
+the targets leave room; the CI job guards against regressions.
 
 ## 10. Risks
 

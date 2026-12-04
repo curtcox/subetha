@@ -2,7 +2,7 @@
 // call the actions; nothing else talks to the relay.
 import { batch, computed, signal } from "@preact/signals";
 import { SubEtha, type Envelope, type Subscription } from "@subetha/sdk";
-import { ChatClient, parseCommandLine, type ChatChannel, type ChatCommand, type ChatCommandResult, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
+import { ChatClient, parseCommandLine, type ChatChannel, type ChatCommand, type ChatCommandResult, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchResult, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
 import type { Attachment } from "@subetha/sdk";
 import { bumpReplies, merge, replace, upsert, viewOf } from "./messages.ts";
 import { parseRoute, roomKey, roomTopic, routePath, sameRoom, type Route } from "./route.ts";
@@ -54,7 +54,7 @@ export const inboxTopic = signal<string | null>(null);
 export const threadFollowing = signal<boolean | null>(null);
 export const reminders = signal<ChatReminder[]>([]);
 /** A side panel in place of the room: the viewer's reminders, or where their notifications go. */
-export type Panel = null | "reminders" | "notifications" | "policy" | "integrations";
+export type Panel = null | "reminders" | "notifications" | "policy" | "integrations" | "search";
 export const panel = signal<Panel>(null);
 /** The workspace's policy as the viewer sees it, and the open channel's (spec/chat.md §6). */
 export const wsPolicy = signal<ChatPolicy | null>(null);
@@ -197,9 +197,12 @@ async function applyRoute(r: Route, force = false) {
     if (force || workspace.value?.ws !== r.ws) await openWorkspace(r.ws);
     if (seq !== routeSeq || !workspace.value) return;
     if (r.view === "workspace") {
+      // A saved search's home (search feeds link to /chat/@ws?search=…) opens it over #general.
+      const q = new URLSearchParams(location.search).get("search");
       const general = workspace.value.channels.find((c) => c.name === "general" && c.member) ?? workspace.value.channels.find((c) => c.member);
       if (general) navigate({ view: "room", ws: r.ws, room: { channel: general.name } }, true);
       else batch(() => { room.value = null; thread.value = null; });
+      if (q) void runSearch(q);
       return;
     }
     panel.value = null;
@@ -1018,15 +1021,18 @@ export async function loadIntegrations() {
   } catch (e) { fail(e); }
 }
 
-/** A feed of the open room, the open thread, or your inbox. */
-export async function createFeed(scope: "room" | "thread" | "inbox") {
+/** A feed of the open room, the open thread, your inbox, or the current search. */
+export async function createFeed(scope: "room" | "thread" | "inbox" | "search") {
   const w = workspace.value, r = room.value;
   if (!w) return;
   try {
-    const at = r && scope !== "inbox" ? ("channel" in r.room ? { channel: r.room.channel } : { dm: r.room.dm }) : {};
+    const at = r && scope !== "inbox" && scope !== "search" ? ("channel" in r.room ? { channel: r.room.channel } : { dm: r.room.dm }) : {};
     const t = scope === "thread" ? thread.value?.root : undefined;
     if (scope === "thread" && !t) return;
-    const f = await api().createFeed(w.ws, { ...at, scope, ...(t ? { thread: t } : {}) });
+    const query = scope === "search" ? searchQuery.value.trim() : undefined;
+    if (scope === "search" && !query) return;
+    const f = await api().createFeed(w.ws, { ...at, scope, ...(t ? { thread: t } : {}), ...(query ? { query } : {}) });
+    if (scope === "search") panel.value = "integrations";
     revealed.value = { kind: "feed", id: f.id, urls: f.urls };
     await loadIntegrations();
   } catch (e) { fail(e); }
@@ -1074,4 +1080,44 @@ export async function deleteWebhook(id: string) {
     say("Webhook deleted");
     await loadIntegrations();
   } catch (e) { fail(e); }
+}
+
+// ---------- search (spec/chat.md §10.2) ----------
+
+export const searchQuery = signal("");
+export const searchSort = signal<"recent" | "relevant">("recent");
+/** The current search's results (null before one runs), and the cursor of the next page. */
+export const searchResults = signal<ChatSearchResult[] | null>(null);
+export const searchCursor = signal<string | null>(null);
+export const searchBusy = signal(false);
+export const searchError = signal<string | null>(null);
+let searchSeq = 0;
+
+/** Searches the open workspace (opening the search panel); `more` fetches the next page. */
+export async function runSearch(q = searchQuery.value, sort = searchSort.value, more = false) {
+  const w = workspace.value;
+  if (!w) return;
+  const seq = ++searchSeq;
+  batch(() => {
+    searchQuery.value = q;
+    searchSort.value = sort;
+    panel.value = "search";
+    searchBusy.value = true;
+    searchError.value = null;
+    if (!more) { searchResults.value = null; searchCursor.value = null; }
+  });
+  try {
+    const cursor = more ? searchCursor.value : null;
+    const page = await api().search(w.ws, q, { sort, limit: 25, ...(cursor ? { cursor } : {}) });
+    if (seq !== searchSeq) return;
+    batch(() => {
+      searchResults.value = more ? [...(searchResults.value ?? []), ...page.results] : page.results;
+      searchCursor.value = page.has_more ? page.cursor ?? null : null;
+    });
+  } catch (e) {
+    if (seq !== searchSeq) return;
+    batch(() => { searchError.value = e instanceof Error ? e.message.replace(/^[a-z_]+: /, "") : String(e); searchResults.value = more ? searchResults.value : []; });
+  } finally {
+    if (seq === searchSeq) searchBusy.value = false;
+  }
 }

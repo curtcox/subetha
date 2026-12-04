@@ -1,7 +1,7 @@
 // Phase 1 exit criterion (CHAT_PLAN.md §9): the `subetha` CLI runs a workspace end to end against
 // the relay — create, invite, join, channels, post, thread, react, edit, history, DM, delete.
-import { SELF } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { env, SELF } from "cloudflare:test";
+import { describe, expect, it, vi } from "vitest";
 import { main, type Config } from "../../../sdk/js/src/cli.ts";
 import { BASE, bootstrap } from "./helpers.ts";
 
@@ -48,5 +48,21 @@ describe("subetha chat against the relay", () => {
     await cli(bob.token, "chat", "delete", "clico/ops", root);
     expect((await cli(alice.token, "chat", "history", "clico/ops"))[0]).toMatch(/@bob: \(message deleted\)/);
     expect(await cli(alice.token, "chat", "members", "clico")).toEqual(["@bob  member", "@clico  owner"]);
+  });
+
+  it("searches and exports (Phase 8)", async () => {
+    const alice = await bootstrap("clisx", 5);
+    await cli(alice.token, "chat", "create");
+    const [posted] = await cli(alice.token, "chat", "post", "clisx/general", "the", "walrus", "plan");
+    const id = posted!.replace("posted ", "");
+    let found: string[] = [];
+    await vi.waitFor(async () => { found = (await cli(alice.token, "chat", "search", "clisx", "walrus", "in:#general")).flatMap((l) => l.split("\n")); expect(found, found.join("|")).toHaveLength(2); }, { timeout: 3000, interval: 25 });
+    expect(found[0]).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\dZ  #general  @clisx: the walrus plan$/);
+    expect(found[1]).toBe(`    ${(env as { BASE_URL: string }).BASE_URL}/chat/@clisx/general/${id}`);
+    expect(await cli(alice.token, "chat", "search", "clisx", "narwhal")).toEqual(["nothing found for narwhal"]);
+    const lines = (await cli(alice.token, "chat", "export", "clisx/general")).map((l) => JSON.parse(l) as { id: string; message?: string; seq: number });
+    expect(lines.find((m) => m.id === id)?.message).toBe("the walrus plan");
+    const feed = await cli(alice.token, "chat", "feed", "clisx", "--search", "walrus");
+    expect(feed[0]).toMatch(/^"walrus" in @clisx \(/);
   });
 });

@@ -14,10 +14,14 @@ import type { Caller, DeliveryJob, Env, PublishInput, PublishResult, QueuedSubsc
 import { accountStub } from "./account.ts";
 import type { PlannedDelivery } from "../model.ts";
 import { emitMetric, estimatedCostMicros } from "../telemetry.ts";
-import { applyChatEvent, CHAT_SCHEMA, CHAT_TABLES, chatHistory, chatMessage, CONTENT_KINDS, expireChat, prepareChatEvent } from "./topic-chat.ts";
+import { applyChatEvent, archivedRow, CHAT_SCHEMA, CHAT_TABLES, chatMessage, CONTENT_KINDS, DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT, prepareChatEvent, type ChatRow } from "./topic-chat.ts";
+import { exportPage, RoomArchive, roomHistory, roomMessage } from "./topic-archive.ts";
+import { ackSearch, pendingSearch, queueSearchDel, queueSearchPut, SEARCH_OUTBOX_SCHEMA, SEARCH_TABLES, searchBatch, searchDocOf } from "./topic-search.ts";
+import { searchStub } from "./search.ts";
 import { CHAT_SYSTEM_FROM, type ChatAccess, type ChatActivity, type ChatHistoryParams, type ChatMessageView, type CommandResponse } from "../chat/types.ts";
 import { CHAT_MARKDOWN, commandOf, parse, toPlainText, validateChatEvent } from "@subetha/sdk/chat";
-import { operatorPolicy } from "../chat/policy.ts";
+import { layersOf, operatorPolicy, verdict } from "../chat/policy.ts";
+import type { LayerPolicy } from "@subetha/sdk/chat";
 
 const PRICES = prices as unknown as PriceTable;
 const LEASE_MICROS = 10_000; // 1¢
@@ -120,6 +124,8 @@ export class TopicDO extends DurableObject<Env> {
   private rateBucket: { tokens: number; at: number } | null = null;
   /** Chat topics: who may read and post, pushed by the workspace (chat/types.ts). */
   private chatAccess: ChatAccess | null = null;
+  private archiveObj: RoomArchive | null = null;
+  private searchFlushing = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -132,7 +138,8 @@ export class TopicDO extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sent (ref TEXT PRIMARY KEY, at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, until INTEGER NOT NULL);
-      ${CHAT_SCHEMA}`);
+      ${CHAT_SCHEMA}
+      ${SEARCH_OUTBOX_SCHEMA}`);
     ctx.blockConcurrencyWhile(async () => {
       this.meta = this.kvGet<TopicMeta>("meta");
       this.transform = this.kvGet<TransformSummary>("transform");
@@ -186,9 +193,14 @@ export class TopicDO extends DurableObject<Env> {
     this.transform = null;
     this.rateBucket = null;
     this.nanoDebt = 0;
+    const room = this.chatAccess && (this.chatAccess.kind === "channel" || this.chatAccess.kind === "dm") ? this.chatAccess : null;
     this.chatAccess = null;
+    if (this.archiveObj) await this.archiveObj.destroy().catch((e) => console.error("chat archive destroy", e));
+    else if (this.sql.exec("SELECT 1 FROM chat_archive_segments LIMIT 1").toArray().length && this.env.FILES) await new RoomArchive(this.sql, this.env.FILES, "").destroy().catch(() => {});
+    this.archiveObj = null;
+    if (room) await searchStub(this.env, room.workspace).dropRoom(room.room).catch((e) => console.error("chat search drop", e));
     this.ctx.storage.transactionSync(() => {
-      for (const tbl of ["messages", "idem", "acks", "subs", "traces", "kv", "sent", "seen", ...CHAT_TABLES]) {
+      for (const tbl of ["messages", "idem", "acks", "subs", "traces", "kv", "sent", "seen", ...CHAT_TABLES, ...SEARCH_TABLES]) {
         this.sql.exec(`DELETE FROM ${tbl}`);
       }
     });
@@ -239,24 +251,54 @@ export class TopicDO extends DurableObject<Env> {
     }
   }
 
-  /** A page of chat history (topic-chat.ts), read like a poll: paid by the owner (D2). */
+  /** The room's history archive (topic-archive.ts). */
+  private get archive(): RoomArchive {
+    if (!this.archiveObj) this.archiveObj = new RoomArchive(this.sql, this.env.FILES, this.meta?.name ?? "");
+    return this.archiveObj;
+  }
+  /** Reads past retention need the archive's rent paid. */
+  private readonly allowArchive = () => {
+    if (this.kvGet<boolean>("archive_unpaid")) throw rpcError("insufficient_balance", "the workspace owner's balance doesn't cover the history archive");
+  };
+
+  /**
+   * A page of chat history (topic-chat.ts, and the archive beyond retention), read like a poll:
+   * paid by the owner (D2), plus an archive page when it reaches into the archive.
+   */
   async chatHistory(caller: Caller, params: ChatHistoryParams): Promise<RpcResult<{ messages: ChatMessageView[]; has_more: boolean }>> {
     return asResult(async () => {
       this.checkChat(caller);
-      const page = chatHistory(this.sql, this.meta!.name, params);
-      await this.chargeRead(caller, page.messages.length);
+      const reads = { n: 0 };
+      let touched = false;
+      const limit = Math.max(1, Math.min(params.limit ?? DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT));
+      const page = await roomHistory(this.sql, this.archive, this.meta!.name, { ...params, limit }, reads, () => { this.allowArchive(); touched = true; });
+      await this.chargeRead(caller, page.messages.length, touched ? 1 : 0);
       return page;
     });
   }
 
-  /** One chat message's current view, or not_found. */
+  /** One chat message's current view (hot or archived), or not_found. */
   async chatMessage(caller: Caller, id: string): Promise<RpcResult<ChatMessageView>> {
     return asResult(async () => {
       this.checkChat(caller);
-      const m = chatMessage(this.sql, this.meta!.name, id);
-      if (!m) throw rpcError("not_found", "no such message in this channel (unknown or expired)");
-      await this.chargeRead(caller, 1);
+      let touched = false;
+      const m = await roomMessage(this.sql, this.archive, this.meta!.name, id, { n: 0 }, () => { this.allowArchive(); touched = true; });
+      if (!m) throw rpcError("not_found", "no such message in this channel (unknown, deleted past retention, or expired)");
+      await this.chargeRead(caller, 1, touched ? 1 : 0);
       return m;
+    });
+  }
+
+  /** Up to `limit` (1000) posts, replies and system messages after `after` (a seq), oldest first: export. */
+  async chatExport(caller: Caller, after: number, limit: number): Promise<RpcResult<{ messages: (ChatMessageView & { seq: number })[]; next: number | null }>> {
+    return asResult(async () => {
+      this.checkChat(caller);
+      const reads = { n: 0 };
+      let touched = false;
+      const page = await exportPage(this.sql, this.archive, this.meta!.name, after, Math.max(1, Math.min(limit, 1000)), reads, () => { this.allowArchive(); touched = true; });
+      // An export page is up to ten history pages.
+      await this.chargeRead(caller, page.messages.length, touched ? Math.max(1, reads.n) : 0);
+      return page;
     });
   }
 
@@ -265,8 +307,9 @@ export class TopicDO extends DurableObject<Env> {
     this.checkRead(caller, "poll");
   }
 
-  private async chargeRead(caller: Caller, messages: number) {
-    const cost = actionPriceMicros(PRICES, "api_request", this.tier()) + messages * actionPriceMicros(PRICES, "deliver_live", this.tier());
+  private async chargeRead(caller: Caller, messages: number, archivePages = 0) {
+    const cost = actionPriceMicros(PRICES, "api_request", this.tier()) + messages * actionPriceMicros(PRICES, "deliver_live", this.tier())
+      + archivePages * actionPriceMicros(PRICES, "chat_history_page", this.tier());
     const tracked = await this.capTokenRead(caller, cost);
     const paid = await this.spendOwnerCapped(cost);
     if (paid !== "ok") {
@@ -794,11 +837,14 @@ export class TopicDO extends DurableObject<Env> {
       if (chat) {
         const seq = this.sql.exec<{ seq: number }>("SELECT seq FROM messages WHERE id = ?", idKey).one().seq;
         purged = applyChatEvent(this.sql, { ...env, id: idKey }, seq, storeUntil);
+        this.queueSearch({ ...env, id: idKey }, operator);
       }
       if (signed) this.sql.exec("INSERT OR IGNORE INTO seen (id, until) VALUES (?, ?)", idKey, time + MAX_MESSAGE_AGE_S + MAX_CLOCK_SKEW_S);
       if (input.idempotencyKey) this.sql.exec("INSERT OR REPLACE INTO idem (key, body_hash, message_id, created) VALUES (?, ?, ?, ?)", input.idempotencyKey, input.bodyHash, idKey, nowMs);
     });
     this.broadcast(env, liveAllowedIds);
+    if (chat && pendingSearch(this.sql)) this.ctx.waitUntil(this.flushSearch());
+    if (chat && env.chat?.kind === "delete" && purged.length && archivedRow(this.sql, purged[0])) this.ctx.waitUntil(this.archive.purgeDeleted(this.ctx.storage).catch((e) => console.error("chat archive purge", e)));
     // Unreads, thread follows and notifications are the workspace's (spec/chat.md §8).
     if (chat && !commandTopic && env.chat && ["post", "reply", "system", "delete"].includes(env.chat.kind)) this.ctx.waitUntil(this.reportActivity(meta, env, idKey, time));
     // A response goes on to the person who ran the command, or to the room (the workspace posts it).
@@ -1131,7 +1177,7 @@ export class TopicDO extends DurableObject<Env> {
     this.sql.exec("DELETE FROM traces WHERE expires < ?", Math.floor(now / 1000));
     this.sql.exec("DELETE FROM idem WHERE created < ?", now - 86_400_000);
     this.sql.exec("DELETE FROM sent WHERE at < ?", now - 7 * 86_400_000);
-    expireChat(this.sql, Math.floor(now / 1000));
+    if (this.meta?.policy.chat) await this.chatHousekeeping(Math.floor(now / 1000));
     // Connection rent since the last alarm.
     const conns = this.streams.size + this.ctx.getWebSockets().length;
     const last = this.kvGet<number>("rent_at") ?? now;
@@ -1144,7 +1190,109 @@ export class TopicDO extends DurableObject<Env> {
     this.kvPut("rent_at", now);
     await this.returnLeases(conns === 0);
     const remaining = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM messages").one().n;
-    if (conns > 0 || this.leases.length > 0 || remaining > 0) await this.ctx.storage.setAlarm(now + ALARM_MS);
+    let next = conns > 0 || this.leases.length > 0 || remaining > 0 ? now + ALARM_MS : Infinity;
+    if (this.meta?.policy.chat) {
+      const due = this.sql.exec<{ t: number | null }>("SELECT MIN(expires) AS t FROM chat_messages").one().t;
+      if (due !== null) next = Math.min(next, Math.max(now + ALARM_MS, due * 1000 + 1000));
+      if (pendingSearch(this.sql) || this.sql.exec("SELECT 1 FROM chat_archive_segments WHERE dirty = 1 LIMIT 1").toArray().length) next = Math.min(next, now + ALARM_MS);
+      if (this.archive.has()) next = Math.min(next, now + 86_400_000);
+    }
+    if (next !== Infinity) await this.ctx.storage.setAlarm(next);
+  }
+
+  // ---------- chat archive and search (spec/chat.md §10) ----------
+  /** Whether `id` (a mechanism) applies to this room for a message denying `deny`. */
+  private roomAllows(id: string, operator: LayerPolicy, deny?: readonly string[]): boolean {
+    const a = this.chatAccess;
+    if (!a || (a.kind !== "channel" && a.kind !== "dm")) return false;
+    return verdict(id, layersOf(operator, a.policy, deny), a.policy, null).ok;
+  }
+
+  /** Queues the index change a stored chat event makes (inside the publish transaction). */
+  private queueSearch(env: Envelope, operator: LayerPolicy) {
+    const c = env.chat;
+    const a = this.chatAccess;
+    if (!c || !a || (a.kind !== "channel" && a.kind !== "dm")) return;
+    if (c.kind === "delete") { if (c.target) queueSearchDel(this.sql, c.target.toUpperCase()); return; }
+    const id = c.kind === "edit" ? c.target?.toUpperCase() : c.kind === "post" || c.kind === "reply" || c.kind === "system" ? env.id!.toUpperCase() : null;
+    if (!id) return;
+    const v = chatMessage(this.sql, this.meta!.name, id);
+    if (!v) return;
+    const doc = this.roomAllows("search", operator, v.deny) ? searchDocOf(a.room, v) : null;
+    if (doc) queueSearchPut(this.sql, doc);
+    else if (c.kind === "edit") queueSearchDel(this.sql, id);
+  }
+
+  /** Sends queued index changes to the workspace's SearchDO; each indexed message is charged to the owner. */
+  private async flushSearch(): Promise<void> {
+    const ws = this.meta?.policy.chat?.workspace;
+    if (!ws || this.searchFlushing) return;
+    this.searchFlushing = true;
+    try {
+      for (let i = 0; i < 20; i++) {
+        const b = searchBatch(this.sql);
+        if (!b) break;
+        const r = await searchStub(this.env, ws).index(this.meta!.owner, b.ops);
+        if (!r.ok) throw new Error(JSON.stringify((r as { error?: unknown }).error));
+        ackSearch(this.sql, b.last);
+        const puts = b.ops.filter((o) => o.op === "put").length;
+        if (puts) await this.spendOwner(puts * actionPriceMicros(PRICES, "chat_search_index", this.tier()));
+      }
+    } catch (e) {
+      console.error("chat search flush", this.meta?.name, e);
+    } finally {
+      this.searchFlushing = false;
+    }
+  }
+
+  /**
+   * The alarm's chat work: index what predates search (once), move messages past retention into
+   * the archive (or drop them where history_archive is off), rewrite segments with deleted
+   * messages, charge the archive's rent, and send queued index changes.
+   */
+  private async chatHousekeeping(nowSec: number) {
+    const a = this.chatAccess;
+    const room = a && (a.kind === "channel" || a.kind === "dm");
+    const operator = room ? await operatorPolicy(this.env) : {};
+    if (room && !this.kvGet<boolean>("search_backfilled")) {
+      this.ctx.storage.transactionSync(() => {
+        for (const r of this.sql.exec<ChatRow>("SELECT * FROM chat_messages WHERE kind IN ('post', 'reply', 'system') AND deleted_at IS NULL").toArray()) {
+          const v = chatMessage(this.sql, this.meta!.name, r.id)!;
+          const doc = this.roomAllows("search", operator, v.deny) ? searchDocOf(a!.room, v) : null;
+          if (doc) queueSearchPut(this.sql, doc);
+        }
+        this.kvPut("search_backfilled", true);
+      });
+    }
+    // Rent first: an unpaid archive takes nothing new (messages stay hot until it's paid).
+    if (this.archive.has()) {
+      const last = this.kvGet<number>("archive_rent_at") ?? nowSec;
+      const days = Math.max(0, nowSec - last) / 86400;
+      if (days >= 1 / 24) {
+        const nanos = rentNanos(PRICES, "chat_archive_mb_day", (this.archive.bytes() / 1_048_576) * days, this.tier());
+        const paid = nanos > 0 ? await this.spendOwner(0, nanos) : "ok";
+        this.kvPut("archive_unpaid", paid !== "ok");
+        this.kvPut("archive_rent_at", nowSec);
+      }
+    } else this.kvPut("archive_rent_at", nowSec);
+    if (!this.kvGet<boolean>("archive_unpaid")) {
+      for (let i = 0; i < 5; i++) {
+        const r = await this.archive.archiveDue({
+          now: nowSec, db: this.env.DB, storage: this.ctx.storage,
+          archivable: (row) => !!room && this.roomAllows("history_archive", operator, (JSON.parse(row.body ?? "{}") as { deny?: string[] }).deny),
+          nextSeg: () => { const n = (this.kvGet<number>("archive_seg") ?? 0) + 1; this.kvPut("archive_seg", n); return n; },
+        });
+        if (r.dropped.length && room) this.ctx.storage.transactionSync(() => { for (const id of r.dropped) queueSearchDel(this.sql, id); });
+        if (!r.more) break;
+      }
+    }
+    await this.archive.purgeDeleted(this.ctx.storage).catch((e) => console.error("chat archive purge", e));
+    if (pendingSearch(this.sql)) await this.flushSearch();
+  }
+
+  /** Test/ops hook: run the chat housekeeping as if it were `nowSec`. */
+  async chatHousekeepingAt(nowSec: number): Promise<void> {
+    await this.chatHousekeeping(nowSec);
   }
 
   /** Test/ops hook: return all leases now. */
@@ -1200,7 +1348,7 @@ export class TopicDO extends DurableObject<Env> {
 }
 
 /** Typed RPC surface (Envelope's index signature defeats the generated Rpc types). */
-export type TopicRpc = Pick<TopicDO, "configure" | "setTransform" | "destroy" | "setAccountTransports" | "setAccountPaused" | "setTier" | "getMeta" | "subscriberCounts" | "setSubscriptions" | "publish" | "checkAuth" | "poll" | "fetch" | "recordDelivery" | "getTrace" | "ack" | "ackAs" | "isAcked" | "markSent" | "wasSent" | "flushLeases" | "closeDevice" | "setChatAccess" | "chatHistory" | "chatMessage">;
+export type TopicRpc = Pick<TopicDO, "configure" | "setTransform" | "destroy" | "setAccountTransports" | "setAccountPaused" | "setTier" | "getMeta" | "subscriberCounts" | "setSubscriptions" | "publish" | "checkAuth" | "poll" | "fetch" | "recordDelivery" | "getTrace" | "ack" | "ackAs" | "isAcked" | "markSent" | "wasSent" | "flushLeases" | "closeDevice" | "setChatAccess" | "chatHistory" | "chatMessage" | "chatExport">;
 
 export function topicStub(env: Env, topic: string): TopicRpc {
   return env.TOPIC.get(env.TOPIC.idFromName(topic)) as unknown as TopicRpc;

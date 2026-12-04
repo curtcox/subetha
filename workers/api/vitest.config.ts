@@ -45,6 +45,8 @@ export default defineConfig(async () => {
             DBA_JWKS: JSON.stringify({ keys: [dbaPublic] }),
             DBA_STATUS_TTL: "0",
             TEST_DBA_PRIVATE_JWK: JSON.stringify(dba.privateKey.export({ format: "jwk" })),
+            // The chat scale test's size (vitest.scale.config.ts).
+            SCALE_MESSAGES: process.env.CHAT_SCALE_MESSAGES ?? "1000000",
           },
         },
       }),

@@ -50,7 +50,7 @@ workspace's unused room name doesn't create a topic. On chat topics the relay:
 2. applies §3 to channel and DM topics (and §3.5 to command topics), rejecting violations with `400 invalid_message` (and
    `403 forbidden` or `409 conflict` for author and state rules);
 3. keeps a projection (threads, reply counts, reactions, pins, edit history) for history and
-   search, and applies deletes (§3.3).
+   search, archives it past retention (§10.1), and applies deletes (§3.3).
 
 ### 2.1 Workspaces and access
 
@@ -139,8 +139,8 @@ notifications, so it must be honest:
   carries new ones); the relay keeps earlier versions in the projection while the message is
   retained. Edits, deletes, reactions and pins act on a `post` or `reply` of the same topic that
   isn't deleted (`409 conflict` once it is).
-- A delete **purges** the target's body, attachments, edit history and search entries from
-  everything the relay controls, and keeps a tombstone (id, author, time, who deleted it) so
+- A delete **purges** the target's body, attachments, edit history, archived copy and search
+  entries from everything the relay controls (§10), and keeps a tombstone (id, author, time, who deleted it) so
   threads and links stay coherent. The stored original and its edit events leave the topic's
   replay (`since=…`); the `delete` event stays. A reply's delete lowers its root's reply count.
   Copies already delivered to other transports can't be recalled.
@@ -165,7 +165,7 @@ that starts with `//` posts a literal `/`.
 **Built-in commands** run in the relay as the person who typed them, through the same API and
 rules as everything else: `/help`, `/me`, `/shrug`, `/join`, `/leave`, `/mute`, `/follow`,
 `/topic`, `/describe`, `/invite`, `/kick`, `/remind`, `/pin`, `/dm`, `/policy`, `/emoji`,
-`/search` (not yet available) and `/ask` (needs `ai_transforms`). Their names are reserved. What
+`/search` (§10.2) and `/ask` (needs `ai_transforms`). Their names are reserved. What
 they say back is in the result's `ephemeral` (Markdown, only for the caller).
 
 **Registered commands.** Admins register workspace commands, and a channel's creator or an admin
@@ -558,9 +558,9 @@ with `["outgoing_webhooks"]` isn't sent to outgoing webhooks.
 
 ### 9.1 Feeds
 
-A **feed** is RSS 2.0, Atom 1.0 or JSON Feed 1.1 of one room, one thread or the member's own inbox
-(§8.2). `POST /v1/chat/{ws}/feeds` with `{"channel"|"dm", "scope": "room"|"thread"|"inbox",
-"thread"?, "title"?}` answers `201` with the feed and, once only, its token and `urls`:
+A **feed** is RSS 2.0, Atom 1.0 or JSON Feed 1.1 of one room, one thread, the member's own inbox
+(§8.2) or a saved search (§10.2). `POST /v1/chat/{ws}/feeds` with `{"channel"|"dm", "scope":
+"room"|"thread"|"inbox"|"search", "thread"?, "query"?, "title"?}` answers `201` with the feed and, once only, its token and `urls`:
 
 ```
 GET /v1/chat/{ws}/feeds/{token}/rss     application/rss+xml
@@ -580,8 +580,10 @@ and id, the author's handle, the time, a title (the message's first line, at mos
 (§4.3: mentions and channel references become links into the app, emoji become characters) and as
 text. Deleted messages, system messages and messages that deny `feeds` are left out; encrypted
 messages (§5) appear as "(encrypted message)". Responses carry an `ETag` (`If-None-Match` answers
-`304`) and `Cache-Control: private, max-age=60`. Search feeds come with search; anonymous feeds of
-world-readable channels are not offered yet.
+`304`) and `Cache-Control: private, max-age=60`. A search feed holds the search's newest 50
+results, read as its member (so only rooms they can still read), each with the snippet as HTML
+(matches in `<mark>`); each fetch is a search (§10.2). Anonymous feeds of world-readable channels
+are not offered yet.
 
 ### 9.2 Webhooks
 
@@ -649,3 +651,93 @@ The reference editor support is `subetha-chat-lsp`, a language server for SubEth
 as links to their permalinks; warnings for unknown members, channels and emoji and for broad
 mentions), and a VS Code extension with a TextMate grammar for `.subetha` and `*.subetha.md`
 files. `subetha chat post -e` writes a message in `$VISUAL`/`$EDITOR`.
+
+## 10. History, search and export
+
+Chat history outlives a room's retention: past it, messages move to the room's **archive**
+(§10.1), where history, threads, permalinks, search and export still find them. Two mechanisms
+(§6) govern this, both on by default: `history_archive` (keep messages past retention) and
+`search` (index messages for workspace search). Either can be turned off at any layer, and a
+message can deny either (`chat.deny`).
+
+### 10.1 Archive
+
+- When a post, reply or system message passes the room's retention, the relay moves its current
+  view — text, title, attachments, `from`, reactions, pin, reply count, edit time — into the
+  room's archive: NDJSON segments in object storage (at most 500 messages or 512 KB each), with a
+  small index kept in the room. Other events (edits, reactions, commands, responses) aren't
+  archived; their effect is in the view. Where `history_archive` doesn't apply (or the message
+  denies it), the message is dropped at retention, as without an archive.
+- Reads merge both stores. `GET …/messages` pages across them in order (the same `before`,
+  `after` and `thread` contract), `GET …/messages/{id}` finds either, and archived messages carry
+  `"archived": true`.
+- Archived messages are history: edits, reactions, unreactions, pins and unpins answer
+  `409 conflict`. They can be deleted (by their author, or with `delete_others`): the tombstone
+  shows at once, the segment is rewritten without the message within minutes, and its attachments
+  are deleted. A thread whose root is archived still takes replies; its `reply_count` counts both.
+- Attachments of archived messages no longer expire; their bytes count as archive storage.
+- The workspace owner pays `chat_archive_mb_day` for the archive's segments and attachments, each
+  day, and one `chat_history_page` for each read that reaches the archive. While the owner can't
+  pay, reads that reach the archive answer `402 insufficient_balance` and nothing more is archived
+  (messages stay in the room until it's paid).
+- Deleting a room or workspace deletes its archive and its search entries.
+
+### 10.2 Search
+
+```
+GET /v1/chat/{ws}/search?q=…&sort=recent|relevant&limit=20&cursor=…
+→ {"results": [{"id", "channel"|"dm", "thread"?, "kind", "time", "from": {"account", "handle"?},
+                "snippet", "marks": [[start, end], …], "permalink"}],
+   "has_more", "cursor"?, "sort", "query"}
+```
+
+The query language (the SDK's `parseSearchQuery`):
+
+| Write | Finds |
+|---|---|
+| `deploy failed` | messages with every word (case and accents ignored) |
+| `"rolling back"` | the phrase |
+| `deploy*` | words starting with `deploy` (two characters or more) |
+| `-staging` | leaves out messages with the word |
+| `in:#ops` | in that channel (repeat for any of several) |
+| `from:@ana`, `from:me` | by that member (repeat for any of several) |
+| `on:2026-03-01`, `during:2026-03`, `during:2026` | on that UTC day, month or year (`today`, `yesterday` too) |
+| `before:2026-03-01`, `after:2026-03-01` | before that day; after it (from the next day) |
+| `has:link`, `has:file` | with a link; with an attachment |
+| `is:thread` | replies in threads |
+
+Other `key:value` words (URLs, times) are searched as text. A query that can't be read answers
+`400 bad_request` saying what (`has:pdf`, a bad date, an unknown `in:` channel or `from:`
+member); `in:` a channel where search is off answers `403 mechanism_off`. A query without words
+or filters finds nothing.
+
+- **Scope.** A member searches the channels they can see (public ones whether or not they
+  joined, private ones they're in) and DMs they're in, where `search` applies to the room. A token
+  searches only the rooms its subscribe scopes cover.
+- **What's indexed.** Posts, replies and system messages: their text as plain text (§4), title
+  and attachment names. Not encrypted messages (§5), deleted ones, or ones that deny `search`.
+  Edits replace a message's entry and deletes remove it; archived messages stay searchable.
+  Indexing follows a post within about a second; messages posted while `search` was off aren't
+  indexed later.
+- **Order.** `recent` (the default) is newest first, paged with `cursor`; `relevant` ranks by
+  BM25 and pages up to 1,000 results deep. Snippets are about 24 words around the matches, with
+  `marks` as `[start, end)` character offsets.
+- **Cost.** The workspace owner pays: `chat_search_index` per message indexed,
+  `chat_search_mb_day` for the index each day, and `chat_search_query` per search (members pay
+  only the API request). While the index's rent is unpaid, searches answer `402
+  insufficient_balance`.
+
+The same search is the `/search` command (its first ten results, for the caller), the
+`chat_search` MCP tool, and a feed (§9.1).
+
+### 10.3 Export
+
+- `GET /v1/chat/{ws}/channels/{c}/export` (or `…/dms/{id}/export`) streams every post, reply and
+  system message of the room as NDJSON (`application/x-ndjson`), oldest first, archived ones
+  included: each line is the message's view, as history shows it, plus `seq` (its order in the
+  room). `?format=json&limit=1000&cursor=…` pages the same list as `{messages, has_more,
+  cursor?}`.
+- `GET /v1/chat/{ws}/export` streams every room the member can read, one after another, each line
+  naming its `channel` or `dm`. A room that can't be read (or whose archive is unpaid) is one line
+  `{"channel"|"dm", "error", "message"}`, and the export goes on.
+- Exports are charged like history reads (§2.1), the archive part like §10.1.

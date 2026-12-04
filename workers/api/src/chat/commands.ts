@@ -304,9 +304,20 @@ async function runSystem(c: C, call: Call, w: Where, def: SystemCommand, text: s
       out.ephemeral = names.length ? `Custom emoji: ${names.join(" ")}` : "This workspace has no custom emoji yet.";
       return out;
     }
-    case "search":
-      out.ephemeral = "Search isn't available yet.";
+    case "search": {
+      const q = need(text);
+      const r = await json(call, "GET", `${base}/search?q=${encodeURIComponent(q)}&limit=10`);
+      const results = r.results as { channel?: string; dm?: string; from: { handle?: string }; snippet: string; permalink: string; time: number }[];
+      const line = (x: (typeof results)[number]) => {
+        const where = x.channel ? `#${x.channel}` : "a DM";
+        const snip = x.snippet.replace(/\s+/g, " ").replace(/[\\`*_~[\]<>|]/g, (ch) => `\\${ch}`);
+        return `- [${where}](${x.permalink}) ${x.from.handle ? `@${x.from.handle}` : "someone"}: ${snip}`;
+      };
+      out.ephemeral = results.length
+        ? [`**Search: ${q.replace(/[\\`*_~[\]<>|]/g, (ch) => `\\${ch}`)}**`, ...results.map(line), ...(r.has_more ? ["", "More in the search panel."] : [])].join("\n")
+        : `Nothing found for ${q}.`;
       return out;
+    }
     case "ask": {
       const q = need(text);
       const m = unwrap(await workspaceStub(c.env, w.workspace).mechanisms(w.me, ["ai_transforms"], w.channel ?? null)).ai_transforms;

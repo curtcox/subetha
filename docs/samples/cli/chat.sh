@@ -35,3 +35,8 @@ npx subetha chat webhook add me/ops --incoming --name CI   # a URL that takes Sl
 npx subetha chat webhook add me/ops --url https://ci.example.com/hook --trigger deploy --slack
 npx subetha chat complete me "#o"                     # what an editor completes: #ops
 npx subetha chat post me/ops -e                       # write the message in $EDITOR
+
+# Search and export (spec/chat.md §10).
+npx subetha chat search me 'deploy* in:#ops from:me has:link'   # newest first; --relevant ranks
+npx subetha chat feed me --search 'in:#ops "rolling back"'      # a feed of new matches
+npx subetha chat export me/ops > ops.ndjson                     # everything, archive included

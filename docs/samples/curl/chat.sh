@@ -46,3 +46,7 @@ HOOK=$(curl -sS "${H[@]}" -d '{"direction":"incoming","channel":"ops","name":"CI
 curl -sS -H 'Content-Type: application/json' -d '{"text":"Build *passed* for <https://ci.example.com/42|build 42>"}' "$HOOK"   # ok
 # A feed of #ops (§9.1): its URLs carry a read-only token, so a feed reader needs nothing else.
 curl -sS "${H[@]}" -d '{"channel":"ops"}' "$SUBETHA_URL/v1/chat/me/feeds" | jq .urls
+
+# Search the workspace (spec/chat.md §10.2) and export a channel's whole history, archive included (§10.3).
+curl -sS "${H[@]}" -G --data-urlencode 'q=deploy* in:#ops from:me after:2026-01-01' "$SUBETHA_URL/v1/chat/me/search" | jq '.results[] | {channel, snippet, permalink}'
+curl -sS "${H[@]}" "$SUBETHA_URL/v1/chat/me/channels/ops/export" > ops.ndjson   # one message per line, oldest first

@@ -26,6 +26,12 @@ export const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and
   subetha chat upload WS FILE                     upload a file to attach to a later post
   subetha chat emoji WS | emoji add WS NAME FILE | emoji remove WS NAME   custom emoji
 
+  Search and export (spec/chat.md §10):
+  subetha chat search WS QUERY… [--relevant] [--limit N] [--cursor C] [--json]
+                      words, "phrases", -word, pre*, in:#c, from:@h|me, on:|before:|after:|during:DATE,
+                      has:link|file, is:thread
+  subetha chat export ROOM                        every message, oldest first, archive included (NDJSON)
+
   Attention (WHEN is 30s, 10m, 2h, 1d, an RFC 3339 time or Unix seconds):
   subetha chat unreads WS                         unread counts, mentions, levels, your inbox topic
   subetha chat read ROOM ID [--thread ID]         mark read up to ID (acknowledges notifications)
@@ -52,7 +58,8 @@ export const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and
   subetha chat respond WS NAME ID [MESSAGE] [--in-channel]   answer a command as its bot
 
   Feeds and webhooks (spec/chat.md §9):
-  subetha chat feed ROOM [--thread ID] [--title T] | feed WS --inbox   RSS, Atom and JSON Feed URLs
+  subetha chat feed ROOM [--thread ID] [--title T] | feed WS --inbox | feed WS --search QUERY
+                                                  RSS, Atom and JSON Feed URLs
   subetha chat feeds WS [--all] | feed revoke WS ID
   subetha chat webhook add ROOM --incoming [--bot H] [--name N]        a URL taking Slack payloads
   subetha chat webhook add ROOM --url URL [--slack] [--trigger W,…] [--kinds post,reply] [--bot H]
@@ -470,6 +477,22 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
       }
       return 0;
     }
+    case "search": {
+      const usage = "search WS QUERY… [--relevant] [--limit N] [--cursor C] [--json]";
+      const ws = need(pos.shift(), usage);
+      const q = need(pos.join(" ").trim() || undefined, usage);
+      const r = await chat.search(ws, q, { ...(flags.relevant ? { sort: "relevant" as const } : {}), ...(str("limit") ? { limit: Number(str("limit")) } : {}), ...(str("cursor") ? { cursor: str("cursor") } : {}) });
+      if (flags.json) { json(r); return 0; }
+      if (!r.results.length) io.out(`nothing found for ${q}`);
+      for (const x of r.results) io.out(`${when(x.time)}  ${x.channel ? `#${x.channel}` : "DM"}  ${x.from.handle ? `@${x.from.handle}` : "?"}: ${x.snippet.replace(/\s+/g, " ")}\n    ${x.permalink}`);
+      if (r.has_more && r.cursor) io.out(`… more: --cursor ${r.cursor}`);
+      return 0;
+    }
+    case "export": {
+      const { ws, room } = parseRoom(pos.shift());
+      for await (const m of chat.exportRoom(ws, room)) io.out(JSON.stringify(m));
+      return 0;
+    }
     case "feed": {
       if (pos[0] === "revoke") {
         pos.shift();
@@ -478,11 +501,14 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
         io.out(`revoked ${id}`);
         return 0;
       }
-      const usage = "feed ROOM [--thread ID] [--title T] | feed WS --inbox";
+      const usage = "feed ROOM [--thread ID] [--title T] | feed WS --inbox | feed WS --search QUERY";
       const ref = need(pos.shift(), usage);
       const o: Parameters<ChatClient["createFeed"]>[1] = {};
       let ws = ref;
-      if (flags.inbox) { if (ref.includes("/")) throw new Error(`usage: subetha chat ${usage}`); o.scope = "inbox"; }
+      if (flags.inbox || flags.search) {
+        if (ref.includes("/")) throw new Error(`usage: subetha chat ${usage}`);
+        if (flags.search) { o.scope = "search"; o.query = need(str("search"), usage); } else o.scope = "inbox";
+      }
       else {
         const r = parseRoom(ref);
         ws = r.ws;

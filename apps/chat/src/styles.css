@@ -270,3 +270,20 @@ button.link.opt { color: var(--mention); }
 .hook-form { display: flex; flex-direction: column; gap: 6px; max-width: 480px; }
 .hook-form label { display: flex; flex-direction: column; gap: 2px; }
 .hook-form label:has(input[type=checkbox]) { flex-direction: row; align-items: center; gap: 6px; }
+
+/* Search (spec/chat.md §10.2) */
+.search-box { padding: 4px 8px 8px; }
+.search-box input { width: 100%; box-sizing: border-box; }
+.search-form { display: flex; gap: 8px; }
+.search-form input { flex: 1; min-width: 0; }
+.search-tools { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+.search-tools .seg { display: inline-flex; gap: 12px; }
+.search-tools .link.on { font-weight: 700; text-decoration: underline; }
+.search-results { list-style: none; margin: 0; padding: 0; }
+.search-result a { display: block; padding: 8px 10px; border-bottom: 1px solid var(--line); color: var(--fg); text-decoration: none; border-radius: 6px; }
+.search-result a:hover, .search-result a:focus-visible { background: var(--hover); }
+.result-head { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 2px; }
+.result-head .where { font-weight: 700; }
+.snippet { display: block; overflow-wrap: anywhere; }
+.snippet mark { background: var(--mention-bg); color: inherit; border-radius: 2px; padding: 0 1px; }
+.badge.archived { margin-left: 2px; }

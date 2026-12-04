@@ -5,7 +5,7 @@ import { CHAT_MARKDOWN, slackToMarkdown, type SlackPayload } from "@subetha/sdk/
 import { rpcError } from "../errors.ts";
 import { unfurlRefusal } from "../chat/unfurl.ts";
 
-export const INTEGRATIONS_SCHEMA = `CREATE TABLE IF NOT EXISTS feeds (id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL, account TEXT NOT NULL, scope TEXT NOT NULL, room TEXT, thread TEXT,
+export const INTEGRATIONS_SCHEMA = `CREATE TABLE IF NOT EXISTS feeds (id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL, account TEXT NOT NULL, scope TEXT NOT NULL, room TEXT, thread TEXT, query TEXT,
     title TEXT NOT NULL, created_at INTEGER NOT NULL, last_read_at INTEGER, revoked INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS webhooks (id TEXT PRIMARY KEY, direction TEXT NOT NULL, hash TEXT UNIQUE, room TEXT NOT NULL, name TEXT NOT NULL, bot TEXT NOT NULL,
     url TEXT, secret TEXT, format TEXT, kinds TEXT, triggers TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
@@ -20,13 +20,15 @@ export const HOOK_RETRIES_S = [10, 60, 300, 1800];
 /** Consecutive failed deliveries (after retries) that disable an outgoing webhook. */
 export const HOOK_DISABLE_AFTER = 20;
 
-export const FEED_SCOPES = ["room", "thread", "inbox"] as const;
+export const FEED_SCOPES = ["room", "thread", "inbox", "search"] as const;
+/** Longest saved search a feed keeps. */
+export const MAX_FEED_QUERY = 500;
 export type FeedScope = (typeof FEED_SCOPES)[number];
 export const OUTGOING_FORMATS = ["subetha", "slack"] as const;
 export type OutgoingFormat = (typeof OUTGOING_FORMATS)[number];
 export const OUTGOING_KINDS = ["post", "reply"] as const;
 
-export type FeedRow = { id: string; hash: string; account: string; scope: FeedScope; room: string | null; thread: string | null; title: string; created_at: number; last_read_at: number | null; revoked: number };
+export type FeedRow = { id: string; hash: string; account: string; scope: FeedScope; room: string | null; thread: string | null; query: string | null; title: string; created_at: number; last_read_at: number | null; revoked: number };
 export type WebhookRow = {
   id: string; direction: "incoming" | "outgoing"; hash: string | null; room: string; name: string; bot: string; url: string | null; secret: string | null;
   format: OutgoingFormat | null; kinds: string | null; triggers: string | null; created_by: string; created_at: number;
@@ -34,7 +36,7 @@ export type WebhookRow = {
 };
 
 export interface FeedView {
-  id: string; scope: FeedScope; channel?: string; dm?: string; thread?: string; title: string;
+  id: string; scope: FeedScope; channel?: string; dm?: string; thread?: string; query?: string; title: string;
   created_by: string | null; created_at: number; last_read_at: number | null; revoked: boolean;
 }
 export interface WebhookView {
@@ -46,7 +48,7 @@ export interface WebhookView {
 /** What the relay needs to serve a feed (internal). */
 export interface ResolvedFeed {
   id: string; scope: FeedScope; title: string; workspace: string; account: string;
-  topic: string; channel?: string; dm?: string; thread?: string; description: string;
+  topic: string; channel?: string; dm?: string; thread?: string; query?: string; description: string;
 }
 /** What the relay needs to post an incoming webhook's payload (internal). */
 export interface ResolvedIncoming { id: string; workspace: string; topic: string; channel: string; bot: { account: string; handle: string } }

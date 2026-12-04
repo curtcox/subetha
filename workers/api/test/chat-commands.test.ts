@@ -244,7 +244,7 @@ describe("built-in commands", () => {
     const help = await run(bob.token, "/help");
     expect(help.body.ephemeral).toContain("`/remind <in 20m|2h|1d|ISO time> <text>`");
     expect((await run(bob.token, "/policy")).body.ephemeral).toContain("Paid notification transports (`paid_escalation`)");
-    expect((await run(bob.token, "/search foo")).body.ephemeral).toMatch(/isn't available yet/);
+    expect((await run(bob.token, "/search nothingmatches")).body.ephemeral).toBe("Nothing found for nothingmatches.");
     expect((await run(bob.token, "/ask what happened?")).body).toMatchObject({ error: "mechanism_off", mechanism: "ai_transforms" });
     // Channels: create one, then join, invite and kick with commands.
     expect((await call(owner.token, "POST", "/v1/chat/cmd6/channels", { name: "ops", private: true })).status).toBe(201);

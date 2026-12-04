@@ -9,14 +9,35 @@ import type { ChatAccess, ChatHistoryParams, ChatMessageView } from "../chat/typ
 import { layersOf, mediaMechanisms, mentionMechanisms, requireMechanism } from "../chat/policy.ts";
 import type { LayerPolicy } from "@subetha/sdk/chat";
 
-export const CHAT_TABLES = ["chat_messages", "chat_reactions", "chat_pins", "chat_versions"];
+export const CHAT_TABLES = ["chat_messages", "chat_reactions", "chat_pins", "chat_versions", "chat_archive", "chat_archive_segments"];
 
 export const CHAT_SCHEMA = `CREATE TABLE IF NOT EXISTS chat_messages (id TEXT PRIMARY KEY, seq INTEGER NOT NULL, kind TEXT NOT NULL, author TEXT, from_json TEXT, thread TEXT, broadcast INTEGER NOT NULL DEFAULT 0, time INTEGER NOT NULL, expires INTEGER NOT NULL, body TEXT, edited_at INTEGER, deleted_at INTEGER, deleted_by TEXT, reply_count INTEGER NOT NULL DEFAULT 0, last_reply_at INTEGER);
   CREATE INDEX IF NOT EXISTS chat_messages_seq ON chat_messages(seq);
   CREATE INDEX IF NOT EXISTS chat_messages_thread ON chat_messages(thread, seq);
   CREATE TABLE IF NOT EXISTS chat_reactions (target TEXT NOT NULL, emoji TEXT NOT NULL, account TEXT NOT NULL, time INTEGER NOT NULL, PRIMARY KEY (target, emoji, account));
   CREATE TABLE IF NOT EXISTS chat_pins (target TEXT PRIMARY KEY, by TEXT NOT NULL, time INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS chat_versions (target TEXT NOT NULL, event_id TEXT NOT NULL, time INTEGER NOT NULL, body TEXT, PRIMARY KEY (target, event_id));`;
+  CREATE TABLE IF NOT EXISTS chat_versions (target TEXT NOT NULL, event_id TEXT NOT NULL, time INTEGER NOT NULL, body TEXT, PRIMARY KEY (target, event_id));
+  CREATE TABLE IF NOT EXISTS chat_archive_segments (seg INTEGER PRIMARY KEY, key TEXT NOT NULL, first_seq INTEGER NOT NULL, last_seq INTEGER NOT NULL, count INTEGER NOT NULL, bytes INTEGER NOT NULL, file_bytes INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, dirty INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS chat_archive (id TEXT PRIMARY KEY, seq INTEGER NOT NULL, seg INTEGER NOT NULL, kind TEXT NOT NULL, thread TEXT, main INTEGER NOT NULL, author TEXT, time INTEGER NOT NULL, deleted_at INTEGER, deleted_by TEXT) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS chat_archive_seq ON chat_archive(seq);
+  CREATE INDEX IF NOT EXISTS chat_archive_main ON chat_archive(seq) WHERE main = 1;
+  CREATE INDEX IF NOT EXISTS chat_archive_thread ON chat_archive(thread, seq) WHERE thread IS NOT NULL;`;
+
+/**
+ * A message in the room's archive (spec/chat.md §10.1): past retention, its view kept in an R2
+ * segment, indexed here so history, permalinks and deletes find it without reading R2.
+ */
+export type ArchivedRow = {
+  id: string; seq: number; seg: number; kind: string; thread: string | null; main: number; author: string | null; time: number;
+  deleted_at: number | null; deleted_by: string | null;
+};
+
+export function archivedRow(sql: SqlStorage, id: string | undefined): ArchivedRow | null {
+  if (!id) return null;
+  return sql.exec<ArchivedRow>("SELECT * FROM chat_archive WHERE id = ?", id.toUpperCase()).toArray()[0] ?? null;
+}
+
+const CHANGE_WORDS: Record<string, string> = { edit: "edited", react: "reacted to", unreact: "reacted to", pin: "pinned", unpin: "unpinned" };
 
 /** A command takes responses for this long after it's run, and at most this many (spec/chat.md §3.5). */
 export const RESPONSE_WINDOW_S = 30 * 60;
@@ -30,7 +51,7 @@ export const CONTENT_KINDS = new Set(["post", "reply", "system"]);
 const ADMIN_ROLES = new Set(["owner", "admin"]);
 const BODY_FIELDS = ["message", "title", "content_type", "attachments", "attachment", "enc"] as const;
 
-type Row = {
+export type ChatRow = {
   id: string; seq: number; kind: string; author: string | null; from_json: string | null; thread: string | null; broadcast: number;
   time: number; expires: number; body: string | null; edited_at: number | null; deleted_at: number | null; deleted_by: string | null;
   reply_count: number; last_reply_at: number | null;
@@ -46,14 +67,15 @@ function bodyOf(env: Envelope): Body {
   return b;
 }
 
-function row(sql: SqlStorage, id: string | undefined): Row | null {
+export function row(sql: SqlStorage, id: string | undefined): ChatRow | null {
   if (!id) return null;
-  return sql.exec<Row>("SELECT * FROM chat_messages WHERE id = ?", id.toUpperCase()).toArray()[0] ?? null;
+  return sql.exec<ChatRow>("SELECT * FROM chat_messages WHERE id = ?", id.toUpperCase()).toArray()[0] ?? null;
 }
 
 /** The message an edit, delete, reaction or pin acts on: a live post or reply in this topic. */
-function liveTarget(sql: SqlStorage, id: string | undefined, kind: string): Row {
+function liveTarget(sql: SqlStorage, id: string | undefined, kind: string): ChatRow {
   const t = row(sql, id);
+  if (!t && archivedRow(sql, id)) throw rpcError("conflict", `that message is in the channel's archive: it can be deleted, not ${CHANGE_WORDS[kind] ?? "changed"}`);
   if (!t || (t.kind !== "post" && t.kind !== "reply")) throw rpcError("invalid_message", `chat: ${kind} target must be a post or reply in this topic`);
   if (t.deleted_at !== null) throw rpcError("conflict", "that message was deleted");
   return t;
@@ -106,6 +128,12 @@ export function prepareChatEvent(sql: SqlStorage, input: Envelope, caller: Calle
   switch (c.kind) {
     case "reply": {
       const root = row(sql, c.thread);
+      // A thread whose root was archived still takes replies; they stay hot.
+      const archived = root ? null : archivedRow(sql, c.thread);
+      if (archived?.kind === "post") {
+        if (archived.deleted_at !== null) throw rpcError("conflict", "that thread's root was deleted");
+        break;
+      }
       if (!root || root.kind !== "post") throw rpcError("invalid_message", "chat: thread must be a post in this topic (replies are one level deep)");
       if (root.deleted_at !== null) throw rpcError("conflict", "that thread's root was deleted");
       break;
@@ -117,6 +145,13 @@ export function prepareChatEvent(sql: SqlStorage, input: Envelope, caller: Calle
       break;
     }
     case "delete": {
+      const a = row(sql, c.target) ? null : archivedRow(sql, c.target);
+      if (a && (a.kind === "post" || a.kind === "reply")) {
+        if (a.deleted_at !== null) throw rpcError("conflict", "that message was deleted");
+        if (a.author !== acct && !ADMIN_ROLES.has(member.role)) throw rpcError("forbidden", "only the author or an admin can delete a message");
+        if (a.author !== acct) need("delete_others");
+        break;
+      }
       const t = liveTarget(sql, c.target, "delete");
       if (t.author !== acct && !ADMIN_ROLES.has(member.role)) throw rpcError("forbidden", "only the author or an admin can delete a message");
       if (t.author !== acct) need("delete_others");
@@ -183,7 +218,16 @@ export function applyChatEvent(sql: SqlStorage, env: Envelope, seq: number, expi
     }
     case "delete": {
       const t = row(sql, c.target);
-      if (!t || t.deleted_at !== null) return [];
+      if (!t) {
+        // An archived message: the index says it's gone at once; its segment is rewritten after.
+        const a = archivedRow(sql, c.target);
+        if (!a || a.deleted_at !== null) return [];
+        sql.exec("UPDATE chat_archive SET deleted_at = ?, deleted_by = ? WHERE id = ?", time, acct, a.id);
+        sql.exec("UPDATE chat_archive_segments SET dirty = 1 WHERE seg = ?", a.seg);
+        if (a.thread) sql.exec("UPDATE chat_messages SET reply_count = MAX(0, reply_count - 1) WHERE id = ?", a.thread);
+        return [a.id];
+      }
+      if (t.deleted_at !== null) return [];
       // Purge: the original, every edit of it, its edit history, reactions and pin (spec/chat.md §3.3).
       const purged = [t.id, ...sql.exec<{ event_id: string }>("SELECT event_id FROM chat_versions WHERE target = ?", t.id).toArray().map((r) => r.event_id)];
       for (const p of purged) sql.exec("DELETE FROM messages WHERE id = ?", p);
@@ -210,19 +254,8 @@ export function applyChatEvent(sql: SqlStorage, env: Envelope, seq: number, expi
   return [];
 }
 
-/** Drops projection rows whose messages have expired (the topic's retention). */
-export function expireChat(sql: SqlStorage, nowSec: number) {
-  const gone = sql.exec<{ id: string }>("SELECT id FROM chat_messages WHERE expires < ?", nowSec).toArray();
-  if (!gone.length) return;
-  for (const { id } of gone) {
-    sql.exec("DELETE FROM chat_reactions WHERE target = ?", id);
-    sql.exec("DELETE FROM chat_pins WHERE target = ?", id);
-    sql.exec("DELETE FROM chat_versions WHERE target = ?", id);
-  }
-  sql.exec("DELETE FROM chat_messages WHERE expires < ?", nowSec);
-}
-
-function view(sql: SqlStorage, topic: string, r: Row): ChatMessageView {
+/** A projection row as the history API shows it. */
+export function messageView(sql: SqlStorage, topic: string, r: ChatRow): ChatMessageView {
   const v: ChatMessageView = { id: r.id, topic, time: r.time, kind: r.kind, reply_count: r.reply_count, reactions: [] };
   if (r.thread) v.thread = r.thread;
   if (r.broadcast) v.broadcast = true;
@@ -247,39 +280,5 @@ function view(sql: SqlStorage, topic: string, r: Row): ChatMessageView {
 /** One message's view, or null. */
 export function chatMessage(sql: SqlStorage, topic: string, id: string): ChatMessageView | null {
   const r = row(sql, id);
-  return r ? view(sql, topic, r) : null;
-}
-
-/**
- * A page of history, oldest first. Without `thread`: the channel's main list (posts, system
- * events and broadcast replies). With `thread`: the root and its replies. `before`/`after` are
- * message ids; with neither, the newest page.
- */
-export function chatHistory(sql: SqlStorage, topic: string, p: ChatHistoryParams): { messages: ChatMessageView[]; has_more: boolean } {
-  const limit = Math.max(1, Math.min(p.limit ?? DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT));
-  const seqOf = (id: string) => {
-    const r = row(sql, id);
-    if (!r) throw rpcError("not_found", `no message ${id} in this channel`);
-    return r.seq;
-  };
-  let where: string;
-  const args: (string | number)[] = [];
-  if (p.thread) {
-    const root = row(sql, p.thread);
-    if (!root || root.kind !== "post") throw rpcError("not_found", "no such thread in this channel");
-    where = "(id = ? OR thread = ?)";
-    args.push(root.id, root.id);
-  } else {
-    where = "(thread IS NULL OR broadcast = 1)";
-  }
-  let rows: Row[];
-  if (p.after) {
-    rows = sql.exec<Row>(`SELECT * FROM chat_messages WHERE ${where} AND seq > ? ORDER BY seq ASC LIMIT ?`, ...args, seqOf(p.after), limit + 1).toArray();
-    const more = rows.length > limit;
-    return { messages: rows.slice(0, limit).map((r) => view(sql, topic, r)), has_more: more };
-  }
-  const before = p.before ? seqOf(p.before) : Number.MAX_SAFE_INTEGER;
-  rows = sql.exec<Row>(`SELECT * FROM chat_messages WHERE ${where} AND seq < ? ORDER BY seq DESC LIMIT ?`, ...args, before, limit + 1).toArray();
-  const more = rows.length > limit;
-  return { messages: rows.slice(0, limit).reverse().map((r) => view(sql, topic, r)), has_more: more };
+  return r ? messageView(sql, topic, r) : null;
 }

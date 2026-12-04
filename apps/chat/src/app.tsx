@@ -2,7 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { useComputed } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ChatFeed, ChatLevel, ChatMechanismView, ChatWebhook, ChatMessage, ChatPolicy, ChatPreview, ChatRoomUnread, MechanismState } from "@subetha/sdk/chat";
+import type { ChatFeed, ChatLevel, ChatSearchResult, ChatMechanismView, ChatWebhook, ChatMessage, ChatPolicy, ChatPreview, ChatRoomUnread, MechanismState } from "@subetha/sdk/chat";
 import { Composer, type ComposerData } from "./composer.tsx";
 import { emojiView, QUICK_REACTIONS } from "./emoji.ts";
 import { Emoji, firstLink, MessageBody, type RenderContext } from "./markdown.tsx";
@@ -56,7 +56,7 @@ function Shell() {
     <div class={`shell${showThread ? " with-thread" : ""}`}>
       <Sidebar />
       <main class="main">
-        {r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.panel.value === "policy" ? <PolicyPanel /> : S.panel.value === "integrations" ? <IntegrationsPanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
+        {r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.panel.value === "policy" ? <PolicyPanel /> : S.panel.value === "integrations" ? <IntegrationsPanel /> : S.panel.value === "search" ? <SearchPanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
       </main>
       {showThread && <ThreadPane />}
     </div>
@@ -80,6 +80,7 @@ function Sidebar() {
       {w && (
         <>
           <div class="ws-name" title={w.description}>{w.name}</div>
+          <SearchBox ws={w.ws} />
           <Section title="Channels" action={() => setForm(form === "channel" ? null : "channel")} actionLabel="Create a channel">
             {form === "channel" && <NewChannel done={() => setForm(null)} />}
             <ul class="rooms">
@@ -463,6 +464,7 @@ function Message({ m, ctx, compact, inThread }: { m: ChatMessage; ctx: RenderCon
             {m.from?.handle && m.from.name && <span class="muted small">@{m.from.handle}</span>}
             <a class="time muted small" href={new URL(link).pathname + new URL(link).search} title={time.toLocaleString()}>{time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</a>
             {m.broadcast && !inThread && <span class="muted small">replied to a thread</span>}
+            {m.archived && <span class="badge archived" title="Past the channel's retention: kept in the archive. It can be deleted, not edited or reacted to.">archived</span>}
           </div>
         )}
         {deleted ? (
@@ -486,7 +488,7 @@ function Message({ m, ctx, compact, inThread }: { m: ChatMessage; ctx: RenderCon
         {!deleted && m.reactions.length > 0 && (
           <div class="reactions">
             {m.reactions.map((x) => (
-              <button key={x.emoji} class={`reaction${x.accounts.includes(me.id) ? " mine" : ""}`} onClick={() => void S.toggleReaction(m, x.emoji)} title={`${x.count} reacted with ${x.emoji}`} aria-pressed={x.accounts.includes(me.id)}>
+              <button key={x.emoji} class={`reaction${x.accounts.includes(me.id) ? " mine" : ""}`} disabled={m.archived} onClick={() => void S.toggleReaction(m, x.emoji)} title={`${x.count} reacted with ${x.emoji}`} aria-pressed={x.accounts.includes(me.id)}>
                 <Emoji code={x.emoji} custom={ctx.emoji} /> <span>{x.count}</span>
               </button>
             ))}
@@ -501,20 +503,20 @@ function Message({ m, ctx, compact, inThread }: { m: ChatMessage; ctx: RenderCon
       </div>
       {!deleted && !editing && m.kind !== "system" && (
         <div class="actions" role="toolbar" aria-label="Message actions">
-          {QUICK_REACTIONS.slice(0, 3).map((code) => {
+          {!m.archived && QUICK_REACTIONS.slice(0, 3).map((code) => {
             const v = emojiView(code);
             const label = v.kind === "text" ? v.text : code;
             return <button key={code} class="icon" title={`React with ${label} ${code}`} aria-label={`React with ${label}`} onClick={() => void S.toggleReaction(m, code)}>{label}</button>;
           })}
-          <span class="picker-anchor">
+          {!m.archived && <span class="picker-anchor">
             <button class="icon" title="Add reaction" aria-label="Add reaction" aria-expanded={picking} onClick={() => setPicking(!picking)}>☺︎+</button>
             {picking && <EmojiPicker label="Add reaction" custom={ctx.emoji} onPick={(c) => void S.toggleReaction(m, `:${c.name}:`)} onClose={() => setPicking(false)} {...(adder ? { onAdd: adder } : {})} />}
-          </span>
+          </span>}
           {isRoot && !inThread && <button class="icon" title="Reply in thread" aria-label="Reply in thread" onClick={() => S.showThread(m.id)}>💬</button>}
           <RemindMenu m={m} />
           <button class="icon" title="Copy link" aria-label="Copy link" onClick={() => void S.copyLink(m)}>🔗</button>
-          <button class="icon" title={m.pinned_at ? "Unpin" : "Pin"} aria-label={m.pinned_at ? "Unpin" : "Pin"} onClick={() => void S.togglePin(m)}>📌</button>
-          {mine && m.message !== undefined && !m.enc && <button class="icon" title="Edit" aria-label="Edit" onClick={() => { setDraft(m.message ?? ""); setEditing(true); }}>✏️</button>}
+          {!m.archived && <button class="icon" title={m.pinned_at ? "Unpin" : "Pin"} aria-label={m.pinned_at ? "Unpin" : "Pin"} onClick={() => void S.togglePin(m)}>📌</button>}
+          {mine && m.message !== undefined && !m.enc && !m.archived && <button class="icon" title="Edit" aria-label="Edit" onClick={() => { setDraft(m.message ?? ""); setEditing(true); }}>✏️</button>}
           {(mine || S.canAdmin.value) && (
             <button class="icon" title="Delete" aria-label="Delete" onClick={() => { if (confirm("Delete this message? Copies already sent by email, SMS or push can't be recalled.")) void S.remove(m.id); }}>🗑️</button>
           )}
@@ -1033,5 +1035,93 @@ function WebhookForm({ direction, channel, done }: { direction: "incoming" | "ou
       )}
       <div class="row"><button type="submit" class="small">Create</button><button type="button" class="link small" onClick={done}>Cancel</button></div>
     </form>
+  );
+}
+
+// ---------- search (spec/chat.md §10.2) ----------
+
+/** The sidebar's search box: Enter searches the workspace and opens the results. */
+function SearchBox({ ws }: { ws: string }) {
+  const [q, setQ] = useState("");
+  return (
+    <form class="search-box" role="search" onSubmit={(e) => { e.preventDefault(); if (q.trim()) void S.runSearch(q.trim()); }}>
+      <input id="searchBox" type="search" placeholder={`Search @${ws}`} aria-label={`Search @${ws}`} value={q} onInput={(e) => setQ(e.currentTarget.value)} />
+    </form>
+  );
+}
+
+const SEARCH_HELP = 'Words, "phrases", -exclude, prefix*, in:#channel, from:@someone (or from:me), on:/before:/after:/during: a date (2026-03-01, 2026-03, today), has:link, has:file, is:thread';
+
+function SearchPanel() {
+  const w = S.workspace.value!;
+  const results = S.searchResults.value;
+  const [q, setQ] = useState(S.searchQuery.value);
+  useEffect(() => setQ(S.searchQuery.value), [S.searchQuery.value]);
+  const sort = S.searchSort.value;
+  return (
+    <div class="panel" aria-label="Search">
+      <header class="room-head">
+        <h2>Search</h2>
+        <span class="spacer" />
+        <button class="icon" aria-label="Close" onClick={() => S.openPanel(null)}>✕</button>
+      </header>
+      <div class="panel-body">
+        <form class="search-form" role="search" onSubmit={(e) => { e.preventDefault(); if (q.trim()) void S.runSearch(q.trim()); }}>
+          <input id="searchQuery" type="search" aria-label="Search query" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
+          <button type="submit" class="small">Search</button>
+        </form>
+        <p class="muted small">{SEARCH_HELP}</p>
+        <div class="row search-tools">
+          <span role="radiogroup" aria-label="Order" class="seg">
+            {(["recent", "relevant"] as const).map((s) => (
+              <button key={s} role="radio" aria-checked={sort === s} class={`link small${sort === s ? " on" : ""}`} onClick={() => void S.runSearch(S.searchQuery.value, s)}>{s === "recent" ? "Newest" : "Most relevant"}</button>
+            ))}
+          </span>
+          <span class="spacer" />
+          {S.searchQuery.value && <button class="link small" id="searchFeedBtn" onClick={() => void S.createFeed("search")} title="An RSS, Atom and JSON Feed of new messages matching this search">Feed of this search</button>}
+        </div>
+        {S.searchError.value && <p class="error small" role="alert">{S.searchError.value}</p>}
+        {results === null ? (S.searchBusy.value ? <p class="muted">Searching…</p> : null) : results.length === 0 ? (
+          !S.searchError.value && <p class="muted" id="searchEmpty">Nothing in @{w.ws} matches {S.searchQuery.value}.</p>
+        ) : (
+          <ul class="search-results" id="searchResults" aria-label="Results">
+            {results.map((r) => <SearchResultRow key={r.id} r={r} />)}
+          </ul>
+        )}
+        {S.searchCursor.value && <button class="secondary small" id="searchMoreBtn" disabled={S.searchBusy.value} onClick={() => void S.runSearch(S.searchQuery.value, sort, true)}>More results</button>}
+      </div>
+    </div>
+  );
+}
+
+/** A snippet with its matches marked. */
+function Snippet({ text, marks }: { text: string; marks: [number, number][] }) {
+  const parts: ComponentChildren[] = [];
+  let at = 0;
+  marks.forEach(([a, b], i) => {
+    if (a > at) parts.push(text.slice(at, a));
+    parts.push(<mark key={i}>{text.slice(a, b)}</mark>);
+    at = b;
+  });
+  if (at < text.length) parts.push(text.slice(at));
+  return <span class="snippet">{parts}</span>;
+}
+
+function SearchResultRow({ r }: { r: ChatSearchResult }) {
+  const u = new URL(r.permalink);
+  const where = r.channel ? `#${r.channel}` : dmLabel(S.workspace.value?.dms.find((d) => d.id === r.dm)?.members ?? [], S.workspace.value?.you.handle ?? "");
+  const time = new Date(r.time * 1000);
+  return (
+    <li class="search-result" data-id={r.id}>
+      <a href={u.pathname + u.search} aria-label={`${where}, ${r.from.handle ? `@${r.from.handle}` : "someone"}, ${time.toLocaleString()}`}>
+        <div class="result-head small">
+          <span class="where">{where}</span>
+          {r.thread && <span class="muted">in a thread</span>}
+          <span class="author">{r.from.handle ? `@${r.from.handle}` : "someone"}</span>
+          <span class="muted" title={time.toLocaleString()}>{time.toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" })} {time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+        </div>
+        <Snippet text={r.snippet} marks={r.marks} />
+      </a>
+    </li>
   );
 }

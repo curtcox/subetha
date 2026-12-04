@@ -3792,9 +3792,10 @@ paths:
     post:
       tags: [chat]
       operationId: chatCreateFeed
-      summary: Make a feed of a room, a thread or your inbox
+      summary: Make a feed of a room, a thread, your inbox or a search
       description: |
-        RSS 2.0, Atom 1.0 and JSON Feed URLs with a read-only token for one room (spec/chat.md §9.1).
+        RSS 2.0, Atom 1.0 and JSON Feed URLs with a read-only token for one room, thread, inbox or
+        saved search (spec/chat.md §9.1).
         The token and URLs are shown only in this answer. The feed reads as you, so it stops when you
         lose access. Needs the `feeds` mechanism; at most 50 per member.
       requestBody:
@@ -3804,10 +3805,11 @@ paths:
             schema:
               type: object
               properties:
-                scope: { type: string, enum: [room, thread, inbox], default: room }
+                scope: { type: string, enum: [room, thread, inbox, search], default: room }
                 channel: { type: string }
                 dm: { type: string }
                 thread: { type: string, description: The thread's first message (scope thread). }
+                query: { type: string, maxLength: 500, description: A search (scope search; spec/chat.md §10.2). }
                 title: { type: string, maxLength: 80 }
       responses:
         "201":
@@ -4002,6 +4004,49 @@ paths:
         "404": { description: no_service, content: { text/plain: { schema: { type: string } } } }
         "410": { description: channel_is_archived, content: { text/plain: { schema: { type: string } } } }
         "429": { description: rate_limited, content: { text/plain: { schema: { type: string } } } }
+  /v1/chat/{ws}/search:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatSearch
+      summary: Search the workspace
+      description: |
+        Searches the channels you can see and DMs you're in where the `search` mechanism applies,
+        archive included (spec/chat.md §10.2): words, "phrases", -exclusions, prefix*, in:#channel,
+        from:@member or from:me, on:/during:/before:/after: dates, has:link, has:file, is:thread.
+        Newest first, or by relevance (BM25, 1,000 deep). The workspace owner pays the query.
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, maxLength: 1000 } }
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [recent, relevant], default: recent } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: cursor, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: A page of results.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatSearchPage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/export:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatExportWorkspace
+      summary: Export everything you can read
+      description: |
+        Every room you can read, one after another, as NDJSON; each line names its `channel` or
+        `dm` (spec/chat.md §10.3). A room that can't be read is one line with `error`.
+      responses:
+        "200":
+          description: The messages.
+          content:
+            application/x-ndjson:
+              schema: { type: string }
+        "403": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/complete:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -4314,6 +4359,34 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}/export:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+    get:
+      tags: [chat]
+      operationId: chatExportChannel
+      summary: Export the whole history, archive included
+      description: |
+        Every post, reply and system message, oldest first, each as history shows it plus `seq`
+        (spec/chat.md §10.3). NDJSON by default (one stream); `format=json` pages it. Charged like
+        history reads; tokens need `subscribe` scope.
+      parameters:
+        - { name: format, in: query, required: false, schema: { type: string, enum: [ndjson, json], default: ndjson } }
+        - { name: cursor, in: query, required: false, schema: { type: string }, description: "format=json: the previous page's cursor." }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 1000 } }
+      responses:
+        "200":
+          description: The messages.
+          content:
+            application/x-ndjson:
+              schema: { type: string, description: One ChatMessage (plus seq) per line. }
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatExportPage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/channels/{c}/messages:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -4488,6 +4561,34 @@ paths:
               schema: { $ref: "#/components/schemas/Envelope" }
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/dms/{dm}/export:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Dm"
+    get:
+      tags: [chat]
+      operationId: chatExportDm
+      summary: Export the whole history, archive included
+      description: |
+        Every post, reply and system message, oldest first, each as history shows it plus `seq`
+        (spec/chat.md §10.3). NDJSON by default (one stream); `format=json` pages it. Charged like
+        history reads; tokens need `subscribe` scope.
+      parameters:
+        - { name: format, in: query, required: false, schema: { type: string, enum: [ndjson, json], default: ndjson } }
+        - { name: cursor, in: query, required: false, schema: { type: string }, description: "format=json: the previous page's cursor." }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 1000 } }
+      responses:
+        "200":
+          description: The messages.
+          content:
+            application/x-ndjson:
+              schema: { type: string, description: One ChatMessage (plus seq) per line. }
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatExportPage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/dms/{dm}/messages:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -5106,10 +5207,11 @@ components:
       type: object
       properties:
         id: { type: string }
-        scope: { type: string, enum: [room, thread, inbox] }
+        scope: { type: string, enum: [room, thread, inbox, search] }
         channel: { type: string }
         dm: { type: string }
         thread: { type: string }
+        query: { type: string, description: The saved search (scope search). }
         title: { type: string }
         created_by: { type: [string, "null"], description: The member's handle. }
         created_at: { type: integer }
@@ -5350,11 +5452,46 @@ components:
               accounts: { type: array, items: { type: string } }
         pinned_by: { type: string }
         pinned_at: { type: integer }
+        archived: { type: boolean, description: "Past the room's retention, read from its archive (spec/chat.md §10.1): it can be deleted, not edited, reacted to or pinned." }
     ChatHistory:
       type: object
       properties:
         messages: { type: array, items: { $ref: "#/components/schemas/ChatMessage" } }
         has_more: { type: boolean }
+    ChatSearchResult:
+      type: object
+      properties:
+        id: { type: string }
+        channel: { type: string }
+        dm: { type: string }
+        thread: { type: string, description: The thread's first message, for a reply. }
+        kind: { type: string, enum: [post, reply, system] }
+        time: { type: integer }
+        from: { type: object, properties: { account: { type: [string, "null"] }, handle: { type: string } } }
+        snippet: { type: string, description: About 24 words around the matches (the message's start when only filters matched). }
+        marks: { type: array, items: { type: array, items: { type: integer }, minItems: 2, maxItems: 2 }, description: "[start, end) character offsets of the matches in snippet." }
+        permalink: { type: string }
+    ChatSearchPage:
+      type: object
+      properties:
+        results: { type: array, items: { $ref: "#/components/schemas/ChatSearchResult" } }
+        has_more: { type: boolean }
+        cursor: { type: string }
+        sort: { type: string, enum: [recent, relevant] }
+        query: { type: string }
+    ChatExportPage:
+      type: object
+      properties:
+        messages:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/ChatMessage"
+              - type: object
+                properties:
+                  seq: { type: integer, description: The message's order in the room. }
+        has_more: { type: boolean }
+        cursor: { type: string }
     TransformSettings:
       type: object
       additionalProperties: false

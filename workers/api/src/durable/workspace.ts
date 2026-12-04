@@ -3,7 +3,7 @@
 // room's topic (owned by the workspace's account, which pays fan-out, D2) and pushes an access
 // snapshot (chat/types.ts) to it whenever who may read or post there changes.
 import { DurableObject } from "cloudflare:workers";
-import { CHANNEL_NAME_RE, dmTopic, memberTopic, MENTION_KEYWORDS, WORKSPACE_RE } from "@subetha/sdk/chat";
+import { CHANNEL_NAME_RE, dmTopic, memberTopic, MENTION_KEYWORDS, parseSearchQuery, searchIsEmpty, WORKSPACE_RE } from "@subetha/sdk/chat";
 import { actionPriceMicros, tierFor, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { ULID_RE, ulid, type Envelope } from "@subetha/sdk/protocol";
@@ -16,7 +16,7 @@ import { topicStub } from "./topic.ts";
 import { accountStub } from "./account.ts";
 import { signWebhook } from "../delivery/webhook.ts";
 import {
-  FEED_SCOPES, INTEGRATIONS_SCHEMA, MAX_FEEDS_PER_MEMBER, MAX_WEBHOOKS, HOOK_DISABLE_AFTER, HOOK_RETRIES_S, checkIncomingName, checkOutgoing, feedTitle, outgoingAnswer, outgoingBody, triggerOf,
+  FEED_SCOPES, INTEGRATIONS_SCHEMA, MAX_FEED_QUERY, MAX_FEEDS_PER_MEMBER, MAX_WEBHOOKS, HOOK_DISABLE_AFTER, HOOK_RETRIES_S, checkIncomingName, checkOutgoing, feedTitle, outgoingAnswer, outgoingBody, triggerOf,
   type FeedRow, type FeedScope, type FeedView, type OutgoingMessage, type ResolvedFeed, type ResolvedIncoming, type WebhookRow, type WebhookView,
 } from "./workspace-integrations.ts";
 import { CHAT_ROLES, MEMBER_KINDS, type ChatAccess, type ChatActivity, type ChatMemberInfo, type ChatRole, type MemberKind } from "../chat/types.ts";
@@ -110,6 +110,8 @@ export class WorkspaceDO extends DurableObject<Env> {
     this.sql.exec(POLICY_SCHEMA);
     this.sql.exec(COMMANDS_SCHEMA);
     this.sql.exec(INTEGRATIONS_SCHEMA);
+    // Search feeds (Phase 8) added a column to feeds made before them.
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('feeds') WHERE name = 'query'").toArray().length) this.sql.exec("ALTER TABLE feeds ADD COLUMN query TEXT");
   }
 
   // ---------- helpers ----------
@@ -832,7 +834,7 @@ export class WorkspaceDO extends DurableObject<Env> {
   private feedView(f: FeedRow): FeedView {
     const r = f.room ? this.room(f.room) : null;
     return {
-      id: f.id, scope: f.scope, ...(r?.kind === "channel" ? { channel: r.name! } : f.room?.startsWith("d_") ? { dm: f.room.slice(2) } : {}), ...(f.thread ? { thread: f.thread } : {}),
+      id: f.id, scope: f.scope, ...(r?.kind === "channel" ? { channel: r.name! } : f.room?.startsWith("d_") ? { dm: f.room.slice(2) } : {}), ...(f.thread ? { thread: f.thread } : {}), ...(f.query ? { query: f.query } : {}),
       title: f.title, created_by: this.member(f.account)?.handle ?? null, created_at: f.created_at, last_read_at: f.last_read_at, revoked: !!f.revoked,
     };
   }
@@ -848,9 +850,16 @@ export class WorkspaceDO extends DurableObject<Env> {
     return asResult(async () => {
       const me = this.requireMember(actor);
       const scope = (o.scope ?? (o.thread ? "thread" : o.channel || o.dm ? "room" : undefined)) as FeedScope | undefined;
-      if (!scope || !FEED_SCOPES.includes(scope)) throw rpcError("bad_request", "scope must be room, thread or inbox");
-      let r: RoomRow | null = null, thread: string | null = null;
-      if (scope !== "inbox") {
+      if (!scope || !FEED_SCOPES.includes(scope)) throw rpcError("bad_request", "scope must be room, thread, inbox or search");
+      let r: RoomRow | null = null, thread: string | null = null, query: string | null = null;
+      if (scope === "search") {
+        if (typeof o.query !== "string" || !o.query.trim() || o.query.length > MAX_FEED_QUERY) throw rpcError("bad_request", `query must be a search of 1-${MAX_FEED_QUERY} characters`);
+        const q = parseSearchQuery(o.query);
+        if (q.errors.length) throw rpcError("bad_request", `can't search for that: ${q.errors.join("; ")}`);
+        if (searchIsEmpty(q)) throw rpcError("bad_request", "query must search for something");
+        query = o.query.trim();
+        await this.need("feeds", actor, null);
+      } else if (scope !== "inbox") {
         r = this.namedRoom(me, o);
         await this.need("feeds", actor, r.kind === "channel" ? r.room : null);
         if (scope === "thread") {
@@ -860,11 +869,11 @@ export class WorkspaceDO extends DurableObject<Env> {
       } else await this.need("feeds", actor, null);
       if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM feeds WHERE account = ? AND revoked = 0", actor).one().n >= MAX_FEEDS_PER_MEMBER) throw rpcError("conflict", `at most ${MAX_FEEDS_PER_MEMBER} feeds each: revoke one first`);
       const ws = this.info().workspace;
-      const fallback = scope === "inbox" ? `@${me.handle}'s notifications in @${ws}` : r!.kind === "channel" ? `#${r!.name}${thread ? " thread" : ""} in @${ws}` : `Direct message in @${ws}`;
+      const fallback = scope === "inbox" ? `@${me.handle}'s notifications in @${ws}` : scope === "search" ? `"${[...query!].length > 60 ? [...query!].slice(0, 59).join("") + "…" : query}" in @${ws}` : r!.kind === "channel" ? `#${r!.name}${thread ? " thread" : ""} in @${ws}` : `Direct message in @${ws}`;
       const title = feedTitle(o.title, fallback);
       const token = `sfeed_${randomBase32(20)}`;
       const id = ulid();
-      this.sql.exec("INSERT INTO feeds (id, hash, account, scope, room, thread, title, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, await sha256Hex(token), actor, scope, r?.room ?? null, thread, title, Math.floor(Date.now() / 1000));
+      this.sql.exec("INSERT INTO feeds (id, hash, account, scope, room, thread, query, title, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", id, await sha256Hex(token), actor, scope, r?.room ?? null, thread, query, title, Math.floor(Date.now() / 1000));
       return { ...this.feedView(this.sql.exec<FeedRow>("SELECT * FROM feeds WHERE id = ?", id).one()), token };
     });
   }
@@ -900,7 +909,10 @@ export class WorkspaceDO extends DurableObject<Env> {
       if (!f || !me) throw rpcError("not_found", "no such feed (revoked, or its member left)");
       const ws = this.info().workspace;
       let out: ResolvedFeed;
-      if (f.scope === "inbox") {
+      if (f.scope === "search") {
+        await this.need("feeds", me.account, null);
+        out = { id: f.id, scope: f.scope, title: f.title, workspace: ws, account: me.account, topic: "", query: f.query!, description: `Messages matching "${f.query}" in @${ws}` };
+      } else if (f.scope === "inbox") {
         await this.need("feeds", me.account, null);
         out = { id: f.id, scope: f.scope, title: f.title, workspace: ws, account: me.account, topic: await this.ensureInbox(me), description: `Notifications for @${me.handle} in @${ws}` };
       } else {
@@ -1346,6 +1358,46 @@ export class WorkspaceDO extends DurableObject<Env> {
     });
   }
 
+  /**
+   * What a member's search covers (spec/chat.md §10.2): the channels they can see and DMs they're
+   * in where search is on, narrowed to `inNames` (channel names) when given, and `from` handles
+   * resolved (`me` is them). Unknown channels and members are errors, like in the search box.
+   */
+  async searchScope(actor: string, inNames: string[], from: string[]): Promise<RpcResult<{
+    owner: string; rooms: { room: string; kind: "channel" | "dm"; channel?: string }[]; from: string[]; off: string[];
+  }>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const layers = await this.opLayer();
+      const handles = from.map((h) => {
+        if (h === "me") return me.handle;
+        if (!this.sql.exec("SELECT 1 FROM members WHERE handle = ?", h).toArray().length) throw rpcError("bad_request", `from:@${h}: no such member`);
+        return h;
+      });
+      let rows: RoomRow[];
+      if (inNames.length) {
+        rows = inNames.map((n) => {
+          const r = this.room(`c_${n}`);
+          if (!r || !this.canSee(me, r)) throw rpcError("bad_request", `in:#${n}: no such channel`);
+          return r;
+        });
+      } else {
+        rows = [
+          ...this.sql.exec<RoomRow>("SELECT * FROM rooms WHERE kind = 'channel' ORDER BY name").toArray().filter((r) => this.canSee(me, r)),
+          ...this.sql.exec<RoomRow>("SELECT r.* FROM rooms r JOIN room_members rm ON rm.room = r.room WHERE r.kind = 'dm' AND rm.account = ?", actor).toArray(),
+        ];
+      }
+      const rooms: { room: string; kind: "channel" | "dm"; channel?: string }[] = [];
+      const off: string[] = [];
+      for (const r of rows) {
+        const snap = this.policySnap(r.kind === "channel" ? r.room : null);
+        if (!verdict("search", layersOf(layers, snap), snap, null).ok) { if (r.kind === "channel") off.push(r.name!); continue; }
+        rooms.push({ room: r.room, kind: r.kind, ...(r.kind === "channel" ? { channel: r.name! } : {}) });
+      }
+      return { owner: this.info().owner, rooms, from: [...new Set(handles)], off };
+    });
+  }
+
   // ---------- attention (spec/chat.md §8) ----------
   /** A channel or DM the member can read: `c_<name>` or `d_<id>`. */
   private readableRoom(me: MemberRecord, room: string): RoomRow {
@@ -1692,7 +1744,7 @@ class HookRefused extends Error {}
 
 export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "join" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
   | "onChatEvent" | "unreads" | "markRead" | "setLevel" | "followThread" | "addReminder" | "listReminders" | "updateReminder" | "deleteReminder" | "remindersCalendar"
-  | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms"
+  | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms" | "searchScope"
   | "setCommand" | "deleteCommand" | "listCommands" | "resolveCommand" | "commandHandler" | "onCommandResponse"
   | "createFeed" | "listFeeds" | "revokeFeed" | "resolveFeed" | "createWebhook" | "listWebhooks" | "updateWebhook" | "deleteWebhook" | "resolveIncoming">;
 

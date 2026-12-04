@@ -29,6 +29,8 @@ export interface ChatMessage {
   message?: string; title?: string; content_type?: string; attachments?: unknown[]; attachment?: unknown; enc?: unknown; mentions?: string[]; deny?: string[];
   reply_count: number; last_reply_at?: number; edited_at?: number; deleted_at?: number; deleted_by?: string;
   reactions: { emoji: string; count: number; accounts: string[] }[]; pinned_by?: string; pinned_at?: number;
+  /** Past the channel's retention, kept in the archive (spec/chat.md §10.1): it can be deleted, not changed. */
+  archived?: boolean;
 }
 export interface ChatHistory { messages: ChatMessage[]; has_more: boolean }
 /** A file uploaded for a message not yet posted; pass `{ url, name, type, size }` (plus media fields) in `attachments`. */
@@ -107,7 +109,7 @@ export type ChatWhen = { at: number | string; in_s?: never } | { in_s: number; a
 
 /** A feed of a room, a thread or your notifications (spec/chat.md §9.1). */
 export interface ChatFeed {
-  id: string; scope: "room" | "thread" | "inbox"; channel?: string; dm?: string; thread?: string; title: string;
+  id: string; scope: "room" | "thread" | "inbox" | "search"; query?: string; channel?: string; dm?: string; thread?: string; title: string;
   created_by: string | null; created_at: number; last_read_at: number | null; revoked: boolean;
 }
 export type ChatFeedFormat = "rss" | "atom" | "json";
@@ -120,6 +122,13 @@ export interface ChatWebhook {
 export type ChatWebhookDef =
   | { direction: "incoming"; channel: string; name?: string; bot?: string }
   | { direction: "outgoing"; channel: string; url: string; name?: string; bot?: string; format?: "subetha" | "slack"; kinds?: ("post" | "reply")[]; triggers?: string[] };
+/** A search hit (spec/chat.md §10.2). `marks` are [start, end) offsets of matches in `snippet`. */
+export interface ChatSearchResult {
+  id: string; channel?: string; dm?: string; thread?: string; kind: string; time: number;
+  from: { account: string | null; handle?: string }; snippet: string; marks: [number, number][]; permalink: string;
+}
+export interface ChatSearchPage { results: ChatSearchResult[]; has_more: boolean; cursor?: string; sort: "recent" | "relevant" }
+export interface ChatExportPage { messages: (ChatMessage & { seq: number })[]; cursor?: string }
 export interface ChatCompletionItem { label: string; insert: string; detail?: string; description?: string; url?: string }
 export interface ChatCompletions { kind: "mention" | "channel" | "emoji" | "command" | null; query?: string; start?: number; end?: number; items: ChatCompletionItem[] }
 
@@ -303,11 +312,38 @@ export class ChatClient {
   }
 
   // feeds and webhooks (spec/chat.md §9)
+  // search and export (spec/chat.md §10)
+  /** Searches the rooms you can read: words, "phrases", -words, prefix*, in:#c, from:@h, before:/after:/on:/during:, has:link|file, is:thread. */
+  search(ws: string, q: string, o: { sort?: "recent" | "relevant"; limit?: number; cursor?: string } = {}) {
+    const p = new URLSearchParams({ q });
+    if (o.sort) p.set("sort", o.sort);
+    if (o.limit) p.set("limit", String(o.limit));
+    if (o.cursor) p.set("cursor", o.cursor);
+    return this.t.request<ChatSearchPage>("GET", `/v1/chat/${wsSeg(ws)}/search?${p}`);
+  }
+  /** One page (up to 1000) of a room's whole history, oldest first, threads included; pass the cursor for the next. */
+  exportPage(ws: string, room: ChatRoom, o: { cursor?: string; limit?: number } = {}) {
+    const p = new URLSearchParams({ format: "json" });
+    if (o.cursor) p.set("cursor", o.cursor);
+    if (o.limit) p.set("limit", String(o.limit));
+    return this.t.request<ChatExportPage>("GET", `${roomPath(ws, room)}/export?${p}`);
+  }
+  /** Every message of a room, oldest first (archive included). */
+  async *exportRoom(ws: string, room: ChatRoom): AsyncGenerator<ChatMessage & { seq: number }> {
+    let cursor: string | undefined;
+    do {
+      const page = await this.exportPage(ws, room, cursor ? { cursor } : {});
+      yield* page.messages;
+      cursor = page.cursor;
+    } while (cursor);
+  }
+
   /**
-   * Makes a feed URL for a room, a thread (`thread`: its first message's id) or your
-   * notifications (`{ scope: "inbox" }`). The token, in the URLs, is shown only now.
+   * Makes a feed URL for a room, a thread (`thread`: its first message's id), your notifications
+   * (`{ scope: "inbox" }`) or a saved search (`{ scope: "search", query }`). The token, in the
+   * URLs, is shown only now.
    */
-  createFeed(ws: string, o: { channel?: string; dm?: string; thread?: string; scope?: "room" | "thread" | "inbox"; title?: string }) {
+  createFeed(ws: string, o: { channel?: string; dm?: string; thread?: string; scope?: "room" | "thread" | "inbox" | "search"; query?: string; title?: string }) {
     return this.t.request<ChatFeed & { token: string; urls: Record<ChatFeedFormat, string> }>("POST", `/v1/chat/${wsSeg(ws)}/feeds`, o);
   }
   /** Your feeds (admins: everyone's with `all`). */

@@ -27,6 +27,21 @@ jobs:
           pnpm pricing
           git diff --exit-code -- spec/vectors pricing/generated
 
+  # CHAT_PLAN.md Phase 8 exit: a 1M-message channel loads and searches within the targets
+  # (workers/api/test-scale/; local workerd, so it guards against regressions, not production speed).
+  chat-scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @subetha/api test:scale -- --reporter=verbose
+
   rust:
     runs-on: ubuntu-latest
     steps:

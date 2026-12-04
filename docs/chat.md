@@ -176,7 +176,7 @@ A minimal agent loop: call `chat_wait_for_mention` with `{"workspace": "acme"}`,
 
 ## Feeds, webhooks and editors
 
-**Feeds.** Any room, thread or your inbox can be a feed in RSS 2.0, Atom 1.0 and JSON Feed, for
+**Feeds.** Any room, thread, your inbox or a search can be a feed in RSS 2.0, Atom 1.0 and JSON Feed, for
 a feed reader or a script. The feed's URL carries a read-only token for that one room — nothing
 else is needed to read it, so treat it like a password and revoke it if it leaks. A feed reads as
 you: if you leave the channel, it stops. It holds the newest 50 posts and replies, rendered as
@@ -236,9 +236,42 @@ delete state:
 - `?before=ID` / `?after=ID`: page backwards or forwards (`has_more` says whether there's more);
 - `?thread=ID`: a thread — its root and every reply.
 
-Messages are kept for 30 days (the longest topic retention); a longer archive comes with chat
-search. A page is charged to the workspace like a poll: one API request plus each message
-delivered.
+Messages stay in the channel for 30 days (the longest topic retention). After that they move to
+the channel's **archive** in object storage, and history, threads, permalinks, search and export
+read it as before — archived messages carry `"archived": true`. They're history now: you can
+delete one (it's purged from the archive too) but not edit, react to or pin it; its thread still
+takes replies. A channel (or the workspace, or the operator) can turn the archive off
+(`history_archive`); then messages are deleted at 30 days. A page is charged to the workspace
+like a poll: one API request plus each message delivered, plus `chat_history_page` when it reads
+the archive.
+
+## Search and export
+
+The search box at the top of the sidebar (or `/search`, `subetha chat search`, the `chat_search`
+MCP tool, `GET /v1/chat/{ws}/search?q=…`) searches every channel you can see and every DM
+you're in, archive included:
+
+| Write | Finds |
+|---|---|
+| `deploy failed` | messages with both words (case and accents don't matter) |
+| `"rolling back"`, `deploy*`, `-staging` | a phrase; words starting with…; without a word |
+| `in:#ops`, `from:@ana`, `from:me` | in a channel; by someone |
+| `on:2026-03-01`, `during:2026-03`, `before:…`, `after:…` | by date (UTC; `today` and `yesterday` work too) |
+| `has:link`, `has:file`, `is:thread` | with a link; with an attachment; replies |
+
+Results are newest first, or **Most relevant**; each shows where it is, who wrote it and the
+matching words, and opens the message in place. **Feed of this search** makes a feed (below) of
+new matches. A channel, the workspace or the operator can turn search off (`search`); a message
+with `chat.deny: ["search"]` is never indexed. Deleting a message removes it from search.
+
+**Export.** `GET /v1/chat/{ws}/channels/{c}/export` streams a channel's whole history — archive
+included, threads included, oldest first — as NDJSON, one message per line in the same form as
+history (`?format=json` pages it instead; the SDK's `exportRoom` does that for you).
+`GET /v1/chat/{ws}/export` exports everything you can read in the workspace, each line naming its
+channel or DM. `subetha chat export acme/general > general.ndjson` does the first. See
+[spec/chat.md §10](https://github.com/curtcox/subetha/blob/main/spec/chat.md#10-history-search-and-export).
+
+<!-- include: samples/ts/chat-search.ts#snippet -->
 
 ## Pricing
 
@@ -255,7 +288,11 @@ a publish (and `chat_event`) for whoever runs it; its bot pays for its responses
 commands cost what the calls they make cost. MCP chat tools cost what the API calls they make
 cost. Reading a feed is charged to whoever made it, like a history page; an incoming webhook's
 post is a publish by its bot; each outgoing webhook delivery is `deliver_webhook`, paid by
-whoever made the hook. See [Pricing & billing](pricing.md).
+whoever made the hook. The workspace owner pays for history past retention (`chat_archive_mb_day`
+for the archive and its attachments, `chat_history_page` per page read from it) and for search
+(`chat_search_index` per message indexed, `chat_search_mb_day` for the index, `chat_search_query`
+per search); members pay only the API request to search or export. See
+[Pricing & billing](pricing.md).
 
 ## Limits
 
@@ -274,4 +311,6 @@ whoever made the hook. See [Pricing & billing](pricing.md).
 | Command handlers | webhooks 3 s, MCP servers 10 s; 5 responses within 30 minutes |
 | Feeds per member | 50 (newest 50 messages each) |
 | Webhooks per workspace | 100; outgoing: 10 s, 10 trigger words |
-| Retention | 30 days |
+| Retention | 30 days in the channel, then the archive (unless `history_archive` is off) |
+| Search | 100 results a page; by relevance, 1,000 deep; queries up to 1,000 characters |
+| Export | 1,000 messages a JSON page; NDJSON streams everything |

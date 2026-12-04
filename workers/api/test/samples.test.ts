@@ -182,6 +182,13 @@ describe("docs samples (TypeScript)", () => {
     expect(completions).toMatchObject({ kind: "channel", items: [expect.objectContaining({ label: "#general" })] });
   });
 
+  it("chat-search.ts", async () => {
+    const { page, all } = await run("chat-search");
+    expect(page.results).toEqual([expect.objectContaining({ channel: "general", snippet: "Deploy of v2 to staging failed, rolling back" })]);
+    expect(page.results[0].marks).toEqual([[0, 6]]);
+    expect((all as { message?: string }[]).map((m) => m.message)).toContain("Deploy of **v2** to staging failed, rolling back");
+  });
+
   it("topic-policy.ts", async () => {
     expect((await run("topic-policy")).status).toBe(200);
   });

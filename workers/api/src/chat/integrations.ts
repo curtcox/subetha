@@ -20,6 +20,7 @@ import { meterApiRequest } from "../keys.ts";
 import type { Caller } from "../types.ts";
 import { FEED_FORMATS, isFeedFormat, itemTitle, renderFeed, type FeedFormat, type FeedItem } from "./feeds.ts";
 import { body, requireReader, ROUTE, wsParam, type C, type PrincipalFn, type Vars } from "./routes.ts";
+import { searchWorkspace, type SearchResultView } from "./history.ts";
 import type { ChatMessageView } from "./types.ts";
 
 const FEED_ITEMS = 50;
@@ -62,6 +63,20 @@ function inboxItem(e: Envelope, base: string): FeedItem {
     id: `${base}/chat/inbox/${e.id}`, url: e.click ?? `${base}/chat/`, title: e.title ?? itemTitle(text, "Notification"),
     html: text ? `<p>${text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`).replace(/\n/g, "<br>")}</p>` : "", text,
     ...(by ? { author: `@${by}` } : {}), published: e.time ?? Math.floor(Date.now() / 1000),
+  };
+}
+
+/** A search result as a feed item: its snippet, linking to the message. */
+function searchItem(r: SearchResultView): FeedItem {
+  const where = r.channel ? `#${r.channel}` : "a direct message";
+  const author = r.from.handle ? `@${r.from.handle}` : undefined;
+  const esc = (t: string) => t.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+  let html = "", at = 0;
+  for (const [a, b] of r.marks) { html += esc(r.snippet.slice(at, a)) + `<mark>${esc(r.snippet.slice(a, b))}</mark>`; at = b; }
+  html += esc(r.snippet.slice(at));
+  return {
+    id: r.permalink, url: r.permalink, title: itemTitle(r.snippet, `${author ?? "Someone"} in ${where}`),
+    html: `<p>${html}</p><p>${esc(`${author ?? "Someone"} in ${where}`)}</p>`, text: r.snippet, ...(author ? { author } : {}), published: r.time,
   };
 }
 
@@ -124,7 +139,11 @@ export function registerIntegrationRoutes(app: Hono<Vars>, principal: PrincipalF
     const f = unwrap(await ws(c).resolveFeed(await sha256Hex(token)));
     const base = c.env.BASE_URL;
     let items: FeedItem[];
-    if (f.scope === "inbox") {
+    if (f.scope === "search") {
+      // Read as the member who made it: only what they can still read, newest first.
+      const page = await searchWorkspace(c.env, f.account, f.workspace, { q: f.query!, sort: "recent", limit: FEED_ITEMS });
+      items = page.results.map((r) => searchItem(r));
+    } else if (f.scope === "inbox") {
       const page = unwrap(await topicStub(c.env, f.topic).poll({ format: "json", since: "all", filter: {}, caller: caller(f.account), poll: true }));
       items = page.filter((e) => e.event === undefined || e.event === "message").slice(-FEED_ITEMS).reverse().map((e) => inboxItem(e, base));
     } else {
@@ -132,7 +151,7 @@ export function registerIntegrationRoutes(app: Hono<Vars>, principal: PrincipalF
       items = page.messages.map((m) => chatItem(m, f, base)).filter((i): i is FeedItem => !!i).sort((a, b) => b.published - a.published);
     }
     const room = f.channel ? `c_${f.channel}` : f.dm ? `d_${f.dm}` : null;
-    const home = !room ? `${base}/chat/` : f.thread ? messageUrl(base, f.workspace, room, f.thread) : `${base}/chat/@${f.workspace}/${f.channel ?? `~${f.dm}`}`;
+    const home = f.scope === "search" ? `${base}/chat/@${f.workspace}?search=${encodeURIComponent(f.query!)}` : !room ? `${base}/chat/` : f.thread ? messageUrl(base, f.workspace, room, f.thread) : `${base}/chat/@${f.workspace}/${f.channel ?? `~${f.dm}`}`;
     const out = renderFeed(format, { title: f.title, description: f.description, home, self: feedUrl(c, token, format), items });
     const etag = `"${(await sha256Hex(out)).slice(0, 32)}"`;
     const headers = { "content-type": FEED_FORMATS[format], etag, "cache-control": "private, max-age=60", "x-content-type-options": "nosniff" };
