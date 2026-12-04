@@ -41,7 +41,7 @@ test("the endpoints panel routes texts from a verified number to a topic", async
   await page.locator('#tabs button[data-tab="endpoints"]').click();
   page.once("dialog", (d) => d.accept(topic));
   await page.locator(`[data-epinbound="${phone.id}"]`).click();
-  await expect(page.locator("#epRows")).toContainText(`texts in → ${topic}`);
+  await expect(page.locator("#epRows")).toContainText(`inbound → ${topic}`);
 
   const r = await asTwilio(request, `${BASE}/v1/hooks/twilio/sms`, { From: phone.number, Body: "on my way", MessageSid: `SMe2e${Date.now()}`, NumMedia: "0" });
   expect(r.ok()).toBe(true);
@@ -51,5 +51,5 @@ test("the endpoints panel routes texts from a verified number to a topic", async
   // An empty answer turns texting in off.
   page.once("dialog", (d) => d.accept(""));
   await page.locator(`[data-epinbound="${phone.id}"]`).click();
-  await expect(page.locator("#epRows")).not.toContainText("texts in");
+  await expect(page.locator("#epRows")).not.toContainText("inbound →");
 });
