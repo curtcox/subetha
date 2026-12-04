@@ -1,20 +1,28 @@
 // The message composer: CodeMirror 6 editing SubEtha Markdown source (CHAT_PLAN §3.3), with
 // autocomplete for @member, #channel and :emoji:, highlighted references, and pasted permalinks
-// turned into `#channel/ID` references. Enter sends; Shift+Enter starts a new line.
+// turned into `#channel/ID` references. Enter sends; Shift+Enter starts a new line. Files can be
+// attached with the paperclip, dropped on the composer or pasted; they upload right away and
+// post with the message (spec/chat.md §3.6).
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { autocompletion, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
+import { acceptCompletion, autocompletion, completionStatus, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, insertNewline } from "@codemirror/commands";
 import { EditorState, Prec } from "@codemirror/state";
 import { Decoration, EditorView, keymap, MatchDecorator, placeholder as placeholderExt, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { MENTION_KEYWORDS, parsePermalink, type ChatChannel, type ChatMember } from "@subetha/sdk/chat";
-import { searchEmoji } from "./emoji.ts";
+import { searchEmoji, type CustomEmoji } from "./emoji.ts";
+import { formatSize, kindOf, prepareAttachment, type PreparedAttachment, type UploadedFile } from "./media.ts";
+import { EmojiPicker } from "./picker.tsx";
 
 export interface ComposerData {
   ws: string;
   members: ChatMember[];
   channels: ChatChannel[];
+  emoji: CustomEmoji;
 }
+
+interface Pending { key: number; name: string; size: number; type: string; preview?: string; status: "uploading" | "ready" | "error"; error?: string; attachment?: PreparedAttachment }
+let pendingKey = 0;
 
 /** Completions for the reference being typed before the cursor, or null. */
 export function completeReference(text: string, data: ComposerData): { from: number; options: Completion[] } | null {
@@ -34,7 +42,7 @@ export function completeReference(text: string, data: ComposerData): { from: num
       .map((c) => ({ label: `#${c.name}`, detail: c.private ? "private" : c.topic_line || c.description || undefined, apply: `#${c.name} `, type: "class" }));
   } else {
     if (q.length < 2) return null;
-    options = searchEmoji(q).map((e) => ({ label: `:${e.name}:`, detail: e.emoji, apply: `:${e.name}: `, type: "constant" }));
+    options = searchEmoji(q, data.emoji).map((e) => ({ label: `:${e.name}:`, detail: e.emoji ?? "custom", apply: `:${e.name}: `, type: "constant" }));
   }
   return options.length ? { from, options } : null;
 }
@@ -62,26 +70,80 @@ const refs = ViewPlugin.fromClass(class {
   update(u: ViewUpdate) { this.decorations = refHighlighter.updateDeco(u, this.decorations); }
 }, { decorations: (v) => v.decorations });
 
-export function Composer(props: { data: ComposerData; placeholder: string; label: string; onSend: (text: string) => Promise<boolean>; autoFocus?: boolean; extra?: ComponentChildren }) {
+export function Composer(props: {
+  data: ComposerData; placeholder: string; label: string;
+  onSend: (text: string, attachments: PreparedAttachment[]) => Promise<boolean>;
+  /** Uploads one file (omit to hide attaching). */
+  onUpload?: (f: { name: string; bytes: Uint8Array; type?: string }) => Promise<UploadedFile>;
+  onAddEmoji?: (name: string, bytes: Uint8Array, type: string) => Promise<boolean>;
+  autoFocus?: boolean; extra?: ComponentChildren;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const latest = useRef(props);
   latest.current = props;
   const [busy, setBusy] = useState(false);
+  const [files, setFiles] = useState<Pending[]>([]);
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  const [picker, setPicker] = useState(false);
+  const [dragging, setDragging] = useState(false);
 
+  const update = (key: number, patch: Partial<Pending>) => setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, ...patch } : f)));
+  const addFiles = (list: Iterable<File>) => {
+    const up = latest.current.onUpload;
+    if (!up) return;
+    for (const file of list) {
+      const key = ++pendingKey;
+      const preview = kindOf(file.type) === "image" ? URL.createObjectURL(file) : undefined;
+      setFiles((fs) => [...fs, { key, name: file.name || "file", size: file.size, type: file.type, status: "uploading", ...(preview ? { preview } : {}) }]);
+      prepareAttachment(file, up).then(
+        (attachment) => update(key, { status: "ready", attachment }),
+        (e: unknown) => update(key, { status: "error", error: e instanceof Error ? e.message : String(e) }),
+      );
+    }
+  };
+  const addFilesRef = useRef(addFiles);
+  addFilesRef.current = addFiles;
+  const dropFile = (key: number) => setFiles((fs) => {
+    const f = fs.find((x) => x.key === key);
+    if (f?.preview) URL.revokeObjectURL(f.preview);
+    return fs.filter((x) => x.key !== key);
+  });
+  useEffect(() => () => { for (const f of filesRef.current) if (f.preview) URL.revokeObjectURL(f.preview); }, []);
+
+  const uploading = files.some((f) => f.status === "uploading");
   const submit = () => {
     const v = view.current;
     if (!v || busy) return true;
     const text = v.state.doc.toString();
-    if (!text.trim()) return true;
+    const pending = filesRef.current;
+    if (pending.some((f) => f.status === "uploading")) return true;
+    const ready = pending.filter((f) => f.status === "ready");
+    const attachments = ready.map((f) => f.attachment!);
+    if (!text.trim() && !attachments.length) return true;
     setBusy(true);
-    void latest.current.onSend(text).then((ok) => {
+    void latest.current.onSend(text, attachments).then((ok) => {
       setBusy(false);
-      // Clear only what was sent, in case the person kept typing.
-      if (ok && view.current?.state.doc.toString() === text) view.current.dispatch({ changes: { from: 0, to: view.current.state.doc.length, insert: "" } });
+      if (ok) {
+        // Clear only what was sent, in case the person kept typing or attaching.
+        if (view.current?.state.doc.toString() === text) view.current.dispatch({ changes: { from: 0, to: view.current.state.doc.length, insert: "" } });
+        const sent = new Set(ready.map((f) => f.key));
+        for (const f of ready) if (f.preview) URL.revokeObjectURL(f.preview);
+        setFiles((fs) => fs.filter((f) => !sent.has(f.key) && f.status !== "error"));
+      }
       view.current?.focus();
     });
     return true;
+  };
+  const insert = (s: string) => {
+    const v = view.current;
+    if (!v) return;
+    const { from } = v.state.selection.main;
+    const before = from > 0 ? v.state.sliceDoc(from - 1, from) : "";
+    v.dispatch(v.state.replaceSelection(`${before && !/\s/.test(before) ? " " : ""}${s} `));
+    v.focus();
   };
   const submitRef = useRef(submit);
   submitRef.current = submit;
@@ -102,15 +164,23 @@ export function Composer(props: { data: ComposerData; placeholder: string; label
           EditorView.lineWrapping,
           placeholderExt(props.placeholder),
           EditorView.contentAttributes.of({ "aria-label": props.label, "aria-multiline": "true" }),
-          autocompletion({ override: [source], icons: false }),
+          // Enter picks the highlighted completion as soon as the list shows.
+          autocompletion({ override: [source], icons: false, interactionDelay: 0 }),
           Prec.high(keymap.of([
-            { key: "Enter", run: () => submitRef.current() },
+            // While the completion list is open, Enter picks from it and never sends.
+            { key: "Enter", run: (v) => (completionStatus(v.state) === "active" ? (acceptCompletion(v), true) : submitRef.current()) },
             { key: "Shift-Enter", run: insertNewline },
           ])),
           keymap.of([...defaultKeymap, ...historyKeymap]),
           refs,
           EditorView.domEventHandlers({
             paste: (e, view) => {
+              const pasted = [...(e.clipboardData?.files ?? [])];
+              if (pasted.length && latest.current.onUpload) {
+                e.preventDefault();
+                addFilesRef.current(pasted);
+                return true;
+              }
               const ref = permalinkReference(e.clipboardData?.getData("text/plain") ?? "", latest.current.data.ws, location.origin);
               if (!ref) return false;
               e.preventDefault();
@@ -126,13 +196,42 @@ export function Composer(props: { data: ComposerData; placeholder: string; label
     return () => { v.destroy(); view.current = null; };
   }, []);
 
+  const canAttach = !!props.onUpload;
   return (
-    <div class={`composer${busy ? " busy" : ""}`}>
+    <div
+      class={`composer${busy ? " busy" : ""}${dragging ? " dragging" : ""}`}
+      onDragOver={(e) => { if (canAttach && e.dataTransfer?.types.includes("Files")) { e.preventDefault(); setDragging(true); } }}
+      onDragLeave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDragging(false); }}
+      onDrop={(e) => { if (!canAttach || !e.dataTransfer?.files.length) return; e.preventDefault(); setDragging(false); addFiles([...e.dataTransfer.files]); }}
+    >
+      {files.length > 0 && (
+        <ul class="pending-files" aria-label="Attachments">
+          {files.map((f) => (
+            <li key={f.key} class={`pending ${f.status}`} title={f.error ?? f.name}>
+              {f.preview ? <img src={f.preview} alt="" /> : <span class="pending-icon" aria-hidden="true">{kindOf(f.type) === "video" ? "🎬" : kindOf(f.type) === "audio" ? "🎵" : "📄"}</span>}
+              <span class="pending-name">{f.name}</span>
+              <span class="muted small">{f.status === "uploading" ? "uploading…" : f.status === "error" ? f.error : formatSize(f.size)}</span>
+              <button class="icon" aria-label={`Remove ${f.name}`} title="Remove" onClick={() => dropFile(f.key)}>✕</button>
+            </li>
+          ))}
+        </ul>
+      )}
       <div class="editor" ref={host} />
       <div class="composer-bar">
+        {canAttach && (
+          <>
+            <button class="icon" aria-label="Attach files" title="Attach files" onClick={() => fileInput.current?.click()}>📎</button>
+            <input ref={fileInput} type="file" multiple hidden aria-label="Files to attach" data-testid="composer-files"
+              onChange={(e) => { addFiles([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ""; }} />
+          </>
+        )}
+        <span class="picker-anchor">
+          <button class="icon" aria-label="Insert emoji" title="Insert emoji" aria-expanded={picker} onClick={() => setPicker(!picker)}>😀</button>
+          {picker && <EmojiPicker custom={props.data.emoji} onPick={(c) => insert(`:${c.name}:`)} onClose={() => setPicker(false)} {...(props.onAddEmoji ? { onAdd: props.onAddEmoji } : {})} />}
+        </span>
         {props.extra}
         <span class="hint muted">**bold** _italic_ `code` · @ # : to reference · Shift+Enter for a new line</span>
-        <button class="send" onClick={() => submit()} disabled={busy}>Send</button>
+        <button class="send" onClick={() => submit()} disabled={busy || uploading} title={uploading ? "Waiting for uploads" : undefined}>Send</button>
       </div>
     </div>
   );

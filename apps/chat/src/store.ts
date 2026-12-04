@@ -2,7 +2,8 @@
 // call the actions; nothing else talks to the relay.
 import { batch, computed, signal } from "@preact/signals";
 import { SubEtha, type Envelope, type Subscription } from "@subetha/sdk";
-import { ChatClient, type ChatChannel, type ChatDm, type ChatMember, type ChatMessage, type ChatRoom } from "@subetha/sdk/chat";
+import { ChatClient, type ChatChannel, type ChatDm, type ChatEmoji, type ChatMember, type ChatMessage, type ChatPreview, type ChatRoom, type ChatUpload } from "@subetha/sdk/chat";
+import type { Attachment } from "@subetha/sdk";
 import { bumpReplies, merge, replace, upsert, viewOf } from "./messages.ts";
 import { parseRoute, roomKey, roomTopic, routePath, sameRoom, type Route } from "./route.ts";
 
@@ -43,6 +44,9 @@ export const thread = signal<ThreadState | null>(null);
 export const highlight = signal<string | null>(null);
 export const toast = signal<{ text: string; error: boolean } | null>(null);
 export const booting = signal(true);
+/** The open workspace's custom emoji: name → image URL. */
+export const customEmoji = signal<ReadonlyMap<string, string>>(new Map());
+export const customEmojiList = signal<ChatEmoji[]>([]);
 
 export const currentChannel = computed(() => {
   const r = room.value, w = workspace.value;
@@ -124,6 +128,8 @@ export function signOut() {
     workspace.value = null;
     room.value = null;
     thread.value = null;
+    customEmoji.value = new Map();
+    customEmojiList.value = [];
   });
   se = chat = null;
 }
@@ -185,8 +191,96 @@ async function openWorkspace(ws: string) {
   closeLive();
   batch(() => { room.value = null; thread.value = null; });
   const c = api();
-  const [info, channels, dms, members] = await Promise.all([c.workspace(ws), c.channels(ws), c.dms(ws), c.members(ws)]);
-  workspace.value = { ws, name: info.name, description: info.description, you: info.you, channels: channels.channels, dms: dms.dms, members: members.members };
+  const [info, channels, dms, members, emoji] = await Promise.all([c.workspace(ws), c.channels(ws), c.dms(ws), c.members(ws), c.emoji(ws).catch(() => ({ emoji: [] }))]);
+  batch(() => {
+    workspace.value = { ws, name: info.name, description: info.description, you: info.you, channels: channels.channels, dms: dms.dms, members: members.members };
+    setEmoji(emoji.emoji);
+  });
+}
+
+// ---------- custom emoji ----------
+
+function setEmoji(list: ChatEmoji[]) {
+  customEmojiList.value = list;
+  customEmoji.value = new Map(list.map((e) => [e.name, e.url]));
+}
+
+async function reloadEmoji() {
+  const w = workspace.value;
+  if (!w) return;
+  const { emoji } = await api().emoji(w.ws);
+  if (workspace.value?.ws === w.ws) setEmoji(emoji);
+}
+
+const askedFor = new Set<string>();
+let emojiTimer: ReturnType<typeof setTimeout> | undefined;
+/** A message used a shortcode nobody knows: someone may have added it since the list loaded. */
+export function unknownEmoji(name: string) {
+  const key = `${workspace.value?.ws}:${name}`;
+  if (askedFor.has(key)) return;
+  askedFor.add(key);
+  clearTimeout(emojiTimer);
+  emojiTimer = setTimeout(() => void reloadEmoji().catch(() => {}), 300);
+}
+
+export async function addCustomEmoji(name: string, bytes: Uint8Array, type: string): Promise<boolean> {
+  const w = workspace.value;
+  if (!w) return false;
+  try {
+    await api().addEmoji(w.ws, name, bytes, type);
+    await reloadEmoji();
+    say(`Added :${name.replace(/^:|:$/g, "")}:`);
+    return true;
+  } catch (e) { fail(e); return false; }
+}
+
+export async function removeCustomEmoji(name: string) {
+  const w = workspace.value;
+  if (!w) return;
+  try {
+    await api().removeEmoji(w.ws, name);
+    await reloadEmoji();
+  } catch (e) { fail(e); }
+}
+
+// ---------- uploads and link previews ----------
+
+/** Uploads a file for the next message in the open workspace. */
+export async function upload(file: { name: string; bytes: Uint8Array; type?: string }): Promise<ChatUpload> {
+  const w = workspace.value;
+  if (!w) throw new Error("open a workspace first");
+  return api().upload(w.ws, file);
+}
+
+let unfurlOff = false;
+let unfurlProbe: Promise<unknown> | null = null;
+const previews = new Map<string, Promise<ChatPreview | null>>();
+/**
+ * A link's preview, or null. The relay answers 403 when previews are off (mechanism
+ * `link_unfurl`); after that the app stops asking.
+ */
+export function linkPreview(url: string): Promise<ChatPreview | null> {
+  const w = workspace.value;
+  if (!w || unfurlOff) return Promise.resolve(null);
+  const key = `${w.ws} ${url}`;
+  let p = previews.get(key);
+  if (!p) {
+    const run = async () => {
+      if (unfurlOff) return null;
+      try {
+        const r = await api().unfurl(w.ws, url);
+        return r.unavailable || !r.title ? null : r;
+      } catch (e) {
+        if ((e as { status?: number }).status === 403) unfurlOff = true;
+        return null;
+      }
+    };
+    // The first request finds out whether previews are on; the rest wait for it.
+    p = unfurlProbe ? unfurlProbe.then(run) : run();
+    unfurlProbe ??= p;
+    previews.set(key, p);
+  }
+  return p;
 }
 
 async function refreshWorkspace() {
@@ -424,11 +518,12 @@ async function refreshMessage(id: string) {
 // ---------- messages ----------
 
 /** Posts to the open room, or replies in the open thread. Returns false if it failed. */
-export async function send(text: string, o: { thread?: string; broadcast?: boolean } = {}): Promise<boolean> {
+export async function send(text: string, o: { thread?: string; broadcast?: boolean; attachments?: Attachment[] } = {}): Promise<boolean> {
   const r = room.value;
-  if (!r || !text.trim()) return false;
+  const files = o.attachments?.length ? o.attachments : undefined;
+  if (!r || (!text.trim() && !files)) return false;
   try {
-    const env = await api().post(r.ws, r.room, text, { ...(o.thread ? { thread: o.thread } : {}), ...(o.broadcast ? { broadcast: true } : {}) });
+    const env = await api().post(r.ws, r.room, text, { ...(o.thread ? { thread: o.thread } : {}), ...(o.broadcast ? { broadcast: true } : {}), ...(files ? { attachments: files } : {}) });
     // The live stream brings it too; show it now in case the stream is reconnecting.
     void onLive(roomKey(r.ws, r.room), env);
     return true;

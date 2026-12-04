@@ -60,4 +60,8 @@ What's covered:
   button runs without errors);
 - the Edge lab's animated QR, both ways: its canvas decoded here with jsQR until the fountain code
   completes and the signature verifies, and a QR video rendered by the SDK scanned through a fake
-  camera (headless Chromium has no BarcodeDetector, so this covers the jsQR fallback).
+  camera (headless Chromium has no BarcodeDetector, so this covers the jsQR fallback);
+- SubEtha Chat: two people chat, reply in a thread, link a message and see edits and reactions
+  live; one attaches a WebM recorded from a canvas, which the other plays from the relay (with
+  the poster frame the app grabbed), then adds a custom emoji from the picker, uses it, and gets
+  a reaction with it.

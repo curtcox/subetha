@@ -2,10 +2,12 @@
 import type { ComponentChildren } from "preact";
 import { useComputed } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ChatMessage } from "@subetha/sdk/chat";
+import type { ChatMessage, ChatPreview } from "@subetha/sdk/chat";
 import { Composer, type ComposerData } from "./composer.tsx";
-import { emojiText, QUICK_REACTIONS } from "./emoji.ts";
-import { MessageBody, type RenderContext } from "./markdown.tsx";
+import { emojiView, QUICK_REACTIONS } from "./emoji.ts";
+import { Emoji, firstLink, MessageBody, type RenderContext } from "./markdown.tsx";
+import { formatDuration, formatSize, kindOf, relayFile, thumbUrl, type PreparedAttachment } from "./media.ts";
+import { EmojiPicker } from "./picker.tsx";
 import { authorName, dayOf, groupsWith } from "./messages.ts";
 import { routePath } from "./route.ts";
 import * as S from "./store.ts";
@@ -225,6 +227,8 @@ function useRenderContext(): RenderContext | null {
       handles: new Set(w.members.map((m) => m.handle)),
       self: w.you.handle,
       origin: location.origin,
+      emoji: S.customEmoji.value,
+      onUnknownEmoji: S.unknownEmoji,
     };
   }).value;
 }
@@ -232,8 +236,14 @@ function useRenderContext(): RenderContext | null {
 function useComposerData(): ComposerData {
   return useComputed(() => {
     const w = S.workspace.value;
-    return { ws: w?.ws ?? "", members: w?.members ?? [], channels: (w?.channels ?? []).filter((c) => c.member || !c.private) };
+    return { ws: w?.ws ?? "", members: w?.members ?? [], channels: (w?.channels ?? []).filter((c) => c.member || !c.private), emoji: S.customEmoji.value };
   }).value;
+}
+
+/** Guests and bots can't add custom emoji; everyone else gets the picker's "Add" form. */
+function addEmoji(): { onAddEmoji?: (name: string, bytes: Uint8Array, type: string) => Promise<boolean> } {
+  const role = S.workspace.value?.you.role;
+  return role && role !== "guest" && role !== "bot" ? { onAddEmoji: S.addCustomEmoji } : {};
 }
 
 function RoomPane() {
@@ -276,7 +286,9 @@ function RoomPane() {
             data={data}
             label={`Message ${title}`}
             placeholder={`Message ${title}`}
-            onSend={(text) => S.send(text)}
+            onSend={(text, attachments) => S.send(text, { attachments })}
+            onUpload={S.upload}
+            {...addEmoji()}
             autoFocus
           />
         </>
@@ -333,6 +345,8 @@ function MessageList(props: { messages: ChatMessage[]; ctx: RenderContext; hasMo
 function Message({ m, ctx, compact, inThread }: { m: ChatMessage; ctx: RenderContext; compact: boolean; inThread?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const [picking, setPicking] = useState(false);
+  const adder = addEmoji().onAddEmoji;
   const me = S.me.value!;
   const mine = !!m.from?.account && m.from.account === me.id;
   const deleted = !!m.deleted_at;
@@ -366,7 +380,8 @@ function Message({ m, ctx, compact, inThread }: { m: ChatMessage; ctx: RenderCon
           <>
             {m.title && <div class="title">{m.title}</div>}
             {m.enc ? <div class="body muted"><em>Encrypted message</em></div> : m.message ? <MessageBody text={m.message} contentType={m.content_type} ctx={ctx} /> : null}
-            {Array.isArray(m.attachments) && m.attachments.length > 0 && <Attachments list={m.attachments as Attachment[]} />}
+            {Array.isArray(m.attachments) && m.attachments.length > 0 && <Attachments list={m.attachments as PreparedAttachment[]} />}
+            {m.message && m.content_type !== "text/plain" && !m.enc && <LinkPreview text={m.message} />}
             {m.edited_at && <span class="muted small edited" title={new Date(m.edited_at * 1000).toLocaleString()}>(edited)</span>}
           </>
         )}
@@ -374,8 +389,8 @@ function Message({ m, ctx, compact, inThread }: { m: ChatMessage; ctx: RenderCon
         {!deleted && m.reactions.length > 0 && (
           <div class="reactions">
             {m.reactions.map((x) => (
-              <button key={x.emoji} class={`reaction${x.accounts.includes(me.id) ? " mine" : ""}`} onClick={() => void S.toggleReaction(m, x.emoji)} title={`${x.count} reacted with ${x.emoji}`}>
-                {emojiText(x.emoji)} <span>{x.count}</span>
+              <button key={x.emoji} class={`reaction${x.accounts.includes(me.id) ? " mine" : ""}`} onClick={() => void S.toggleReaction(m, x.emoji)} title={`${x.count} reacted with ${x.emoji}`} aria-pressed={x.accounts.includes(me.id)}>
+                <Emoji code={x.emoji} custom={ctx.emoji} /> <span>{x.count}</span>
               </button>
             ))}
           </div>
@@ -389,7 +404,15 @@ function Message({ m, ctx, compact, inThread }: { m: ChatMessage; ctx: RenderCon
       </div>
       {!deleted && !editing && m.kind !== "system" && (
         <div class="actions" role="toolbar" aria-label="Message actions">
-          {QUICK_REACTIONS.slice(0, 3).map((e) => <button key={e} class="icon" title={`React with ${e}`} aria-label={`React with ${e}`} onClick={() => void S.toggleReaction(m, e)}>{e}</button>)}
+          {QUICK_REACTIONS.slice(0, 3).map((code) => {
+            const v = emojiView(code);
+            const label = v.kind === "text" ? v.text : code;
+            return <button key={code} class="icon" title={`React with ${label} ${code}`} aria-label={`React with ${label}`} onClick={() => void S.toggleReaction(m, code)}>{label}</button>;
+          })}
+          <span class="picker-anchor">
+            <button class="icon" title="Add reaction" aria-label="Add reaction" aria-expanded={picking} onClick={() => setPicking(!picking)}>☺︎+</button>
+            {picking && <EmojiPicker label="Add reaction" custom={ctx.emoji} onPick={(c) => void S.toggleReaction(m, `:${c.name}:`)} onClose={() => setPicking(false)} {...(adder ? { onAdd: adder } : {})} />}
+          </span>
           {isRoot && !inThread && <button class="icon" title="Reply in thread" aria-label="Reply in thread" onClick={() => S.showThread(m.id)}>💬</button>}
           <button class="icon" title="Copy link" aria-label="Copy link" onClick={() => void S.copyLink(m)}>🔗</button>
           <button class="icon" title={m.pinned_at ? "Unpin" : "Pin"} aria-label={m.pinned_at ? "Unpin" : "Pin"} onClick={() => void S.togglePin(m)}>📌</button>
@@ -403,18 +426,65 @@ function Message({ m, ctx, compact, inThread }: { m: ChatMessage; ctx: RenderCon
   );
 }
 
-interface Attachment { name?: string; url?: string; type?: string; size?: number }
-function Attachments({ list }: { list: Attachment[] }) {
+/**
+ * A message's files. Only files on this relay are shown inline (images as thumbnails, audio and
+ * video in players that never autoplay); anything else is a link (`external_images` deny).
+ */
+function Attachments({ list }: { list: PreparedAttachment[] }) {
   return (
     <ul class="attachments">
-      {list.map((a, i) => (
-        <li key={i}>
-          {a.url && a.type?.startsWith("image/") ? <a href={a.url} target="_blank" rel="noopener noreferrer"><img src={a.url} alt={a.name ?? "image"} loading="lazy" /></a>
-            : a.url ? <a href={a.url} target="_blank" rel="noopener noreferrer">📎 {a.name ?? "attachment"}</a>
-            : <span>📎 {a.name ?? "attachment"}</span>}
-        </li>
-      ))}
+      {list.map((a, i) => <li key={i} class={`att att-${relayFile(a.url, location.origin) ? kindOf(a.type) : "file"}`}><AttachmentView a={a} /></li>)}
     </ul>
+  );
+}
+
+function AttachmentView({ a }: { a: PreparedAttachment }) {
+  const name = a.name ?? "attachment";
+  if (!a.url) return <span>📎 {name}</span>;
+  const local = relayFile(a.url, location.origin);
+  const kind = local ? kindOf(a.type) : "file";
+  const dims = a.width && a.height ? { width: a.width, height: a.height } : {};
+  const meta = [formatSize(a.size), a.duration !== undefined ? formatDuration(a.duration) : ""].filter(Boolean).join(" · ");
+  const caption = <div class="att-caption small"><a href={a.url} target="_blank" rel="noopener noreferrer" download={name}>{name}</a>{meta && <span class="muted"> · {meta}</span>}</div>;
+  if (kind === "image") {
+    return (
+      <a href={a.url} target="_blank" rel="noopener noreferrer" title={name}>
+        <img src={thumbUrl(a.url, 640)} alt={name} loading="lazy" {...dims} style={a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}` } : undefined} />
+      </a>
+    );
+  }
+  if (kind === "video") {
+    const poster = a.poster && relayFile(a.poster, location.origin) ? thumbUrl(a.poster, 640) : undefined;
+    return (
+      <figure>
+        <video controls preload="metadata" playsInline src={a.url} {...(poster ? { poster } : {})} {...dims} aria-label={name}
+          style={a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}` } : undefined} />
+        {caption}
+      </figure>
+    );
+  }
+  if (kind === "audio") return <figure><audio controls preload="metadata" src={a.url} aria-label={name} />{caption}</figure>;
+  return <a class="file-card" href={a.url} target="_blank" rel="noopener noreferrer" download={local ? name : undefined}>📎 <span>{name}</span>{a.size !== undefined && <span class="muted small"> {formatSize(a.size)}</span>}</a>;
+}
+
+/** A link preview, when the relay offers them (no external images: title and text only). */
+function LinkPreview({ text }: { text: string }) {
+  const url = firstLink(text, location.origin);
+  const [p, setP] = useState<ChatPreview | null>(null);
+  useEffect(() => {
+    setP(null);
+    if (!url) return;
+    let live = true;
+    void S.linkPreview(url).then((r) => { if (live) setP(r); });
+    return () => { live = false; };
+  }, [url]);
+  if (!p) return null;
+  return (
+    <a class="preview" href={p.url} target="_blank" rel="noopener noreferrer nofollow">
+      {p.site_name && <div class="muted small">{p.site_name}</div>}
+      <div class="preview-title">{p.title}</div>
+      {p.description && <div class="small">{p.description}</div>}
+    </a>
   );
 }
 
@@ -460,7 +530,9 @@ function ThreadPane() {
           label="Reply in thread"
           placeholder="Reply…"
           autoFocus
-          onSend={async (text) => S.send(text, { thread: t.root, broadcast })}
+          onSend={async (text, attachments) => S.send(text, { thread: t.root, broadcast, attachments })}
+          onUpload={S.upload}
+          {...addEmoji()}
           extra={channel ? <label class="check small"><input type="checkbox" checked={broadcast} onChange={(e) => setBroadcast(e.currentTarget.checked)} /> Also send to #{channel}</label> : null}
         />
       )}

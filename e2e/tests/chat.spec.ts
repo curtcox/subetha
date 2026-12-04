@@ -1,5 +1,6 @@
-// SubEtha Chat (apps/chat, CHAT_PLAN Phase 2 exit): two people chat, reply in a thread and link a
-// message, each in their own browser, with live updates between them.
+// SubEtha Chat (apps/chat). Phase 2 exit: two people chat, reply in a thread and link a message,
+// each in their own browser, with live updates between them. Phase 3 exit: upload a video and
+// react with a custom emoji.
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { auth, bootstrap, type DevAccount } from "./helpers.ts";
 
@@ -113,6 +114,106 @@ test("two people chat, reply in a thread and link a message", async ({ browser, 
   await aliceHello.hover();
   await aliceHello.getByRole("button", { name: "React with 👍" }).click();
   await expect(hello.locator(".reaction")).toContainText("👍 1");
+});
+
+/** Bytes made by the page itself: a short WebM recorded from a canvas, or a PNG. */
+async function makeVideo(page: Page): Promise<Buffer> {
+  const bytes = await page.evaluate(async () => {
+    const c = document.createElement("canvas");
+    c.width = 320;
+    c.height = 240;
+    const g = c.getContext("2d")!;
+    let i = 0;
+    const paint = () => { g.fillStyle = `hsl(${(i++ * 37) % 360} 80% 50%)`; g.fillRect(0, 0, 320, 240); g.fillStyle = "#fff"; g.fillText(`frame ${i}`, 20, 40); };
+    paint();
+    const rec = new MediaRecorder(c.captureStream(15), { mimeType: "video/webm" });
+    const chunks: Blob[] = [];
+    rec.ondataavailable = (e) => chunks.push(e.data);
+    const timer = setInterval(paint, 60);
+    rec.start();
+    await new Promise((r) => setTimeout(r, 1500));
+    const stopped = new Promise((r) => { rec.onstop = r; });
+    rec.stop();
+    await stopped;
+    clearInterval(timer);
+    return [...new Uint8Array(await new Blob(chunks, { type: "video/webm" }).arrayBuffer())];
+  });
+  return Buffer.from(bytes);
+}
+
+async function makePng(page: Page, size: number): Promise<Buffer> {
+  const bytes = await page.evaluate(async (n) => {
+    const c = document.createElement("canvas");
+    c.width = c.height = n;
+    const g = c.getContext("2d")!;
+    g.fillStyle = "#2f5bd8";
+    g.beginPath();
+    g.arc(n / 2, n / 2, n / 2 - 2, 0, Math.PI * 2);
+    g.fill();
+    const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
+    return [...new Uint8Array(await blob.arrayBuffer())];
+  }, size);
+  return Buffer.from(bytes);
+}
+
+test("upload a video and react with a custom emoji", async ({ browser, request }) => {
+  const alice = await bootstrap(request, 5);
+  const bob = await bootstrap(request, 5);
+  const ws = alice.handle;
+  expect((await request.post("/v1/chat/workspaces", { headers: auth(alice.token), data: { name: "Media Corp" } })).status()).toBe(201);
+  const invite = (await (await request.post(`/v1/chat/${ws}/invites`, { headers: auth(alice.token), data: {} })).json()) as { code: string };
+  expect((await request.post(`/v1/chat/${ws}/join`, { headers: auth(bob.token), data: { code: invite.code } })).ok()).toBe(true);
+
+  const b = await chatAs(browser, bob);
+  await b.goto(`/chat/@${ws}/general`);
+  await expect(b.locator(".main .live-dot.on")).toBeVisible();
+  const a = await chatAs(browser, alice);
+  await a.goto(`/chat/@${ws}/general`);
+  await expect(a.locator(".main .live-dot.on")).toBeVisible();
+
+  // Alice attaches a video: it uploads at once (a chip shows it ready) and posts with her message.
+  await a.locator(".main [data-testid=composer-files]").setInputFiles({ name: "demo.webm", mimeType: "video/webm", buffer: await makeVideo(a) });
+  await expect(a.locator(".main .pending.ready", { hasText: "demo.webm" })).toBeVisible();
+  await type(a, ".main", "Here's the demo");
+  await a.keyboard.press("Enter");
+  await expect(a.locator(".main .pending")).toHaveCount(0);
+
+  // Bob gets it live, in a player (metadata only, no autoplay) that loads from the relay.
+  const demo = message(b, ".main", "Here's the demo");
+  const video = demo.locator("video");
+  await expect(video).toBeVisible();
+  expect(await video.getAttribute("src")).toMatch(new RegExp(`/file/[0-9a-z]{26}/demo\\.webm$`));
+  expect(await video.getAttribute("autoplay")).toBeNull();
+  expect(await video.getAttribute("width")).toBe("320");
+  await expect(video).toHaveAttribute("poster", /\/file\/[0-9a-z]{26}\/demo-poster\.(webp|jpg)\?w=640$/);
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState), { timeout: 15_000 }).toBeGreaterThan(0);
+  await expect(demo.locator(".att-caption")).toContainText("demo.webm");
+
+  // Alice adds a custom emoji from the picker and uses it; Bob's app learns the new name.
+  await a.locator(".main").getByRole("button", { name: "Insert emoji" }).click();
+  await a.getByRole("button", { name: "Add a custom emoji…" }).click();
+  await a.locator("#emojiName").fill("shipit");
+  await a.locator("#emojiFile").setInputFiles({ name: "shipit.png", mimeType: "image/png", buffer: await makePng(a, 64) });
+  await a.getByRole("button", { name: "Add :shipit:" }).click();
+  await expect(a.locator(".toast")).toHaveText("Added :shipit:");
+  // The picker stays open on the custom emoji tab.
+  await expect(a.getByRole("tab", { name: "Custom emoji" })).toHaveAttribute("aria-selected", "true");
+  await a.getByRole("option", { name: ":shipit:" }).click();
+  await expect(a.locator(".main .cm-content")).toHaveText(":shipit: ");
+  await a.locator(".main .cm-content").pressSequentially("Ready to ship");
+  await a.keyboard.press("Enter");
+  const ready = message(b, ".main", "Ready to ship");
+  await expect(ready.locator('img.emoji.custom[alt=":shipit:"]')).toBeVisible();
+
+  // Bob reacts to the video with it; Alice sees the reaction live.
+  await demo.hover();
+  await demo.getByRole("button", { name: "Add reaction" }).click();
+  await b.getByLabel("Search emoji").fill("shipi");
+  await b.getByRole("option", { name: ":shipit:" }).click();
+  const aliceDemo = message(a, ".main", "Here's the demo");
+  await expect(aliceDemo.locator('.reaction img.emoji.custom[alt=":shipit:"]')).toBeVisible();
+  await expect(aliceDemo.locator(".reaction")).toHaveText(" 1");
+  await expect(demo.locator(".reaction.mine")).toBeVisible();
 });
 
 test("chat deep links need a sign-in and come back after it", async ({ page }) => {

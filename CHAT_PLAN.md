@@ -376,7 +376,7 @@ Each phase ends with tests green (`pnpm -r test`, vectors, Playwright) and docs 
 | **0. Spec** ✅ | `spec/chat.md`, envelope fields, Markdown dialect, vectors; mechanism registry v1; pricing SKUs; FTS5-in-DO spike | Done: vectors pass in TS, Rust, Python; pricing invariants green |
 | **1. Core chat backend** ✅ | `from` attestation, chat profile in TopicDO, WorkspaceDO, channels/members/invites, posts/replies/edits/deletes, history API, OpenAPI, CLI basics | Done: `workers/api/test/chat.test.ts` (REST) and `chat-cli.test.ts` (the CLI against the relay) run a workspace end to end; [docs/chat.md](docs/chat.md) |
 | **2. Web UI MVP** ✅ | `apps/chat`: sign-in, sidebar, channel and thread panes, composer with Markdown and `#channel`/`@member` autocomplete, permalinks, live updates | Done: `e2e/tests/chat.spec.ts` — two users chat, thread, link a message |
-| **3. Rich content** | emoji set + picker, reactions, custom emoji, multi-attachment uploads, image/audio/video players, thumbnails, unfurls (gated) | E2E: upload video, react with custom emoji |
+| **3. Rich content** ✅ | emoji set + picker, reactions, custom emoji, multi-attachment uploads, image/audio/video players, thumbnails, unfurls (gated) | Done: `e2e/tests/chat.spec.ts` — upload a video, react with a custom emoji |
 | **4. Attention** | follow/mute/ignore, unreads, follow messages, inbox topics, notification routing + ack-on-read, reminders + delayed publish, iCal | Escalation test: unread mention → push → (staging) SMS |
 | **5. Policies** | layered mechanisms, consent flow, operator kill switch, audit, UI explanations | Tests prove `forbid` can't be bypassed via REST, MCP, webhook or edge |
 | **6. Commands & bots** | system commands, user commands (topic/webhook/MCP), bot accounts, MCP chat tools, response API | A Python bot over MQTT answers `/deploy`; an MCP agent answers a mention |
@@ -400,10 +400,22 @@ moved to Phase 6 with commands and bots.
 room only (one WebSocket per tab), so unread and mention badges wait for Phase 4's inbox topics.
 Sign-in takes an API token, or goes through the console (devicebasedauth.org or a token) and
 back; Clerk sessions and making the browser a DBA device (signed posts, E2EE rooms) are still to
-do. Quick reactions and `:emoji:` use a small built-in set; the full set, picker and custom emoji
-are Phase 3. DMs, which §7 of the spec doesn't give permalinks, use `/chat/@ws/~<id>`. Not yet:
+do. Quick reactions and `:emoji:` used a small built-in set until Phase 3. DMs, which §7 of the spec doesn't give permalinks, use `/chat/@ws/~<id>`. Not yet:
 virtualized lists, "new messages" line, jump-to-date, details pane, slash commands, toolbar,
-uploads, offline outbox, string catalog. The E2E test lives in `e2e/tests/` with the console's.
+offline outbox, string catalog. The E2E test lives in `e2e/tests/` with the console's.
+
+**Phase 3 notes.** Uploads go through the Worker (`POST /v1/chat/{ws}/uploads`, 15 MB) rather
+than presigned R2 URLs: the relay sniffs the type, meters the upload and keeps the file pending
+for an hour until a post binds it; presigned direct uploads for large video can come with
+`large_media`. Files are served with `Range`, and images get WebP thumbnails from the Images
+binding (320 and 640 wide, kept in R2 beside the file). The system emoji set is generated from
+Emojibase (`sdk/js/scripts/emoji-data.mjs`; Slack, GitHub and Emojibase shortcodes, no skin
+tones) and renders with the platform's emoji font; Twemoji-style images and skin-tone choice
+are deferred. Reactions use `:shortcode:` for system and custom emoji. Custom emoji are stored in
+the WorkspaceDO (500 per workspace). Link previews are implemented (SSRF guards, KV cache) but stay
+off behind `CHAT_LINK_UNFURL` until Phase 5's consent flow; the app shows them only when the relay
+answers, and never loads their images (`external_images`). Mechanisms are still not enforced:
+`custom_emoji_upload` and `link_unfurl` take effect in Phase 5.
 
 ## 10. Risks
 

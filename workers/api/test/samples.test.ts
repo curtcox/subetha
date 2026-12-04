@@ -138,6 +138,13 @@ describe("docs samples (TypeScript)", () => {
     expect(thread.map((m: { message: string }) => m.message)).toEqual(["Deploying **v2.4** to production :rocket:", "Smoke tests green"]);
   });
 
+  it("chat-media.ts", async () => {
+    const { post, emoji, message } = await run("chat-media");
+    expect(post.attachments).toEqual([expect.objectContaining({ name: "chart.png", type: "image/png", size: 70, width: 1, height: 1 })]);
+    expect(emoji).toEqual([expect.objectContaining({ name: "shipit", type: "image/png" })]);
+    expect(message.reactions).toEqual([expect.objectContaining({ emoji: ":shipit:", count: 1 })]);
+  });
+
   it("topic-policy.ts", async () => {
     expect((await run("topic-policy")).status).toBe(200);
   });

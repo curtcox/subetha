@@ -227,6 +227,15 @@ export class SubEtha {
     return data as T;
   }
 
+  /** Like request(), but sends raw bytes (an upload) instead of JSON. */
+  async requestBytes<T = unknown>(method: string, path: string, bytes: Uint8Array, headers: Record<string, string> = {}): Promise<T> {
+    const r = await this.f(`${this.baseUrl}${path}`, { method, headers: await this.headers({ "content-type": "application/octet-stream", ...headers }), body: bytes as BodyInit });
+    const text = await r.text();
+    const data = text ? (() => { try { return JSON.parse(text); } catch { return { message: text }; } })() : {};
+    if (!r.ok) throw new SubEthaError(r.status, data);
+    return data as T;
+  }
+
   /** Build the envelope that publish() would send (signed/encrypted as configured). */
   async buildEnvelope(topic: string, message: string, o: PublishOptions = {}): Promise<Envelope> {
     let env: Envelope = { topic, message };

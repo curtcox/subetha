@@ -7,9 +7,10 @@ equal terms. The protocol is in [spec/chat.md](https://github.com/curtcox/subeth
 the roadmap (web UI, notifications, reminders, commands, feeds, search) is in
 [CHAT_PLAN.md](https://github.com/curtcox/subetha/blob/main/CHAT_PLAN.md).
 
-Status: workspaces, members, invites, channels, DMs, messages and history are live over REST, the
-CLI and the web app at [subetha.us/chat/](https://subetha.us/chat/). Rich content (an emoji
-picker, custom emoji, uploads), unreads and notifications, policies, commands and feeds come next.
+Status: workspaces, members, invites, channels, DMs, messages, history, files, media players and
+custom emoji are live over REST, the CLI and the web app at
+[subetha.us/chat/](https://subetha.us/chat/). Unreads and notifications, policies, commands and
+feeds come next.
 
 ## Words
 
@@ -36,8 +37,14 @@ invite code; owners and admins hand out codes with **Invite people**.
   reference.
 - **Threads**: reply in a thread from a message's toolbar or its reply count; tick *Also send to
   #channel* to broadcast the reply.
-- **Message actions**: quick reactions, copy link, pin, edit and delete your own (admins can
-  delete any).
+- **Files**: attach with the paperclip, drop files on the composer or paste them; they upload
+  while you type (up to 15 MB each, 10 per message). Images show as thumbnails, audio and video
+  in players that never autoplay (the app grabs a still frame of a video for its poster); other
+  files are download links.
+- **Emoji and reactions**: the emoji button in the composer and **Add reaction** on a message
+  open a picker with search, the full Unicode set by group, and the workspace's custom emoji;
+  members add custom emoji from the picker. Quick reactions sit on every message's toolbar.
+- **Message actions**: copy link, pin, edit and delete your own (admins can delete any).
 - **Permalinks**: a message's time links to it. `/chat/@acme/general` opens a channel,
   `/chat/@acme/general/ID` scrolls to a message, and `/chat/@acme/general/ID?reply=ID` opens its
   thread at a reply. In text, `#general/ID` links a message and `#general` a channel; channels
@@ -54,6 +61,20 @@ invite code; owners and admins hand out codes with **Invite people**.
 ## With the TypeScript SDK
 
 <!-- include: samples/ts/chat.ts#snippet -->
+
+## Files, media and custom emoji
+
+Upload a file (`POST /v1/chat/{ws}/uploads`), then post with it in `attachments` within the hour;
+the relay sniffs the type from the bytes, binds the file to the message, and deletes it with the
+message or when the room's retention ends. Files are served with `Range` support, and images get
+WebP thumbnails with `?w=320` or `?w=640`. Clients add `width`, `height`, `duration` (whole
+seconds) and a video's `poster`. Custom emoji are per workspace and work in messages (`:shipit:`)
+and reactions. See [spec/chat.md §3.6–3.8](https://github.com/curtcox/subetha/blob/main/spec/chat.md#36-files-and-media).
+
+<!-- include: samples/ts/chat-media.ts#snippet -->
+
+Link previews (`GET /v1/chat/{ws}/unfurl?url=…`) are off until operators enable the
+`link_unfurl` mechanism; with them off, the app shows no previews.
 
 ## What the relay guarantees
 
@@ -94,7 +115,9 @@ delivered.
 A post, reply, edit, delete, reaction or pin is a publish plus `chat_event` (the thread, reaction
 and history bookkeeping), paid by the member who sends it. Delivery to the members reading it,
 storage and history pages are paid by the workspace owner. Managing the workspace (channels,
-invites, members) is one API request per call. See [Pricing & billing](pricing.md).
+invites, members) is one API request per call. Each attached file or custom emoji is
+`attachment_upload` for the member who adds it; the workspace owner pays file storage, downloads
+and thumbnails (`chat_thumbnail`). See [Pricing & billing](pricing.md).
 
 ## Limits
 
@@ -103,5 +126,8 @@ invites, members) is one API request per call. See [Pricing & billing](pricing.m
 | Members per workspace | 1,000 (for now) |
 | Channels and DMs per workspace | 500 |
 | Different reactions per message | 50 |
+| File size | 15 MB |
+| Files per message | 10 |
+| Custom emoji per workspace | 500 (PNG, GIF or WebP; 128×128; 256 KB) |
 | History page | 100 messages |
 | Retention | 30 days |

@@ -16,7 +16,7 @@ function io() {
 function server(...bodies: unknown[]) {
   const calls: { method: string; url: string; body: unknown; headers: Record<string, string> }[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
-    calls.push({ method: init.method ?? "GET", url, body: init.body ? JSON.parse(init.body as string) : undefined, headers: init.headers as Record<string, string> });
+    calls.push({ method: init.method ?? "GET", url, body: typeof init.body === "string" ? JSON.parse(init.body) : init.body, headers: init.headers as Record<string, string> });
     return new Response(JSON.stringify(bodies.shift() ?? {}), { status: 200 });
   }));
   return calls;
@@ -106,5 +106,47 @@ describe("subetha chat", () => {
       { url: "POST /v1/chat/acme/channels/general/messages", headers: { "idempotency-key": "k1" } },
       { url: "GET /v1/chat/acme/channels/general/messages?thread=01JD5Z8W3V6X0M3K9Q2T4R7B1C&limit=10", headers: {} },
     ]);
+  });
+
+  it("uploads files and posts them as attachments", async () => {
+    const up = { id: "f1", name: "clip.mp4", type: "video/mp4", size: 3, url: "https://x.test/file/f1/clip.mp4", expires: 9 };
+    const img = { id: "f2", name: "a.png", type: "image/png", size: 4, url: "https://x.test/file/f2/a.png", expires: 9, width: 8, height: 6 };
+    const calls = server(up, img, { id: "01JD0000000000000000000004" }, up);
+    const t = io();
+    const files: Record<string, Uint8Array> = { "/tmp/clip.mp4": new Uint8Array([1, 2, 3]), "/tmp/a.png": new Uint8Array([1, 2, 3, 4]) };
+    const fio = { ...t.io, readFile: async (p: string) => ({ name: p.split("/").pop()!, bytes: files[p]! }) };
+    expect(await main(["chat", "post", "acme/general", "--file", "/tmp/clip.mp4,/tmp/a.png"], fio, async () => { throw new Error("no stdin with --file"); })).toBe(0);
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      "POST https://x.test/v1/chat/acme/uploads?name=clip.mp4",
+      "POST https://x.test/v1/chat/acme/uploads?name=a.png",
+      "POST https://x.test/v1/chat/acme/channels/general/messages",
+    ]);
+    expect(calls[0]!.body).toEqual(new Uint8Array([1, 2, 3]));
+    expect(calls[0]!.headers).toMatchObject({ authorization: "Bearer se_x", "content-type": "application/octet-stream" });
+    expect(calls[2]!.body).toEqual({
+      message: "", content_type: "text/x-subetha-markdown",
+      attachments: [{ name: "clip.mp4", url: up.url, type: "video/mp4", size: 3 }, { name: "a.png", url: img.url, type: "image/png", size: 4, width: 8, height: 6 }],
+    });
+    await main(["chat", "upload", "acme", "/tmp/clip.mp4"], fio, async () => "");
+    expect(t.out).toEqual(["posted 01JD0000000000000000000004", `${up.url}  (video/mp4, 3 bytes; attach within an hour)`]);
+    expect(formatMessage({ ...MSG, attachments: [{ name: "clip.mp4", url: up.url }], reactions: [], reply_count: 0, edited_at: undefined })).toContain("Deployed :rocket: [clip.mp4]");
+    expect(await main(["chat", "upload", "acme", "/tmp/clip.mp4"], { ...t.io }, async () => "")).toBe(2);
+    expect(t.err.at(-1)).toMatch(/filesystem access/);
+  });
+
+  it("manages custom emoji", async () => {
+    const calls = server({ name: "partyparrot", url: "https://x.test/file/e1/partyparrot.gif" }, { emoji: [{ name: "partyparrot", url: "https://x.test/file/e1/partyparrot.gif" }] }, { removed: true });
+    const t = io();
+    const fio = { ...t.io, readFile: async () => ({ name: "p.gif", bytes: new Uint8Array([0x47, 0x49, 0x46]) }) };
+    await main(["chat", "emoji", "add", "acme", ":partyparrot:", "p.gif"], fio, async () => "");
+    await main(["chat", "emoji", "acme"], fio, async () => "");
+    await main(["chat", "emoji", "remove", "acme", "partyparrot"], fio, async () => "");
+    expect(calls.map((c) => `${c.method} ${c.url.replace("https://x.test", "")}`)).toEqual(["PUT /v1/chat/acme/emoji/partyparrot", "GET /v1/chat/acme/emoji", "DELETE /v1/chat/acme/emoji/partyparrot"]);
+    expect(t.out).toEqual(["added :partyparrot:", ":partyparrot:  https://x.test/file/e1/partyparrot.gif", "removed :partyparrot:"]);
+  });
+
+  it("ChatClient needs a byte-capable transport for files", () => {
+    const chat = new ChatClient({ request: async () => ({}) as never });
+    expect(() => chat.upload("acme", { name: "a", bytes: new Uint8Array() })).toThrow(/can't send files/);
   });
 });

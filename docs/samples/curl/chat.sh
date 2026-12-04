@@ -15,6 +15,13 @@ ROOT=$(curl -sS "${H[@]}" -d '{"message":"Disk 91% on db-1 cc @bob"}' "$SUBETHA_
 curl -sS "${H[@]}" -d "{\"message\":\"Cleared old WAL files\",\"thread\":\"$ROOT\"}" "$SUBETHA_URL/v1/chat/me/channels/ops/messages"
 curl -sS "${H[@]}" -X PUT "$SUBETHA_URL/v1/chat/me/channels/ops/messages/$ROOT/reactions/%3Aeyes%3A"
 
+# Files: upload the bytes, then post with the returned file as an attachment.
+FILE=$(curl -sS -H "Authorization: Bearer $SUBETHA_TOKEN" --data-binary @graph.png "$SUBETHA_URL/v1/chat/me/uploads?name=graph.png")
+curl -sS "${H[@]}" -d "{\"message\":\"Disk usage this week\",\"attachments\":[$FILE]}" "$SUBETHA_URL/v1/chat/me/channels/ops/messages"
+# Custom emoji (PNG, GIF or WebP up to 128×128 and 256 KB), then react with it.
+curl -sS -H "Authorization: Bearer $SUBETHA_TOKEN" -X PUT --data-binary @shipit.png "$SUBETHA_URL/v1/chat/me/emoji/shipit"
+curl -sS "${H[@]}" -X PUT "$SUBETHA_URL/v1/chat/me/channels/ops/messages/$ROOT/reactions/%3Ashipit%3A"
+
 # Any ntfy-style publish to a channel topic is a post, attributed to you by the relay.
 curl -sS -H "Authorization: Bearer $SUBETHA_TOKEN" -d "backup finished" "$SUBETHA_URL/@me/c_ops"
 

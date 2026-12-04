@@ -16,18 +16,23 @@ export const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and
   subetha chat channel create WS NAME [--private] [--description D] [--topic-line T]
   subetha chat channel join|leave ROOM | channel add ROOM HANDLE | channel archive ROOM
   subetha chat dm WS HANDLE[,HANDLE…] [MESSAGE]   open (and post to) a DM
-  subetha chat post ROOM [MESSAGE] [--thread ID] [--broadcast] [--plain]
+  subetha chat post ROOM [MESSAGE] [--thread ID] [--broadcast] [--plain] [--file PATH[,PATH…]]
   subetha chat reply ROOM ID [MESSAGE]
   subetha chat history ROOM [--limit N] [--before ID] [--after ID] [--json]
   subetha chat thread ROOM ID [--json]
   subetha chat edit ROOM ID MESSAGE | chat delete ROOM ID
   subetha chat react ROOM ID EMOJI [--remove] | chat pin ROOM ID [--remove]
   subetha chat tail ROOM                         follow a room live (its topic's stream)
+  subetha chat upload WS FILE                     upload a file to attach to a later post
+  subetha chat emoji WS | emoji add WS NAME FILE | emoji remove WS NAME   custom emoji
 
-  MESSAGE defaults to stdin. Messages are SubEtha Markdown unless --plain.`;
+  MESSAGE defaults to stdin (or is empty with --file). Messages are SubEtha Markdown unless --plain.`;
 
 type Flags = Record<string, string | true>;
-interface ChatIo { out: (s: string) => void }
+interface ChatIo {
+  out: (s: string) => void;
+  readFile?: (path: string) => Promise<{ name: string; bytes: Uint8Array }>;
+}
 
 /** Parses ROOM: `acme/general`, `@acme/#general`, `acme/dm:<id>`. */
 export function parseRoom(ref: string | undefined): { ws: string; room: ChatRoom; topic: string } {
@@ -42,7 +47,8 @@ const hhmm = (t: number) => new Date(t * 1000).toISOString().slice(11, 16);
 /** One history line: `[12:03] @bob: Deployed :rocket: (edited) · 2 replies · :tada: 1   01JD…`. */
 export function formatMessage(m: ChatMessage): string {
   const who = m.from?.handle ? `@${m.from.handle}${m.from.kind && m.from.kind !== "human" ? ` [${m.from.kind}]` : ""}` : "?";
-  const body = m.deleted_at !== undefined ? "(message deleted)" : m.enc ? "(encrypted)" : (m.message ?? "").replace(/\n/g, "\n    ");
+  const files = (m.attachments ?? []).map((a) => (a && typeof a === "object" && typeof (a as { name?: unknown }).name === "string" ? `[${(a as { name: string }).name}]` : "")).filter(Boolean).join(" ");
+  const body = m.deleted_at !== undefined ? "(message deleted)" : m.enc ? "(encrypted)" : [(m.message ?? "").replace(/\n/g, "\n    "), files].filter(Boolean).join(" ");
   const bits = [
     m.edited_at !== undefined && m.deleted_at === undefined ? "(edited)" : "",
     m.thread && !m.broadcast ? "" : m.reply_count ? `${m.reply_count} ${m.reply_count === 1 ? "reply" : "replies"}` : "",
@@ -74,6 +80,10 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
   const json = (v: unknown) => io.out(JSON.stringify(v, null, 2));
   const text = async () => (pos.length ? pos.join(" ") : await readStdin());
   const contentType = flags.plain ? "text/plain" as const : undefined;
+  const readFile = async (path: string) => {
+    if (!io.readFile) throw new Error("files need filesystem access");
+    return io.readFile(path);
+  };
   const need = <T>(v: T | undefined, usage: string): T => { if (v === undefined || v === "") throw new Error(`usage: subetha chat ${usage}`); return v; };
   switch (sub) {
     case undefined: case "help":
@@ -143,7 +153,13 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
     case "post": case "reply": {
       const { ws, room } = parseRoom(pos.shift());
       const thread = sub === "reply" ? need(pos.shift(), "reply ROOM ID [MESSAGE]") : str("thread");
-      const m = await chat.post(ws, room, await text(), { ...(thread ? { thread } : {}), broadcast: !!flags.broadcast, contentType, ...(str("idem") ? { idempotencyKey: str("idem") } : {}) });
+      const attachments = [];
+      for (const path of (str("file") ?? "").split(",").filter(Boolean)) {
+        const u = await chat.upload(ws, await readFile(path));
+        attachments.push({ name: u.name, url: u.url, type: u.type, size: u.size, ...(u.width ? { width: u.width, height: u.height } : {}) });
+      }
+      const message = attachments.length && !pos.length ? "" : await text();
+      const m = await chat.post(ws, room, message, { ...(thread ? { thread } : {}), broadcast: !!flags.broadcast, contentType, ...(attachments.length ? { attachments } : {}), ...(str("idem") ? { idempotencyKey: str("idem") } : {}) });
       io.out(flags.json ? JSON.stringify(m) : `posted ${m.id}`);
       return 0;
     }
@@ -191,6 +207,30 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
       await new Promise<void>(() => {
         client.subscribe(topic, (e) => io.out(flags.json ? JSON.stringify(e) : envLine(e)), { since: str("since"), autoAck: false });
       });
+      return 0;
+    }
+    case "upload": {
+      const ws = need(pos.shift(), "upload WS FILE");
+      const u = await chat.upload(ws, await readFile(need(pos.shift(), "upload WS FILE")));
+      io.out(flags.json ? JSON.stringify(u) : `${u.url}  (${u.type}, ${u.size} bytes; attach within an hour)`);
+      return 0;
+    }
+    case "emoji": {
+      const action = pos[0] === "add" || pos[0] === "remove" ? pos.shift() : undefined;
+      const ws = need(pos.shift(), "emoji WS | emoji add WS NAME FILE | emoji remove WS NAME");
+      if (action === "add") {
+        const name = need(pos.shift(), "emoji add WS NAME FILE"), file = await readFile(need(pos.shift(), "emoji add WS NAME FILE"));
+        const e = await chat.addEmoji(ws, name, file.bytes);
+        io.out(flags.json ? JSON.stringify(e) : `added :${e.name}:`);
+      } else if (action === "remove") {
+        const name = need(pos.shift(), "emoji remove WS NAME");
+        await chat.removeEmoji(ws, name);
+        io.out(`removed :${name.replace(/^:|:$/g, "")}:`);
+      } else {
+        const { emoji } = await chat.emoji(ws);
+        if (flags.json) json(emoji);
+        else for (const e of emoji) io.out(`:${e.name}:  ${e.url}`);
+      }
       return 0;
     }
     default:

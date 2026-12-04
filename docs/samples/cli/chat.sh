@@ -16,4 +16,7 @@ npx subetha chat thread me/ops 01JD5Z8W3V6X0M3K9Q2T4R7B1C
 npx subetha chat react me/ops 01JD5Z8W3V6X0M3K9Q2T4R7B1C :eyes:
 echo "multi-line\nnotes" | npx subetha chat post me/general
 npx subetha chat dm me bob "got a minute?"
+npx subetha chat post me/ops "Dashboard after the fix" --file before.png,after.png
+npx subetha chat emoji add me shipit shipit.gif     # custom emoji (PNG, GIF or WebP, ≤ 128×128)
+npx subetha chat react me/ops 01JD5Z8W3V6X0M3K9Q2T4R7B1C :shipit:
 npx subetha chat tail me/ops                          # live (Ctrl-C to stop)

@@ -4,6 +4,16 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **SubEtha Chat, Phase 3: rich content** ([docs](docs/chat.md#files-media-and-custom-emoji); [spec/chat.md](spec/chat.md) §3.6–3.8; [CHAT_PLAN.md](CHAT_PLAN.md)).
+  - **Files**: `POST /v1/chat/{ws}/uploads` stores a pending file (15 MB; type sniffed from the bytes); a post naming it in `attachments` (up to 10) binds it to the message, which it then lives and is purged with. Attachments gain media hints `width`, `height`, `duration` (whole seconds) and `poster` (all SDKs' schema, OpenAPI). `attachment_upload` is charged per attachment.
+  - **Serving**: `/file/…` answers `Range` requests (206/416) so players can seek, and `?w=320|640` returns a WebP thumbnail of an image (Cloudflare Images binding `IMAGES`, cached in R2, `chat_thumbnail`); SVG is always a download. Thumbnails are deleted with their files.
+  - **Custom emoji** per workspace (`GET`/`PUT`/`DELETE /v1/chat/{ws}/emoji/{name}`; PNG, GIF or WebP up to 128×128 and 256 KB; 500 per workspace; not guests or bots; names can't shadow system shortcodes), deleted with the workspace.
+  - **System emoji set** in `@subetha/sdk/chat` (`emojiForShortcode`, `searchSystemEmoji`, `isSystemShortcode`): 1,911 Unicode emoji with 3,368 Slack, GitHub and Emojibase shortcodes, generated from emojibase-data (MIT).
+  - **Link previews** (`GET /v1/chat/{ws}/unfurl`): Open Graph/Twitter/HTML metadata with SSRF guards (public http(s) hosts on standard ports, redirects re-checked, 5 s, 512 KB) and a KV cache; off (`403`) unless `CHAT_LINK_UNFURL=on`, pending the `link_unfurl` consent flow.
+  - **Web app**: attach files with the paperclip, drag-and-drop or paste (they upload while you type, shown as chips); images as thumbnails, audio and video in players that never autoplay, with a poster frame the app grabs from the video; an emoji picker (search, groups, custom emoji) in the composer and for reactions; adding custom emoji from the picker; custom emoji in messages, reactions and autocomplete; link previews when the relay offers them (text only, no external images). Fixed: Enter pressed just as the completion list opened could send a half-typed reference; with the list open, Enter now always picks from it.
+  - **SDK and CLI**: `ChatClient.upload`, `emoji`, `addEmoji`, `removeEmoji`, `unfurl`; `SubEtha.requestBytes`; `subetha chat upload`, `post --file`, `emoji [add|remove]`.
+  - Tests: relay `chat-media.test.ts`, the `chat-media.ts` docs sample, CLI and app unit tests, and Playwright: upload a video and react with a custom emoji.
+
 - **SubEtha Chat, Phase 2: the web app** at `/chat/` ([docs](docs/chat.md#in-the-browser); `apps/chat`, Preact + signals + CodeMirror 6, built by Vite into the site's assets; [CHAT_PLAN.md](CHAT_PLAN.md)).
   - Sign in with an API token, or through the console (devicebasedauth.org or a token there), which now returns to the chat page that sent you. Create your workspace or join one with an invite code; owners and admins make codes in the app.
   - Sidebar with workspaces, public and private channels (join, leave, create) and DMs (open by handle); channel and thread panes with day dividers, grouped messages, older pages, and live updates over the topic's WebSocket (JSON stream fallback). Edits, deletes, reactions and pins refresh the message in place.

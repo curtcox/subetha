@@ -1,6 +1,7 @@
 // The system emoji set (CHAT_PLAN §3.5): Unicode emoji with Slack/GitHub/Emojibase shortcodes,
-// generated from emojibase-data (MIT) by scripts/emoji-data.mjs. Renderers resolve `:name:` to
-// a workspace's custom emoji first, then this set (spec/chat.md §4.3).
+// generated from emojibase-data (MIT; see emoji-data.LICENSE) by scripts/emoji-data.mjs.
+// Renderers resolve `:name:` to a workspace's custom emoji first, then this set
+// (spec/chat.md §4.3).
 import data from "./emoji-data.json" with { type: "json" };
 
 export const EMOJI_GROUPS = data.groups as readonly string[];

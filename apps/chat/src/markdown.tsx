@@ -2,7 +2,7 @@
 // rendered as text nodes, so nothing in a message becomes HTML (§4.3).
 import type { ComponentChildren } from "preact";
 import { parse, type Block, type Inline } from "@subetha/sdk/chat";
-import { EMOJI } from "./emoji.ts";
+import { emojiView, unknownShortcode, type CustomEmoji } from "./emoji.ts";
 import { internalRoute, routePath } from "./route.ts";
 
 export interface RenderContext {
@@ -14,6 +14,10 @@ export interface RenderContext {
   handles: Set<string>;
   self?: string;
   origin: string;
+  /** The workspace's custom emoji (they win over system emoji of the same name). */
+  emoji: CustomEmoji;
+  /** Called with shortcodes nothing knows, so the app can refetch the custom emoji list. */
+  onUnknownEmoji?: (name: string) => void;
 }
 
 const KEYWORDS = new Set(["here", "channel", "everyone"]);
@@ -59,12 +63,38 @@ function inlines(ctx: RenderContext, nodes: Inline[]): ComponentChildren[] {
       case "channel": return channelChip(ctx, n.name, n.workspace, undefined, i);
       case "message_ref": return channelChip(ctx, n.channel, n.workspace, n.id, i);
       case "emoji": {
-        const e = EMOJI[n.name];
-        return e ? <span key={i} class="emoji" title={`:${n.name}:`}>{e}</span> : `:${n.name}:`;
+        if (unknownShortcode(n.name, ctx.emoji)) ctx.onUnknownEmoji?.(n.name);
+        return <Emoji key={i} code={`:${n.name}:`} custom={ctx.emoji} />;
       }
       case "break": return <br key={i} />;
     }
   });
+}
+
+/** An emoji: a custom emoji's image, a system emoji, or the `:shortcode:` as written. */
+export function Emoji({ code, custom }: { code: string; custom: CustomEmoji }) {
+  const v = emojiView(code, custom);
+  if (v.kind === "custom") return <img class="emoji custom" src={v.url} alt={`:${v.name}:`} title={`:${v.name}:`} draggable={false} />;
+  return v.name ? <span class="emoji" title={`:${v.name}:`}>{v.text}</span> : <>{v.text}</>;
+}
+
+/** The first outside web link in a message, for a link preview. */
+export function firstLink(text: string, origin: string): string | null {
+  const walk = (nodes: Inline[]): string | null => {
+    for (const n of nodes) {
+      if ((n.type === "autolink" || n.type === "link") && /^https?:\/\//i.test(n.url) && !internalRoute(n.url, origin) && !n.url.startsWith(origin + "/")) return n.url;
+      if ("children" in n && Array.isArray(n.children)) { const u = walk(n.children as Inline[]); if (u) return u; }
+    }
+    return null;
+  };
+  const inBlocks = (bs: Block[]): string | null => {
+    for (const b of bs) {
+      const u = b.type === "paragraph" ? walk(b.children) : b.type === "quote" ? inBlocks(b.children) : b.type === "list" ? b.items.map(walk).find(Boolean) ?? null : null;
+      if (u) return u;
+    }
+    return null;
+  };
+  return inBlocks(parse(text).children);
 }
 
 function blocks(ctx: RenderContext, nodes: Block[]): ComponentChildren[] {

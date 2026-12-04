@@ -11,11 +11,16 @@ import { fileURLToPath } from "node:url";
 const require = createRequire(import.meta.url);
 const pkg = require("emojibase-data/package.json");
 const compact = require("emojibase-data/en/compact.json");
+const presentation = new Map(require("emojibase-data/en/data.json").map((e) => [e.hexcode, e.type]));
 const groupsMeta = require("emojibase-data/meta/groups.json");
 const sets = ["iamcal", "github", "emojibase"].map((s) => require(`emojibase-data/en/shortcodes/${s}.json`));
 
 const NAME = /^[a-z0-9_+-]{1,64}$/;
 const valid = (n) => NAME.test(n) && !/^\d+$/.test(n);
+// Emojibase writes every emoji with U+FE0F; Unicode's fully-qualified form drops it for emoji
+// that already default to emoji presentation (👍 is U+1F44D alone), so the text matches what
+// people type and paste.
+const qualified = (e) => (presentation.get(e.hexcode) === 1 && !e.hexcode.includes("FE0F") && e.unicode.endsWith("\uFE0F") ? e.unicode.slice(0, -1) : e.unicode);
 const list = (v) => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
 
 const groupNames = Object.entries(groupsMeta.groups).filter(([, n]) => n !== "component").map(([i, n]) => [Number(i), n]);
@@ -30,7 +35,7 @@ for (const e of [...compact].sort((a, b) => (a.order ?? 1e9) - (b.order ?? 1e9))
   if (!names.length) continue;
   for (const n of names) taken.add(n);
   const tags = (e.tags ?? []).filter((t) => !names.includes(t)).slice(0, 6);
-  out.push([e.unicode, groupIndex.get(e.group), names, tags]);
+  out.push([qualified(e), groupIndex.get(e.group), names, tags]);
 }
 
 const data = {

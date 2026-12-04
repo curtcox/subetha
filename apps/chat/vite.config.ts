@@ -11,6 +11,8 @@ export default defineConfig({
     emptyOutDir: true,
     target: "es2022",
     sourcemap: false,
+    // CodeMirror plus the system emoji set (~150 KB of JSON) make one ~560 KB chunk (~170 KB gzipped).
+    chunkSizeWarningLimit: 700,
   },
   // `pnpm --filter @subetha/chat dev` proxies the API to a local relay (wrangler dev on :8787).
   server: {

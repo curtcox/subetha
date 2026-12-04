@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ChatChannel, ChatMember, ChatMessage } from "@subetha/sdk/chat";
 import { completeReference, permalinkReference } from "../src/composer.tsx";
-import { emojiText, searchEmoji } from "../src/emoji.ts";
+import { emojiText, emojiView, searchEmoji, unknownShortcode } from "../src/emoji.ts";
+import { firstLink } from "../src/markdown.tsx";
+import { fitWithin, formatDuration, formatSize, kindOf, relayFile } from "../src/media.ts";
 import { bumpReplies, groupsWith, merge, replace, upsert, viewOf } from "../src/messages.ts";
 import { internalRoute, parseRoute, roomTopic, routePath } from "../src/route.ts";
 
@@ -70,13 +72,14 @@ describe("message lists", () => {
 describe("composer", () => {
   const member = (handle: string, name: string | null = null): ChatMember => ({ account: `acct_${handle}`, handle, name, role: "member", kind: "human", agent: null, joined_at: 0 });
   const channel = (name: string, priv = false): ChatChannel => ({ name, topic: `@acme/c_${name}`, private: priv, description: "", topic_line: "", guidelines: "", created_by: null, created_at: 0, archived: false, member: true, member_count: 1 });
-  const data = { ws: "acme", members: [member("alice", "Alice"), member("bob")], channels: [channel("general"), channel("ops", true)] };
+  const data = { ws: "acme", members: [member("alice", "Alice"), member("bob")], channels: [channel("general"), channel("ops", true)], emoji: new Map([["tacocat", "https://x.test/file/e1/tacocat.png"]]) };
 
   it("completes @members, #channels and :emoji:", () => {
     expect(completeReference("hi @al", data)).toMatchObject({ from: 3, options: [{ label: "@alice", apply: "@alice ", detail: "Alice" }] });
     expect(completeReference("@", data)!.options.map((o) => o.label)).toEqual(["@alice", "@bob", "@here", "@channel", "@everyone"]);
     expect(completeReference("see #o", data)).toMatchObject({ from: 4, options: [{ label: "#ops", detail: "private" }] });
-    expect(completeReference(":ta", data)!.options[0]).toMatchObject({ label: ":tada:", detail: "🎉" });
+    expect(completeReference(":ta", data)!.options[0]).toMatchObject({ label: ":tacocat:", detail: "custom" });
+    expect(completeReference(":tad", data)!.options[0]).toMatchObject({ label: ":tada:", detail: "🎉" });
     expect(completeReference(":t", data)).toBeNull();
     expect(completeReference("mail bob@al", data)).toBeNull();
     expect(completeReference("issue a#b", data)).toBeNull();
@@ -99,6 +102,48 @@ describe("emoji", () => {
     expect(emojiText(":tada:")).toBe("🎉");
     expect(emojiText(":nope-not-here:")).toBe(":nope-not-here:");
     expect(emojiText("👍")).toBe("👍");
-    expect(searchEmoji("thumbs").map((e) => e.name)).toEqual(["thumbsup", "thumbsdown"]);
+    expect(searchEmoji("thumbs").map((e) => e.name)).toEqual(["+1", "-1"]);
+    expect(searchEmoji("party", new Map([["partyparrot", "u"], ["parrot", "v"]])).map((e) => e.name).slice(0, 2)).toEqual(["partyparrot", "partying_face"]);
+  });
+
+  it("prefers custom emoji and spots unknown shortcodes", () => {
+    const custom = new Map([["shipit", "https://x.test/file/e2/shipit.gif"], ["rocket", "https://x.test/file/e3/rocket.png"]]);
+    expect(emojiView(":shipit:", custom)).toEqual({ kind: "custom", name: "shipit", url: "https://x.test/file/e2/shipit.gif" });
+    expect(emojiView(":rocket:", custom)).toMatchObject({ kind: "custom" });
+    expect(emojiView(":rocket:")).toEqual({ kind: "text", text: "🚀", name: "rocket" });
+    expect(unknownShortcode("shipit", custom)).toBe(false);
+    expect(unknownShortcode("smile", custom)).toBe(false);
+    expect(unknownShortcode("brand_new", custom)).toBe(true);
+  });
+});
+
+describe("media", () => {
+  it("formats and classifies", () => {
+    expect(formatSize(512)).toBe("512 B");
+    expect(formatSize(2048)).toBe("2.0 KB");
+    expect(formatSize(3 * 1024 * 1024)).toBe("3.0 MB");
+    expect(formatDuration(65)).toBe("1:05");
+    expect(formatDuration(3723)).toBe("1:02:03");
+    expect(kindOf("video/webm")).toBe("video");
+    expect(kindOf("application/pdf")).toBe("file");
+    expect(fitWithin(800, 400, 128)).toEqual({ width: 128, height: 64 });
+    expect(fitWithin(20, 10, 128)).toEqual({ width: 20, height: 10 });
+  });
+
+  it("shows only this relay's files inline", () => {
+    const o = "https://x.test";
+    expect(relayFile("https://x.test/file/abc/a.png", o)).toBe(true);
+    expect(relayFile("https://evil.test/file/abc/a.png", o)).toBe(false);
+    expect(relayFile("https://x.test/elsewhere/a.png", o)).toBe(false);
+    expect(relayFile(undefined, o)).toBe(false);
+  });
+
+  it("finds the first outside link for a preview", () => {
+    const o = "https://x.test";
+    expect(firstLink("see https://example.com/a and https://b.test", o)).toBe("https://example.com/a");
+    expect(firstLink("[docs](https://docs.example.com) ok", o)).toBe("https://docs.example.com");
+    expect(firstLink("internal https://x.test/chat/@acme/general only", o)).toBeNull();
+    expect(firstLink("> quoted https://q.example.com", o)).toBe("https://q.example.com");
+    expect(firstLink("`https://code.example.com`", o)).toBeNull();
   });
 });

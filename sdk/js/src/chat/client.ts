@@ -6,6 +6,8 @@ import { CHAT_MARKDOWN } from "./events.ts";
 /** Anything with SubEtha's request(): a `SubEtha` client. */
 export interface ChatTransport {
   request<T = unknown>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T>;
+  /** Raw-body requests (uploads and custom emoji). */
+  requestBytes?<T = unknown>(method: string, path: string, bytes: Uint8Array, headers?: Record<string, string>): Promise<T>;
 }
 
 export type ChatRole = "owner" | "admin" | "member" | "guest" | "bot";
@@ -25,6 +27,10 @@ export interface ChatMessage {
   reactions: { emoji: string; count: number; accounts: string[] }[]; pinned_by?: string; pinned_at?: number;
 }
 export interface ChatHistory { messages: ChatMessage[]; has_more: boolean }
+/** A file uploaded for a message not yet posted; pass `{ url, name, type, size }` (plus media fields) in `attachments`. */
+export interface ChatUpload { id: string; name: string; type: string; size: number; url: string; expires: number; width?: number; height?: number }
+export interface ChatEmoji { name: string; url: string; type: string; created_by: string | null; created_at: number }
+export interface ChatPreview { url: string; title?: string; description?: string; site_name?: string; image?: string; /** Why there is no preview (cached for an hour). */ unavailable?: string }
 
 /** A channel (`{ channel: "general" }`) or a DM (`{ dm: "<26 base32>" }`) in a workspace. */
 export type ChatRoom = { channel: string } | { dm: string };
@@ -53,6 +59,10 @@ export class ChatClient {
   private readonly t: ChatTransport;
   constructor(transport: ChatTransport) {
     this.t = transport;
+  }
+  private bytes<T>(method: string, path: string, bytes: Uint8Array, type?: string): Promise<T> {
+    if (!this.t.requestBytes) throw new Error("this transport can't send files");
+    return this.t.requestBytes<T>(method, path, bytes, type ? { "content-type": type } : {});
   }
 
   // workspaces
@@ -112,6 +122,18 @@ export class ChatClient {
   pin(ws: string, room: ChatRoom, id: string) { return this.t.request<Envelope>("PUT", `${roomPath(ws, room)}/messages/${seg(id)}/pin`); }
   unpin(ws: string, room: ChatRoom, id: string) { return this.t.request<Envelope>("DELETE", `${roomPath(ws, room)}/messages/${seg(id)}/pin`); }
   message(ws: string, room: ChatRoom, id: string) { return this.t.request<ChatMessage>("GET", `${roomPath(ws, room)}/messages/${seg(id)}`); }
+  // files and media (spec/chat.md §3.6)
+  /** Uploads a file to attach to a message; post it within an hour with `attachments: [upload]`. */
+  upload(ws: string, file: { name: string; bytes: Uint8Array; type?: string }) {
+    return this.bytes<ChatUpload>("POST", `/v1/chat/${wsSeg(ws)}/uploads?name=${seg(file.name)}`, file.bytes, file.type);
+  }
+  emoji(ws: string) { return this.t.request<{ emoji: ChatEmoji[] }>("GET", `/v1/chat/${wsSeg(ws)}/emoji`); }
+  /** Adds a custom emoji: a PNG, GIF or WebP image, at most 128×128 and 256 KB. */
+  addEmoji(ws: string, name: string, bytes: Uint8Array, type?: string) { return this.bytes<ChatEmoji>("PUT", `/v1/chat/${wsSeg(ws)}/emoji/${seg(name.replace(/^:|:$/g, ""))}`, bytes, type); }
+  removeEmoji(ws: string, name: string) { return this.t.request<{ removed: true }>("DELETE", `/v1/chat/${wsSeg(ws)}/emoji/${seg(name.replace(/^:|:$/g, ""))}`); }
+  /** A link preview, if the relay offers them (403 otherwise). */
+  unfurl(ws: string, url: string) { return this.t.request<ChatPreview>("GET", `/v1/chat/${wsSeg(ws)}/unfurl?url=${seg(url)}`); }
+
   history(ws: string, room: ChatRoom, o: { before?: string; after?: string; thread?: string; limit?: number } = {}) {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(o)) if (v !== undefined) q.set(k, String(v));
