@@ -78,6 +78,16 @@ export interface Env {
   APNS_RELAY_SECRET?: string; // sent as x-relay-secret when APNS_ENDPOINT is gateways/apns-relay
   LXMF_GATEWAY_URL?: string;
   LXMF_GATEWAY_SECRET?: string;
+  MQTT_GATEWAY_URL?: string;
+  MQTT_GATEWAY_SECRET?: string;
+  MESHTASTIC_GATEWAY_URL?: string;
+  MESHTASTIC_GATEWAY_SECRET?: string;
+  TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_WEBHOOK_SECRET?: string;
+  /** Telegram Bot API base URL (default https://api.telegram.org); tests can override. */
+  TELEGRAM_API_BASE?: string;
+  MATRIX_HOMESERVER_URL?: string;
+  MATRIX_ACCESS_TOKEN?: string;
   SLACK_CLIENT_ID?: string;
   SLACK_CLIENT_SECRET?: string;
   INBOUND_EMAIL_DOMAIN?: string; // in.subetha.us

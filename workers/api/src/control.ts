@@ -14,6 +14,11 @@ import { topicStub } from "./durable/topic.ts";
 import { ApiError, unwrap } from "./errors.ts";
 import { EMAIL_RE, sendEmail } from "./delivery/email.ts";
 import { verifySlackSignature } from "./delivery/slack.ts";
+import { discordUrlProblem, maskDiscordUrl } from "./delivery/discord.ts";
+import { sendTelegramMessage, TELEGRAM_ADDR_RE, TELEGRAM_BOT_TOKEN_RE, verifyTelegramSecret } from "./delivery/telegram.ts";
+import { MATRIX_ROOM_RE, matrixHomeserverOrigin } from "./delivery/matrix.ts";
+import { isValidMqttTopic } from "./delivery/mqtt.ts";
+import { MESHTASTIC_ADDR_RE } from "./delivery/meshtastic.ts";
 import { chatUrlProblem, isChatFormat, maskChatUrl, CHAT_FORMATS } from "./delivery/chat-webhooks.ts";
 import { ackToken, fetchInboundMedia, makeCall, sendSms, sendWhatsApp, smsSegments, verifyTwilioSignature, voiceMinutes, voiceTwiml } from "./delivery/twilio.ts";
 import { DEST_PRICES_KEY, destUnitPrice, INTL_COUNTRIES, phoneCountry, type DestinationPrices } from "./delivery/destinations.ts";
@@ -35,7 +40,7 @@ type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 const VERIFY_TTL_MS = 30 * 60_000;
 const MAX_PENDING_VERIFICATIONS = 5;
 const NEEDS_CODE: Transport[] = ["email", "sms", "voice", "whatsapp"];
-const CREATABLE: Transport[] = ["email", "sms", "voice", "whatsapp", "webhook", "webpush", "apns", "fcm", "lxmf"];
+const CREATABLE: Transport[] = ["email", "sms", "voice", "whatsapp", "webhook", "discord", "telegram", "matrix", "mqtt", "webpush", "apns", "fcm", "lxmf", "meshtastic"];
 
 export interface EndpointRecord { id: string; account_id: string; kind: Transport; address: string; config: string; verify_code_hash: string | null; verify_attempts: number; verified_at: number | null; created_at: number; owner_device?: string | null }
 
@@ -57,25 +62,41 @@ export function assertPublicWebhook(address: string, baseUrl: string) {
 
 export function validateAddress(kind: Transport, address: unknown): string {
   if (typeof address !== "string" || !address) throw new ApiError("bad_request", "address is required");
-  const normalized = kind === "whatsapp" && address.toLowerCase().startsWith("whatsapp:") ? address.slice(9) : address;
+  const normalized = kind === "whatsapp" && address.toLowerCase().startsWith("whatsapp:")
+    ? address.slice(9)
+    : kind === "meshtastic" ? address.toLowerCase()
+    : address;
+  if (kind === "discord") {
+    const problem = discordUrlProblem(normalized);
+    if (problem) throw new ApiError("bad_request", problem);
+    return normalized;
+  }
   const ok =
     kind === "email" ? EMAIL_RE.test(normalized) :
     kind === "sms" || kind === "voice" || kind === "whatsapp" ? phoneCountry(normalized) !== null :
     kind === "webhook" ? /^https:\/\/[^\s/]+(\/\S*)?$/.test(normalized) :
+    kind === "telegram" ? TELEGRAM_ADDR_RE.test(normalized) :
+    kind === "matrix" ? MATRIX_ROOM_RE.test(normalized) :
+    kind === "mqtt" ? isValidMqttTopic(normalized) :
     kind === "webpush" ? (() => { try { const s = JSON.parse(normalized); return /^https:\/\//.test(s.endpoint) && typeof s.keys?.p256dh === "string" && typeof s.keys?.auth === "string"; } catch { return false; } })() :
     kind === "apns" ? /^[0-9a-f]{64,200}$/i.test(normalized) :
     kind === "fcm" ? /^[\w:.-]{20,4096}$/.test(normalized) :
     kind === "lxmf" ? /^[0-9a-f]{32}$/i.test(normalized) :
+    kind === "meshtastic" ? MESHTASTIC_ADDR_RE.test(normalized) :
     false;
   if (!ok) throw new ApiError("bad_request", kind === "sms" || kind === "voice" || kind === "whatsapp" ? `unsupported phone number: use E.164 (+…) for the US or one of ${Object.keys(INTL_COUNTRIES).join(", ")}; premium-rate and non-geographic numbers are not served` : `invalid ${kind} address`);
   return normalized;
 }
 
 const maskAddress = (kind: string, a: string) =>
-  kind === "email" ? a.replace(/^(.).*(@.*)$/, "$1…$2") : kind === "sms" || kind === "voice" || kind === "whatsapp" ? a.slice(0, 2) + "…" + a.slice(-4) : kind === "webpush" ? "(browser)" : a.length > 40 ? a.slice(0, 37) + "…" : a;
+  kind === "email" ? a.replace(/^(.).*(@.*)$/, "$1…$2")
+  : kind === "sms" || kind === "voice" || kind === "whatsapp" ? a.slice(0, 2) + "…" + a.slice(-4)
+  : kind === "discord" ? maskDiscordUrl(a)
+  : kind === "webpush" ? "(browser)"
+  : a.length > 40 ? a.slice(0, 37) + "…" : a;
 
 export function publicEndpoint(e: EndpointRecord) {
-  const cfg = JSON.parse(e.config || "{}") as { name?: string; inbound_topic?: string; credential_id?: string; format?: string; secret?: unknown; mode?: string; target?: unknown };
+  const cfg = JSON.parse(e.config || "{}") as { name?: string; inbound_topic?: string; credential_id?: string; format?: string; secret?: unknown; mode?: string; target?: unknown; homeserver?: string; qos?: number; retain?: boolean };
   return {
     id: e.id, kind: e.kind, address: cfg.format === "cronly" ? "https://cronly.org/hook/…" : isChatFormat(cfg.format) ? maskChatUrl(e.address) : maskAddress(e.kind, e.address), verified: !!e.verified_at, created_at: e.created_at,
     ...(isChatFormat(cfg.format) || cfg.format === "cronly" ? { format: cfg.format } : {}),
@@ -83,6 +104,9 @@ export function publicEndpoint(e: EndpointRecord) {
     ...(cfg.name ? { name: cfg.name } : {}),
     ...(cfg.inbound_topic ? { inbound_topic: cfg.inbound_topic } : {}),
     ...(cfg.credential_id ? { credential_id: cfg.credential_id } : {}),
+    ...(cfg.homeserver ? { homeserver: cfg.homeserver } : {}),
+    ...(e.kind === "mqtt" && cfg.qos !== undefined ? { qos: cfg.qos } : {}),
+    ...(e.kind === "mqtt" && cfg.retain !== undefined ? { retain: cfg.retain } : {}),
     // A devicebasedauth.org device's own Web Push endpoint (subetha:notify).
     ...(e.owner_device ? { owner_device: e.owner_device } : {}),
   };
@@ -246,7 +270,10 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     if (device) return createDeviceEndpoint(c, device);
     const accountId = requireAdmin(p);
     return await idempotent(c, accountId, async () => {
-      const body = (await c.req.json()) as { kind?: Transport; address?: string; name?: string; credential_id?: string; format?: string; secret?: unknown };
+      const body = (await c.req.json()) as {
+        kind?: Transport; address?: string; name?: string; credential_id?: string; format?: string; secret?: unknown;
+        bot_token?: unknown; homeserver?: unknown; access_token?: unknown; qos?: unknown; retain?: unknown;
+      };
       const kind = body.kind!;
       if (!CREATABLE.includes(kind)) throw new ApiError("bad_request", kind === "slack" ? "Slack endpoints are created by installing the Slack app (GET /v1/slack/install)" : `kind must be one of ${CREATABLE.join(", ")}`);
       const address = validateAddress(kind, body.address);
@@ -269,6 +296,36 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
       const now = Date.now();
       const id = `ep_${ulid()}`;
       const config: Record<string, unknown> = { name: body.name ?? "" };
+      if (body.bot_token !== undefined) {
+        if (kind !== "telegram") throw new ApiError("bad_request", "bot_token applies to telegram endpoints only");
+        if (typeof body.bot_token !== "string" || !TELEGRAM_BOT_TOKEN_RE.test(body.bot_token)) throw new ApiError("bad_request", "invalid Telegram bot_token");
+        config.bot_token = body.bot_token;
+      }
+      if (body.homeserver !== undefined || body.access_token !== undefined) {
+        if (kind !== "matrix") throw new ApiError("bad_request", "homeserver and access_token apply to matrix endpoints only");
+        if (body.homeserver !== undefined) {
+          if (typeof body.homeserver !== "string") throw new ApiError("bad_request", "invalid Matrix homeserver URL");
+          const origin = matrixHomeserverOrigin(body.homeserver);
+          if (!origin) throw new ApiError("bad_request", "Matrix homeserver must be an https:// origin without path, query, or credentials");
+          assertPublicWebhook(origin, c.env.BASE_URL);
+          config.homeserver = origin;
+        }
+        if (body.access_token !== undefined) {
+          if (typeof body.access_token !== "string" || body.access_token.length < 10 || body.access_token.length > 4096) throw new ApiError("bad_request", "invalid Matrix access_token");
+          config.access_token = body.access_token;
+        }
+      }
+      if (body.qos !== undefined || body.retain !== undefined) {
+        if (kind !== "mqtt") throw new ApiError("bad_request", "qos and retain apply to mqtt endpoints only");
+        if (body.qos !== undefined) {
+          if (body.qos !== 0 && body.qos !== 1 && body.qos !== 2) throw new ApiError("bad_request", "mqtt qos must be 0, 1, or 2");
+          config.qos = body.qos;
+        }
+        if (body.retain !== undefined) {
+          if (typeof body.retain !== "boolean") throw new ApiError("bad_request", "mqtt retain must be a boolean");
+          config.retain = body.retain;
+        }
+      }
       if (body.credential_id !== undefined) {
         if (kind !== "apns" && kind !== "fcm") throw new ApiError("bad_request", "credential_id applies to apns and fcm endpoints only");
         if (typeof body.credential_id !== "string" || !body.credential_id) throw new ApiError("bad_request", "invalid credential_id");
@@ -329,7 +386,7 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
       cfg.name = body.name;
     }
     if (body.inbound_topic !== undefined) {
-      if (e.kind !== "sms" && e.kind !== "whatsapp") throw new ApiError("bad_request", "inbound_topic applies to sms and whatsapp endpoints only");
+      if (e.kind !== "sms" && e.kind !== "whatsapp" && e.kind !== "telegram") throw new ApiError("bad_request", "inbound_topic applies to sms, whatsapp, and telegram endpoints only");
       if (body.inbound_topic === null) delete cfg.inbound_topic;
       else {
         if (typeof body.inbound_topic !== "string" || !isTopic(body.inbound_topic)) throw new ApiError("invalid_topic");
@@ -700,6 +757,68 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
       });
       if (!r.ok) console.warn("slack inbound publish failed", r.error);
     })());
+    return c.json({ ok: true });
+  });
+
+  // ---------------- Telegram inbound webhook ----------------
+  app.post("/v1/hooks/telegram", async (c) => {
+    if (!verifyTelegramSecret(c.env.TELEGRAM_WEBHOOK_SECRET, c.req.header("x-telegram-bot-api-secret-token") ?? null)) {
+      throw new ApiError("unauthorized", "bad Telegram webhook secret");
+    }
+    const upd = (await c.req.json()) as {
+      update_id?: number;
+      message?: { message_id?: number; chat?: { id?: number | string }; from?: { id?: number; username?: string }; text?: string };
+      channel_post?: { message_id?: number; chat?: { id?: number | string }; from?: { id?: number; username?: string }; text?: string };
+    };
+    const msg = upd.message ?? upd.channel_post;
+    const chatId = msg?.chat?.id !== undefined ? String(msg.chat.id) : "";
+    const text = (msg?.text ?? "").trim();
+    if (!chatId || !text) return c.json({ ok: true });
+    if (/^\/start(?:\s|$)/i.test(text)) {
+      if (c.env.TELEGRAM_BOT_TOKEN) {
+        await sendTelegramMessage(
+          c.env,
+          c.env.TELEGRAM_BOT_TOKEN,
+          chatId,
+          `Your SubEtha Telegram chat id is <code>${chatId}</code>. Add it as a Telegram endpoint at subetha.us/console.`,
+        ).catch(() => {});
+      }
+      return c.json({ ok: true });
+    }
+    const ep = await c.env.DB.prepare(
+      "SELECT * FROM endpoints WHERE kind = 'telegram' AND address = ? AND verified_at IS NOT NULL ORDER BY json_extract(config, '$.inbound_topic') IS NULL, created_at LIMIT 1",
+    ).bind(chatId).first<EndpointRecord>();
+    if (!ep) return c.json({ ok: true });
+    const ackMatch = /^\/?ack\s+([0-9a-z]{26})$/i.exec(text);
+    if (ackMatch) {
+      const topics = await c.env.DB.prepare(
+        "SELECT DISTINCT s.topic FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id WHERE e.kind = 'telegram' AND e.address = ? AND e.verified_at IS NOT NULL",
+      ).bind(chatId).all<{ topic: string }>();
+      for (const r of topics.results) await topicStub(c.env, r.topic).ack(ackMatch[1]!, "telegram");
+      return c.json({ ok: true });
+    }
+    const cfg = JSON.parse(ep.config || "{}") as { inbound_topic?: string };
+    if (!cfg.inbound_topic) return c.json({ ok: true });
+    const price = actionPriceMicros(PRICES, "inbound_telegram", await accountTier(c.env, ep.account_id));
+    const updateKey = String(upd.update_id ?? msg?.message_id ?? ulid());
+    const charge = await accountStub(c.env, ep.account_id).charge(price, `intg:${updateKey}`, null, {}, true, "sku=inbound_telegram");
+    if (!charge.ok) return c.json({ ok: true });
+    emitMetric(c.env, { accountId: ep.account_id, event: "inbound_telegram", transport: "telegram", sku: "inbound_telegram", revenueMicros: price, providerCostMicros: estimatedCostMicros("inbound_telegram", 1), units: 1 });
+    const r = await topicStub(c.env, cfg.inbound_topic).publish({
+      envelope: {
+        topic: cfg.inbound_topic,
+        message: text.slice(0, 4096),
+        tags: ["telegram"],
+        telegram_from: msg?.from?.username ? `@${msg.from.username}` : chatId,
+      } as never,
+      caller: { accountId: ep.account_id, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null },
+      autoCreateOwner: null,
+      idempotencyKey: `telegram:${updateKey}`,
+      bodyHash: updateKey,
+      dryRun: false,
+      route: { mode: "any", maxCost: null, deny: ["telegram"], allow: null },
+    });
+    if (!r.ok) console.warn("telegram inbound publish failed", r.error);
     return c.json({ ok: true });
   });
 }

@@ -190,10 +190,15 @@ app.get("/v1/status", async (c) => {
     apns: !!(e.DELIVERY && e.APNS_KEY_P8),
     email: !!(e.DELIVERY && (e.EMAIL || e.SES_ACCESS_KEY_ID)),
     slack: !!(e.DELIVERY && e.SLACK_CLIENT_ID),
+    discord: !!e.DELIVERY,
+    telegram: !!(e.DELIVERY && e.TELEGRAM_BOT_TOKEN),
+    matrix: !!(e.DELIVERY && e.MATRIX_HOMESERVER_URL && e.MATRIX_ACCESS_TOKEN),
+    mqtt: !!(e.DELIVERY && e.MQTT_GATEWAY_URL),
     sms: !!(e.DELIVERY && e.TWILIO_ACCOUNT_SID) && !circuit,
     voice: !!(e.DELIVERY && e.TWILIO_ACCOUNT_SID) && !circuit,
     whatsapp: !!(e.DELIVERY && e.TWILIO_ACCOUNT_SID && e.TWILIO_WHATSAPP_FROM) && !circuit,
     lxmf: !!(e.DELIVERY && e.LXMF_GATEWAY_URL),
+    meshtastic: !!(e.DELIVERY && e.MESHTASTIC_GATEWAY_URL),
   };
   const ok = d1.ok && kv.ok;
   return c.json({ ok, environment: e.ENVIRONMENT, components: { d1, kv, queue: { ok: !!e.DELIVERY }, attachments: { ok: !!e.FILES } }, transports, telephony_circuit: circuit ?? null, time: Math.floor(Date.now() / 1000) }, ok ? 200 : 503);

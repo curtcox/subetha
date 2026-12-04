@@ -1292,16 +1292,25 @@ paths:
               type: object
               required: [kind, address]
               properties:
-                kind: { enum: [email, sms, voice, whatsapp, webhook, webpush, apns, fcm, lxmf] }
+                kind: { enum: [email, sms, voice, whatsapp, webhook, discord, telegram, matrix, mqtt, webpush, apns, fcm, lxmf, meshtastic] }
                 address:
                   type: string
                   description: |
                     email address; E.164 phone number (US or opted-in country); `https://` URL;
+                    Discord webhook URL (`https://discord.com/api/webhooks/<id>/<token>`);
+                    Telegram numeric chat id or `@channel` username;
+                    Matrix room id (`!room:server`); MQTT topic name (no wildcards);
                     Web Push subscription JSON (`{"endpoint":…,"keys":{"p256dh":…,"auth":…}}`);
-                    APNs device token (hex); FCM registration token; LXMF destination hash (32 hex).
+                    APNs device token (hex); FCM registration token; LXMF destination hash (32 hex);
+                    Meshtastic node id (`!a1b2c3d4`) or broadcast channel (`channel:0`..`channel:7`).
                 name: { type: string }
                 format: { enum: [json, cronly, teams, google_chat], description: "webhook only: json (default), cronly (signed JSON with a Cronly trigger secret), teams or google_chat." }
                 secret: { type: string, writeOnly: true, description: "cronly format only: subetha_secret from the Cronly trigger. Never returned." }
+                bot_token: { type: string, writeOnly: true, description: "telegram only: optional BYO Telegram Bot API token (`<id>:<secret>`). Never returned." }
+                homeserver: { type: string, description: "matrix only: optional BYO Matrix homeserver `https://` origin." }
+                access_token: { type: string, writeOnly: true, description: "matrix only: optional BYO Matrix access token. Never returned." }
+                qos: { type: integer, enum: [0, 1, 2], description: "mqtt only: publish QoS (default 1)." }
+                retain: { type: boolean, description: "mqtt only: publish retain flag (default false)." }
                 credential_id:
                   type: string
                   description: Optional BYO push credential id (`pcred_…`) for `apns` or `fcm` endpoints.
@@ -2574,6 +2583,23 @@ paths:
         "200":
           description: OK (or the url_verification challenge).
         "401": { $ref: "#/components/responses/Error" }
+  /v1/hooks/telegram:
+    post:
+      tags: [hooks]
+      operationId: telegramWebhook
+      summary: Telegram Bot API webhook (/start chat id helper, /ack <id>, and inbound messages)
+      security: []
+      parameters:
+        - { name: X-Telegram-Bot-Api-Secret-Token, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: OK.
+        "401": { $ref: "#/components/responses/Error" }
   /v1/hooks/clerk:
     post:
       tags: [hooks]
@@ -3201,8 +3227,11 @@ components:
         verified: { type: boolean }
         created_at: { type: integer }
         name: { type: string }
-        inbound_topic: { type: string, description: "SMS endpoints: the topic that texts from this number publish to." }
+        inbound_topic: { type: string, description: "SMS, WhatsApp, and Telegram endpoints: the topic that inbound messages publish to." }
         credential_id: { type: string, description: "APNs/FCM endpoints: pinned BYO push credential id." }
+        homeserver: { type: string, description: "Matrix endpoints: BYO homeserver origin." }
+        qos: { type: integer, enum: [0, 1, 2], description: "MQTT endpoints: publish QoS." }
+        retain: { type: boolean, description: "MQTT endpoints: publish retain flag." }
         owner_device: { type: string, description: "A devicebasedauth.org device's own Web Push endpoint (`dba:<id>`, subetha:notify)." }
 
     DeviceEndpoint:
