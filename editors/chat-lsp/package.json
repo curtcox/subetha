@@ -1,0 +1,34 @@
+{
+  "name": "@subetha/chat-lsp",
+  "version": "0.0.1",
+  "description": "subetha-chat-lsp: a language server for SubEtha Chat messages (completion, hover, links, diagnostics).",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "subetha-chat-lsp": "./bin/subetha-chat-lsp.js"
+  },
+  "exports": {
+    ".": "./src/server.ts"
+  },
+  "files": [
+    "bin",
+    "dist"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@subetha/sdk": "workspace:*",
+    "vscode-languageserver": "9.0.1",
+    "vscode-languageserver-textdocument": "1.0.12"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.0",
+    "vscode-jsonrpc": "8.2.0"
+  }
+}

@@ -255,3 +255,18 @@ button.link.opt { color: var(--mention); }
 .chip.off { color: var(--muted); }
 .chip.opt { color: var(--mention); border-color: var(--mention); }
 .chip.forbid { color: var(--bad); border-color: var(--bad); }
+
+/* Integrations (spec/chat.md §9) */
+.integrations { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.integrations li { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+.integrations li.disabled { opacity: .6; }
+.panel-body .row { flex-wrap: wrap; }
+.link.danger { color: var(--bad); }
+.revealed { border: 1px solid var(--accent); border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.revealed p { margin: 0; }
+.secret-row { display: flex; gap: 8px; align-items: center; max-width: 100%; }
+.secret-row code { overflow-wrap: anywhere; font-size: 12px; }
+.secret-row .fmt { font-size: 12px; min-width: 70px; color: var(--muted); }
+.hook-form { display: flex; flex-direction: column; gap: 6px; max-width: 480px; }
+.hook-form label { display: flex; flex-direction: column; gap: 2px; }
+.hook-form label:has(input[type=checkbox]) { flex-direction: row; align-items: center; gap: 6px; }

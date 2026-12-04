@@ -105,6 +105,24 @@ export interface ChatCommandResult {
 }
 export type ChatWhen = { at: number | string; in_s?: never } | { in_s: number; at?: never };
 
+/** A feed of a room, a thread or your notifications (spec/chat.md §9.1). */
+export interface ChatFeed {
+  id: string; scope: "room" | "thread" | "inbox"; channel?: string; dm?: string; thread?: string; title: string;
+  created_by: string | null; created_at: number; last_read_at: number | null; revoked: boolean;
+}
+export type ChatFeedFormat = "rss" | "atom" | "json";
+/** A webhook of a channel (spec/chat.md §9.2). */
+export interface ChatWebhook {
+  id: string; direction: "incoming" | "outgoing"; name: string; channel: string; bot: string | null;
+  url?: string; format?: "subetha" | "slack"; kinds?: ("post" | "reply")[]; triggers?: string[];
+  created_by: string | null; created_at: number; last_at: number | null; last_status: string | null; failures: number; disabled: boolean;
+}
+export type ChatWebhookDef =
+  | { direction: "incoming"; channel: string; name?: string; bot?: string }
+  | { direction: "outgoing"; channel: string; url: string; name?: string; bot?: string; format?: "subetha" | "slack"; kinds?: ("post" | "reply")[]; triggers?: string[] };
+export interface ChatCompletionItem { label: string; insert: string; detail?: string; description?: string; url?: string }
+export interface ChatCompletions { kind: "mention" | "channel" | "emoji" | "command" | null; query?: string; start?: number; end?: number; items: ChatCompletionItem[] }
+
 export interface PostOptions {
   thread?: string;
   broadcast?: boolean;
@@ -282,6 +300,36 @@ export class ChatClient {
   respond(ws: string, name: string, commandId: string, message: string, o: { visibility?: "ephemeral" | "in_channel"; contentType?: "text/plain" | "text/x-subetha-markdown"; idempotencyKey?: string } = {}) {
     return this.t.request<{ id: string; command: string; visibility: "ephemeral" | "in_channel" }>("POST", `/v1/chat/${wsSeg(ws)}/commands/${seg(name.replace(/^\//, ""))}/responses/${seg(commandId)}`,
       { message, visibility: o.visibility ?? "ephemeral", content_type: o.contentType ?? CHAT_MARKDOWN }, idem(o.idempotencyKey));
+  }
+
+  // feeds and webhooks (spec/chat.md §9)
+  /**
+   * Makes a feed URL for a room, a thread (`thread`: its first message's id) or your
+   * notifications (`{ scope: "inbox" }`). The token, in the URLs, is shown only now.
+   */
+  createFeed(ws: string, o: { channel?: string; dm?: string; thread?: string; scope?: "room" | "thread" | "inbox"; title?: string }) {
+    return this.t.request<ChatFeed & { token: string; urls: Record<ChatFeedFormat, string> }>("POST", `/v1/chat/${wsSeg(ws)}/feeds`, o);
+  }
+  /** Your feeds (admins: everyone's with `all`). */
+  feeds(ws: string, o: { all?: boolean } = {}) { return this.t.request<{ feeds: ChatFeed[] }>("GET", `/v1/chat/${wsSeg(ws)}/feeds${o.all ? "?all=1" : ""}`); }
+  revokeFeed(ws: string, id: string) { return this.t.request<ChatFeed>("DELETE", `/v1/chat/${wsSeg(ws)}/feeds/${seg(id)}`); }
+  /**
+   * Adds a webhook to a channel. Incoming: the result's `url` takes Slack-format payloads (shown
+   * only now). Outgoing: the result's `secret` signs each delivery (shown only now).
+   */
+  createWebhook(ws: string, def: ChatWebhookDef) { return this.t.request<ChatWebhook & { url?: string; token?: string; secret?: string }>("POST", `/v1/chat/${wsSeg(ws)}/webhooks`, def); }
+  webhooks(ws: string, channel?: string) { return this.t.request<{ webhooks: ChatWebhook[] }>("GET", `/v1/chat/${wsSeg(ws)}/webhooks${channel ? `?channel=${seg(channel)}` : ""}`); }
+  /** Changes a webhook; `rotate: true` issues a new URL (incoming) or secret (outgoing). */
+  updateWebhook(ws: string, id: string, patch: Partial<Omit<Extract<ChatWebhookDef, { direction: "outgoing" }>, "direction" | "channel">> & { disabled?: boolean; rotate?: boolean }) {
+    return this.t.request<ChatWebhook & { url?: string; token?: string; secret?: string }>("PATCH", `/v1/chat/${wsSeg(ws)}/webhooks/${seg(id)}`, patch);
+  }
+  deleteWebhook(ws: string, id: string) { return this.t.request<{ deleted: true }>("DELETE", `/v1/chat/${wsSeg(ws)}/webhooks/${seg(id)}`); }
+
+  /** Completions for what's typed: `q` like `#gen`, `@al`, `:tad` or `/dep`, or a draft and the cursor's offset. */
+  complete(ws: string, q: string | { text: string; offset: number }, o: { limit?: number } = {}) {
+    const p = new URLSearchParams(typeof q === "string" ? { q } : { text: q.text, offset: String(q.offset) });
+    if (o.limit) p.set("limit", String(o.limit));
+    return this.t.request<ChatCompletions>("GET", `/v1/chat/${wsSeg(ws)}/complete?${p}`);
   }
 
   history(ws: string, room: ChatRoom, o: { before?: string; after?: string; thread?: string; limit?: number } = {}) {

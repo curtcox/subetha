@@ -3786,6 +3786,262 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/feeds:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    post:
+      tags: [chat]
+      operationId: chatCreateFeed
+      summary: Make a feed of a room, a thread or your inbox
+      description: |
+        RSS 2.0, Atom 1.0 and JSON Feed URLs with a read-only token for one room (spec/chat.md §9.1).
+        The token and URLs are shown only in this answer. The feed reads as you, so it stops when you
+        lose access. Needs the `feeds` mechanism; at most 50 per member.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scope: { type: string, enum: [room, thread, inbox], default: room }
+                channel: { type: string }
+                dm: { type: string }
+                thread: { type: string, description: The thread's first message (scope thread). }
+                title: { type: string, maxLength: 80 }
+      responses:
+        "201":
+          description: The feed, with its token and URLs.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ChatFeed"
+                  - type: object
+                    properties:
+                      token: { type: string, pattern: "^sfeed_[a-z2-7]{32}$" }
+                      urls: { type: object, properties: { rss: { type: string }, atom: { type: string }, json: { type: string } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    get:
+      tags: [chat]
+      operationId: chatListFeeds
+      summary: Your feeds (admins, every member's with all=1)
+      parameters:
+        - { name: all, in: query, required: false, schema: { type: string, enum: ["1"] } }
+      responses:
+        "200":
+          description: The feeds (without tokens).
+          content:
+            application/json:
+              schema: { type: object, properties: { feeds: { type: array, items: { $ref: "#/components/schemas/ChatFeed" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/feeds/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - { name: id, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [chat]
+      operationId: chatRevokeFeed
+      summary: Revoke a feed (yours, or any as an admin)
+      responses:
+        "200":
+          description: The revoked feed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatFeed" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/feeds/{token}/{format}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - { name: token, in: path, required: true, schema: { type: string, pattern: "^sfeed_[a-z2-7]{32}$" } }
+      - { name: format, in: path, required: true, schema: { type: string, enum: [rss, atom, json, rss.xml, atom.xml, json.json] } }
+    get:
+      tags: [chat]
+      operationId: chatReadFeed
+      summary: Read a feed
+      description: |
+        The newest 50 posts and replies, newest first, as RSS 2.0, Atom 1.0 or JSON Feed 1.1. The
+        token in the path is the credential. `ETag` and `If-None-Match` are supported;
+        `Cache-Control: private, max-age=60`.
+      security: [{}]
+      responses:
+        "200":
+          description: The feed document.
+          content:
+            application/rss+xml: { schema: { type: string } }
+            application/atom+xml: { schema: { type: string } }
+            application/feed+json: { schema: { type: object } }
+        "304": { description: Not modified. }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/webhooks:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    post:
+      tags: [chat]
+      operationId: chatCreateWebhook
+      summary: Add an incoming or outgoing webhook to a channel
+      description: |
+        The channel's creator or an admin (spec/chat.md §9.2). Incoming hooks need the
+        `incoming_webhooks` mechanism and answer with their `url` once; outgoing ones need
+        `outgoing_webhooks` and answer with their signing `secret` once. At most 100 per workspace.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChatWebhookDef" }
+      responses:
+        "201":
+          description: The webhook, with its URL (incoming) or secret (outgoing).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ChatWebhook"
+                  - type: object
+                    properties:
+                      token: { type: string, description: Incoming only. }
+                      secret: { type: string, description: Outgoing only (whsec_…). }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    get:
+      tags: [chat]
+      operationId: chatListWebhooks
+      summary: Webhooks (of one channel with channel=)
+      parameters:
+        - { name: channel, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: The webhooks (without URLs' tokens or secrets).
+          content:
+            application/json:
+              schema: { type: object, properties: { webhooks: { type: array, items: { $ref: "#/components/schemas/ChatWebhook" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/webhooks/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - { name: id, in: path, required: true, schema: { type: string } }
+    patch:
+      tags: [chat]
+      operationId: chatUpdateWebhook
+      summary: Change, disable, enable or rotate a webhook
+      description: "`rotate` issues a new URL (incoming) or secret (outgoing), shown once. Enabling clears the failure count."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                bot: { type: string }
+                disabled: { type: boolean }
+                rotate: { type: boolean }
+                url: { type: string }
+                format: { type: string, enum: [subetha, slack] }
+                kinds: { type: array, items: { type: string, enum: [post, reply] } }
+                triggers: { type: array, items: { type: string } }
+      responses:
+        "200":
+          description: The webhook.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatWebhook" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatDeleteWebhook
+      summary: Remove a webhook
+      responses:
+        "200":
+          description: Removed.
+          content:
+            application/json:
+              schema: { type: object, properties: { deleted: { type: boolean } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/hooks/{token}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - { name: token, in: path, required: true, schema: { type: string, pattern: "^shook_[a-z2-7]{32}$" } }
+    post:
+      tags: [chat]
+      operationId: chatIncomingWebhook
+      summary: Post through an incoming webhook (Slack-compatible)
+      description: |
+        Takes a Slack incoming-webhook payload — JSON, or a form with `payload` — or SubEtha's
+        `{message, content_type}`, and posts it to the hook's channel as its bot. `text` (mrkdwn),
+        `blocks` and `attachments` are converted to SubEtha Markdown; `thread_ts` (a message id)
+        makes a reply. Answers in plain text like Slack: `ok`, or `invalid_payload`, `no_text`,
+        `no_service`, `no_active_hooks`, `action_prohibited`, `channel_is_archived`,
+        `rate_limited`. Honors `Idempotency-Key`.
+      security: [{}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text: { type: string }
+                blocks: { type: array, items: { type: object } }
+                attachments: { type: array, items: { type: object } }
+                thread_ts: { type: string }
+                message: { type: string }
+                content_type: { type: string, enum: [text/x-subetha-markdown, text/plain] }
+          application/x-www-form-urlencoded:
+            schema: { type: object, properties: { payload: { type: string, description: The JSON payload. } } }
+      responses:
+        "200": { description: Posted., content: { text/plain: { schema: { type: string, const: ok } } } }
+        "400": { description: "invalid_payload or no_text", content: { text/plain: { schema: { type: string } } } }
+        "403": { description: "no_active_hooks, action_prohibited or posting_to_channel_denied", content: { text/plain: { schema: { type: string } } } }
+        "404": { description: no_service, content: { text/plain: { schema: { type: string } } } }
+        "410": { description: channel_is_archived, content: { text/plain: { schema: { type: string } } } }
+        "429": { description: rate_limited, content: { text/plain: { schema: { type: string } } } }
+  /v1/chat/{ws}/complete:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatComplete
+      summary: Complete a mention, channel, emoji or command
+      description: |
+        For editors and the language server (spec/chat.md §9.3). `q` is the token so far (`#gen`,
+        `@al`, `:tad`, `/dep`, `#@other/gen`); or `text` and `offset` find the token at a position in
+        a draft (nothing inside code).
+      parameters:
+        - { name: q, in: query, required: false, schema: { type: string } }
+        - { name: text, in: query, required: false, schema: { type: string, maxLength: 20000 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200":
+          description: The completions.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kind: { type: [string, "null"], enum: [mention, channel, emoji, command, null] }
+                  query: { type: string }
+                  start: { type: integer }
+                  end: { type: integer }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        label: { type: string }
+                        insert: { type: string }
+                        detail: { type: string }
+                        description: { type: string }
+                        url: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/me/scheduled:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -4846,6 +5102,49 @@ components:
         bot: { type: string, description: The member handle that answers. }
         channel: { type: [string, "null"], description: Limit the command to this channel. }
         rotate_secret: { type: boolean }
+    ChatFeed:
+      type: object
+      properties:
+        id: { type: string }
+        scope: { type: string, enum: [room, thread, inbox] }
+        channel: { type: string }
+        dm: { type: string }
+        thread: { type: string }
+        title: { type: string }
+        created_by: { type: [string, "null"], description: The member's handle. }
+        created_at: { type: integer }
+        last_read_at: { type: [integer, "null"] }
+        revoked: { type: boolean }
+    ChatWebhookDef:
+      type: object
+      required: [direction, channel]
+      properties:
+        direction: { type: string, enum: [incoming, outgoing] }
+        channel: { type: string }
+        name: { type: string, maxLength: 80 }
+        bot: { type: string, description: The member handle it posts as (default you). }
+        url: { type: string, description: "Outgoing: https on a public host." }
+        format: { type: string, enum: [subetha, slack], default: subetha, description: "Outgoing: SubEtha JSON or Slack's outgoing-webhook form." }
+        kinds: { type: array, items: { type: string, enum: [post, reply] }, description: "Outgoing: which messages (default both)." }
+        triggers: { type: array, maxItems: 10, items: { type: string, maxLength: 40 }, description: "Outgoing: only messages whose first word starts with one of these." }
+    ChatWebhook:
+      type: object
+      properties:
+        id: { type: string }
+        direction: { type: string, enum: [incoming, outgoing] }
+        name: { type: string }
+        channel: { type: string }
+        bot: { type: [string, "null"] }
+        url: { type: string, description: "Outgoing: the target. Incoming: the hook's URL, only when created or rotated." }
+        format: { type: string, enum: [subetha, slack] }
+        kinds: { type: array, items: { type: string } }
+        triggers: { type: array, items: { type: string } }
+        created_by: { type: [string, "null"] }
+        created_at: { type: integer }
+        last_at: { type: [integer, "null"] }
+        last_status: { type: [string, "null"] }
+        failures: { type: integer }
+        disabled: { type: boolean }
     ChatCommand:
       type: object
       properties:

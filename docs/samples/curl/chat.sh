@@ -40,3 +40,9 @@ curl -sS "${H[@]}" -X PUT -d '{"mechanisms":{"user_commands":"allow","webhook_co
 curl -sS "${H[@]}" -X PUT -d '{"description":"Deploy the app","handler":{"type":"webhook","url":"https://ci.example.com/slack/deploy"},"bot":"me"}' "$SUBETHA_URL/v1/chat/me/commands/deploy"
 curl -sS "${H[@]}" -d '{"text":"/deploy prod"}' "$SUBETHA_URL/v1/chat/me/channels/ops/commands"
 # Later answers: POST the invocation's response_url (no credential needed), like Slack's.
+
+# An incoming webhook (spec/chat.md §9.2): POST it exactly what you'd send Slack.
+HOOK=$(curl -sS "${H[@]}" -d '{"direction":"incoming","channel":"ops","name":"CI"}' "$SUBETHA_URL/v1/chat/me/webhooks" | jq -r .url)
+curl -sS -H 'Content-Type: application/json' -d '{"text":"Build *passed* for <https://ci.example.com/42|build 42>"}' "$HOOK"   # ok
+# A feed of #ops (§9.1): its URLs carry a read-only token, so a feed reader needs nothing else.
+curl -sS "${H[@]}" -d '{"channel":"ops"}' "$SUBETHA_URL/v1/chat/me/feeds" | jq .urls

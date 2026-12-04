@@ -2,7 +2,7 @@
 // call the actions; nothing else talks to the relay.
 import { batch, computed, signal } from "@preact/signals";
 import { SubEtha, type Envelope, type Subscription } from "@subetha/sdk";
-import { ChatClient, parseCommandLine, type ChatChannel, type ChatCommand, type ChatCommandResult, type SystemCommand, type ChatDm, type ChatEmoji, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatUpload, type MechanismState } from "@subetha/sdk/chat";
+import { ChatClient, parseCommandLine, type ChatChannel, type ChatCommand, type ChatCommandResult, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
 import type { Attachment } from "@subetha/sdk";
 import { bumpReplies, merge, replace, upsert, viewOf } from "./messages.ts";
 import { parseRoute, roomKey, roomTopic, routePath, sameRoom, type Route } from "./route.ts";
@@ -54,7 +54,7 @@ export const inboxTopic = signal<string | null>(null);
 export const threadFollowing = signal<boolean | null>(null);
 export const reminders = signal<ChatReminder[]>([]);
 /** A side panel in place of the room: the viewer's reminders, or where their notifications go. */
-export type Panel = null | "reminders" | "notifications" | "policy";
+export type Panel = null | "reminders" | "notifications" | "policy" | "integrations";
 export const panel = signal<Panel>(null);
 /** The workspace's policy as the viewer sees it, and the open channel's (spec/chat.md §6). */
 export const wsPolicy = signal<ChatPolicy | null>(null);
@@ -224,7 +224,7 @@ async function applyRoute(r: Route, force = false) {
 async function openWorkspace(ws: string) {
   closeLive();
   closeInbox();
-  batch(() => { room.value = null; thread.value = null; unreads.value = new Map(); inboxTopic.value = null; reminders.value = []; panel.value = null; wsPolicy.value = null; roomPolicy.value = null; ephemerals.value = []; commands.value = { registered: [], system: [] }; });
+  batch(() => { room.value = null; thread.value = null; unreads.value = new Map(); inboxTopic.value = null; reminders.value = []; panel.value = null; wsPolicy.value = null; roomPolicy.value = null; feeds.value = null; webhooks.value = null; revealed.value = null; ephemerals.value = []; commands.value = { registered: [], system: [] }; });
   const c = api();
   const [info, channels, dms, members, emoji] = await Promise.all([c.workspace(ws), c.channels(ws), c.dms(ws), c.members(ws), c.emoji(ws).catch(() => ({ emoji: [] }))]);
   batch(() => {
@@ -445,7 +445,7 @@ async function openRoom(ws: string, r: ChatRoom, around?: string) {
   closeLive();
   const key = roomKey(ws, r);
   room.value = { ws, room: r, messages: [], hasMore: false, hasNewer: false, loading: true, live: false };
-  roomPolicy.value = null;
+  roomPolicy.value = null; webhooks.value = null;
   void loadPolicy();
   const isMember = "dm" in r || !!workspace.value?.channels.find((c) => c.name === r.channel)?.member;
   if (!isMember) {
@@ -892,6 +892,7 @@ export function openPanel(p: Panel) {
   if (p === "reminders") void loadReminders();
   if (p === "policy" || p === "notifications") void loadPolicy();
   if (p === "policy") void loadPolicyAudit();
+  if (p === "integrations") void loadIntegrations();
 }
 
 // ---------- policies (spec/chat.md §6): the relay decides; the app explains ----------
@@ -995,4 +996,82 @@ export async function routeInbox(endpointId: string, afterS: number, minPriority
 export async function unrouteInbox(id: string): Promise<boolean> {
   if (!se) return false;
   try { await se.deleteSubscription(id); return true; } catch (e) { fail(e); return false; }
+}
+
+// ---------- integrations (spec/chat.md §9): feeds and webhooks ----------
+
+/** Your feeds in the open workspace, and the open channel's webhooks. */
+export const feeds = signal<ChatFeed[] | null>(null);
+export const webhooks = signal<ChatWebhook[] | null>(null);
+/** A secret the relay shows once: a new feed's URLs, an incoming hook's URL, an outgoing hook's signing secret. */
+export interface Revealed { kind: "feed" | "incoming" | "outgoing"; id: string; urls?: Partial<Record<ChatFeedFormat, string>>; url?: string; secret?: string }
+export const revealed = signal<Revealed | null>(null);
+
+export async function loadIntegrations() {
+  const w = workspace.value;
+  if (!w) return;
+  const ch = openChannel();
+  try {
+    const [f, h] = await Promise.all([api().feeds(w.ws), ch && currentChannel.value?.member ? api().webhooks(w.ws, ch) : Promise.resolve(null)]);
+    if (workspace.value?.ws !== w.ws) return;
+    batch(() => { feeds.value = f.feeds; webhooks.value = h?.webhooks ?? null; });
+  } catch (e) { fail(e); }
+}
+
+/** A feed of the open room, the open thread, or your inbox. */
+export async function createFeed(scope: "room" | "thread" | "inbox") {
+  const w = workspace.value, r = room.value;
+  if (!w) return;
+  try {
+    const at = r && scope !== "inbox" ? ("channel" in r.room ? { channel: r.room.channel } : { dm: r.room.dm }) : {};
+    const t = scope === "thread" ? thread.value?.root : undefined;
+    if (scope === "thread" && !t) return;
+    const f = await api().createFeed(w.ws, { ...at, scope, ...(t ? { thread: t } : {}) });
+    revealed.value = { kind: "feed", id: f.id, urls: f.urls };
+    await loadIntegrations();
+  } catch (e) { fail(e); }
+}
+
+export async function revokeFeed(id: string) {
+  const w = workspace.value;
+  if (!w) return;
+  try {
+    await api().revokeFeed(w.ws, id);
+    if (revealed.value?.id === id) revealed.value = null;
+    say("Feed revoked");
+    await loadIntegrations();
+  } catch (e) { fail(e); }
+}
+
+export async function createWebhook(def: ChatWebhookDef) {
+  const w = workspace.value;
+  if (!w) return false;
+  try {
+    const h = await api().createWebhook(w.ws, def);
+    revealed.value = def.direction === "incoming" ? { kind: "incoming", id: h.id, url: h.url } : { kind: "outgoing", id: h.id, secret: h.secret };
+    await loadIntegrations();
+    return true;
+  } catch (e) { fail(e); return false; }
+}
+
+export async function setWebhook(id: string, patch: { disabled?: boolean; rotate?: boolean }) {
+  const w = workspace.value;
+  if (!w) return;
+  try {
+    const h = await api().updateWebhook(w.ws, id, patch);
+    if (patch.rotate) revealed.value = h.direction === "incoming" ? { kind: "incoming", id: h.id, url: h.url } : { kind: "outgoing", id: h.id, secret: h.secret };
+    else say(patch.disabled ? "Webhook disabled" : "Webhook enabled");
+    await loadIntegrations();
+  } catch (e) { fail(e); }
+}
+
+export async function deleteWebhook(id: string) {
+  const w = workspace.value;
+  if (!w) return;
+  try {
+    await api().deleteWebhook(w.ws, id);
+    if (revealed.value?.id === id) revealed.value = null;
+    say("Webhook deleted");
+    await loadIntegrations();
+  } catch (e) { fail(e); }
 }

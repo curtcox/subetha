@@ -93,6 +93,11 @@ export interface ChatActivity {
   mentions: string[];
   text: string;
   time: number;
+  /** Posts and replies (unencrypted): the message as written, for outgoing webhooks. */
+  message?: string;
+  content_type?: string;
+  /** Mechanisms the message turned off for itself. */
+  deny?: string[];
 }
 
 /** A response stored on a command topic, handed to the workspace to deliver (spec/chat.md §3.5). */

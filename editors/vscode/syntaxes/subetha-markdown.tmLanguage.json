@@ -1,0 +1,283 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "SubEtha Markdown",
+  "scopeName": "text.subetha-markdown",
+  "comment": "SubEtha Markdown (spec/chat.md §4): blocks, inline formatting, @mentions, #channels, message references, :emoji: and a leading /command.",
+  "patterns": [
+    {
+      "include": "#command"
+    },
+    {
+      "include": "#fence"
+    },
+    {
+      "include": "#quote"
+    },
+    {
+      "include": "#list"
+    },
+    {
+      "include": "#inline"
+    }
+  ],
+  "repository": {
+    "command": {
+      "comment": "A /command, only at the very start of the message.",
+      "match": "\\A(/)([a-z][a-z0-9_-]{0,30}[a-z0-9]|[a-z])(?=\\s|$)",
+      "captures": {
+        "0": {
+          "name": "keyword.control.command.subetha-markdown"
+        },
+        "1": {
+          "name": "punctuation.definition.command.subetha-markdown"
+        }
+      }
+    },
+    "fence": {
+      "name": "markup.fenced_code.block.subetha-markdown",
+      "begin": "^ {0,3}(```)([A-Za-z0-9_+.#-]{0,32})[ \\t]*$",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.markdown.subetha-markdown"
+        },
+        "2": {
+          "name": "fenced_code.block.language.subetha-markdown"
+        }
+      },
+      "end": "^ {0,3}(```)[ \\t]*$",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.markdown.subetha-markdown"
+        }
+      },
+      "contentName": "markup.raw.block.subetha-markdown"
+    },
+    "quote": {
+      "name": "markup.quote.subetha-markdown",
+      "begin": "^ {0,3}(>) ?",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.quote.begin.subetha-markdown"
+        }
+      },
+      "while": "^ {0,3}(>) ?",
+      "whileCaptures": {
+        "1": {
+          "name": "punctuation.definition.quote.begin.subetha-markdown"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#inline"
+        }
+      ]
+    },
+    "list": {
+      "match": "^ {0,3}([-*+]|\\d{1,9}[.)])(?=[ \\t])",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.list.begin.subetha-markdown"
+        }
+      }
+    },
+    "inline": {
+      "patterns": [
+        {
+          "include": "#escape"
+        },
+        {
+          "include": "#code"
+        },
+        {
+          "include": "#link"
+        },
+        {
+          "include": "#autolink"
+        },
+        {
+          "include": "#strong"
+        },
+        {
+          "include": "#strike"
+        },
+        {
+          "include": "#em"
+        },
+        {
+          "include": "#broadcast"
+        },
+        {
+          "include": "#mention"
+        },
+        {
+          "include": "#message-ref"
+        },
+        {
+          "include": "#channel"
+        },
+        {
+          "include": "#emoji"
+        }
+      ]
+    },
+    "escape": {
+      "name": "constant.character.escape.subetha-markdown",
+      "match": "\\\\[!-/:-@\\[-`{-~]"
+    },
+    "code": {
+      "name": "markup.inline.raw.subetha-markdown",
+      "match": "(`+)(?!`)(.+?)(?<!`)(\\1)(?!`)",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.raw.subetha-markdown"
+        },
+        "3": {
+          "name": "punctuation.definition.raw.subetha-markdown"
+        }
+      }
+    },
+    "link": {
+      "match": "(\\[)((?:\\\\.|[^\\]\\\\])+)(\\])(\\()((?:https?://|mailto:|subetha:)[^\\s)]*)(\\))",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.link.title.begin.subetha-markdown"
+        },
+        "2": {
+          "name": "string.other.link.title.subetha-markdown",
+          "patterns": [
+            {
+              "include": "#escape"
+            },
+            {
+              "include": "#code"
+            },
+            {
+              "include": "#strong"
+            },
+            {
+              "include": "#strike"
+            },
+            {
+              "include": "#em"
+            },
+            {
+              "include": "#emoji"
+            }
+          ]
+        },
+        "3": {
+          "name": "punctuation.definition.link.title.end.subetha-markdown"
+        },
+        "4": {
+          "name": "punctuation.definition.metadata.subetha-markdown"
+        },
+        "5": {
+          "name": "markup.underline.link.subetha-markdown"
+        },
+        "6": {
+          "name": "punctuation.definition.metadata.subetha-markdown"
+        }
+      }
+    },
+    "autolink": {
+      "name": "markup.underline.link.subetha-markdown",
+      "match": "(?<![A-Za-z0-9])[Hh][Tt][Tt][Pp][Ss]?://[^\\s<>]*[^\\s<>.,:;!?'\")]"
+    },
+    "strong": {
+      "name": "markup.bold.subetha-markdown",
+      "begin": "(?<![A-Za-z0-9])(\\*\\*)(?=\\S)",
+      "end": "(?<=\\S)(\\*\\*)(?![A-Za-z0-9])|$",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.bold.subetha-markdown"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#inline-in-emphasis"
+        }
+      ]
+    },
+    "strike": {
+      "name": "markup.strikethrough.subetha-markdown",
+      "begin": "(?<![A-Za-z0-9~])(~~)(?=\\S)",
+      "end": "(?<=\\S)(~~)(?![A-Za-z0-9~])|$",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.strikethrough.subetha-markdown"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#inline-in-emphasis"
+        }
+      ]
+    },
+    "em": {
+      "name": "markup.italic.subetha-markdown",
+      "begin": "(?<![A-Za-z0-9*_])([*_])(?=[^\\s*_])",
+      "end": "(?<=\\S)(\\1)(?![A-Za-z0-9*_])|$",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.italic.subetha-markdown"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#inline-in-emphasis"
+        }
+      ]
+    },
+    "inline-in-emphasis": {
+      "patterns": [
+        {
+          "include": "#escape"
+        },
+        {
+          "include": "#code"
+        },
+        {
+          "include": "#link"
+        },
+        {
+          "include": "#autolink"
+        },
+        {
+          "include": "#broadcast"
+        },
+        {
+          "include": "#mention"
+        },
+        {
+          "include": "#message-ref"
+        },
+        {
+          "include": "#channel"
+        },
+        {
+          "include": "#emoji"
+        }
+      ]
+    },
+    "broadcast": {
+      "name": "keyword.other.mention.broadcast.subetha-markdown",
+      "match": "(?<![A-Za-z0-9_@.#])@(?:here|channel|everyone)(?![A-Za-z0-9_@]|-[A-Za-z0-9])"
+    },
+    "mention": {
+      "name": "variable.other.mention.subetha-markdown",
+      "match": "(?<![A-Za-z0-9_@.#])@[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?![A-Za-z0-9_@])"
+    },
+    "message-ref": {
+      "name": "entity.name.tag.message-ref.subetha-markdown",
+      "match": "(?<![A-Za-z0-9_&#/])#(?:@[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/)?[A-Za-z](?:[A-Za-z0-9_-]{0,60}[A-Za-z0-9])?/[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}(?![A-Za-z0-9_])"
+    },
+    "channel": {
+      "name": "entity.name.type.channel.subetha-markdown",
+      "match": "(?<![A-Za-z0-9_&#/])#(?:@[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/)?[A-Za-z](?:[A-Za-z0-9_-]{0,60}[A-Za-z0-9])?(?![A-Za-z0-9_])"
+    },
+    "emoji": {
+      "name": "constant.other.emoji.subetha-markdown",
+      "match": "(?<![A-Za-z0-9]):(?!\\d+:)[a-z0-9_+-]{1,64}:"
+    }
+  }
+}

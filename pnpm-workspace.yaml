@@ -6,6 +6,7 @@ packages:
   - workers/*
   - gateways/apns-relay
   - apps/*
+  - editors/*
   - samples/*
   - docs/samples
   - e2e

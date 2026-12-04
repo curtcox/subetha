@@ -4,15 +4,21 @@
 // snapshot (chat/types.ts) to it whenever who may read or post there changes.
 import { DurableObject } from "cloudflare:workers";
 import { CHANNEL_NAME_RE, dmTopic, memberTopic, MENTION_KEYWORDS, WORKSPACE_RE } from "@subetha/sdk/chat";
-import { tierFor, type PriceTable } from "@subetha/pricing";
+import { actionPriceMicros, tierFor, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { ULID_RE, ulid, type Envelope } from "@subetha/sdk/protocol";
 import { asResult, rpcError, type RpcResult } from "../errors.ts";
-import { accountTransportsOf, getAccount, recordTopic } from "../accounts.ts";
+import { accountTier, accountTransportsOf, getAccount, recordTopic } from "../accounts.ts";
 import { deleteTopicAttachments } from "../attachments.ts";
 import { emojiTopic, uploadsTopic } from "../chat/media.ts";
 import { randomBase32, sha256Hex } from "../crypto.ts";
 import { topicStub } from "./topic.ts";
+import { accountStub } from "./account.ts";
+import { signWebhook } from "../delivery/webhook.ts";
+import {
+  FEED_SCOPES, INTEGRATIONS_SCHEMA, MAX_FEEDS_PER_MEMBER, MAX_WEBHOOKS, HOOK_DISABLE_AFTER, HOOK_RETRIES_S, checkIncomingName, checkOutgoing, feedTitle, outgoingAnswer, outgoingBody, triggerOf,
+  type FeedRow, type FeedScope, type FeedView, type OutgoingMessage, type ResolvedFeed, type ResolvedIncoming, type WebhookRow, type WebhookView,
+} from "./workspace-integrations.ts";
 import { CHAT_ROLES, MEMBER_KINDS, type ChatAccess, type ChatActivity, type ChatMemberInfo, type ChatRole, type MemberKind } from "../chat/types.ts";
 import type { Caller, Env, PublishInput, TopicMeta } from "../types.ts";
 import type { CommandResponse } from "../chat/types.ts";
@@ -103,6 +109,7 @@ export class WorkspaceDO extends DurableObject<Env> {
     this.sql.exec(ATTENTION_SCHEMA);
     this.sql.exec(POLICY_SCHEMA);
     this.sql.exec(COMMANDS_SCHEMA);
+    this.sql.exec(INTEGRATIONS_SCHEMA);
   }
 
   // ---------- helpers ----------
@@ -821,6 +828,309 @@ export class WorkspaceDO extends DurableObject<Env> {
     if (error !== null) await ephemeral(`@${r.handle ?? "the handler"}'s response couldn't be posted here: ${error}`, "text/plain", `resp-fail:${r.id}`);
   }
 
+  // ---------- feeds and webhooks (spec/chat.md §9, CHAT_PLAN.md §8) ----------
+  private feedView(f: FeedRow): FeedView {
+    const r = f.room ? this.room(f.room) : null;
+    return {
+      id: f.id, scope: f.scope, ...(r?.kind === "channel" ? { channel: r.name! } : f.room?.startsWith("d_") ? { dm: f.room.slice(2) } : {}), ...(f.thread ? { thread: f.thread } : {}),
+      title: f.title, created_by: this.member(f.account)?.handle ?? null, created_at: f.created_at, last_read_at: f.last_read_at, revoked: !!f.revoked,
+    };
+  }
+  /** A room named by a request: `channel` (a name) or `dm` (an id). */
+  private namedRoom(me: MemberRecord, o: { channel?: unknown; dm?: unknown }): RoomRow {
+    if (typeof o.channel === "string" && o.channel) return this.visibleChannel(me, o.channel.replace(/^#/, ""));
+    if (typeof o.dm === "string" && /^[a-z2-7]{26}$/.test(o.dm)) return this.readableRoom(me, `d_${o.dm}`);
+    throw rpcError("bad_request", "name a channel (or a dm)");
+  }
+
+  /** Makes a feed token for a room, a thread or the caller's inbox. The token is returned only now. */
+  async createFeed(actor: string, o: Record<string, unknown>): Promise<RpcResult<FeedView & { token: string }>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const scope = (o.scope ?? (o.thread ? "thread" : o.channel || o.dm ? "room" : undefined)) as FeedScope | undefined;
+      if (!scope || !FEED_SCOPES.includes(scope)) throw rpcError("bad_request", "scope must be room, thread or inbox");
+      let r: RoomRow | null = null, thread: string | null = null;
+      if (scope !== "inbox") {
+        r = this.namedRoom(me, o);
+        await this.need("feeds", actor, r.kind === "channel" ? r.room : null);
+        if (scope === "thread") {
+          if (typeof o.thread !== "string" || !ULID_RE.test(o.thread)) throw rpcError("bad_request", "thread must be the id of its first message");
+          thread = o.thread.toUpperCase();
+        }
+      } else await this.need("feeds", actor, null);
+      if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM feeds WHERE account = ? AND revoked = 0", actor).one().n >= MAX_FEEDS_PER_MEMBER) throw rpcError("conflict", `at most ${MAX_FEEDS_PER_MEMBER} feeds each: revoke one first`);
+      const ws = this.info().workspace;
+      const fallback = scope === "inbox" ? `@${me.handle}'s notifications in @${ws}` : r!.kind === "channel" ? `#${r!.name}${thread ? " thread" : ""} in @${ws}` : `Direct message in @${ws}`;
+      const title = feedTitle(o.title, fallback);
+      const token = `sfeed_${randomBase32(20)}`;
+      const id = ulid();
+      this.sql.exec("INSERT INTO feeds (id, hash, account, scope, room, thread, title, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, await sha256Hex(token), actor, scope, r?.room ?? null, thread, title, Math.floor(Date.now() / 1000));
+      return { ...this.feedView(this.sql.exec<FeedRow>("SELECT * FROM feeds WHERE id = ?", id).one()), token };
+    });
+  }
+
+  /** The caller's feeds (admins: everyone's with `all`). */
+  async listFeeds(actor: string, all = false): Promise<RpcResult<FeedView[]>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      if (all && !ADMIN.has(me.role)) throw rpcError("forbidden", "workspace admins only");
+      const rows = all ? this.sql.exec<FeedRow>("SELECT * FROM feeds ORDER BY created_at DESC").toArray() : this.sql.exec<FeedRow>("SELECT * FROM feeds WHERE account = ? ORDER BY created_at DESC", actor).toArray();
+      return rows.map((f) => this.feedView(f));
+    });
+  }
+
+  async revokeFeed(actor: string, id: string): Promise<RpcResult<FeedView>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const f = this.sql.exec<FeedRow>("SELECT * FROM feeds WHERE id = ?", id).toArray()[0];
+      if (!f || (f.account !== actor && !ADMIN.has(me.role))) throw rpcError("not_found", "no such feed");
+      this.sql.exec("UPDATE feeds SET revoked = 1 WHERE id = ?", id);
+      return this.feedView({ ...f, revoked: 1 });
+    });
+  }
+
+  /**
+   * Serving a feed (internal): its token's hash → what to read, as whom. Refused once revoked, or
+   * when its member can no longer read the room or the feeds mechanism no longer applies to them.
+   */
+  async resolveFeed(hash: string): Promise<RpcResult<ResolvedFeed>> {
+    return asResult(async () => {
+      const f = this.sql.exec<FeedRow>("SELECT * FROM feeds WHERE hash = ? AND revoked = 0", hash).toArray()[0];
+      const me = f ? this.member(f.account) : null;
+      if (!f || !me) throw rpcError("not_found", "no such feed (revoked, or its member left)");
+      const ws = this.info().workspace;
+      let out: ResolvedFeed;
+      if (f.scope === "inbox") {
+        await this.need("feeds", me.account, null);
+        out = { id: f.id, scope: f.scope, title: f.title, workspace: ws, account: me.account, topic: await this.ensureInbox(me), description: `Notifications for @${me.handle} in @${ws}` };
+      } else {
+        const r = this.readableRoom(me, f.room!);
+        await this.need("feeds", me.account, r.kind === "channel" ? r.room : null);
+        out = {
+          id: f.id, scope: f.scope, title: f.title, workspace: ws, account: me.account, topic: this.topicOf(r.room),
+          ...(r.kind === "channel" ? { channel: r.name! } : { dm: r.room.slice(2) }), ...(f.thread ? { thread: f.thread } : {}),
+          description: r.kind === "channel" ? r.description || r.topic_line || `#${r.name} in @${ws}` : `A direct message in @${ws}`,
+        };
+      }
+      this.sql.exec("UPDATE feeds SET last_read_at = ? WHERE id = ?", Math.floor(Date.now() / 1000), f.id);
+      return out;
+    });
+  }
+
+  private webhookRow(id: string): WebhookRow | null {
+    return this.sql.exec<WebhookRow>("SELECT * FROM webhooks WHERE id = ?", id).toArray()[0] ?? null;
+  }
+  private webhookView(w: WebhookRow): WebhookView {
+    return {
+      id: w.id, direction: w.direction, name: w.name, channel: this.room(w.room)?.name ?? w.room.slice(2), bot: this.member(w.bot)?.handle ?? null,
+      ...(w.direction === "outgoing" ? { url: w.url!, format: w.format!, kinds: JSON.parse(w.kinds ?? "[]") as string[], triggers: JSON.parse(w.triggers ?? "[]") as string[] } : {}),
+      created_by: this.member(w.created_by)?.handle ?? null, created_at: w.created_at, last_at: w.last_at, last_status: w.last_status, failures: w.failures, disabled: !!w.disabled,
+    };
+  }
+  /** Who may manage a channel's webhooks: admins, the channel's creator, and the webhook's creator. */
+  private canEditHook(me: MemberRecord, r: RoomRow, w: WebhookRow | null): boolean {
+    return ADMIN.has(me.role) || r.created_by === me.account || (!!w && w.created_by === me.account);
+  }
+  private hookBot(actor: string, o: Record<string, unknown>, prev: string | null): string {
+    if (o.bot === undefined) return prev ?? actor;
+    const b = this.memberByHandle(String(o.bot));
+    if (b.account !== actor && b.role !== "bot") throw rpcError("forbidden", "a webhook posts as you or as a member with the bot role");
+    return b.account;
+  }
+
+  /**
+   * Adds a webhook to a channel. Incoming: returns its secret token once (the URL embeds it).
+   * Outgoing: returns its signing secret once.
+   */
+  async createWebhook(actor: string, o: Record<string, unknown>): Promise<RpcResult<WebhookView & { token?: string; secret?: string }>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      if (typeof o.channel !== "string") throw rpcError("bad_request", "channel is required (webhooks belong to channels)");
+      const r = this.visibleChannel(me, o.channel.replace(/^#/, ""));
+      if (!this.canEditHook(me, r, null)) throw rpcError("forbidden", "only the channel's creator or an admin adds webhooks to it");
+      if (r.archived) throw rpcError("topic_paused", "this channel is archived");
+      if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM webhooks").one().n >= MAX_WEBHOOKS) throw rpcError("conflict", `a workspace has at most ${MAX_WEBHOOKS} webhooks`);
+      const bot = this.hookBot(actor, o, null);
+      const id = ulid();
+      const now = Math.floor(Date.now() / 1000);
+      if (o.direction === "incoming") {
+        await this.need("incoming_webhooks", actor, r.room);
+        const token = `shook_${randomBase32(20)}`;
+        this.sql.exec("INSERT INTO webhooks (id, direction, hash, room, name, bot, created_by, created_at) VALUES (?, 'incoming', ?, ?, ?, ?, ?, ?)", id, await sha256Hex(token), r.room, checkIncomingName(o), bot, actor, now);
+        return { ...this.webhookView(this.webhookRow(id)!), token };
+      }
+      if (o.direction !== "outgoing") throw rpcError("bad_request", "direction must be incoming or outgoing");
+      // Outgoing webhooks send the channel's messages out of SubEtha: they need the channel's
+      // consent (spec/chat.md §6), checked again at every delivery.
+      await this.need("outgoing_webhooks", null, r.room);
+      const def = checkOutgoing(o, null);
+      const secret = `whsec_${randomBase32(20)}`;
+      this.sql.exec("INSERT INTO webhooks (id, direction, room, name, bot, url, secret, format, kinds, triggers, created_by, created_at) VALUES (?, 'outgoing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        id, r.room, def.name, bot, def.url, secret, def.format, JSON.stringify(def.kinds), JSON.stringify(def.triggers), actor, now);
+      return { ...this.webhookView(this.webhookRow(id)!), secret };
+    });
+  }
+
+  /** Webhooks of the channels the caller can see (or of one channel). */
+  async listWebhooks(actor: string, channel?: string | null): Promise<RpcResult<WebhookView[]>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const only = channel ? this.visibleChannel(me, channel.replace(/^#/, "")).room : null;
+      return this.sql.exec<WebhookRow>("SELECT * FROM webhooks ORDER BY created_at").toArray()
+        .filter((w) => { const r = this.room(w.room); return !!r && (only ? w.room === only : this.canSee(me, r)); })
+        .map((w) => this.webhookView(w));
+    });
+  }
+
+  /** Changes a webhook: name, bot, enabled; for outgoing ones url, format, kinds, triggers; rotate its secret or token. */
+  async updateWebhook(actor: string, id: string, o: Record<string, unknown>): Promise<RpcResult<WebhookView & { token?: string; secret?: string }>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const w = this.webhookRow(id);
+      const r = w ? this.room(w.room) : null;
+      if (!w || !r || !this.canSee(me, r)) throw rpcError("not_found", "no such webhook");
+      if (!this.canEditHook(me, r, w)) throw rpcError("forbidden", "only its creator, the channel's creator or an admin can change a webhook");
+      const bot = this.hookBot(actor, o, w.bot);
+      if (o.disabled !== undefined && typeof o.disabled !== "boolean") throw rpcError("bad_request", "disabled must be a boolean");
+      const disabled = o.disabled === undefined ? w.disabled : o.disabled ? 1 : 0;
+      const failures = disabled ? w.failures : 0;
+      const extra: { token?: string; secret?: string } = {};
+      if (w.direction === "incoming") {
+        if (o.url !== undefined || o.format !== undefined || o.kinds !== undefined || o.triggers !== undefined) throw rpcError("bad_request", "incoming webhooks take only name, bot and disabled");
+        const name = o.name === undefined ? w.name : checkIncomingName(o);
+        let hash = w.hash;
+        if (o.rotate === true) { extra.token = `shook_${randomBase32(20)}`; hash = await sha256Hex(extra.token); }
+        this.sql.exec("UPDATE webhooks SET name = ?, bot = ?, disabled = ?, failures = ?, hash = ? WHERE id = ?", name, bot, disabled, failures, hash, id);
+      } else {
+        const def = checkOutgoing(o, w);
+        if (!disabled) await this.need("outgoing_webhooks", null, r.room);
+        const secret = o.rotate === true ? (extra.secret = `whsec_${randomBase32(20)}`) : w.secret;
+        this.sql.exec("UPDATE webhooks SET name = ?, bot = ?, disabled = ?, failures = ?, url = ?, format = ?, kinds = ?, triggers = ?, secret = ? WHERE id = ?",
+          def.name, bot, disabled, failures, def.url, def.format, JSON.stringify(def.kinds), JSON.stringify(def.triggers), secret, id);
+      }
+      return { ...this.webhookView(this.webhookRow(id)!), ...extra };
+    });
+  }
+
+  async deleteWebhook(actor: string, id: string): Promise<RpcResult<{ deleted: true }>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const w = this.webhookRow(id);
+      const r = w ? this.room(w.room) : null;
+      if (!w || !r || !this.canSee(me, r)) throw rpcError("not_found", "no such webhook");
+      if (!this.canEditHook(me, r, w)) throw rpcError("forbidden", "only its creator, the channel's creator or an admin can remove a webhook");
+      this.sql.exec("DELETE FROM webhooks WHERE id = ?", id);
+      this.sql.exec("DELETE FROM hook_queue WHERE hook = ?", id);
+      return { deleted: true as const };
+    });
+  }
+
+  /** Posting through an incoming webhook (internal): its token's hash → the channel and the bot that posts. */
+  async resolveIncoming(hash: string): Promise<RpcResult<ResolvedIncoming>> {
+    return asResult(async () => {
+      const w = this.sql.exec<WebhookRow>("SELECT * FROM webhooks WHERE hash = ? AND direction = 'incoming'", hash).toArray()[0];
+      if (!w) throw rpcError("not_found", "no_service");
+      if (w.disabled) throw rpcError("forbidden", "no_active_hooks");
+      const r = this.room(w.room);
+      const bot = this.member(w.bot);
+      if (!r || !bot) throw rpcError("not_found", r ? "no_service" : "channel_not_found");
+      if (r.archived) throw rpcError("topic_paused", "channel_is_archived");
+      await this.need("incoming_webhooks", w.created_by, r.room);
+      this.sql.exec("UPDATE webhooks SET last_at = ? WHERE id = ?", Math.floor(Date.now() / 1000), w.id);
+      return { id: w.id, workspace: this.info().workspace, topic: this.topicOf(r.room), channel: r.name!, bot: { account: bot.account, handle: bot.handle } };
+    });
+  }
+
+  /** Queues a post or reply for the channel's outgoing webhooks it matches, then delivers what's due. */
+  private async queueOutgoing(a: ChatActivity, r: RoomRow) {
+    if (r.kind !== "channel" || a.message === undefined) return;
+    const hooks = this.sql.exec<WebhookRow>("SELECT * FROM webhooks WHERE room = ? AND direction = 'outgoing' AND disabled = 0", r.room).toArray();
+    if (!hooks.length) return;
+    // Bots don't trigger outgoing webhooks (as on Slack, so answers can't loop); nor do messages that opt out.
+    const author = a.author ? this.member(a.author) : null;
+    if (a.deny?.includes("outgoing_webhooks") || author?.role === "bot" || author?.kind === "bot") return;
+    const ws = this.info().workspace;
+    const now = Math.floor(Date.now() / 1000);
+    for (const w of hooks) {
+      if (!(JSON.parse(w.kinds ?? "[]") as string[]).includes(a.kind)) continue;
+      const trigger = triggerOf(a.text, JSON.parse(w.triggers ?? "[]") as string[]);
+      if (trigger === null) continue;
+      const m: OutgoingMessage = {
+        workspace: ws, channel: r.name!, id: a.id, kind: a.kind, ...(a.thread ? { thread: a.thread } : {}), time: a.time,
+        user: { account: a.author, ...(a.handle ? { handle: a.handle } : {}) }, message: a.message, content_type: a.content_type ?? "text/plain",
+        permalink: messageUrl(this.env.BASE_URL, ws, r.room, a.id, a.thread),
+      };
+      this.sql.exec("INSERT OR IGNORE INTO hook_queue (id, hook, due, attempt, body) VALUES (?, ?, ?, 0, ?)", `${w.id}:${a.id}`, w.id, now, JSON.stringify({ m, trigger }));
+    }
+    await this.deliverHooks();
+  }
+
+  /** Sends due outgoing deliveries; failures retry with backoff (HOOK_RETRIES_S), then count against the webhook. */
+  private async deliverHooks() {
+    const now = Math.floor(Date.now() / 1000);
+    const due = this.sql.exec<{ id: string; hook: string; attempt: number; body: string }>("SELECT * FROM hook_queue WHERE due <= ? ORDER BY due LIMIT 20", now).toArray();
+    await Promise.all(due.map(async (j) => {
+      const w = this.webhookRow(j.hook);
+      const r = w ? this.room(w.room) : null;
+      if (!w || !r || w.disabled) { this.sql.exec("DELETE FROM hook_queue WHERE id = ?", j.id); return; }
+      // Claim it, so a concurrent run doesn't send it again.
+      this.sql.exec("UPDATE hook_queue SET due = ? WHERE id = ?", now + 3600, j.id);
+      const { m, trigger } = JSON.parse(j.body) as { m: OutgoingMessage; trigger: string };
+      let status: string, retry = false;
+      try {
+        status = await this.sendOutgoing(w, r, m, trigger, j.attempt === 0);
+      } catch (e) {
+        status = e instanceof Error ? e.message : String(e);
+        retry = !(e instanceof HookRefused);
+      }
+      const ok = status.startsWith("ok");
+      if (!ok && retry && j.attempt < HOOK_RETRIES_S.length) {
+        this.sql.exec("UPDATE hook_queue SET due = ?, attempt = ? WHERE id = ?", now + HOOK_RETRIES_S[j.attempt]!, j.attempt + 1, j.id);
+      } else this.sql.exec("DELETE FROM hook_queue WHERE id = ?", j.id);
+      const failures = ok ? 0 : w.failures + (retry && j.attempt < HOOK_RETRIES_S.length ? 0 : 1);
+      this.sql.exec("UPDATE webhooks SET last_at = ?, last_status = ?, failures = ?, disabled = CASE WHEN ? >= ? THEN 1 ELSE disabled END WHERE id = ?",
+        now, status.slice(0, 200), failures, failures, HOOK_DISABLE_AFTER, w.id);
+    }));
+    await this.rearm();
+  }
+
+  /** One delivery: checks policy, charges the webhook's creator, POSTs, and posts any answer as the bot. */
+  private async sendOutgoing(w: WebhookRow, r: RoomRow, m: OutgoingMessage, trigger: string, first: boolean): Promise<string> {
+    const snap = this.policySnap(r.room);
+    const v = verdict("outgoing_webhooks", layersOf(await this.opLayer(), snap), snap, null);
+    if (!v.ok) throw new HookRefused(`not sent: ${v.reason}`);
+    if (first) {
+      const price = actionPriceMicros(PRICES, "deliver_webhook", await accountTier(this.env, w.created_by));
+      const c = await accountStub(this.env, w.created_by).charge(price, `chat_webhook:${w.id}:${m.id}`, null, { tokenDaily: null, tokenTotal: null });
+      if (!c.ok) throw new HookRefused(`not sent: ${c.code === "insufficient_balance" ? "its creator's balance is too low" : "its creator's account is paused or capped"}`);
+    }
+    const { body, contentType } = outgoingBody(w.format!, w.id, w.secret!, m, trigger);
+    let res: Response;
+    try {
+      res = await fetch(w.url!, {
+        method: "POST", body, redirect: "manual", signal: AbortSignal.timeout(10_000),
+        headers: { "content-type": contentType, "user-agent": "SubEtha-Webhook/1", "x-subetha-webhook": w.id, "x-subetha-message-id": m.id, "x-subetha-signature": await signWebhook(w.secret!, body) },
+      });
+    } catch (e) {
+      throw new Error((e as Error).name === "TimeoutError" ? "timed out after 10 s" : `unreachable: ${(e as Error).message}`);
+    }
+    if (res.status >= 300 && res.status < 400) throw new HookRefused(`redirected (HTTP ${res.status}); use the final URL`);
+    if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) throw new HookRefused(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    const answer = text.length <= 16384 ? outgoingAnswer(text, res.headers.get("content-type")) : null;
+    if (!answer) return `ok (HTTP ${res.status})`;
+    const bot = this.member(w.bot);
+    if (!bot) return `ok (HTTP ${res.status}); its answer wasn't posted: the bot is no longer a member`;
+    const topic = this.topicOf(r.room);
+    const caller: Caller = { accountId: bot.account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
+    const out = await topicStub(this.env, topic).publish({
+      envelope: { topic, message: answer.message, content_type: answer.content_type, chat: m.thread ? { v: 1, kind: "reply", thread: m.thread } : { v: 1, kind: "post" } } as Envelope,
+      caller, autoCreateOwner: null, chatWorkspace: true, idempotencyKey: `hook:${w.id}:${m.id}`, bodyHash: m.id, dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null },
+    });
+    return out.ok ? `ok (HTTP ${res.status}); answer posted` : `ok (HTTP ${res.status}); its answer wasn't posted: ${out.error.message ?? out.error.code}`;
+  }
+
   // ---------- policies (spec/chat.md §6, CHAT_PLAN.md §7) ----------
   /** The operator's layer as last read (refreshed by opLayer before anything that decides). */
   private op: LayerPolicy = {};
@@ -1117,6 +1427,7 @@ export class WorkspaceDO extends DurableObject<Env> {
     if (!r) return;
     logActivity(this.sql, a);
     if (a.kind !== "post" && a.kind !== "reply") return;
+    await this.queueOutgoing(a, r).catch((e) => console.error("chat outgoing webhooks", a.room, e));
     const root = a.kind === "reply" && a.thread ? a.thread : a.id;
     const mentioned = a.mentions.map((h) => this.member(this.sql.exec<{ account: string }>("SELECT account FROM members WHERE handle = ?", h).toArray()[0]?.account ?? "")).filter((m): m is MemberRecord => !!m);
     if (a.author) {
@@ -1216,7 +1527,9 @@ export class WorkspaceDO extends DurableObject<Env> {
   }
 
   private async rearm() {
-    const due = nextDue(this.sql);
+    const reminders = nextDue(this.sql);
+    const hooks = this.sql.exec<{ due: number | null }>("SELECT MIN(due) AS due FROM hook_queue").one().due;
+    const due = reminders === null ? hooks : hooks === null ? reminders : Math.min(reminders, hooks);
     if (due === null) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(Math.max(due * 1000, Date.now()));
   }
@@ -1370,14 +1683,18 @@ export class WorkspaceDO extends DurableObject<Env> {
         }, `s:${id}`, await this.paidFor(m.account, this.room(room) ? room : null)).catch((e) => console.error("chat scheduled notice", id, e));
       }
     }
-    await this.rearm();
+    await this.deliverHooks();
   }
 }
+
+/** A delivery that retrying won't fix (policy, balance, a 4xx). */
+class HookRefused extends Error {}
 
 export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "join" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
   | "onChatEvent" | "unreads" | "markRead" | "setLevel" | "followThread" | "addReminder" | "listReminders" | "updateReminder" | "deleteReminder" | "remindersCalendar"
   | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms"
-  | "setCommand" | "deleteCommand" | "listCommands" | "resolveCommand" | "commandHandler" | "onCommandResponse">;
+  | "setCommand" | "deleteCommand" | "listCommands" | "resolveCommand" | "commandHandler" | "onCommandResponse"
+  | "createFeed" | "listFeeds" | "revokeFeed" | "resolveFeed" | "createWebhook" | "listWebhooks" | "updateWebhook" | "deleteWebhook" | "resolveIncoming">;
 
 export function workspaceStub(env: Env, workspace: string): WorkspaceRpc {
   return env.WORKSPACE.get(env.WORKSPACE.idFromName(workspace)) as unknown as WorkspaceRpc;

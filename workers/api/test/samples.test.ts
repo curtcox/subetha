@@ -172,6 +172,16 @@ describe("docs samples (TypeScript)", () => {
     expect((history.messages as { message?: string }[]).map((m) => m.message)).toContain("Deploying **prod** :rocket:");
   });
 
+  it("chat-integrations.ts", async () => {
+    const { answer, rss, feed, completions, history } = await run("chat-integrations");
+    expect(answer).toBe("ok");
+    expect((history.messages as { message?: string }[]).map((m) => m.message)).toContain("Build **passed** for [build 42](https://ci.example.com/42)");
+    expect(feed.urls.atom).toMatch(/\/feeds\/sfeed_[a-z2-7]{32}\/atom$/);
+    expect(rss).toContain("<title>Acme #general</title>");
+    expect(rss).toContain("Build passed for build 42");
+    expect(completions).toMatchObject({ kind: "channel", items: [expect.objectContaining({ label: "#general" })] });
+  });
+
   it("topic-policy.ts", async () => {
     expect((await run("topic-policy")).status).toBe(200);
   });

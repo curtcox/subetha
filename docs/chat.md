@@ -8,9 +8,9 @@ the roadmap (web UI, notifications, reminders, commands, feeds, search) is in
 [CHAT_PLAN.md](https://github.com/curtcox/subetha/blob/main/CHAT_PLAN.md).
 
 Status: workspaces, members, invites, channels, DMs, messages, history, files, media players,
-custom emoji, unreads and notifications, reminders, policies, slash commands and bots are live over
-REST, MCP, the CLI and the web app at [subetha.us/chat/](https://subetha.us/chat/). Feeds and
-search come next.
+custom emoji, unreads and notifications, reminders, policies, slash commands, bots, feeds,
+webhooks and editor support are live over REST, MCP, the CLI and the web app at
+[subetha.us/chat/](https://subetha.us/chat/). Search comes next.
 
 ## Words
 
@@ -48,6 +48,9 @@ invite code; owners and admins hand out codes with **Invite people**.
   Built-in ones (`/remind`, `/dm`, `/topic`, `/shrug`, `/help`, …) and registered ones (below)
   run when you send; what they say back only to you shows above the composer, marked *Only
   visible to you*. Start a message with `//` to post a literal slash.
+- **Integrations**: 🔌 in a room's header (or *Integrations* in the sidebar) makes feeds of the
+  room, the open thread or your inbox, and lists the channel's webhooks; a channel's creator or an
+  admin adds them there. Feed and webhook URLs are shown once.
 - **Message actions**: copy link, pin, edit and delete your own (admins can delete any).
 - **Permalinks**: a message's time links to it. `/chat/@acme/general` opens a channel,
   `/chat/@acme/general/ID` scrolls to a message, and `/chat/@acme/general/ID?reply=ID` opens its
@@ -171,6 +174,38 @@ A minimal agent loop: call `chat_wait_for_mention` with `{"workspace": "acme"}`,
 `chat_reply` using the returned `reply_thread`, and call it again with `since` set to the returned
 `since`.
 
+## Feeds, webhooks and editors
+
+**Feeds.** Any room, thread or your inbox can be a feed in RSS 2.0, Atom 1.0 and JSON Feed, for
+a feed reader or a script. The feed's URL carries a read-only token for that one room — nothing
+else is needed to read it, so treat it like a password and revoke it if it leaks. A feed reads as
+you: if you leave the channel, it stops. It holds the newest 50 posts and replies, rendered as
+HTML with links back to the app; deleted messages aren't in it.
+
+**Incoming webhooks** take what a Slack incoming webhook takes. Point a script, CI system or
+monitoring tool that already posts to Slack at the hook's URL and it works unchanged: `text` in
+Slack's mrkdwn, Block Kit `blocks`, legacy `attachments`, `<!here>`, `<url|label>` and
+`thread_ts` are converted to SubEtha Markdown, and it answers `ok` or Slack's error words. It
+posts as its bot member (or whoever made it).
+
+**Outgoing webhooks** send a channel's messages — all of them, or those starting with a trigger
+word — to an https URL, as SubEtha JSON or Slack's legacy outgoing-webhook form, signed in
+`X-SubEtha-Signature`. A JSON answer (`{"text": …}` works) is posted back as the hook's bot.
+Failed deliveries are retried for about half an hour; 20 failures in a row disable the hook.
+They are off until the channel allows `outgoing_webhooks`, which needs every member's consent.
+
+**Editors.** `subetha-chat-lsp` (in `editors/chat-lsp`) is a language server for SubEtha
+Markdown: it completes `@members`, `#channels`, `:emoji:` and `/commands` from the workspace,
+shows who and what they are on hover, opens channel and message references as links, and warns
+about members, channels and emoji the workspace doesn't have. The VS Code extension (in
+`editors/vscode`) adds syntax highlighting for `.subetha` and `*.subetha.md` files and runs the
+server; `subetha chat post -e` opens your `$EDITOR` on such a file. Other editors run
+`subetha-chat-lsp --stdio` with `SUBETHA_TOKEN` and `SUBETHA_WORKSPACE`, or the CLI's saved login.
+Both use `GET /v1/chat/{ws}/complete?q=#gen`. See
+[spec/chat.md §9](https://github.com/curtcox/subetha/blob/main/spec/chat.md#9-integrations).
+
+<!-- include: samples/ts/chat-integrations.ts#snippet -->
+
 ## What the relay guarantees
 
 - **Who said it.** Every message on a chat topic carries `from` — the member's account, handle,
@@ -218,7 +253,9 @@ which that member pays. A reminder or scheduled post is `scheduled_publish` when
 (the scheduled post is then a normal publish when it goes out). Running a registered command is
 a publish (and `chat_event`) for whoever runs it; its bot pays for its responses; built-in
 commands cost what the calls they make cost. MCP chat tools cost what the API calls they make
-cost. See [Pricing & billing](pricing.md).
+cost. Reading a feed is charged to whoever made it, like a history page; an incoming webhook's
+post is a publish by its bot; each outgoing webhook delivery is `deliver_webhook`, paid by
+whoever made the hook. See [Pricing & billing](pricing.md).
 
 ## Limits
 
@@ -235,4 +272,6 @@ cost. See [Pricing & billing](pricing.md).
 | Pending scheduled posts per member | 100 (text only) |
 | Registered commands per workspace | 100 (16 arguments each) |
 | Command handlers | webhooks 3 s, MCP servers 10 s; 5 responses within 30 minutes |
+| Feeds per member | 50 (newest 50 messages each) |
+| Webhooks per workspace | 100; outgoing: 10 s, 10 trigger words |
 | Retention | 30 days |

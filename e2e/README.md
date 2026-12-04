@@ -71,3 +71,8 @@ What's covered:
   gateway and an in-process MQTT broker (aedes). Alice completes the command in the composer,
   sees its usage when the arguments are wrong, gets an answer only she sees, then one the bot
   posts in the channel.
+- SubEtha Chat integrations (`tests/chat-integrations.spec.ts`): an incoming webhook made in the
+  Integrations panel takes Slack's Block Kit payload unchanged (bold, a labelled link, `@here`,
+  context) and the app renders it; a feed of the channel is valid RSS 2.0 and Atom 1.0 to Python's
+  feedparser (installed in CI; skipped locally without it) and the browser's XML parser, valid
+  JSON Feed 1.1, and stops when revoked.

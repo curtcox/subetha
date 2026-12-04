@@ -51,12 +51,22 @@ export const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and
   subetha chat command delete WS NAME
   subetha chat respond WS NAME ID [MESSAGE] [--in-channel]   answer a command as its bot
 
-  MESSAGE defaults to stdin (or is empty with --file). Messages are SubEtha Markdown unless --plain.`;
+  Feeds and webhooks (spec/chat.md §9):
+  subetha chat feed ROOM [--thread ID] [--title T] | feed WS --inbox   RSS, Atom and JSON Feed URLs
+  subetha chat feeds WS [--all] | feed revoke WS ID
+  subetha chat webhook add ROOM --incoming [--bot H] [--name N]        a URL taking Slack payloads
+  subetha chat webhook add ROOM --url URL [--slack] [--trigger W,…] [--kinds post,reply] [--bot H]
+  subetha chat webhooks WS [--channel C] | webhook delete|enable|disable|rotate WS ID
+  subetha chat complete WS TEXT                   what @…, #…, :…: or /… completes to
+
+  MESSAGE defaults to stdin (or is empty with --file); -e (--edit) writes it in $EDITOR.
+  Messages are SubEtha Markdown unless --plain.`;
 
 type Flags = Record<string, string | true>;
 interface ChatIo {
   out: (s: string) => void;
   readFile?: (path: string) => Promise<{ name: string; bytes: Uint8Array }>;
+  editText?: (initial: string) => Promise<string>;
 }
 
 /** Parses ROOM: `acme/general`, `@acme/#general`, `acme/dm:<id>`. */
@@ -114,7 +124,13 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
   const sub = pos.shift();
   const str = (k: string) => (typeof flags[k] === "string" ? (flags[k] as string) : undefined);
   const json = (v: unknown) => io.out(JSON.stringify(v, null, 2));
-  const text = async () => (pos.length ? pos.join(" ") : await readStdin());
+  const text = async () => {
+    if (!flags.edit) return pos.length ? pos.join(" ") : await readStdin();
+    if (!io.editText) throw new Error("-e needs a terminal with $EDITOR");
+    const written = (await io.editText(pos.join(" "))).replace(/\s+$/, "");
+    if (!written.trim()) throw new Error("aborted: the message is empty");
+    return written;
+  };
   const contentType = flags.plain ? "text/plain" as const : undefined;
   const readFile = async (path: string) => {
     if (!io.readFile) throw new Error("files need filesystem access");
@@ -452,6 +468,83 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
         const state = e.locked ? "forbidden" : e.enabled ? (e.consent_scope ? `opt-in (${e.consent_rule}, ${m.accepted_count}/${m.of} accepted)` : "on") : "off";
         io.out(`${m.id.padEnd(24)} ${state}  [${e.decided_by}]${m.applies ? "" : `  — ${m.reason}`}`);
       }
+      return 0;
+    }
+    case "feed": {
+      if (pos[0] === "revoke") {
+        pos.shift();
+        const ws = need(pos.shift(), "feed revoke WS ID"), id = need(pos.shift(), "feed revoke WS ID");
+        await chat.revokeFeed(ws, id);
+        io.out(`revoked ${id}`);
+        return 0;
+      }
+      const usage = "feed ROOM [--thread ID] [--title T] | feed WS --inbox";
+      const ref = need(pos.shift(), usage);
+      const o: Parameters<ChatClient["createFeed"]>[1] = {};
+      let ws = ref;
+      if (flags.inbox) { if (ref.includes("/")) throw new Error(`usage: subetha chat ${usage}`); o.scope = "inbox"; }
+      else {
+        const r = parseRoom(ref);
+        ws = r.ws;
+        Object.assign(o, "channel" in r.room ? { channel: r.room.channel } : { dm: r.room.dm });
+        if (str("thread")) o.thread = str("thread");
+      }
+      if (str("title")) o.title = str("title");
+      const f = await chat.createFeed(ws, o);
+      if (flags.json) { json(f); return 0; }
+      io.out(`${f.title} (${f.id}); keep these URLs private, they read as you:`);
+      for (const [k, v] of Object.entries(f.urls)) io.out(`  ${k.padEnd(4)} ${v}`);
+      return 0;
+    }
+    case "feeds": {
+      const ws = need(pos.shift(), "feeds WS [--all]");
+      const r = await chat.feeds(ws, { all: !!flags.all });
+      if (flags.json) { json(r); return 0; }
+      for (const f of r.feeds) io.out(`${f.id}  ${f.scope.padEnd(6)} ${f.title}${f.revoked ? "  (revoked)" : ""}${f.last_read_at ? `  last read ${when(f.last_read_at)}` : ""}`);
+      return 0;
+    }
+    case "webhook": {
+      const action = pos.shift();
+      if (action === "add") {
+        const usage = "webhook add ROOM --incoming [--bot H] | webhook add ROOM --url URL [--slack] [--trigger W,…] [--kinds post,reply] [--bot H]";
+        const { ws, room } = parseRoom(need(pos.shift(), usage));
+        if (!("channel" in room)) throw new Error("webhooks belong to channels");
+        const common = { channel: room.channel, ...(str("name") ? { name: str("name") } : {}), ...(str("bot") ? { bot: str("bot")!.replace(/^@/, "") } : {}) };
+        const list = (k: string) => str(k)?.split(",").map((x) => x.trim()).filter(Boolean);
+        const w = flags.incoming
+          ? await chat.createWebhook(ws, { direction: "incoming", ...common })
+          : await chat.createWebhook(ws, {
+            direction: "outgoing", ...common, url: need(str("url"), usage), ...(flags.slack ? { format: "slack" as const } : {}),
+            ...(list("trigger") ? { triggers: list("trigger") } : {}), ...(list("kinds") ? { kinds: list("kinds") as ("post" | "reply")[] } : {}),
+          });
+        if (flags.json) { json(w); return 0; }
+        if (w.direction === "incoming") io.out(`${w.id}: POST Slack-format JSON to\n  ${w.url}\n(posts in #${w.channel} as @${w.bot}; the URL is shown once)`);
+        else io.out(`${w.id}: #${w.channel} → ${w.url} (${w.format})\nsecret: ${w.secret}  (signs each delivery; shown once)`);
+        return 0;
+      }
+      const ws = need(pos.shift(), "webhook delete|enable|disable|rotate WS ID"), id = need(pos.shift(), "webhook delete|enable|disable|rotate WS ID");
+      if (action === "delete") { await chat.deleteWebhook(ws, id); io.out(`deleted ${id}`); return 0; }
+      if (action !== "enable" && action !== "disable" && action !== "rotate") throw new Error("usage: subetha chat webhook add|delete|enable|disable|rotate …");
+      const w = await chat.updateWebhook(ws, id, action === "rotate" ? { rotate: true } : { disabled: action === "disable" });
+      if (flags.json) { json(w); return 0; }
+      io.out(action === "rotate" ? (w.url ? `new URL: ${w.url}` : `new secret: ${w.secret}`) : `${action}d ${id}`);
+      return 0;
+    }
+    case "webhooks": {
+      const ws = need(pos.shift(), "webhooks WS [--channel C]");
+      const r = await chat.webhooks(ws, str("channel")?.replace(/^#/, ""));
+      if (flags.json) { json(r); return 0; }
+      for (const w of r.webhooks) {
+        const what = w.direction === "incoming" ? `→ #${w.channel} as @${w.bot}` : `#${w.channel} → ${w.url} (${w.format}${w.triggers?.length ? `, triggers ${w.triggers.join(" ")}` : ""})`;
+        io.out(`${w.id}  ${w.direction.padEnd(8)} ${w.name}: ${what}${w.disabled ? "  [disabled]" : ""}${w.last_status ? `  last: ${w.last_status}` : ""}`);
+      }
+      return 0;
+    }
+    case "complete": {
+      const ws = need(pos.shift(), "complete WS TEXT");
+      const r = await chat.complete(ws, need(pos.join(" ") || undefined, "complete WS TEXT"));
+      if (flags.json) { json(r); return 0; }
+      for (const i of r.items) io.out(`${i.insert.trim().padEnd(24)} ${i.detail ?? ""}${i.description ? `  ${i.description}` : ""}`.trimEnd());
       return 0;
     }
     default:

@@ -1,0 +1,55 @@
+{
+  "name": "subetha-chat",
+  "displayName": "SubEtha Chat",
+  "description": "Write SubEtha Chat messages: highlighting, completion of @mentions, #channels, :emoji: and /commands, hover, permalinks and diagnostics.",
+  "version": "0.0.1",
+  "private": true,
+  "license": "MIT",
+  "publisher": "subetha",
+  "type": "commonjs",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Programming Languages", "Other"],
+  "main": "./dist/extension.cjs",
+  "activationEvents": [],
+  "contributes": {
+    "languages": [
+      {
+        "id": "subetha-markdown",
+        "aliases": ["SubEtha Markdown", "subetha"],
+        "extensions": [".subetha"],
+        "filenamePatterns": ["*.subetha.md"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      { "language": "subetha-markdown", "scopeName": "text.subetha-markdown", "path": "./syntaxes/subetha-markdown.tmLanguage.json" }
+    ],
+    "configuration": {
+      "title": "SubEtha Chat",
+      "properties": {
+        "subethaChat.url": { "type": "string", "default": "", "description": "Relay URL (default: the subetha CLI's login, else https://subetha.us)." },
+        "subethaChat.workspace": { "type": "string", "default": "", "description": "The workspace (handle) messages are written for, e.g. acme." }
+      }
+    },
+    "commands": [
+      { "command": "subethaChat.setToken", "title": "SubEtha Chat: Set Token" },
+      { "command": "subethaChat.clearToken", "title": "SubEtha Chat: Clear Token" }
+    ]
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@subetha/chat-lsp": "workspace:*",
+    "@types/node": "^22.10.0",
+    "@types/vscode": "1.85.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.0",
+    "vscode-languageclient": "9.0.1",
+    "vscode-oniguruma": "2.0.1",
+    "vscode-textmate": "9.2.0"
+  }
+}

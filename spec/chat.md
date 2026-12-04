@@ -546,3 +546,106 @@ as the author, with the normal publish price. If that fails (the author left, th
 archived) the post is marked `failed` with the reason and the author gets a `reason: "scheduled"`
 notification. `GET /me/scheduled` (`?all=1`) lists them; `DELETE /me/scheduled/{id}` cancels a
 pending one. At most 100 pending per member.
+
+## 9. Integrations
+
+Feeds, webhooks and the lookup API let things that aren't chat apps read and write a workspace:
+feed readers, scripts that already speak Slack, CI systems and editors. Each is gated by a
+mechanism (§6): `feeds` (on, member consent), `incoming_webhooks` (on) and `outgoing_webhooks`
+(off; a channel turning it on needs every member's consent, since it sends what they write to a
+server the workspace doesn't run). A message with `chat.deny: ["feeds"]` stays out of feeds; one
+with `["outgoing_webhooks"]` isn't sent to outgoing webhooks.
+
+### 9.1 Feeds
+
+A **feed** is RSS 2.0, Atom 1.0 or JSON Feed 1.1 of one room, one thread or the member's own inbox
+(§8.2). `POST /v1/chat/{ws}/feeds` with `{"channel"|"dm", "scope": "room"|"thread"|"inbox",
+"thread"?, "title"?}` answers `201` with the feed and, once only, its token and `urls`:
+
+```
+GET /v1/chat/{ws}/feeds/{token}/rss     application/rss+xml
+GET /v1/chat/{ws}/feeds/{token}/atom    application/atom+xml
+GET /v1/chat/{ws}/feeds/{token}/json    application/feed+json
+```
+
+The token (`sfeed_` + 32 base32 characters, stored hashed) is the only credential, because feed
+readers can't sign in: it reads one room (or thread, or inbox), read-only, and is revoked with
+`DELETE /v1/chat/{ws}/feeds/{id}`. A feed reads **as the member who made it**, like a history page
+(§2.1): when they lose access to the room, leave or are removed, the feed stops (`404`). Reads are
+charged to that member like a history page. `GET /v1/chat/{ws}/feeds` lists your feeds (admins:
+`?all=1`); a member has at most 50.
+
+A feed holds the newest 50 posts and replies, newest first, each with its permalink (§7) as link
+and id, the author's handle, the time, a title (the message's first line, at most 80 characters) and the message as HTML
+(§4.3: mentions and channel references become links into the app, emoji become characters) and as
+text. Deleted messages, system messages and messages that deny `feeds` are left out; encrypted
+messages (§5) appear as "(encrypted message)". Responses carry an `ETag` (`If-None-Match` answers
+`304`) and `Cache-Control: private, max-age=60`. Search feeds come with search; anonymous feeds of
+world-readable channels are not offered yet.
+
+### 9.2 Webhooks
+
+Webhooks belong to a channel, and post as a **bot** member (`bot`, a member's handle; default the
+creator). The channel's creator or an admin adds them: `POST /v1/chat/{ws}/webhooks` with
+`{"direction": "incoming"|"outgoing", "channel", "name"?, "bot"?, …}`. `GET …/webhooks`
+(`?channel=`), `PATCH …/webhooks/{id}` (`name`, `bot`, `disabled`, `rotate`, and an outgoing
+hook's settings) and `DELETE …/webhooks/{id}` manage them; a workspace has at most 100.
+
+**Incoming.** The answer includes, once only, the hook's `url`,
+`/v1/chat/{ws}/hooks/{token}` (`shook_` + 32 base32 characters; `rotate` issues a new one). It
+takes what a Slack incoming webhook takes — JSON, or a form with a `payload` field — and posts it
+unchanged in meaning:
+
+- `text` in Slack mrkdwn becomes SubEtha Markdown: `*bold*` → `**bold**`, `_italic_`, `~strike~`
+  → `~~strike~~`, `` `code` `` and code blocks, `<url|label>` → `[label](url)`, `<!here>`,
+  `<!channel>`, `<!everyone>` → `@here` …, `<@U123|name>` → `@name`, `<#C123|name>` → `#name`, and
+  `&amp;`/`&lt;`/`&gt;`. Characters that are Markdown in SubEtha but not in mrkdwn are escaped.
+- `blocks` (section, header, context, divider, rich_text, image, actions and fields) replace
+  `text`, as Slack shows them; legacy `attachments` (pretext, title, text, fields) follow.
+- `thread_ts` set to a message id posts a reply in that thread.
+- SubEtha's own `{"message", "content_type"}` is taken as is. `username`, `icon_*` and `channel`
+  are ignored: the hook posts as its bot, in its channel.
+
+It answers like Slack: `200 ok`, or `400 invalid_payload`, `400 no_text`, `404 no_service`
+(unknown or deleted hook), `403 no_active_hooks` (disabled), `403 action_prohibited` (the bot
+can't post, a mechanism refuses), `410 channel_is_archived`, `429 rate_limited`, as plain text.
+The post is a publish by the bot, checked and charged like any other; an `Idempotency-Key`
+header makes retries safe.
+
+**Outgoing.** `{"url", "format": "subetha"|"slack", "kinds": ["post", "reply"], "triggers"?}`:
+each post or reply in the channel whose
+first word starts with one of the trigger words (case-insensitive; no triggers: every message)
+is POSTed to `url` (https on a public host). Messages by members with role or kind `bot` never
+trigger one, so answers can't loop. The `subetha` format is JSON:
+
+```json
+{"type": "chat.message", "webhook": "<id>", "workspace": "acme", "channel": "general",
+ "id": "01J…", "kind": "post", "time": 1700000000, "user": {"account": "acct_…", "handle": "alice"},
+ "message": "deploy prod", "content_type": "text/x-subetha-markdown",
+ "permalink": "https://subetha.us/chat/@acme/general/01J…", "trigger_word": "deploy"}
+```
+
+The `slack` format is Slack's legacy outgoing-webhook form (`token`, `team_domain`,
+`channel_name`, `user_name`, `text`, `trigger_word`, `timestamp`, `thread_ts`, …), where `token`
+is the hook's secret. Every delivery carries `X-SubEtha-Webhook`, `X-SubEtha-Message-Id` and
+`X-SubEtha-Signature` (HMAC-SHA256 of the body with the hook's `whsec_` secret, as for other
+SubEtha webhooks), times out after 10 s and doesn't follow redirects. A JSON answer —
+`{"text": …}`/`blocks` (converted as above) or `{"message", "content_type"}` — is posted as the
+bot, in the thread for a reply. Failures (network, `5xx`, `408`, `429`) are retried after 10 s,
+1 min, 5 min and 30 min; other `4xx` aren't. After 20 deliveries in a row fail, the hook is
+disabled. Each delivery is `deliver_webhook`, charged to the hook's creator; `last_at`,
+`last_status` and `failures` show how it's going.
+
+### 9.3 Lookup and editors
+
+`GET /v1/chat/{ws}/complete?q=#gen` completes what's being typed — `@member`, `#channel`
+(`#@other/channel` in another workspace), `:emoji:` or `/command` — for the caller: channels
+they can see, members, system and custom emoji, the commands that work there. With
+`?text=…&offset=N` it finds the token at a position in a draft (none inside code). It answers
+`{kind, query, start, end, items: [{label, insert, detail?, description?, url?}]}`.
+
+The reference editor support is `subetha-chat-lsp`, a language server for SubEtha Markdown
+(completion from this API; hover for members, channels and emoji; channel and message references
+as links to their permalinks; warnings for unknown members, channels and emoji and for broad
+mentions), and a VS Code extension with a TextMate grammar for `.subetha` and `*.subetha.md`
+files. `subetha chat post -e` writes a message in `$VISUAL`/`$EDITOR`.

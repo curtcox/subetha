@@ -109,7 +109,7 @@ function parseBlocks(lines: string[], depth: number): Block[] {
 
 type Delim = "*" | "**" | "_" | "~~";
 type Tok =
-  | { k: "node"; node: Inline }
+  | { k: "node"; node: Inline; at?: number; end?: number }
   | { k: "text"; s: string }
   | { k: "delim"; d: Delim; open: boolean; close: boolean };
 
@@ -118,6 +118,32 @@ const WRAP: Record<Delim, "strong" | "em" | "strike"> = { "**": "strong", "*": "
 /** Parses one line of inline content. */
 export function parseInline(line: string, inLink = false): Inline[] {
   return mergeText(resolveEmphasis(tokenize(line, inLink)));
+}
+
+/** An inline atom (code, link, autolink, mention, reference, emoji) and its offsets in the line. */
+export interface InlineAtom { node: Inline; start: number; end: number }
+
+/**
+ * The atoms of one line, with offsets: what editors and the language server underline, complete
+ * and link. Inside a link's text only code and emoji are atoms (they come after the link itself).
+ */
+export function inlineAtoms(line: string, inLink = false): InlineAtom[] {
+  const out: InlineAtom[] = [];
+  for (const t of tokenize(line, inLink)) {
+    if (t.k !== "node" || t.at === undefined) continue;
+    out.push({ node: t.node, start: t.at, end: t.end! });
+    if (t.node.type === "link") {
+      const from = t.at + 1;
+      for (const a of inlineAtoms(line.slice(from, from + linkTextLength(line, t.at)), true)) out.push({ node: a.node, start: a.start + from, end: a.end + from });
+    }
+  }
+  return out;
+}
+
+function linkTextLength(s: string, i: number): number {
+  let j = i + 1;
+  while (j < s.length && s[j] !== "]") j += s[j] === "\\" && j + 1 < s.length ? 2 : 1;
+  return j - i - 1;
 }
 
 /** Pass 1: atoms (escapes, code, links, autolinks, mentions, references, emoji), delimiters, text. */
@@ -139,7 +165,7 @@ function tokenize(s: string, inLink: boolean): Tok[] {
       let n = 0;
       while (s[i + n] === "`") n++;
       const close = findBacktickRun(s, i + n, n);
-      if (close >= 0) { toks.push({ k: "node", node: { type: "code", text: s.slice(i + n, close) } }); i = close + n; }
+      if (close >= 0) { toks.push({ k: "node", node: { type: "code", text: s.slice(i + n, close) }, at: i, end: close + n }); i = close + n; }
       else { text(s.slice(i, i + n)); i += n; }
       continue;
     }
@@ -147,31 +173,31 @@ function tokenize(s: string, inLink: boolean): Tok[] {
       // [text](url)
       if (c === "[") {
         const link = matchLink(s, i);
-        if (link) { toks.push({ k: "node", node: { type: "link", url: link.url, children: parseInline(link.text, true) } }); i = link.end; continue; }
+        if (link) { toks.push({ k: "node", node: { type: "link", url: link.url, children: parseInline(link.text, true) }, at: i, end: link.end }); i = link.end; continue; }
       }
       // Bare http(s) URLs at a word boundary.
       if ((c === "h" || c === "H") && !isAlnum(prev)) {
         const auto = matchAutolink(s, i);
-        if (auto) { toks.push({ k: "node", node: { type: "autolink", url: auto } }); i += auto.length; continue; }
+        if (auto) { toks.push({ k: "node", node: { type: "autolink", url: auto }, at: i, end: i + auto.length }); i += auto.length; continue; }
       }
       if (c === "@" && !isWordChar(prev) && prev !== "@" && prev !== "." && prev !== "#") {
         const m = HANDLE.exec(s.slice(i + 1));
         if (m && !isWordChar(s[i + 1 + m[0].length]) && s[i + 1 + m[0].length] !== "@") {
-          toks.push({ k: "node", node: { type: "mention", handle: m[0].toLowerCase() } });
+          toks.push({ k: "node", node: { type: "mention", handle: m[0].toLowerCase() }, at: i, end: i + 1 + m[0].length });
           i += 1 + m[0].length;
           continue;
         }
       }
       if (c === "#" && !isWordChar(prev) && prev !== "&" && prev !== "#" && prev !== "/") {
         const ref = matchRef(s, i);
-        if (ref) { toks.push({ k: "node", node: ref.node }); i = ref.end; continue; }
+        if (ref) { toks.push({ k: "node", node: ref.node, at: i, end: ref.end }); i = ref.end; continue; }
       }
     }
     if (c === ":" && !isAlnum(prev)) {
       const end = s.indexOf(":", i + 1);
       if (end > i + 1) {
         const name = s.slice(i + 1, end);
-        if (SHORTCODE.test(name) && !/^\d+$/.test(name)) { toks.push({ k: "node", node: { type: "emoji", name } }); i = end + 1; continue; }
+        if (SHORTCODE.test(name) && !/^\d+$/.test(name)) { toks.push({ k: "node", node: { type: "emoji", name }, at: i, end: end + 1 }); i = end + 1; continue; }
       }
     }
     // Emphasis delimiters.

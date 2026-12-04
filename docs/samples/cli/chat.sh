@@ -28,3 +28,10 @@ npx subetha chat command set me deploy --description "Deploy the app" --bot depl
   --args '{"type":"object","properties":{"env":{"type":"string","enum":["staging","prod"]}},"required":["env"]}'
 npx subetha chat run me/ops /deploy prod             # → /deploy sent (01JD…); its handler answers in chat
 npx subetha chat respond me deploy 01JD5Z8W3V6X0M3K9Q2T4R7B1C "Deployed :rocket:" --in-channel   # as the bot
+
+# Feeds, webhooks and editors (spec/chat.md §9).
+npx subetha chat feed me/ops                          # RSS, Atom and JSON Feed URLs (shown once)
+npx subetha chat webhook add me/ops --incoming --name CI   # a URL that takes Slack's payloads
+npx subetha chat webhook add me/ops --url https://ci.example.com/hook --trigger deploy --slack
+npx subetha chat complete me "#o"                     # what an editor completes: #ops
+npx subetha chat post me/ops -e                       # write the message in $EDITOR

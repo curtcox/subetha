@@ -478,6 +478,8 @@ export class TopicDO extends DurableObject<Env> {
         ...(c.thread ? { thread: c.thread.toUpperCase() } : {}), ...(c.broadcast ? { broadcast: true } : {}), ...(c.target ? { target: c.target.toUpperCase() } : {}),
         author: from?.account ?? null, ...(from?.handle ? { handle: from.handle } : {}),
         mentions: Array.isArray(c.mentions) ? c.mentions : [], text: [...text].length > 500 ? [...text].slice(0, 499).join("") + "…" : text,
+        ...((c.kind === "post" || c.kind === "reply") && env.enc === undefined && typeof env.message === "string" ? { message: env.message, content_type: env.content_type ?? "text/plain" } : {}),
+        ...(Array.isArray(c.deny) && c.deny.length ? { deny: c.deny } : {}),
       };
       const stub = this.env.WORKSPACE.get(this.env.WORKSPACE.idFromName(ws)) as unknown as { onChatEvent(a: ChatActivity): Promise<unknown> };
       await stub.onChatEvent(a);

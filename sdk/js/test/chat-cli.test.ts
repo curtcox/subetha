@@ -285,4 +285,55 @@ describe("subetha chat", () => {
     const chat = new ChatClient({ request: async () => ({}) as never });
     expect(() => chat.upload("acme", { name: "a", bytes: new Uint8Array() })).toThrow(/can't send files/);
   });
+
+  it("makes feeds and webhooks, completes, and writes messages in $EDITOR", async () => {
+    const urls = { rss: "https://x.test/v1/chat/acme/feeds/sfeed_x/rss", atom: "https://x.test/v1/chat/acme/feeds/sfeed_x/atom", json: "https://x.test/v1/chat/acme/feeds/sfeed_x/json" };
+    const calls = server(
+      { id: "F1", scope: "room", channel: "general", title: "#general in @acme", token: "sfeed_x", urls },
+      { id: "F2", scope: "inbox", title: "inbox", token: "sfeed_y", urls },
+      { feeds: [{ id: "F1", scope: "room", title: "#general in @acme", revoked: false, last_read_at: null }] },
+      { id: "F1", revoked: true },
+      { id: "W1", direction: "incoming", channel: "general", bot: "ci", url: "https://x.test/v1/chat/acme/hooks/shook_x" },
+      { id: "W2", direction: "outgoing", channel: "ops", url: "https://example.com/h", format: "slack", secret: "whsec_s" },
+      { webhooks: [{ id: "W2", direction: "outgoing", name: "Outgoing webhook", channel: "ops", url: "https://example.com/h", format: "slack", triggers: ["!build"], disabled: false, last_status: "ok (HTTP 200)" }] },
+      { id: "W2", disabled: true },
+      { kind: "channel", items: [{ label: "#general", insert: "#general", detail: "12 members", description: "Everything" }] },
+      { id: "01JD0000000000000000000009" },
+    );
+    const t = io();
+    let edited = "";
+    const eio = { ...t.io, editText: async (initial: string) => { edited = initial; return `${initial}\n\nwith **more**\n\n`; } };
+    const run = (...a: string[]) => main(["chat", ...a], eio, async () => "");
+    expect(await run("feed", "acme/general")).toBe(0);
+    await run("feed", "acme", "--inbox");
+    await run("feeds", "acme");
+    await run("feed", "revoke", "acme", "F1");
+    await run("webhook", "add", "acme/general", "--incoming", "--bot", "@ci");
+    await run("webhook", "add", "acme/ops", "--url", "https://example.com/h", "--slack", "--trigger", "!build,!deploy");
+    await run("webhooks", "acme");
+    await run("webhook", "disable", "acme", "W2");
+    await run("complete", "acme", "#gen");
+    await run("post", "acme/general", "-e", "Draft");
+    expect(calls.map((c) => [c.method, c.url.replace("https://x.test", ""), c.body])).toEqual([
+      ["POST", "/v1/chat/acme/feeds", { channel: "general" }],
+      ["POST", "/v1/chat/acme/feeds", { scope: "inbox" }],
+      ["GET", "/v1/chat/acme/feeds", undefined],
+      ["DELETE", "/v1/chat/acme/feeds/F1", undefined],
+      ["POST", "/v1/chat/acme/webhooks", { direction: "incoming", channel: "general", bot: "ci" }],
+      ["POST", "/v1/chat/acme/webhooks", { direction: "outgoing", channel: "ops", url: "https://example.com/h", format: "slack", triggers: ["!build", "!deploy"] }],
+      ["GET", "/v1/chat/acme/webhooks", undefined],
+      ["PATCH", "/v1/chat/acme/webhooks/W2", { disabled: true }],
+      ["GET", "/v1/chat/acme/complete?q=%23gen", undefined],
+      ["POST", "/v1/chat/acme/channels/general/messages", { message: "Draft\n\nwith **more**", content_type: "text/x-subetha-markdown" }],
+    ]);
+    expect(edited).toBe("Draft");
+    expect(t.out.slice(0, 4)).toEqual(["#general in @acme (F1); keep these URLs private, they read as you:", `  rss  ${urls.rss}`, `  atom ${urls.atom}`, `  json ${urls.json}`]);
+    expect(t.out).toContain("F1  room   #general in @acme");
+    expect(t.out).toContain("W1: POST Slack-format JSON to\n  https://x.test/v1/chat/acme/hooks/shook_x\n(posts in #general as @ci; the URL is shown once)");
+    expect(t.out).toContain("W2  outgoing Outgoing webhook: #ops → https://example.com/h (slack, triggers !build)  last: ok (HTTP 200)");
+    expect(t.out).toContain("#general                 12 members  Everything");
+    // An empty edit aborts.
+    expect(await main(["chat", "post", "acme/general", "--edit"], { ...t.io, editText: async () => "  \n" }, async () => "")).toBe(2);
+    expect(t.err.at(-1)).toBe("error: aborted: the message is empty");
+  });
 });

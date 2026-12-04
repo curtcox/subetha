@@ -15,6 +15,8 @@ interface Io {
   fetch?: typeof fetch;
   /** Read a local file for `pub --file` / `cost --file`. */
   readFile?: (path: string) => Promise<{ name: string; bytes: Uint8Array }>;
+  /** Opens `initial` in the user's $EDITOR (for `chat post -e`) and returns what they saved. */
+  editText?: (initial: string) => Promise<string>;
   /** Default device name for `subetha login` (attaching a signing key). */
   hostname?: string;
   /**
@@ -70,8 +72,11 @@ function parseArgs(argv: string[]) {
     if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=", 2);
       if (v !== undefined) flags[k!] = v;
+      else if (k === "edit") flags.edit = true;
       else if (argv[i + 1] !== undefined && !argv[i + 1]!.startsWith("-")) flags[k!] = argv[++i]!;
       else flags[k!] = true;
+    } else if (a === "-e") {
+      flags.edit = true; // `chat post -e`: write the message in $EDITOR
     } else if (/^-[a-z]$/.test(a)) {
       flags[a.slice(1)] = argv[i + 1] !== undefined ? argv[++i]! : true;
     } else pos.push(a);

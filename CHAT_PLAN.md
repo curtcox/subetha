@@ -380,7 +380,7 @@ Each phase ends with tests green (`pnpm -r test`, vectors, Playwright) and docs 
 | **4. Attention** ✅ | follow/mute/ignore, unreads, follow messages, inbox topics, notification routing + ack-on-read, reminders + delayed publish, iCal | Done: `workers/api/test/chat-attention.test.ts` (push and SMS plans, ack-on-read skips SMS) and `e2e/tests/chat.spec.ts` — an unread mention reaches SMS through mock Twilio, and reading the next one in the app stops it |
 | **5. Policies** ✅ | layered mechanisms, consent flow, operator kill switch, audit, UI explanations | Done: `workers/api/test/chat-policy.test.ts` — a `forbid` holds through the chat API, `POST /`, ntfy publishes, MCP, ingest webhooks, signed edge envelopes and scheduled posts; `e2e/tests/chat.spec.ts` — a channel forbids `@channel` and members see why, opt-in join |
 | **6. Commands & bots** ✅ | system commands, user commands (topic/webhook/MCP), bot accounts, MCP chat tools, response API | Done: `e2e/tests/chat-commands.spec.ts` — a Python bot over MQTT (paho, through `subetha-mqtt` and an aedes broker) answers `/deploy` typed in the app; `workers/api/test/chat-mcp.test.ts` — an MCP agent waits for a mention and answers it in the thread |
-| **7. Automation surfaces** | RSS/Atom/JSON Feed, incoming/outgoing webhooks with Slack-format payloads, LSP + VS Code extension | Feed validators pass; LSP tested in CI; a Slack-format webhook posts unchanged |
+| **7. Automation surfaces** ✅ | RSS/Atom/JSON Feed, incoming/outgoing webhooks with Slack-format payloads, LSP + VS Code extension | Done: `e2e/tests/chat-integrations.spec.ts` — a Slack Block Kit payload posted to a hook made in the app renders unchanged, and the channel's RSS and Atom pass feedparser (JSON Feed checked against 1.1); `editors/chat-lsp` and `editors/vscode` tests run in CI's `pnpm test` |
 | **8. History & search** | R2 archive beyond retention, per-workspace keyword search, export (JSON/NDJSON) | 1M-message channel loads and searches within targets |
 | **9. Hardening** | optional per-channel E2EE, load tests, abuse tuning, accessibility audit, docs | Launch checklist |
 
@@ -472,6 +472,24 @@ completes `/commands` with their usage and shows ephemeral answers above the com
 argument autocompletion beyond the command name are Phase 7. Bot accounts are ordinary members
 with role `bot` (rate limits are the account's); a per-bot rate limit and DBA-device bots are still
 to do.
+
+**Phase 7 notes.** Feeds and webhooks live in the WorkspaceDO (`durable/workspace-integrations.ts`)
+with their tokens stored as SHA-256 hashes. A feed reads its room through the TopicDO as the
+member who made it (`chatHistory`, or `poll` of the inbox), so it follows their access and is
+charged like their history page; the feed renderer is `chat/feeds.ts`, and the SDK's
+`markdownToHtml` turns messages into HTML. Search feeds wait for Phase 8; anonymous feeds of
+world-readable channels aren't offered (§8 allowed them) because no channel is world-readable
+yet. Incoming webhooks convert Slack's payload with the SDK's `slackToMarkdown` (mrkdwn, Block
+Kit, legacy attachments) and publish as the hook's bot, so policy and pricing are the bot's
+publish. Outgoing webhooks are queued in the WorkspaceDO when a room reports a post or reply
+(`onChatEvent`), delivered at once and retried from the workspace's alarm; the room now reports
+the message text with each activity (unencrypted rooms only). Slack's outgoing form is supported
+for existing handlers; interactive Block Kit (buttons, modals) and Slack's Web API
+(`chat.postMessage`) are not. The language server (`editors/chat-lsp`) uses the SDK's draft
+scanner — offsets from the reference Markdown parser, so the editor and the app agree on what is
+a mention — and the lookup API for completion; the VS Code extension bundles it and keeps the
+token in VS Code's secret storage. Not yet: publishing the extension to the Marketplace and the
+server to npm, and `/command` argument completion in the editor.
 
 ## 10. Risks
 
