@@ -301,3 +301,24 @@ skus:
     charge: action
     components: { d1_write: 0.000002, d1_read: 0.000001, do_request: 0.00000015, cpu: 0.000001, worker_request: 0.0000003, overhead: 0.000003 }
     floor_usd: 0.000005
+  # P2PMFA guarded-line two-way voice bridge (docs/guarded-voice.md, docs/p2pmfa-dependencies.md).
+  # Feature-gated off in hosted environments until the consent/legal policy is reviewed.
+  guarded_voice_bridge_minute:
+    description: One minute of guarded-line voice bridge orchestration using the owner's devicebasedauth.org Twilio credential
+    unit: minute
+    charge: action
+    components: { worker_request: 0.00001, d1_write: 0.00002, do_request: 0.000005, overhead: 0.0005 }
+    floor_usd: 0.001
+  guarded_voice_hosted_minute:
+    description: One minute of guarded-line two-way voice bridge on operator Twilio (two US legs, conference, TTS, orchestration)
+    unit: minute
+    charge: action
+    markup: 0.4
+    components: { twilio_legs: 0.028, conference: 0.0036, tts: 0.0048, overhead: 0.001 }
+    floor_usd: 0.002
+  guarded_voice_screen:
+    description: One fail-closed screening check on a consented guarded-line voice session
+    unit: check
+    charge: action
+    components: { d1_read: 0.000001, d1_write: 0.000002, do_request: 0.00000015, cpu: 0.000001, worker_request: 0.0000003, overhead: 0.000002 }
+    floor_usd: 0.000005

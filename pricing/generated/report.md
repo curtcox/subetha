@@ -40,6 +40,9 @@ Generated from `pricing/costs.yaml`. Every SKU at every tier must have a margin 
 | `ask` | question | $0.0000053 | $0.000013 | $0.000012 | $0.00001 | 59.2% | 55.8% | 47.0% |
 | `as_me_send` | delivery | $0.00000415 | $0.000014 | $0.000013 | $0.000012 | 70.4% | 68.1% | 65.4% |
 | `transform_setup` | request | $0.00000745 | $0.00002 | $0.000019 | $0.000017 | 62.7% | 60.8% | 56.2% |
+| `guarded_voice_bridge_minute` | minute | $0.000535 | $0.00207 | $0.001937 | $0.001803 | 74.2% | 72.4% | 70.3% |
+| `guarded_voice_hosted_minute` | minute | $0.0374 | $0.0544 | $0.0506 | $0.0469 | 31.2% | 26.1% | 20.2% |
+| `guarded_voice_screen` | check | $0.00000645 | $0.000018 | $0.000017 | $0.000015 | 64.2% | 62.1% | 57.0% |
 
 Edge transports (BLE, audio, QR, LAN) never touch the relay and are free.
 

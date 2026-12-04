@@ -328,10 +328,10 @@ export class AccountDO extends DurableObject<Env> {
     else if (batch.length === 500) await this.scheduleAlarmAt(Date.now() + 1_000);
   }
 
-  /** Delivery and test reservations older than a day are settled in full (the action may have happened). */
+  /** Delivery, guarded-voice, and test reservations older than a day are settled in full (the action may have happened). */
   private sweepStaleReservations(now: number) {
     const stale = this.ctx.storage.sql.exec<{ ref: string; amount: number }>(
-      "SELECT ref, amount FROM reservations WHERE time < ? AND (ref LIKE 'dlv:%' OR ref LIKE 'test:%')",
+      "SELECT ref, amount FROM reservations WHERE time < ? AND (ref LIKE 'dlv:%' OR ref LIKE 'test:%' OR ref LIKE 'gv:%')",
       now - 86_400_000,
     ).toArray();
     for (const r of stale) {

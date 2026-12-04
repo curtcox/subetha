@@ -945,6 +945,83 @@
       },
       "markup": 1,
       "floor_nanos": 5000
+    },
+    "guarded_voice_bridge_minute": {
+      "description": "One minute of guarded-line voice bridge orchestration using the owner's devicebasedauth.org Twilio credential",
+      "unit": "minute",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 535000,
+      "components_nanos": {
+        "worker_request": 10000,
+        "d1_write": 20000,
+        "do_request": 5000,
+        "overhead": 500000
+      },
+      "price_nanos": {
+        "standard": 2070000,
+        "bulk": 1937000,
+        "volume": 1803000
+      },
+      "margin": {
+        "standard": 0.7415,
+        "bulk": 0.7238,
+        "volume": 0.7033
+      },
+      "markup": 1,
+      "floor_nanos": 1000000
+    },
+    "guarded_voice_hosted_minute": {
+      "description": "One minute of guarded-line two-way voice bridge on operator Twilio (two US legs, conference, TTS, orchestration)",
+      "unit": "minute",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 37400000,
+      "components_nanos": {
+        "twilio_legs": 28000000,
+        "conference": 3600000,
+        "tts": 4800000,
+        "overhead": 1000000
+      },
+      "price_nanos": {
+        "standard": 54360000,
+        "bulk": 50620000,
+        "volume": 46880000
+      },
+      "margin": {
+        "standard": 0.312,
+        "bulk": 0.2612,
+        "volume": 0.2022
+      },
+      "markup": 0.4,
+      "floor_nanos": 2000000
+    },
+    "guarded_voice_screen": {
+      "description": "One fail-closed screening check on a consented guarded-line voice session",
+      "unit": "check",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 6450,
+      "components_nanos": {
+        "d1_read": 1000,
+        "d1_write": 2000,
+        "do_request": 150,
+        "cpu": 1000,
+        "worker_request": 300,
+        "overhead": 2000
+      },
+      "price_nanos": {
+        "standard": 18000,
+        "bulk": 17000,
+        "volume": 15000
+      },
+      "margin": {
+        "standard": 0.6417,
+        "bulk": 0.6206,
+        "volume": 0.57
+      },
+      "markup": 1,
+      "floor_nanos": 5000
     }
   }
 }

@@ -20,7 +20,7 @@ export function categorize(ref: string): UsageCategory | null {
   const p = ref.slice(0, ref.indexOf(":"));
   switch (p) {
     case "pub": return "publish";
-    case "dlv": return "deliveries";
+    case "dlv": case "gv": return "deliveries";
     case "lease": return "live";
     case "rent": return "rent";
     case "topup": case "refund": case "dispute": case "adjust": case "recharge": return null; // money in/out, not usage
