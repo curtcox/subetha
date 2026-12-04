@@ -865,8 +865,29 @@ $("traceBtn").onclick = async () => {
 
 // ---------- endpoints, subscriptions, Slack ----------
 const when = (ms) => (ms ? new Date(ms).toLocaleString() : "");
-const PLACEHOLDER = { email: "you@example.com", sms: "+15551234567", voice: "+15551234567", whatsapp: "+15551234567", webhook: "https://example.com/hook", lxmf: "32 hex characters", fcm: "FCM registration token", apns: "APNs device token (hex)" };
-$("epKind").onchange = () => { $("epAddr").placeholder = PLACEHOLDER[$("epKind").value] ?? ""; };
+const PLACEHOLDER = {
+  email: "you@example.com",
+  sms: "+15551234567",
+  voice: "+15551234567",
+  whatsapp: "+15551234567",
+  webhook: "https://example.com/hook",
+  discord: "https://discord.com/api/webhooks/<id>/<token>",
+  telegram: "123456789 or @channel",
+  matrix: "!roomid:matrix.org",
+  mqtt: "home/alerts/doorbell",
+  lxmf: "32 hex characters",
+  meshtastic: "!a1b2c3d4 or channel:0",
+  fcm: "FCM registration token",
+  apns: "APNs device token (hex)",
+};
+const syncEpKindFields = () => {
+  const k = $("epKind").value;
+  $("epAddr").placeholder = PLACEHOLDER[k] ?? "";
+  $("epTelegramFields").hidden = k !== "telegram";
+  $("epMatrixFields").hidden = k !== "matrix";
+  $("epMqttFields").hidden = k !== "mqtt";
+};
+$("epKind").onchange = syncEpKindFields;
 let endpoints = [];
 async function loadEndpoints() {
   const [eps, subs, teams, bindings, pcreds] = await Promise.all([
@@ -877,7 +898,7 @@ async function loadEndpoints() {
     client.listPushCredentials().catch(() => ({ credentials: [] })),
   ]);
   endpoints = eps.endpoints;
-  $("epRows").innerHTML = endpoints.map((e) => `<tr><td>${esc(e.kind)}</td><td><code>${esc(e.address)}</code>${e.name ? ` <span class="muted">${esc(e.name)}</span>` : ""}${e.inbound_topic ? `<br><span class="muted">texts in → <code>${esc(e.inbound_topic)}</code></span>` : ""}</td><td>${e.verified ? '<span class="ok">verified</span>' : `<span class="row"><input data-code="${esc(e.id)}" placeholder="6-digit code" inputmode="numeric" maxlength="6" aria-label="Verification code"><button class="secondary" data-verify="${esc(e.id)}">Verify</button></span>`}</td><td>${e.verified ? `<button class="secondary" data-eptest="${esc(e.id)}">Test</button> ` : ""}${e.verified && (e.kind === "sms" || e.kind === "whatsapp") ? `<button class="secondary" data-epinbound="${esc(e.id)}">Texts in…</button> ` : ""}<button class="secondary" data-epdel="${esc(e.id)}">Delete</button></td></tr>`).join("") || `<tr><td colspan="4" class="muted">No endpoints yet. "Notify this browser" on Send / receive adds a Web Push one.</td></tr>`;
+  $("epRows").innerHTML = endpoints.map((e) => `<tr><td>${esc(e.kind)}</td><td><code>${esc(e.address)}</code>${e.name ? ` <span class="muted">${esc(e.name)}</span>` : ""}${e.inbound_topic ? `<br><span class="muted">inbound → <code>${esc(e.inbound_topic)}</code></span>` : ""}</td><td>${e.verified ? '<span class="ok">verified</span>' : `<span class="row"><input data-code="${esc(e.id)}" placeholder="6-digit code" inputmode="numeric" maxlength="6" aria-label="Verification code"><button class="secondary" data-verify="${esc(e.id)}">Verify</button></span>`}</td><td>${e.verified ? `<button class="secondary" data-eptest="${esc(e.id)}">Test</button> ` : ""}${e.verified && (e.kind === "sms" || e.kind === "whatsapp" || e.kind === "telegram") ? `<button class="secondary" data-epinbound="${esc(e.id)}">Inbound…</button> ` : ""}<button class="secondary" data-epdel="${esc(e.id)}">Delete</button></td></tr>`).join("") || `<tr><td colspan="4" class="muted">No endpoints yet. "Notify this browser" on Send / receive adds a Web Push one.</td></tr>`;
   const label = (id) => { const e = endpoints.find((x) => x.id === id); return e ? `${e.kind} ${e.address}` : id; };
   $("subEp").innerHTML = endpoints.filter((e) => e.verified).map((e) => `<option value="${esc(e.id)}">${esc(label(e.id))}</option>`).join("") || `<option value="">No verified endpoints</option>`;
   $("subRows").innerHTML = subs.subscriptions.map((s) => `<tr><td><code>${esc(s.topic)}</code>${s.paused ? ' <span class="bad">paused</span>' : ""}</td><td>${esc(label(s.endpoint_id))}</td><td>${s.after_s ? `${s.after_s}s` : "now"}</td><td>${s.min_priority ?? ""}</td><td><code>${esc([s.filter?.tags?.length ? `tags ${s.filter.tags.join(",")}` : "", s.filter?.priority?.length ? `priority ${s.filter.priority.join(",")}` : ""].filter(Boolean).join("; "))}</code></td><td><button class="secondary" data-subedit="${esc(s.id)}">Edit…</button> <button class="secondary" data-subtoggle="${esc(s.id)}" data-subpaused="${s.paused ? "1" : ""}">${s.paused ? "Resume" : "Pause"}</button> <button class="secondary" data-subdel="${esc(s.id)}">Remove</button></td></tr>`).join("") || `<tr><td colspan="6" class="muted">No endpoint subscriptions.</td></tr>`;
@@ -986,9 +1007,22 @@ $("sigCheck").onclick = async () => {
 $("epAdd").onclick = async () => {
   const out = $("epOut"); out.hidden = false;
   try {
-    const e = await client.request("POST", "/v1/endpoints", { kind: $("epKind").value, address: $("epAddr").value.trim(), name: $("epName").value.trim() || undefined });
+    const kind = $("epKind").value;
+    const body = { kind, address: $("epAddr").value.trim(), name: $("epName").value.trim() || undefined };
+    if (kind === "telegram" && $("epBotToken").value.trim()) body.bot_token = $("epBotToken").value.trim();
+    if (kind === "matrix") {
+      if ($("epHomeserver").value.trim()) body.homeserver = $("epHomeserver").value.trim();
+      if ($("epAccessToken").value.trim()) body.access_token = $("epAccessToken").value.trim();
+    }
+    if (kind === "mqtt") {
+      body.qos = Number($("epMqttQos").value);
+      body.retain = $("epMqttRetain").checked;
+    }
+    const e = await client.request("POST", "/v1/endpoints", body);
     out.textContent = [e.secret ? `Signing secret (shown once): ${e.secret}` : "", e.note ?? "", e.verified ? "Verified." : "We sent a 6-digit code to the address: enter it in the table above."].filter(Boolean).join("\n");
     $("epAddr").value = "";
+    $("epBotToken").value = "";
+    $("epAccessToken").value = "";
     loadEndpoints();
   } catch (e) { out.textContent = `${e.code}: ${e.message}`; }
 };

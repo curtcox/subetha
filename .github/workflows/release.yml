@@ -45,8 +45,8 @@ jobs:
       - run: cargo test --workspace
       - run: cargo clippy --workspace -- -D warnings
       - run: |
-          pip install -e "sdk/python[test]" -e "gateways/reticulum[test]"
-          pytest sdk/python gateways/reticulum
+          pip install -e "sdk/python[test]" -e "gateways/reticulum[test]" -e "gateways/mqtt[test]" -e "gateways/meshtastic[test]"
+          pytest sdk/python gateways/reticulum gateways/mqtt gateways/meshtastic
       - run: scripts/check-file-sizes.sh --tree
 
   package:
@@ -76,6 +76,8 @@ jobs:
           pip install build
           python -m build sdk/python --outdir release-assets
           python -m build gateways/reticulum --outdir release-assets
+          python -m build gateways/mqtt --outdir release-assets
+          python -m build gateways/meshtastic --outdir release-assets
       - name: Compute SHA-256 checksums
         working-directory: release-assets
         run: sha256sum * > SHA256SUMS.txt

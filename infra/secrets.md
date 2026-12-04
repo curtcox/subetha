@@ -124,12 +124,27 @@ applications in the Clerk dashboard, so clients can register themselves.
 | `SES_REGION` | The SES region with the verified domain (default `us-east-1`). |
 | `INBOUND_EMAIL_DOMAIN` | `in.subetha.us` (`in.staging.subetha.us` for staging); must match the Email Routing setup in `cloudflare-zone.md`. |
 
-### Reticulum / LXMF
+### Reticulum / LXMF, MQTT, and Meshtastic gateways
 
 | Name | Where to get it |
 |---|---|
 | `LXMF_GATEWAY_URL` | Base URL of the hosted Reticulum gateway (`gateways/reticulum`), which serves `POST /deliver`. |
 | `LXMF_GATEWAY_SECRET` | A random string (`openssl rand -hex 32`); the same value goes in the gateway's config to verify `X-SubEtha-Signature`. |
+| `MQTT_GATEWAY_URL`, `MQTT_GATEWAY_SECRET` | Base URL and HMAC secret for the hosted MQTT gateway (`gateways/mqtt`). |
+| `MESHTASTIC_GATEWAY_URL`, `MESHTASTIC_GATEWAY_SECRET` | Base URL and HMAC secret for the hosted Meshtastic/LoRa gateway (`gateways/meshtastic`). |
+
+### Telegram and Matrix
+
+| Name | Where to get it |
+|---|---|
+| `TELEGRAM_BOT_TOKEN` | Optional operator bot token from `@BotFather` (users can also supply per-endpoint BYO `bot_token`). |
+| `TELEGRAM_WEBHOOK_SECRET` | Random secret passed to `setWebhook` (`secret_token`) for `POST /v1/hooks/telegram`. |
+| `MATRIX_HOMESERVER_URL`, `MATRIX_ACCESS_TOKEN` | Optional operator Matrix homeserver `https://` origin and access token (users can also supply per-endpoint BYO credentials). |
+
+### Topic transforms
+
+| Name | Where to get it |
+|---|---|
 | `TRANSFORM_KEYS_SECRET` | A random string (`openssl rand -hex 32`) that seals topic transforms' devicebasedauth.org keys and credentials in D1 (`transform-keys.ts`). Without it `PUT /v1/transforms` answers 503 (outside local development). Changing it makes existing transforms unusable: their owners set them up again. |
 
 ## GitHub Actions secrets (not Worker secrets)

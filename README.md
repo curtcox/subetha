@@ -22,11 +22,12 @@ curl -H "Authorization: Bearer $SUBETHA_TOKEN" https://subetha.us/@me/backups/js
   Durable Object per topic and per account (prepaid ledger), D1, KV, R2, Queues and a daily cron;
   the `/v1` control plane (accounts, tokens, policies, endpoints, subscriptions with escalation,
   traces, dry runs, billing, devices through devicebasedauth.org, transforms, ingest); delivery
-  over Web Push, APNs, FCM, webhooks, email, Slack, Twilio SMS/MMS/WhatsApp/voice, MCP and LXMF.
+  over Web Push, APNs, FCM, webhooks, email, Slack, Discord, Telegram, Matrix, MQTT, Twilio
+  SMS/MMS/WhatsApp/voice, MCP, LXMF and Meshtastic.
 - **SDKs** (`sdk/`): TypeScript (plus CLI and web components), Python, a Rust core with UniFFI
   bindings, Swift, Kotlin, Flutter and React Native, all passing the shared vectors in
   `spec/vectors`; sample apps for each in `samples/`.
-- **Gateways** (`gateways/`): Reticulum/LXMF bridge and an APNs HTTP/2 relay.
+- **Gateways** (`gateways/`): Reticulum/LXMF, MQTT, and Meshtastic/LoRa bridges, plus an APNs HTTP/2 relay.
 - **Site** (`apps/site`): landing page, web console, docs, pricing calculator, route simulator,
   API explorer and the Edge lab (sound, QR and Bluetooth between browsers).
 - **Pricing** (`pricing/`): generated price table with margin invariants enforced in CI.
@@ -45,6 +46,8 @@ sdk/swift/ sdk/kotlin/ sdk/flutter/ sdk/react-native/   mobile SDKs (see sdk/cor
 sdk/flutter_core/ Flutter plugin: the Rust core through flutter_rust_bridge
 sdk/react-native-core/ React Native Turbo Module: the Rust core through uniffi-bindgen-react-native
 gateways/reticulum/  Python Reticulum/LXMF gateway
+gateways/mqtt/       Python MQTT bidirectional gateway
+gateways/meshtastic/ Python Meshtastic/LoRa bidirectional gateway
 gateways/apns-relay/ HTTP/1.1 → HTTP/2 relay for APNs (Node, no dependencies)
 apps/site/        landing page, web console, tools (src/ → tools.js), docs builder (build.mjs)
 docs/             developer docs (Markdown), samples/ (runnable, CI-tested), legal/ (drafts)

@@ -44,8 +44,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e "sdk/python[test]" -e "gateways/reticulum[test]"
-      - run: pytest sdk/python gateways/reticulum
+      - run: pip install -e "sdk/python[test]" -e "gateways/reticulum[test]" -e "gateways/mqtt[test]" -e "gateways/meshtastic[test]"
+      - run: pytest sdk/python gateways/reticulum gateways/mqtt gateways/meshtastic
 
   # The console against the relay under wrangler dev, in Chromium (e2e/; PLAN §12, Phase 1 exit).
   e2e:

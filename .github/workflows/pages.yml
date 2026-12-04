@@ -60,8 +60,8 @@ jobs:
       - name: Tests (Python)
         continue-on-error: true
         run: |
-          pip install -e "sdk/python[test]" -e "gateways/reticulum[test]"
-          pytest sdk/python gateways/reticulum --junitxml=test-results/python.xml
+          pip install -e "sdk/python[test]" -e "gateways/reticulum[test]" -e "gateways/mqtt[test]" -e "gateways/meshtastic[test]"
+          pytest sdk/python gateways/reticulum gateways/mqtt gateways/meshtastic --junitxml=test-results/python.xml
 
       # Sample apps (PLAN §13). Neither step blocks publishing; the samples page falls back to
       # build instructions for anything missing.

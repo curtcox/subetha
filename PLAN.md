@@ -72,12 +72,16 @@ signatures and E2EE keep edge relays from forging or reading them.
 | Webhook | relay | Queue, HMAC-signed; presets for chat services, Cronly, and posting as the owner through DBA |
 | Email in/out | relay | Email Routing in; Cloudflare Email Service or SES out (verified addresses) |
 | Slack | relay | OAuth install, channel ↔ topic |
+| Discord | relay | Channel incoming webhooks (priority embeds, mentions disabled, token masked) |
+| Telegram | relay | Bot API out (operator or BYO `bot_token`); `/v1/hooks/telegram` in (`/start`, `/ack`, `inbound_topic`) |
+| Matrix | relay | Client-Server API v3 (`PUT .../send/m.room.message/{txnId}`, operator or BYO credentials) |
+| MQTT | gateway | Python broker bridge (`gateways/mqtt`), QoS 0–2, retain, ack topic, HMAC `/deliver` |
 | Twilio SMS, MMS, WhatsApp, voice (DTMF ack) | relay | US plus opt-in countries priced daily; verified numbers |
 | MCP | relay | `/mcp`: API tokens or DBA connector tokens |
 | Ingest | relay | Vendor webhooks (Standard Webhooks, Anthropic, OpenAI, GitHub, Azure Event Grid) published as events |
 | Reticulum / LXMF | gateway | Python RNS/LXMF bridge (`gateways/reticulum`) |
+| Meshtastic / LoRa | gateway | Python Meshtastic radio bridge (`gateways/meshtastic`, serial/TCP/BLE, ≤ 228-byte UTF-8 frames) |
 | BLE, audio, animated QR, LAN | edge | Rust core + TS SDK, platform shims; free |
-| Later | — | Discord, Telegram, Matrix, MQTT, Meshtastic/LoRa |
 
 Topic **transforms** (summarize, translate, classify, moderate) and **asking a topic** run models
 through DBA's broker on the owner's own provider link ([docs/transforms.md](docs/transforms.md)).
@@ -168,6 +172,7 @@ Twilio, LXMF) are not configured in production yet; `GET /v1/status` shows what 
 | Email, Slack, MCP | Done | Provider setup in production; a real MCP client round trip through DBA |
 | Twilio SMS/voice | Code done | **A2P 10DLC approval**; staging escalation test |
 | Reticulum gateway | Done | Hosted deployment; Sideband round trip |
+| Discord, Telegram, Matrix, MQTT, Meshtastic/LoRa | Done (relay senders, Telegram inbound hook, MQTT & Meshtastic gateways) | Hosted gateway deployments & operator credentials in production |
 | Rust core + Swift, Kotlin, Flutter, React Native SDKs and samples | Done (CI builds) | Scripted flow on physical devices |
 | Edge transports (BLE, audio, QR, LAN) | Done (protocol, shims, sample apps) | Demos on physical phones; Apple multicast entitlement for LAN |
 | Transforms, asking, moderation, ingest, posting as the owner | Done | — |
@@ -194,7 +199,6 @@ Clerk ↔ DBA linking, and a real Stripe top-up.
 - **P2PMFA guarded-line voice bridge** and **telephone-band research**: requirements in
   [docs/p2pmfa-dependencies.md](docs/p2pmfa-dependencies.md). The voice bridge needs a reviewed
   consent/legal policy before a hosted release.
-- The later transports listed in §6.
 
 ### Open questions
 

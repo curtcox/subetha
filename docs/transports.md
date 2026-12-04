@@ -13,11 +13,16 @@ entirely on devices and never touch the relay.
 | Webhook | `webhook` | relay | `https://` URL | no (signed; secret shown once) |
 | Email | `email` | relay, in/out | email address | **yes** |
 | Slack | `slack` | relay, in/out | channel (via the Slack app) | OAuth install |
+| Discord | `discord` | relay | `https://discord.com/api/webhooks/…` | no (token masked) |
+| Telegram | `telegram` | relay, in/out | chat id (`123456`, `-100…`) or `@channel` | no (bot opt-in) |
+| Matrix | `matrix` | relay | room id (`!room:server`) | no |
+| MQTT | `mqtt` | gateway | MQTT topic (no `#`/`+` wildcards) | no |
 | SMS | `sms` | relay, in/out | E.164, US or an opt-in country | **yes** |
 | Voice | `voice` | relay | E.164, US or an opt-in country | **yes** |
 | WhatsApp | `whatsapp` | relay, in/out | E.164, US or an opt-in country | **yes** |
 | MCP | `mcp` | live (agents) | – | – |
 | Reticulum / LXMF | `lxmf` | gateway | 32-hex LXMF destination | no |
+| Meshtastic / LoRa | `meshtastic` | gateway | `!nodeid` (8 hex) or `channel:0`..`channel:7` | no |
 | Bluetooth LE, audio, QR, LAN | `ble`, `audio`, `qr`, `lan` | edge | – | – (free, SDK only) |
 
 The general recipe for relay-pushed transports:
@@ -287,6 +292,58 @@ Every mesh user on Sideband, NomadNet, or MeshChat can be a subscriber. Two dire
 
 **Operator setup:** `LXMF_GATEWAY_URL` (the gateway's base URL) and `LXMF_GATEWAY_SECRET` (the
 HMAC secret it verifies `POST /deliver` with).
+
+## Discord
+
+Create an incoming webhook in a Discord channel's settings (`https://discord.com/api/webhooks/<id>/<token>`,
+optionally with `?thread_id=<snowflake>`) and add it as a `discord` endpoint. The webhook token is
+masked after creation and never returned. Messages render as color-coded Discord embeds (by
+priority 1–5) with `allowed_mentions: { parse: [] }` so message text can never trigger `@everyone`
+or role pings. No operator secrets are required.
+
+## Telegram
+
+Add a `telegram` endpoint with a numeric chat id (positive for DMs, negative for groups/channels)
+or a public `@channel` username. Supply your own write-only `bot_token` (`<id>:<secret>`) or use
+the deployment's shared bot (`TELEGRAM_BOT_TOKEN`). Messages are HTML-escaped (`parse_mode: "HTML"`).
+
+When the operator configures `TELEGRAM_WEBHOOK_SECRET` and points Telegram's Bot webhook at
+`https://subetha.us/v1/hooks/telegram`:
+
+- Sending `/start` to the bot replies with your numeric chat id.
+- Sending `/ack <message id>` acknowledges an alert on any topic subscribed to that chat.
+- Setting `inbound_topic` via `PATCH /v1/endpoints/{id}` publishes messages from that chat to the
+  topic (tagged `telegram`, billed as `inbound_telegram`, with `route.deny: ["telegram"]` to prevent
+  echo loops).
+
+## Matrix
+
+Add a `matrix` endpoint with a Matrix room id (`!room:server`), optionally supplying a BYO
+`https://` `homeserver` origin (SSRF-checked to public DNS hosts) and write-only `access_token`
+(or relying on the deployment's `MATRIX_HOMESERVER_URL` and `MATRIX_ACCESS_TOKEN`). Deliveries use
+`PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}` with a deterministic
+transaction id so retries are idempotent, sending `m.notice` for normal messages and `m.text` for
+priority 4–5.
+
+## MQTT
+
+Bridges MQTT brokers (Mosquitto, EMQX, HiveMQ, Home Assistant) to SubEtha via
+[`gateways/mqtt`](https://github.com/curtcox/subetha/tree/main/gateways/mqtt). Add an `mqtt`
+endpoint with a concrete MQTT topic (no `#`/`+` wildcards) and optional `qos` (`0`, `1`, `2`) and
+`retain` (`boolean`). You can also run `gateways/mqtt` directly against your own broker for
+bidirectional topic and `/ack` bridging.
+
+**Operator setup:** `MQTT_GATEWAY_URL` and `MQTT_GATEWAY_SECRET`.
+
+## Meshtastic / LoRa
+
+Bridges [Meshtastic](https://meshtastic.org) LoRa radios (serial, TCP, or BLE) to SubEtha via
+[`gateways/meshtastic`](https://github.com/curtcox/subetha/tree/main/gateways/meshtastic). Add a
+`meshtastic` endpoint with a node id (`!a1b2c3d4`) for direct messages or `channel:0`..`channel:7`
+for channel broadcasts. Payloads are compacted safely to ≤ 228 bytes UTF-8; mesh nodes can use
+`/subscribe`, `/unsubscribe`, `/ack <id>`, `/status`, and `/help`.
+
+**Operator setup:** `MESHTASTIC_GATEWAY_URL` and `MESHTASTIC_GATEWAY_SECRET`.
 
 ## Edge transports: BLE, audio, QR, LAN
 
