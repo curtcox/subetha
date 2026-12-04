@@ -86,6 +86,15 @@ describe("composer", () => {
     expect(completeReference("#zzz", data)).toBeNull();
   });
 
+  it("completes /commands at the start of a message", () => {
+    const cmds = { ...data, commands: [{ name: "deploy", usage: "<staging|prod>", description: "Deploy the app" }, { name: "remind", usage: "WHEN TEXT", description: "Remind yourself" }] };
+    expect(completeReference("/de", cmds)).toMatchObject({ from: 0, options: [{ label: "/deploy", apply: "/deploy ", detail: "<staging|prod>", info: "Deploy the app" }] });
+    expect(completeReference("/", cmds)!.options.map((o) => o.label)).toEqual(["/deploy", "/remind"]);
+    expect(completeReference("/zz", cmds)).toBeNull();
+    expect(completeReference("run /de", cmds)).toBeNull();
+    expect(completeReference("/deploy pr", cmds)).toBeNull();
+  });
+
   it("turns pasted permalinks into references", () => {
     const o = "https://subetha.us";
     expect(permalinkReference(`${o}/chat/@acme/general`, "acme", o)).toBe("#general");

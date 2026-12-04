@@ -379,7 +379,7 @@ Each phase ends with tests green (`pnpm -r test`, vectors, Playwright) and docs 
 | **3. Rich content** ✅ | emoji set + picker, reactions, custom emoji, multi-attachment uploads, image/audio/video players, thumbnails, unfurls (gated) | Done: `e2e/tests/chat.spec.ts` — upload a video, react with a custom emoji |
 | **4. Attention** ✅ | follow/mute/ignore, unreads, follow messages, inbox topics, notification routing + ack-on-read, reminders + delayed publish, iCal | Done: `workers/api/test/chat-attention.test.ts` (push and SMS plans, ack-on-read skips SMS) and `e2e/tests/chat.spec.ts` — an unread mention reaches SMS through mock Twilio, and reading the next one in the app stops it |
 | **5. Policies** ✅ | layered mechanisms, consent flow, operator kill switch, audit, UI explanations | Done: `workers/api/test/chat-policy.test.ts` — a `forbid` holds through the chat API, `POST /`, ntfy publishes, MCP, ingest webhooks, signed edge envelopes and scheduled posts; `e2e/tests/chat.spec.ts` — a channel forbids `@channel` and members see why, opt-in join |
-| **6. Commands & bots** | system commands, user commands (topic/webhook/MCP), bot accounts, MCP chat tools, response API | A Python bot over MQTT answers `/deploy`; an MCP agent answers a mention |
+| **6. Commands & bots** ✅ | system commands, user commands (topic/webhook/MCP), bot accounts, MCP chat tools, response API | Done: `e2e/tests/chat-commands.spec.ts` — a Python bot over MQTT (paho, through `subetha-mqtt` and an aedes broker) answers `/deploy` typed in the app; `workers/api/test/chat-mcp.test.ts` — an MCP agent waits for a mention and answers it in the thread |
 | **7. Automation surfaces** | RSS/Atom/JSON Feed, incoming/outgoing webhooks with Slack-format payloads, LSP + VS Code extension | Feed validators pass; LSP tested in CI; a Slack-format webhook posts unchanged |
 | **8. History & search** | R2 archive beyond retention, per-workspace keyword search, export (JSON/NDJSON) | 1M-message channel loads and searches within targets |
 | **9. Hardening** | optional per-channel E2EE, load tests, abuse tuning, accessibility audit, docs | Launch checklist |
@@ -449,8 +449,29 @@ inbox need the workspace to allow it and the member to opt in. `link_unfurl` is 
 operator unless `CHAT_LINK_UNFURL` is on. Not enforced yet, because their features don't exist:
 commands (Phase 6), `ai_transforms`, `external_shared_channel`, `reminders_to_channel`,
 `nsfw_content` (no classification; it is only an opt-in flag a channel can carry);
+(commands and `/ask`'s `ai_transforms` took effect in Phase 6)
 `external_images` and `autoplay_media` are client-side and the app already does neither.
 Bots and agents are told apart by member `kind`, which the inviter sets.
+
+**Phase 6 notes.** Registered commands live in the WorkspaceDO (`durable/workspace-commands.ts`,
+100 per workspace) with a command topic `@ws/k_<name>` each, readable by the command's bot and
+the member who registered it. The relay publishes `command` events there (a new relay-only kind,
+JSON invocations with a `response_url`); handlers publish `response` events (30 minutes, 5 per
+command), which the TopicDO hands to the workspace: `ephemeral` ones become an inbox notification
+(`reason: "response"`), `in_channel` ones are posted as the bot. Running a command checks
+`user_commands`, `webhook_commands` or `mcp_commands` where it runs. Webhook handlers get Slack's
+form fields and the SubEtha webhook signature; MCP handlers are called directly with a stored
+bearer token, not through DBA's broker as §3.9 planned (a DBA-brokered grant can replace the token
+later). Handler URLs pass the link-preview SSRF guard. Built-in commands run in-process through the
+relay's own REST routes as the caller, like MCP tools; `/search` answers "not available yet" until
+Phase 8, and `/ask` needs `ai_transforms`. MCP gained chat tools (`chat_*`, with
+`chat_wait_for_mention` long-polling the inbox), a tool per registered command (`cmd__ws__name`)
+and channel/thread resources; `chat_search` waits for Phase 8. The MQTT gateway passes a JSON
+payload's `chat` and `content_type` through, which is all a bot needs to answer over MQTT. The app
+completes `/commands` with their usage and shows ephemeral answers above the composer; an LSP and
+argument autocompletion beyond the command name are Phase 7. Bot accounts are ordinary members
+with role `bot` (rate limits are the account's); a per-bot rate limit and DBA-device bots are still
+to do.
 
 ## 10. Risks
 

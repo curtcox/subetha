@@ -18,6 +18,9 @@ export const CHAT_SCHEMA = `CREATE TABLE IF NOT EXISTS chat_messages (id TEXT PR
   CREATE TABLE IF NOT EXISTS chat_pins (target TEXT PRIMARY KEY, by TEXT NOT NULL, time INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS chat_versions (target TEXT NOT NULL, event_id TEXT NOT NULL, time INTEGER NOT NULL, body TEXT, PRIMARY KEY (target, event_id));`;
 
+/** A command takes responses for this long after it's run, and at most this many (spec/chat.md §3.5). */
+export const RESPONSE_WINDOW_S = 30 * 60;
+export const MAX_RESPONSES = 5;
 /** Distinct emoji one message can carry (CHAT_PLAN.md §10: reactions are the hottest event). */
 export const MAX_REACTION_EMOJI = 50;
 export const DEFAULT_HISTORY_LIMIT = 50;
@@ -78,6 +81,16 @@ export function prepareChatEvent(sql: SqlStorage, input: Envelope, caller: Calle
   const problems = validateChatEvent(env);
   if (problems.length) throw rpcError("invalid_message", problems.join("; "));
   const c = env.chat!;
+  // A command topic takes its handler's responses to commands run in the last half hour.
+  if (access.kind === "command") {
+    if (c.kind !== "response") throw rpcError("invalid_message", "chat: a command topic takes responses (the relay publishes the commands)");
+    const t = row(sql, c.target);
+    if (!t || t.kind !== "command") throw rpcError("invalid_message", "chat: response target must be a command in this topic");
+    if (Math.floor(Date.now() / 1000) - t.time > RESPONSE_WINDOW_S) throw rpcError("conflict", "that command was run more than 30 minutes ago");
+    if (t.reply_count >= MAX_RESPONSES) throw rpcError("conflict", `a command takes at most ${MAX_RESPONSES} responses`);
+  } else if (c.kind === "response") {
+    throw rpcError("invalid_message", "chat: responses go to the command's topic (k_<name>)");
+  }
   // Policy (spec/chat.md §6): every mechanism this event uses must apply to its author here.
   const snap = access.policy;
   const layers = layersOf(opts.operator ?? {}, snap, Array.isArray(c.deny) ? c.deny : undefined);
@@ -143,6 +156,16 @@ export function applyChatEvent(sql: SqlStorage, env: Envelope, seq: number, expi
         id, seq, c.kind, acct, env.from ? JSON.stringify(env.from) : null, thread, c.broadcast ? 1 : 0, time, expires, JSON.stringify(bodyOf(env)),
       );
       if (thread) sql.exec("UPDATE chat_messages SET reply_count = reply_count + 1, last_reply_at = ? WHERE id = ?", time, thread);
+      return [];
+    }
+    case "command": case "response": {
+      // Responses hang off their command, which counts them.
+      const target = c.kind === "response" ? c.target!.toUpperCase() : null;
+      sql.exec(
+        "INSERT OR IGNORE INTO chat_messages (id, seq, kind, author, from_json, thread, broadcast, time, expires, body) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+        id, seq, c.kind, acct, env.from ? JSON.stringify(env.from) : null, target, time, expires, JSON.stringify(bodyOf(env)),
+      );
+      if (target) sql.exec("UPDATE chat_messages SET reply_count = reply_count + 1, last_reply_at = ? WHERE id = ?", time, target);
       return [];
     }
     case "edit": {

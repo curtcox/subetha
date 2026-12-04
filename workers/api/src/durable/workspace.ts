@@ -15,6 +15,11 @@ import { randomBase32, sha256Hex } from "../crypto.ts";
 import { topicStub } from "./topic.ts";
 import { CHAT_ROLES, MEMBER_KINDS, type ChatAccess, type ChatActivity, type ChatMemberInfo, type ChatRole, type MemberKind } from "../chat/types.ts";
 import type { Caller, Env, PublishInput, TopicMeta } from "../types.ts";
+import type { CommandResponse } from "../chat/types.ts";
+import {
+  COMMANDS_SCHEMA, HANDLER_MECHANISM, MAX_COMMANDS, checkCommandDef, checkCommandName,
+  type CommandRow, type CommandView, type ResolvedCommand,
+} from "./workspace-commands.ts";
 import {
   ATTENTION_SCHEMA, ATTENTION_TABLES, LEVELS, MAX_AHEAD_S, MAX_REMINDERS, MAX_SCHEDULED, REASON_PRIORITY, autoFollow, isFollowing, logActivity, markRead,
   messageUrl, nextDue, notificationTitle, recipients, remindersIcs, setFollow, unreadFor,
@@ -97,6 +102,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS emoji (name TEXT PRIMARY KEY, file_id TEXT NOT NULL, file_name TEXT NOT NULL, type TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL);`);
     this.sql.exec(ATTENTION_SCHEMA);
     this.sql.exec(POLICY_SCHEMA);
+    this.sql.exec(COMMANDS_SCHEMA);
   }
 
   // ---------- helpers ----------
@@ -169,9 +175,14 @@ export class WorkspaceDO extends DurableObject<Env> {
       ? this.sql.exec<{ room: string }>("SELECT room FROM rooms WHERE private = 0 UNION SELECT room FROM room_members WHERE account = ?", account).toArray()
       : this.sql.exec<{ room: string }>("SELECT room FROM rooms").toArray();
     for (const { room } of rows) await this.syncRoom(room);
+    // Command topics: their handler and creator, and the policy they answer under.
+    const cmds = account
+      ? this.sql.exec<{ name: string }>("SELECT name FROM commands WHERE bot = ? OR created_by = ?", account, account).toArray()
+      : this.sql.exec<{ name: string }>("SELECT name FROM commands").toArray();
+    for (const { name } of cmds) await this.syncCommand(name);
   }
 
-  private async createTopic(room: string, kind: "channel" | "dm" | "member", member?: string) {
+  private async createTopic(room: string, kind: "channel" | "dm" | "member" | "command", member?: string) {
     const info = this.info();
     const acct = await getAccount(this.env, info.owner);
     const meta: TopicMeta = {
@@ -251,6 +262,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       const rooms = this.sql.exec<{ room: string }>("SELECT room FROM rooms").toArray();
       for (const { room } of rooms) await this.dropTopic(room);
       for (const { topic } of this.sql.exec<{ topic: string }>("SELECT topic FROM inboxes").toArray()) await this.dropTopic(topic.slice(topic.indexOf("/") + 1));
+      for (const { name } of this.sql.exec<{ name: string }>("SELECT name FROM commands").toArray()) await this.dropTopic(`k_${name}`);
       // Custom emoji and uploads not yet posted live outside the rooms' topics.
       await deleteTopicAttachments(this.env, emojiTopic(info.workspace));
       await deleteTopicAttachments(this.env, uploadsTopic(info.workspace));
@@ -259,7 +271,7 @@ export class WorkspaceDO extends DurableObject<Env> {
         this.env.DB.prepare("DELETE FROM chat_workspaces WHERE handle = ?").bind(info.workspace),
       ]);
       this.ctx.storage.transactionSync(() => {
-        for (const t of ["kv", "members", "rooms", "room_members", "invites", "emoji", ...ATTENTION_TABLES, ...POLICY_TABLES]) this.sql.exec(`DELETE FROM ${t}`);
+        for (const t of ["kv", "members", "rooms", "room_members", "invites", "emoji", "commands", ...ATTENTION_TABLES, ...POLICY_TABLES]) this.sql.exec(`DELETE FROM ${t}`);
       });
       await this.ctx.storage.deleteAlarm();
       return { deleted: true as const, topics: rooms.length };
@@ -460,7 +472,10 @@ export class WorkspaceDO extends DurableObject<Env> {
       // Their inbox, and the endpoints they routed it to, go with them.
       if (inbox) await this.dropTopic(inbox.slice(inbox.indexOf("/") + 1));
       if (this.sql.exec("SELECT 1 FROM policy WHERE scope = ? AND state = 'allow'", WS_SCOPE).toArray().length) await this.syncRoomsFor(null);
-      else for (const { room } of rooms) await this.syncRoom(room);
+      else {
+        for (const { room } of rooms) await this.syncRoom(room);
+        for (const { name } of this.sql.exec<{ name: string }>("SELECT name FROM commands WHERE bot = ? OR created_by = ?", m.account, m.account).toArray()) await this.syncCommand(name);
+      }
       return { removed: true as const };
     });
   }
@@ -538,6 +553,8 @@ export class WorkspaceDO extends DurableObject<Env> {
       const r = this.visibleChannel(me, name);
       if (r.room === "c_general") throw rpcError("forbidden", "#general can't be deleted");
       await this.dropTopic(r.room);
+      for (const { name } of this.sql.exec<{ name: string }>("SELECT name FROM commands WHERE room = ?", r.room).toArray()) await this.dropTopic(`k_${name}`);
+      this.sql.exec("DELETE FROM commands WHERE room = ?", r.room);
       this.ctx.storage.transactionSync(() => {
         this.sql.exec("DELETE FROM room_members WHERE room = ?", r.room);
         this.sql.exec("DELETE FROM rooms WHERE room = ?", r.room);
@@ -647,6 +664,161 @@ export class WorkspaceDO extends DurableObject<Env> {
       const me = this.requireMember(actor);
       return this.topicOf(this.visibleChannel(me, name).room);
     });
+  }
+
+  // ---------- commands (spec/chat.md §3.5, CHAT_PLAN.md §3.9) ----------
+  private commandRow(name: string): CommandRow | null {
+    return this.sql.exec<CommandRow>("SELECT * FROM commands WHERE name = ?", name).toArray()[0] ?? null;
+  }
+  /** The command topic's snapshot: its handler and creator read it; the handler answers there. */
+  private commandAccess(c: CommandRow): ChatAccess {
+    const members: Record<string, ChatMemberInfo> = {};
+    for (const a of new Set([c.bot, c.created_by])) {
+      const m = this.member(a);
+      if (m) members[m.account] = { handle: m.handle, ...(m.name ? { name: m.name } : {}), role: m.role, kind: m.kind, ...(m.agent ? { agent: m.agent } : {}) };
+    }
+    return { workspace: this.info().workspace, room: `k_${c.name}`, kind: "command", private: true, archived: false, members, policy: this.policySnap(c.room) };
+  }
+  private async syncCommand(name: string) {
+    const c = this.commandRow(name);
+    if (c) await topicStub(this.env, this.topicOf(`k_${name}`)).setChatAccess(this.commandAccess(c));
+  }
+  private commandView(c: CommandRow): CommandView {
+    return {
+      name: c.name, description: c.description, usage: c.usage, args: c.args ? JSON.parse(c.args) : null,
+      handler: { type: c.handler, ...(c.url ? { url: c.url } : {}), ...(c.tool ? { tool: c.tool } : {}) },
+      channel: c.room ? c.room.slice(2) : null, topic: this.topicOf(`k_${c.name}`),
+      bot: this.member(c.bot)?.handle ?? null, created_by: this.member(c.created_by)?.handle ?? null, created_at: c.created_at, updated_at: c.updated_at,
+    };
+  }
+  /** Who may change a command: admins, for a channel's command its creator, and the command's own creator. */
+  private canEditCommand(me: MemberRecord, room: RoomRow | null, c: CommandRow | null): boolean {
+    if (ADMIN.has(me.role)) return true;
+    if (c && c.created_by === me.account) return true;
+    return !!room && room.created_by === me.account;
+  }
+
+  /** Registers or changes a command. Returns its view, and the signing secret when new or rotated. */
+  async setCommand(actor: string, name: string, o: Record<string, unknown>): Promise<RpcResult<CommandView & { secret?: string }>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      checkCommandName(name);
+      const prev = this.commandRow(name);
+      const channel = o.channel === undefined ? (prev?.room ? prev.room.slice(2) : null) : o.channel;
+      if (channel !== null && typeof channel !== "string") throw rpcError("bad_request", "channel must be a channel name or null");
+      const r = channel ? this.visibleChannel(me, channel) : null;
+      if (prev && (prev.room ?? null) !== (r?.room ?? null) && !this.canEditCommand(me, prev.room ? this.room(prev.room) : null, prev)) throw rpcError("forbidden", "only its creator or an admin can move a command");
+      if (!this.canEditCommand(me, r, prev)) throw rpcError("forbidden", r ? "only the channel's creator or an admin adds commands to it" : "only admins add workspace commands");
+      if (!prev && this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM commands").one().n >= MAX_COMMANDS) throw rpcError("conflict", `a workspace has at most ${MAX_COMMANDS} commands`);
+      const def = checkCommandDef(o, prev);
+      await this.notLocked(HANDLER_MECHANISM[def.handler]);
+      // Responses are posted as the bot: the one registering it, or a member with the bot role.
+      let bot = prev?.bot ?? actor;
+      if (o.bot !== undefined) {
+        const b = this.memberByHandle(String(o.bot));
+        if (b.account !== actor && b.role !== "bot") throw rpcError("forbidden", "a command answers as you or as a member with the bot role");
+        bot = b.account;
+      }
+      const rotate = !prev || o.rotate_secret === true;
+      const secret = rotate ? `whsec_${randomBase32(20)}` : prev!.secret;
+      const now = Date.now();
+      if (!prev) await this.createTopic(`k_${name}`, "command");
+      this.sql.exec(
+        `INSERT INTO commands (name, room, description, usage, args, handler, url, tool, token, secret, bot, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(name) DO UPDATE SET room = excluded.room, description = excluded.description, usage = excluded.usage, args = excluded.args, handler = excluded.handler,
+           url = excluded.url, tool = excluded.tool, token = excluded.token, secret = excluded.secret, bot = excluded.bot, updated_at = excluded.updated_at`,
+        name, r?.room ?? null, def.description, def.usage, def.args ? JSON.stringify(def.args) : null, def.handler, def.url, def.tool, def.token, secret, bot, actor, now, now,
+      );
+      await this.syncCommand(name);
+      return { ...this.commandView(this.commandRow(name)!), ...(rotate ? { secret } : {}) };
+    });
+  }
+
+  async deleteCommand(actor: string, name: string): Promise<RpcResult<{ deleted: true }>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const c = this.commandRow(name);
+      if (!c) throw rpcError("not_found", `no command /${name}`);
+      if (!this.canEditCommand(me, c.room ? this.room(c.room) : null, c)) throw rpcError("forbidden", "only its creator, the channel's creator or an admin can remove a command");
+      await this.dropTopic(`k_${name}`);
+      this.sql.exec("DELETE FROM commands WHERE name = ?", name);
+      return { deleted: true as const };
+    });
+  }
+
+  /** Commands the actor can see: the workspace's, and those of channels they can see (or just `channel`'s). */
+  async listCommands(actor: string, channel?: string | null): Promise<RpcResult<CommandView[]>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const only = channel ? this.visibleChannel(me, channel).room : null;
+      return this.sql.exec<CommandRow>("SELECT * FROM commands ORDER BY name").toArray()
+        .filter((c) => (only ? c.room === null || c.room === only : c.room === null || (() => { const r = this.room(c.room!); return !!r && this.canSee(me, r); })()))
+        .map((c) => this.commandView(c));
+    });
+  }
+
+  /**
+   * Running a registered command in a room: checks the actor may post there and the handler's
+   * mechanism applies to them, and returns what the relay needs to publish and dispatch it.
+   */
+  async resolveCommand(actor: string, room: string, name: string): Promise<RpcResult<ResolvedCommand & { from: Record<string, unknown>; workspace: string }>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const r = this.readableRoom(me, room);
+      if (r.archived) throw rpcError("topic_paused", "this channel is archived");
+      const c = this.commandRow(name);
+      if (!c || (c.room !== null && c.room !== r.room)) throw rpcError("not_found", `no command /${name} here (/help lists them)`);
+      await this.need(HANDLER_MECHANISM[c.handler], actor, r.kind === "channel" ? r.room : null);
+      const bot = this.member(c.bot);
+      if (!bot) throw rpcError("conflict", `/${name}'s handler is no longer a member`);
+      return {
+        name: c.name, handler: c.handler, url: c.url, tool: c.tool, token: c.token, secret: c.secret, args: c.args ? JSON.parse(c.args) : null, usage: c.usage,
+        topic: this.topicOf(`k_${c.name}`), bot: { account: bot.account, handle: bot.handle }, workspace: this.info().workspace,
+        from: { account: me.account, handle: me.handle, ...(me.name ? { name: me.name } : {}), kind: me.kind, ...(me.agent ? { agent: me.agent } : {}) },
+      };
+    });
+  }
+
+  /** The secret a response URL is signed with, and who its responses come from (internal). */
+  async commandHandler(name: string): Promise<RpcResult<{ secret: string; bot: string; topic: string }>> {
+    return asResult(async () => {
+      const c = this.commandRow(name);
+      if (!c) throw rpcError("not_found", `no command /${name}`);
+      return { secret: c.secret, bot: c.bot, topic: this.topicOf(`k_${c.name}`) };
+    });
+  }
+
+  /**
+   * Called by a command topic after it stores a response: in the room as its author (`in_channel`),
+   * or to the person who ran the command, in their inbox (`ephemeral`). Never called by a client.
+   */
+  async onCommandResponse(r: CommandResponse): Promise<void> {
+    if (!this.sql.exec("SELECT 1 FROM kv WHERE k = 'info'").toArray().length) return;
+    const inv = r.invocation;
+    const invoker = this.sql.exec<MemberRow>("SELECT * FROM members WHERE handle = ?", inv.user).toArray()[0];
+    const room = this.room(inv.room);
+    if (!invoker || !room) return;
+    const ws = this.info().workspace;
+    const where = room.kind === "channel" ? `/chat/@${ws}/${room.name}` : `/chat/@${ws}/~${room.room.slice(2)}`;
+    const ephemeral = (message: string, content_type: string, idem: string) => this.publishToInbox(invoker, {
+      title: `/${inv.command}${r.handle ? ` · @${r.handle}` : ""}`, message, content_type: content_type as Envelope["content_type"], priority: 2, tags: ["chat", "response"],
+      click: `${this.env.BASE_URL}${where}`,
+      chat: { v: 1, kind: "notify", reason: "response", room: inv.room, command: r.command, response: r.id, ...(r.handle ? { by: r.handle } : {}), ...(inv.thread ? { thread: inv.thread } : {}) },
+    }, idem, false);
+    if (r.visibility === "ephemeral") { await ephemeral(r.message, r.content_type, `resp:${r.id}`); return; }
+    const topic = this.topicOf(room.room);
+    const caller: Caller = { accountId: r.by, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
+    let error: string | null = null;
+    try {
+      const out = await topicStub(this.env, topic).publish({
+        envelope: { topic, message: r.message, content_type: r.content_type, chat: inv.thread ? { v: 1, kind: "reply", thread: inv.thread } : { v: 1, kind: "post" } } as Envelope,
+        caller, autoCreateOwner: null, chatWorkspace: true, idempotencyKey: `resp:${r.id}`, bodyHash: r.id, dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null },
+      });
+      if (!out.ok) error = out.error.message ?? out.error.code;
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+    if (error !== null) await ephemeral(`@${r.handle ?? "the handler"}'s response couldn't be posted here: ${error}`, "text/plain", `resp-fail:${r.id}`);
   }
 
   // ---------- policies (spec/chat.md §6, CHAT_PLAN.md §7) ----------
@@ -1204,7 +1376,8 @@ export class WorkspaceDO extends DurableObject<Env> {
 
 export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "join" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
   | "onChatEvent" | "unreads" | "markRead" | "setLevel" | "followThread" | "addReminder" | "listReminders" | "updateReminder" | "deleteReminder" | "remindersCalendar"
-  | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms">;
+  | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms"
+  | "setCommand" | "deleteCommand" | "listCommands" | "resolveCommand" | "commandHandler" | "onCommandResponse">;
 
 export function workspaceStub(env: Env, workspace: string): WorkspaceRpc {
   return env.WORKSPACE.get(env.WORKSPACE.idFromName(workspace)) as unknown as WorkspaceRpc;

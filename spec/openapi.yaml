@@ -3653,6 +3653,139 @@ paths:
             application/json:
               schema: { type: object, properties: { entries: { type: array, items: { $ref: "#/components/schemas/ChatPolicyAuditEntry" } }, has_more: { type: boolean } } }
         "403": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/commands:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatListCommands
+      summary: Registered and built-in slash commands
+      description: Registered commands (workspace-wide, and with `channel`, also that channel's own) and the relay's built-in commands (spec/chat.md §3.5).
+      parameters:
+        - { name: channel, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: The commands.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  commands: { type: array, items: { $ref: "#/components/schemas/ChatCommand" } }
+                  system:
+                    type: array
+                    items: { type: object, properties: { name: { type: string }, usage: { type: string }, description: { type: string }, where: { type: string, enum: [channel, any] } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/commands/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - { name: name, in: path, required: true, schema: { type: string, pattern: "^[a-z]([a-z0-9_-]{0,30}[a-z0-9])?$" } }
+    put:
+      tags: [chat]
+      operationId: chatSetCommand
+      summary: Register or update a slash command
+      description: |
+        Admins register workspace commands; a channel's creator or an admin registers commands
+        limited to that channel. `bot` is who answers: you, or a member with the bot role. Built-in
+        names are taken (`409`). The answer has `secret` on create and with `rotate_secret`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChatCommandDef" }
+      responses:
+        "200":
+          description: The command.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatCommand" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatDeleteCommand
+      summary: Remove a slash command
+      responses:
+        "200":
+          description: Removed.
+          content:
+            application/json:
+              schema: { type: object, properties: { deleted: { type: boolean } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}/commands:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+    post:
+      tags: [chat]
+      operationId: chatRunCommand
+      summary: Run a slash command in a channel
+      description: |
+        `{ text: "/deploy prod", thread?: ID }` (or `{ command, text }`). Built-in commands run as
+        you and answer in `ephemeral`. A registered command needs its handler's mechanism
+        (`user_commands`, `webhook_commands`, `mcp_commands`); its arguments are checked (`400`
+        with the usage), and a `command` event is published on its command topic. Webhook and MCP
+        handlers are called at once: their answer is in `response`, their failure in `error`.
+      requestBody: { $ref: "#/components/requestBodies/ChatRunCommand" }
+      responses:
+        "200": { $ref: "#/components/responses/ChatCommandResult" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/dms/{dm}/commands:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Dm"
+    post:
+      tags: [chat]
+      operationId: chatRunDmCommand
+      summary: Run a slash command in a DM
+      description: As in a channel; channel-only commands are refused.
+      requestBody: { $ref: "#/components/requestBodies/ChatRunCommand" }
+      responses:
+        "200": { $ref: "#/components/responses/ChatCommandResult" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/commands/{name}/responses/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - { name: name, in: path, required: true, schema: { type: string } }
+      - { name: id, in: path, required: true, description: The `command` event's id., schema: { type: string } }
+      - { name: sig, in: query, required: false, description: "The invocation's `response_url` signature: with it, no credential is needed and the bot answers.", schema: { type: string } }
+    post:
+      tags: [chat]
+      operationId: chatRespondToCommand
+      summary: Answer a command
+      description: |
+        Publishes a `response` event on the command topic, as the bot (with `sig`) or as you (with
+        publish scope there). `ephemeral` (the default) goes only to whoever ran the command, as an
+        inbox notification with reason `response`; `in_channel` is posted where it ran. Within 30
+        minutes, at most 5 per command. Slack's `{text, response_type}` is accepted.
+      security: [{}, { bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message: { type: string }
+                text: { type: string, description: "Slack's name for `message`." }
+                visibility: { type: string, enum: [ephemeral, in_channel] }
+                response_type: { type: string, enum: [ephemeral, in_channel], description: "Slack's name for `visibility`." }
+                content_type: { type: string, enum: [text/x-subetha-markdown, text/plain] }
+      responses:
+        "201":
+          description: The response event.
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: string }, command: { type: string }, visibility: { type: string, enum: [ephemeral, in_channel] } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/me/scheduled:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -4586,6 +4719,16 @@ components:
       schema: { type: string }
 
   requestBodies:
+    ChatRunCommand:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              text: { type: string, description: "The command line, `/name …` (or the text after the name, with `command`)." }
+              command: { type: string }
+              thread: { type: string, description: Run it in this thread. }
     ChatPolicyPatch:
       required: true
       content:
@@ -4612,6 +4755,21 @@ components:
       schema: { type: string }
 
   responses:
+    ChatCommandResult:
+      description: What running the command returned.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              command: { type: string }
+              id: { type: string, description: "The `command` event's id (registered commands)." }
+              handler: { type: string, enum: [topic, webhook, mcp] }
+              ephemeral: { type: string, description: Markdown shown only to you (built-in commands). }
+              response: { type: object, description: A webhook or MCP handler's answer., properties: { message: { type: string }, visibility: { type: string, enum: [ephemeral, in_channel] }, content_type: { type: string } } }
+              error: { type: string, description: The handler failed or couldn't be reached. }
+              message: { type: object, description: What a built-in command posted. }
+              dm: { type: object, description: The DM /dm opened. }
     ChatPolicy:
       description: The workspace's or channel's policy as you see it.
       content:
@@ -4658,6 +4816,51 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    ChatCommandArgs:
+      type: object
+      description: A flat JSON Schema of at most 16 string, integer, number or boolean properties.
+      properties:
+        type: { const: object }
+        properties:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              type: { type: string, enum: [string, integer, number, boolean] }
+              enum: { type: array, items: { type: [string, number] }, maxItems: 50 }
+              description: { type: string, maxLength: 200 }
+        required: { type: array, items: { type: string } }
+    ChatCommandDef:
+      type: object
+      properties:
+        description: { type: string, maxLength: 200 }
+        usage: { type: string, maxLength: 100, description: Defaults to one made from `args`. }
+        args: { oneOf: [{ $ref: "#/components/schemas/ChatCommandArgs" }, { type: "null" }] }
+        handler:
+          type: object
+          properties:
+            type: { type: string, enum: [topic, webhook, mcp] }
+            url: { type: string, description: https on a public host (webhook and mcp). }
+            tool: { type: string, description: The MCP server's tool (mcp). }
+            token: { type: [string, "null"], description: Sent to the MCP server as a bearer token; never shown again. }
+        bot: { type: string, description: The member handle that answers. }
+        channel: { type: [string, "null"], description: Limit the command to this channel. }
+        rotate_secret: { type: boolean }
+    ChatCommand:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        usage: { type: string }
+        args: { oneOf: [{ $ref: "#/components/schemas/ChatCommandArgs" }, { type: "null" }] }
+        handler: { type: object, properties: { type: { type: string, enum: [topic, webhook, mcp] }, url: { type: string }, tool: { type: string } } }
+        channel: { type: [string, "null"] }
+        topic: { type: string, description: "The command topic, `@ws/k_<name>`." }
+        bot: { type: [string, "null"] }
+        created_by: { type: [string, "null"] }
+        created_at: { type: integer }
+        updated_at: { type: integer }
+        secret: { type: string, description: "`whsec_…`: signs webhook calls and response URLs. Only on create and rotate." }
     ChatMechanismState: { type: string, enum: [forbid, deny, allow, inherit] }
     ChatMechanism:
       type: object

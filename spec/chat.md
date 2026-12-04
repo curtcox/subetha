@@ -34,7 +34,7 @@ are specified but not yet enforced; until they are, the relay applies their regi
 | Channel | `@ws/c_<channel>` | Channel `<channel>`: `[a-z]([a-z0-9_-]{0,60}[a-z0-9])?`. |
 | DM | `@ws/d_<id>` | `<id>` = the first 26 characters of base32(SHA-256(`"subetha-dm-v1\n" + ws + "\n" + ids`)), where `ids` are the members' sorted, unique account ids joined by `"\n"`. The same members always share one DM. |
 | Member | `@ws/m-<handle>_<suffix>` | A member's own topics; `inbox` receives their notifications. `<suffix>`: `[a-z0-9-]{1,16}`. |
-| Command | `@ws/k_<command>` | Reserved for commands (§3.5). `<command>`: `[a-z]([a-z0-9_-]{0,30}[a-z0-9])?`. |
+| Command | `@ws/k_<command>` | Where a registered command's invocations are published and its handler answers (§3.5). `<command>`: `[a-z]([a-z0-9_-]{0,30}[a-z0-9])?`. |
 
 The prefixes are namespaces (README §1.4), so a token or DBA grant can cover every channel
 (`@acme/c_*`), every DM (`@acme/d_*`), or one member's topics (`@acme/m-alice_*`; the `_`
@@ -47,7 +47,7 @@ workspace's unused room name doesn't create a topic. On chat topics the relay:
 
 1. accepts envelopes only from members who may see the room (§2.1), and sets `from`
    (README §2.1) on every envelope it accepts;
-2. applies §3 to channel and DM topics, rejecting violations with `400 invalid_message` (and
+2. applies §3 to channel and DM topics (and §3.5 to command topics), rejecting violations with `400 invalid_message` (and
    `403 forbidden` or `409 conflict` for author and state rules);
 3. keeps a projection (threads, reply counts, reactions, pins, edit history) for history and
    search, and applies deletes (§3.3).
@@ -96,10 +96,11 @@ The `chat` header:
 | `react`, `unreact` | `target`, a message that is one emoji (§3.4) | `thread`, `broadcast`, `mentions`, attachments | the emoji |
 | `pin`, `unpin` | `target` | `thread`, `broadcast`, `mentions`, attachments, message, title | — |
 | `system` | a message; published by the relay only | `thread`, `target`, `broadcast` | what happened, for people |
-| `command`, `response` | reserved for a later version; rejected in v1 | | |
+| `command` | a message (JSON, §3.5); published by the relay only, on a command topic | `thread`, `target`, `broadcast`, `mentions`, attachments | the invocation |
+| `response` | `target` (a `command` id), a message; on a command topic | `thread`, `broadcast`, `mentions`, attachments | the answer (§4) |
 
-- `post`, `reply`, `edit` and `system` use `content_type` `text/x-subetha-markdown` or
-  `text/plain` (the default).
+- `post`, `reply`, `edit`, `system` and `response` use `content_type` `text/x-subetha-markdown`
+  or `text/plain` (the default); `command` uses `application/json`.
 - An unsigned, unencrypted envelope without a `chat` header on a channel or DM topic is read as
   `{ "v": 1, "kind": "post" }`, so ntfy-style publishes (`curl -d hi …/@acme/c_general`) are
   posts. A signed or encrypted one without a header is rejected.
@@ -154,10 +155,85 @@ emoji sequence of at most 64 bytes with no whitespace or ASCII letters and at le
 and `unreact` removes it; the projection keeps one per (message, emoji, account). Reactions are
 delivered live but never escalate to paid transports.
 
-### 3.5 Commands (reserved)
+### 3.5 Commands
 
-`command` and `response` events, command topics (`k_…`) and their dispatch are specified with
-the commands phase of the chat plan.
+A message that starts with `/name` runs a command: `/remind in 20m check the deploy`,
+`/deploy prod`. Clients send it to `POST /v1/chat/{ws}/channels/{c}/commands` (or
+`…/dms/{id}/commands`) as `{"text": "/deploy prod", "thread"?: ID}`; it is not posted. A message
+that starts with `//` posts a literal `/`.
+
+**Built-in commands** run in the relay as the person who typed them, through the same API and
+rules as everything else: `/help`, `/me`, `/shrug`, `/join`, `/leave`, `/mute`, `/follow`,
+`/topic`, `/describe`, `/invite`, `/kick`, `/remind`, `/pin`, `/dm`, `/policy`, `/emoji`,
+`/search` (not yet available) and `/ask` (needs `ai_transforms`). Their names are reserved. What
+they say back is in the result's `ephemeral` (Markdown, only for the caller).
+
+**Registered commands.** Admins register workspace commands, and a channel's creator or an admin
+registers commands limited to that channel, with `PUT /v1/chat/{ws}/commands/{name}`:
+
+```jsonc
+{ "description": "Deploy the app",                  // 1-200 characters
+  "args": { "type": "object",                       // optional: a flat JSON Schema
+            "properties": { "env": { "type": "string", "enum": ["staging", "prod"] },
+                            "force": { "type": "boolean" } },
+            "required": ["env"] },
+  "usage": "<staging|prod> [force]",                // optional: made from args
+  "handler": { "type": "topic" },                   // or webhook {url}, or mcp {url, tool, token?}
+  "bot": "deploybot",                               // who answers: the caller, or a member with the bot role
+  "channel": "ops" }                                // optional: only in #ops
+```
+
+`name` is `[a-z]([a-z0-9_-]{0,30}[a-z0-9])?`; a workspace has at most 100. The answer includes
+a `secret` (`whsec_…`) on create and with `"rotate_secret": true`, and never otherwise.
+`GET /v1/chat/{ws}/commands` lists them (and the built-ins); `DELETE` removes one. Arguments are
+strings, integers, numbers or booleans (at most 16; enums of 1-50 values). The text is read
+against them: `key=value` words set an argument, other words fill the remaining arguments in
+order, the last string argument takes the rest, `"double quotes"` group words, and booleans take
+`true|false|yes|no|on|off`. A text that doesn't fit is refused with `400` and the usage.
+
+Running one needs the mechanism its handler type needs where it runs (§6): `user_commands`
+(topic), `webhook_commands` or `mcp_commands`; all are off by default and unanimous. Then the
+relay publishes a **`command` event** to the command topic `@ws/k_<name>`, with the caller as
+`from`, `content_type` `application/json` and this message:
+
+```jsonc
+{ "command": "deploy", "text": "prod", "args": { "env": "prod" },
+  "workspace": "acme", "room": "c_general", "channel": "general",   // or "dm": ID
+  "thread": "01JD…",                                                 // if run in a thread
+  "user": "alice",
+  "response_url": "https://subetha.org/v1/chat/acme/commands/deploy/responses/01JD…?sig=…" }
+```
+
+The command topic is readable by the command's bot and the member who registered it, and only
+the relay publishes `command` events. The result is `{"command", "id", "handler"}`: `id` is the
+`command` event's id.
+
+**Answering.** A handler answers with a **`response` event**, `{"chat": {"v": 1, "kind":
+"response", "target": <command id>, "visibility": "ephemeral" | "in_channel"}}`, within 30
+minutes and at most 5 times per command, in one of three ways:
+
+- publish it to the command topic as the bot (any transport: HTTP, MQTT through `subetha-mqtt`,
+  …);
+- `POST /v1/chat/{ws}/commands/{name}/responses/{id}` with `{"message", "visibility"?,
+  "content_type"?}` (or Slack's `{"text", "response_type"}`), as the bot;
+- `POST` the same to the invocation's `response_url`, with no credential: its `sig` is
+  `hex(HMAC-SHA256(secret, "subetha-response-v1\n" + id))`, and it answers as the bot.
+
+`ephemeral` (the default) reaches only the person who ran the command, as an inbox notification
+with `reason` `response` (priority 2; `chat.command` and `chat.response` are the ids,
+`chat.by` the bot). `in_channel` is posted in the room (in the thread, if run in one) as the
+bot; if that's refused, the caller gets the reason instead.
+
+**Webhook handlers** get Slack's slash-command form (`command`, `text`, `user_name`,
+`channel_name`, `team_domain`, `response_url`, `trigger_id`, …, plus `args` as JSON) as
+`application/x-www-form-urlencoded`, signed like SubEtha webhooks with the command's secret in
+`X-SubEtha-Signature`. They have 3 seconds; what they answer (Slack's JSON `{"text",
+"response_type"}`, SubEtha's `{"message", "visibility"}`, or plain text) is the first response.
+Redirects aren't followed. **MCP handlers** get `initialize` then `tools/call` of `tool` with the
+arguments (or `{"text"}` without a schema), with `token` as a bearer token, and have 10 seconds;
+the tool's text content is the response, `structuredContent.visibility` may say `in_channel`.
+Handler URLs are https on public hosts. Their failures come back in the result's `error`, only
+for the caller.
 
 ### 3.6 Files and media
 
@@ -371,7 +447,9 @@ and, for an opt-in, `consent`. What is checked where:
 | `scheduled_messages` | Scheduling, and again when the post fires. |
 | `anonymous_post` | Always refused in v1. |
 | `external_images`, `autoplay_media` | Clients (the relay doesn't serve them). |
-| Others | Reserved for features not yet built (commands, AI transforms, shared channels, channel reminders, adult content). |
+| `user_commands`, `webhook_commands`, `mcp_commands` | Running a registered command, by its handler type, where it's run (§3.5). |
+| `ai_transforms` | `/ask`. |
+| Others | Reserved for features not yet built (shared channels, channel reminders, adult content). |
 
 ## 7. Permalinks
 

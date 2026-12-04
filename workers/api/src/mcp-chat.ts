@@ -1,0 +1,295 @@
+// SubEtha Chat over MCP (CHAT_PLAN.md §8): tools for agents to read and post in workspaces they
+// belong to, wait for mentions and run commands; each registered command is also a tool of its
+// own; channels and threads are resources. Every tool calls the chat REST API in-process as the
+// caller (mcp.ts), so membership, scopes, mechanisms and prices apply as for any client.
+import type { Call } from "./mcp.ts";
+
+type Args = Record<string, unknown>;
+const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+// Posting notifies people, and through their routes, phones and email.
+const POST = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
+const SET = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+
+const workspace = { type: "string", description: "Workspace handle, e.g. acme" };
+const channel = { type: "string", description: "Channel name without #, e.g. general" };
+const dm = { type: "string", description: "A direct message's id (26 base32 characters), instead of a channel" };
+const messageId = { type: "string", description: "A message id (ULID)" };
+
+export const CHAT_TOOLS = [
+  {
+    name: "chat_list_channels",
+    title: "List chat channels",
+    annotations: READ,
+    scope: "subscribe",
+    thirdParty: ["channels[].description", "channels[].topic_line", "channels[].guidelines"],
+    description: "Without a workspace: the chat workspaces you belong to. With one: its channels you can see (and whether you joined them) and your direct messages.",
+    inputSchema: { type: "object", properties: { workspace } },
+  },
+  {
+    name: "chat_history",
+    title: "Read chat history",
+    annotations: READ,
+    scope: "subscribe",
+    thirdParty: ["messages[].message", "messages[].title", "messages[].attachments"],
+    description: "Messages in a channel or DM, oldest first (the newest page unless `before` is given), or one thread with `thread`. Each has its id, author (`from`, with kind human, bot or agent), text, reply count and reactions.",
+    inputSchema: { type: "object", required: ["workspace"], properties: { workspace, channel, dm, thread: { ...messageId, description: "A thread's first message: read that thread" }, before: { ...messageId, description: "Only messages before this one" }, limit: { type: "integer", minimum: 1, maximum: 100, default: 50 } } },
+  },
+  {
+    name: "chat_post",
+    title: "Post to chat",
+    annotations: POST,
+    scope: "publish",
+    thirdParty: [],
+    description: "Post a message (SubEtha Markdown: **bold**, _italic_, `code`, @handle, #channel) to a channel or DM, as you. Mentions notify people.",
+    inputSchema: { type: "object", required: ["workspace", "message"], properties: { workspace, channel, dm, message: { type: "string", maxLength: 4000 } } },
+  },
+  {
+    name: "chat_reply",
+    title: "Reply in a thread",
+    annotations: POST,
+    scope: "publish",
+    thirdParty: [],
+    description: "Reply in the thread a message starts (or belongs to), as you. With broadcast, the reply also shows in the channel.",
+    inputSchema: { type: "object", required: ["workspace", "thread", "message"], properties: { workspace, channel, dm, thread: { ...messageId, description: "The message to reply to (its thread's first message is used)" }, message: { type: "string", maxLength: 4000 }, broadcast: { type: "boolean" } } },
+  },
+  {
+    name: "chat_react",
+    title: "React to a message",
+    annotations: SET,
+    scope: "publish",
+    thirdParty: [],
+    description: "Add (or with remove, take back) a reaction: one emoji, as :shortcode: or Unicode.",
+    inputSchema: { type: "object", required: ["workspace", "message_id", "emoji"], properties: { workspace, channel, dm, message_id: messageId, emoji: { type: "string", description: "e.g. :tada: or 🎉" }, remove: { type: "boolean" } } },
+  },
+  {
+    name: "chat_follow",
+    title: "Follow a thread",
+    annotations: SET,
+    scope: "subscribe",
+    thirdParty: [],
+    description: "Follow (or with follow=false, stop following) the thread a message starts or belongs to: its replies notify you.",
+    inputSchema: { type: "object", required: ["workspace", "message_id"], properties: { workspace, channel, dm, message_id: messageId, follow: { type: "boolean", default: true } } },
+  },
+  {
+    name: "chat_remind",
+    title: "Set a chat reminder",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    scope: "subscribe",
+    thirdParty: [],
+    description: "Remind yourself, in your chat inbox, after in_s seconds or at a time (Unix seconds or RFC 3339): with text, or about a message (channel or dm with message_id).",
+    inputSchema: { type: "object", required: ["workspace"], properties: { workspace, channel, dm, message_id: messageId, text: { type: "string", maxLength: 1000 }, in_s: { type: "integer", minimum: 60 }, at: { type: ["string", "integer"] } } },
+  },
+  {
+    name: "chat_run_command",
+    title: "Run a chat command",
+    annotations: POST,
+    scope: "publish",
+    thirdParty: ["ephemeral", "response.message"],
+    description: "Run a slash command in a channel or DM, e.g. \"/remind in 20m check the deploy\" or a command the workspace registered. /help lists them. Returns what's shown only to you, or the command's id for its handler's answers.",
+    inputSchema: { type: "object", required: ["workspace", "text"], properties: { workspace, channel, dm, text: { type: "string", description: "The command line, starting with /" }, thread: { ...messageId, description: "Run it in this thread" } } },
+  },
+  {
+    name: "chat_wait_for_mention",
+    title: "Wait for a mention",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    scope: "subscribe",
+    thirdParty: ["notification.message", "message.message", "message.attachments"],
+    description: "Long-poll your chat inbox: wait up to timeout_s seconds for the next @mention or direct message (or the reasons given), and return it with the message itself and where to reply. Pass the last notification's id as since so none are missed.",
+    inputSchema: { type: "object", required: ["workspace"], properties: {
+      workspace, since: { type: "string", description: "A notification id from an earlier call (default: from now)" },
+      reasons: { type: "array", items: { enum: ["mention", "dm", "channel", "thread", "reminder", "response"] }, default: ["mention", "dm"] },
+      timeout_s: { type: "integer", minimum: 1, maximum: 50, default: 25 },
+    } },
+  },
+] as const;
+
+const enc = encodeURIComponent;
+const handleRe = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/;
+
+async function json(call: Call, path: string, init: RequestInit = {}): Promise<Record<string, any>> {
+  const r = await call(path, init.body ? { ...init, headers: { "content-type": "application/json", ...(init.headers as Record<string, string> | undefined) } } : init);
+  const text = await r.text();
+  if (!r.ok) throw Object.assign(new Error(text), { status: r.status });
+  return text ? JSON.parse(text) : {};
+}
+const send = (call: Call, method: string, path: string, body?: unknown) => json(call, path, { method, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+
+function ws(a: Args): string {
+  const w = String(a.workspace ?? "").replace(/^@/, "");
+  if (!handleRe.test(w)) throw new Error("workspace must be a handle, e.g. acme");
+  return w;
+}
+/** `/v1/chat/{ws}/channels/{c}` or `/dms/{id}`: a channel (default #general) or DM. */
+function room(a: Args): string {
+  const base = `/v1/chat/${ws(a)}`;
+  if (a.dm !== undefined && a.dm !== null && a.dm !== "") return `${base}/dms/${enc(String(a.dm).replace(/^~/, ""))}`;
+  return `${base}/channels/${enc(String(a.channel ?? "general").replace(/^#/, ""))}`;
+}
+const roomOfKey = (key: string) => key.startsWith("c_") ? { channel: key.slice(2) } : { dm: key.slice(2) };
+
+/**
+ * Streams a topic's NDJSON subscription until `accept` takes a message or `timeoutMs` passes.
+ * Reads bytes directly: cancelling a pipeThrough(TextDecoderStream) chain leaves a rejected
+ * internal pipe promise in workerd.
+ */
+export async function waitOn(r: Response, timeoutMs: number, accept: (m: Record<string, any>) => boolean): Promise<Record<string, any> | null> {
+  if (!r.ok) throw Object.assign(new Error(await r.text()), { status: r.status });
+  const reader = r.body!.getReader();
+  const decoder = new TextDecoder();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timedOut = new Promise<null>((res) => { timer = setTimeout(() => res(null), timeoutMs); });
+  let buf = "";
+  let readPending = false;
+  try {
+    for (;;) {
+      readPending = true;
+      const chunk = await Promise.race([reader.read().then((x) => { readPending = false; return x; }, () => ({ done: true as const, value: undefined })), timedOut]);
+      if (!chunk || chunk.done) return null;
+      buf += decoder.decode(chunk.value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (!line) continue;
+        const m = JSON.parse(line) as Record<string, any>;
+        if (m.event === "message" && accept(m)) return m;
+      }
+    }
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+    // Cancelling with a read still pending (the timeout case) leaves a rejected promise inside
+    // workerd; the subrequest is closed anyway when this request ends.
+    if (!readPending) reader.cancel("done").catch(() => {});
+  }
+}
+
+const CHAT_TOOL_NAMES: ReadonlySet<string> = new Set(CHAT_TOOLS.map((t) => t.name));
+export const isChatTool = (name: string) => CHAT_TOOL_NAMES.has(name) || name.startsWith("cmd__");
+
+/** Writes command arguments back as a command line: `key=value`, quoted when needed. */
+function argsLine(args: Args): string {
+  return Object.entries(args).filter(([, v]) => v !== undefined && v !== null && v !== "")
+    .map(([k, v]) => { const s = String(v); return /[\s"]/.test(s) ? `${k}="${s.replace(/(["\\])/g, "\\$1")}"` : `${k}=${s}`; }).join(" ");
+}
+
+export async function runChatTool(name: string, a: Args, call: Call): Promise<unknown> {
+  if (name.startsWith("cmd__")) {
+    // A registered command as a tool: cmd__<workspace>__<command> (handles have no underscores).
+    const m = /^cmd__([a-z0-9-]+)__([a-z][a-z0-9_-]*)$/.exec(name);
+    if (!m) throw new Error(`unknown tool: ${name}`);
+    const { channel: c, dm: d, thread, text, ...rest } = a;
+    const line = `/${m[2]} ${typeof text === "string" ? text : argsLine(rest)}`.trim();
+    return send(call, "POST", `${room({ workspace: m[1], channel: c, dm: d })}/commands`, { text: line, ...(thread ? { thread } : {}) });
+  }
+  switch (name) {
+    case "chat_list_channels": {
+      if (a.workspace === undefined || a.workspace === "") return json(call, "/v1/chat/workspaces");
+      const w = ws(a);
+      const [ch, dms] = await Promise.all([json(call, `/v1/chat/${w}/channels`), json(call, `/v1/chat/${w}/dms`)]);
+      return { channels: ch.channels, dms: dms.dms };
+    }
+    case "chat_history": {
+      const q = new URLSearchParams();
+      for (const k of ["thread", "before", "limit"]) if (a[k] !== undefined) q.set(k, String(a[k]));
+      return json(call, `${room(a)}/messages${q.size ? `?${q}` : ""}`);
+    }
+    case "chat_post":
+      return send(call, "POST", `${room(a)}/messages`, { message: String(a.message ?? "") });
+    case "chat_reply": {
+      // Replies are one level deep: a reply to a reply goes to its thread.
+      const target = await json(call, `${room(a)}/messages/${enc(String(a.thread ?? ""))}`);
+      return send(call, "POST", `${room(a)}/messages`, { message: String(a.message ?? ""), thread: target.thread ?? target.id, ...(a.broadcast ? { broadcast: true } : {}) });
+    }
+    case "chat_react": {
+      const path = `${room(a)}/messages/${enc(String(a.message_id ?? ""))}/reactions/${enc(String(a.emoji ?? ""))}`;
+      return send(call, a.remove ? "DELETE" : "PUT", path);
+    }
+    case "chat_follow":
+      return send(call, a.follow === false ? "DELETE" : "PUT", `${room(a)}/messages/${enc(String(a.message_id ?? ""))}/follow`);
+    case "chat_remind": {
+      const b: Args = {};
+      for (const k of ["text", "in_s", "at", "message_id"]) if (a[k] !== undefined) b[k] = a[k];
+      if (a.dm) b.dm = a.dm; else if (a.channel) b.channel = a.channel;
+      return send(call, "POST", `/v1/chat/${ws(a)}/me/reminders`, b);
+    }
+    case "chat_run_command":
+      return send(call, "POST", `${room(a)}/commands`, { text: String(a.text ?? ""), ...(a.thread ? { thread: a.thread } : {}) });
+    case "chat_wait_for_mention": {
+      const w = ws(a);
+      const reasons = new Set(Array.isArray(a.reasons) && a.reasons.length ? a.reasons.map(String) : ["mention", "dm"]);
+      const timeout = Math.min(Math.max(Number(a.timeout_s ?? 25), 1), 50) * 1000;
+      const { inbox } = await json(call, `/v1/chat/${w}/me/unreads`);
+      const q = a.since ? `?since=${enc(String(a.since))}` : "";
+      const n = await waitOn(await call(`/${String(inbox).split("/").map(enc).join("/")}/json${q}`), timeout, (m) => m.chat?.kind === "notify" && reasons.has(m.chat.reason));
+      if (!n) return { timeout: true };
+      const where = n.chat.room ? roomOfKey(String(n.chat.room)) : {};
+      let message: unknown = null;
+      if (n.chat.room && n.chat.target) {
+        message = await json(call, `${room({ workspace: w, ...where })}/messages/${enc(String(n.chat.target))}`).catch(() => null);
+      }
+      const m = message as { id?: string; thread?: string } | null;
+      return { notification: n, since: n.id, workspace: w, ...where, message, ...(m?.id ? { reply_thread: m.thread ?? m.id } : {}) };
+    }
+  }
+  throw new Error(`unknown tool: ${name}`);
+}
+
+/** Each registered command, as a tool (cmd__<workspace>__<command>), for the caller's workspaces. */
+export async function commandTools(call: Call, max = 50): Promise<unknown[]> {
+  const out: unknown[] = [];
+  let workspaces: { workspace: string }[] = [];
+  try { workspaces = (await json(call, "/v1/chat/workspaces")).workspaces ?? []; } catch { return out; }
+  for (const { workspace: w } of workspaces.slice(0, 10)) {
+    let cmds: { name: string; description: string; usage: string; args: { properties: Record<string, unknown>; required?: string[] } | null; channel: string | null }[] = [];
+    try { cmds = (await json(call, `/v1/chat/${w}/commands`)).commands ?? []; } catch { continue; }
+    for (const c of cmds) {
+      if (out.length >= max) return out;
+      const props = c.args ? c.args.properties : { text: { type: "string", description: "Everything after the command name" } };
+      out.push({
+        name: `cmd__${w}__${c.name}`, title: `/${c.name} in @${w}`,
+        description: `${c.description} (runs /${c.name}${c.usage ? ` ${c.usage}` : ""} in @${w}${c.channel ? `, in #${c.channel} only` : ""}; its handler answers in chat)`,
+        inputSchema: { type: "object", required: c.args?.required ?? [], properties: { channel: c.channel ? { ...channel, default: c.channel } : channel, dm: c.channel ? undefined : dm, thread: messageId, ...props } },
+        annotations: { title: `/${c.name}`, ...POST },
+      });
+    }
+  }
+  return out;
+}
+
+// ---------- resources: channels and threads as Markdown transcripts ----------
+const SCHEME = "subetha-chat://";
+
+export async function listChatResources(call: Call, max = 100): Promise<unknown[]> {
+  const out: unknown[] = [];
+  let workspaces: { workspace: string }[] = [];
+  try { workspaces = (await json(call, "/v1/chat/workspaces")).workspaces ?? []; } catch { return out; }
+  for (const { workspace: w } of workspaces.slice(0, 10)) {
+    let chans: { name: string; description: string; member: boolean }[] = [];
+    try { chans = (await json(call, `/v1/chat/${w}/channels`)).channels ?? []; } catch { continue; }
+    for (const ch of chans) {
+      if (out.length >= max) return out;
+      out.push({ uri: `${SCHEME}${w}/${ch.name}`, name: `@${w} #${ch.name}`, ...(ch.description ? { description: ch.description } : {}), mimeType: "text/markdown" });
+    }
+  }
+  return out;
+}
+
+export const CHAT_RESOURCE_TEMPLATES = [
+  { uriTemplate: `${SCHEME}{workspace}/{channel}`, name: "A chat channel", description: "The latest messages in a channel, as Markdown", mimeType: "text/markdown" },
+  { uriTemplate: `${SCHEME}{workspace}/{channel}/{message_id}`, name: "A chat thread", description: "A thread: its first message and replies, as Markdown", mimeType: "text/markdown" },
+];
+
+export async function readChatResource(call: Call, uri: string): Promise<{ uri: string; mimeType: string; text: string }> {
+  const m = new RegExp(`^${SCHEME}([a-z0-9-]+)/(~?[a-z0-9_-]+)(?:/([0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}))?$`).exec(uri);
+  if (!m) throw new Error("unknown resource");
+  const [, w, r, thread] = m as unknown as [string, string, string, string | undefined];
+  const base = r.startsWith("~") ? { workspace: w, dm: r.slice(1) } : { workspace: w, channel: r };
+  const page = await json(call, `${room(base)}/messages?limit=50${thread ? `&thread=${thread}` : ""}`);
+  const lines = (page.messages as { id: string; time: number; from?: { handle?: string; kind?: string }; message?: string; reply_count?: number; deleted_at?: number }[]).map((x) => {
+    const who = x.from?.handle ? `@${x.from.handle}${x.from.kind && x.from.kind !== "human" ? ` (${x.from.kind})` : ""}` : "SubEtha";
+    const body = x.deleted_at ? "_(deleted)_" : (x.message ?? "");
+    return `**${who}** · ${new Date(x.time * 1000).toISOString().replace(".000Z", "Z")} · \`${x.id}\`${x.reply_count ? ` · ${x.reply_count} replies` : ""}\n${body}`;
+  });
+  const title = thread ? `# Thread ${thread} in ${r.startsWith("~") ? "a DM" : `#${r}`} (@${w})` : `# ${r.startsWith("~") ? "A DM" : `#${r}`} in @${w}`;
+  return { uri, mimeType: "text/markdown", text: [title, "", ...lines].join("\n\n") };
+}

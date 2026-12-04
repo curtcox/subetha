@@ -1,5 +1,5 @@
 // The message composer: CodeMirror 6 editing SubEtha Markdown source (CHAT_PLAN §3.3), with
-// autocomplete for @member, #channel and :emoji:, highlighted references, and pasted permalinks
+// autocomplete for /commands, @member, #channel and :emoji:, highlighted references, and pasted permalinks
 // turned into `#channel/ID` references. Enter sends; Shift+Enter starts a new line. Files can be
 // attached with the paperclip, dropped on the composer or pasted; they upload right away and
 // post with the message (spec/chat.md §3.6).
@@ -19,6 +19,8 @@ export interface ComposerData {
   members: ChatMember[];
   channels: ChatChannel[];
   emoji: CustomEmoji;
+  /** Slash commands that run here (built in and registered). */
+  commands?: { name: string; usage: string; description: string }[];
 }
 
 interface Pending { key: number; name: string; size: number; type: string; preview?: string; status: "uploading" | "ready" | "error"; error?: string; attachment?: PreparedAttachment }
@@ -26,6 +28,14 @@ let pendingKey = 0;
 
 /** Completions for the reference being typed before the cursor, or null. */
 export function completeReference(text: string, data: ComposerData): { from: number; options: Completion[] } | null {
+  // A slash command, while its name is being typed at the start of the message.
+  const cmd = /^\/([a-z0-9_-]*)$/.exec(text);
+  if (cmd) {
+    const q = cmd[1]!;
+    const options = (data.commands ?? []).filter((c) => c.name.startsWith(q))
+      .map((c) => ({ label: `/${c.name}`, detail: c.usage || undefined, info: c.description, apply: `/${c.name} `, type: "function" }));
+    return options.length ? { from: 0, options } : null;
+  }
   const m = /(^|[^\w@.#&/])([@#:])([\w+-]*)$/.exec(text);
   if (!m) return null;
   const sigil = m[2]!, q = m[3]!.toLowerCase();

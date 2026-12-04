@@ -13,10 +13,15 @@ export const CHAT_VERSION = 1;
 /** Kinds a publisher may send in v1. */
 export const CHAT_KINDS = ["post", "reply", "edit", "delete", "react", "unreact", "pin", "unpin"] as const;
 /** Kinds only the relay publishes. */
-export const RELAY_CHAT_KINDS = ["system"] as const;
-/** Kinds reserved for a later version (commands, spec/chat.md §3.5). */
-export const RESERVED_CHAT_KINDS = ["command", "response"] as const;
-export type ChatKind = (typeof CHAT_KINDS)[number] | (typeof RELAY_CHAT_KINDS)[number];
+export const RELAY_CHAT_KINDS = ["system", "command"] as const;
+/** Kinds a command's handler publishes on its command topic (spec/chat.md §3.5). */
+export const HANDLER_CHAT_KINDS = ["response"] as const;
+/** Kinds reserved for a later version. */
+export const RESERVED_CHAT_KINDS = [] as const;
+export type ChatKind = (typeof CHAT_KINDS)[number] | (typeof RELAY_CHAT_KINDS)[number] | (typeof HANDLER_CHAT_KINDS)[number];
+/** Who sees a command's response: only the person who ran it, or everyone in the room. */
+export const RESPONSE_VISIBILITY = ["ephemeral", "in_channel"] as const;
+export type ResponseVisibility = (typeof RESPONSE_VISIBILITY)[number];
 
 export const CHAT_MARKDOWN = "text/x-subetha-markdown";
 const SHORTCODE_REACTION = /^:[a-z0-9_+-]{1,64}:$/;
@@ -52,7 +57,8 @@ export function validateChatEvent(env: Envelope, opts: ChatCheckOptions = {}): s
   const kind = c.kind;
   if ((RESERVED_CHAT_KINDS as readonly string[]).includes(kind)) return [`chat: kind ${kind} is reserved for a later version`];
   if ((RELAY_CHAT_KINDS as readonly string[]).includes(kind) && !opts.relay) return [`chat: only the relay publishes ${kind} events`];
-  if (!(CHAT_KINDS as readonly string[]).includes(kind) && !(RELAY_CHAT_KINDS as readonly string[]).includes(kind)) return [`chat: unknown kind ${kind}`];
+  if (![...CHAT_KINDS, ...RELAY_CHAT_KINDS, ...HANDLER_CHAT_KINDS].includes(kind as ChatKind)) return [`chat: unknown kind ${kind}`];
+  if (kind === "command" || kind === "response") return commandProblems(env, c);
 
   const errs: string[] = [];
   const need = (k: "thread" | "target") => { if (!present(c[k])) errs.push(`chat: ${kind} needs ${k}`); };
@@ -90,6 +96,34 @@ export function validateChatEvent(env: Envelope, opts: ChatCheckOptions = {}): s
     } else if (present(env.message) || present(env.title)) {
       errs.push(`chat: ${kind} has no message or title`);
     }
+  }
+  return errs;
+}
+
+/**
+ * `command` (the relay, on a command topic: the invocation as JSON) and `response` (a handler,
+ * on the same topic: text for the person who ran it or the room). spec/chat.md §3.5.
+ */
+function commandProblems(env: Envelope, c: ChatHeader): string[] {
+  const kind = c.kind;
+  const errs: string[] = [];
+  for (const k of ["thread", "broadcast", "mentions", "deny"] as const) if (present(c[k])) errs.push(`chat: ${kind} has no ${k}`);
+  if (hasFiles(env)) errs.push(`chat: ${kind} has no attachments`);
+  if (!hasText(env)) errs.push(`chat: ${kind} needs a message`);
+  const ct = env.content_type ?? "text/plain";
+  if (kind === "command") {
+    if (present(c.target)) errs.push("chat: command has no target");
+    if (present(c.visibility)) errs.push("chat: command has no visibility");
+    if (ct !== "application/json") errs.push("chat: command content_type must be application/json");
+    else if (hasText(env)) {
+      let body: unknown = null;
+      try { body = JSON.parse(env.message!); } catch { /* reported below */ }
+      if (typeof body !== "object" || body === null || Array.isArray(body) || typeof (body as { command?: unknown }).command !== "string") errs.push("chat: command message must be a JSON object naming the command");
+    }
+  } else {
+    if (!present(c.target)) errs.push("chat: response needs target");
+    if (present(c.visibility) && !(RESPONSE_VISIBILITY as readonly unknown[]).includes(c.visibility)) errs.push("chat: response visibility must be ephemeral or in_channel");
+    if (ct !== CHAT_MARKDOWN && ct !== "text/plain") errs.push(`chat: response content_type must be ${CHAT_MARKDOWN} or text/plain`);
   }
   return errs;
 }

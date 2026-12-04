@@ -2,7 +2,7 @@
 // call the actions; nothing else talks to the relay.
 import { batch, computed, signal } from "@preact/signals";
 import { SubEtha, type Envelope, type Subscription } from "@subetha/sdk";
-import { ChatClient, type ChatChannel, type ChatDm, type ChatEmoji, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatUpload, type MechanismState } from "@subetha/sdk/chat";
+import { ChatClient, parseCommandLine, type ChatChannel, type ChatCommand, type ChatCommandResult, type SystemCommand, type ChatDm, type ChatEmoji, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatUpload, type MechanismState } from "@subetha/sdk/chat";
 import type { Attachment } from "@subetha/sdk";
 import { bumpReplies, merge, replace, upsert, viewOf } from "./messages.ts";
 import { parseRoute, roomKey, roomTopic, routePath, sameRoom, type Route } from "./route.ts";
@@ -63,6 +63,12 @@ export const roomPolicy = signal<ChatPolicy | null>(null);
 export interface OptIn { id: string; title: string; description: string; risk: string; consent: "member" | "unanimous" }
 export const pendingOptIns = signal<{ scope: "workspace" | "channel"; target: string; list: OptIn[] } | null>(null);
 export const policyAudit = signal<ChatPolicyAuditEntry[] | null>(null);
+
+/** Slash commands in the open workspace (spec/chat.md §3.5). */
+export const commands = signal<{ registered: ChatCommand[]; system: readonly SystemCommand[] }>({ registered: [], system: [] });
+/** What only you see, under a room or thread: built-in commands' output and handlers' ephemeral answers. */
+export interface Ephemeral { key: string; ws: string; room: string; thread?: string; title: string; text: string; contentType?: string; error?: boolean; time: number; command?: string }
+export const ephemerals = signal<Ephemeral[]>([]);
 
 export const currentChannel = computed(() => {
   const r = room.value, w = workspace.value;
@@ -218,7 +224,7 @@ async function applyRoute(r: Route, force = false) {
 async function openWorkspace(ws: string) {
   closeLive();
   closeInbox();
-  batch(() => { room.value = null; thread.value = null; unreads.value = new Map(); inboxTopic.value = null; reminders.value = []; panel.value = null; wsPolicy.value = null; roomPolicy.value = null; });
+  batch(() => { room.value = null; thread.value = null; unreads.value = new Map(); inboxTopic.value = null; reminders.value = []; panel.value = null; wsPolicy.value = null; roomPolicy.value = null; ephemerals.value = []; commands.value = { registered: [], system: [] }; });
   const c = api();
   const [info, channels, dms, members, emoji] = await Promise.all([c.workspace(ws), c.channels(ws), c.dms(ws), c.members(ws), c.emoji(ws).catch(() => ({ emoji: [] }))]);
   batch(() => {
@@ -228,6 +234,26 @@ async function openWorkspace(ws: string) {
   await refreshUnreads();
   goInbox(ws);
   void loadPolicy();
+  void loadCommands();
+}
+
+export async function loadCommands() {
+  const w = workspace.value;
+  if (!w) return;
+  try {
+    const r = await api().commands(w.ws);
+    if (workspace.value?.ws === w.ws) commands.value = { registered: r.commands, system: r.system };
+  } catch { /* older relays have none */ }
+}
+
+/** Commands that run in a room: built-ins (channel-only ones in channels) and registered ones (channel-limited ones in their channel). */
+export function commandsFor(r: ChatRoom | null): { name: string; usage: string; description: string }[] {
+  const ch = r && "channel" in r ? r.channel : null;
+  const { registered, system } = commands.value;
+  return [
+    ...registered.filter((c) => !c.channel || c.channel === ch),
+    ...system.filter((c) => c.where === "any" || ch),
+  ].map((c) => ({ name: c.name, usage: c.usage, description: c.description })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // ---------- custom emoji ----------
@@ -588,6 +614,9 @@ export async function send(text: string, o: { thread?: string; broadcast?: boole
   const r = room.value;
   const files = o.attachments?.length ? o.attachments : undefined;
   if (!r || (!text.trim() && !files)) return false;
+  // A message starting with /name runs a command (Slack-style); "//" posts a literal slash.
+  if (!files && parseCommandLine(text.trim())) return runCommand(text.trim(), o.thread);
+  if (text.startsWith("//")) text = text.slice(1);
   // The relay enforces policy; this only explains it before a round trip.
   const blocked = broadMentions(text).map((id) => mechanism(id)).find((m) => m && !m.applies);
   if (blocked) { say(blocked.reason ?? `${blocked.title} is off here`, true); return false; }
@@ -597,6 +626,40 @@ export async function send(text: string, o: { thread?: string; broadcast?: boole
     void onLive(roomKey(r.ws, r.room), env);
     return true;
   } catch (e) { fail(e); return false; }
+}
+
+let ephemeralSeq = 0;
+function addEphemeral(e: Omit<Ephemeral, "time" | "key"> & { key?: string }) {
+  const key = e.key ?? `local:${++ephemeralSeq}`;
+  // One handler answer can arrive twice: in the run's result and through the inbox.
+  if (ephemerals.value.some((x) => x.key === key || (e.command && x.command === e.command && x.text === e.text))) return;
+  ephemerals.value = [...ephemerals.value.slice(-19), { ...e, key, time: Math.floor(Date.now() / 1000) }];
+}
+export function dismissEphemeral(key: string) {
+  ephemerals.value = ephemerals.value.filter((e) => e.key !== key);
+}
+
+/** Runs a slash command in the open room (or thread). Returns false if the relay refused it. */
+export async function runCommand(line: string, threadId?: string): Promise<boolean> {
+  const r = room.value;
+  if (!r) return false;
+  const where = { ws: r.ws, room: roomName(r.room), ...(threadId ? { thread: threadId } : {}) };
+  let res: ChatCommandResult;
+  try {
+    res = await api().run(r.ws, r.room, line, threadId ? { thread: threadId } : {});
+  } catch (e) {
+    addEphemeral({ ...where, title: line.split(/\s/)[0]!, text: e instanceof Error ? e.message : String(e), contentType: "text/plain", error: true });
+    return true; // the line is spent: its error shows under it
+  }
+  const title = `/${res.command}`;
+  if (res.ephemeral) addEphemeral({ ...where, title, text: res.ephemeral });
+  if (res.response && res.response.visibility === "ephemeral") addEphemeral({ ...where, title, text: res.response.message, contentType: res.response.content_type, command: res.id });
+  if (res.error) addEphemeral({ ...where, title, text: res.error, contentType: "text/plain", error: true });
+  if (res.message && (res.message as Envelope).chat) void onLive(roomKey(r.ws, r.room), res.message as Envelope);
+  if (["topic", "describe", "join", "leave", "invite", "kick"].includes(res.command)) void refreshWorkspace();
+  if (res.command === "dm" && res.dm) { void refreshWorkspace(); const id = res.dm.id; if (id) navigate({ view: "room", ws: r.ws, room: { dm: id } }); }
+  if (res.command === "remind") void loadReminders();
+  return true;
 }
 
 export async function edit(id: string, text: string): Promise<boolean> {
@@ -704,9 +767,16 @@ function onNotification(ws: string, env: Envelope) {
   refreshSoon();
   const reason = env.chat.reason as string | undefined;
   if (reason === "reminder") void loadReminders();
+  if (reason === "response") {
+    // A command's answer meant only for you: shown under the room it ran in.
+    addEphemeral({
+      key: `resp:${String(env.chat.response ?? env.id)}`, ws, room: String(env.chat.room ?? ""), ...(typeof env.chat.thread === "string" ? { thread: env.chat.thread } : {}),
+      title: env.title ?? "Command", text: env.message ?? "", ...(env.content_type ? { contentType: env.content_type } : {}), ...(typeof env.chat.command === "string" ? { command: env.chat.command } : {}),
+    });
+  }
   const r = room.value;
   const here = r && typeof env.chat.room === "string" && roomName(r.room) === env.chat.room && document.visibilityState === "visible";
-  if (!here && env.title) say(`${env.title}${env.message ? `: ${env.message}` : ""}`);
+  if (!here && env.title && !(reason === "response" && r && workspace.value?.ws === ws)) say(`${env.title}${env.message ? `: ${env.message}` : ""}`);
 }
 
 const seenSent = new Map<string, string>();

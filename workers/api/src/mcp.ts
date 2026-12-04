@@ -1,9 +1,10 @@
 // Remote MCP server (Streamable HTTP, JSON responses) at /mcp — agents are devices too (PLAN §6).
 // Tools call the public HTTP API in-process with the caller's credentials, so every rule
 // (auth, scopes, policies, prepaid charges) applies exactly as it does to any other client.
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { CONTENT_TYPES, isTopic } from "@subetha/sdk/protocol";
 import type { Env, Principal } from "./types.ts";
+import { CHAT_RESOURCE_TEMPLATES, CHAT_TOOLS, commandTools, isChatTool, listChatResources, readChatResource, runChatTool, waitOn } from "./mcp-chat.ts";
 
 type App = Hono<{ Bindings: Env; Variables: { principal: Principal } }>;
 
@@ -107,7 +108,7 @@ export const TOOLS = [
 export function toolCatalog() {
   return {
     format: "dba-tools/1", site: "subetha.us", mcp_url: "https://subetha.us/mcp",
-    tools: TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, securitySchemes: [{ type: "oauth2", scopes: [t.scope === "topics" ? t.scope : `subetha:${t.scope}`] }], third_party_content: [...t.thirdParty], ...("dryRun" in t ? { dry_run: true } : {}) })),
+    tools: [...TOOLS, ...CHAT_TOOLS].map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, securitySchemes: [{ type: "oauth2", scopes: [t.scope === "topics" ? t.scope : `subetha:${t.scope}`] }], third_party_content: [...t.thirdParty], ...("dryRun" in t ? { dry_run: true } : {}) })),
     removed: [],
   };
 }
@@ -120,7 +121,7 @@ export function toolCatalog() {
 export const DRY_RUN_META = "org.devicebasedauth/dry_run";
 
 type Args = Record<string, unknown>;
-type Call = (path: string, init?: RequestInit) => Promise<Response>;
+export type Call = (path: string, init?: RequestInit) => Promise<Response>;
 
 async function asJson(r: Response): Promise<unknown> {
   const text = await r.text();
@@ -136,6 +137,7 @@ const enc = encodeURIComponent;
 const topicPath = (t: string) => t.split(",").map((x) => x.split("/").map(enc).join("/")).join(",");
 
 async function runTool(name: string, a: Args, call: Call, dryRun = false): Promise<unknown> {
+  if (isChatTool(name)) return await runChatTool(name, a, call);
   const topic = String(a.topic ?? "");
   if (name !== "list_topics" && !topic.split(",").every(isTopic)) throw new Error("invalid topic");
   switch (name) {
@@ -178,38 +180,8 @@ async function runTool(name: string, a: Args, call: Call, dryRun = false): Promi
       if (a.since) q.set("since", String(a.since));
       if (a.priority) q.set("priority", String(a.priority));
       if (a.tags) q.set("tags", String(a.tags));
-      const r = await call(`/${topicPath(topic)}/json${q.size ? `?${q}` : ""}`);
-      if (!r.ok) throw Object.assign(new Error(await r.text()), { status: r.status });
-      // Read bytes directly: cancelling a pipeThrough(TextDecoderStream) chain leaves a rejected
-      // internal pipe promise in workerd.
-      const reader = r.body!.getReader();
-      const decoder = new TextDecoder();
-      let timer: ReturnType<typeof setTimeout> | null = null;
-      const timedOut = new Promise<null>((res) => { timer = setTimeout(() => res(null), timeout); });
-      let buf = "";
-      let readPending = false;
-      try {
-        for (;;) {
-          readPending = true;
-          const chunk = await Promise.race([reader.read().then((r) => { readPending = false; return r; }, () => ({ done: true as const, value: undefined })), timedOut]);
-          if (!chunk || chunk.done) break;
-          buf += decoder.decode(chunk.value, { stream: true });
-          let i;
-          while ((i = buf.indexOf("\n")) >= 0) {
-            const line = buf.slice(0, i).trim();
-            buf = buf.slice(i + 1);
-            if (!line) continue;
-            const m = JSON.parse(line) as { event?: string };
-            if (m.event === "message") return { message: m };
-          }
-        }
-        return { timeout: true };
-      } finally {
-        if (timer !== null) clearTimeout(timer);
-        // Close the subscription. Cancelling with a read still pending (the timeout case) leaves
-        // a rejected promise inside workerd; the subrequest is closed anyway when this request ends.
-        if (!readPending) reader.cancel("done").catch(() => {});
-      }
+      const m = await waitOn(await call(`/${topicPath(topic)}/json${q.size ? `?${q}` : ""}`), timeout, () => true);
+      return m ? { message: m } : { timeout: true };
     }
     case "ask": {
       if (topic.includes(",")) throw new Error("ask takes one topic");
@@ -242,6 +214,32 @@ export function takeMcpPrincipal(reqId: string | null): Principal | null {
   return p;
 }
 
+/**
+ * Calls the relay's own HTTP API in-process as the caller (their principal, or their
+ * Authorization header): every rule applies as for any client. Used by MCP tools and chat's
+ * built-in slash commands.
+ */
+export function inProcess(app: App, c: Context<{ Bindings: Env; Variables: { principal: Principal } }>, preAuth: Principal | undefined, authz: string | undefined): Call {
+  const origin = new URL(c.req.url).origin;
+  return async (path, init = {}) => {
+    const headers = new Headers(init.headers);
+    headers.set("x-subetha-mcp-internal", mcpInternalSecret());
+    let reqId: string | null = null;
+    if (preAuth && preAuth.kind !== "anonymous") {
+      reqId = crypto.randomUUID();
+      pendingMcpPrincipals.set(reqId, preAuth);
+      headers.set("x-subetha-mcp-req", reqId);
+    } else if (authz) {
+      headers.set("authorization", authz);
+    }
+    try {
+      return await app.fetch(new Request(`${origin}${path}`, { ...init, headers }), c.env, c.executionCtx);
+    } finally {
+      if (reqId) pendingMcpPrincipals.delete(reqId);
+    }
+  };
+}
+
 /** RFC 6750 / RFC 9728 challenge pointing MCP clients at the protected-resource metadata. */
 export function mcpChallenge(origin: string, error?: string): string {
   return `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"${error ? `, error="${error}"` : ""}`;
@@ -265,24 +263,7 @@ export function registerMcp(app: App) {
     } catch {
       return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, 400);
     }
-    const origin = new URL(c.req.url).origin;
-    const call: Call = async (path, init = {}) => {
-      const headers = new Headers(init.headers);
-      headers.set("x-subetha-mcp-internal", mcpInternalSecret());
-      let reqId: string | null = null;
-      if (preAuth && preAuth.kind !== "anonymous") {
-        reqId = crypto.randomUUID();
-        pendingMcpPrincipals.set(reqId, preAuth);
-        headers.set("x-subetha-mcp-req", reqId);
-      } else if (authz) {
-        headers.set("authorization", authz);
-      }
-      try {
-        return await app.fetch(new Request(`${origin}${path}`, { ...init, headers }), c.env, c.executionCtx);
-      } finally {
-        if (reqId) pendingMcpPrincipals.delete(reqId);
-      }
-    };
+    const call = inProcess(app, c, preAuth, authz);
     const handle = async (req: RpcRequest) => {
       const id = req.id ?? null;
       const ok = (result: unknown) => ({ jsonrpc: "2.0", id, result });
@@ -291,15 +272,28 @@ export function registerMcp(app: App) {
           const asked = String(req.params?.protocolVersion ?? "");
           return ok({
             protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
-            capabilities: { tools: { listChanged: false } },
+            capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
             serverInfo: { name: "subetha", version: "0.1.0" },
-            instructions: "SubEtha relays messages between devices over any transport. Use publish to send, wait_for_message or poll to receive, ask to question a topic's recent messages (where its owner allows), and estimate_cost to preview the price. All usage is prepaid from the account balance.",
+            instructions: "SubEtha relays messages between devices over any transport. Use publish to send, wait_for_message or poll to receive, ask to question a topic's recent messages (where its owner allows), and estimate_cost to preview the price. All usage is prepaid from the account balance. In SubEtha Chat workspaces you belong to, chat_list_channels and chat_history read, chat_post and chat_reply write, chat_wait_for_mention waits for someone to @mention or DM you, and chat_run_command runs slash commands; channels and threads are also resources (subetha-chat://workspace/channel).",
           });
         }
         case "ping":
           return ok({});
         case "tools/list":
-          return ok({ tools: TOOLS.map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations: { title, ...annotations } })) });
+          return ok({ tools: [
+            ...[...TOOLS, ...CHAT_TOOLS].map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations: { title, ...annotations } })),
+            ...await commandTools(call),
+          ] });
+        case "resources/list":
+          return ok({ resources: await listChatResources(call) });
+        case "resources/templates/list":
+          return ok({ resourceTemplates: CHAT_RESOURCE_TEMPLATES });
+        case "resources/read":
+          try {
+            return ok({ contents: [await readChatResource(call, String(req.params?.uri ?? ""))] });
+          } catch (e) {
+            return { jsonrpc: "2.0", id, error: { code: -32002, message: `resource not found: ${(e as Error).message}` } };
+          }
         case "tools/call": {
           const name = String(req.params?.name ?? "");
           const meta = req.params?._meta as Record<string, unknown> | undefined;

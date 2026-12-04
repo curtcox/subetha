@@ -57,6 +57,17 @@ def format_mqtt_payload(msg: dict[str, Any], payload_format: str = "json") -> by
     return json.dumps(msg, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
+def _chat_fields(parsed: dict[str, Any]) -> dict[str, Any]:
+    """SubEtha Chat fields a JSON payload may carry through (spec/chat.md): its `chat` header
+    (e.g. a bot's `response` to a slash command) and `content_type`. The relay checks both."""
+    out: dict[str, Any] = {}
+    if isinstance(parsed.get("chat"), dict):
+        out["chat"] = parsed["chat"]
+    if isinstance(parsed.get("content_type"), str):
+        out["content_type"] = parsed["content_type"]
+    return out
+
+
 class Bridge:
     """Bridges MQTT broker topics and SubEtha topics with loop suppression and deduplication."""
 
@@ -166,6 +177,7 @@ class Bridge:
             return
         title: str | None = None
         body = text
+        passthrough: dict[str, Any] = {}
         try:
             parsed = json.loads(text)
         except json.JSONDecodeError:
@@ -185,6 +197,8 @@ class Bridge:
                 body = parsed["message"]
                 if isinstance(parsed.get("title"), str):
                     title = parsed["title"]
+            if isinstance(parsed.get("message"), str):
+                passthrough = _chat_fields(parsed)
         new_id = ulid()
         with self._lock:
             self._origins[new_id.upper()] = m.mqtt_topic
@@ -196,7 +210,7 @@ class Bridge:
                 body[:4096],
                 title=title[:256] if title else None,
                 id=new_id,
-                extra={MQTT_FROM: m.mqtt_topic},
+                extra={**passthrough, MQTT_FROM: m.mqtt_topic},
             )
         except SubEthaError as e:
             log.error("MQTT -> relay publish failed for %s: %s", m.topic, e)

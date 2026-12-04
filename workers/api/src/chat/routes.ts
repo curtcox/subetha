@@ -20,9 +20,9 @@ import { fetchPreview, unfurlRefusal, type Preview } from "./unfurl.ts";
 import { forgetOperatorPolicy, isState, mechanismDef, mediaMechanisms, operatorPolicy, REGISTRY } from "./policy.ts";
 import { timingSafeEqual } from "../crypto.ts";
 
-type Vars = { Bindings: Env; Variables: { principal: Principal } };
-type C = Context<Vars>;
-type PrincipalFn = (c: C) => Promise<Principal>;
+export type Vars = { Bindings: Env; Variables: { principal: Principal } };
+export type C = Context<Vars>;
+export type PrincipalFn = (c: C) => Promise<Principal>;
 type PublishFn = (c: C, parsed: ParsedPublish) => Promise<Response>;
 
 /** Is this handle a chat workspace? (D1 index; the WorkspaceDO is the source of truth.) */
@@ -30,13 +30,13 @@ export async function isWorkspace(env: Env, handle: string): Promise<boolean> {
   return !!(await env.DB.prepare("SELECT 1 FROM chat_workspaces WHERE handle = ?").bind(handle).first());
 }
 
-function wsParam(c: C): string {
+export function wsParam(c: C): string {
   const ws = c.req.param("ws")!.replace(/^@/, "");
   if (!WORKSPACE_RE.test(ws)) throw new ApiError("not_found", "no such workspace");
   return ws;
 }
 
-const body = async (c: C): Promise<Record<string, unknown>> => {
+export const body = async (c: C): Promise<Record<string, unknown>> => {
   const b = await c.req.json().catch(() => null);
   if (b === null) return {};
   if (typeof b !== "object" || Array.isArray(b)) throw new ApiError("bad_request", "expected a JSON object");
@@ -47,7 +47,7 @@ const body = async (c: C): Promise<Record<string, unknown>> => {
  * Reading the directory: any of the account's credentials that may touch this workspace (an
  * admin/topics token, or a publish/subscribe scope covering one of its topics).
  */
-function requireReader(p: Principal, ws: string): string {
+export function requireReader(p: Principal, ws: string): string {
   const id = requireAccount(p);
   if (p.kind === "token" && !scopeAllows(p.scopes, "admin") && !scopeAllows(p.scopes, "topics")) {
     const covers = p.scopes.some((s) => /^(publish|subscribe):/.test(s) && (s.endsWith(":*") || s.slice(s.indexOf(":") + 1).startsWith(`@${ws}/`)));
@@ -57,7 +57,7 @@ function requireReader(p: Principal, ws: string): string {
 }
 
 /** The room a message route names: `channels/:c` or `dms/:id`. */
-function roomTopic(c: C, ws: string): string {
+export function roomTopic(c: C, ws: string): string {
   const ch = c.req.param("c");
   if (ch !== undefined) return `@${ws}/c_${ch}`;
   const dm = c.req.param("dm")!;
@@ -77,7 +77,7 @@ function messageId(c: C): string {
   return id.toUpperCase();
 }
 
-const ROUTE = { mode: "any" as const, maxCost: null, deny: [], allow: null, deadlineS: null };
+export const ROUTE = { mode: "any" as const, maxCost: null, deny: [], allow: null, deadlineS: null };
 
 export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publish: PublishFn) {
   const meter = async (c: C, id: string, p: Principal, sku?: Parameters<typeof meterApiRequest>[4]) => meterApiRequest(c.env, id, p, "chat", sku);

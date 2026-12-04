@@ -23,6 +23,7 @@ pnpm --filter @subetha/e2e e2e
 | `E2E_PORT` | Port for `wrangler dev` (default 8788) |
 | `E2E_SKIP_BUILD=1` | Skip the SDK, site and chat builds |
 | `E2E_CHROMIUM` | Path to a Chromium binary to use instead of Playwright's download |
+| `E2E_PYTHON` | Python for the chat bot test (default `python3`; it needs `pip install -e sdk/python -e "gateways/mqtt[mqtt]"`, and is skipped without them outside CI) |
 
 Outside CI, a server already listening on the port is reused, so you can keep one running with
 `node e2e/serve.mjs` while you iterate.
@@ -65,3 +66,8 @@ What's covered:
   live; one attaches a WebM recorded from a canvas, which the other plays from the relay (with
   the poster frame the app grabbed), then adds a custom emoji from the picker, uses it, and gets
   a reaction with it.
+- SubEtha Chat slash commands (`tests/chat-commands.spec.ts`): a Python bot that speaks only
+  MQTT (`docs/samples/python/deploy_bot_mqtt.py`) answers `/deploy` through the `subetha-mqtt`
+  gateway and an in-process MQTT broker (aedes). Alice completes the command in the composer,
+  sees its usage when the arguments are wrong, gets an answer only she sees, then one the bot
+  posts in the channel.

@@ -261,7 +261,7 @@ function useRenderContext(): RenderContext | null {
 function useComposerData(): ComposerData {
   return useComputed(() => {
     const w = S.workspace.value;
-    return { ws: w?.ws ?? "", members: w?.members ?? [], channels: (w?.channels ?? []).filter((c) => c.member || !c.private), emoji: S.customEmoji.value };
+    return { ws: w?.ws ?? "", members: w?.members ?? [], channels: (w?.channels ?? []).filter((c) => c.member || !c.private), emoji: S.customEmoji.value, commands: S.commandsFor(S.room.value?.room ?? null) };
   }).value;
 }
 
@@ -311,6 +311,7 @@ function RoomPane() {
       ) : (
         <>
           <MessageList messages={r.messages} ctx={ctx} hasMore={r.hasMore} hasNewer={r.hasNewer} loading={r.loading} />
+          <Ephemerals ctx={ctx} room={S.roomName(r.room)} />
           <Composer
             key={routePath({ view: "room", ws: r.ws, room: r.room })}
             data={data}
@@ -411,6 +412,27 @@ function MessageList(props: { messages: ChatMessage[]; ctx: RenderContext; hasMo
         );
       })}
       {props.hasNewer && <div class="more"><button class="link" onClick={S.jumpToLatest}>Jump to the latest messages</button></div>}
+    </div>
+  );
+}
+
+/** What only you see here: commands' output and handlers' ephemeral answers (spec/chat.md §3.5). */
+function Ephemerals({ ctx, room, thread }: { ctx: RenderContext; room: string; thread?: string }) {
+  const ws = S.workspace.value?.ws;
+  const list = S.ephemerals.value.filter((e) => e.ws === ws && e.room === room && (e.thread ?? null) === (thread ?? null));
+  if (!list.length) return null;
+  return (
+    <div class="ephemerals" aria-live="polite" aria-label="Only visible to you">
+      {list.map((e) => (
+        <div key={e.key} class={`ephemeral${e.error ? " error" : ""}`} data-key={e.key}>
+          <div class="ephemeral-head">
+            <span class="muted small">👁 Only visible to you · <b>{e.title}</b></span>
+            <span class="spacer" />
+            <button class="icon small" aria-label="Dismiss" title="Dismiss" onClick={() => S.dismissEphemeral(e.key)}>✕</button>
+          </div>
+          <MessageBody text={e.text} contentType={e.contentType} ctx={ctx} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -603,6 +625,7 @@ function ThreadPane() {
         <div class="replies-count muted small">{replies.length} {replies.length === 1 ? "reply" : "replies"}</div>
         {replies.map((m, i) => <Message key={m.id} m={m} ctx={ctx} compact={groupsWith(replies[i - 1], m)} inThread />)}
       </div>
+      {S.room.value && <Ephemerals ctx={ctx} room={S.roomName(S.room.value.room)} thread={t.root} />}
       {root && !root.deleted_at && (
         <Composer
           key={t.root}

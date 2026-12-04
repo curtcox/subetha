@@ -20,3 +20,11 @@ npx subetha chat post me/ops "Dashboard after the fix" --file before.png,after.p
 npx subetha chat emoji add me shipit shipit.gif     # custom emoji (PNG, GIF or WebP, ≤ 128×128)
 npx subetha chat react me/ops 01JD5Z8W3V6X0M3K9Q2T4R7B1C :shipit:
 npx subetha chat tail me/ops                          # live (Ctrl-C to stop)
+
+# Slash commands: built-ins answer only you; registered ones go to their bot (spec/chat.md §3.5).
+npx subetha chat run me/ops /remind in 20m check the WAL cleanup
+npx subetha chat policy set me user_commands=allow   # registered commands are off by default
+npx subetha chat command set me deploy --description "Deploy the app" --bot deploybot \
+  --args '{"type":"object","properties":{"env":{"type":"string","enum":["staging","prod"]}},"required":["env"]}'
+npx subetha chat run me/ops /deploy prod             # → /deploy sent (01JD…); its handler answers in chat
+npx subetha chat respond me deploy 01JD5Z8W3V6X0M3K9Q2T4R7B1C "Deployed :rocket:" --in-channel   # as the bot

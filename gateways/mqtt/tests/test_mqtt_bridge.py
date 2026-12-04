@@ -98,3 +98,23 @@ def test_deliver_direct() -> None:
     assert mqtt.sent[0].qos == 0
     assert mqtt.sent[0].retain is True
     b.stop()
+
+
+def test_chat_fields_pass_through() -> None:
+    """A bot answering a slash command over MQTT: its `chat` header and content type reach the relay."""
+    mqtt = FakeMqttPort()
+    relay = FakeRelayPort()
+    Bridge(mqtt, relay, [TopicMapping(topic="@acme/k_deploy", mqtt_topic="bots/deploy")]).start()
+    target = ulid()
+    answer = {
+        "message": "Deploying **prod**",
+        "content_type": "text/x-subetha-markdown",
+        "chat": {"v": 1, "kind": "response", "target": target, "visibility": "in_channel"},
+    }
+    mqtt.inject("bots/deploy", json.dumps(answer))
+    assert relay.published[0]["message"] == "Deploying **prod**"
+    assert relay.published[0]["chat"] == answer["chat"]
+    assert relay.published[0]["content_type"] == "text/x-subetha-markdown"
+    # Plain payloads carry no chat fields.
+    mqtt.inject("bots/deploy", "hello")
+    assert "chat" not in relay.published[1] and "content_type" not in relay.published[1]

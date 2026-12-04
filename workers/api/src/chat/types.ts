@@ -1,4 +1,5 @@
 // Shared shapes for SubEtha Chat on the relay (spec/chat.md, CHAT_PLAN.md §4).
+import type { CommandInvocation } from "@subetha/sdk/chat";
 import type { ChatPolicySnapshot } from "./policy.ts";
 
 export const CHAT_ROLES = ["owner", "admin", "member", "guest", "bot"] as const;
@@ -29,8 +30,11 @@ export interface ChatMemberInfo {
 export interface ChatAccess {
   workspace: string; // "acme"
   room: string; // "c_general" | "d_<id>" | "m-alice_inbox"
-  /** A member topic (an inbox) is read by its member only and written by the relay only. */
-  kind: "channel" | "dm" | "member";
+  /**
+   * A member topic (an inbox) is read by its member only and written by the relay only. A command
+   * topic (`k_<name>`) is read by the command's handler and creator, who answer it with responses.
+   */
+  kind: "channel" | "dm" | "member" | "command";
   private: boolean;
   archived: boolean;
   members: Record<string, ChatMemberInfo>;
@@ -89,6 +93,20 @@ export interface ChatActivity {
   mentions: string[];
   text: string;
   time: number;
+}
+
+/** A response stored on a command topic, handed to the workspace to deliver (spec/chat.md §3.5). */
+export interface CommandResponse {
+  /** The command event's id, and what it carried. */
+  command: string;
+  invocation: CommandInvocation;
+  /** The response's id, and who sent it. */
+  id: string;
+  by: string;
+  handle?: string;
+  message: string;
+  content_type: "text/plain" | "text/x-subetha-markdown";
+  visibility: "ephemeral" | "in_channel";
 }
 
 /** `from` on what the relay itself publishes to a member's inbox (`chat` is a reserved handle). */

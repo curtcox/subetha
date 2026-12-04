@@ -162,6 +162,16 @@ describe("docs samples (TypeScript)", () => {
     expect((entries as { action: string }[]).map((e) => e.action)).toEqual(expect.arrayContaining(["policy.set", "consent.accept"]));
   });
 
+  it("chat-commands.ts", async () => {
+    const { cmd, ran, invocation, reminded, history } = await run("chat-commands");
+    expect(cmd).toMatchObject({ name: "deploy", usage: "<staging|prod> [force]", topic: expect.stringMatching(/\/k_deploy$/) });
+    expect(cmd.secret).toMatch(/^whsec_/);
+    expect(ran).toMatchObject({ command: "deploy", handler: "topic" });
+    expect(invocation).toMatchObject({ command: "deploy", args: { env: "prod", force: true }, channel: "general" });
+    expect(reminded.ephemeral).toMatch(/^Reminder set for/);
+    expect((history.messages as { message?: string }[]).map((m) => m.message)).toContain("Deploying **prod** :rocket:");
+  });
+
   it("topic-policy.ts", async () => {
     expect((await run("topic-policy")).status).toBe(200);
   });

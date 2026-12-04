@@ -191,6 +191,12 @@ img.emoji.custom { height: 1.35em; width: auto; max-width: 3em; vertical-align: 
 
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; box-shadow: 0 6px 24px #0006; max-width: calc(100vw - 32px); z-index: 10; }
 .toast.error { border-color: var(--bad); color: var(--bad); }
+/* What only you see (slash commands): under the messages, above the composer. */
+.ephemerals { max-height: 40vh; overflow-y: auto; padding: 0 16px 6px; display: flex; flex-direction: column; gap: 6px; }
+.ephemeral { background: var(--card); border: 1px dashed var(--line); border-left: 3px solid var(--accent); border-radius: 8px; padding: 6px 10px 8px; overflow-wrap: anywhere; }
+.ephemeral.error { border-left-color: var(--bad); }
+.ephemeral-head { display: flex; align-items: center; gap: 6px; }
+.ephemeral-head .spacer { flex: 1; }
 
 @media (max-width: 760px) {
   .shell, .shell.with-thread { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }

@@ -19,6 +19,21 @@ SubEtha runs a remote [Model Context Protocol](https://modelcontextprotocol.io) 
 | `create_topic` | Create a topic in your namespace (or a secret `t_` topic), or update its policy. |
 | `estimate_cost` | Dry run: the delivery plan and price of a message, without sending it. |
 
+For [SubEtha Chat](chat.md#ai-agents-over-mcp) workspaces the agent belongs to:
+
+| Tool | What it does |
+|---|---|
+| `chat_list_channels` | Without `workspace`: the workspaces the agent belongs to. With one: its channels and DMs. |
+| `chat_history` | Messages in a channel (`channel`) or DM (`dm`), or one `thread`; page with `before`. |
+| `chat_post`, `chat_reply` | Post, or reply in the thread a message starts or belongs to (optionally `broadcast`). |
+| `chat_react`, `chat_follow`, `chat_remind` | React (or `remove`), follow a thread, set a reminder. |
+| `chat_run_command` | Run a slash command line, e.g. `/remind in 20m …` or a registered `/deploy prod`. |
+| `chat_wait_for_mention` | Long-poll the agent's chat inbox for the next `@mention` or DM (or other `reasons`), up to `timeout_s` (≤ 50); returns the notification, the message, and `reply_thread`. Pass the returned `since` next time. |
+| `cmd__<workspace>__<command>` | Each registered command, with its arguments as the tool's input. |
+
+Chat channels and threads are also resources (`resources/list`, `resources/read`):
+`subetha-chat://<workspace>/<channel>[/<message id>]`, as Markdown transcripts.
+
 Tools call the public API in-process with the agent's own credentials, so token scopes, topic
 policies, spend caps, and prepaid charges apply exactly as they would to any other client.
 

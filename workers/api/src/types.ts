@@ -160,6 +160,11 @@ export interface PublishInput {
   noPaidTransports?: boolean;
   /** A scheduled post firing (mechanism scheduled_messages is checked again when it does). */
   scheduled?: boolean;
+  /**
+   * The relay publishes a `command` event on a command topic for the member who ran it (spec/chat.md
+   * §3.5): `from` is theirs, checked by the workspace. Only internal code sets this.
+   */
+  chatCommand?: { from: Record<string, unknown> };
   idempotencyKey: string | null;
   bodyHash: string;
   dryRun: boolean;

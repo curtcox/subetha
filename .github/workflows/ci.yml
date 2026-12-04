@@ -58,6 +58,11 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The chat bot test runs the Python SDK, the MQTT gateway and a paho bot (e2e/tests/chat-commands.spec.ts).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e sdk/python -e "gateways/mqtt[mqtt]"
       - run: pnpm --filter @subetha/e2e exec playwright install --with-deps chromium
       - run: pnpm --filter @subetha/e2e e2e
       - uses: actions/upload-artifact@v4

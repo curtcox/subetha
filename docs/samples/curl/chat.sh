@@ -31,3 +31,12 @@ curl -sS "${H[@]}" "$SUBETHA_URL/v1/chat/me/channels/ops/messages?thread=$ROOT"
 
 # Live: the channel is a topic, so every subscribe transport works.
 curl -sS -N -H "Authorization: Bearer $SUBETHA_TOKEN" "$SUBETHA_URL/@me/c_ops/json"
+
+# Slash commands (spec/chat.md §3.5). A built-in one answers in "ephemeral", only for you.
+curl -sS "${H[@]}" -d '{"text":"/remind in 20m check the WAL cleanup"}' "$SUBETHA_URL/v1/chat/me/channels/ops/commands"
+# Register /deploy (registered commands need the user_commands mechanism) with a webhook handler:
+# it gets Slack's slash-command form, signed in X-SubEtha-Signature, and answers within 3 seconds.
+curl -sS "${H[@]}" -X PUT -d '{"mechanisms":{"user_commands":"allow","webhook_commands":"allow"}}' "$SUBETHA_URL/v1/chat/me/policy"
+curl -sS "${H[@]}" -X PUT -d '{"description":"Deploy the app","handler":{"type":"webhook","url":"https://ci.example.com/slack/deploy"},"bot":"me"}' "$SUBETHA_URL/v1/chat/me/commands/deploy"
+curl -sS "${H[@]}" -d '{"text":"/deploy prod"}' "$SUBETHA_URL/v1/chat/me/channels/ops/commands"
+# Later answers: POST the invocation's response_url (no credential needed), like Slack's.

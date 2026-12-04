@@ -5,6 +5,7 @@ import { deleteMessageAttachments, deleteTopicAttachments, discardAttachment, re
 import { bindUploads, parseRange, servesInline, thumbnail } from "./chat/media.ts";
 import { parseChatTopic } from "@subetha/sdk/chat";
 import { isWorkspace, registerChatRoutes } from "./chat/routes.ts";
+import { registerCommandRoutes } from "./chat/commands.ts";
 import { Hono, type Context } from "hono";
 import { canonicalize, COVERED_REQUEST_HEADERS, isTopic, validateEnvelope, ulid, type Envelope, type Json } from "@subetha/sdk/protocol";
 import { actionPriceMicros, topupSplit, tierFor, type PriceTable } from "@subetha/pricing";
@@ -777,6 +778,7 @@ app.post("/v1/ack", async (c) => {
 
 registerControlRoutes(app, principal);
 registerChatRoutes(app, principal, (c, parsed) => doPublish(c, parsed));
+registerCommandRoutes(app, principal);
 registerIngestRoutes(app, principal);
 registerPaymentRoutes(app, principal);
 registerKeyRoutes(app, principal);

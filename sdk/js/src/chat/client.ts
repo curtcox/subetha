@@ -3,6 +3,7 @@
 import type { Envelope } from "../protocol/envelope.ts";
 import { CHAT_MARKDOWN } from "./events.ts";
 import type { Effective, MechanismDef, MechanismState } from "./mechanisms.ts";
+import type { CommandArgsSchema, SystemCommand } from "./commands.ts";
 
 /** Anything with SubEtha's request(): a `SubEtha` client. */
 export interface ChatTransport {
@@ -67,6 +68,41 @@ export interface ChatPolicyChange { mechanism: string; from: MechanismState; to:
 export interface ChatPolicyAuditEntry { id: number; time: number; actor: string | null; actor_handle: string | null; action: string; scope: string; mechanism: string | null; detail: Record<string, unknown> | null }
 /** The mechanism registry with the operator's states (GET /v1/chat/mechanisms). */
 export interface ChatMechanisms { version: number; mechanisms: (MechanismDef & { operator: MechanismState; reason?: string; set_at?: number })[] }
+/** A registered slash command (spec/chat.md §3.5); its secret is shown only when it's set. */
+export interface ChatCommand {
+  name: string; description: string; usage: string; args: CommandArgsSchema | null;
+  handler: { type: "topic" | "webhook" | "mcp"; url?: string; tool?: string };
+  /** The channel it's limited to, or null for the whole workspace. */
+  channel: string | null;
+  /** Where invocations are published and handlers answer: `@ws/k_<name>`. */
+  topic: string; bot: string | null; created_by: string | null; created_at: number; updated_at: number;
+  /** Signs webhook calls and response URLs (`whsec_…`): returned on create and rotate only. */
+  secret?: string;
+}
+export interface ChatCommandDef {
+  description?: string; usage?: string; args?: CommandArgsSchema | null;
+  handler?: { type: "topic" } | { type: "webhook"; url: string } | { type: "mcp"; url: string; tool: string; token?: string | null };
+  /** The member that answers (you, or a member with the bot role). */
+  bot?: string;
+  /** Limits it to one channel. */
+  channel?: string | null;
+  rotate_secret?: boolean;
+}
+/** What running a command returned. */
+export interface ChatCommandResult {
+  command: string;
+  /** The command event's id (registered commands): responses target it. */
+  id?: string;
+  handler?: "topic" | "webhook" | "mcp";
+  /** Shown only to you (Markdown). */
+  ephemeral?: string;
+  /** A webhook or MCP handler's immediate answer. */
+  response?: { message: string; visibility: "ephemeral" | "in_channel"; content_type: string };
+  error?: string;
+  /** What a built-in command posted (/shrug, /me) or opened (/dm). */
+  message?: Envelope;
+  dm?: ChatDm;
+}
 export type ChatWhen = { at: number | string; in_s?: never } | { in_s: number; at?: never };
 
 export interface PostOptions {
@@ -224,6 +260,28 @@ export class ChatClient {
     for (const [k, v] of Object.entries(o)) if (v !== undefined) q.set(k, String(v));
     const qs = q.toString();
     return this.t.request<{ entries: ChatPolicyAuditEntry[]; has_more: boolean }>("GET", `/v1/chat/${wsSeg(ws)}/policy/audit${qs ? `?${qs}` : ""}`);
+  }
+
+  // slash commands (spec/chat.md §3.5)
+  /** Registered commands (in `channel`, also its own) and the built-in ones. */
+  commands(ws: string, channel?: string) {
+    return this.t.request<{ commands: ChatCommand[]; system: SystemCommand[] }>("GET", `/v1/chat/${wsSeg(ws)}/commands${channel ? `?channel=${seg(channel)}` : ""}`);
+  }
+  /** Registers or updates a command (admins; a channel's creator for its channel). */
+  setCommand(ws: string, name: string, def: ChatCommandDef) { return this.t.request<ChatCommand>("PUT", `/v1/chat/${wsSeg(ws)}/commands/${seg(name.replace(/^\//, ""))}`, def); }
+  deleteCommand(ws: string, name: string) { return this.t.request<{ deleted: boolean }>("DELETE", `/v1/chat/${wsSeg(ws)}/commands/${seg(name.replace(/^\//, ""))}`); }
+  /** Runs a command line, e.g. `/deploy prod`, in a channel or DM (or a thread). */
+  run(ws: string, room: ChatRoom, line: string, o: { thread?: string } = {}) {
+    return this.t.request<ChatCommandResult>("POST", `${roomPath(ws, room)}/commands`, { text: line, ...(o.thread ? { thread: o.thread } : {}) });
+  }
+  /**
+   * Answers a command as its bot: `ephemeral` (the default) shows only to whoever ran it,
+   * `in_channel` posts in the room. Handlers can instead publish a `response` event on the
+   * command topic, or POST to the invocation's `response_url` with no credential.
+   */
+  respond(ws: string, name: string, commandId: string, message: string, o: { visibility?: "ephemeral" | "in_channel"; contentType?: "text/plain" | "text/x-subetha-markdown"; idempotencyKey?: string } = {}) {
+    return this.t.request<{ id: string; command: string; visibility: "ephemeral" | "in_channel" }>("POST", `/v1/chat/${wsSeg(ws)}/commands/${seg(name.replace(/^\//, ""))}/responses/${seg(commandId)}`,
+      { message, visibility: o.visibility ?? "ephemeral", content_type: o.contentType ?? CHAT_MARKDOWN }, idem(o.idempotencyKey));
   }
 
   history(ws: string, room: ChatRoom, o: { before?: string; after?: string; thread?: string; limit?: number } = {}) {

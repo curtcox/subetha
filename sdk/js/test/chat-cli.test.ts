@@ -119,6 +119,48 @@ describe("subetha chat", () => {
     ]);
   });
 
+  it("registers, lists, runs and answers slash commands", async () => {
+    const CMD = { name: "deploy", description: "Deploy", usage: "<staging|prod>", args: null, handler: { type: "webhook", url: "https://hooks.example.com/deploy" }, channel: "ops", topic: "@acme/k_deploy", bot: "deploybot", created_by: "acme", created_at: 1, updated_at: 1, secret: "whsec_x" };
+    const calls = server(
+      CMD,
+      { commands: [CMD], system: [{ name: "remind", usage: "WHEN TEXT", description: "Remind yourself", where: "any" }] },
+      { command: "deploy", id: "01JD5Z8W3V6X0M3K9Q2T4R7B1C", handler: "webhook", response: { message: "Deploying to prod", visibility: "ephemeral", content_type: "text/plain" } },
+      { command: "shrug", ephemeral: "Posted." },
+      { command: "deploy", id: "01JD5Z8W3V6X0M3K9Q2T4R7B1D", handler: "topic" },
+      { id: "01JD5Z8W3V6X0M3K9Q2T4R7B1E", command: "01JD5Z8W3V6X0M3K9Q2T4R7B1D", visibility: "in_channel" },
+      { deleted: true },
+    );
+    const t = io();
+    const run = (...a: string[]) => main(["chat", ...a], t.io, async () => "");
+    await run("command", "set", "acme", "/deploy", "--description", "Deploy", "--webhook", "https://hooks.example.com/deploy", "--bot", "@deploybot", "--channel", "#ops");
+    await run("commands", "acme", "--all");
+    await run("run", "acme/ops", "/deploy", "prod");
+    await run("run", "acme/general", "shrug", "ok");
+    await run("run", "acme/ops", "/deploy", "staging", "--thread", "01JD5Z8W3V6X0M3K9Q2T4R7B1C");
+    await run("respond", "acme", "deploy", "01JD5Z8W3V6X0M3K9Q2T4R7B1D", "Done", "--in-channel");
+    await run("command", "delete", "acme", "deploy");
+    expect(calls.map((c) => [c.method, c.url.replace("https://x.test", ""), c.body])).toEqual([
+      ["PUT", "/v1/chat/acme/commands/deploy", { description: "Deploy", bot: "deploybot", channel: "ops", handler: { type: "webhook", url: "https://hooks.example.com/deploy" } }],
+      ["GET", "/v1/chat/acme/commands", undefined],
+      ["POST", "/v1/chat/acme/channels/ops/commands", { text: "/deploy prod" }],
+      ["POST", "/v1/chat/acme/channels/general/commands", { text: "/shrug ok" }],
+      ["POST", "/v1/chat/acme/channels/ops/commands", { text: "/deploy staging", thread: "01JD5Z8W3V6X0M3K9Q2T4R7B1C" }],
+      ["POST", "/v1/chat/acme/commands/deploy/responses/01JD5Z8W3V6X0M3K9Q2T4R7B1D", { message: "Done", visibility: "in_channel", content_type: "text/x-subetha-markdown" }],
+      ["DELETE", "/v1/chat/acme/commands/deploy", undefined],
+    ]);
+    expect(t.out).toEqual([
+      "/deploy <staging|prod>  → webhook https://hooks.example.com/deploy; invocations on @acme/k_deploy",
+      "secret: whsec_x  (signs webhook calls and response URLs; shown once)",
+      "/deploy <staging|prod>  — Deploy  [webhook, #ops, @deploybot]",
+      "/remind WHEN TEXT  — Remind yourself  [built in]",
+      "Deploying to prod",
+      "Posted.",
+      "/deploy sent (01JD5Z8W3V6X0M3K9Q2T4R7B1D); its handler answers in chat",
+      "answered 01JD5Z8W3V6X0M3K9Q2T4R7B1D (in_channel)",
+      "deleted /deploy",
+    ]);
+  });
+
   it("parses rooms", () => {
     expect(parseRoom("acme/general")).toEqual({ ws: "acme", room: { channel: "general" }, topic: "@acme/c_general" });
     expect(parseRoom("@acme/#ops-alerts")).toEqual({ ws: "acme", room: { channel: "ops-alerts" }, topic: "@acme/c_ops-alerts" });

@@ -422,7 +422,12 @@ console.log("vectors written to", out);
     { name: "no chat header", envelope: { topic: T, message: "hi" } },
     { name: "chat version 2", envelope: ev({ v: 2, kind: "post" }, { message: "hi" }) },
     { name: "unknown kind", envelope: ev({ kind: "poll" }, { message: "hi" }) },
-    { name: "reserved kind", envelope: ev({ kind: "command" }, { message: "/deploy" }) },
+    { name: "command from the relay", envelope: { ...ev({ kind: "command" }, { message: JSON.stringify({ command: "deploy", text: "prod", args: { env: "prod" }, room: "c_ops", user: "alice" }), content_type: "application/json" }), topic: "@acme/k_deploy" }, relay: true },
+    { name: "command from a publisher", envelope: { ...ev({ kind: "command" }, { message: "{\"command\":\"deploy\"}", content_type: "application/json" }), topic: "@acme/k_deploy" } },
+    { name: "command that isn't JSON naming the command", envelope: { ...ev({ kind: "command", target: ID }, { message: "/deploy", content_type: "application/json" }), topic: "@acme/k_deploy" }, relay: true },
+    { name: "ephemeral response", envelope: { ...ev({ kind: "response", target: ID }, { message: "Deploying **prod**", content_type: MD }), topic: "@acme/k_deploy" } },
+    { name: "in-channel response", envelope: { ...ev({ kind: "response", target: ID, visibility: "in_channel" }, { message: "Deployed" }), topic: "@acme/k_deploy" } },
+    { name: "response without target, visibility or text", envelope: { ...ev({ kind: "response", visibility: "everyone", thread: ID }, { content_type: "application/json" }), topic: "@acme/k_deploy" } },
     { name: "system from a publisher", envelope: ev({ kind: "system" }, { message: "fake" }) },
     { name: "empty post", envelope: ev({ kind: "post" }, { message: "" }) },
     { name: "post with thread and target", envelope: ev({ kind: "post", thread: ID, target: ID, broadcast: false }, { message: "x" }) },
@@ -451,7 +456,7 @@ console.log("vectors written to", out);
     ev({ kind: "react", target: ID }, { message: ":tada:", content_type: MD }),
   ];
   writeChat("events.json", {
-    description: "Chat events on channel and DM topics (spec/chat.md §3). Checking `envelope` (as the relay when `relay` is true) must return exactly `problems` (empty = accepted). `fill`: for unsigned, unencrypted chat Markdown without `chat.mentions`, the relay fills them in; `output` is the result.",
+    description: "Chat events on channel, DM and command topics (spec/chat.md §3, §3.5). Checking `envelope` (as the relay when `relay` is true) must return exactly `problems` (empty = accepted). `fill`: for unsigned, unencrypted chat Markdown without `chat.mentions`, the relay fills them in; `output` is the result.",
     cases: events.map((c) => ({ ...c, problems: chat.validateChatEvent(c.envelope as Envelope, { relay: c.relay }) })),
     fill: fill.map((input) => ({ input, output: chat.withMentions(input as Envelope) })),
   });

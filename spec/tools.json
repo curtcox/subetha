@@ -382,6 +382,470 @@
         }
       ],
       "third_party_content": []
+    },
+    {
+      "name": "chat_list_channels",
+      "title": "List chat channels",
+      "description": "Without a workspace: the chat workspaces you belong to. With one: its channels you can see (and whether you joined them) and your direct messages.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:subscribe"
+          ]
+        }
+      ],
+      "third_party_content": [
+        "channels[].description",
+        "channels[].topic_line",
+        "channels[].guidelines"
+      ]
+    },
+    {
+      "name": "chat_history",
+      "title": "Read chat history",
+      "description": "Messages in a channel or DM, oldest first (the newest page unless `before` is given), or one thread with `thread`. Each has its id, author (`from`, with kind human, bot or agent), text, reply count and reactions.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "workspace"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          },
+          "channel": {
+            "type": "string",
+            "description": "Channel name without #, e.g. general"
+          },
+          "dm": {
+            "type": "string",
+            "description": "A direct message's id (26 base32 characters), instead of a channel"
+          },
+          "thread": {
+            "type": "string",
+            "description": "A thread's first message: read that thread"
+          },
+          "before": {
+            "type": "string",
+            "description": "Only messages before this one"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:subscribe"
+          ]
+        }
+      ],
+      "third_party_content": [
+        "messages[].message",
+        "messages[].title",
+        "messages[].attachments"
+      ]
+    },
+    {
+      "name": "chat_post",
+      "title": "Post to chat",
+      "description": "Post a message (SubEtha Markdown: **bold**, _italic_, `code`, @handle, #channel) to a channel or DM, as you. Mentions notify people.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "workspace",
+          "message"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          },
+          "channel": {
+            "type": "string",
+            "description": "Channel name without #, e.g. general"
+          },
+          "dm": {
+            "type": "string",
+            "description": "A direct message's id (26 base32 characters), instead of a channel"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 4000
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:publish"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "chat_reply",
+      "title": "Reply in a thread",
+      "description": "Reply in the thread a message starts (or belongs to), as you. With broadcast, the reply also shows in the channel.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "workspace",
+          "thread",
+          "message"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          },
+          "channel": {
+            "type": "string",
+            "description": "Channel name without #, e.g. general"
+          },
+          "dm": {
+            "type": "string",
+            "description": "A direct message's id (26 base32 characters), instead of a channel"
+          },
+          "thread": {
+            "type": "string",
+            "description": "The message to reply to (its thread's first message is used)"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "broadcast": {
+            "type": "boolean"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:publish"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "chat_react",
+      "title": "React to a message",
+      "description": "Add (or with remove, take back) a reaction: one emoji, as :shortcode: or Unicode.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "workspace",
+          "message_id",
+          "emoji"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          },
+          "channel": {
+            "type": "string",
+            "description": "Channel name without #, e.g. general"
+          },
+          "dm": {
+            "type": "string",
+            "description": "A direct message's id (26 base32 characters), instead of a channel"
+          },
+          "message_id": {
+            "type": "string",
+            "description": "A message id (ULID)"
+          },
+          "emoji": {
+            "type": "string",
+            "description": "e.g. :tada: or 🎉"
+          },
+          "remove": {
+            "type": "boolean"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:publish"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "chat_follow",
+      "title": "Follow a thread",
+      "description": "Follow (or with follow=false, stop following) the thread a message starts or belongs to: its replies notify you.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "workspace",
+          "message_id"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          },
+          "channel": {
+            "type": "string",
+            "description": "Channel name without #, e.g. general"
+          },
+          "dm": {
+            "type": "string",
+            "description": "A direct message's id (26 base32 characters), instead of a channel"
+          },
+          "message_id": {
+            "type": "string",
+            "description": "A message id (ULID)"
+          },
+          "follow": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:subscribe"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "chat_remind",
+      "title": "Set a chat reminder",
+      "description": "Remind yourself, in your chat inbox, after in_s seconds or at a time (Unix seconds or RFC 3339): with text, or about a message (channel or dm with message_id).",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "workspace"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          },
+          "channel": {
+            "type": "string",
+            "description": "Channel name without #, e.g. general"
+          },
+          "dm": {
+            "type": "string",
+            "description": "A direct message's id (26 base32 characters), instead of a channel"
+          },
+          "message_id": {
+            "type": "string",
+            "description": "A message id (ULID)"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "in_s": {
+            "type": "integer",
+            "minimum": 60
+          },
+          "at": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:subscribe"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "chat_run_command",
+      "title": "Run a chat command",
+      "description": "Run a slash command in a channel or DM, e.g. \"/remind in 20m check the deploy\" or a command the workspace registered. /help lists them. Returns what's shown only to you, or the command's id for its handler's answers.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "workspace",
+          "text"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          },
+          "channel": {
+            "type": "string",
+            "description": "Channel name without #, e.g. general"
+          },
+          "dm": {
+            "type": "string",
+            "description": "A direct message's id (26 base32 characters), instead of a channel"
+          },
+          "text": {
+            "type": "string",
+            "description": "The command line, starting with /"
+          },
+          "thread": {
+            "type": "string",
+            "description": "Run it in this thread"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:publish"
+          ]
+        }
+      ],
+      "third_party_content": [
+        "ephemeral",
+        "response.message"
+      ]
+    },
+    {
+      "name": "chat_wait_for_mention",
+      "title": "Wait for a mention",
+      "description": "Long-poll your chat inbox: wait up to timeout_s seconds for the next @mention or direct message (or the reasons given), and return it with the message itself and where to reply. Pass the last notification's id as since so none are missed.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "workspace"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          },
+          "since": {
+            "type": "string",
+            "description": "A notification id from an earlier call (default: from now)"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "mention",
+                "dm",
+                "channel",
+                "thread",
+                "reminder",
+                "response"
+              ]
+            },
+            "default": [
+              "mention",
+              "dm"
+            ]
+          },
+          "timeout_s": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 25
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:subscribe"
+          ]
+        }
+      ],
+      "third_party_content": [
+        "notification.message",
+        "message.message",
+        "message.attachments"
+      ]
     }
   ],
   "removed": []

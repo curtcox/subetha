@@ -1,5 +1,5 @@
 {
-  "description": "Chat events on channel and DM topics (spec/chat.md §3). Checking `envelope` (as the relay when `relay` is true) must return exactly `problems` (empty = accepted). `fill`: for unsigned, unencrypted chat Markdown without `chat.mentions`, the relay fills them in; `output` is the result.",
+  "description": "Chat events on channel, DM and command topics (spec/chat.md §3, §3.5). Checking `envelope` (as the relay when `relay` is true) must return exactly `problems` (empty = accepted). `fill`: for unsigned, unencrypted chat Markdown without `chat.mentions`, the relay fills them in; `output` is the result.",
   "cases": [
     {
       "name": "post",
@@ -292,17 +292,98 @@
       ]
     },
     {
-      "name": "reserved kind",
+      "name": "command from the relay",
       "envelope": {
-        "topic": "@acme/c_general",
-        "message": "/deploy",
+        "topic": "@acme/k_deploy",
+        "message": "{\"command\":\"deploy\",\"text\":\"prod\",\"args\":{\"env\":\"prod\"},\"room\":\"c_ops\",\"user\":\"alice\"}",
+        "content_type": "application/json",
+        "chat": {
+          "v": 1,
+          "kind": "command"
+        }
+      },
+      "relay": true,
+      "problems": []
+    },
+    {
+      "name": "command from a publisher",
+      "envelope": {
+        "topic": "@acme/k_deploy",
+        "message": "{\"command\":\"deploy\"}",
+        "content_type": "application/json",
         "chat": {
           "v": 1,
           "kind": "command"
         }
       },
       "problems": [
-        "chat: kind command is reserved for a later version"
+        "chat: only the relay publishes command events"
+      ]
+    },
+    {
+      "name": "command that isn't JSON naming the command",
+      "envelope": {
+        "topic": "@acme/k_deploy",
+        "message": "/deploy",
+        "content_type": "application/json",
+        "chat": {
+          "v": 1,
+          "kind": "command",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "relay": true,
+      "problems": [
+        "chat: command has no target",
+        "chat: command message must be a JSON object naming the command"
+      ]
+    },
+    {
+      "name": "ephemeral response",
+      "envelope": {
+        "topic": "@acme/k_deploy",
+        "message": "Deploying **prod**",
+        "content_type": "text/x-subetha-markdown",
+        "chat": {
+          "v": 1,
+          "kind": "response",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "in-channel response",
+      "envelope": {
+        "topic": "@acme/k_deploy",
+        "message": "Deployed",
+        "chat": {
+          "v": 1,
+          "kind": "response",
+          "target": "01JD5A2Z3K8Q9V6X7W4T1R0S2N",
+          "visibility": "in_channel"
+        }
+      },
+      "problems": []
+    },
+    {
+      "name": "response without target, visibility or text",
+      "envelope": {
+        "topic": "@acme/k_deploy",
+        "content_type": "application/json",
+        "chat": {
+          "v": 1,
+          "kind": "response",
+          "visibility": "everyone",
+          "thread": "01JD5A2Z3K8Q9V6X7W4T1R0S2N"
+        }
+      },
+      "problems": [
+        "chat: response has no thread",
+        "chat: response needs a message",
+        "chat: response needs target",
+        "chat: response visibility must be ephemeral or in_channel",
+        "chat: response content_type must be text/x-subetha-markdown or text/plain"
       ]
     },
     {

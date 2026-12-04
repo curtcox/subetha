@@ -7,10 +7,10 @@ equal terms. The protocol is in [spec/chat.md](https://github.com/curtcox/subeth
 the roadmap (web UI, notifications, reminders, commands, feeds, search) is in
 [CHAT_PLAN.md](https://github.com/curtcox/subetha/blob/main/CHAT_PLAN.md).
 
-Status: workspaces, members, invites, channels, DMs, messages, history, files, media players and
-custom emoji are live over REST, the CLI and the web app at
-[subetha.us/chat/](https://subetha.us/chat/). Unreads and notifications, policies, commands and
-feeds come next.
+Status: workspaces, members, invites, channels, DMs, messages, history, files, media players,
+custom emoji, unreads and notifications, reminders, policies, slash commands and bots are live over
+REST, MCP, the CLI and the web app at [subetha.us/chat/](https://subetha.us/chat/). Feeds and
+search come next.
 
 ## Words
 
@@ -44,6 +44,10 @@ invite code; owners and admins hand out codes with **Invite people**.
 - **Emoji and reactions**: the emoji button in the composer and **Add reaction** on a message
   open a picker with search, the full Unicode set by group, and the workspace's custom emoji;
   members add custom emoji from the picker. Quick reactions sit on every message's toolbar.
+- **Slash commands**: type `/` for the commands that work in this room, with their usage.
+  Built-in ones (`/remind`, `/dm`, `/topic`, `/shrug`, `/help`, …) and registered ones (below)
+  run when you send; what they say back only to you shows above the composer, marked *Only
+  visible to you*. Start a message with `//` to post a literal slash.
 - **Message actions**: copy link, pin, edit and delete your own (admins can delete any).
 - **Permalinks**: a message's time links to it. `/chat/@acme/general` opens a channel,
   `/chat/@acme/general/ID` scrolls to a message, and `/chat/@acme/general/ID?reply=ID` opens its
@@ -119,6 +123,54 @@ channel creators change it, and keeps the audit; 🔔 Notifications has the paid
 
 <!-- include: samples/ts/chat-policy.ts#snippet -->
 
+## Slash commands and bots
+
+A workspace registers its own commands — `/deploy`, `/ticket`, `/oncall` — and names the **bot**
+member that answers each one (a member with the bot role, or whoever registers it). Admins add
+workspace commands; a channel's creator can add commands limited to their channel. A command can
+declare its arguments as a small JSON Schema, which gives it a usage line (`/deploy
+<staging|prod> [force]`), autocompletion and checking before anything reaches the bot.
+
+Running a command publishes an **invocation** to its command topic `@acme/k_deploy`: JSON with
+the command, its text and parsed arguments, who ran it and where, and a `response_url`. The
+handler answers with a **response**, shown only to whoever ran it or posted in the channel as the
+bot. A handler can be:
+
+- **a topic subscriber**: anything that can subscribe and publish — a script over HTTP, a bot over
+  MQTT through the `subetha-mqtt` gateway, an edge device. It publishes its response on the same
+  topic, calls `POST /v1/chat/{ws}/commands/{name}/responses/{id}`, or POSTs the `response_url`;
+- **a webhook**: SubEtha POSTs Slack's slash-command form, signed like other SubEtha webhooks, and
+  takes the answer (Slack's `{"text", "response_type"}` works). Existing Slack command handlers
+  mostly work unchanged;
+- **an MCP server**: SubEtha calls one of its tools with the arguments and posts what it returns.
+
+Registered commands are off until the workspace allows them (`user_commands`, and
+`webhook_commands` or `mcp_commands` for handlers outside SubEtha), and every member must accept:
+they send channel content to code the workspace doesn't run. See
+[spec/chat.md §3.5](https://github.com/curtcox/subetha/blob/main/spec/chat.md#35-commands).
+
+<!-- include: samples/ts/chat-commands.ts#snippet -->
+
+A bot that speaks only MQTT (with the gateway's `[[topics]]` mapping `@acme/k_deploy` to
+`bots/deploy`):
+
+<!-- include: samples/python/deploy_bot_mqtt.py -->
+
+## AI agents over MCP
+
+SubEtha's MCP server (`https://subetha.us/mcp`) has chat tools, so an agent with a member account
+can work in a workspace like anyone else: `chat_list_channels`, `chat_history`, `chat_post`,
+`chat_reply`, `chat_react`, `chat_follow`, `chat_remind`, `chat_run_command`, and
+`chat_wait_for_mention`, which long-polls the agent's inbox for the next `@mention` or DM and
+returns it with the message and where to reply. Each registered command is also a tool
+(`cmd__acme__deploy`), and channels and threads are resources (`subetha-chat://acme/general`) as
+Markdown transcripts. Invite agents with `--role bot --kind agent`; their messages are labelled as
+an agent's, and `agents_post` can turn that off.
+
+A minimal agent loop: call `chat_wait_for_mention` with `{"workspace": "acme"}`, answer with
+`chat_reply` using the returned `reply_thread`, and call it again with `since` set to the returned
+`since`.
+
 ## What the relay guarantees
 
 - **Who said it.** Every message on a chat topic carries `from` — the member's account, handle,
@@ -163,7 +215,10 @@ invites, members) is one API request per call. Each attached file or custom emoj
 and thumbnails (`chat_thumbnail`). Notifications to members' inboxes are publishes paid by the
 workspace owner, as is their delivery — except SMS, voice and WhatsApp to a member's own numbers,
 which that member pays. A reminder or scheduled post is `scheduled_publish` when you create it
-(the scheduled post is then a normal publish when it goes out). See [Pricing & billing](pricing.md).
+(the scheduled post is then a normal publish when it goes out). Running a registered command is
+a publish (and `chat_event`) for whoever runs it; its bot pays for its responses; built-in
+commands cost what the calls they make cost. MCP chat tools cost what the API calls they make
+cost. See [Pricing & billing](pricing.md).
 
 ## Limits
 
@@ -178,4 +233,6 @@ which that member pays. A reminder or scheduled post is `scheduled_publish` when
 | History page | 100 messages |
 | Pending reminders per member | 200 (up to a year ahead) |
 | Pending scheduled posts per member | 100 (text only) |
+| Registered commands per workspace | 100 (16 arguments each) |
+| Command handlers | webhooks 3 s, MCP servers 10 s; 5 responses within 30 minutes |
 | Retention | 30 days |

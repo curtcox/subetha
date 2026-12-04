@@ -15,8 +15,8 @@ import { accountStub } from "./account.ts";
 import type { PlannedDelivery } from "../model.ts";
 import { emitMetric, estimatedCostMicros } from "../telemetry.ts";
 import { applyChatEvent, CHAT_SCHEMA, CHAT_TABLES, chatHistory, chatMessage, CONTENT_KINDS, expireChat, prepareChatEvent } from "./topic-chat.ts";
-import { CHAT_SYSTEM_FROM, type ChatAccess, type ChatActivity, type ChatHistoryParams, type ChatMessageView } from "../chat/types.ts";
-import { parse, toPlainText, validateChatEvent } from "@subetha/sdk/chat";
+import { CHAT_SYSTEM_FROM, type ChatAccess, type ChatActivity, type ChatHistoryParams, type ChatMessageView, type CommandResponse } from "../chat/types.ts";
+import { CHAT_MARKDOWN, commandOf, parse, toPlainText, validateChatEvent } from "@subetha/sdk/chat";
 import { operatorPolicy } from "../chat/policy.ts";
 
 const PRICES = prices as unknown as PriceTable;
@@ -486,6 +486,26 @@ export class TopicDO extends DurableObject<Env> {
     }
   }
 
+  /** Hands a stored response, with the invocation it answers, to the workspace (spec/chat.md §3.5). */
+  private async routeResponse(meta: TopicMeta, env: Envelope, id: string) {
+    try {
+      const ws = meta.policy.chat!.workspace.replace(/^@/, "");
+      const target = env.chat!.target!.toUpperCase();
+      const cmd = chatMessage(this.sql, meta.name, target);
+      const invocation = cmd ? commandOf({ message: cmd.message, chat: { kind: "command" } }) : null;
+      if (!invocation) return;
+      const from = env.from as { account?: string; handle?: string } | undefined;
+      const stub = this.env.WORKSPACE.get(this.env.WORKSPACE.idFromName(ws)) as unknown as { onCommandResponse(r: CommandResponse): Promise<unknown> };
+      await stub.onCommandResponse({
+        command: target, invocation, id, by: from?.account ?? "", ...(from?.handle ? { handle: from.handle } : {}),
+        message: String(env.message ?? ""), content_type: env.content_type === CHAT_MARKDOWN ? CHAT_MARKDOWN : "text/plain",
+        visibility: env.chat!.visibility === "in_channel" ? "in_channel" : "ephemeral",
+      });
+    } catch (e) {
+      console.error("chat command response", meta.name, e);
+    }
+  }
+
   // ---------- permissions ----------
   private canPublish(c: Caller, m: TopicMeta = this.meta!): boolean {
     return c.accountId === m.owner || !!m.policy.public_publish || idMatch(m.policy.allowed_publishers, c);
@@ -547,8 +567,12 @@ export class TopicDO extends DurableObject<Env> {
     const chat = !!meta.policy.chat && !pendingCreate && !inbox;
     // The relay's own `system` events in a channel (policy changes), paid by the owner.
     const system = chat && !!input.chatSystem;
-    if (chat && !system) prepareChatEvent(this.sql, env, caller, this.chatAccess, signed, { membershipOnly: true });
-    else if (inbox) { /* the relay's own publish */ }
+    // A command topic (spec/chat.md §3.5): the relay publishes invocations for whoever ran the
+    // command; its handler answers with responses.
+    const commandTopic = chat && meta.policy.chat!.kind === "command";
+    const invocation = commandTopic && !!input.chatCommand;
+    if (chat && !system && !invocation) prepareChatEvent(this.sql, env, caller, this.chatAccess, signed, { membershipOnly: true });
+    else if (inbox || system || invocation) { /* the relay's own publish */ }
     else if (!this.canPublish(signer, meta)) throw rpcError("forbidden", "not allowed to publish to this topic");
     const anonymous = caller.accountId === null;
     const tier = meta.tier ?? "standard";
@@ -623,10 +647,15 @@ export class TopicDO extends DurableObject<Env> {
       const problems = validateChatEvent(env, { relay: true });
       if (problems.length || env.chat?.kind !== "system") throw rpcError("invalid_message", problems.join("; ") || "the relay publishes system events only");
       env = { ...env, from: { ...CHAT_SYSTEM_FROM } };
+    } else if (invocation) {
+      const problems = validateChatEvent(env, { relay: true });
+      if (problems.length || env.chat?.kind !== "command") throw rpcError("invalid_message", problems.join("; ") || "the relay publishes command events only");
+      env = { ...env, from: { ...input.chatCommand!.from } as Envelope["from"] };
     } else if (chat) env = prepareChatEvent(this.sql, env, caller, this.chatAccess, signed, { operator, scheduled: !!input.scheduled });
     else if (inbox) env = { ...env, from: { ...CHAT_SYSTEM_FROM } };
     // Reactions, edits, deletes and pins are delivered live but never escalate to paid transports.
-    const liveOnly = chat && !CONTENT_KINDS.has(env.chat!.kind);
+    // A command topic's invocations and responses go to every subscriber (its handler may be a webhook).
+    const liveOnly = chat && !commandTopic && !CONTENT_KINDS.has(env.chat!.kind);
 
     // A topic with a model transform hands the finalized envelope back to a caller that can run it
     // (only unsigned, unencrypted messages: a rewrite would break either). Nothing is charged yet.
@@ -769,7 +798,9 @@ export class TopicDO extends DurableObject<Env> {
     });
     this.broadcast(env, liveAllowedIds);
     // Unreads, thread follows and notifications are the workspace's (spec/chat.md §8).
-    if (chat && env.chat && ["post", "reply", "system", "delete"].includes(env.chat.kind)) this.ctx.waitUntil(this.reportActivity(meta, env, idKey, time));
+    if (chat && !commandTopic && env.chat && ["post", "reply", "system", "delete"].includes(env.chat.kind)) this.ctx.waitUntil(this.reportActivity(meta, env, idKey, time));
+    // A response goes on to the person who ran the command, or to the room (the workspace posts it).
+    if (commandTopic && env.chat?.kind === "response" && !input.dryRun) this.ctx.waitUntil(this.routeResponse(meta, env, idKey));
 
     // Queued (paid) transports: reserve per job; the delivery consumer settles.
     const jobs: { body: DeliveryJob; delaySeconds?: number }[] = [];

@@ -1,0 +1,110 @@
+// SubEtha Chat over MCP (CHAT_PLAN.md §8, Phase 6): an agent member waits for a mention and
+// answers it in the thread; registered commands are tools of their own; channels and threads are
+// resources.
+import { env, SELF } from "cloudflare:test";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Env } from "../src/types.ts";
+import { auth, BASE, bootstrap } from "./helpers.ts";
+
+const E = env as unknown as Env;
+type Json = Record<string, any>;
+const OPERATOR = { "x-operator-token": "operator-test", "content-type": "application/json" };
+
+async function call(token: string, method: string, path: string, body?: unknown): Promise<{ status: number; body: Json }> {
+  const r = await SELF.fetch(`${BASE}${path}`, { method, headers: auth(token, { "content-type": "application/json" }), ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+  const text = await r.text();
+  return { status: r.status, body: text ? JSON.parse(text) : {} };
+}
+let rpcId = 0;
+async function rpc(token: string, method: string, params?: unknown): Promise<Json> {
+  const r = await SELF.fetch(`${BASE}/mcp`, { method: "POST", headers: auth(token, { "content-type": "application/json" }), body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, ...(params ? { params } : {}) }) });
+  expect(r.status).toBe(200);
+  return (await r.json() as { result: Json }).result;
+}
+const tool = async (token: string, name: string, args: Json) => {
+  const res = await rpc(token, "tools/call", { name, arguments: args });
+  if (res.isError) throw new Error(`${name}: ${res.content[0].text}`);
+  return res.structuredContent as Json;
+};
+
+afterEach(async () => {
+  await E.DB.prepare("DELETE FROM chat_operator_policy").run();
+});
+
+/** A workspace with Alice (its owner) and an agent member, @helper (role bot, so it can answer commands). */
+async function workspace(ws: string) {
+  const alice = await bootstrap(ws, 5);
+  const agent = await bootstrap(`${ws}-agent`, 5);
+  expect((await call(alice.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);
+  const inv = await call(alice.token, "POST", `/v1/chat/${ws}/invites`, { role: "bot", kind: "agent" });
+  expect((await call(agent.token, "POST", `/v1/chat/${ws}/join`, { code: inv.body.code, handle: "helper", agent: "helper-agent/1" })).status).toBe(201);
+  return { alice, agent };
+}
+
+describe("chat over MCP", () => {
+  it("an agent waits for a mention and answers it in the thread", async () => {
+    const { alice, agent } = await workspace("mcpchat1");
+    const list = await tool(agent.token, "chat_list_channels", {});
+    expect(list.workspaces.map((w: Json) => w.workspace)).toContain("mcpchat1");
+    expect((await tool(agent.token, "chat_list_channels", { workspace: "mcpchat1" })).channels.map((c: Json) => c.name)).toContain("general");
+
+    // The agent waits; Alice mentions it.
+    const waiting = tool(agent.token, "chat_wait_for_mention", { workspace: "mcpchat1", since: "all", timeout_s: 10 });
+    // (A member's inbox is made on first use, here by the wait: give it a moment.)
+    await new Promise((r) => setTimeout(r, 300));
+    const posted = await call(alice.token, "POST", "/v1/chat/mcpchat1/channels/general/messages", { message: "@helper what's the build status?" });
+    expect(posted.status).toBe(200);
+    const got = await waiting;
+    expect(got).toMatchObject({ workspace: "mcpchat1", channel: "general", reply_thread: posted.body.id, notification: { chat: { reason: "mention" } }, message: { id: posted.body.id, message: "@helper what's the build status?" } });
+
+    // It reads the channel and answers in the thread.
+    const hist = await tool(agent.token, "chat_history", { workspace: "mcpchat1", channel: "general" });
+    expect(hist.messages.map((m: Json) => m.id)).toContain(posted.body.id);
+    const reply = await tool(agent.token, "chat_reply", { workspace: "mcpchat1", channel: "general", thread: got.reply_thread, message: "All green, @alice-ish." });
+    expect(reply).toMatchObject({ chat: { kind: "reply", thread: posted.body.id }, from: { handle: "helper", kind: "agent" } });
+    await tool(agent.token, "chat_react", { workspace: "mcpchat1", channel: "general", message_id: posted.body.id, emoji: ":eyes:" });
+
+    const thread = await call(alice.token, "GET", `/v1/chat/mcpchat1/channels/general/messages?thread=${posted.body.id}`);
+    expect(thread.body.messages.map((m: Json) => m.message)).toContain("All green, @alice-ish.");
+    const first = await call(alice.token, "GET", `/v1/chat/mcpchat1/channels/general/messages/${posted.body.id}`);
+    expect(first.body.reply_count).toBe(1);
+    expect(first.body.reactions).toMatchObject([{ emoji: ":eyes:", count: 1 }]);
+
+    // Nothing more: the wait times out (passing the last notification's id).
+    expect(await tool(agent.token, "chat_wait_for_mention", { workspace: "mcpchat1", since: got.since, timeout_s: 1 })).toEqual({ timeout: true });
+    // Bad arguments come back as tool errors.
+    await expect(tool(agent.token, "chat_post", { workspace: "Not A Handle", message: "x" })).rejects.toThrow(/workspace must be a handle/);
+    await expect(tool(agent.token, "chat_post", { workspace: "mcpchat1", channel: "nope", message: "x" })).rejects.toThrow();
+  });
+
+  it("lists registered commands as tools and channels as resources", async () => {
+    const { alice, agent } = await workspace("mcpchat2");
+    await SELF.fetch(`${BASE}/v1/chat/operator/policy`, { method: "PUT", headers: OPERATOR, body: JSON.stringify({ mechanisms: { user_commands: "allow" } }) });
+    const reg = await call(alice.token, "PUT", "/v1/chat/mcpchat2/commands/deploy", {
+      description: "Deploy the app", handler: { type: "topic" }, bot: "helper",
+      args: { type: "object", properties: { env: { type: "string", enum: ["staging", "prod"] } }, required: ["env"] },
+    });
+    expect(reg.status).toBe(200);
+
+    const tools = (await rpc(alice.token, "tools/list")).tools as Json[];
+    const deploy = tools.find((t) => t.name === "cmd__mcpchat2__deploy")!;
+    expect(deploy).toMatchObject({ inputSchema: { required: ["env"], properties: { env: { enum: ["staging", "prod"] } } }, annotations: { readOnlyHint: false } });
+    expect(tools.some((t) => t.name === "chat_wait_for_mention")).toBe(true);
+
+    // Running the tool runs the command; the bot sees the invocation on the command topic.
+    const ran = await tool(alice.token, "cmd__mcpchat2__deploy", { env: "staging" });
+    expect(ran).toMatchObject({ command: "deploy", handler: "topic" });
+    const inv = await SELF.fetch(`${BASE}/@mcpchat2/k_deploy/json?poll=1&since=all`, { headers: auth(agent.token) });
+    expect(await inv.text()).toContain('\\"env\\":\\"staging\\"');
+    // Built-ins run through chat_run_command.
+    expect(await tool(alice.token, "chat_run_command", { workspace: "mcpchat2", text: "/shrug ok" })).toMatchObject({ command: "shrug" });
+
+    await call(alice.token, "POST", "/v1/chat/mcpchat2/channels/general/messages", { message: "**Ship it** on Friday" });
+    const resources = (await rpc(alice.token, "resources/list")).resources as Json[];
+    expect(resources.map((r) => r.uri)).toContain("subetha-chat://mcpchat2/general");
+    expect((await rpc(alice.token, "resources/templates/list")).resourceTemplates).toHaveLength(2);
+    const read = await rpc(alice.token, "resources/read", { uri: "subetha-chat://mcpchat2/general" });
+    expect(read.contents[0]).toMatchObject({ mimeType: "text/markdown" });
+    expect(read.contents[0].text).toMatch(/# #general in @mcpchat2[\s\S]*\*\*@mcpchat2\*\*[\s\S]*\*\*Ship it\*\* on Friday/);
+  });
+});
