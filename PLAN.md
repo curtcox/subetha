@@ -154,8 +154,8 @@ pages, deploy, nightly, release).
 
 GitHub Pages (`curtcox.github.io/subetha`) holds build info (versions, CI status, tests, the pricing
 invariant report), the docs and sample app builds. Production (`subetha.us`, also
-`mcp.subetha.us`) is a Worker with static assets: staging deploys on every push to `main`,
-production on `v*` tags, with D1 migrations in the deploy job ([infra/README.md](infra/README.md)).
+`mcp.subetha.us`) is a Worker with static assets: every push to `main` deploys staging and then
+production, with D1 migrations in the deploy job ([infra/README.md](infra/README.md)).
 
 ## 14. Status
 

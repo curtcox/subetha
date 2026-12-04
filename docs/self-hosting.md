@@ -20,7 +20,7 @@ simulates all of them on your machine.
 
 [`infra/README.md`](https://github.com/curtcox/subetha/blob/main/infra/README.md) has the
 one-time Cloudflare setup (D1, KV, R2, Queues, rate limits, custom domains) and the GitHub Actions
-deploy workflow (staging on every push to `main`, production on `v*` tags). Point SDKs and
+deploy workflow (every push to `main` deploys staging, then production). Point SDKs and
 clients at your deployment with `baseUrl` / `SUBETHA_URL`.
 
 To deliver to iOS through APNs, also run the

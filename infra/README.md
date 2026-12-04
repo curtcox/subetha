@@ -11,7 +11,7 @@ environments.
 | [`secrets.md`](secrets.md) | Every binding, variable, and secret the Worker reads, and where to get each |
 | [`cloudflare-zone.md`](cloudflare-zone.md) | DNS, custom domains, Email Routing, and zone settings for `subetha.us` |
 | [`terraform/`](terraform/README.md) | Terraform configuration for the Cloudflare zone, DNS, Email Routing, and D1/KV/R2/Queues bindings |
-| [`../.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) | Staging on push to `main`, production on `v*` tags |
+| [`../.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) | Push to `main`: staging, then production; `v*` tags: production only (steps in `deploy-env.yml`) |
 | [`../.github/workflows/pages.yml`](../.github/workflows/pages.yml) | GitHub Pages: docs, build info, pricing report |
 
 Use [`infra/terraform/`](terraform/README.md) to provision the zone settings and Cloudflare bindings
@@ -78,7 +78,8 @@ curl https://staging.subetha.us/v1/config   # console config, including telephon
 ## GitHub configuration
 
 1. Create the GitHub Environments **`staging`** and **`production`** (Settings → Environments).
-   Protect `production` with required reviewers and restrict it to `v*` tags.
+   `production` deploys on every push to `main`; to gate it, add required reviewers to the
+   environment (the run then waits for approval after staging).
 2. In each environment, add the secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`:
    - `CLOUDFLARE_ACCOUNT_ID`: Cloudflare dashboard → Workers & Pages → Account ID (right sidebar).
    - `CLOUDFLARE_API_TOKEN`: My Profile → API Tokens → Create Token → "Edit Cloudflare Workers"
@@ -93,11 +94,13 @@ curl https://staging.subetha.us/v1/config   # console config, including telephon
 
 ## Deploying
 
-- **Staging**: every push to `main` runs `deploy.yml`: typecheck and tests, build `sdk.js` and the
-  docs into `apps/site/public`, `wrangler d1 migrations apply --remote`, `wrangler deploy --env staging`,
-  push secrets, then a health check.
-- **Production**: push a tag, e.g. `git tag v0.1.0 && git push origin v0.1.0`. Same steps with
-  `--env production`, gated by the `production` environment's protection rules.
+- **Every push to `main`** runs `deploy.yml`: typecheck and tests, then staging — build `sdk.js` and
+  the docs into `apps/site/public`, `wrangler d1 migrations apply --remote`,
+  `wrangler deploy --env staging`, push secrets, then a health check — and, once staging's health
+  check passes, the same steps with `--env production` (`subetha.us`). A failed staging deploy stops
+  production. Deploys run one at a time.
+- **A `v*` tag** (e.g. `git tag v0.1.0 && git push origin v0.1.0`) deploys production only.
+- **By hand**: Actions → Deploy → Run workflow redeploys `main` to both.
 
 Migrations run before the new code is deployed, so they must be backward compatible with the
 running version (add columns and tables; don't rename or drop in the same release).
