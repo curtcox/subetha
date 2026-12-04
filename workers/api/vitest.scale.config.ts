@@ -1,5 +1,6 @@
-// The chat scale test (test-scale/, CHAT_PLAN.md Phase 8): the main test setup with its own
-// files. CHAT_SCALE_MESSAGES sets the channel's size (default 1,000,000). Run: pnpm test:scale
+// The chat scale and load tests (test-scale/, CHAT_PLAN.md Phases 8 and 9): the main test setup with its own
+// files. CHAT_SCALE_MESSAGES sets the big channel's size (default 1,000,000); CHAT_LOAD_MEMBERS,
+// CHAT_LOAD_SUBSCRIBERS, CHAT_LOAD_MESSAGES and CHAT_LOAD_RATE the busy one's. Run: pnpm test:scale
 import { defineConfig, mergeConfig } from "vitest/config";
 import base from "./vitest.config.ts";
 

@@ -49,6 +49,11 @@ export default defineConfig(async () => {
             TEST_DBA_PRIVATE_JWK: JSON.stringify(dba.privateKey.export({ format: "jwk" })),
             // The chat scale test's size (vitest.scale.config.ts).
             SCALE_MESSAGES: process.env.CHAT_SCALE_MESSAGES ?? "1000000",
+            // The chat load test's busy channel (test-scale/chat-load.scale.ts).
+            LOAD_MEMBERS: process.env.CHAT_LOAD_MEMBERS ?? "100",
+            LOAD_SUBSCRIBERS: process.env.CHAT_LOAD_SUBSCRIBERS ?? "50",
+            LOAD_MESSAGES: process.env.CHAT_LOAD_MESSAGES ?? "10",
+            LOAD_RATE: process.env.CHAT_LOAD_RATE ?? "25",
           },
         },
       }),

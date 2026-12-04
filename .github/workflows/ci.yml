@@ -27,8 +27,10 @@ jobs:
           pnpm pricing
           git diff --exit-code -- spec/vectors pricing/generated
 
-  # CHAT_PLAN.md Phase 8 exit: a 1M-message channel loads and searches within the targets
-  # (workers/api/test-scale/; local workerd, so it guards against regressions, not production speed).
+  # CHAT_PLAN.md Phase 8 exit: a 1M-message channel loads and searches within the targets; Phase 9:
+  # a busy channel (100 members, 50 watching) delivers every post in order within the latency and
+  # throughput targets (workers/api/test-scale/; local workerd, so it guards against regressions,
+  # not production speed).
   chat-scale:
     runs-on: ubuntu-latest
     timeout-minutes: 45

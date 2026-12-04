@@ -17,7 +17,10 @@ export function App() {
   return (
     <>
       {S.me.value ? <Shell /> : <SignIn />}
-      {S.toast.value && <div class={`toast${S.toast.value.error ? " error" : ""}`} role="status">{S.toast.value.text}</div>}
+      {/* Always there, so screen readers announce what appears in it. */}
+      <div class="toast-region" role="status" aria-live="polite">
+        {S.toast.value && <div class={`toast${S.toast.value.error ? " error" : ""}`}>{S.toast.value.text}</div>}
+      </div>
     </>
   );
 }
@@ -54,8 +57,9 @@ function Shell() {
   const showThread = !!S.thread.value;
   return (
     <div class={`shell${showThread ? " with-thread" : ""}`}>
+      <a class="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to the conversation</a>
       <Sidebar />
-      <main class="main">
+      <main class="main" id="main" tabIndex={-1}>
         {r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.panel.value === "policy" ? <PolicyPanel /> : S.panel.value === "integrations" ? <IntegrationsPanel /> : S.panel.value === "search" ? <SearchPanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
       </main>
       {showThread && <ThreadPane />}
@@ -302,7 +306,7 @@ function RoomPane() {
         {joined && <LevelPicker />}
         {joined && isChannel && <button class={`link small${ch?.opt_ins?.length ? " opt" : ""}`} id="roomPolicyBtn" title={ch?.opt_ins?.length ? `Opt-ins here: ${ch.opt_ins.join(", ")}` : "What's allowed in this channel"} onClick={() => S.openPanel("policy")}>🛡{ch?.opt_ins?.length ? ` ${ch.opt_ins.length}` : ""}</button>}
         {joined && !encrypted && <button class="link small" id="roomIntegrationsBtn" title="Feeds and webhooks" aria-label="Feeds and webhooks" onClick={() => S.openPanel("integrations")}>🔌</button>}
-        <span class={`live-dot${r.live ? " on" : ""}`} title={r.live ? "Live" : "Connecting…"} aria-label={r.live ? "Live" : "Connecting"} />
+        <span role="img" class={`live-dot${r.live ? " on" : ""}`} title={r.live ? "Live" : "Connecting…"} aria-label={r.live ? "Live" : "Connecting"} />
         {isChannel && joined && name !== "general" && <button class="link small" onClick={() => void S.leaveChannel(name!)}>Leave</button>}
       </header>
       {!joined ? (
@@ -385,11 +389,52 @@ function RemindMenu({ m }: { m: ChatMessage }) {
   );
 }
 
+/**
+ * Keyboard reading of a message list: the list is one Tab stop (the last message you were on, or
+ * the newest); ↑/↓, Home and End move between messages, the focused message shows its actions
+ * (Tab reaches them), and Escape goes back to the composer.
+ */
+function useMessageKeys(scroller: { current: HTMLDivElement | null }) {
+  const current = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const arts = [...el.querySelectorAll<HTMLElement>("article.msg")];
+    const on = arts.find((a) => a.dataset.id === current.current) ?? arts[arts.length - 1];
+    for (const a of arts) a.tabIndex = a === on ? 0 : -1;
+  });
+  const onFocusIn = (e: FocusEvent) => {
+    const art = (e.target as HTMLElement).closest<HTMLElement>("article.msg");
+    if (!art || !scroller.current) return;
+    current.current = art.dataset.id ?? null;
+    for (const a of scroller.current.querySelectorAll<HTMLElement>("article.msg")) a.tabIndex = a === art ? 0 : -1;
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement;
+    if (t.closest("textarea, input, select, [contenteditable=true], .picker, [role=menu]")) return;
+    const art = t.closest<HTMLElement>("article.msg");
+    if (!art || !scroller.current) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      scroller.current.closest(".main, .thread")?.querySelector<HTMLElement>(".composer .cm-content")?.focus();
+      return;
+    }
+    const arts = [...scroller.current.querySelectorAll<HTMLElement>("article.msg")];
+    const i = arts.indexOf(art);
+    const to = e.key === "ArrowUp" ? arts[i - 1] : e.key === "ArrowDown" ? arts[i + 1] : e.key === "Home" ? arts[0] : e.key === "End" ? arts[arts.length - 1] : undefined;
+    if (!to && !["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    if (to) { to.focus(); to.scrollIntoView({ block: "nearest" }); }
+  };
+  return { onKeyDown, onFocusIn };
+}
+
 function MessageList(props: { messages: ChatMessage[]; ctx: RenderContext; hasMore: boolean; hasNewer: boolean; loading: boolean }) {
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const lastHighlight = useRef<string | null>(null);
   const hl = S.highlight.value;
+  const keys = useMessageKeys(scroller);
 
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -411,7 +456,7 @@ function MessageList(props: { messages: ChatMessage[]; ctx: RenderContext; hasMo
   };
 
   return (
-    <div class="messages" ref={scroller} onScroll={onScroll} role="log" aria-live="polite" aria-label="Messages">
+    <div class="messages" ref={scroller} onScroll={onScroll} role="log" aria-live="polite" aria-label="Messages" {...keys}>
       {props.hasMore && <div class="more"><button class="link" onClick={() => void S.loadOlder()}>Load older messages</button></div>}
       {props.loading && <div class="center muted">Loading…</div>}
       {!props.loading && !props.messages.length && <div class="center muted">No messages yet. Say hello!</div>}
@@ -436,7 +481,7 @@ function Ephemerals({ ctx, room, thread }: { ctx: RenderContext; room: string; t
   const list = S.ephemerals.value.filter((e) => e.ws === ws && e.room === room && (e.thread ?? null) === (thread ?? null));
   if (!list.length) return null;
   return (
-    <div class="ephemerals" aria-live="polite" aria-label="Only visible to you">
+    <div class="ephemerals" role="region" aria-live="polite" aria-label="Only visible to you">
       {list.map((e) => (
         <div key={e.key} class={`ephemeral${e.error ? " error" : ""}`} data-key={e.key}>
           <div class="ephemeral-head">
@@ -612,6 +657,7 @@ function ThreadPane() {
   const replies = t.messages.filter((m) => m.id !== t.root);
   const hl = S.highlight.value;
   const channel = S.room.value && "channel" in S.room.value.room ? S.room.value.room.channel : null;
+  const keys = useMessageKeys(scroller);
 
   useEffect(() => {
     const el = scroller.current;
@@ -636,7 +682,7 @@ function ThreadPane() {
         )}
         <button class="icon" aria-label="Close thread" title="Close thread" onClick={S.closeThread}>✕</button>
       </header>
-      <div class="messages" ref={scroller}>
+      <div class="messages" ref={scroller} role="log" aria-live="polite" aria-label="Thread messages" {...keys}>
         {root ? <Message m={root} ctx={ctx} compact={false} inThread /> : t.loading ? <div class="center muted">Loading…</div> : <div class="center muted">This thread is gone.</div>}
         <div class="replies-count muted small">{replies.length} {replies.length === 1 ? "reply" : "replies"}</div>
         {replies.map((m, i) => <Message key={m.id} m={m} ctx={ctx} compact={groupsWith(replies[i - 1], m)} inThread />)}
@@ -684,7 +730,7 @@ function RemindersPanel() {
     );
   };
   return (
-    <div class="panel" aria-label="Reminders">
+    <div class="panel" role="region" aria-label="Reminders">
       <header class="room-head"><h2>Reminders</h2><span class="spacer" /><button class="icon" aria-label="Close" onClick={() => S.openPanel(null)}>✕</button></header>
       <div class="panel-body">
         <p class="muted small">Use ⏰ on a message to be reminded about it. Reminders arrive in your notifications (and wherever you route them).</p>
@@ -721,7 +767,7 @@ function NotificationsPanel() {
   const paid = S.wsPolicy.value?.mechanisms.find((m) => m.id === "paid_escalation");
   const phone = (k: string) => k === "sms" || k === "voice" || k === "whatsapp";
   return (
-    <div class="panel" aria-label="Notification settings">
+    <div class="panel" role="region" aria-label="Notification settings">
       <header class="room-head"><h2>Notifications</h2><span class="spacer" /><button class="icon" aria-label="Close" onClick={() => S.openPanel(null)}>✕</button></header>
       <div class="panel-body">
         <p class="muted small">
@@ -825,7 +871,7 @@ function PolicyPanel() {
   const p: ChatPolicy | null = which === "channel" ? S.roomPolicy.value : S.wsPolicy.value;
   const ch = which === "channel" ? channel : null;
   return (
-    <div class="panel" aria-label="Policy">
+    <div class="panel" role="region" aria-label="Policy">
       <header class="room-head">
         <h2>Policy</h2>
         {channel && (
@@ -921,7 +967,7 @@ function IntegrationsPanel() {
   const hooks = S.webhooks.value;
   const [form, setForm] = useState<null | "incoming" | "outgoing">(null);
   return (
-    <div class="panel" aria-label="Integrations">
+    <div class="panel" role="region" aria-label="Integrations">
       <header class="room-head">
         <h2>Integrations</h2>
         <span class="spacer" />
@@ -1071,7 +1117,7 @@ function SearchPanel() {
   useEffect(() => setQ(S.searchQuery.value), [S.searchQuery.value]);
   const sort = S.searchSort.value;
   return (
-    <div class="panel" aria-label="Search">
+    <div class="panel" role="region" aria-label="Search">
       <header class="room-head">
         <h2>Search</h2>
         <span class="spacer" />

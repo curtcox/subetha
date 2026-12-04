@@ -1,11 +1,11 @@
 /* SubEtha Chat. Colors follow the site's (apps/site/public/style.css). */
 :root {
   --bg: #0b0d12; --fg: #e8eaf0; --muted: #8a93a6; --card: #141824; --line: #232a3b; --accent: #7aa2ff;
-  --ok: #5bd69a; --bad: #ff7a7a; --hover: #ffffff0a; --hl: #7aa2ff22; --mention: #c98500; --mention-bg: #c9850026;
+  --ok: #5bd69a; --bad: #ff7a7a; --on-accent: #0b0d12; --hover: #ffffff0a; --hl: #7aa2ff22; --mention: #c98500; --mention-bg: #c9850026;
   font-family: ui-sans-serif, system-ui, sans-serif; color-scheme: dark;
 }
 @media (prefers-color-scheme: light) {
-  :root { --bg: #f7f8fb; --fg: #121520; --muted: #5b6475; --card: #fff; --line: #dfe3ec; --accent: #2f5bd8; --hover: #0000000a; --hl: #2f5bd81f; --mention: #8a5a00; --mention-bg: #eda10029; color-scheme: light; }
+  :root { --bg: #f7f8fb; --fg: #121520; --muted: #5b6475; --card: #fff; --line: #dfe3ec; --accent: #2f5bd8; --hover: #0000000a; --hl: #2f5bd81f; --mention: #8a5a00; --ok: #17794a; --bad: #b42323; --on-accent: #fff; --mention-bg: #eda10029; color-scheme: light; }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -13,7 +13,7 @@ body { background: var(--bg); color: var(--fg); line-height: 1.45; font-size: 15
 a { color: var(--accent); }
 input, select, textarea, button { font: inherit; color: inherit; }
 input, select, textarea { width: 100%; padding: 7px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
-button { padding: 7px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+button { padding: 7px 14px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); cursor: pointer; }
 button.secondary { background: transparent; color: var(--accent); }
 button.small, .small { font-size: 13px; }
 button.small { padding: 4px 10px; }
@@ -55,7 +55,7 @@ label.check input { width: auto; }
 .rooms { list-style: none; margin: 0; padding: 0; }
 .rooms a { display: flex; gap: 6px; padding: 4px 8px; border-radius: 6px; color: var(--fg); text-decoration: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rooms a:hover { background: var(--hover); }
-.rooms a.active { background: var(--accent); color: #fff; }
+.rooms a.active { background: var(--accent); color: var(--on-accent); }
 .rooms a.unjoined { color: var(--muted); }
 .rooms .sigil { width: 1.1em; text-align: center; opacity: .8; flex: 0 0 auto; }
 .side-form { display: grid; gap: 6px; padding: 6px 8px; }
@@ -87,7 +87,7 @@ label.check input { width: auto; }
 .msg:hover { background: var(--hover); }
 .msg.highlight { background: var(--hl); box-shadow: inset 3px 0 0 var(--accent); }
 .msg.system .body { color: var(--muted); font-style: italic; }
-.avatar { width: 36px; height: 36px; border-radius: 8px; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 700; }
+.avatar { width: 36px; height: 36px; border-radius: 8px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-weight: 700; }
 .msg-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .author { font-weight: 700; }
 .badge { font-size: 11px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); }
@@ -186,10 +186,13 @@ img.emoji.custom { height: 1.35em; width: auto; max-width: 3em; vertical-align: 
 .cm-tooltip.cm-tooltip-autocomplete { background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .composer .cm-tooltip.cm-tooltip-autocomplete > ul { font-family: ui-sans-serif, system-ui, sans-serif; max-height: 260px; }
 .cm-tooltip.cm-tooltip-autocomplete > ul > li { padding: 4px 10px; }
-.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--accent); color: #fff; }
+.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--accent); color: var(--on-accent); }
 .cm-completionDetail { margin-left: 10px; font-style: normal; opacity: .7; }
 
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; box-shadow: 0 6px 24px #0006; max-width: calc(100vw - 32px); z-index: 10; }
+.skip-link { position: absolute; left: 8px; top: -40px; z-index: 20; background: var(--card); padding: 6px 12px; border-radius: 6px; border: 1px solid var(--accent); }
+.skip-link:focus { top: 8px; }
+.main:focus { outline: none; }
 .toast.error { border-color: var(--bad); color: var(--bad); }
 /* What only you see (slash commands): under the messages, above the composer. */
 .ephemerals { max-height: 40vh; overflow-y: auto; padding: 0 16px 6px; display: flex; flex-direction: column; gap: 6px; }
@@ -205,16 +208,17 @@ img.emoji.custom { height: 1.35em; width: auto; max-width: 3em; vertical-align: 
   .thread { border-left: 0; }
   .composer-bar .hint { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+.msg:focus-visible { outline-offset: -2px; border-radius: 6px; }
 
 /* ---------- attention (Phase 4): unreads, levels, reminders, notification routing ---------- */
 .rooms a .room-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .rooms a.unread { font-weight: 700; }
 .rooms a.muted, .rooms a.ignored { opacity: .55; }
 .rooms a.ignored.unread { font-weight: 400; }
-.badge-count { flex: none; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.badge-count { flex: none; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--bad); color: var(--on-accent); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
 .badge-count.threads { background: var(--line); color: var(--fg); }
-.rooms a.active .badge-count { background: #fff; color: var(--accent); }
+.rooms a.active .badge-count { background: var(--on-accent); color: var(--accent); }
 .side-links { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 8px; }
 .side-links .on { text-decoration: underline; }
 select.level { width: auto; padding: 2px 4px; font-size: 12px; }
