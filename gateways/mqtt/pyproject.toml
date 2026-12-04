@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling>=1.18"]
+build-backend = "hatchling.build"
+
+[project]
+name = "subetha-mqtt-gateway"
+version = "0.1.0"
+description = "Bridges MQTT broker topics to SubEtha topics and handles relay-pushed MQTT deliveries"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+  "subetha>=0.1",
+]
+
+[project.optional-dependencies]
+# The real MQTT client. Not needed for tests, which use fake ports.
+mqtt = ["paho-mqtt>=2.1"]
+test = ["pytest>=8"]
+
+[project.scripts]
+subetha-mqtt = "subetha_mqtt.cli:main"
+
+[project.urls]
+Homepage = "https://subetha.us"
+Source = "https://github.com/curtcox/subetha"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/subetha_mqtt"]

@@ -1,0 +1,23 @@
+relay_url = "https://subetha.us"
+token_env = "SUBETHA_TOKEN"
+
+broker_host = "mqtt.example.com"
+broker_port = 8883
+broker_tls = true
+broker_username_env = "MQTT_USERNAME"
+broker_password_env = "MQTT_PASSWORD"
+client_id = "subetha-mqtt-gateway"
+
+data_dir = "./data"
+health_port = 8080
+deliver_secret_env = "SUBETHA_DELIVER_SECRET"
+
+[[topics]]
+topic = "@alice/sensors"
+mqtt_topic = "home/sensors/alerts"
+ack_topic = "home/sensors/ack"
+qos = 1
+retain = false
+payload_format = "json"   # "json" or "text"
+publish = true
+deliver = true

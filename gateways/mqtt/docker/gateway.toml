@@ -1,0 +1,7 @@
+relay_url = "https://subetha.us"
+token_env = "SUBETHA_TOKEN"
+broker_port = 8883
+broker_tls = true
+data_dir = "/data"
+health_port = 8080
+deliver_secret_env = "SUBETHA_DELIVER_SECRET"
