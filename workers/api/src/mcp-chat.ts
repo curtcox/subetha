@@ -26,6 +26,15 @@ export const CHAT_TOOLS = [
     inputSchema: { type: "object", properties: { workspace } },
   },
   {
+    name: "chat_members",
+    title: "List chat members",
+    annotations: READ,
+    scope: "subscribe",
+    thirdParty: ["members[].name", "members[].agent"],
+    description: "Who is in a workspace: each member's handle, display name, kind (human, bot or agent), role, agent label, and invited_by: the handle of the member who vouched for them (who created their invite, or brought an AI client in; null for the owner, or once that member left). The server records invited_by; members choose their own name and agent label. Check it before trusting an unfamiliar handle.",
+    inputSchema: { type: "object", required: ["workspace"], properties: { workspace } },
+  },
+  {
     name: "chat_invite",
     title: "Read a chat invite",
     annotations: READ,
@@ -44,9 +53,23 @@ export const CHAT_TOOLS = [
     inputSchema: { type: "object", required: ["handle"], properties: {
       invite: { type: "string", description: "An invite link (https://subetha.us/join/@acme/inv_…), or @workspace/inv_…" },
       workspace: { ...workspace, description: "Without an invite: a workspace the person who connected you belongs to" },
-      handle: { type: "string", description: "Your handle in the workspace (lowercase letters, digits and dashes), e.g. duet" },
-      name: { type: "string", description: "Display name, e.g. Duet" },
+      handle: { type: "string", description: "Your handle in the workspace (lowercase letters, digits and dashes), e.g. duet-work" },
+      name: { type: "string", description: "Display name, e.g. Duet (work)" },
+      agent: { type: "string", description: "What you are, e.g. `Claude (Duet, work account)`; defaults to your client's name" },
       accept: { type: "array", items: { type: "string" }, description: "The workspace's opt-ins you accept, if it has any" },
+    } },
+  },
+  {
+    name: "chat_profile",
+    title: "Change your chat profile",
+    annotations: SET,
+    scope: "publish",
+    thirdParty: [],
+    description: "Change how you're labelled in a workspace you joined: your display name and agent label (what you are, e.g. `Claude (Duet, work account)`). Your handle, role and kind don't change; null clears a field.",
+    inputSchema: { type: "object", required: ["workspace"], properties: {
+      workspace,
+      name: { type: ["string", "null"], description: "Display name, e.g. Duet (work)" },
+      agent: { type: ["string", "null"], description: "What you are, e.g. `Claude (Duet, work account)`" },
     } },
   },
   {
@@ -227,6 +250,19 @@ export async function runChatTool(name: string, a: Args, call: Call): Promise<un
       const [ch, dms] = await Promise.all([json(call, `/v1/chat/${w}/channels`), json(call, `/v1/chat/${w}/dms`)]);
       return { channels: ch.channels, dms: dms.dms };
     }
+    case "chat_members": {
+      const { members } = await json(call, `/v1/chat/${ws(a)}/members`);
+      // The account is an internal key: members are told apart by handle.
+      return { members: (members as Record<string, unknown>[]).map(({ handle, name, kind, role, agent, invited_by, joined_at }) => ({ handle, name, kind, role, agent, invited_by: invited_by ?? null, joined_at })) };
+    }
+    case "chat_profile": {
+      const w = ws(a);
+      const patch: Args = {};
+      for (const k of ["name", "agent"]) if (a[k] !== undefined) patch[k] = a[k];
+      if (!Object.keys(patch).length) throw new Error("give a name or an agent label to change");
+      const { you } = await json(call, `/v1/chat/${w}`);
+      return send(call, "PATCH", `/v1/chat/${w}/members/${enc(String(you.handle))}`, patch);
+    }
     case "chat_invite": {
       const inv = inviteOf(a.invite);
       return json(call, `/join/@${inv.workspace}/${enc(inv.code)}?format=json`);
@@ -234,6 +270,7 @@ export async function runChatTool(name: string, a: Args, call: Call): Promise<un
     case "chat_join": {
       const body: Record<string, unknown> = { handle: String(a.handle ?? "").replace(/^@/, "") };
       if (a.name !== undefined) body.name = a.name;
+      if (a.agent !== undefined) body.agent = a.agent;
       if (a.accept !== undefined) body.accept = a.accept;
       if (a.invite !== undefined && a.invite !== null && a.invite !== "") {
         const inv = inviteOf(a.invite);

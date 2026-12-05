@@ -260,9 +260,17 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
 
   app.patch("/v1/chat/:ws/members/:handle", async (c) => {
     const p = await principal(c);
-    const id = requireTopics(p);
+    const b = await body(c);
+    let id: string;
+    if (isConnector(p)) {
+      // An AI client connected with OAuth fixes its own label (chat_profile): name and agent only.
+      id = requireReader(p, wsParam(c));
+      if (b.role !== undefined || b.kind !== undefined) throw new ApiError("forbidden", "an AI client changes only its own name and agent label");
+      const you = unwrap(await ws(c).get(id)).you;
+      if (c.req.param("handle").replace(/^@/, "") !== you.handle) throw new ApiError("forbidden", "an AI client changes only its own profile");
+    } else id = requireTopics(p);
     await meter(c, id, p);
-    return c.json(unwrap(await ws(c).updateMember(id, c.req.param("handle"), await body(c))));
+    return c.json(unwrap(await ws(c).updateMember(id, c.req.param("handle"), { name: b.name, agent: b.agent, role: b.role, kind: b.kind })));
   });
 
   app.delete("/v1/chat/:ws/members/:handle", async (c) => {

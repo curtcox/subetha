@@ -577,10 +577,15 @@ export class WorkspaceDO extends DurableObject<Env> {
     });
   }
 
-  async members(actor: string): Promise<RpcResult<MemberRecord[]>> {
+  /**
+   * Everyone in the workspace. `invited_by` is who vouched for each member, as a handle: the
+   * invite's creator, or the person who brought an AI client in (null for the owner, or once
+   * that member has left). The server records it; members can't set it.
+   */
+  async members(actor: string): Promise<RpcResult<(MemberRecord & { invited_by: string | null })[]>> {
     return asResult(async () => {
       this.requireMember(actor);
-      return this.sql.exec<MemberRow>("SELECT account, handle, name, role, kind, agent, joined_at FROM members ORDER BY handle").toArray();
+      return this.sql.exec<MemberRow & { invited_by: string | null }>("SELECT m.account, m.handle, m.name, m.role, m.kind, m.agent, m.joined_at, i.handle AS invited_by FROM members m LEFT JOIN members i ON i.account = m.invited_by AND i.account != m.account ORDER BY m.handle").toArray();
     });
   }
 

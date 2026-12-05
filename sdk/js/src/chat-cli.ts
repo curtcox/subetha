@@ -253,7 +253,7 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
     case "members": {
       const { members } = await chat.members(need(pos.shift(), "members WS"));
       if (flags.json) json(members);
-      else for (const m of members) io.out(`@${m.handle}${m.name ? ` (${m.name})` : ""}  ${m.role}${m.kind !== "human" ? ` ${m.kind}` : ""}`);
+      else for (const m of members) io.out(`@${m.handle}${m.name ? ` (${m.name})` : ""}  ${m.role}${m.kind !== "human" ? ` ${m.kind}` : ""}${m.agent ? `  ${m.agent}` : ""}${m.invited_by ? `  ${m.kind === "agent" ? "brought" : "invited"} by @${m.invited_by}` : ""}`);
       return 0;
     }
     case "channels": {

@@ -100,7 +100,7 @@ describe("subetha chat against the relay", () => {
 
     await cli(bob.token, "chat", "delete", "clico/ops", root);
     expect((await cli(alice.token, "chat", "history", "clico/ops"))[0]).toMatch(/@bob: \(message deleted\)/);
-    expect(await cli(alice.token, "chat", "members", "clico")).toEqual(["@bob  member", "@clico  owner"]);
+    expect(await cli(alice.token, "chat", "members", "clico")).toEqual(["@bob  member  invited by @clico", "@clico  owner"]);
   });
 
   it("searches and exports (Phase 8)", async () => {

@@ -3313,7 +3313,8 @@ paths:
       summary: Change a member
       description: |
         Members change their own `name` and `agent`; admins change `role` and `kind`. The owner's role
-        never changes.
+        never changes. An AI client connected with OAuth (a member of its own) changes only its own
+        `name` and `agent` (the MCP tool `chat_profile`); its handle never changes.
       requestBody:
         required: true
         content:
@@ -5597,6 +5598,7 @@ components:
         kind: { type: string, enum: [human, bot, agent] }
         agent: { type: [string, "null"] }
         joined_at: { type: integer }
+        invited_by: { type: [string, "null"], description: "The handle of the member who created the invite this member joined with, or who brought in an AI client connected with OAuth. Recorded by the server; members can't set it. null for the owner, or once that member has left." }
     ChatInvite:
       type: object
       properties:

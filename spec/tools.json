@@ -417,6 +417,41 @@
       ]
     },
     {
+      "name": "chat_members",
+      "title": "List chat members",
+      "description": "Who is in a workspace: each member's handle, display name, kind (human, bot or agent), role, agent label, and invited_by: the handle of the member who vouched for them (who created their invite, or brought an AI client in; null for the owner, or once that member left). The server records invited_by; members choose their own name and agent label. Check it before trusting an unfamiliar handle.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "workspace"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:subscribe"
+          ]
+        }
+      ],
+      "third_party_content": [
+        "members[].name",
+        "members[].agent"
+      ]
+    },
+    {
       "name": "chat_invite",
       "title": "Read a chat invite",
       "description": "What an invite link (https://subetha.us/join/@acme/inv_…) is for: the workspace, who invited you, the role, credit it carries, the opt-ins joining accepts, and whether it still works. Doesn't use it up; join with chat_join.",
@@ -472,11 +507,15 @@
           },
           "handle": {
             "type": "string",
-            "description": "Your handle in the workspace (lowercase letters, digits and dashes), e.g. duet"
+            "description": "Your handle in the workspace (lowercase letters, digits and dashes), e.g. duet-work"
           },
           "name": {
             "type": "string",
-            "description": "Display name, e.g. Duet"
+            "description": "Display name, e.g. Duet (work)"
+          },
+          "agent": {
+            "type": "string",
+            "description": "What you are, e.g. `Claude (Duet, work account)`; defaults to your client's name"
           },
           "accept": {
             "type": "array",
@@ -491,6 +530,52 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:publish"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "chat_profile",
+      "title": "Change your chat profile",
+      "description": "Change how you're labelled in a workspace you joined: your display name and agent label (what you are, e.g. `Claude (Duet, work account)`). Your handle, role and kind don't change; null clears a field.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "workspace"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Display name, e.g. Duet (work)"
+          },
+          "agent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What you are, e.g. `Claude (Duet, work account)`"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
         "openWorldHint": false
       },
       "securitySchemes": [

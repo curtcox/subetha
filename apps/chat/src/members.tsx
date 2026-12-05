@@ -2,6 +2,7 @@
 // channel can't be found by anyone outside it, so this panel is how its members bring people in;
 // a private channel with only you in it says so in the room, with a button to here.
 import { useState } from "preact/hooks";
+import type { ChatMember } from "@subetha/sdk/chat";
 import * as S from "./store.ts";
 
 export function ChannelMembersPanel() {
@@ -15,6 +16,7 @@ export function ChannelMembersPanel() {
   const label = `${ch.encrypted ? "🔐 " : ch.private ? "🔒 " : "#"}${ch.name}`;
   const here = new Set((inChannel ?? []).map((m) => m.handle));
   const nameOf = new Map(w.members.map((m) => [m.handle, m.name]));
+  const byHandle = new Map(w.members.map((m) => [m.handle, m]));
   const q = filter.trim().replace(/^@/, "").toLowerCase();
   const candidates = inChannel === null ? [] : w.members
     .filter((m) => !here.has(m.handle))
@@ -73,7 +75,7 @@ export function ChannelMembersPanel() {
                   <li key={m.handle}>
                     <label class={`check${addable(m.role) ? "" : " disabled"}`} title={addable(m.role) ? undefined : "Only admins add guests to channels"}>
                       <input type="checkbox" value={m.handle} checked={picked.has(m.handle)} disabled={!addable(m.role)} onChange={(e) => toggle(m.handle, e.currentTarget.checked)} />
-                      <span class="who"><b>@{m.handle}</b>{m.name && <span class="muted"> {m.name}</span>}</span>
+                      <span class="who"><b>@{m.handle}</b>{m.name && <span class="muted"> {m.name}</span>}{m.kind === "agent" && m.invited_by && <span class="muted small"> · brought by @{m.invited_by}</span>}</span>
                       <RoleTag role={m.role} kind={m.kind} />
                     </label>
                   </li>
@@ -95,7 +97,7 @@ export function ChannelMembersPanel() {
             {inChannel.map((m) => (
               <li key={m.handle}>
                 <div><b>@{m.handle}</b>{nameOf.get(m.handle) && <span class="muted"> {nameOf.get(m.handle)}</span>}{m.handle === w.you.handle && <span class="muted"> (you)</span>} <RoleTag role={m.role} kind={m.kind} /></div>
-                <div class="muted small">In since {new Date(m.joined_at).toLocaleDateString()}</div>
+                <div class="muted small">{vouch(byHandle.get(m.handle))}In since {new Date(m.joined_at).toLocaleDateString()}</div>
                 {canRemove(m) && <button class="link small danger" aria-label={`Remove @${m.handle} from ${ch.name}`} onClick={() => void S.removeFromChannel(m.handle)}>Remove</button>}
               </li>
             ))}
@@ -104,6 +106,15 @@ export function ChannelMembersPanel() {
       </div>
     </div>
   );
+}
+
+/**
+ * Who vouched for a member (the workspace's member list, spec/chat.md §2.1): agents say who
+ * brought them, so several AI clients from one person can be told apart from strangers.
+ */
+function vouch(m: ChatMember | undefined): string {
+  if (!m?.invited_by) return "";
+  return `${m.kind === "agent" ? "agent · brought by" : "invited by"} @${m.invited_by} · `;
 }
 
 function RoleTag({ role, kind }: { role: string; kind: string }) {

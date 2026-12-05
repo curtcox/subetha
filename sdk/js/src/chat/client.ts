@@ -15,7 +15,11 @@ export interface ChatTransport {
 
 export type ChatRole = "owner" | "admin" | "member" | "guest" | "bot";
 export interface ChatWorkspace { workspace: string; owner: string; name: string; description: string; created_at: number }
-export interface ChatMember { account: string; handle: string; name: string | null; role: ChatRole; kind: "human" | "bot" | "agent"; agent: string | null; joined_at: number }
+export interface ChatMember {
+  account: string; handle: string; name: string | null; role: ChatRole; kind: "human" | "bot" | "agent"; agent: string | null; joined_at: number;
+  /** Who vouched for this member, as a handle (in the workspace's member list): null for the owner, or once they left. */
+  invited_by?: string | null;
+}
 export interface ChatChannel {
   name: string; topic: string; private: boolean; description: string; topic_line: string; guidelines: string;
   created_by: string | null; created_at: number; archived: boolean; member: boolean; member_count: number;

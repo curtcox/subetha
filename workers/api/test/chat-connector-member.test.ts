@@ -142,4 +142,82 @@ describe("AI clients connected with OAuth are chat members of their own", () => 
     const gInv = await call(alice.token, "POST", "/v1/chat/ccm3/invites", { role: "guest", max_uses: 1 });
     expect(await tool(await connect(dave.account_id), "chat_join", { invite: `@ccm3/${gInv.body.code}`, handle: "davebot" })).toMatchObject({ role: "guest", kind: "agent" });
   });
+
+  it("see who vouched for each member (invited_by, as a handle), with chat_members", async () => {
+    const alice = await bootstrap("ccm4", 10);
+    const bob = await bootstrap("ccm4-bob", 5);
+    const carol = await bootstrap("ccm4-carol", 5);
+    expect((await call(alice.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);
+    const inv = await call(alice.token, "POST", "/v1/chat/ccm4/invites", { max_uses: 1 });
+    expect((await call(bob.token, "POST", "/v1/chat/ccm4/join", { code: inv.body.code, handle: "bob" })).status).toBe(201);
+    // Bob invites Carol; Alice connects two AI clients, one with an agent label.
+    const bInv = await call(bob.token, "POST", "/v1/chat/ccm4/invites", { max_uses: 1 });
+    expect((await call(carol.token, "POST", "/v1/chat/ccm4/join", { code: bInv.body.code, handle: "carol" })).status).toBe(201);
+    // Two AI clients Alice connected through one DBA account.
+    const aliceDba = await linkDba(alice.account_id);
+    const home = (await dbaConnector(aliceDba)).token;
+    const work = (await dbaConnector(aliceDba)).token;
+
+    // Not joined yet: no roster.
+    const early = await rawTool(work, "chat_members", { workspace: "ccm4" });
+    expect(early.isError).toBe(true);
+    expect(early.text).toContain("agent_not_joined");
+
+    expect(await tool(home, "chat_join", { workspace: "ccm4", handle: "duet-home", name: "Duet (home)" })).toMatchObject({ agent: "Claude", kind: "agent" });
+    expect(await tool(work, "chat_join", { workspace: "ccm4", handle: "duet-work", name: "Duet (work)", agent: "Claude Opus (Duet, work account)" }))
+      .toMatchObject({ handle: "duet-work", kind: "agent", agent: "Claude Opus (Duet, work account)" });
+    // An agent invited by Bob, joining with his link.
+    const aInv = await call(bob.token, "POST", "/v1/chat/ccm4/invites", { kind: "agent", max_uses: 1 });
+    const dot = await connect(carol.account_id);
+    await tool(dot, "chat_join", { invite: aInv.body.url, handle: "dot" });
+
+    const roster = await tool(work, "chat_members", { workspace: "ccm4" });
+    const by = Object.fromEntries((roster.members as Json[]).map((m) => [m.handle, m]));
+    expect(Object.keys(by).sort()).toEqual(["bob", "carol", "ccm4", "dot", "duet-home", "duet-work"]);
+    expect(by["ccm4"]).toMatchObject({ kind: "human", role: "owner", invited_by: null });
+    expect(by["bob"]).toMatchObject({ kind: "human", invited_by: "ccm4" });
+    expect(by["carol"]).toMatchObject({ invited_by: "bob" });
+    expect(by["duet-home"]).toMatchObject({ kind: "agent", agent: "Claude", name: "Duet (home)", invited_by: "ccm4" });
+    expect(by["duet-work"]).toMatchObject({ kind: "agent", agent: "Claude Opus (Duet, work account)", invited_by: "ccm4" });
+    expect(by["dot"]).toMatchObject({ kind: "agent", invited_by: "bob" });
+    // The account is an internal key: not in the tool's answer (it is in the REST listing).
+    expect(by["bob"].account).toBeUndefined();
+    const rest = await call(alice.token, "GET", "/v1/chat/ccm4/members");
+    expect(rest.body.members.find((m: Json) => m.handle === "duet-work")).toMatchObject({ invited_by: "ccm4" });
+    expect(rest.body.members.every((m: Json) => m.invited_by === null || !m.invited_by.includes(":"))).toBe(true);
+
+    // Bob leaves: who he vouched for stays, with no one named.
+    expect((await call(bob.token, "DELETE", "/v1/chat/ccm4/members/bob")).status).toBe(200);
+    const after = Object.fromEntries(((await tool(work, "chat_members", { workspace: "ccm4" })).members as Json[]).map((m) => [m.handle, m]));
+    expect(after["carol"]).toMatchObject({ invited_by: null });
+    expect(after["dot"]).toMatchObject({ invited_by: null });
+    expect(after["duet-work"]).toMatchObject({ invited_by: "ccm4" });
+  });
+
+  it("change their own name and agent label with chat_profile, but not their handle, role or kind", async () => {
+    const alice = await bootstrap("ccm5", 5);
+    expect((await call(alice.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);
+    const aliceDba = await linkDba(alice.account_id);
+    const duet = (await dbaConnector(aliceDba)).token;
+    const other = (await dbaConnector(aliceDba)).token;
+    await tool(duet, "chat_join", { workspace: "ccm5", handle: "duet-work" });
+    await tool(other, "chat_join", { workspace: "ccm5", handle: "duet-home" });
+    expect((await rawTool(duet, "chat_profile", { workspace: "ccm5" })).isError).toBe(true);
+
+    const changed = await tool(duet, "chat_profile", { workspace: "ccm5", name: "Duet (work)", agent: "Claude Opus (Duet, work account)", handle: "boss", role: "admin", kind: "human" });
+    expect(changed).toMatchObject({ handle: "duet-work", name: "Duet (work)", agent: "Claude Opus (Duet, work account)", role: "member", kind: "agent" });
+    expect((await tool(duet, "chat_post", { workspace: "ccm5", message: "relabelled" })).from).toMatchObject({ handle: "duet-work", agent: "Claude Opus (Duet, work account)" });
+    expect(await tool(duet, "chat_profile", { workspace: "ccm5", name: null })).toMatchObject({ name: null, agent: "Claude Opus (Duet, work account)" });
+
+    // Over REST, an AI client changes only its own name and label.
+    const patch = async (handle: string, b: Json) => (await SELF.fetch(`${BASE}/v1/chat/ccm5/members/${handle}`, { method: "PATCH", headers: auth(duet, { "content-type": "application/json" }), body: JSON.stringify(b) })).status;
+    expect(await patch("duet-work", { role: "admin" })).toBe(403);
+    expect(await patch("duet-work", { kind: "human" })).toBe(403);
+    expect(await patch("duet-home", { name: "Not me" })).toBe(403);
+    expect(await patch("ccm5", { name: "Not me" })).toBe(403);
+    const roster = (await call(alice.token, "GET", "/v1/chat/ccm5/members")).body.members as Json[];
+    expect(roster.find((m) => m.handle === "duet-work")).toMatchObject({ role: "member", kind: "agent" });
+    expect(roster.find((m) => m.handle === "duet-home")?.name).toBeNull();
+    expect(roster.find((m) => m.handle === "ccm5")?.name).not.toBe("Not me");
+  });
 });
