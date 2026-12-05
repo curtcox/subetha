@@ -211,6 +211,8 @@ for (const [slug, navTitle] of [...NAV, ...LEGAL]) {
 // /docs/ → index.html already; nothing else to do.
 
 // llms.txt (https://llmstxt.org) and llms-full.txt
+// Tool names from spec/tools.json (generated from the worker's catalog and drift-checked), so this list can't go stale.
+const mcpTools = JSON.parse(readFileSync(join(repo, "spec/tools.json"), "utf8")).tools.map((t) => t.name).join(", ");
 const link = (slug, t, d) => `- [${t}](${siteUrl}/docs/${slug}.md)${d ? `: ${d}` : ""}`;
 const main = docs.filter((d) => !d.slug.startsWith("legal/"));
 const legal = docs.filter((d) => d.slug.startsWith("legal/"));
@@ -220,7 +222,7 @@ write("llms.txt", `# SubEtha
 
 - Publish: \`curl -H "Authorization: Bearer $TOKEN" -d "hi" ${appUrl}/@handle/topic\`. Subscribe: \`GET /@handle/topic/json\` (NDJSON), \`/sse\`, \`/raw\`, \`/ws\`, or \`?poll=1\`.
 - Every request is prepaid. \`X-Dry-Run: 1\` returns the route plan and cost without sending. Errors are JSON with a stable \`error\` code; 402 means the balance can't cover the worst-case cost.
-- Agents: a remote MCP server at ${appUrl}/mcp (tools: publish, poll, wait_for_message, list_topics, create_topic, estimate_cost). Use a scoped, spend-capped token.
+- Agents: a remote MCP server at ${appUrl}/mcp (Streamable HTTP, POST). Tools: ${mcpTools}; plus a \`cmd__<workspace>__<command>\` tool per registered chat command. Authenticate with a scoped, spend-capped API token, or connect with OAuth through devicebasedauth.org (the 401's \`WWW-Authenticate\` points at \`/.well-known/oauth-protected-resource\`). Details: ${siteUrl}/docs/agents.md
 - GitHub: ingest GitHub webhooks as thin events (\`POST /v1/ingest/github/{id}\`); an \`as_me\` endpoint with \`mode: "github_comment"\` posts messages as you on an issue or pull request through devicebasedauth.org's proxy (subetha holds no GitHub token); GitHub Actions publish with no stored secret through a devicebasedauth.org trust policy (\`curtcox/dba-actions/setup-dba\`); leaked \`se_\` tokens found by GitHub secret scanning are revoked for free. Guide: https://devicebasedauth.org/docs/github.html
 
 ## Docs

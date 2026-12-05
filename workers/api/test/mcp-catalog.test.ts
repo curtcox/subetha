@@ -22,4 +22,16 @@ describe("MCP tool catalog", () => {
     expect(publish.scope).toBeUndefined();
     expect(publish.thirdParty).toBeUndefined();
   });
+  it("GET /mcp says how to connect; an SSE request still gets 405", async () => {
+    const r = await SELF.fetch(`${BASE}/mcp`);
+    expect(r.status).toBe(200);
+    const hint = (await r.json()) as { tools: string[]; docs: string; llms_txt: string; auth: { protected_resource_metadata: string } };
+    expect(hint.tools).toEqual(toolCatalog().tools.map((t) => t.name));
+    expect(hint.docs).toMatch(/\/docs\/agents\.html$/);
+    expect(hint.llms_txt).toMatch(/\/llms\.txt$/);
+    expect(hint.auth.protected_resource_metadata).toMatch(/\/\.well-known\/oauth-protected-resource$/);
+    const sse = await SELF.fetch(`${BASE}/mcp`, { headers: { accept: "text/event-stream" } });
+    expect(sse.status).toBe(405);
+    expect(sse.headers.get("allow")).toBe("POST");
+  });
 });

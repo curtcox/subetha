@@ -245,10 +245,35 @@ export function mcpChallenge(origin: string, error?: string): string {
   return `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"${error ? `, error="${error}"` : ""}`;
 }
 
+/** What GET /mcp says: how to connect, where the docs are, and the tools on offer. */
+export function mcpHint(origin: string, env: Env) {
+  const docs = env.BASE_URL.replace(/\/+$/, "");
+  return {
+    name: "subetha",
+    description: "SubEtha's remote MCP server: publish to and receive from topics, and read and post in SubEtha Chat workspaces.",
+    transport: "Streamable HTTP: POST JSON-RPC 2.0 to this URL; responses are JSON (no SSE stream).",
+    protocol_versions: PROTOCOL_VERSIONS,
+    auth: {
+      bearer_token: "A SubEtha API token (se_…) as Authorization: Bearer; scope it and cap its spend for agents.",
+      oauth: "Or OAuth: an unauthenticated POST gets a 401 whose WWW-Authenticate names the protected-resource metadata below, which names devicebasedauth.org as the authorization server.",
+      protected_resource_metadata: `${origin}/.well-known/oauth-protected-resource`,
+    },
+    tools: [...TOOLS, ...CHAT_TOOLS].map((t) => t.name),
+    docs: `${docs}/docs/agents.html`,
+    llms_txt: `${docs}/llms.txt`,
+  };
+}
+
 export function registerMcp(app: App) {
   // Protected-resource metadata (naming devicebasedauth.org as the authorization server) is
   // served by connector.ts.
-  app.get("/mcp", (c) => c.json({ error: "use POST (Streamable HTTP, JSON responses)" }, 405, { allow: "POST" }));
+  // A plain GET (a person, an agent's fetch tool) gets a short guide to connecting. An MCP client
+  // asking for an SSE stream (Accept: text/event-stream) gets the 405 the spec calls for, with the
+  // same guide: this server answers POSTs with JSON and offers no server-initiated stream.
+  app.get("/mcp", (c) => {
+    const sse = (c.req.header("accept") ?? "").toLowerCase().includes("text/event-stream");
+    return c.json(mcpHint(new URL(c.req.url).origin, c.env), sse ? 405 : 200, { allow: "POST", "cache-control": "public, max-age=300" });
+  });
 
   app.post("/mcp", async (c) => {
     const authz = c.req.header("authorization");
