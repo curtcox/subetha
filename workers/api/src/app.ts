@@ -1031,7 +1031,9 @@ app.all("*", async (c) => {
   const url = new URL(c.req.url);
   const tp = parseTopicPath(url.pathname);
   if (!tp) {
-    if (c.env.ASSETS && c.req.method === "GET") {
+    // HEAD too: link checkers, uptime monitors and crawlers ask for headers only (Hono answers HEAD
+    // for app.get routes, but this catch-all sees the raw method).
+    if (c.env.ASSETS && (c.req.method === "GET" || c.req.method === "HEAD")) {
       // SubEtha Chat is a single-page app: its permalinks (/chat/@acme/general/<ID>) load /chat/.
       if (isChatPage(url.pathname)) return c.env.ASSETS.fetch(new Request(new URL("/chat/", url), c.req.raw));
       return c.env.ASSETS.fetch(c.req.raw);
