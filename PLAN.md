@@ -201,6 +201,10 @@ Clerk ↔ DBA linking, and a real Stripe top-up.
   and layered channel policies. Plan and decisions in [CHAT_PLAN.md](CHAT_PLAN.md). The backend
   (Phase 1: workspaces, channels, DMs, messages, history, CLI) and the web app MVP at `/chat/`
   (Phase 2, `apps/chat`) are implemented ([docs/chat.md](docs/chat.md)); later phases are not.
+- **Chat bridges for every MCP client**: stdio and user-owned cloud hosting for the encrypted-room
+  bridge, release provenance through hashbin, and cronly for scheduled work, with no operator able
+  to read encrypted rooms. Plan and research list in
+  [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md).
 - **Telephone-band machine channel research**: requirements in
   [docs/p2pmfa-dependencies.md](docs/p2pmfa-dependencies.md). (The P2PMFA guarded-line voice
   bridge is implemented and feature-gated off by default until legal review of
