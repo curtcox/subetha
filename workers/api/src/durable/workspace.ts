@@ -15,6 +15,7 @@ import { randomBase32, sha256Hex } from "../crypto.ts";
 import { topicStub } from "./topic.ts";
 import { accountStub } from "./account.ts";
 import { signWebhook } from "../delivery/webhook.ts";
+import { INVITE_GIFTS_SCHEMA, inviteState, inviteUrl, migrateInvites, parseCredit, type InvitePayer, type InvitePreview, type InviteState } from "./workspace-invites.ts";
 import {
   FEED_SCOPES, INTEGRATIONS_SCHEMA, MAX_FEED_QUERY, MAX_FEEDS_PER_MEMBER, MAX_WEBHOOKS, HOOK_DISABLE_AFTER, HOOK_RETRIES_S, checkIncomingName, checkOutgoing, feedTitle, outgoingAnswer, outgoingBody, triggerOf,
   type FeedRow, type FeedScope, type FeedView, type OutgoingMessage, type ResolvedFeed, type ResolvedIncoming, type WebhookRow, type WebhookView,
@@ -83,11 +84,11 @@ export interface DmView { id: string; topic: string; members: string[]; created_
 export interface EmojiRecord { name: string; file_id: string; file_name: string; type: string; created_by: string | null; created_at: number }
 /** Custom emoji per workspace (CHAT_PLAN §3.5, decision C5). */
 export const MAX_EMOJI = 500;
-export interface InviteView { id: string; role: ChatRole; kind: MemberKind; max_uses: number | null; uses: number; expires: number | null; created_by: string | null; created_at: number; revoked: boolean }
+export interface InviteView { id: string; role: ChatRole; kind: MemberKind; max_uses: number | null; uses: number; expires: number | null; created_by: string | null; created_at: number; revoked: boolean; state: InviteState; credit_usd_micros: number }
 
 type RoomRow = { room: string; kind: "channel" | "dm"; name: string | null; private: number; description: string; topic_line: string; guidelines: string; created_by: string; created_at: number; archived: number; encrypted: number; key_reset_at: number | null };
 type MemberRow = { account: string; handle: string; name: string | null; role: ChatRole; kind: MemberKind; agent: string | null; joined_at: number };
-type InviteRow = { id: string; hash: string; role: ChatRole; kind: MemberKind; max_uses: number | null; uses: number; expires: number | null; created_by: string; created_at: number; revoked: number };
+type InviteRow = { id: string; hash: string; role: ChatRole; kind: MemberKind; max_uses: number | null; uses: number; expires: number | null; created_by: string; created_at: number; revoked: number; fund_micros: number; settled: number };
 
 const text = (field: keyof typeof MAX_TEXT, v: unknown): string => {
   if (typeof v !== "string" || [...v].length > MAX_TEXT[field]) throw rpcError("bad_request", `${field} must be a string of at most ${MAX_TEXT[field]} characters`);
@@ -119,6 +120,9 @@ export class WorkspaceDO extends DurableObject<Env> {
     this.sql.exec(INTEGRATIONS_SCHEMA);
     // Search feeds (Phase 8) added a column to feeds made before them.
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('feeds') WHERE name = 'query'").toArray().length) this.sql.exec("ALTER TABLE feeds ADD COLUMN query TEXT");
+    // Funded invites.
+    migrateInvites(this.sql);
+    this.sql.exec(INVITE_GIFTS_SCHEMA);
     // Encrypted rooms (Phase 9).
     this.sql.exec(E2EE_SCHEMA);
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('rooms') WHERE name = 'encrypted'").toArray().length) {
@@ -281,6 +285,12 @@ export class WorkspaceDO extends DurableObject<Env> {
       const m = this.requireMember(actor);
       if (m.role !== "owner") throw rpcError("forbidden", "only the workspace owner can delete it");
       const info = this.info();
+      // Credit owed to members is paid, and what nobody claimed goes back to the inviters.
+      await this.payGifts();
+      for (const r of this.sql.exec<InviteRow>("SELECT * FROM invites WHERE fund_micros > 0 AND settled = 0").toArray()) {
+        this.sql.exec("UPDATE invites SET revoked = 1 WHERE id = ?", r.id);
+        await this.settleInvite({ ...r, revoked: 1 });
+      }
       const rooms = this.sql.exec<{ room: string }>("SELECT room FROM rooms").toArray();
       for (const { room } of rooms) await this.dropTopic(room);
       for (const { topic } of this.sql.exec<{ topic: string }>("SELECT topic FROM inboxes").toArray()) await this.dropTopic(topic.slice(topic.indexOf("/") + 1));
@@ -293,7 +303,7 @@ export class WorkspaceDO extends DurableObject<Env> {
         this.env.DB.prepare("DELETE FROM chat_workspaces WHERE handle = ?").bind(info.workspace),
       ]);
       this.ctx.storage.transactionSync(() => {
-        for (const t of ["kv", "members", "rooms", "room_members", "invites", "emoji", "commands", "chat_devices", "room_keys", ...ATTENTION_TABLES, ...POLICY_TABLES]) this.sql.exec(`DELETE FROM ${t}`);
+        for (const t of ["kv", "members", "rooms", "room_members", "invites", "invite_gifts", "emoji", "commands", "chat_devices", "room_keys", ...ATTENTION_TABLES, ...POLICY_TABLES]) this.sql.exec(`DELETE FROM ${t}`);
       });
       await this.ctx.storage.deleteAlarm();
       return { deleted: true as const, topics: rooms.length };
@@ -360,7 +370,13 @@ export class WorkspaceDO extends DurableObject<Env> {
   }
 
   // ---------- invites and members ----------
-  async createInvite(actor: string, o: { role?: unknown; kind?: unknown; max_uses?: unknown; expires_in_s?: unknown }): Promise<RpcResult<InviteView & { code: string }>> {
+  /**
+   * Makes an invite. With `credit_usd`, each person who joins gets that much credit, and the whole
+   * amount (credit × max_uses) is taken from the inviter now, within `payer`'s spend caps; what
+   * isn't claimed goes back when the invite is revoked or expires. Only an admin-scoped credential
+   * may fund one (the route passes `payer` only for those).
+   */
+  async createInvite(actor: string, o: { role?: unknown; kind?: unknown; max_uses?: unknown; expires_in_s?: unknown; credit_usd?: unknown }, payer?: InvitePayer): Promise<RpcResult<InviteView & { code: string; url: string }>> {
     return asResult(async () => {
       const me = this.requireMember(actor);
       const role = (o.role ?? "member") as ChatRole;
@@ -381,15 +397,27 @@ export class WorkspaceDO extends DurableObject<Env> {
       if (maxUses !== null && !(Number.isSafeInteger(maxUses) && maxUses >= 1 && maxUses <= 10_000)) throw rpcError("bad_request", "max_uses must be 1–10000");
       const ttl = o.expires_in_s === undefined || o.expires_in_s === null ? 7 * 86400 : Number(o.expires_in_s);
       if (!(Number.isSafeInteger(ttl) && ttl >= 60 && ttl <= 90 * 86400)) throw rpcError("bad_request", "expires_in_s must be 60 s to 90 days");
+      const credit = parseCredit(o.credit_usd, maxUses);
+      if (credit > 0 && !payer) throw rpcError("forbidden", "adding credit to an invite needs an admin-scoped token or a console sign-in");
       const code = `inv_${randomBase32(20)}`;
-      const row: InviteRow = { id: `invite_${ulid()}`, hash: await sha256Hex(code), role, kind, max_uses: maxUses, uses: 0, expires: Math.floor(Date.now() / 1000) + ttl, created_by: actor, created_at: Date.now(), revoked: 0 };
-      this.sql.exec("INSERT INTO invites (id, hash, role, kind, max_uses, uses, expires, created_by, created_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)", row.id, row.hash, role, kind, maxUses, row.expires, actor, row.created_at);
-      return { ...this.inviteView(row), code };
+      const row: InviteRow = { id: `invite_${ulid()}`, hash: await sha256Hex(code), role, kind, max_uses: maxUses, uses: 0, expires: Math.floor(Date.now() / 1000) + ttl, created_by: actor, created_at: Date.now(), revoked: 0, fund_micros: credit, settled: credit > 0 ? 0 : 1 };
+      if (credit > 0) {
+        const total = credit * maxUses!;
+        const r = await accountStub(this.env, actor).charge(total, `invfund:${row.id}`, payer!.tokenId, payer!.caps, false, `sku=invite_credit workspace=${this.info().workspace}`);
+        if (!r.ok) {
+          if (r.code === "insufficient_balance") throw rpcError("insufficient_balance", `this invite holds $${(total / 1e6).toFixed(2)} (${maxUses} × $${(credit / 1e6).toFixed(2)}); your balance is $${(r.available / 1e6).toFixed(2)}`, { required_usd_micros: total, shortfall_usd_micros: r.shortfall });
+          if (r.cap === "account_paused") throw rpcError("forbidden", "your account is paused");
+          throw rpcError("spend_cap_exceeded", `holding $${(total / 1e6).toFixed(2)} for this invite would pass your ${r.cap.replace("_", " ")} spend cap`, { cap: r.cap, remaining_usd_micros: r.remaining });
+        }
+      }
+      this.sql.exec("INSERT INTO invites (id, hash, role, kind, max_uses, uses, expires, created_by, created_at, fund_micros, settled) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)", row.id, row.hash, role, kind, maxUses, row.expires, actor, row.created_at, row.fund_micros, row.settled);
+      if (credit > 0) await this.rearm(); // to give back what's unclaimed when it expires
+      return { ...this.inviteView(row), code, url: inviteUrl(this.env.BASE_URL, this.info().workspace, code) };
     });
   }
 
   private inviteView(r: InviteRow): InviteView {
-    return { id: r.id, role: r.role, kind: r.kind, max_uses: r.max_uses, uses: r.uses, expires: r.expires, created_by: this.member(r.created_by)?.handle ?? null, created_at: r.created_at, revoked: !!r.revoked };
+    return { id: r.id, role: r.role, kind: r.kind, max_uses: r.max_uses, uses: r.uses, expires: r.expires, created_by: this.member(r.created_by)?.handle ?? null, created_at: r.created_at, revoked: !!r.revoked, state: inviteState(r), credit_usd_micros: r.fund_micros };
   }
 
   async listInvites(actor: string): Promise<RpcResult<InviteView[]>> {
@@ -402,27 +430,74 @@ export class WorkspaceDO extends DurableObject<Env> {
     });
   }
 
-  async revokeInvite(actor: string, id: string): Promise<RpcResult<{ revoked: true }>> {
+  async revokeInvite(actor: string, id: string): Promise<RpcResult<{ revoked: true; refunded_usd_micros: number }>> {
     return asResult(async () => {
       const me = this.requireMember(actor);
       const r = this.sql.exec<InviteRow>("SELECT * FROM invites WHERE id = ?", id).toArray()[0];
       if (!r || (r.created_by !== actor && !ADMIN.has(me.role))) throw rpcError("not_found", "no such invite");
       this.sql.exec("UPDATE invites SET revoked = 1 WHERE id = ?", id);
-      return { revoked: true as const };
+      return { revoked: true as const, refunded_usd_micros: await this.settleInvite({ ...r, revoked: 1 }) };
     });
   }
 
-  /** Redeems an invite code. `handle` defaults to the account's own handle. */
-  async join(account: string, o: { code: string; handle?: string | null; name?: unknown; agent?: unknown; accept?: unknown }): Promise<RpcResult<MemberRecord>> {
+  /**
+   * Gives the inviter back the credit nobody can claim any more (the invite is revoked, expired or
+   * used up). Idempotent: the ledger ignores a second refund with the same ref.
+   */
+  private async settleInvite(r: InviteRow): Promise<number> {
+    if (r.fund_micros <= 0 || r.settled) return 0;
+    if (inviteState(r) === "open") return 0;
+    const unclaimed = Math.max(0, (r.max_uses ?? 0) - r.uses) * r.fund_micros;
+    if (unclaimed > 0) await accountStub(this.env, r.created_by).adjust(unclaimed, `invrefund:${r.id}`, `unclaimed invite credit returned (@${this.info().workspace})`);
+    this.sql.exec("UPDATE invites SET settled = 1 WHERE id = ?", r.id);
+    return unclaimed;
+  }
+
+  /** Pays the credit owed to members who joined with funded invites (idempotent per invite and member). */
+  private async payGifts(): Promise<void> {
+    const ws = this.info().workspace;
+    for (const g of this.sql.exec<{ invite: string; account: string; amount: number }>("SELECT invite, account, amount FROM invite_gifts WHERE paid = 0 LIMIT 50").toArray()) {
+      try {
+        await accountStub(this.env, g.account).adjust(g.amount, `invgift:${g.invite}:${g.account}`, `invite credit from @${ws}`);
+        this.sql.exec("UPDATE invite_gifts SET paid = 1 WHERE invite = ? AND account = ?", g.invite, g.account);
+      } catch (e) {
+        console.error("chat invite gift", g.invite, g.account, e); // the alarm tries again
+      }
+    }
+  }
+
+  /** The invite a code names, if it can still be used. */
+  private openInvite(code: string, hash: string): InviteRow {
+    const inv = code.startsWith("inv_") ? this.sql.exec<InviteRow>("SELECT * FROM invites WHERE hash = ?", hash).toArray()[0] : undefined;
+    if (!inv || inviteState(inv) !== "open") throw rpcError("not_found", "invite code is invalid, used up, revoked or expired");
+    return inv;
+  }
+
+  /** What an invite offers, for anyone holding its code: the workspace, who invited, the credit. */
+  async previewInvite(code: string): Promise<RpcResult<InvitePreview>> {
+    return asResult(async () => {
+      const info = this.info();
+      await this.opLayer();
+      const inv = this.openInvite(String(code ?? ""), await sha256Hex(String(code ?? "")));
+      return {
+        workspace: info.workspace, name: info.name, description: info.description, invited_by: this.member(inv.created_by)?.handle ?? null,
+        role: inv.role, kind: inv.kind, credit_usd_micros: inv.fund_micros, expires: inv.expires, uses_left: inv.max_uses === null ? null : inv.max_uses - inv.uses,
+        member_count: this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM members").one().n, opt_ins: this.optIns(null),
+      };
+    });
+  }
+
+  /**
+   * Redeems an invite code. `handle` defaults to the account's own handle. With `check`, only says
+   * whether the join would succeed (the invite, the handle, opt-ins), changing nothing: the invite
+   * link checks this before it creates an account for someone new.
+   */
+  async join(account: string, o: { code: string; handle?: string | null; name?: unknown; agent?: unknown; accept?: unknown; check?: boolean }): Promise<RpcResult<MemberRecord & { credit_usd_micros: number }>> {
     return asResult(async () => {
       this.info();
       await this.opLayer();
-      const hash = await sha256Hex(String(o.code ?? ""));
-      const inv = this.sql.exec<InviteRow>("SELECT * FROM invites WHERE hash = ?", hash).toArray()[0];
-      const now = Math.floor(Date.now() / 1000);
-      if (!inv || inv.revoked || (inv.expires !== null && inv.expires < now) || (inv.max_uses !== null && inv.uses >= inv.max_uses)) {
-        throw rpcError("not_found", "invite code is invalid, used up, revoked or expired");
-      }
+      const code = String(o.code ?? "");
+      const inv = this.openInvite(code, await sha256Hex(code));
       if (this.member(account)) throw rpcError("conflict", "already a member of this workspace");
       if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM members").one().n >= MAX_MEMBERS) throw rpcError("conflict", `this workspace has reached ${MAX_MEMBERS} members`);
       if (!o.handle) throw rpcError("bad_request", "pick a member handle (your account has none): {\"handle\": \"…\"}");
@@ -433,17 +508,27 @@ export class WorkspaceDO extends DurableObject<Env> {
       // Joining a workspace whose policy has opt-ins means accepting them (spec/chat.md §6).
       const accepted = this.requireAccepted(null, o.accept);
       const rec: MemberRecord = { account, handle, name, role: inv.role, kind: inv.kind, agent, joined_at: Date.now() };
+      if (o.check) return { ...rec, credit_usd_micros: inv.fund_micros };
       this.ctx.storage.transactionSync(() => {
         for (const id of accepted) recordConsent(this.sql, account, WS_SCOPE, id, rec.joined_at);
         this.sql.exec("INSERT INTO members (account, handle, name, role, kind, agent, joined_at, invited_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", account, handle, name, rec.role, rec.kind, agent, rec.joined_at, inv.created_by);
         this.sql.exec("UPDATE invites SET uses = uses + 1 WHERE id = ?", inv.id);
+        if (inv.fund_micros > 0) {
+          this.sql.exec("INSERT OR IGNORE INTO invite_gifts (invite, account, amount, created_at) VALUES (?, ?, ?, ?)", inv.id, account, inv.fund_micros, rec.joined_at);
+          // The last use claims the last of the credit: nothing is left to give back.
+          if (inv.max_uses !== null && inv.uses + 1 >= inv.max_uses) this.sql.exec("UPDATE invites SET settled = 1 WHERE id = ?", inv.id);
+        }
         // Everyone but guests joins #general.
         if (rec.role !== "guest" && this.room("c_general")) this.sql.exec("INSERT OR IGNORE INTO room_members (room, account, added_by, joined_at) VALUES ('c_general', ?, ?, ?)", account, inv.created_by, rec.joined_at);
       });
+      if (inv.fund_micros > 0) {
+        await this.payGifts();
+        await this.rearm(); // retries a gift that didn't go through
+      }
       await this.d1Member(rec);
       // A new member can end a workspace-wide unanimous opt-in, which every room's snapshot carries.
       await this.syncRoomsFor(this.optIns(null).length ? null : account);
-      return rec;
+      return { ...rec, credit_usd_micros: inv.fund_micros };
     });
   }
 
@@ -1712,9 +1797,14 @@ export class WorkspaceDO extends DurableObject<Env> {
   }
 
   private async rearm() {
-    const reminders = nextDue(this.sql);
-    const hooks = this.sql.exec<{ due: number | null }>("SELECT MIN(due) AS due FROM hook_queue").one().due;
-    const due = reminders === null ? hooks : hooks === null ? reminders : Math.min(reminders, hooks);
+    const now = Math.floor(Date.now() / 1000);
+    // Funded invites expire (their unclaimed credit goes back), and unpaid gifts are retried in a minute.
+    const expires = this.sql.exec<{ due: number | null }>("SELECT MIN(expires) AS due FROM invites WHERE fund_micros > 0 AND settled = 0").one().due;
+    // A second after it expires; one already overdue (its refund failed) is retried in a minute.
+    const invites = expires === null ? null : expires < now ? now + 60 : expires + 1;
+    const gifts = this.sql.exec("SELECT 1 FROM invite_gifts WHERE paid = 0 LIMIT 1").toArray().length ? now + 60 : null;
+    const due = [nextDue(this.sql), this.sql.exec<{ due: number | null }>("SELECT MIN(due) AS due FROM hook_queue").one().due, invites, gifts]
+      .reduce<number | null>((a, b) => (b === null ? a : a === null ? b : Math.min(a, b)), null);
     if (due === null) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(Math.max(due * 1000, Date.now()));
   }
@@ -1825,6 +1915,10 @@ export class WorkspaceDO extends DurableObject<Env> {
     if (!this.sql.exec("SELECT 1 FROM kv WHERE k = 'info'").toArray().length) return;
     const now = Math.floor(Date.now() / 1000);
     const ws = this.info().workspace;
+    await this.payGifts();
+    for (const r of this.sql.exec<InviteRow>("SELECT * FROM invites WHERE fund_micros > 0 AND settled = 0 AND expires < ? LIMIT 50", now).toArray()) {
+      await this.settleInvite(r).catch((e) => console.error("chat invite refund", r.id, e));
+    }
     for (const r of this.sql.exec("SELECT * FROM reminders WHERE state = 'pending' AND at <= ? ORDER BY at LIMIT 50", now).toArray()) {
       const m = this.member(r.account as string);
       this.sql.exec("UPDATE reminders SET state = 'fired', fired_at = ? WHERE id = ?", now, r.id);
@@ -1875,7 +1969,7 @@ export class WorkspaceDO extends DurableObject<Env> {
 /** A delivery that retrying won't fix (policy, balance, a 4xx). */
 class HookRefused extends Error {}
 
-export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "join" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "isEncrypted" | "addChatDevice" | "listChatDevices" | "removeChatDevice" | "roomKeys" | "putRoomKeys" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
+export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "previewInvite" | "join" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "isEncrypted" | "addChatDevice" | "listChatDevices" | "removeChatDevice" | "roomKeys" | "putRoomKeys" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
   | "onChatEvent" | "unreads" | "markRead" | "setLevel" | "followThread" | "addReminder" | "listReminders" | "updateReminder" | "deleteReminder" | "remindersCalendar"
   | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms" | "searchScope"
   | "setCommand" | "deleteCommand" | "listCommands" | "resolveCommand" | "commandHandler" | "onCommandResponse"

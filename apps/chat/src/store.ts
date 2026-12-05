@@ -2,7 +2,7 @@
 // call the actions; nothing else talks to the relay.
 import { batch, computed, signal } from "@preact/signals";
 import { SubEtha, base64urlDecode, base64urlEncode, deviceKeyFromSeed, generateDeviceKey, type DeviceKey, type Envelope, type Subscription } from "@subetha/sdk";
-import { ChatClient, ChatEncryption, parseCommandLine, type ChatChannel, type ChatCommand, type ChatCommandResult, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchResult, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
+import { ChatClient, ChatEncryption, parseCommandLine, parseInviteLink, type ChatInvite, type ChatInvitePreview, type ChatRole, type ChatChannel, type ChatCommand, type ChatCommandResult, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchResult, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
 import type { Attachment } from "@subetha/sdk";
 import { bumpReplies, merge, replace, upsert, viewOf as view } from "./messages.ts";
 import { parseRoute, roomKey, roomTopic, routePath, sameRoom, type Route } from "./route.ts";
@@ -35,7 +35,8 @@ let chat: ChatClient | null = null;
 
 export const token = signal<string | null>(load(TOKEN_KEY));
 export const me = signal<Me | null>(null);
-export const route = signal<Route>({ view: "home" });
+// Known from the address at once, so an invite link shows its page rather than the sign-in screen.
+export const route = signal<Route>(typeof location === "undefined" ? { view: "home" } : parseRoute(location.pathname, location.search));
 export const workspaces = signal<WorkspaceEntry[]>([]);
 export const workspace = signal<WorkspaceState | null>(null);
 export const room = signal<RoomState | null>(null);
@@ -54,7 +55,7 @@ export const inboxTopic = signal<string | null>(null);
 export const threadFollowing = signal<boolean | null>(null);
 export const reminders = signal<ChatReminder[]>([]);
 /** A side panel in place of the room: the viewer's reminders, or where their notifications go. */
-export type Panel = null | "reminders" | "notifications" | "policy" | "integrations" | "search";
+export type Panel = null | "reminders" | "notifications" | "policy" | "integrations" | "search" | "invite";
 export const panel = signal<Panel>(null);
 /** The workspace's policy as the viewer sees it, and the open channel's (spec/chat.md §6). */
 export const wsPolicy = signal<ChatPolicy | null>(null);
@@ -89,6 +90,11 @@ export const currentUnread = computed(() => {
   return r ? unreads.value.get(roomName(r.room)) ?? null : null;
 });
 export const canAdmin = computed(() => ["owner", "admin"].includes(workspace.value?.you.role ?? ""));
+/** Owners, admins and members can invite; guests and bots can't. */
+export const canInvite = computed(() => ["owner", "admin", "member"].includes(workspace.value?.you.role ?? ""));
+/** The account's balance is empty, so the relay refuses chat requests (402) until it tops up. */
+export const needsCredit = signal(false);
+export const DEPOSIT_URL = "/console/#tab=billing";
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 export function say(text: string, error = false) {
@@ -203,7 +209,15 @@ async function connect(t: string): Promise<boolean> {
   crypts.clear();
   try {
     const a = await se.account();
-    const list = await chat.workspaces();
+    // SubEtha is prepaid: an account with no credit can sign in, but chat answers 402 until it tops up.
+    let list: { workspaces: WorkspaceEntry[] } = { workspaces: [] };
+    try {
+      list = await chat.workspaces();
+      needsCredit.value = false;
+    } catch (e) {
+      if ((e as { status?: number }).status !== 402) throw e;
+      needsCredit.value = true;
+    }
     batch(() => {
       me.value = { id: a.id, handle: a.handle };
       workspaces.value = list.workspaces;
@@ -271,6 +285,10 @@ async function applyRoute(r: Route, force = false) {
   const seq = ++routeSeq;
   route.value = r;
   highlight.value = r.view === "room" ? (r.reply ?? r.id ?? null) : null;
+  if (r.view === "join") {
+    if (invite.value?.ws !== r.ws || invite.value.code !== r.code) await loadInvite(r.ws, r.code);
+    return;
+  }
   if (!chat) return;
   try {
     if (r.view === "home") {
@@ -458,9 +476,11 @@ function optInsOf(e: unknown): OptIn[] | null {
 }
 
 export async function joinWorkspace(o: { workspace: string; code: string; handle?: string; accept?: string[] }) {
-  const ws = o.workspace.replace(/^@/, "").trim().toLowerCase();
+  // The code field takes a whole invite link too.
+  const link = parseInviteLink(o.code);
+  const ws = link?.workspace ?? o.workspace.replace(/^@/, "").trim().toLowerCase();
   try {
-    await api().join(ws, o.code.trim(), { ...(o.handle ? { handle: o.handle.trim() } : {}), ...(o.accept ? { accept: o.accept } : {}) });
+    await api().join(ws, link?.code ?? o.code.trim(), { ...(o.handle ? { handle: o.handle.trim() } : {}), ...(o.accept ? { accept: o.accept } : {}) });
     pendingOptIns.value = null;
     await refreshWorkspaces();
     navigate({ view: "workspace", ws });
@@ -471,12 +491,85 @@ export async function joinWorkspace(o: { workspace: string; code: string; handle
   }
 }
 
-export async function createInvite(): Promise<string | null> {
+// ---------- invite links (spec/chat.md §3.2) ----------
+
+export interface InviteOptions { role: ChatRole; kind: "human" | "agent" | "bot"; max_uses: number | null; expires_in_s: number; credit_usd: number }
+
+/** Makes an invite and returns it with its link (`url`), or null after saying why it failed. */
+export async function createInvite(o: InviteOptions): Promise<(ChatInvite & { url: string }) | null> {
   const w = workspace.value;
   if (!w) return null;
   try {
-    return (await api().invite(w.ws, { max_uses: 10, expires_in_s: 7 * 86400 })).code;
+    const inv = await api().invite(w.ws, { role: o.role, kind: o.kind, expires_in_s: o.expires_in_s, ...(o.max_uses !== null ? { max_uses: o.max_uses } : {}), ...(o.credit_usd > 0 ? { credit_usd: o.credit_usd } : {}) });
+    void loadInvites();
+    return inv;
   } catch (e) { fail(e); return null; }
+}
+
+/** Invites in the open workspace (all of them for admins, your own for members). */
+export const invites = signal<ChatInvite[] | null>(null);
+export async function loadInvites() {
+  const w = workspace.value;
+  if (!w) return;
+  try { invites.value = (await api().invites(w.ws)).invites; } catch (e) { fail(e); }
+}
+export async function revokeInvite(id: string) {
+  const w = workspace.value;
+  if (!w) return;
+  try {
+    const r = await api().revokeInvite(w.ws, id);
+    say(r.refunded_usd_micros ? `Revoked; ${usd(r.refunded_usd_micros)} of unclaimed credit is back in your balance.` : "Revoked.");
+    await loadInvites();
+  } catch (e) { fail(e); }
+}
+
+export const usd = (micros: number) => `$${(micros / 1e6).toFixed(2)}`;
+
+/** The invite link being looked at (/join/@ws/<code>), and what the relay says about it. */
+export const invite = signal<{ ws: string; code: string; preview: ChatInvitePreview | null; dead: string | null } | null>(null);
+/** After joining through a link: where, as whom, the credit it brought, and a new account's token (shown once). */
+export const joined = signal<{ ws: string; handle: string; credit: number; token: string | null } | null>(null);
+
+/** A client with no credential: reading an invite, and joining as a new account. */
+const anonymous = () => new ChatClient(new SubEtha({ baseUrl: location.origin }));
+
+export async function loadInvite(ws: string, code: string) {
+  batch(() => { invite.value = { ws, code, preview: null, dead: null }; joined.value = null; pendingOptIns.value = null; });
+  try {
+    const preview = await anonymous().invitePreview(ws, code);
+    invite.value = { ws, code, preview, dead: null };
+  } catch (e) {
+    const status = (e as { status?: number }).status;
+    invite.value = { ws, code, preview: null, dead: status === 404 ? "This invite link doesn't work: it's invalid, used up, revoked or expired. Ask whoever sent it for a new one." : e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/**
+ * Joins through the open invite link: as the signed-in account, or (signed out) as a new account
+ * named `handle`, whose token the relay returns once and this browser then signs in with.
+ */
+export async function joinWithLink(o: { handle?: string; name?: string; agent?: string; accept?: string[] }): Promise<boolean> {
+  const inv = invite.value;
+  if (!inv) return false;
+  try {
+    const r = await (chat ?? anonymous()).joinWithLink(inv.ws, inv.code, o);
+    if (r.token) {
+      store(TOKEN_KEY, r.token);
+      token.value = r.token;
+      await connect(r.token);
+    } else if (chat) await refreshWorkspaces().catch(() => undefined);
+    joined.value = { ws: inv.ws, handle: r.member.handle, credit: r.credit_usd_micros, token: r.token ?? null };
+    return true;
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+}
+
+/** Leaves the join page for the workspace just joined. */
+export function enterWorkspace(ws: string) {
+  batch(() => { joined.value = null; invite.value = null; });
+  navigate(needsCredit.value ? { view: "home" } : { view: "workspace", ws });
 }
 
 export async function createChannel(o: { name: string; private: boolean; encrypted?: boolean; description?: string }) {
@@ -1017,6 +1110,7 @@ export function openPanel(p: Panel) {
   if (p === "policy" || p === "notifications") void loadPolicy();
   if (p === "policy") void loadPolicyAudit();
   if (p === "integrations") void loadIntegrations();
+  if (p === "invite") void loadInvites();
 }
 
 // ---------- policies (spec/chat.md §6): the relay decides; the app explains ----------

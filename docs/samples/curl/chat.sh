@@ -6,8 +6,10 @@ SUBETHA_URL="${SUBETHA_URL:-https://subetha.us}"
 H=(-H "Authorization: Bearer $SUBETHA_TOKEN" -H "Content-Type: application/json")
 
 curl -sS "${H[@]}" -d '{"name":"Acme"}' "$SUBETHA_URL/v1/chat/workspaces"          # @me + #general
-curl -sS "${H[@]}" -d '{"role":"member","max_uses":10}' "$SUBETHA_URL/v1/chat/me/invites" | jq -r .code
-# Teammates join with: curl -d '{"code":"inv_…","handle":"bob"}' …/v1/chat/me/join
+# An invite link for 10 people, each starting with $5 of credit (held from your balance now).
+LINK=$(curl -sS "${H[@]}" -d '{"role":"member","max_uses":10,"credit_usd":5}' "$SUBETHA_URL/v1/chat/me/invites" | jq -r .url)
+curl -sS "$LINK"                          # what the recipient sees: instructions, commands filled in
+curl -sS -X POST "$LINK" -d handle=bob    # joining with no account: makes one and prints its token
 curl -sS "${H[@]}" -d '{"name":"ops","private":true,"topic_line":"On call"}' "$SUBETHA_URL/v1/chat/me/channels"
 
 # Post (SubEtha Markdown by default), then reply in its thread.

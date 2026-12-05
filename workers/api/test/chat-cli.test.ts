@@ -23,6 +23,24 @@ async function cliWith(cfg: Config, token: string, ...argv: string[]): Promise<s
 }
 
 describe("subetha chat against the relay", () => {
+  it("shares invite links with credit, joins one with no account, and revokes for a refund", async () => {
+    const alice = await bootstrap("clinv", 30);
+    await cli(alice.token, "chat", "create");
+    const [link] = await cli(alice.token, "chat", "invite", "clinv", "--max-uses", "2", "--credit", "4", "--expires", "2d");
+    // No token: the link and a handle make an account, which gets the credit.
+    const joined = await cli("", "chat", "join", link!, "--handle", "clinv-ada");
+    expect(joined[0]).toBe("joined @clinv as @clinv-ada (member), with $4.00 of credit");
+    expect(joined[1]).toMatch(/^created account @clinv-ada; its token \(shown once\): se_\S+\nsave it with: subetha login se_/);
+    const [line] = await cli(alice.token, "chat", "invites", "clinv");
+    expect(line).toMatch(/^invite_\S+  open  member\/human  1\/2 used  \$4\.00 each  expires /);
+    const id = line!.split(" ")[0]!;
+    expect(await cli(alice.token, "chat", "invite", "revoke", "clinv", id)).toEqual([`revoked ${id}; $4.00 of unclaimed credit returned`]);
+    // Joining by workspace and code still works.
+    const code = (await cli(alice.token, "chat", "invite", "clinv")).at(0)!.split("/").at(-1)!;
+    const bob = await bootstrap("clinv-bob", 1);
+    expect(await cli(bob.token, "chat", "join", "clinv", code, "--handle", "bob")).toEqual(["joined @clinv as @bob (member)"]);
+  });
+
   it("encrypts and decrypts in end-to-end encrypted rooms with the machine's chat device key", async () => {
     const alice = await bootstrap("clie2e", 5);
     const bob = await bootstrap("clie2e-bob", 5);
@@ -30,8 +48,8 @@ describe("subetha chat against the relay", () => {
     const a = (...argv: string[]) => cliWith(aCfg, alice.token, ...argv);
     const b = (...argv: string[]) => cliWith(bCfg, bob.token, ...argv);
     await a("chat", "create");
-    const [code] = await a("chat", "invite", "clie2e");
-    await b("chat", "join", "clie2e", code!, "--handle", "bob");
+    const [link] = await a("chat", "invite", "clie2e");
+    await b("chat", "join", link!, "--handle", "bob");
     expect(await a("chat", "channel", "create", "clie2e", "vault", "--encrypted")).toEqual(["created #vault (@clie2e/c_vault), end-to-end encrypted"]);
     expect(aCfg.chatDeviceSeed).toMatch(/^[A-Za-z0-9_-]{43}$/);
     await a("chat", "channel", "add", "clie2e/vault", "bob");
@@ -59,9 +77,9 @@ describe("subetha chat against the relay", () => {
     const alice = await bootstrap("clico", 5);
     const bob = await bootstrap("clico-bob", 5);
     expect(await cli(alice.token, "chat", "create", "--name", "CLI Co")).toEqual(["created workspace @clico with #general"]);
-    const [code] = await cli(alice.token, "chat", "invite", "clico");
-    expect(code).toMatch(/^inv_/);
-    expect(await cli(bob.token, "chat", "join", "clico", code!, "--handle", "bob")).toEqual(["joined @clico as @bob (member)"]);
+    const [link] = await cli(alice.token, "chat", "invite", "clico");
+    expect(link).toMatch(/\/join\/@clico\/inv_[a-z2-7]+$/);
+    expect(await cli(bob.token, "chat", "join", link!, "--handle", "bob")).toEqual(["joined @clico as @bob (member)"]);
     expect(await cli(alice.token, "chat", "channel", "create", "clico", "ops", "--description", "Operations")).toEqual(["created #ops (@clico/c_ops)"]);
     expect(await cli(bob.token, "chat", "channels", "clico")).toEqual(["#general  2 members", "#ops  2 members"]);
 

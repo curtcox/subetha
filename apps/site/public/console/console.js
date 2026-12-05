@@ -186,7 +186,8 @@ async function refresh() {
   const back = session("subetha.returnTo");
   if (back !== null && load("subetha.token")) {
     session("subetha.returnTo", null);
-    if (/^\/chat\/[^/\\]/.test(back) || back === "/chat/") { location.replace(back); return; }
+    // Chat pages, and invite links (/join/@ws/<code>), whose join page then joins as this account.
+    if (/^\/(chat|join)\/[^/\\]/.test(back) || back === "/chat/") { location.replace(back); return; }
   }
   // Accounts made by signing in with devicebasedauth.org start without a handle.
   $("create").hidden = !!me.handle;

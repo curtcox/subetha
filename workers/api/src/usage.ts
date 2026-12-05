@@ -24,6 +24,7 @@ export function categorize(ref: string): UsageCategory | null {
     case "lease": return "live";
     case "rent": return "rent";
     case "topup": case "refund": case "dispute": case "adjust": case "recharge": return null; // money in/out, not usage
+    case "invfund": return null; // credit held for a chat invite: given to whoever joins, not spent
     default: return "other"; // dry, dup, dl, verify, inmail, insms, …
   }
 }

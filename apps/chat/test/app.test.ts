@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ChatChannel, ChatMember, ChatMessage } from "@subetha/sdk/chat";
+import { parseInviteLink, type ChatChannel, type ChatMember, type ChatMessage } from "@subetha/sdk/chat";
 import { completeReference, permalinkReference } from "../src/composer.tsx";
 import { emojiText, emojiView, searchEmoji, unknownShortcode } from "../src/emoji.ts";
 import { firstLink } from "../src/markdown.tsx";
@@ -21,6 +21,20 @@ describe("routes", () => {
     expect(parseRoute(`/chat/@acme/~${DM}/${ID}`)).toEqual({ view: "room", ws: "acme", room: { dm: DM }, id: ID });
     expect(parseRoute("/chat/@acme/General")).toEqual({ view: "home" });
     expect(parseRoute(`/chat/@acme/general`, `?reply=${ID2}`)).toEqual({ view: "room", ws: "acme", room: { channel: "general" } });
+  });
+
+  it("opens invite links (spec/chat.md §3.2) and parses pasted ones", () => {
+    expect(parseRoute("/join/@acme/inv_abc234")).toEqual({ view: "join", ws: "acme", code: "inv_abc234" });
+    expect(parseRoute("/join/acme/inv_abc234/")).toEqual({ view: "join", ws: "acme", code: "inv_abc234" });
+    expect(parseRoute("/join/@acme/nope")).toEqual({ view: "home" });
+    expect(routePath({ view: "join", ws: "acme", code: "inv_abc234" })).toBe("/join/@acme/inv_abc234");
+    expect(internalRoute("https://x.test/join/@acme/inv_abc234", "https://x.test")).toEqual({ view: "join", ws: "acme", code: "inv_abc234" });
+    expect(parseInviteLink("https://subetha.us/join/@acme/inv_abc234")).toEqual({ workspace: "acme", code: "inv_abc234" });
+    expect(parseInviteLink("  https://subetha.us/join/@Acme/inv_abc234?format=json ")).toEqual({ workspace: "acme", code: "inv_abc234" });
+    expect(parseInviteLink("/join/acme/inv_abc234")).toEqual({ workspace: "acme", code: "inv_abc234" });
+    expect(parseInviteLink("@acme inv_abc234")).toEqual({ workspace: "acme", code: "inv_abc234" });
+    expect(parseInviteLink("inv_abc234")).toBeNull();
+    expect(parseInviteLink("https://subetha.us/chat/@acme")).toBeNull();
   });
 
   it("round-trips paths", () => {

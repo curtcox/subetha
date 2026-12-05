@@ -1,0 +1,82 @@
+// Invite links (spec/chat.md §3.2): a member makes a link with credit in the app, and someone with
+// no SubEtha account opens it on a phone, creates an account, keeps the token and lands in the
+// workspace with the credit. The same link answers curl with instructions.
+import { devices, expect, test } from "@playwright/test";
+import { auth, bootstrap } from "./helpers.ts";
+
+const SHOTS = process.env.E2E_SCREENSHOTS;
+
+test("an invite link with credit takes someone new from a phone to the workspace", async ({ browser, request }) => {
+  const alice = await bootstrap(request, 40);
+  const ws = alice.handle;
+  expect((await request.post("/v1/chat/workspaces", { headers: auth(alice.token), data: { name: "Link Co" } })).status()).toBe(201);
+
+  // Alice makes a link for 2 people with $5 each.
+  const a = await (await browser.newContext()).newPage();
+  await a.goto("/chat/");
+  await a.locator("#token").fill(alice.token);
+  await a.locator("#tokenSignin").click();
+  await a.getByRole("link", { name: `@${ws}` }).first().click();
+  await a.locator("#inviteBtn").click();
+  await a.locator("#inviteUses").fill("2");
+  await a.locator("#inviteCredit").fill("5");
+  await expect(a.locator("#inviteCreditNote")).toContainText("$10.00 (2 × $5.00) comes out of your balance now");
+  await a.locator("#createInvite").click();
+  const url = await a.locator("#inviteUrl").inputValue();
+  expect(url).toMatch(new RegExp(`/join/@${ws}/inv_[a-z2-7]+$`));
+  await a.getByRole("button", { name: "QR code" }).click();
+  await expect(a.locator(".qr svg")).toBeVisible();
+  await expect(a.locator(".invite-row.open")).toContainText("$5.00 each");
+  if (SHOTS) await a.screenshot({ path: `${SHOTS}/invite-panel.png` });
+
+  // curl gets instructions, not a web page.
+  const text = await request.get(url, { headers: { accept: "*/*" } });
+  expect(await text.text()).toContain(`curl -X POST ${url} -d handle=YOUR-HANDLE`);
+
+  // Ada opens it on her phone, with no account.
+  const phone = await (await browser.newContext({ ...devices["Pixel 7"] })).newPage();
+  await phone.goto(url);
+  await expect(phone.getByRole("heading", { name: "Join Link Co" })).toBeVisible();
+  await expect(phone.locator("#inviteCredit")).toHaveText("🎁 Includes $5.00 of credit");
+  await expect(phone.locator("#invite-static")).toHaveCount(0);
+  if (SHOTS) await phone.screenshot({ path: `${SHOTS}/join-phone.png`, fullPage: true });
+  const handle = `ada${Date.now().toString(36)}`;
+  await phone.locator("#joinNewHandle").fill(handle);
+  await phone.locator("#joinNewName").fill("Ada");
+  await phone.locator("#joinNewBtn").click();
+  await expect(phone.getByRole("heading", { name: `You're in @${ws}` })).toBeVisible();
+  await expect(phone.locator("#newToken")).toHaveValue(/^se_/);
+  await expect(phone.locator("#enterWorkspace")).toBeDisabled();
+  if (SHOTS) await phone.screenshot({ path: `${SHOTS}/joined-phone.png`, fullPage: true });
+  await phone.locator("#tokenSaved").check();
+  await phone.locator("#enterWorkspace").click();
+  await expect(phone).toHaveURL(new RegExp(`/chat/@${ws}/general$`));
+  await expect(phone.locator("#roomTitle")).toHaveText("#general");
+
+  // Her new account holds the credit; Alice sees the invite half used.
+  const token = await phone.evaluate(() => localStorage.getItem("subetha.token"));
+  const bal = (await (await request.get("/v1/balance", { headers: auth(token!) })).json()) as { available_usd_micros: number };
+  expect(bal.available_usd_micros).toBeGreaterThan(4_990_000);
+  await a.locator("#inviteBtn").click();
+  await a.locator("#inviteBtn").click();
+  await expect(a.locator(".invite-row.open")).toContainText("1 of 2 used");
+
+  // Someone already signed in joins through the same link as themselves.
+  const bob = await bootstrap(request, 5);
+  const b = await (await browser.newContext()).newPage();
+  await b.goto("/chat/");
+  await b.locator("#token").fill(bob.token);
+  await b.locator("#tokenSignin").click();
+  await b.goto(url);
+  await expect(b.locator("#joinLinkHandle")).toHaveValue(bob.handle);
+  if (SHOTS) await b.screenshot({ path: `${SHOTS}/join-desktop-signed-in.png` });
+  await b.locator("#joinLinkBtn").click();
+  await expect(b.getByRole("heading", { name: `You're in @${ws}` })).toBeVisible();
+  await b.locator("#enterWorkspace").click();
+  await expect(b).toHaveURL(new RegExp(`/chat/@${ws}/general$`));
+
+  // Used up now: the link says so.
+  const dead = await (await browser.newContext()).newPage();
+  await dead.goto(url);
+  await expect(dead.locator("#inviteDead")).toContainText("used up");
+});

@@ -2,12 +2,14 @@
 import type { ComponentChildren } from "preact";
 import { useComputed } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { parseInviteLink } from "@subetha/sdk/chat";
 import type { ChatFeed, ChatLevel, ChatSearchResult, ChatMechanismView, ChatWebhook, ChatMessage, ChatPolicy, ChatPreview, ChatRoomUnread, MechanismState } from "@subetha/sdk/chat";
 import { Composer, type ComposerData } from "./composer.tsx";
 import { emojiView, QUICK_REACTIONS } from "./emoji.ts";
 import { Emoji, firstLink, MessageBody, type RenderContext } from "./markdown.tsx";
 import { formatDuration, formatSize, kindOf, relayFile, thumbUrl, type PreparedAttachment } from "./media.ts";
 import { EmojiPicker } from "./picker.tsx";
+import { InvitePanel, JoinPage } from "./invite.tsx";
 import { authorName, dayOf, groupsWith } from "./messages.ts";
 import { routePath } from "./route.ts";
 import * as S from "./store.ts";
@@ -16,7 +18,7 @@ export function App() {
   if (S.booting.value) return <div class="center muted">Loading…</div>;
   return (
     <>
-      {S.me.value ? <Shell /> : <SignIn />}
+      {S.route.value.view === "join" ? <JoinPage /> : S.me.value ? <Shell /> : <SignIn />}
       {/* Always there, so screen readers announce what appears in it. */}
       <div class="toast-region" role="status" aria-live="polite">
         {S.toast.value && <div class={`toast${S.toast.value.error ? " error" : ""}`}>{S.toast.value.text}</div>}
@@ -60,7 +62,7 @@ function Shell() {
       <a class="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to the conversation</a>
       <Sidebar />
       <main class="main" id="main" tabIndex={-1}>
-        {r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.panel.value === "policy" ? <PolicyPanel /> : S.panel.value === "integrations" ? <IntegrationsPanel /> : S.panel.value === "search" ? <SearchPanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
+        {r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.panel.value === "policy" ? <PolicyPanel /> : S.panel.value === "integrations" ? <IntegrationsPanel /> : S.panel.value === "search" ? <SearchPanel /> : S.panel.value === "invite" ? <InvitePanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
       </main>
       {showThread && <ThreadPane />}
     </div>
@@ -70,8 +72,7 @@ function Shell() {
 function Sidebar() {
   const w = S.workspace.value;
   const r = S.route.value;
-  const [form, setForm] = useState<null | "channel" | "dm" | "invite">(null);
-  const [invite, setInvite] = useState<string | null>(null);
+  const [form, setForm] = useState<null | "channel" | "dm">(null);
   const current = r.view === "room" ? routePath({ view: "room", ws: r.ws, room: r.room }) : "";
   return (
     <nav class="sidebar" aria-label="Workspaces and channels">
@@ -118,15 +119,9 @@ function Sidebar() {
             <button class={`link small${S.panel.value === "policy" ? " on" : ""}`} id="policyBtn" onClick={() => S.openPanel(S.panel.value === "policy" ? null : "policy")}>🛡 Policy</button>
             <button class={`link small${S.panel.value === "integrations" ? " on" : ""}`} id="integrationsBtn" onClick={() => S.openPanel(S.panel.value === "integrations" ? null : "integrations")}>🔌 Integrations</button>
           </div>
-          {S.canAdmin.value && (
+          {S.canInvite.value && (
             <div class="side-actions">
-              <button class="secondary small" id="inviteBtn" onClick={async () => { setForm("invite"); setInvite(await S.createInvite()); }}>Invite people</button>
-              {form === "invite" && invite && (
-                <div class="invite">
-                  <div class="muted small">Share this code (10 uses, 7 days). They join with workspace <b>{w.ws}</b>:</div>
-                  <code id="inviteCode">{invite}</code>
-                </div>
-              )}
+              <button class={`secondary small${S.panel.value === "invite" ? " on" : ""}`} id="inviteBtn" onClick={() => S.openPanel(S.panel.value === "invite" ? null : "invite")}>🔗 Invite people</button>
             </div>
           )}
         </>
@@ -204,6 +199,12 @@ function Home() {
   return (
     <div class="home">
       <h1>SubEtha Chat</h1>
+      {S.needsCredit.value && (
+        <div class="card needs-credit" role="status">
+          <h2>Add credit to start</h2>
+          <p>SubEtha is prepaid and your balance is empty, so chat can't load your workspaces yet. <a href={S.DEPOSIT_URL}>Add credit in the console</a> (from $5), then come back.</p>
+        </div>
+      )}
       {S.workspaces.value.length > 0 && (
         <div class="card">
           <h2>Your workspaces</h2>
@@ -230,8 +231,13 @@ function Home() {
           <h2>Join with an invite</h2>
           <label for="joinWs">Workspace</label>
           <input id="joinWs" placeholder="acme" value={jws} onInput={(e) => setJws(e.currentTarget.value)} required />
-          <label for="joinCode">Invite code</label>
-          <input id="joinCode" placeholder="inv_…" value={code} onInput={(e) => setCode(e.currentTarget.value)} required autocomplete="off" />
+          <label for="joinCode">Invite link or code</label>
+          <input id="joinCode" placeholder="https://…/join/@acme/inv_… or inv_…" value={code} onInput={(e) => {
+            const v = e.currentTarget.value;
+            setCode(v);
+            const link = parseInviteLink(v);
+            if (link) setJws(link.workspace);
+          }} required autocomplete="off" />
           <label for="joinHandle">Your handle there (optional)</label>
           <input id="joinHandle" placeholder={mine ?? ""} value={handle} onInput={(e) => setHandle(e.currentTarget.value)} />
           <button type="submit" id="joinBtn">Join</button>

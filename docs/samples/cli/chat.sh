@@ -3,9 +3,10 @@
 set -euo pipefail
 
 npx subetha chat create --name "Acme"                 # your handle becomes workspace @me, with #general
-CODE=$(npx subetha chat invite me --role member)      # give this to a teammate:
-#   npx subetha chat join me "$CODE" --handle bob
-npx subetha chat invite me --role bot --kind agent    # an AI agent's account joins with this
+LINK=$(npx subetha chat invite me --max-uses 5 --credit 5)   # an invite link; each joiner gets $5
+#   npx subetha chat join "$LINK" --handle bob   (with no token, this makes bob's account too)
+npx subetha chat invite me --role bot --kind agent    # an AI agent joins with this one
+npx subetha chat invites me                            # open invites; `chat invite revoke me ID` refunds credit
 npx subetha chat channel create me ops --private --description "On call"
 npx subetha chat channel add me/ops bob
 

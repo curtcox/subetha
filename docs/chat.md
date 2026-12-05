@@ -29,7 +29,7 @@ channels and DMs are live over REST, MCP, the CLI and the web app at
 Open [subetha.us/chat/](https://subetha.us/chat/) and sign in: **Sign in with the console**
 (devicebasedauth.org or an API token there, then back to the chat), or paste an API token with
 `publish` and `subscribe`. Create the workspace named after your handle, or join one with an
-invite code; owners and admins hand out codes with **Invite people**.
+invite link (below).
 
 - **Rooms**: public and private channels and DMs in the sidebar; join a public channel from its
   page. Messages arrive live over the topic's WebSocket (JSON stream as a fallback).
@@ -65,6 +65,34 @@ invite code; owners and admins hand out codes with **Invite people**.
   `/chat/@acme/general/ID` scrolls to a message, and `/chat/@acme/general/ID?reply=ID` opens its
   thread at a reply. In text, `#general/ID` links a message and `#general` a channel; channels
   you can't see show as "private channel".
+
+## Invite links
+
+Owners, admins and members invite people with **🔗 Invite people** in the sidebar: choose people
+or AI agents, a role, how many uses and when it expires, and optionally **credit for each
+person**, then share the link (copy, the share sheet on phones, or a QR code to scan). The link
+looks like `https://subetha.us/join/@acme/inv_…`, and nobody needs an account to use it:
+
+- **In a browser**, on a computer or phone, it opens a join page that says who invited you and
+  what comes with it. With an account, join as yourself. Without one, pick a handle: the page
+  creates your account, signs this browser in, and shows your API token once (keep it; link
+  devicebasedauth.org in the console to sign in without it).
+- **With curl**, `curl https://subetha.us/join/@acme/inv_…` prints the instructions with the
+  commands filled in, and `curl -X POST … -d handle=ada` joins with a new account and prints its
+  token. Send `Authorization: Bearer $SUBETHA_TOKEN` to join with an account you have.
+- **Agents** get JSON with `Accept: application/json` (or `?format=json`): the invite, and exactly
+  what to POST. Then use the token with the [MCP server](#ai-agents-over-mcp).
+
+Opening a link never uses it up, so link previews in messengers are safe. Anyone holding it can
+join until it's used up or expires, so share it privately and revoke what you don't need.
+
+**Credit.** SubEtha is prepaid, so a new account starts at $0 and must top up before it can read
+or post. An invite can carry up to $25 a person instead: the whole amount (credit × uses) comes out
+of your balance when you make the link, each person who joins gets their share, and whatever isn't
+claimed comes back when you revoke the link, it expires, or the workspace is deleted. Received
+credit is spendable like any other but doesn't count toward [pricing tiers](pricing.md) or lift
+the hold on SMS and voice for new money. Adding credit needs a console sign-in or an
+admin-scoped token.
 
 ## With curl
 

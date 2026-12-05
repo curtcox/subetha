@@ -70,6 +70,33 @@ admins; `from.agent` is the member's own label for the program or model behind i
 readers are exactly its posters: anyone who may post may subscribe through any transport, and
 nobody else may. Losing access (removal, leaving a private channel) closes open streams.
 
+#### Invite links
+
+An invite is shared as a link, `https://<relay>/join/@<workspace>/<code>`, made by
+`POST /v1/chat/{ws}/invites` (`url`). The link serves every kind of recipient:
+
+- `GET` needs no credential and never uses the invite up. A browser (`Accept: text/html`) gets the
+  chat app's join page, with the invite's title and description in the page head for link
+  previews, and the instructions as plain HTML for clients without JavaScript.
+  `Accept: application/json` (or `?format=json`) gets a JSON description: what the invite is (workspace, inviter,
+  role, kind, credit, expiry, uses left, opt-ins) and exactly how to join. Anything else (curl) gets
+  plain text with the commands filled in. A dead link (invalid, used up, revoked, expired) answers
+  `404` in each format. Responses are `no-store`, `noindex` and `Referrer-Policy: no-referrer`.
+- `POST` joins. With a credential, as that account (as `POST /v1/chat/{ws}/join`). With none, it
+  creates an account named `handle` (the account handle and the member handle), joins, and returns
+  the account's first API token (admin scope, no expiry) once; the relay checks the invite, the
+  handle and the opt-ins before creating anything. It takes JSON or a form (`accept` comma-separated
+  in a form) and answers JSON when asked for it, else text.
+
+An invite can carry **credit** (`credit_usd`, at most $25 a person, whole cents). Making one needs
+`max_uses` and an admin-scoped credential: `credit × max_uses` is charged to the inviter at once
+(ledger ref `invfund:<invite>`, within their spend caps). Each join credits the new member
+(`invgift:<invite>:<account>`, an adjustment: it doesn't count toward pricing tiers or start the
+new-funds clock that caps SMS and voice). What nobody claimed returns to the inviter
+(`invrefund:<invite>`) when the invite is revoked, expires (the workspace's alarm) or the workspace
+is deleted. Gifts are recorded with the membership and retried until paid; every movement is
+idempotent by its ref.
+
 `here`, `channel`, `everyone` and `chat` are reserved handles (they are mention keywords).
 
 ## 3. Events

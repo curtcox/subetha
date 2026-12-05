@@ -86,6 +86,28 @@ test("the app's screens pass axe (WCAG 2.1 AA)", async ({ browser, request }) =>
   await a.goto(`/chat/@${ws}/general`);
   await a.locator("#roomIntegrationsBtn").click();
   found.push(...(await audit(a, "integrations")));
+  await a.goto(`/chat/@${ws}/general`);
+  await a.locator("#inviteBtn").click();
+  await a.locator("#inviteUses").fill("2");
+  await a.locator("#inviteCredit").fill("1");
+  await a.locator("#createInvite").click();
+  const link = await a.locator("#inviteUrl").inputValue();
+  await a.getByRole("button", { name: "QR code" }).click();
+  found.push(...(await audit(a, "invite")));
+  // The page an invite link opens, signed out (new or existing account) and signed in.
+  const guest = await (await browser.newContext()).newPage();
+  await guest.goto(link);
+  await expect(guest.locator("#joinNewHandle")).toBeVisible();
+  found.push(...(await audit(guest, "join (new)")));
+  await guest.locator("#joinExistingTab").click();
+  found.push(...(await audit(guest, "join (existing)")));
+  const carol = await chatAs(browser, await bootstrap(request, 1));
+  await carol.goto(link);
+  await expect(carol.locator("#joinLinkBtn")).toBeVisible();
+  found.push(...(await audit(carol, "join (signed in)")));
+  await a.goto(link);
+  await expect(a.getByRole("button", { name: `Open @${ws}` })).toBeVisible();
+  found.push(...(await audit(a, "join (already a member)")));
 
   expect(found, found.join("\n")).toEqual([]);
 });

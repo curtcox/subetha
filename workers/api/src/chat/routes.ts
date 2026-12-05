@@ -19,6 +19,7 @@ import { deleteR2Files, EMOJI_EXPIRES, emojiTopic, fileUrl, imageSize, MAX_EMOJI
 import { fetchPreview, unfurlRefusal, type Preview } from "./unfurl.ts";
 import { forgetOperatorPolicy, isState, mechanismDef, mediaMechanisms, operatorPolicy, REGISTRY } from "./policy.ts";
 import { timingSafeEqual } from "../crypto.ts";
+import { invitePayer, joinAsAccount } from "./join.ts";
 
 export type Vars = { Bindings: Env; Variables: { principal: Principal } };
 export type C = Context<Vars>;
@@ -193,7 +194,10 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     const p = await principal(c);
     const id = requireTopics(p);
     await meter(c, id, p);
-    return c.json(unwrap(await ws(c).createInvite(id, await body(c))), 201);
+    const b = await body(c);
+    const inv = unwrap(await ws(c).createInvite(id, b, invitePayer(p, b)));
+    if (inv.credit_usd_micros) await audit(c.env, id, actorOf(p), "chat.invite.fund", { workspace: wsParam(c), invite: inv.id, credit_usd_micros: inv.credit_usd_micros, max_uses: inv.max_uses });
+    return c.json(inv, 201);
   });
 
   app.get("/v1/chat/:ws/invites", async (c) => {
@@ -207,20 +211,14 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     const p = await principal(c);
     const id = requireTopics(p);
     await meter(c, id, p);
-    return c.json(unwrap(await ws(c).revokeInvite(id, c.req.param("invite"))));
+    const r = unwrap(await ws(c).revokeInvite(id, c.req.param("invite")));
+    if (r.refunded_usd_micros) await audit(c.env, id, actorOf(p), "chat.invite.refund", { workspace: wsParam(c), invite: c.req.param("invite"), refunded_usd_micros: r.refunded_usd_micros });
+    return c.json(r);
   });
 
   app.post("/v1/chat/:ws/join", async (c) => {
     const p = await principal(c);
-    const id = requireTopics(p);
-    const b = await body(c);
-    if (typeof b.code !== "string") throw new ApiError("bad_request", "code is required");
-    await meter(c, id, p);
-    const acct = await getAccount(c.env, id);
-    const handle = typeof b.handle === "string" ? b.handle : acct?.handle ?? null;
-    const m = unwrap(await ws(c).join(id, { code: b.code, handle, name: b.name, agent: b.agent, accept: b.accept }));
-    await audit(c.env, id, actorOf(p), "chat.workspace.join", { workspace: wsParam(c), handle: m.handle });
-    return c.json(m, 201);
+    return c.json(await joinAsAccount(c, p, wsParam(c), await body(c)), 201);
   });
 
   app.get("/v1/chat/:ws/members", async (c) => {

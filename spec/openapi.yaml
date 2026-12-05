@@ -3095,21 +3095,29 @@ paths:
     post:
       tags: [chat]
       operationId: chatCreateInvite
-      summary: Create an invite code
+      summary: Create an invite link
       description: |
-        Members invite `member`s and `guest`s; admins also invite `admin`s and `bot`s. The `code` is
-        shown once.
+        Members invite `member`s and `guest`s; admins also invite `admin`s and `bot`s. The `code` and
+        the invite link `url` (`/join/@{ws}/{code}`, see `chatInviteLink`) are shown once.
+
+        `credit_usd` (up to 25, whole cents) gives each person who joins that much credit. It needs
+        `max_uses` and an admin-scoped credential: `credit_usd × max_uses` is taken from your balance
+        now (within your spend caps; `402` if it's too low), and what nobody claimed comes back when
+        the invite is revoked, expires or the workspace is deleted. Received credit is spendable but
+        doesn't count toward pricing tiers or lift the new-funds hold on SMS and voice.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, properties: { role: { type: string, enum: [admin, member, guest, bot], default: member }, kind: { type: string, enum: [human, bot, agent], description: "How messages are labelled (`from.kind`); defaults to bot for role bot, else human." }, max_uses: { type: [integer, "null"], minimum: 1, maximum: 10000 }, expires_in_s: { type: integer, minimum: 60, maximum: 7776000, default: 604800 } } }
+            schema: { type: object, properties: { role: { type: string, enum: [admin, member, guest, bot], default: member }, kind: { type: string, enum: [human, bot, agent], description: "How messages are labelled (`from.kind`); defaults to bot for role bot, else human." }, max_uses: { type: [integer, "null"], minimum: 1, maximum: 10000 }, expires_in_s: { type: integer, minimum: 60, maximum: 7776000, default: 604800 }, credit_usd: { type: number, minimum: 0, maximum: 25, description: "Credit for each person who joins (needs max_uses)." } } }
       responses:
         "201":
-          description: The invite and its code.
+          description: The invite, its code and its link.
           content:
             application/json:
-              schema: { allOf: [ { $ref: "#/components/schemas/ChatInvite" }, { type: object, properties: { code: { type: string, pattern: "^inv_[a-z2-7]{32}$" } } } ] }
+              schema: { allOf: [ { $ref: "#/components/schemas/ChatInvite" }, { type: object, properties: { code: { type: string, pattern: "^inv_[a-z2-7]{32}$" }, url: { type: string, format: uri, description: "The invite link to share." } } } ] }
+        "400": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
     get:
@@ -3133,12 +3141,13 @@ paths:
       tags: [chat]
       operationId: chatRevokeInvite
       summary: Revoke an invite
+      description: Credit the invite holds that nobody claimed goes back to its inviter.
       responses:
         "200":
           description: Revoked.
           content:
             application/json:
-              schema: { type: object, properties: { revoked: { type: boolean } } }
+              schema: { type: object, properties: { revoked: { type: boolean }, refunded_usd_micros: { type: integer } } }
         "404": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/join:
     parameters:
@@ -3157,11 +3166,88 @@ paths:
             schema: { type: object, properties: { code: { type: string }, handle: { type: string }, name: { type: string, maxLength: 128 }, agent: { type: string, maxLength: 256 }, accept: { type: array, items: { type: string }, description: "The workspace's opt-in mechanisms you accept; joining without all of them answers `409 consent_required` listing them." } } }
       responses:
         "201":
-          description: Your membership.
+          description: Your membership, and the credit the invite gave you.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ChatMember" }
+              schema: { allOf: [ { $ref: "#/components/schemas/ChatMember" }, { type: object, properties: { credit_usd_micros: { type: integer } } } ] }
         "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /join/{ws}/{code}:
+    parameters:
+      - name: ws
+        in: path
+        required: true
+        description: The workspace, with or without `@`.
+        schema: { type: string }
+      - name: code
+        in: path
+        required: true
+        schema: { type: string, pattern: "^inv_[a-z2-7]+$" }
+    get:
+      tags: [chat]
+      operationId: chatInviteLink
+      summary: Read an invite link
+      description: |
+        Needs no credential and never uses the invite up (link previews are safe). Browsers
+        (`Accept: text/html`) get the chat app's join page; `Accept: application/json` or
+        `?format=json` gets this JSON; anything else (curl) gets plain text with the commands to
+        join. A dead link answers `404` in each format.
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [html, json, text] }
+      responses:
+        "200":
+          description: The invite and how to join.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type: { const: subetha.chat.invite }
+                  url: { type: string }
+                  summary: { type: string }
+                  workspace: { type: string }
+                  name: { type: string }
+                  invited_by: { type: [string, "null"] }
+                  role: { $ref: "#/components/schemas/ChatRole" }
+                  kind: { type: string, enum: [human, bot, agent] }
+                  credit_usd_micros: { type: integer }
+                  expires: { type: [integer, "null"] }
+                  uses_left: { type: [integer, "null"] }
+                  member_count: { type: integer }
+                  opt_ins: { type: array, items: { type: object } }
+                  join: { type: object, description: "How to POST to this link, for a new or an existing account." }
+                  next: { type: object, additionalProperties: { type: string } }
+            text/plain: { schema: { type: string } }
+            text/html: { schema: { type: string } }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [chat]
+      operationId: chatJoinByLink
+      summary: Join through an invite link
+      description: |
+        With a credential, joins as that account (like `chatJoin`). With none, creates an account
+        named `handle` (which is also its member handle), joins, and returns the account's first API
+        token (admin scope, no expiry), shown once. Takes JSON or a form (`curl -d handle=ada`; a form's
+        `accept` is comma-separated). Answers JSON when asked for it (or sent JSON), else plain text.
+      security: [{}, { bearerAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { handle: { type: string }, name: { type: string, maxLength: 128 }, agent: { type: string, maxLength: 256 }, accept: { type: array, items: { type: string } } } }
+          application/x-www-form-urlencoded:
+            schema: { type: object, properties: { handle: { type: string }, name: { type: string }, agent: { type: string }, accept: { type: string } } }
+      responses:
+        "201":
+          description: Joined.
+          content:
+            application/json:
+              schema: { type: object, properties: { member: { $ref: "#/components/schemas/ChatMember" }, credit_usd_micros: { type: integer }, token: { type: string, description: "Only for a new account." }, token_id: { type: string }, account: { type: object, properties: { id: { type: string }, handle: { type: string } } }, links: { type: object, additionalProperties: { type: string } } } }
+            text/plain: { schema: { type: string } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/members:
@@ -5484,6 +5570,8 @@ components:
         created_by: { type: [string, "null"], description: The inviter's member handle. }
         created_at: { type: integer }
         revoked: { type: boolean }
+        state: { type: string, enum: [open, used_up, expired, revoked] }
+        credit_usd_micros: { type: integer, description: Credit each person who joins gets. }
     ChatChannel:
       type: object
       properties:

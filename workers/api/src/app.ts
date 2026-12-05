@@ -5,6 +5,7 @@ import { deleteMessageAttachments, deleteTopicAttachments, discardAttachment, re
 import { bindUploads, parseRange, servesInline, thumbnail } from "./chat/media.ts";
 import { parseChatTopic } from "@subetha/sdk/chat";
 import { isWorkspace, registerChatRoutes } from "./chat/routes.ts";
+import { registerJoinRoutes } from "./chat/join.ts";
 import { registerCommandRoutes } from "./chat/commands.ts";
 import { registerIntegrationRoutes } from "./chat/integrations.ts";
 import { registerHistoryRoutes } from "./chat/history.ts";
@@ -165,7 +166,8 @@ export function isChatPage(path: string): boolean {
 /** A GET the catch-all route hands to the static assets (site, docs, console, sdk.js). */
 export function isAssetRequest(method: string, path: string): boolean {
   if (method !== "GET") return false;
-  if (path.startsWith("/v1/") || path.startsWith("/file/") || path.startsWith("/.well-known/") || path === "/mcp") return false;
+  // Invite links (/join/@ws/<code>) look the invite up, so they're rate-limited like the API.
+  if (path.startsWith("/v1/") || path.startsWith("/file/") || path.startsWith("/.well-known/") || path.startsWith("/join/") || path === "/mcp") return false;
   try { return parseTopicPath(path) === null; } catch { return false; }
 }
 
@@ -783,6 +785,7 @@ app.post("/v1/ack", async (c) => {
 
 registerControlRoutes(app, principal);
 registerChatRoutes(app, principal, (c, parsed) => doPublish(c, parsed));
+registerJoinRoutes(app, principal);
 registerCommandRoutes(app, principal);
 registerIntegrationRoutes(app, principal);
 registerHistoryRoutes(app, principal);

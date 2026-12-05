@@ -35,7 +35,38 @@ export interface ChatRoomKeys {
   keys: (WrappedKey & { by: string | null; created_at: number })[];
   members: { handle: string; devices: { device: string; name: string; kids: string[] }[] }[];
 }
-export interface ChatInvite { id: string; role: ChatRole; kind: string; max_uses: number | null; uses: number; expires: number | null; created_by: string | null; created_at: number; revoked: boolean; code?: string }
+export interface ChatInvite {
+  id: string; role: ChatRole; kind: string; max_uses: number | null; uses: number; expires: number | null; created_by: string | null; created_at: number; revoked: boolean;
+  state?: "open" | "used_up" | "expired" | "revoked";
+  /** Credit each person who joins gets (µ$), held from the inviter when the invite was made. */
+  credit_usd_micros?: number;
+  /** Only when made: the code, and the invite link to share (`…/join/@ws/<code>`). */
+  code?: string; url?: string;
+}
+/** What an invite link says about itself (GET /join/@ws/<code>?format=json, spec/chat.md §3.2). */
+export interface ChatInvitePreview {
+  type: "subetha.chat.invite"; v: 1; url: string; summary: string;
+  workspace: string; name: string; description: string; invited_by: string | null; role: ChatRole; kind: "human" | "bot" | "agent";
+  credit_usd_micros: number; expires: number | null; expires_at: string | null; uses_left: number | null; member_count: number;
+  opt_ins: { id: string; title: string; description: string; risk: string; consent: "member" | "unanimous" }[];
+  join: { method: "POST"; url: string; new_account: { note?: string }; existing_account: Record<string, unknown> };
+  next: Record<string, string>;
+}
+/** The answer to joining through an invite link; `token` and `account` only when it created the account. */
+export interface ChatLinkJoin {
+  member: ChatMember; credit_usd_micros: number; links: Record<string, string>;
+  token?: string; token_id?: string; account?: { id: string; handle: string };
+}
+
+/**
+ * The workspace and code in an invite link (`https://subetha.us/join/@acme/inv_…`, or its path),
+ * or in "acme inv_…" as typed; null if it's neither.
+ */
+export function parseInviteLink(input: string): { workspace: string; code: string } | null {
+  const s = input.trim();
+  const m = /(?:^|\/)join\/@?([a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)\/(inv_[a-z2-7]+)(?:[/?#]|$)/i.exec(s) ?? /^@?([a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)\s+(inv_[a-z2-7]+)$/i.exec(s);
+  return m ? { workspace: m[1]!.toLowerCase(), code: m[2]! } : null;
+}
 export interface ChatMessage {
   id: string; topic: string; time: number; kind: string; thread?: string; broadcast?: boolean;
   from?: { account?: string; handle?: string; name?: string; kind?: string; agent?: string; device?: string };
@@ -190,11 +221,23 @@ export class ChatClient {
   deleteWorkspace(ws: string) { return this.t.request<{ deleted: true; topics: number }>("DELETE", `/v1/chat/${wsSeg(ws)}`); }
 
   // invites and members
-  invite(ws: string, o: { role?: ChatRole; kind?: string; max_uses?: number; expires_in_s?: number } = {}) { return this.t.request<ChatInvite & { code: string }>("POST", `/v1/chat/${wsSeg(ws)}/invites`, o); }
+  /**
+   * Makes an invite; share its `url`. `credit_usd` (up to 25, needs `max_uses` and an admin
+   * credential) gives each person who joins that much credit, all of it held from you now.
+   */
+  invite(ws: string, o: { role?: ChatRole; kind?: string; max_uses?: number; expires_in_s?: number; credit_usd?: number } = {}) { return this.t.request<ChatInvite & { code: string; url: string }>("POST", `/v1/chat/${wsSeg(ws)}/invites`, o); }
   invites(ws: string) { return this.t.request<{ invites: ChatInvite[] }>("GET", `/v1/chat/${wsSeg(ws)}/invites`); }
-  revokeInvite(ws: string, id: string) { return this.t.request<{ revoked: true }>("DELETE", `/v1/chat/${wsSeg(ws)}/invites/${seg(id)}`); }
+  /** Revokes an invite; credit nobody claimed comes back (`refunded_usd_micros`). */
+  revokeInvite(ws: string, id: string) { return this.t.request<{ revoked: true; refunded_usd_micros: number }>("DELETE", `/v1/chat/${wsSeg(ws)}/invites/${seg(id)}`); }
+  /** What an invite link offers (needs no credential and never uses the invite up). */
+  invitePreview(ws: string, code: string) { return this.t.request<ChatInvitePreview>("GET", `/join/@${seg(ws.replace(/^@/, ""))}/${seg(code)}?format=json`); }
+  /**
+   * Joins through an invite link. With a credential, as that account; with none (a client made
+   * without a token), creates an account named `handle` and returns its token, shown once.
+   */
+  joinWithLink(ws: string, code: string, o: { handle?: string; name?: string; agent?: string; accept?: string[] } = {}) { return this.t.request<ChatLinkJoin>("POST", `/join/@${seg(ws.replace(/^@/, ""))}/${seg(code)}`, o, { accept: "application/json" }); }
   /** `accept` lists the workspace's opt-in mechanisms; without them joining is refused (`consent_required`). */
-  join(ws: string, code: string, o: { handle?: string; name?: string; agent?: string; accept?: string[] } = {}) { return this.t.request<ChatMember>("POST", `/v1/chat/${wsSeg(ws)}/join`, { code, ...o }); }
+  join(ws: string, code: string, o: { handle?: string; name?: string; agent?: string; accept?: string[] } = {}) { return this.t.request<ChatMember & { credit_usd_micros?: number }>("POST", `/v1/chat/${wsSeg(ws)}/join`, { code, ...o }); }
   members(ws: string) { return this.t.request<{ members: ChatMember[] }>("GET", `/v1/chat/${wsSeg(ws)}/members`); }
   updateMember(ws: string, handle: string, patch: { role?: ChatRole; kind?: string; name?: string | null; agent?: string | null }) {
     return this.t.request<ChatMember>("PATCH", `/v1/chat/${wsSeg(ws)}/members/${seg(handle)}`, patch);

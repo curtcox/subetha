@@ -15,5 +15,8 @@ document.addEventListener("click", (e) => {
   navigate(r);
 });
 
+// An invite link's page carries its instructions as plain HTML for clients without JavaScript
+// (workers/api/src/chat/invite-link.ts); the app shows its own join page instead.
+document.getElementById("invite-static")?.remove();
 render(<App />, document.getElementById("root")!);
 void start();

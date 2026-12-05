@@ -1,5 +1,5 @@
 // `subetha chat …`: run a SubEtha Chat workspace from the terminal (CHAT_PLAN.md §8).
-import { ChatClient, type ChatMessage, type ChatRoom } from "./chat/client.ts";
+import { ChatClient, parseInviteLink, type ChatMessage, type ChatRoom } from "./chat/client.ts";
 import { ChatEncryption } from "./chat/e2ee.ts";
 import { SubEthaError, type SubEtha } from "./client.ts";
 import { deviceKeyFromSeed, type Envelope } from "./protocol/index.ts";
@@ -11,7 +11,11 @@ export const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and
   subetha chat workspaces                         workspaces you belong to
   subetha chat create [--name N] [--description D] make your handle a workspace (with #general)
   subetha chat invite WS [--role member|guest|admin|bot] [--kind human|bot|agent] [--max-uses N]
-  subetha chat join WS CODE [--handle H] [--name N] [--agent A] [--accept MECH[,MECH…]]
+                     [--expires 7d] [--credit USD]    prints the invite link to share; --credit gives
+                                                  each joiner credit (up to $25, held from you now)
+  subetha chat invites WS | invite revoke WS ID   open invites; revoking returns unclaimed credit
+  subetha chat join LINK|WS CODE [--handle H] [--name N] [--agent A] [--accept MECH[,MECH…]]
+                                                  with no token, LINK and --handle create an account
   subetha chat members WS
   subetha chat channels WS
   subetha chat channel create WS NAME [--private | --encrypted] [--description D] [--topic-line T]
@@ -91,6 +95,14 @@ export function parseRoom(ref: string | undefined): { ws: string; room: ChatRoom
   const [, ws, channel, dm] = m as unknown as [string, string, string | undefined, string | undefined];
   return channel ? { ws, room: { channel }, topic: `@${ws}/c_${channel}` } : { ws, room: { dm: dm! }, topic: `@${ws}/d_${dm}` };
 }
+
+/** A duration like `90m`, `7d` (`--expires`), in seconds. */
+function durationS(s: string): number {
+  const w = parseWhen(s);
+  if (!("in_s" in w)) throw new Error(`expected a duration like 12h or 7d, got ${JSON.stringify(s)}`);
+  return w.in_s;
+}
+const usd = (micros: number) => `$${(micros / 1e6).toFixed(2)}`;
 
 /** WHEN: `30s`, `10m`, `2h`, `1d`, an RFC 3339 time or Unix seconds. */
 export function parseWhen(s: string | undefined): { in_s: number } | { at: number | string } {
@@ -199,15 +211,43 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
       return 0;
     }
     case "invite": {
+      if (pos[0] === "revoke") {
+        pos.shift();
+        const ws = need(pos.shift(), "invite revoke WS ID"), id = need(pos.shift(), "invite revoke WS ID");
+        const r = await chat.revokeInvite(ws, id);
+        io.out(flags.json ? JSON.stringify(r) : `revoked ${id}${r.refunded_usd_micros ? `; ${usd(r.refunded_usd_micros)} of unclaimed credit returned` : ""}`);
+        return 0;
+      }
       const ws = need(pos.shift(), "invite WS");
-      const inv = await chat.invite(ws, { ...(str("role") ? { role: str("role") as "member" } : {}), ...(str("kind") ? { kind: str("kind") } : {}), ...(str("max-uses") ? { max_uses: Number(str("max-uses")) } : {}) });
-      io.out(flags.json ? JSON.stringify(inv) : inv.code);
+      const expires = str("expires") ? durationS(str("expires")!) : undefined;
+      const inv = await chat.invite(ws, {
+        ...(str("role") ? { role: str("role") as "member" } : {}), ...(str("kind") ? { kind: str("kind") } : {}), ...(str("max-uses") ? { max_uses: Number(str("max-uses")) } : {}),
+        ...(expires ? { expires_in_s: expires } : {}), ...(str("credit") ? { credit_usd: Number(str("credit")) } : {}),
+      });
+      io.out(flags.json ? JSON.stringify(inv) : inv.url ?? inv.code);
+      return 0;
+    }
+    case "invites": {
+      const ws = need(pos.shift(), "invites WS");
+      const { invites } = await chat.invites(ws);
+      if (flags.json) json(invites);
+      else for (const i of invites) io.out(`${i.id}  ${i.state ?? (i.revoked ? "revoked" : "open")}  ${i.role}/${i.kind}  ${i.uses}${i.max_uses === null ? "" : `/${i.max_uses}`} used${i.credit_usd_micros ? `  ${usd(i.credit_usd_micros)} each` : ""}${i.expires ? `  expires ${new Date(i.expires * 1000).toISOString().slice(0, 16)}Z` : ""}`);
       return 0;
     }
     case "join": {
-      const ws = need(pos.shift(), "join WS CODE"), code = need(pos.shift(), "join WS CODE");
-      const m = await chat.join(ws, code, { ...(str("handle") ? { handle: str("handle") } : {}), ...(str("name") ? { name: str("name") } : {}), ...(str("agent") ? { agent: str("agent") } : {}), ...(accept() ? { accept: accept() } : {}) });
-      io.out(flags.json ? JSON.stringify(m) : `joined @${ws.replace(/^@/, "")} as @${m.handle} (${m.role})`);
+      const first = need(pos.shift(), "join LINK | join WS CODE");
+      const link = parseInviteLink(first);
+      const o = { ...(str("handle") ? { handle: str("handle") } : {}), ...(str("name") ? { name: str("name") } : {}), ...(str("agent") ? { agent: str("agent") } : {}), ...(accept() ? { accept: accept() } : {}) };
+      if (link) {
+        const r = await chat.joinWithLink(link.workspace, link.code, o);
+        if (flags.json) { io.out(JSON.stringify(r)); return 0; }
+        io.out(`joined @${link.workspace} as @${r.member.handle} (${r.member.role})${r.credit_usd_micros ? `, with ${usd(r.credit_usd_micros)} of credit` : ""}`);
+        if (r.token) io.out(`created account @${r.account!.handle}; its token (shown once): ${r.token}\nsave it with: subetha login ${r.token}`);
+        return 0;
+      }
+      const code = need(pos.shift(), "join WS CODE");
+      const m = await chat.join(first, code, o);
+      io.out(flags.json ? JSON.stringify(m) : `joined @${first.replace(/^@/, "")} as @${m.handle} (${m.role})`);
       return 0;
     }
     case "members": {
