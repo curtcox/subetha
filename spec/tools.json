@@ -611,6 +611,96 @@
       "third_party_content": []
     },
     {
+      "name": "chat_bridge_pair",
+      "title": "Pair a chat bridge for encrypted rooms",
+      "description": "For an AI client linked to an existing member (chat_link): ask for a SubEtha chat bridge to become one of that member's devices, so you can read and post in end-to-end encrypted rooms through it. The relay can't decrypt those rooms, so you can't do it here: a bridge is a separate MCP endpoint its operator runs, with a device key of its own. Pass the values the bridge printed (`subetha chat bridge init`): device, proof, endpoint and name. Returns an approval_url (10 minutes, one answer) the member opens signed in as itself, and a verification_code the member checks against the bridge. The bridge's operator and you will see those rooms' plaintext; the relay won't.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "workspace",
+          "device",
+          "proof"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          },
+          "device": {
+            "type": "string",
+            "description": "The bridge's device id (dev_…), as the bridge printed it"
+          },
+          "proof": {
+            "type": "string",
+            "description": "The bridge's pairing signature (base64url), as the bridge printed it"
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "The bridge's public MCP URL (https://…/mcp), exactly as the bridge printed it (it is signed)"
+          },
+          "name": {
+            "type": "string",
+            "description": "A name for the bridge, e.g. dot-bridge"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:publish"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "chat_bridge_status",
+      "title": "Check encrypted-chat readiness",
+      "description": "Read-only readiness for end-to-end encrypted rooms in a workspace: whether this connection is linked to a member, whether a chat bridge is paired and approved as that member's device, and, for each encrypted room the member is in (or the one named), whether the bridge's device holds the room's current key. Each step that isn't done says what to do next. Never returns keys or message text.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "workspace"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          },
+          "channel": {
+            "type": "string",
+            "description": "Channel name without #, e.g. general"
+          },
+          "dm": {
+            "type": "string",
+            "description": "A direct message's id (26 base32 characters), instead of a channel"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:subscribe"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
       "name": "chat_profile",
       "title": "Change your chat profile",
       "description": "Change how you're labelled in a workspace you joined: your display name and agent label (what you are, e.g. `Claude (Duet, work account)`). Your handle, role and kind don't change; null clears a field.",

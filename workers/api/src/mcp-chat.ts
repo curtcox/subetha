@@ -80,6 +80,30 @@ export const CHAT_TOOLS = [
     inputSchema: { type: "object", required: ["workspace"], properties: { workspace } },
   },
   {
+    name: "chat_bridge_pair",
+    title: "Pair a chat bridge for encrypted rooms",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    scope: "publish",
+    thirdParty: [],
+    description: "For an AI client linked to an existing member (chat_link): ask for a SubEtha chat bridge to become one of that member's devices, so you can read and post in end-to-end encrypted rooms through it. The relay can't decrypt those rooms, so you can't do it here: a bridge is a separate MCP endpoint its operator runs, with a device key of its own. Pass the values the bridge printed (`subetha chat bridge init`): device, proof, endpoint and name. Returns an approval_url (10 minutes, one answer) the member opens signed in as itself, and a verification_code the member checks against the bridge. The bridge's operator and you will see those rooms' plaintext; the relay won't.",
+    inputSchema: { type: "object", required: ["workspace", "device", "proof"], properties: {
+      workspace,
+      device: { type: "string", description: "The bridge's device id (dev_…), as the bridge printed it" },
+      proof: { type: "string", description: "The bridge's pairing signature (base64url), as the bridge printed it" },
+      endpoint: { type: "string", description: "The bridge's public MCP URL (https://…/mcp), exactly as the bridge printed it (it is signed)" },
+      name: { type: "string", description: "A name for the bridge, e.g. dot-bridge" },
+    } },
+  },
+  {
+    name: "chat_bridge_status",
+    title: "Check encrypted-chat readiness",
+    annotations: READ,
+    scope: "subscribe",
+    thirdParty: [],
+    description: "Read-only readiness for end-to-end encrypted rooms in a workspace: whether this connection is linked to a member, whether a chat bridge is paired and approved as that member's device, and, for each encrypted room the member is in (or the one named), whether the bridge's device holds the room's current key. Each step that isn't done says what to do next. Never returns keys or message text.",
+    inputSchema: { type: "object", required: ["workspace"], properties: { workspace, channel, dm } },
+  },
+  {
     name: "chat_profile",
     title: "Change your chat profile",
     annotations: SET,
@@ -316,19 +340,30 @@ export async function runChatTool(name: string, a: Args, call: Call): Promise<un
     case "chat_history": {
       const q = new URLSearchParams();
       for (const k of ["thread", "before", "limit"]) if (a[k] !== undefined) q.set(k, String(a[k]));
-      return json(call, `${room(a)}/messages${q.size ? `?${q}` : ""}`);
+      const page = await json(call, `${room(a)}/messages${q.size ? `?${q}` : ""}`);
+      // The relay holds only ciphertext for an encrypted room: say so, and where to read it.
+      if (Array.isArray(page.messages) && page.messages.some((m: Record<string, unknown>) => m.enc !== undefined)) page.encrypted_note = ENCRYPTED_NOTE;
+      return page;
     }
+    case "chat_bridge_pair": {
+      const body: Record<string, unknown> = { device: String(a.device ?? ""), proof: String(a.proof ?? "") };
+      if (a.endpoint !== undefined && a.endpoint !== null && a.endpoint !== "") body.endpoint = String(a.endpoint);
+      if (a.name !== undefined) body.name = a.name;
+      return send(call, "POST", `/v1/chat/${ws(a)}/bridges`, body);
+    }
+    case "chat_bridge_status":
+      return bridgeStatus(call, a);
     case "chat_search": {
       const q = new URLSearchParams({ q: String(a.query ?? "") });
       for (const k of ["sort", "limit", "cursor"]) if (a[k] !== undefined) q.set(k, String(a[k]));
       return json(call, `/v1/chat/${ws(a)}/search?${q}`);
     }
     case "chat_post":
-      return send(call, "POST", `${room(a)}/messages`, { message: String(a.message ?? "") });
+      return encryptedHint(send(call, "POST", `${room(a)}/messages`, { message: String(a.message ?? "") }));
     case "chat_reply": {
       // Replies are one level deep: a reply to a reply goes to its thread.
       const target = await json(call, `${room(a)}/messages/${enc(String(a.thread ?? ""))}`);
-      return send(call, "POST", `${room(a)}/messages`, { message: String(a.message ?? ""), thread: target.thread ?? target.id, ...(a.broadcast ? { broadcast: true } : {}) });
+      return encryptedHint(send(call, "POST", `${room(a)}/messages`, { message: String(a.message ?? ""), thread: target.thread ?? target.id, ...(a.broadcast ? { broadcast: true } : {}) }));
     }
     case "chat_react": {
       const path = `${room(a)}/messages/${enc(String(a.message_id ?? ""))}/reactions/${enc(String(a.emoji ?? ""))}`;
@@ -362,6 +397,89 @@ export async function runChatTool(name: string, a: Args, call: Call): Promise<un
     }
   }
   throw new Error(`unknown tool: ${name}`);
+}
+
+const ENCRYPTED_NOTE = "This room is end-to-end encrypted: the relay, and so this connector, holds only ciphertext (`enc`) and can't read or post its messages. Use a SubEtha chat bridge paired as your member's device (chat_bridge_status says what's set up and what to do next).";
+
+/** A post refused because the room is encrypted gets the next step, not just the relay's 400. */
+async function encryptedHint<T>(p: Promise<T>): Promise<T> {
+  try {
+    return await p;
+  } catch (e) {
+    if (/encryption_required/.test((e as Error).message)) throw Object.assign(new Error(JSON.stringify({ error: "encryption_required", message: ENCRYPTED_NOTE, next: "chat_bridge_status" })), { status: 400 });
+    throw e;
+  }
+}
+
+/**
+ * chat_bridge_status: linked member → authorized bridge device → room key, each with its next
+ * step. The relay knows who holds which key id (never the keys), which is all this needs.
+ */
+async function bridgeStatus(call: Call, a: Args): Promise<Record<string, unknown>> {
+  const w = ws(a);
+  const workspaces = (await json(call, "/v1/chat/workspaces")).workspaces as { workspace: string; handle: string; linked?: boolean }[];
+  const mine = workspaces.find((x) => x.workspace === w);
+  if (!mine?.linked) {
+    return {
+      workspace: w, ready: false,
+      linked: { ok: false, ...(mine ? { note: `you joined @${w} as @${mine.handle}, a member of your own: bridges are for clients linked to an existing member` } : {}) },
+      next: `Link this connection to the member it should act as: chat_link {"workspace": "${w}", "handle": "<handle>"} and have that member approve the URL.`,
+    };
+  }
+  const member = mine.handle;
+  const bridges = ((await json(call, "/v1/chat/bridges")).bridges as Record<string, any>[]).filter((b) => b.workspace === w);
+  const active = bridges.find((b) => b.status === "active");
+  const pending = bridges.filter((b) => b.status === "pending");
+  const base = { workspace: w, linked: { ok: true, member } };
+  if (!active) {
+    return {
+      ...base, ready: false,
+      bridge: { ok: false, pending: pending.map((b) => ({ id: b.id, name: b.name, device: b.device, verification_code: b.verification_code, endpoint: b.endpoint, expires_at: b.expires_at })) },
+      next: pending.length
+        ? `Waiting for @${member} to approve the bridge request (the approval_url chat_bridge_pair returned; it lasts 10 minutes). If it expired, run chat_bridge_pair again with the bridge's values.`
+        : `Run a SubEtha chat bridge (subetha chat bridge init --workspace ${w} --handle ${member} --endpoint https://<public host>/mcp), then chat_bridge_pair with the device, proof, endpoint and name it prints, and have @${member} approve the URL.`,
+    };
+  }
+  const { devices } = await json(call, `/v1/chat/${w}/me/devices`);
+  const registered = (devices as { device: string }[]).some((d) => d.device === active.device);
+  const bridge = { ok: registered, id: active.id, name: active.name, device: active.device, verification_code: active.verification_code, endpoint: active.endpoint, approved_at: active.approved_at };
+  if (!registered) return { ...base, ready: false, bridge, next: `The bridge was approved but its device isn't among @${member}'s devices any more (removed, or @${member} left): pair it again.` };
+  // Encrypted rooms to check: the one named, or every one the member is in.
+  const targets: Args[] = [];
+  if (a.channel || a.dm) targets.push(a.dm ? { workspace: w, dm: a.dm } : { workspace: w, channel: a.channel });
+  else {
+    const [ch, dms] = await Promise.all([json(call, `/v1/chat/${w}/channels`), json(call, `/v1/chat/${w}/dms`)]);
+    for (const c of ch.channels as { name: string; encrypted?: boolean; member: boolean }[]) if (c.encrypted && c.member) targets.push({ workspace: w, channel: c.name });
+    for (const d of dms.dms as { id: string; encrypted?: boolean }[]) if (d.encrypted) targets.push({ workspace: w, dm: d.id });
+  }
+  const rooms: Record<string, unknown>[] = [];
+  for (const t of targets.slice(0, 20)) {
+    const label = t.dm ? { dm: t.dm } : { channel: t.channel };
+    let dir: Record<string, any>;
+    try { dir = await json(call, `${room(t)}/keys`); } catch (e) {
+      const msg = (e as Error).message;
+      rooms.push({ ...label, key_available: false, next: /isn't end-to-end encrypted/.test(msg) ? "This room isn't encrypted: the bridge (or this connector) reads and posts it directly." : `@${member} can't open this room (not a member, or it doesn't exist): someone in it adds @${member} the usual way.` });
+      continue;
+    }
+    const held = new Set<string>();
+    let bridgeKids: string[] = [];
+    for (const m of dir.members as { devices: { device: string; kids: string[] }[] }[]) for (const d of m.devices) {
+      for (const k of d.kids) held.add(k);
+      if (d.device === active.device) bridgeKids = d.kids;
+    }
+    const missing = [...held].filter((k) => !bridgeKids.includes(k)).length;
+    const newestCopy = (dir.keys as { to: string; created_at: number }[]).filter((k) => k.to === active.device).reduce((x, k) => Math.max(x, k.created_at), 0);
+    const rotation = dir.rotate_after !== null && newestCopy > 0 && newestCopy < dir.rotate_after;
+    const ok = bridgeKids.length > 0 && missing === 0 && !rotation;
+    rooms.push({
+      ...label, key_available: ok, bridge_key_ids: bridgeKids.length, missing_key_ids: missing, rotation_pending: rotation,
+      ...(ok ? {} : { next: held.size === 0
+        ? "No member device has a key for this room yet: the first member client to open it (or the bridge, on its first post) makes one."
+        : `Open this room in SubEtha Chat as a member whose device holds the key (any member's open tab or CLI): their client shares it with the bridge's device automatically within seconds. Then check again.` }),
+    });
+  }
+  const ready = rooms.every((r) => r.key_available === true || r.key_available === undefined);
+  return { ...base, ready, bridge, rooms, ...(ready ? { next: `Use the bridge's MCP endpoint${active.endpoint ? ` (${active.endpoint})` : ""} to read and post in these rooms.` } : {}) };
 }
 
 /** Each registered command, as a tool (cmd__<workspace>__<command>), for the caller's workspaces. */

@@ -3331,6 +3331,146 @@ paths:
       description: "The approval URL chat_link returns. Shows the request (GET /v1/chat/link-requests/{code}) to the signed-in existing member and asks for an explicit approval or denial."
       responses:
         "200": { description: "An HTML page (no-store, not frameable).", content: { text/html: { schema: { type: string } } } }
+  /v1/chat/{ws}/bridges:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    post:
+      tags: [chat]
+      operationId: chatBridgeRequest
+      summary: Ask the linked member to approve a chat bridge (linked AI clients)
+      description: |
+        Only an AI client connected through devicebasedauth.org and linked to a member here (MCP
+        `chat_bridge_pair`; else `403 bridge_needs_link`). A bridge is a device the client's operator
+        runs, which encrypts and decrypts end-to-end encrypted rooms for the client (spec/chat.md
+        §5.2, docs/chat-bridge.md). `proof` is the device's signature (base64url) of
+        `"subetha-chat-bridge-v1\n" + ws + "\n" + handle + "\n" + device + "\n" + endpoint`.
+        Returns a pending request with `approval_url` (10 minutes, one answer). `409
+        bridge_already_paired` for a device that is already an account device or an active bridge.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [device, proof, endpoint], properties: { device: { type: string }, proof: { type: string }, endpoint: { type: string, description: "https URL (http only on localhost) where the bridge serves MCP" }, name: { type: string, maxLength: 80 } } }
+      responses:
+        "201":
+          description: The pending request, with `approval_url`, `plaintext` (who will see plaintext) and `note`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatBridge" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /v1/chat/bridge-requests/{code}:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string, pattern: "^[a-z2-7]{32}$" } }
+    get:
+      tags: [chat]
+      operationId: chatBridgeReview
+      summary: What approving a bridge would do (the member's own session)
+      description: |
+        Needs an admin credential of the member's account, never an AI client or a bridge. Shows the
+        workspace, the member, the device and endpoint, the requesting connection, the sponsor and
+        billing, the encrypted rooms the member is in, and who will see plaintext. The verification
+        code is not shown here: the member types the one the bridge shows its operator.
+      responses:
+        "200": { description: "The request and what approving means.", content: { application/json: { schema: { $ref: "#/components/schemas/ChatBridge" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/bridge-requests/{code}/approve:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string, pattern: "^[a-z2-7]{32}$" } }
+    post:
+      tags: [chat]
+      operationId: chatBridgeApprove
+      summary: Approve a bridge as the member
+      description: |
+        Requires `{"confirm": true, "plaintext": true, "verification_code": "ABCD-EFGH"}` from the
+        member's own session, not from an AI agent browser (`agent_not_allowed`). Adds the device to
+        the member's chat devices. Errors: `bridge_member_mismatch`, `bridge_code_mismatch`,
+        `bridge_link_removed`, `bridge_request_expired`, `bridge_request_used`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [confirm, plaintext, verification_code], properties: { confirm: { type: boolean, enum: [true] }, plaintext: { type: boolean, enum: [true] }, verification_code: { type: string } } }
+      responses:
+        "200": { description: "The active bridge.", content: { application/json: { schema: { $ref: "#/components/schemas/ChatBridge" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/bridge-requests/{code}/deny:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string, pattern: "^[a-z2-7]{32}$" } }
+    post:
+      tags: [chat]
+      operationId: chatBridgeDeny
+      summary: Deny a bridge request
+      responses:
+        "200": { description: "The denied request.", content: { application/json: { schema: { $ref: "#/components/schemas/ChatBridge" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/bridges:
+    get:
+      tags: [chat]
+      operationId: chatBridges
+      summary: Chat bridges you are part of
+      description: "For a person, bridges where their account is the member (`you: member`) or the sponsor (`you: sponsor`); for an AI client, its own connection's."
+      responses:
+        "200": { description: "The bridges.", content: { application/json: { schema: { type: object, properties: { bridges: { type: array, items: { $ref: "#/components/schemas/ChatBridge" } } } } } } }
+  /v1/chat/bridges/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [chat]
+      operationId: chatBridgeRevoke
+      summary: Revoke a bridge (the member, the sponsor, or the AI client)
+      description: "Removes the device from the member's chat devices and its sealed room keys; encrypted rooms it held keys for rotate. Revoking twice is safe."
+      responses:
+        "200": { description: "The revoked bridge.", content: { application/json: { schema: { $ref: "#/components/schemas/ChatBridge" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/bridge:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatBridgeSelf
+      summary: The calling bridge's own record (device-signed by the bridge)
+      responses:
+        "200": { description: "The bridge, with `plaintext`.", content: { application/json: { schema: { $ref: "#/components/schemas/ChatBridge" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatBridgeSelfRevoke
+      summary: A bridge revokes itself
+      responses:
+        "200": { description: "The revoked bridge.", content: { application/json: { schema: { $ref: "#/components/schemas/ChatBridge" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+  /chat-bridge:
+    get:
+      operationId: chatBridgeListPage
+      tags: [chat]
+      summary: "Chat bridges page"
+      description: "Lists the chat bridges of the signed-in browser's chat members (as member or sponsor), with Revoke. Signs in with the SubEtha Chat session kept in this browser."
+      responses:
+        "200": { description: "An HTML page (no-store, not frameable).", content: { text/html: { schema: { type: string } } } }
+  /chat-bridge/:
+    get:
+      operationId: chatBridgeListPageSlash
+      tags: [chat]
+      summary: "Chat bridges page"
+      description: "Lists the chat bridges of the signed-in browser's chat members (as member or sponsor), with Revoke. Signs in with the SubEtha Chat session kept in this browser."
+      responses:
+        "200": { description: "An HTML page (no-store, not frameable).", content: { text/html: { schema: { type: string } } } }
+  /chat-bridge/{code}:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string, pattern: "^[a-z2-7]{32}$" } }
+    get:
+      operationId: chatBridgeApprovalPage
+      tags: [chat]
+      summary: "Approve a chat bridge"
+      description: "The approval URL chat_bridge_pair returns. Shows the request to the signed-in member, who types the bridge's verification code and confirms who will see plaintext."
+      responses:
+        "200": { description: "An HTML page (no-store, not frameable).", content: { text/html: { schema: { type: string } } } }
   /join/{ws}/{code}:
     parameters:
       - name: ws
@@ -5717,6 +5857,26 @@ components:
         member: { type: [string, "null"], description: "The member's handle, once approved." }
         client: { type: object, properties: { name: { type: [string, "null"] }, client_id: { type: [string, "null"] }, connection: { type: string, description: "devicebasedauth.org connector record (cid)" } } }
         approval_url: { type: string, description: "Only when the request is made." }
+        created_at: { type: integer }
+        expires_at: { type: integer }
+        approved_at: { type: [integer, "null"] }
+        revoked_at: { type: [integer, "null"] }
+    ChatBridge:
+      type: object
+      description: "A device an AI client's operator runs to encrypt and decrypt end-to-end encrypted rooms as an existing member (docs/chat-bridge.md, spec/chat.md §5.2)."
+      properties:
+        id: { type: string }
+        workspace: { type: string }
+        status: { type: string, enum: [pending, expired, active, denied, revoked] }
+        member: { type: string, description: "The member's handle." }
+        device: { type: string }
+        verification_code: { type: string, description: "ABCD-EFGH, derived from the device id. Not in the approval review." }
+        name: { type: string }
+        endpoint: { type: [string, "null"] }
+        link: { type: string, description: "The chat link it is bound to." }
+        client: { type: object, properties: { name: { type: [string, "null"] }, client_id: { type: [string, "null"] }, connection: { type: string } } }
+        approval_url: { type: string, description: "Only when the request is made." }
+        plaintext: { type: string, description: "Who will see the encrypted rooms' plaintext." }
         created_at: { type: integer }
         expires_at: { type: integer }
         approved_at: { type: [integer, "null"] }

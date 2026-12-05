@@ -26,6 +26,7 @@ import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
 import { DEFAULT_OAUTH_DAILY_CAP_MICROS } from "../oauth.ts";
 import type { Env, Principal } from "../types.ts";
+import { revokeLinkBridges } from "./bridges.ts";
 import { LINK_REQUEST_TTL_MS, MAX_OPEN_LINK_REQUESTS, linkState, type LinkRow } from "./link-store.ts";
 import { body, isWorkspace, wsParam, type C, type PrincipalFn, type Vars } from "./routes.ts";
 
@@ -212,6 +213,8 @@ export function registerChatLinkRoutes(app: Hono<Vars>, principal: PrincipalFn) 
     if (r.status === "revoked" || r.status === "denied") return c.json(view(r));
     const now = Date.now();
     await c.env.DB.prepare("UPDATE chat_links SET status = 'revoked', revoked_at = ?, revoked_by = ? WHERE id = ? AND status IN ('active', 'pending')").bind(now, by, r.id).run();
+    // Bridges paired through this link go with it (chat/bridges.ts): their device leaves the key directory.
+    await revokeLinkBridges(c.env, r.id, by);
     const detail = { workspace: r.workspace, link: r.id, ...(r.member_handle ? { member: r.member_handle } : {}) };
     await audit(c.env, r.sponsor_account, by, "chat.link.revoke", detail);
     if (r.member_account) await audit(c.env, r.member_account, by, "chat.link.revoke", detail);

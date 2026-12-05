@@ -9,7 +9,14 @@ import { startLan } from "./edge/lan-node.ts";
 const dir = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "subetha");
 const file = join(dir, "config.json");
 
-const code = await main(process.argv.slice(2), {
+// `subetha chat bridge …` serves HTTP and keeps its own state file: Node only (chat-bridge-cli.ts).
+const argv = process.argv.slice(2);
+if (argv[0] === "chat" && argv[1] === "bridge") {
+  const { runBridgeCli } = await import("./chat-bridge-cli.ts");
+  process.exit(await runBridgeCli(argv.slice(2), { out: (s) => process.stdout.write(s + "\n"), err: (s) => process.stderr.write(s + "\n"), env: process.env }));
+}
+
+const code = await main(argv, {
   out: (s) => process.stdout.write(s + "\n"),
   err: (s) => process.stderr.write(s + "\n"),
   env: process.env,

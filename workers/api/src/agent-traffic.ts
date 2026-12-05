@@ -25,6 +25,8 @@ export const SENSITIVE_ROUTES: ReadonlyArray<readonly [string, RegExp]> = Object
   ["POST", /^\/v1\/billing\/checkout$/],
   ["POST", /^\/v1\/tokens$/],
   ["POST", /^\/v1\/devices\/dba$/],
+  // Approving a chat bridge makes it a device that decrypts the member's encrypted rooms (chat/bridges.ts).
+  ["POST", /^\/v1\/chat\/bridge-requests\/[^/]+\/approve$/],
   ["POST", /^\/v1\/dba\/signin\/(start|finish)$/],
   ["POST", /^\/v1\/dba\/link\/(start|finish)$/],
   ["POST", /^\/v1\/clerk\/link$/],

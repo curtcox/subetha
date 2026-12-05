@@ -35,6 +35,8 @@ export const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and
   decrypt with this machine's chat device key (made on first use, kept in the config).
   subetha chat keys ROOM                          get the room's key, and share it with members' devices
   subetha chat devices WS | device remove WS ID   devices registered for encrypted rooms
+  subetha chat bridge …                           run an MCP bridge so a linked AI client (ChatGPT) can
+                                                  read and post in encrypted rooms (subetha chat bridge help)
 
   Search and export (spec/chat.md §10):
   subetha chat search WS QUERY… [--relevant] [--limit N] [--cursor C] [--json]

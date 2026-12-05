@@ -437,6 +437,36 @@ keeper:
    for the members that remain. Older messages stay readable with older keys. A room keeps its
    newest 50 key ids.
 
+### 5.2 Bridges
+
+A client that can't hold a device key (a remote-only MCP client) may use a **bridge**: a device of a
+member, run by someone the member trusts, that encrypts and decrypts for the client. The relay
+treats it as one more of the member's devices (§5.1) and never sees plaintext; the bridge and its
+client do. A bridge is bound to a link (a verified AI-client connection acting as an existing
+member, in one workspace) and is approved by that member:
+
+1. **Request.** The linked connection sends `POST /v1/chat/{ws}/bridges` with `device` (an Ed25519
+   device id), `endpoint` (an `https` URL, or `http` on localhost), optional `name`, and `proof`:
+   the device's signature (base64url) of `"subetha-chat-bridge-v1\n" + ws + "\n" + member handle +
+   "\n" + device + "\n" + endpoint`. The relay refuses devices that are already one of an
+   account's devices or an active bridge, and connections that aren't linked in `ws`. The answer
+   has a single-use `approval_url`, valid for 10 minutes.
+2. **Verification code.** Both sides derive `code = base32(SHA-256("subetha-chat-bridge-code-v1\n"
+   + device))[0..8]`, shown as `ABCD-EFGH`. The bridge shows it to its operator; the approval page
+   does not show it, and approval requires the member to type it.
+3. **Approval.** Only a session of the member's own account, outside an agent browser, approves,
+   with `{confirm: true, plaintext: true, verification_code}`. The device joins the member's chat
+   devices, so member clients seal room keys to it as to any device.
+4. **Use.** The bridge signs requests with its device key (subetha-req-v2). The relay acts as the
+   member, billing the link's sponsor under the connection's caps and the grant captured at
+   pairing. It allows only the chat routes a bridge needs in `ws` and the member's inbox topic
+   (else `403 bridge_chat_only`). On every request it checks the bridge, the link and the
+   connection's revocation status, and channel membership applies as usual.
+5. **Revocation.** The member, the sponsor, the connection or the bridge revokes it
+   (`DELETE /v1/chat/bridges/{id}`, `DELETE /v1/chat/{ws}/bridge`); unlinking or revoking the
+   connection does too. The device's chat-device entry and sealed keys are deleted and every
+   encrypted room it held keys for gets `rotate_after`.
+
 ## 6. Mechanisms and layered policy
 
 Each capability with abuse or cost potential is a **mechanism** in `chat-mechanisms.json`

@@ -886,6 +886,40 @@ export class WorkspaceDO extends DurableObject<Env> {
     });
   }
 
+  /**
+   * Registers a chat bridge's device for a member (chat/bridges.ts): the member approved it from
+   * its own session and the bridge proved it holds the key, so no registration proof is needed here.
+   */
+  async addBridgeDevice(actor: string, device: string, name: string): Promise<RpcResult<ChatDeviceView>> {
+    return asResult(async () => {
+      this.requireMember(actor);
+      const known = this.sql.exec("SELECT 1 FROM chat_devices WHERE account = ? AND device = ?", actor, device).toArray().length > 0;
+      if (!known && this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM chat_devices WHERE account = ?", actor).one().n >= MAX_CHAT_DEVICES) {
+        throw rpcError("conflict", `at most ${MAX_CHAT_DEVICES} devices each: remove one first`);
+      }
+      this.sql.exec("INSERT INTO chat_devices (account, device, name, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(account, device) DO UPDATE SET name = excluded.name", actor, device, name.slice(0, 80), Date.now());
+      return this.sql.exec<ChatDeviceView>("SELECT device, name, created_at FROM chat_devices WHERE account = ? AND device = ?", actor, device).one();
+    });
+  }
+
+  /**
+   * Takes a revoked bridge's device out of the key directory: its sealed keys go, and every
+   * encrypted room it held a key for rotates (the next member client to get ready makes a new key
+   * that leaves it out), because it saw those rooms' keys. Older messages stay readable to members.
+   * Works whether or not the member is still here (it may have left).
+   */
+  async removeBridgeDevice(account: string, device: string): Promise<{ rotated: string[] }> {
+    if (!this.sql.exec("SELECT 1 FROM kv WHERE k = 'info'").toArray().length) return { rotated: [] };
+    const rooms = this.sql.exec<{ room: string }>("SELECT DISTINCT room FROM room_keys WHERE account = ? AND device = ?", account, device).toArray().map((r) => r.room);
+    const now = Date.now();
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec("DELETE FROM chat_devices WHERE account = ? AND device = ?", account, device);
+      this.sql.exec("DELETE FROM room_keys WHERE account = ? AND device = ?", account, device);
+      for (const room of rooms) this.sql.exec("UPDATE rooms SET key_reset_at = ? WHERE room = ? AND encrypted = 1", now, room);
+    });
+    return { rotated: rooms };
+  }
+
   /** Whether a room is end-to-end encrypted (false for no such room). */
   async isEncrypted(room: string): Promise<boolean> {
     return !!this.room(room)?.encrypted;
@@ -2029,7 +2063,7 @@ export class WorkspaceDO extends DurableObject<Env> {
 /** A delivery that retrying won't fix (policy, balance, a 4xx). */
 class HookRefused extends Error {}
 
-export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "previewInvite" | "join" | "joinAsAgent" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "isEncrypted" | "addChatDevice" | "listChatDevices" | "removeChatDevice" | "roomKeys" | "putRoomKeys" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
+export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "previewInvite" | "join" | "joinAsAgent" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "isEncrypted" | "addChatDevice" | "listChatDevices" | "removeChatDevice" | "addBridgeDevice" | "removeBridgeDevice" | "roomKeys" | "putRoomKeys" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
   | "onChatEvent" | "unreads" | "markRead" | "setLevel" | "followThread" | "addReminder" | "listReminders" | "updateReminder" | "deleteReminder" | "remindersCalendar"
   | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms" | "searchScope"
   | "setCommand" | "deleteCommand" | "listCommands" | "resolveCommand" | "commandHandler" | "onCommandResponse"

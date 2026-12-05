@@ -23,6 +23,7 @@ import { base64urlDecode, COVERED_REQUEST_HEADERS, DEVICE_ID_RE, parseSignedHead
 import { audit } from "./accounts.ts";
 import { actorOf, requireAccount, requireAdmin, validateTransports } from "./auth.ts";
 import { attachedCredentialRevoked } from "./dba.ts";
+import { authenticateBridge } from "./chat/bridges.ts";
 import { deleteDeviceEndpoints } from "./notify.ts";
 import { sha256Hex } from "./crypto.ts";
 import { ApiError } from "./errors.ts";
@@ -89,7 +90,13 @@ export async function authenticateDevice(req: Request, env: Env, nowSec = Math.f
   const body = new Uint8Array(await req.clone().arrayBuffer());
   if (!(await ed25519Verify(id, sig, await signingInput(req, time, nonce, body)))) throw new ApiError("unauthorized", "bad device signature");
   const row = await env.DB.prepare("SELECT account_id, paused, allow_transports, deny_transports, dba_status_uri, dba_status_idx, dba_credential, dba_monthly_cap_micros, dba_expires_at FROM devices WHERE id = ? AND revoked_at IS NULL").bind(id).first<{ account_id: string; paused: number; allow_transports: string | null; deny_transports: string | null; dba_status_uri: string | null; dba_status_idx: number | null; dba_credential: string | null; dba_monthly_cap_micros: number | null; dba_expires_at: number | null }>();
-  if (!row) throw new ApiError("unauthorized", "device not enrolled");
+  if (!row) {
+    // Not an account device: maybe a chat bridge's key (chat/bridges.ts), acting for a linked member.
+    const bridge = await authenticateBridge(req, env, id);
+    if (!bridge || bridge.kind !== "device") throw new ApiError("unauthorized", "device not enrolled");
+    if (!(await accountStub(env, bridge.accountId).claimNonce(`sig:${await sha256Hex(sig)}`, 2 * SKEW_S * 1000))) throw new ApiError("unauthorized", "replayed device signature");
+    return bridge;
+  }
   if (row.paused) throw new ApiError("topic_paused", "device is paused");
   if (row.dba_status_uri !== null && row.dba_status_idx !== null) {
     let revoked: boolean;

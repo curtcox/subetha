@@ -83,13 +83,28 @@ export async function authenticateConnector(req: Request, env: Env): Promise<Pri
   if (daily <= 0) throw new ApiError("forbidden", "OAuth access (AI clients) is turned off for this account", { code: "oauth_disabled" });
   const clientId = typeof r.payload.client_id === "string" ? r.payload.client_id : undefined;
   const chatLinks = await activeChatLinks(env, accountId, r.dbaAccount, r.credentialId, clientId);
+  const checked = await grantChecker(env, auth, r, accountId);
   return {
     kind: "device", accountId, deviceId: `connector:${r.credentialId}`, transports: null, denyTransports: null,
     dba: {
-      ...dbaGrant(r, await grantChecker(env, auth, r, accountId)), service: "connector", dailySpendMicros: daily, ...clientName(r.payload.device?.name),
+      ...dbaGrant(r, checked), grants: checked.grants, service: "connector", dailySpendMicros: daily, ...clientName(r.payload.device?.name),
       ...(clientId ? { clientId } : {}), ...(chatLinks ? { chatLinks } : {}),
     },
   };
+}
+
+/**
+ * Decides one action on one topic under grants a connection held (chat/bridges.ts keeps them for
+ * the bridge it paired): the same evaluation as for the connector token itself, offline.
+ */
+export function grantsAllow(env: Env, grants: unknown, req: Request | undefined, action: string, topic?: string): boolean {
+  try {
+    // The vendored verifier's decide() (grant evaluation of an already-verified payload) isn't in its .d.ts.
+    const v = connectorAuth(env).verifier as unknown as { decide(payload: unknown, check: unknown, ctx: unknown): { allow: boolean } };
+    return v.decide({ svc: "connector", grants }, { action: `${DBA_NAMESPACE}:${action}`, resource: topic }, req ? { request: req } : {}).allow === true;
+  } catch {
+    return false;
+  }
 }
 
 /** The client's name from the token's device name ("Claude (connector)" → "Claude"). */

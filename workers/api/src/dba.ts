@@ -62,6 +62,10 @@ export interface DbaGrant {
    * on the next request.
    */
   chatLinks?: Record<string, string>;
+  /** The connection's resolved grants (MCP connector tokens): what a chat bridge it pairs is held to (chat/bridges.ts). */
+  grants?: unknown;
+  /** Set when this principal is a chat bridge acting for a linked connection (chat/bridges.ts), not the connection itself. */
+  bridge?: { id: string; workspace: string };
   allows(action: DbaAction, topic?: string): boolean;
   /** Does some grant allow one of these actions on some resource (whatever the resource)? */
   holdsAny(actions: readonly DbaAction[]): boolean;
