@@ -80,3 +80,24 @@ test("an invite link with credit takes someone new from a phone to the workspace
   await dead.goto(url);
   await expect(dead.locator("#inviteDead")).toContainText("used up");
 });
+
+test("a panel opened while the workspace loads stays open when it lands in #general", async ({ browser, request }) => {
+  const alice = await bootstrap(request, 5);
+  const ws = alice.handle;
+  expect((await request.post("/v1/chat/workspaces", { headers: auth(alice.token), data: {} })).status()).toBe(201);
+  const a = await (await browser.newContext()).newPage();
+  await a.goto("/chat/");
+  await a.locator("#token").fill(alice.token);
+  await a.locator("#tokenSignin").click();
+  // The sidebar shows before the unread counts arrive; the app goes to #general after them.
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  await a.route("**/me/unreads", async (route) => { await held; await route.continue(); });
+  await a.getByRole("link", { name: `@${ws}` }).first().click();
+  await a.locator("#inviteBtn").click();
+  await expect(a.locator("#createInvite")).toBeVisible();
+  release();
+  await expect(a).toHaveURL(new RegExp(`/chat/@${ws}/general$`));
+  await a.locator("#createInvite").click();
+  await expect(a.locator("#inviteUrl")).toHaveValue(new RegExp(`/join/@${ws}/inv_`));
+});

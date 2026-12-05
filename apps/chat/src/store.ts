@@ -276,15 +276,16 @@ export function signInWithConsole() {
 
 // ---------- navigation ----------
 
-export function navigate(r: Route | string, replaceState = false) {
+/** `keepPanel`: leave an open side panel open (the redirect from a workspace to its first room). */
+export function navigate(r: Route | string, replaceState = false, o: { keepPanel?: boolean } = {}) {
   const next = typeof r === "string" ? parseRoute(new URL(r, location.origin).pathname, new URL(r, location.origin).search) : r;
   const path = routePath(next);
   if (path !== location.pathname + location.search) history[replaceState ? "replaceState" : "pushState"](null, "", path);
-  void applyRoute(next);
+  void applyRoute(next, false, o.keepPanel);
 }
 
 let routeSeq = 0;
-async function applyRoute(r: Route, force = false) {
+async function applyRoute(r: Route, force = false, keepPanel = false) {
   const seq = ++routeSeq;
   route.value = r;
   highlight.value = r.view === "room" ? (r.reply ?? r.id ?? null) : null;
@@ -306,12 +307,13 @@ async function applyRoute(r: Route, force = false) {
       // A saved search's home (search feeds link to /chat/@ws?search=…) opens it over #general.
       const q = new URLSearchParams(location.search).get("search");
       const general = workspace.value.channels.find((c) => c.name === "general" && c.member) ?? workspace.value.channels.find((c) => c.member);
-      if (general) navigate({ view: "room", ws: r.ws, room: { channel: general.name } }, true);
+      // A panel opened while the workspace loaded (the sidebar shows first) stays open.
+      if (general) navigate({ view: "room", ws: r.ws, room: { channel: general.name } }, true, { keepPanel: true });
       else batch(() => { room.value = null; thread.value = null; });
       if (q) void runSearch(q);
       return;
     }
-    panel.value = null;
+    if (!keepPanel) panel.value = null;
     const cur = room.value;
     const fresh = force || !cur || cur.ws !== r.ws || !sameRoom(cur.room, r.room);
     if (fresh || (r.id && !cur!.messages.some((m) => m.id === r.id))) await openRoom(r.ws, r.room, r.id);
