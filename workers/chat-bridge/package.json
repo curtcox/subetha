@@ -1,0 +1,23 @@
+{
+  "name": "@subetha/chat-bridge-worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A SubEtha chat bridge as a Cloudflare Worker in your own account: one Durable Object per bridge (CHAT_BRIDGE_HOSTING_PLAN.md §6.3, docs/chat-bridge.md).",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "vitest run",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@subetha/sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.9.0",
+    "@cloudflare/workers-types": "^5.20261121.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.0",
+    "wrangler": "^4.124.0"
+  }
+}

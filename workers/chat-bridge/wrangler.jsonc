@@ -1,0 +1,19 @@
+// A SubEtha chat bridge in your own Cloudflare account (docs/chat-bridge.md, "Cloudflare").
+// `subetha chat bridge init --cloudflare` prints the deploy command, which sets these at deploy:
+//   vars     BRIDGE_RELAY, BRIDGE_WORKSPACE, BRIDGE_HANDLE, BRIDGE_ENDPOINT, BRIDGE_NAME
+//            optional: BRIDGE_CLIENTS_EPOCH (a new value forgets every connected AI client),
+//            BRIDGE_ALLOW_REDIRECT_HOSTS (comma-separated OAuth redirect hosts beyond the defaults)
+//   secrets  BRIDGE_SEED, BRIDGE_CONNECT_CODE_HASH (`subetha chat bridge cloudflare-secrets | npx wrangler secret bulk`)
+// No other bindings: the Worker reaches only the relay, and nothing it stores is plaintext.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "subetha-chat-bridge",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-11-01",
+  "workers_dev": true,
+  // One Durable Object per bridge: its one instance is the only writer of the bridge's state.
+  "durable_objects": { "bindings": [{ "name": "BRIDGE", "class_name": "ChatBridgeObject" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ChatBridgeObject"] }],
+  // Off, so request details stay out of Cloudflare's log store (the bridge itself logs nothing).
+  "observability": { "enabled": false }
+}
