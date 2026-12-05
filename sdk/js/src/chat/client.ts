@@ -23,11 +23,16 @@ export interface ChatMember {
 export interface ChatChannel {
   name: string; topic: string; private: boolean; description: string; topic_line: string; guidelines: string;
   created_by: string | null; created_at: number; archived: boolean; member: boolean; member_count: number;
-  /** End-to-end encrypted (spec/chat.md §5): fixed at creation; such channels are private. */
+  /** End-to-end encrypted (spec/chat.md §5); such channels are private. The owner can turn it on or off. */
   encrypted?: boolean;
+  /** When encryption was last turned on or off after creation, and by whom (handle); null if never. */
+  encryption_changed_at?: number | null;
+  encryption_changed_by?: string | null;
   /** Mechanisms the channel enabled with consent: joining means accepting them. */
   opt_ins?: string[];
 }
+/** What a channel update changed in its privacy or encryption. */
+export interface ChatChannelChange { private?: boolean; encrypted?: boolean; feeds_revoked?: number; webhooks_disabled?: number }
 export interface ChatDm { id: string; topic: string; members: string[]; created_at: number; encrypted?: boolean }
 /** A device registered for encrypted rooms (spec/chat.md §5.1). */
 export interface ChatDevice { device: string; name: string; created_at: number }
@@ -38,6 +43,8 @@ export interface ChatRoomKeys {
   rotate_after: number | null;
   keys: (WrappedKey & { by: string | null; created_at: number })[];
   members: { handle: string; devices: { device: string; name: string; kids: string[] }[] }[];
+  /** false when the room's encryption was turned off: these keys only read its encrypted history. */
+  encrypted?: false;
 }
 export interface ChatInvite {
   id: string; role: ChatRole; kind: string; max_uses: number | null; uses: number; expires: number | null; created_by: string | null; created_at: number; revoked: boolean;
@@ -250,13 +257,18 @@ export class ChatClient {
 
   // channels
   channels(ws: string) { return this.t.request<{ channels: ChatChannel[] }>("GET", `/v1/chat/${wsSeg(ws)}/channels`); }
-  /** `encrypted`: end-to-end encrypted (spec/chat.md §5), and so private; fixed at creation. */
+  /** `encrypted`: end-to-end encrypted (spec/chat.md §5), and so private; the owner can change it later (`updateChannel`). */
   createChannel(ws: string, o: { name: string; private?: boolean; encrypted?: boolean; description?: string; topic_line?: string; guidelines?: string }) {
     return this.t.request<ChatChannel>("POST", `/v1/chat/${wsSeg(ws)}/channels`, o);
   }
   channel(ws: string, name: string) { return this.t.request<ChatChannel>("GET", roomPath(ws, { channel: name })); }
-  updateChannel(ws: string, name: string, patch: { description?: string; topic_line?: string; guidelines?: string; archived?: boolean }) {
-    return this.t.request<ChatChannel>("PATCH", roomPath(ws, { channel: name }), patch);
+  /**
+   * Changes a channel: its creator or an admin. `private` and `encrypted` change who can see and
+   * read it (docs/chat-privacy.md); turning encryption on also makes it private and turns off its
+   * feeds and webhooks, and `changed` says what changed.
+   */
+  updateChannel(ws: string, name: string, patch: { description?: string; topic_line?: string; guidelines?: string; archived?: boolean; private?: boolean; encrypted?: boolean }) {
+    return this.t.request<ChatChannel & { changed?: ChatChannelChange }>("PATCH", roomPath(ws, { channel: name }), patch);
   }
   deleteChannel(ws: string, name: string) { return this.t.request<{ deleted: true }>("DELETE", roomPath(ws, { channel: name })); }
   channelMembers(ws: string, name: string) { return this.t.request<{ members: { handle: string; role: ChatRole; kind: string; joined_at: number }[] }>("GET", `${roomPath(ws, { channel: name })}/members`); }

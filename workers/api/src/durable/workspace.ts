@@ -63,11 +63,31 @@ export interface RoomRecord {
 export interface ChannelView {
   name: string; topic: string; private: boolean; description: string; topic_line: string; guidelines: string;
   created_by: string | null; created_at: number; archived: boolean; member: boolean; member_count: number;
-  /** End-to-end encrypted (spec/chat.md §5): fixed at creation; such channels are private. */
+  /** End-to-end encrypted (spec/chat.md §5); such channels are private. The owner can change it. */
   encrypted: boolean;
+  /** When encryption was last turned on or off after creation, and by whom (handle); null if never. */
+  encryption_changed_at: number | null;
+  encryption_changed_by: string | null;
   /** Mechanisms this channel enabled with consent: joining means accepting them (spec/chat.md §6). */
   opt_ins: string[];
 }
+/** What a channel update changed in its privacy or encryption (PATCH …/channels/{c}). */
+export interface ChannelChange { private?: boolean; encrypted?: boolean; feeds_revoked?: number; webhooks_disabled?: number }
+
+/** The `system` message announcing a privacy or encryption change (docs/chat-privacy.md). */
+export function channelChangeNotice(by: string, c: ChannelChange, wasPrivate: boolean, docs = "/docs/chat-privacy"): string {
+  const parts: string[] = [];
+  if (c.encrypted === true) {
+    parts.push(`@${by} turned on end-to-end encryption.${wasPrivate ? "" : " The channel is now private: only its members can see it."} From now on messages are encrypted on members' devices and the relay stores only ciphertext. Earlier messages stay as they were: stored in the clear. Search, link previews, feeds, webhooks and commands are off here.`);
+    if (c.feeds_revoked || c.webhooks_disabled) parts.push(`Turned off: ${[c.feeds_revoked ? `${c.feeds_revoked} feed${c.feeds_revoked === 1 ? "" : "s"}` : "", c.webhooks_disabled ? `${c.webhooks_disabled} webhook${c.webhooks_disabled === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}.`);
+  } else if (c.encrypted === false) {
+    parts.push(`@${by} turned off end-to-end encryption. From now on messages are sent in the clear: the relay can read and store them. Messages sent while it was encrypted stay encrypted, readable only on members' devices.`);
+  }
+  if (c.private === true && c.encrypted !== true) parts.push(`@${by} made this channel private: only its members can see it, read it and add people.`);
+  if (c.private === false) parts.push(`@${by} made this channel public: everyone in the workspace can find it, join it and read its history, including what was posted while it was private.`);
+  return `${parts.join(" ")} Details: ${docs}`;
+}
+
 /** One mechanism as a member sees it in a workspace or channel (GET …/policy). */
 export interface MechanismView {
   id: string; title: string; description: string; risk: string; default: MechanismState; consent: "member" | "unanimous";
@@ -87,7 +107,7 @@ export interface EmojiRecord { name: string; file_id: string; file_name: string;
 export const MAX_EMOJI = 500;
 export interface InviteView { id: string; role: ChatRole; kind: MemberKind; max_uses: number | null; uses: number; expires: number | null; created_by: string | null; created_at: number; revoked: boolean; state: InviteState; credit_usd_micros: number }
 
-type RoomRow = { room: string; kind: "channel" | "dm"; name: string | null; private: number; description: string; topic_line: string; guidelines: string; created_by: string; created_at: number; archived: number; encrypted: number; key_reset_at: number | null };
+type RoomRow = { room: string; kind: "channel" | "dm"; name: string | null; private: number; description: string; topic_line: string; guidelines: string; created_by: string; created_at: number; archived: number; encrypted: number; key_reset_at: number | null; encryption_changed_at: number | null; encryption_changed_by: string | null };
 type MemberRow = { account: string; handle: string; name: string | null; role: ChatRole; kind: MemberKind; agent: string | null; joined_at: number };
 type InviteRow = { id: string; hash: string; role: ChatRole; kind: MemberKind; max_uses: number | null; uses: number; expires: number | null; created_by: string; created_at: number; revoked: number; fund_micros: number; settled: number };
 
@@ -129,6 +149,11 @@ export class WorkspaceDO extends DurableObject<Env> {
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('rooms') WHERE name = 'encrypted'").toArray().length) {
       this.sql.exec("ALTER TABLE rooms ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0");
       this.sql.exec("ALTER TABLE rooms ADD COLUMN key_reset_at INTEGER");
+    }
+    // A channel's owner can turn encryption on or off after creation: when, and who.
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('rooms') WHERE name = 'encryption_changed_at'").toArray().length) {
+      this.sql.exec("ALTER TABLE rooms ADD COLUMN encryption_changed_at INTEGER");
+      this.sql.exec("ALTER TABLE rooms ADD COLUMN encryption_changed_by TEXT");
     }
   }
 
@@ -243,6 +268,8 @@ export class WorkspaceDO extends DurableObject<Env> {
       name: r.name!, topic: this.topicOf(r.room), private: !!r.private, description: r.description, topic_line: r.topic_line, guidelines: r.guidelines,
       created_by: this.member(r.created_by)?.handle ?? null, created_at: r.created_at, archived: !!r.archived,
       member: this.inRoom(r.room, actor.account), member_count: count, encrypted: !!r.encrypted, opt_ins: this.optIns(r.room).map((o) => o.id),
+      encryption_changed_at: r.encryption_changed_at ?? null,
+      encryption_changed_by: r.encryption_changed_by ? this.member(r.encryption_changed_by)?.handle ?? null : null,
     };
   }
 
@@ -706,25 +733,69 @@ export class WorkspaceDO extends DurableObject<Env> {
     });
   }
 
-  /** Channel resources (description, topic line, guidelines) and archiving: its creator or an admin. */
-  async updateChannel(actor: string, name: string, patch: { description?: unknown; topic_line?: unknown; guidelines?: unknown; archived?: unknown; private?: unknown }): Promise<RpcResult<ChannelView>> {
+  /**
+   * Channel resources (description, topic line, guidelines), archiving, privacy and end-to-end
+   * encryption: its creator (the channel's owner) or an admin. Privacy and encryption changes are
+   * announced in the channel (docs/chat-privacy.md says what each means and what changing it does):
+   * - turning encryption on makes the channel private, turns off its feeds and webhooks, and makes
+   *   the next member client make a new key for the current members; earlier messages stay as they
+   *   were (in the clear on the relay);
+   * - turning it off keeps the room's sealed keys so members can still read the encrypted history;
+   *   new messages are in the clear;
+   * - an encrypted channel stays private, and #general's privacy and encryption don't change.
+   */
+  async updateChannel(actor: string, name: string, patch: { description?: unknown; topic_line?: unknown; guidelines?: unknown; archived?: unknown; private?: unknown; encrypted?: unknown }): Promise<RpcResult<ChannelView & { changed?: ChannelChange }>> {
     return asResult(async () => {
       const me = this.requireMember(actor);
       const r = this.visibleChannel(me, name);
       if (r.created_by !== actor && !ADMIN.has(me.role)) throw rpcError("forbidden", "only the channel's creator or an admin can change it");
-      if (patch.private !== undefined && patch.private !== !!r.private) throw rpcError("bad_request", "a channel's privacy is fixed when it is created");
-      if ((patch as { encrypted?: unknown }).encrypted !== undefined && (patch as { encrypted?: unknown }).encrypted !== !!r.encrypted) throw rpcError("bad_request", "whether a channel is encrypted is fixed when it is created");
       if (patch.archived !== undefined && typeof patch.archived !== "boolean") throw rpcError("bad_request", "archived must be a boolean");
+      if (patch.private !== undefined && typeof patch.private !== "boolean") throw rpcError("bad_request", "private must be a boolean");
+      if (patch.encrypted !== undefined && typeof patch.encrypted !== "boolean") throw rpcError("bad_request", "encrypted must be a boolean");
       if (patch.archived === true && r.room === "c_general") throw rpcError("forbidden", "#general can't be archived");
+      const wasPrivate = !!r.private, wasEncrypted = !!r.encrypted;
+      const encrypted = patch.encrypted === undefined ? wasEncrypted : patch.encrypted;
+      // Turning encryption on makes the channel private unless the request says otherwise (which it can't).
+      const priv = patch.private === undefined ? (encrypted && !wasEncrypted ? true : wasPrivate) : patch.private;
+      if (encrypted && !priv) throw rpcError("bad_request", wasEncrypted && patch.encrypted === undefined ? "an encrypted channel is private: turn encryption off first (\"encrypted\": false)" : "an encrypted channel is private", { code: "encrypted_is_private" });
+      if (r.room === "c_general" && (priv !== wasPrivate || encrypted !== wasEncrypted)) throw rpcError("forbidden", "#general is everyone's channel: its privacy and encryption don't change");
       const next = {
         description: patch.description === undefined ? r.description : text("description", patch.description),
         topic_line: patch.topic_line === undefined ? r.topic_line : text("topic_line", patch.topic_line),
         guidelines: patch.guidelines === undefined ? r.guidelines : text("guidelines", patch.guidelines),
         archived: patch.archived === undefined ? r.archived : patch.archived ? 1 : 0,
       };
-      this.sql.exec("UPDATE rooms SET description = ?, topic_line = ?, guidelines = ?, archived = ? WHERE room = ?", next.description, next.topic_line, next.guidelines, next.archived, r.room);
-      if (next.archived !== r.archived) await this.syncRoom(r.room);
-      return this.channelView(me, this.room(r.room)!);
+      const now = Date.now();
+      const changed: ChannelChange = {};
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("UPDATE rooms SET description = ?, topic_line = ?, guidelines = ?, archived = ? WHERE room = ?", next.description, next.topic_line, next.guidelines, next.archived, r.room);
+        if (priv !== wasPrivate) {
+          this.sql.exec("UPDATE rooms SET private = ? WHERE room = ?", priv ? 1 : 0, r.room);
+          changed.private = priv;
+        }
+        if (encrypted !== wasEncrypted) {
+          changed.encrypted = encrypted;
+          if (encrypted) {
+            // The next member client to open the room makes a new key for the members now in it;
+            // copies sealed to anyone else (from an earlier encrypted period) go.
+            this.sql.exec("UPDATE rooms SET encrypted = 1, key_reset_at = ?, encryption_changed_at = ?, encryption_changed_by = ? WHERE room = ?", now, now, actor, r.room);
+            this.sql.exec("DELETE FROM room_keys WHERE room = ? AND account NOT IN (SELECT account FROM room_members WHERE room = ?)", r.room, r.room);
+            // The relay can't read what feeds and webhooks would carry: they stop.
+            changed.feeds_revoked = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM feeds WHERE room = ? AND revoked = 0", r.room).one().n;
+            this.sql.exec("UPDATE feeds SET revoked = 1 WHERE room = ? AND revoked = 0", r.room);
+            changed.webhooks_disabled = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM webhooks WHERE room = ? AND disabled = 0", r.room).one().n;
+            this.sql.exec("UPDATE webhooks SET disabled = 1 WHERE room = ?", r.room);
+            this.sql.exec("DELETE FROM hook_queue WHERE hook IN (SELECT id FROM webhooks WHERE room = ?)", r.room);
+          } else {
+            // Members keep reading the encrypted history with the keys they were sealed; no new key is made.
+            this.sql.exec("UPDATE rooms SET encrypted = 0, key_reset_at = NULL, encryption_changed_at = ?, encryption_changed_by = ? WHERE room = ?", now, actor, r.room);
+          }
+        }
+      });
+      if (next.archived !== r.archived || changed.private !== undefined || changed.encrypted !== undefined) await this.syncRoom(r.room);
+      if (changed.private !== undefined || changed.encrypted !== undefined) await this.announce(r.room, channelChangeNotice(me.handle, changed, wasPrivate, `${this.env.BASE_URL}/docs/chat-privacy`), ["chat", "settings"]);
+      const view = this.channelView(me, this.room(r.room)!);
+      return Object.keys(changed).length ? { ...view, changed } : view;
     });
   }
 
@@ -798,7 +869,8 @@ export class WorkspaceDO extends DurableObject<Env> {
       this.ctx.storage.transactionSync(() => {
         this.sql.exec("DELETE FROM room_members WHERE room = ? AND account = ?", r.room, who.account);
         // Their copies of the key go, and the next key the members make leaves them out.
-        if (r.encrypted) { forgetRoomKeys(this.sql, r.room, who.account); this.sql.exec("UPDATE rooms SET key_reset_at = ? WHERE room = ?", Date.now(), r.room); }
+        forgetRoomKeys(this.sql, r.room, who.account);
+        if (r.encrypted) this.sql.exec("UPDATE rooms SET key_reset_at = ? WHERE room = ?", Date.now(), r.room);
       });
       await this.syncRoom(r.room);
       return { removed: true as const };
@@ -929,7 +1001,8 @@ export class WorkspaceDO extends DurableObject<Env> {
   private encryptedRoom(me: MemberRecord, room: string): RoomRow {
     const r = this.room(room);
     if (!r || !this.inRoom(room, me.account)) throw rpcError("not_found", room.startsWith("c_") ? `no channel #${room.slice(2)}` : "no such DM");
-    if (!r.encrypted) throw rpcError("bad_request", "this room isn't end-to-end encrypted");
+    // A room whose encryption was turned off keeps its keys, for reading its encrypted history.
+    if (!r.encrypted && r.encryption_changed_at === null) throw rpcError("bad_request", "this room isn't end-to-end encrypted");
     return r;
   }
 
@@ -949,7 +1022,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       const members = new Map<string, RoomKeysView["members"][number]>();
       for (const h of this.sql.exec<{ handle: string }>("SELECT m.handle FROM room_members rm JOIN members m ON m.account = rm.account WHERE rm.room = ? ORDER BY m.handle", r.room).toArray()) members.set(h.handle, { handle: h.handle, devices: [] });
       for (const d of devs) members.get(d.handle)?.devices.push({ device: d.device, name: d.name, kids: held.get(d.device) ?? [] });
-      return { room: r.room, topic: this.topicOf(r.room), rotate_after: r.key_reset_at, keys, members: [...members.values()] };
+      return { room: r.room, topic: this.topicOf(r.room), rotate_after: r.key_reset_at, keys, members: [...members.values()], ...(r.encrypted ? {} : { encrypted: false }) };
     });
   }
 
@@ -1359,6 +1432,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       const bot = this.member(w.bot);
       if (!r || !bot) throw rpcError("not_found", r ? "no_service" : "channel_not_found");
       if (r.archived) throw rpcError("topic_paused", "channel_is_archived");
+      if (r.encrypted) throw rpcError("encryption_required", "channel_is_encrypted");
       await this.need("incoming_webhooks", w.created_by, r.room);
       this.sql.exec("UPDATE webhooks SET last_at = ? WHERE id = ?", Math.floor(Date.now() / 1000), w.id);
       return { id: w.id, workspace: this.info().workspace, topic: this.topicOf(r.room), channel: r.name!, bot: { account: bot.account, handle: bot.handle } };
@@ -1367,7 +1441,7 @@ export class WorkspaceDO extends DurableObject<Env> {
 
   /** Queues a post or reply for the channel's outgoing webhooks it matches, then delivers what's due. */
   private async queueOutgoing(a: ChatActivity, r: RoomRow) {
-    if (r.kind !== "channel" || a.message === undefined) return;
+    if (r.kind !== "channel" || a.message === undefined || r.encrypted) return;
     const hooks = this.sql.exec<WebhookRow>("SELECT * FROM webhooks WHERE room = ? AND direction = 'outgoing' AND disabled = 0", r.room).toArray();
     if (!hooks.length) return;
     // Bots don't trigger outgoing webhooks (as on Slack, so answers can't loop); nor do messages that opt out.
@@ -1512,13 +1586,13 @@ export class WorkspaceDO extends DurableObject<Env> {
     else await this.syncRoomsFor(null);
   }
   /** Posts a relay `system` event in a channel (policy changes), paid by the owner. */
-  private async announce(room: string, message: string) {
+  private async announce(room: string, message: string, tags: string[] = ["chat", "policy"]) {
     if (!this.room(room)) return;
     const owner = this.info().owner;
     const caller: Caller = { accountId: owner, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
     const topic = this.topicOf(room);
     const r = await topicStub(this.env, topic).publish({
-      envelope: { topic, message, content_type: "text/plain", tags: ["chat", "policy"], chat: { v: 1, kind: "system" } } as Envelope,
+      envelope: { topic, message, content_type: "text/plain", tags, chat: { v: 1, kind: "system" } } as Envelope,
       caller, autoCreateOwner: null, chatSystem: true, idempotencyKey: null, bodyHash: "", dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null },
     });
     if (!r.ok) console.error("chat announce", topic, r.error);

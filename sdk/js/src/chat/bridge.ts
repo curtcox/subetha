@@ -182,7 +182,8 @@ export class ChatBridge {
   private readonly now: () => number;
   private readonly codes = new Map<string, { client_id: string; redirect_uri: string; challenge: string; expires: number }>();
   private failures: number[] = [];
-  private readonly encrypted = new Map<string, boolean>();
+  /** Whether each room is encrypted, for a minute: its owner can turn encryption on or off. */
+  private readonly encrypted = new Map<string, { v: boolean; at: number }>();
 
   private constructor(state: ChatBridgeState, store: ChatBridgeStore, device: DeviceKey, o: ChatBridgeOptions) {
     this.state = state;
@@ -520,7 +521,7 @@ export class ChatBridge {
   private async isEncrypted(room: ChatRoom): Promise<boolean> {
     const k = "channel" in room ? `c_${room.channel}` : `d_${room.dm}`;
     const known = this.encrypted.get(k);
-    if (known !== undefined) return known;
+    if (known && known.at + 60_000 > this.now()) return known.v;
     let v: boolean;
     if ("channel" in room) v = !!(await this.chat.channel(this.state.workspace, room.channel)).encrypted;
     else {
@@ -528,7 +529,7 @@ export class ChatBridge {
       if (!d) throw new ToolError("not_found", "no such DM");
       v = !!d.encrypted;
     }
-    this.encrypted.set(k, v);
+    this.encrypted.set(k, { v, at: this.now() });
     return v;
   }
 
@@ -584,6 +585,23 @@ export class ChatBridge {
   }
 
   // ---------------------------------------------------------------- writing
+  /**
+   * The relay refused a post because the room's encryption changed since this bridge looked:
+   * nothing was sent. Forget what it knew and say what a retry would do (in the clear, after
+   * encryption was turned off: the model should ask its user first).
+   */
+  private async encryptionChanged(room: ChatRoom, rid: string | null, e: unknown, sentClear: boolean): Promise<never> {
+    const msg = e instanceof Error ? e.message : String(e);
+    const turnedOn = sentClear && (e as { code?: string }).code === "encryption_required";
+    const turnedOff = !sentClear && /isn't end-to-end encrypted/.test(msg);
+    if (!turnedOn && !turnedOff) throw e;
+    this.encrypted.delete("channel" in room ? `c_${room.channel}` : `d_${room.dm}`);
+    if (rid && this.state.sent[rid] && !this.state.sent[rid]!.id) { delete this.state.sent[rid]; await this.save(); }
+    throw new ToolError("encryption_changed", turnedOn
+      ? "This room was just made end-to-end encrypted. Nothing was sent. Retry to send it encrypted."
+      : "End-to-end encryption was just turned off in this room. Nothing was sent. If you retry, the message goes out in the clear and the relay can read it: ask your user before you do.", { encrypted: turnedOn, next: "chat_status" });
+  }
+
   private async post(room: ChatRoom, a: Args, o: { thread?: string; broadcast?: boolean } = {}): Promise<Record<string, unknown>> {
     const message = typeof a.message === "string" ? a.message : "";
     if (!message.trim()) throw new ToolError("bad_request", "message is required");
@@ -608,11 +626,13 @@ export class ChatBridge {
         if (rid) { this.state.sent[rid] = { hash, room, envelope: env, at: this.now() }; await this.save(); }
       }
       // The event carries its own id: re-sending it is answered with the stored message, once.
-      stored = await this.chat.postEnvelope(this.state.workspace, room, env);
+      try { stored = await this.chat.postEnvelope(this.state.workspace, room, env); } catch (e) { return await this.encryptionChanged(room, rid, e, false); }
     } else {
       if (prev) retried = true;
       else if (rid) { this.state.sent[rid] = { hash, room, at: this.now() }; await this.save(); }
-      stored = await this.chat.post(this.state.workspace, room, message, { ...(o.thread ? { thread: o.thread, broadcast: o.broadcast } : {}), ...(rid ? { idempotencyKey: `bridge-${rid}` } : {}) });
+      try {
+        stored = await this.chat.post(this.state.workspace, room, message, { ...(o.thread ? { thread: o.thread, broadcast: o.broadcast } : {}), ...(rid ? { idempotencyKey: `bridge-${rid}` } : {}) });
+      } catch (e) { return await this.encryptionChanged(room, rid, e, true); }
     }
     if (rid) { this.state.sent[rid] = { ...this.state.sent[rid]!, id: stored.id }; await this.save(); }
     const chat = stored.chat as Record<string, unknown> | undefined;

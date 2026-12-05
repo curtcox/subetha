@@ -347,7 +347,11 @@ A channel or DM can be **end-to-end encrypted**, chosen when it's made
 (`POST /v1/chat/{ws}/channels {"name": "board", "encrypted": true}`, `POST …/dms {"members": [...],
 "encrypted": true}`, `subetha chat channel create acme board --encrypted`, or the checkbox in the
 app). Encrypted channels are private, and an encrypted DM is a separate room from the plain DM
-with the same people. The relay stores and delivers only ciphertext: message text, titles,
+with the same people. A channel's owner (its creator) or an admin can change its privacy and
+encryption later: **⚙** in the channel's header, or `PATCH …/channels/{c}` with `private` and
+`encrypted`. [Channel privacy and encryption](chat-privacy.md) explains what each setting means
+(visible to whom, encrypted to whom) and exactly what changing it does to earlier messages, keys,
+feeds and webhooks. The relay stores and delivers only ciphertext: message text, titles,
 attachments and actions are encrypted in the member's client (XChaCha20-Poly1305 under the room's
 key, README §5); who posted, when, the thread, reactions and mentions stay readable so that
 threads, unread counts and notifications still work.

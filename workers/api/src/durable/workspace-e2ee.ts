@@ -28,6 +28,8 @@ export interface RoomKeysView {
   keys: RoomKeyView[];
   /** Every member's devices and the key ids each already holds: whom to seal a key to. */
   members: { handle: string; devices: { device: string; name: string; kids: string[] }[] }[];
+  /** false when the room's encryption was turned off: the keys only read its encrypted history. */
+  encrypted?: false;
 }
 
 /** What a device signs to show the member holds its key: the domain, workspace, account and device id, each on a line. */

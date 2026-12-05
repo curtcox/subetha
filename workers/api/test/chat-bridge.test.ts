@@ -338,6 +338,33 @@ describe("chat bridges: ChatGPT as Dot in an encrypted room", () => {
     expect((await call(s.dot.token, "GET", "/v1/chat/bridges")).body.bridges[0].status).toBe("revoked");
   });
 
+  it("follows the room's encryption being turned off and on, sending nothing the wrong way", async () => {
+    const ws = "cbr5";
+    const s = await scene(ws);
+    const { bridge, connectCode } = await newBridge(ws, s.dot.handle);
+    await pairAndApprove(ws, s, bridge);
+    expect(await s.curtE2ee.ready({ channel: "team" })).not.toBeNull();
+    const token = await connectClient(bridge, connectCode);
+    expect((await btool(bridge, token, "chat_post", { channel: "team", message: "encrypted first", request_id: "r1" })).encrypted).toBe(true);
+
+    // Curt turns encryption off: the bridge's next post is refused, not sent in the clear behind anyone's back.
+    expect((await call(s.curt.token, "PATCH", `/v1/chat/${ws}/channels/team`, { encrypted: false })).status).toBe(200);
+    const off = await bridgeTool(bridge, token, "chat_post", { channel: "team", message: "would be plain", request_id: "r2" });
+    expect(off).toMatchObject({ isError: true, data: { error: "encryption_changed", encrypted: false } });
+    expect(JSON.stringify(off.data)).toContain("ask your user");
+    // Asked and answered: the retry goes out in the clear.
+    expect((await btool(bridge, token, "chat_post", { channel: "team", message: "would be plain", request_id: "r2" })).encrypted).toBe(false);
+
+    // Back on: refused in the clear, then encrypted once a member's client has made and shared the new key.
+    expect((await call(s.curt.token, "PATCH", `/v1/chat/${ws}/channels/team`, { encrypted: true })).status).toBe(200);
+    const on = await bridgeTool(bridge, token, "chat_post", { channel: "team", message: "now encrypted again", request_id: "r3" });
+    expect(on).toMatchObject({ isError: true, data: { error: "encryption_changed", encrypted: true } });
+    expect(await s.curtE2ee.ready({ channel: "team" })).not.toBeNull();
+    expect((await btool(bridge, token, "chat_post", { channel: "team", message: "now encrypted again", request_id: "r3" })).encrypted).toBe(true);
+    const hist = (await s.curtChat.history(ws, { channel: "team" }, { limit: 20 })).messages;
+    expect(hist.filter((m) => m.kind === "post").map((m) => m.enc !== undefined)).toEqual([true, false, true]);
+  });
+
   it("refuses a device key that is already an account device or another bridge's", async () => {
     const ws = "cbr4";
     const s = await scene(ws);

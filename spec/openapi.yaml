@@ -3656,20 +3656,28 @@ paths:
     patch:
       tags: [chat]
       operationId: chatUpdateChannel
-      summary: Change a channel's resources or archive it
+      summary: Change a channel's resources, privacy or encryption, or archive it
       description: |
-        The creator or an admin. An archived channel can be read but not posted to.
+        The creator (the channel's owner) or an admin. An archived channel can be read but not
+        posted to. `private` and `encrypted` change who can see and read the channel
+        (docs/chat-privacy.md, spec/chat.md §5): turning encryption on also makes it private,
+        revokes its feeds, turns off its webhooks and has the next member client make a new room
+        key, while earlier messages stay in the clear. Turning it off keeps the sealed keys for
+        reading the encrypted history. An encrypted channel can't be public (`400` with
+        `code: encrypted_is_private`); #general's privacy and encryption don't change (`403`). A
+        privacy or encryption change is announced in the channel as a `system` message tagged
+        `settings`, and the answer carries `changed`.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, properties: { description: { type: string }, topic_line: { type: string }, guidelines: { type: string }, archived: { type: boolean } } }
+            schema: { type: object, properties: { description: { type: string }, topic_line: { type: string }, guidelines: { type: string }, archived: { type: boolean }, private: { type: boolean }, encrypted: { type: boolean } } }
       responses:
         "200":
-          description: The channel.
+          description: The channel, and what changed in its privacy or encryption.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ChatChannel" }
+              schema: { allOf: [ { $ref: "#/components/schemas/ChatChannel" }, { type: object, properties: { changed: { type: object, properties: { private: { type: boolean }, encrypted: { type: boolean }, feeds_revoked: { type: integer }, webhooks_disabled: { type: integer } } } } } ] }
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
@@ -5920,7 +5928,9 @@ components:
         archived: { type: boolean }
         member: { type: boolean, description: You joined it. }
         member_count: { type: integer, description: Members who can read it. }
-        encrypted: { type: boolean, description: "End-to-end encrypted (spec/chat.md §5)." }
+        encrypted: { type: boolean, description: "End-to-end encrypted (spec/chat.md §5). Its owner or an admin can change it." }
+        encryption_changed_at: { type: [integer, "null"], description: "When encryption was last turned on or off after creation (ms)." }
+        encryption_changed_by: { type: [string, "null"], description: "Who did (handle)." }
         opt_ins: { type: array, items: { type: string }, description: "Mechanisms the channel enabled with consent: joining means accepting them (spec/chat.md §6)." }
     ChatDm:
       type: object

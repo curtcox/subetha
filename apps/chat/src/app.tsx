@@ -11,6 +11,7 @@ import { formatDuration, formatSize, kindOf, relayFile, thumbUrl, type PreparedA
 import { EmojiPicker } from "./picker.tsx";
 import { InvitePanel, JoinPage } from "./invite.tsx";
 import { AloneInChannel, ChannelMembersPanel } from "./members.tsx";
+import { ChannelSettingsPanel, DocLink, EncryptionOffNotice, PrivacyBadge } from "./privacy.tsx";
 import { authorName, dayOf, groupsWith } from "./messages.ts";
 import { routePath } from "./route.ts";
 import * as S from "./store.ts";
@@ -63,7 +64,7 @@ function Shell() {
       <a class="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to the conversation</a>
       <Sidebar />
       <main class="main" id="main" tabIndex={-1}>
-        {r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.panel.value === "policy" ? <PolicyPanel /> : S.panel.value === "integrations" ? <IntegrationsPanel /> : S.panel.value === "search" ? <SearchPanel /> : S.panel.value === "invite" ? <InvitePanel /> : S.panel.value === "members" ? <ChannelMembersPanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
+        {r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.panel.value === "policy" ? <PolicyPanel /> : S.panel.value === "integrations" ? <IntegrationsPanel /> : S.panel.value === "search" ? <SearchPanel /> : S.panel.value === "invite" ? <InvitePanel /> : S.panel.value === "members" ? <ChannelMembersPanel /> : S.panel.value === "settings" ? <ChannelSettingsPanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
       </main>
       {showThread && <ThreadPane />}
     </div>
@@ -168,7 +169,8 @@ function NewChannel({ done }: { done: () => void }) {
     <form class="side-form" onSubmit={async (e) => { e.preventDefault(); await S.createChannel({ name, private: priv || enc, encrypted: enc }); done(); }}>
       <input aria-label="Channel name" placeholder="channel-name" value={name} onInput={(e) => setName(e.currentTarget.value)} required pattern="#?[a-zA-Z][a-zA-Z0-9_-]*" />
       <label class="check"><input type="checkbox" checked={priv || enc} disabled={enc} onChange={(e) => setPriv(e.currentTarget.checked)} /> Private</label>
-      <label class="check" title="Only members' devices can read it. Search, feeds, webhooks, commands and link previews are off there, and it can't be changed later."><input id="newChannelEncrypted" type="checkbox" checked={enc} onChange={(e) => setEnc(e.currentTarget.checked)} /> End-to-end encrypted</label>
+      <label class="check" title="Only members' devices can read it; the relay stores only ciphertext. Search, feeds, webhooks, commands and link previews are off there. Its owner can change this later."><input id="newChannelEncrypted" type="checkbox" checked={enc} onChange={(e) => setEnc(e.currentTarget.checked)} /> End-to-end encrypted</label>
+      <DocLink section="at-a-glance" id="newChannelPrivacyHelp">Public, private or encrypted: who can see and read it?</DocLink>
       <button type="submit" class="small">Create</button>
     </form>
   );
@@ -182,6 +184,7 @@ function NewDm({ done }: { done: () => void }) {
     <form class="side-form" onSubmit={async (e) => { e.preventDefault(); await S.openDm(who.split(/[\s,]+/), { encrypted: enc }); done(); }}>
       <input aria-label="Handles" placeholder="@alice, @bob" value={who} onInput={(e) => setWho(e.currentTarget.value)} list="member-handles" required />
       <label class="check"><input id="newDmEncrypted" type="checkbox" checked={enc} onChange={(e) => setEnc(e.currentTarget.checked)} /> End-to-end encrypted</label>
+      <DocLink section="encrypted-direct-messages">What does that mean?</DocLink>
       <datalist id="member-handles">{w.members.filter((m) => m.handle !== w.you.handle).map((m) => <option key={m.handle} value={m.handle} />)}</datalist>
       <button type="submit" class="small">Open</button>
     </form>
@@ -306,7 +309,7 @@ function RoomPane() {
     <div class="room">
       <header class="room-head">
         <h2 id="roomTitle">{title}</h2>
-        {encrypted && <span class="badge e2ee" id="e2eeBadge" title="End-to-end encrypted: only members' devices can read it. Search, feeds, webhooks, commands and link previews are off here.">End-to-end encrypted</span>}
+        {ch ? <PrivacyBadge ch={ch} /> : encrypted && <DocLink section="encrypted-direct-messages" id="e2eeBadge"><span class="badge e2ee" title="End-to-end encrypted: only members' devices can read it. Click for details.">End-to-end encrypted</span></DocLink>}
         {ch?.topic_line && <span class="muted topic-line">{ch.topic_line}</span>}
         <span class="spacer" />
         {ch && (joined
@@ -314,6 +317,7 @@ function RoomPane() {
           : <span class="muted small">{ch.member_count} {ch.member_count === 1 ? "member" : "members"}</span>)}
         {joined && <LevelPicker />}
         {joined && isChannel && <button class={`link small${ch?.opt_ins?.length ? " opt" : ""}`} id="roomPolicyBtn" title={ch?.opt_ins?.length ? `Opt-ins here: ${ch.opt_ins.join(", ")}` : "What's allowed in this channel"} onClick={() => S.openPanel("policy")}>🛡{ch?.opt_ins?.length ? ` ${ch.opt_ins.length}` : ""}</button>}
+        {joined && isChannel && <button class={`link small${S.panel.value === "settings" ? " on" : ""}`} id="roomSettingsBtn" title="Privacy and encryption: who can see and read this channel" aria-label="Privacy and encryption settings" onClick={() => S.openPanel("settings")}>⚙</button>}
         {joined && !encrypted && <button class="link small" id="roomIntegrationsBtn" title="Feeds and webhooks" aria-label="Feeds and webhooks" onClick={() => S.openPanel("integrations")}>🔌</button>}
         <span role="img" class={`live-dot${r.live ? " on" : ""}`} title={r.live ? "Live" : "Connecting…"} aria-label={r.live ? "Live" : "Connecting"} />
         {isChannel && joined && name !== "general" && <button class="link small" onClick={() => void S.leaveChannel(name!)}>Leave</button>}
@@ -336,8 +340,10 @@ function RoomPane() {
           {ch?.private && ch.member_count <= 1 && <AloneInChannel label={title} />}
           <MessageList messages={r.messages} ctx={ctx} hasMore={r.hasMore} hasNewer={r.hasNewer} loading={r.loading} />
           <Ephemerals ctx={ctx} room={S.roomName(r.room)} />
-          {encrypted && keyState === "waiting" ? (
-            <p class="key-waiting muted" id="keyWaiting" role="status">Waiting for a member to share this room's key with this browser. It arrives when one of them has the room open.</p>
+          {S.encryptionTurnedOff.value ? (
+            <EncryptionOffNotice off={S.encryptionTurnedOff.value} />
+          ) : encrypted && keyState === "waiting" ? (
+            <p class="key-waiting muted" id="keyWaiting" role="status">Waiting for a member to share this room's key with this browser. It arrives when one of them has the room open. <DocLink section="end-to-end-encrypted-channels">Why?</DocLink></p>
           ) : (
             <Composer
               key={routePath({ view: "room", ws: r.ws, room: r.room })}

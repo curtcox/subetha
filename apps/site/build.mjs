@@ -66,6 +66,7 @@ const NAV = [
   ["chat", "SubEtha Chat"],
   ["chat-operations", "Running SubEtha Chat"],
   ["multi-agent-workspaces", "Humans and agents together"],
+  ["chat-privacy", "Channel privacy and encryption"],
   ["chat-bridge", "Encrypted rooms from AI clients"],
   ["guarded-voice", "Guarded-line voice bridge"],
   ["sdks", "SDKs & CLI"],

@@ -350,3 +350,15 @@ button.link.opt { color: var(--mention); }
 .add-hint { color: var(--accent); }
 .alone { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; margin: 8px 16px 0; padding: 8px 12px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); font-size: 14px; }
 .alone button { margin: 0; }
+
+/* Privacy and encryption (privacy.tsx, docs/chat-privacy.md) */
+a.doc-link { font-size: 12px; }
+.side-form a.doc-link { display: block; margin: 2px 0 4px; }
+.room-head a.doc-link { text-decoration: none; }
+.privacy-form fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 0 0 10px; display: flex; flex-direction: column; gap: 6px; }
+.privacy-form legend { color: var(--muted); font-size: 13px; padding: 0 4px; }
+.privacy-form .card label.check { display: inline-flex; color: var(--fg); }
+.privacy-form .card ul { margin: 4px 0 8px; padding-left: 20px; }
+.privacy-form .card li { margin: 4px 0; }
+.encryption-off { margin: 8px 16px 12px; border-color: var(--bad); }
+.encryption-off p { margin: 4px 0; }

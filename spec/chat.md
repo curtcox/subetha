@@ -393,10 +393,11 @@ delimiters are text.
 
 ## 5. Encrypted channels and DMs
 
-A channel or DM can be end-to-end encrypted (README §5), chosen when it is created and fixed
-after: `POST …/channels` with `encrypted: true` (such a channel is private: its members are the
-people added to it), or `POST …/dms` with `encrypted: true`, which opens the members' encrypted DM,
-a separate room from their plain one (§2). Views carry `encrypted`.
+A channel or DM can be end-to-end encrypted (README §5), chosen when it is created: `POST
+…/channels` with `encrypted: true` (such a channel is private: its members are the people added to
+it), or `POST …/dms` with `encrypted: true`, which opens the members' encrypted DM, a separate room
+from their plain one (§2). Views carry `encrypted`. A DM's encryption is fixed; a channel's owner
+(its creator) or an admin can change a channel's privacy and encryption later (§5.3).
 
 - **Content is ciphertext.** In an encrypted room `post`, `reply` and `edit` events must carry
   `enc` (else `400 encryption_required`); a plain room refuses `enc` (`400 invalid_message`). The
@@ -466,6 +467,31 @@ member, in one workspace) and is approved by that member:
    (`DELETE /v1/chat/bridges/{id}`, `DELETE /v1/chat/{ws}/bridge`); unlinking or revoking the
    connection does too. The device's chat-device entry and sealed keys are deleted and every
    encrypted room it held keys for gets `rotate_after`.
+
+### 5.3 Changing privacy and encryption
+
+`PATCH …/channels/{c}` with `private` and/or `encrypted`, by the channel's creator or an admin
+(docs/chat-privacy.md explains each setting to members):
+
+- **An encrypted channel is private.** `encrypted: true` on a public channel also makes it private;
+  `private: false` on an encrypted channel is `400` (`code: encrypted_is_private`) unless the same
+  request sets `encrypted: false`. #general's privacy and encryption don't change (`403`).
+- **Privacy.** Private → public: every non-guest member of the workspace can read the whole
+  history. Public → private: only the channel's members (`room_members`) can see it from then on.
+- **Encryption on.** From then on the room takes content only as ciphertext (§5). The relay sets
+  `rotate_after` to now, so the next member client makes a new key for the current members, and
+  deletes sealed copies held by non-members. Earlier messages are unchanged (in the clear, in
+  search and exports). The room's feeds are revoked and its webhooks disabled, and the answer
+  counts them (`changed.feeds_revoked`, `changed.webhooks_disabled`).
+- **Encryption off.** From then on the room takes content only in the clear: a client that missed
+  the change and sends `enc` gets `400 invalid_message`, so it can't post in a form its user didn't
+  expect. The sealed keys stay, and `GET …/keys` keeps serving them (with `encrypted: false`) so
+  members can read the encrypted history. `rotate_after` is cleared, and no new key is made.
+- **Announced.** Each privacy or encryption change is posted in the channel as a `system` event
+  tagged `settings` (who, what it means, a link to the docs). Clients should refresh the channel
+  on it. A client that saw a channel encrypted and finds it plain should tell its user and ask
+  before the first plain post, because the relay (not only an owner) could flip the flag. Views
+  carry `encryption_changed_at` and `encryption_changed_by`.
 
 ## 6. Mechanisms and layered policy
 

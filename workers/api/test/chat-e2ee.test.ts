@@ -1,5 +1,5 @@
 // End-to-end encrypted channels and DMs (spec/chat.md §5, CHAT_PLAN.md C3, Phase 9): chosen at
-// creation; the relay takes content only as ciphertext, keeps the room keys members seal to each
+// creation (a channel's owner can change it later: chat-privacy.test.ts); the relay takes content only as ciphertext, keeps the room keys members seal to each
 // other's devices without being able to open them, and turns off what would read content.
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
@@ -36,7 +36,8 @@ describe("encrypted rooms", () => {
     expect(ch.status, ch.text).toBe(201);
     expect(ch.body).toMatchObject({ encrypted: true, private: true });
     expect((await call(owner.token, "GET", "/v1/chat/e2e1/channels/general")).body.encrypted).toBe(false);
-    expect((await call(owner.token, "PATCH", "/v1/chat/e2e1/channels/secret", { encrypted: false })).status).toBe(400);
+    // It stays private while it is encrypted (turning encryption on and off: chat-privacy.test.ts).
+    expect((await call(owner.token, "PATCH", "/v1/chat/e2e1/channels/secret", { private: false })).body.code).toBe("encrypted_is_private");
 
     const plain = await call(owner.token, "POST", "/v1/chat/e2e1/channels/secret/messages", { message: "in the clear" });
     expect(plain.status).toBe(400);

@@ -95,6 +95,12 @@ test("the app's screens pass axe (WCAG 2.1 AA)", async ({ browser, request }) =>
   await a.locator("#roomMembersBtn").click();
   await a.getByRole("checkbox", { name: /@bob/ }).check();
   found.push(...(await audit(a, "channel members")));
+  // Its privacy and encryption settings, with a change under review (and the confirmation it needs).
+  await a.locator('[aria-label="Close"]').click();
+  await a.locator("#roomSettingsBtn").click();
+  await a.locator("#visPublic").check();
+  await expect(a.locator("#changeReview")).toBeVisible();
+  found.push(...(await audit(a, "channel settings")));
   await a.goto(`/chat/@${ws}/general`);
   await a.locator("#inviteBtn").click();
   await a.locator("#inviteUses").fill("2");
