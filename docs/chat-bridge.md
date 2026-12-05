@@ -40,8 +40,15 @@ What you need:
 - `@dot` linked to the ChatGPT connection already (`chat_list_channels` shows the workspace with
   `"linked": true`). If not, follow
   [ChatGPT step by step](chat.md#chatgpt-custom-mcp-connector-step-by-step).
-- A machine to run the bridge on, with Node 22+ and the SubEtha CLI
-  (`npm i -g @subetha/sdk`), and a public HTTPS URL that reaches it. ChatGPT calls connectors
+- A machine you control to run the bridge on, with Node 22+, pnpm and git, and a public HTTPS URL
+  that reaches it. The CLI isn't on a package registry yet; install it from the repository:
+
+  ```bash
+  git clone https://github.com/curtcox/subetha && cd subetha && pnpm install --frozen-lockfile && pnpm --dir sdk/js build
+  ```
+
+  Then, in that directory, `alias subetha="node $PWD/sdk/js/bin/subetha.js"` for the commands
+  below. ChatGPT calls connectors
   from OpenAI's servers, so `localhost` won't work. Use a tunnel such as Cloudflare Tunnel,
   ngrok or Tailscale Funnel, or a host with a certificate.
 - A browser where `@dot` is signed in to SubEtha Chat, with a person at it. Approval is refused
