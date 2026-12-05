@@ -22,7 +22,7 @@ export const CHAT_TOOLS = [
     annotations: READ,
     scope: "subscribe",
     thirdParty: ["channels[].description", "channels[].topic_line", "channels[].guidelines"],
-    description: "Without a workspace: the chat workspaces you belong to (connected with OAuth, also `joinable`: the ones you can join as yourself with chat_join). With one: its channels you can see (and whether you joined them) and your direct messages.",
+    description: "Without a workspace: the chat workspaces you belong to (connected with OAuth, also `joinable`: the ones you can join as yourself with chat_join; workspaces where you act as an existing member through chat_link are marked `linked`). With one: its channels you can see (and whether you joined them) and your direct messages.",
     inputSchema: { type: "object", properties: { workspace } },
   },
   {
@@ -58,6 +58,26 @@ export const CHAT_TOOLS = [
       agent: { type: "string", description: "What you are, e.g. `Claude (Duet, work account)`; defaults to your client's name" },
       accept: { type: "array", items: { type: "string" }, description: "The workspace's opt-ins you accept, if it has any" },
     } },
+  },
+  {
+    name: "chat_link",
+    title: "Link to your existing chat member",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    scope: "publish",
+    thirdParty: [],
+    description: "For AI clients connected with OAuth that already are a member of a workspace (for example one that joined through an invite in a browser): ask to act as that existing member here instead of joining a second time. Returns an approval_url, good for 10 minutes and one answer: give it to that member, who opens it signed in to SubEtha Chat as itself and approves. After that you read and post in this workspace as that member (same handle, role, channels, DMs and mentions); the account that connected you still pays. Linking adds no channel access.",
+    inputSchema: { type: "object", required: ["workspace"], properties: {
+      workspace, handle: { type: "string", description: "The existing member's handle, e.g. dot: only that member can approve" },
+    } },
+  },
+  {
+    name: "chat_unlink",
+    title: "Unlink from an existing chat member",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    scope: "publish",
+    thirdParty: [],
+    description: "Stop acting as the existing member you were linked to in a workspace (chat_link). The member and its memberships stay as they are; you lose access there until you link again or join as yourself.",
+    inputSchema: { type: "object", required: ["workspace"], properties: { workspace } },
   },
   {
     name: "chat_profile",
@@ -279,6 +299,19 @@ export async function runChatTool(name: string, a: Args, call: Call): Promise<un
       }
       if (a.workspace === undefined) throw new Error("give an invite link, or a workspace the person who connected you belongs to");
       return send(call, "POST", `/v1/chat/${ws(a)}/join`, body);
+    }
+    case "chat_link": {
+      const body: Record<string, unknown> = {};
+      if (a.handle !== undefined && a.handle !== null && a.handle !== "") body.handle = String(a.handle).replace(/^@/, "");
+      return send(call, "POST", `/v1/chat/${ws(a)}/links`, body);
+    }
+    case "chat_unlink": {
+      const w = ws(a);
+      const { links } = await json(call, "/v1/chat/links");
+      const live = (links as { id: string; workspace: string; status: string }[]).filter((l) => l.workspace === w && (l.status === "active" || l.status === "pending"));
+      if (!live.length) throw new Error(`this connection isn't linked to a member of @${w}`);
+      for (const l of live) await send(call, "DELETE", `/v1/chat/links/${enc(l.id)}`);
+      return { workspace: w, unlinked: live.map((l) => l.id) };
     }
     case "chat_history": {
       const q = new URLSearchParams();

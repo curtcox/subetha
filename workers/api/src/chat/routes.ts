@@ -6,7 +6,7 @@ import type { Context, Hono } from "hono";
 import { CHAT_MARKDOWN, CUSTOM_EMOJI_RE, WORKSPACE_RE, isReaction, isSystemShortcode, parse, toPlainText } from "@subetha/sdk/chat";
 import { ULID_RE, ulid, validateEnvelope, type Envelope } from "@subetha/sdk/protocol";
 import { audit, getAccount } from "../accounts.ts";
-import { actorOf, callerOf, chatMember, isConnector, requireAccount, requireTopics, scopeAllows } from "../auth.ts";
+import { actorOf, callerOf, chatMember, isConnector, linkedMember, requireAccount, requireTopics, scopeAllows } from "../auth.ts";
 import { requireDbaGrant } from "../dba.ts";
 import { topicStub } from "../durable/topic.ts";
 import { workspaceStub } from "../durable/workspace.ts";
@@ -47,11 +47,12 @@ export const body = async (c: C): Promise<Record<string, unknown>> => {
 /**
  * Reading the directory: any of the account's credentials that may touch this workspace (an
  * admin/topics token, or a publish/subscribe scope covering one of its topics). Returns the chat
- * member the caller acts as (auth.ts chatMember): its account, or an AI client's own member key.
+ * member the caller acts as (auth.ts chatMember): its account, an AI client's own member key, or
+ * the existing member its connection is linked to in this workspace (chat/links.ts).
  * Metering and audit take either (member.ts).
  */
 export function requireReader(p: Principal, ws: string): string {
-  const id = chatMember(p, requireAccount(p));
+  const id = chatMember(p, requireAccount(p), ws);
   if (p.kind === "token" && !scopeAllows(p.scopes, "admin") && !scopeAllows(p.scopes, "topics")) {
     const covers = p.scopes.some((s) => /^(publish|subscribe):/.test(s) && (s.endsWith(":*") || s.slice(s.indexOf(":") + 1).startsWith(`@${ws}/`)));
     if (!covers) throw new ApiError("forbidden", "token has no scope for this workspace");
@@ -107,12 +108,19 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
       "SELECT m.workspace, m.handle, m.role, m.joined_at FROM chat_members m JOIN chat_workspaces w ON w.handle = m.workspace WHERE m.account_id = ? ORDER BY m.workspace",
     ).bind(who).all<{ workspace: string; handle: string; role: string; joined_at: number }>();
     const { results } = await mine(me);
-    const workspaces = results.map((r) => ({ workspace: r.workspace, handle: r.handle, role: r.role, joined_at: r.joined_at }));
+    const workspaces: { workspace: string; handle: string; role: string; joined_at: number; linked?: true }[] = results.map((r) => ({ workspace: r.workspace, handle: r.handle, role: r.role, joined_at: r.joined_at }));
     if (me === id) return c.json({ workspaces });
+    // An AI client linked to existing members (chat/links.ts): those workspaces, as those members.
+    const links = isConnector(p) ? Object.entries(p.dba.chatLinks ?? {}) : [];
+    for (const [w, member] of links) {
+      const r = await c.env.DB.prepare("SELECT workspace, handle, role, joined_at FROM chat_members WHERE workspace = ? AND account_id = ?").bind(w, member).first<{ workspace: string; handle: string; role: string; joined_at: number }>();
+      if (r) workspaces.push({ workspace: r.workspace, handle: r.handle, role: r.role, joined_at: r.joined_at, linked: true });
+    }
+    workspaces.sort((a, b) => a.workspace.localeCompare(b.workspace));
     // An AI client (its own member): also the workspaces its person is in that it can join as itself.
-    const joined = new Set(workspaces.map((w) => w.workspace));
+    const joined = new Set([...workspaces.map((w) => w.workspace), ...links.map(([w]) => w)]);
     const joinable = (await mine(id)).results.filter((r) => !joined.has(r.workspace) && r.role !== "guest" && r.role !== "bot").map((r) => ({ workspace: r.workspace, brought_by: r.handle }));
-    return c.json({ workspaces, joinable, ...(joinable.length ? { note: "You post as yourself, an AI client, not as the person who connected you. Join a workspace in `joinable` with chat_join (POST /v1/chat/{workspace}/join with a handle of your own)." } : {}) });
+    return c.json({ workspaces, joinable, ...(joinable.length ? { note: "You post as yourself, an AI client, not as the person who connected you. Join a workspace in `joinable` with chat_join (POST /v1/chat/{workspace}/join with a handle of your own). If you already are a member there (say, one that joined in a browser), link to that member with chat_link instead of joining twice." } : {}) });
   });
 
   app.post("/v1/chat/workspaces", async (c) => {
@@ -232,6 +240,8 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
       // An AI client joins as a member of its own (auth.ts chatMember): with an invite code, or
       // with none where the person who connected it is a member.
       const workspace = wsParam(c);
+      // Linked to an existing member here (chat/links.ts): it is already that member.
+      if (linkedMember(p, workspace)) throw new ApiError("conflict", `this connection is linked to an existing member of @${workspace}: it already reads and posts as that member (unlink with chat_unlink first to join as yourself)`, { code: "already_linked" });
       const key = chatMember(p, p.accountId);
       const fields = { handle: b.handle, name: b.name, agent: b.agent ?? p.dba.clientName ?? null, accept: b.accept };
       let m;
@@ -264,6 +274,8 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     let id: string;
     if (isConnector(p)) {
       // An AI client connected with OAuth fixes its own label (chat_profile): name and agent only.
+      // A linked one acts as someone else's member, whose profile is theirs to change.
+      if (linkedMember(p, wsParam(c))) throw new ApiError("forbidden", "this connection acts as an existing member through a link: that member changes its profile from its own session", { code: "linked_profile" });
       id = requireReader(p, wsParam(c));
       if (b.role !== undefined || b.kind !== undefined) throw new ApiError("forbidden", "an AI client changes only its own name and agent label");
       const you = unwrap(await ws(c).get(id)).you;
@@ -475,6 +487,9 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     const id = requireReader(p, workspace);
     if (p.kind === "token" && !scopeAllows(p.scopes, "publish", topic)) throw new ApiError("forbidden", "token lacks publish scope for this topic");
     requireDbaGrant(p, "publish", topic);
+    // A scheduled post fires later as the member and is charged to the member's account; through
+    // a link that would move the bill from the connection's sponsor to the member.
+    if (linkedMember(p, workspace)) throw new ApiError("forbidden", "scheduled posts aren't available through a linked AI client: post now, or schedule from the member's own session", { code: "linked_schedule" });
     if (b.attachments !== undefined || b.attachment !== undefined) throw new ApiError("bad_request", "scheduled messages are text only (no attachments)");
     if (b.send_at !== undefined && b.delay_s !== undefined) throw new ApiError("bad_request", "pass send_at or delay_s, not both");
     const thread = b.thread === undefined || b.thread === null ? undefined : String(b.thread).toUpperCase();

@@ -3212,6 +3212,99 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/links:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    post:
+      tags: [chat]
+      operationId: chatLinkRequest
+      summary: Ask to act as an existing member (AI clients connected with OAuth)
+      description: |
+        Only an AI client connected through devicebasedauth.org (MCP `chat_link`). Creates a pending
+        request, good for 10 minutes and one answer, and returns `approval_url`, which the existing
+        member opens signed in to SubEtha Chat to approve. `handle` names the member that may
+        approve. After approval the connection acts as that member in this workspace; the account
+        that connected it still pays. `409` with `code: already_linked` when it already is linked here.
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { handle: { type: string } } }
+      responses:
+        "201":
+          description: The pending request.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatLink" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/link-requests/{code}:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string, pattern: "^[a-z2-7]{32}$" } }
+    get:
+      tags: [chat]
+      operationId: chatLinkReview
+      summary: What a link request would do (the existing member's own session)
+      description: |
+        Needs an admin credential of the member's account (the chat app's session), never an AI
+        client. Shows the workspace, the member (you), the requesting client, the connection, the
+        sponsor and the billing terms; `status` is `pending`, `expired`, `active`, `denied` or `revoked`.
+      responses:
+        "200": { description: "The request and what approving means.", content: { application/json: { schema: { $ref: "#/components/schemas/ChatLink" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/link-requests/{code}/approve:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string, pattern: "^[a-z2-7]{32}$" } }
+    post:
+      tags: [chat]
+      operationId: chatLinkApprove
+      summary: Approve a link request as the existing member
+      description: |
+        Requires `{"confirm": true}` and the member's own session. Approving again from the same
+        member returns the link with `already: true`. Expired requests answer `409` with
+        `code: link_request_expired`; answered ones `link_request_used`; a request naming another
+        member `403 link_member_mismatch`; a client that already joined as its own member
+        `409 agent_already_member`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [confirm], properties: { confirm: { type: boolean, enum: [true] } } }
+      responses:
+        "200": { description: "The active link.", content: { application/json: { schema: { $ref: "#/components/schemas/ChatLink" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/link-requests/{code}/deny:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string, pattern: "^[a-z2-7]{32}$" } }
+    post:
+      tags: [chat]
+      operationId: chatLinkDeny
+      summary: Deny a link request
+      responses:
+        "200": { description: "The denied request.", content: { application/json: { schema: { $ref: "#/components/schemas/ChatLink" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/links:
+    get:
+      tags: [chat]
+      operationId: chatLinks
+      summary: Links you are part of
+      description: "For a person, links where their account is the member (`you: member`) or the sponsor (`you: sponsor`); for an AI client, its own connection's."
+      responses:
+        "200": { description: "The links.", content: { application/json: { schema: { type: object, properties: { links: { type: array, items: { $ref: "#/components/schemas/ChatLink" } } } } } } }
+  /v1/chat/links/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [chat]
+      operationId: chatUnlink
+      summary: Unlink (the member, the sponsor, or the client itself)
+      description: "The member keeps its account and memberships; the client stops acting as it, with no fallback identity. Unlinking twice is safe."
+      responses:
+        "200": { description: "The revoked link.", content: { application/json: { schema: { $ref: "#/components/schemas/ChatLink" } } } }
+        "404": { $ref: "#/components/responses/Error" }
   /join/{ws}/{code}:
     parameters:
       - name: ws
@@ -5588,6 +5681,20 @@ components:
         name: { type: string }
         description: { type: string }
         created_at: { type: integer }
+    ChatLink:
+      type: object
+      description: "An AI client's connection acting as an existing member in one workspace (docs/chat.md: Linking a client to an existing member)."
+      properties:
+        id: { type: string }
+        workspace: { type: string }
+        status: { type: string, enum: [pending, expired, active, denied, revoked] }
+        member: { type: [string, "null"], description: "The member's handle, once approved." }
+        client: { type: object, properties: { name: { type: [string, "null"] }, client_id: { type: [string, "null"] }, connection: { type: string, description: "devicebasedauth.org connector record (cid)" } } }
+        approval_url: { type: string, description: "Only when the request is made." }
+        created_at: { type: integer }
+        expires_at: { type: integer }
+        approved_at: { type: [integer, "null"] }
+        revoked_at: { type: [integer, "null"] }
     ChatMember:
       type: object
       properties:

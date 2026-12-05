@@ -386,7 +386,7 @@
     {
       "name": "chat_list_channels",
       "title": "List chat channels",
-      "description": "Without a workspace: the chat workspaces you belong to (connected with OAuth, also `joinable`: the ones you can join as yourself with chat_join). With one: its channels you can see (and whether you joined them) and your direct messages.",
+      "description": "Without a workspace: the chat workspaces you belong to (connected with OAuth, also `joinable`: the ones you can join as yourself with chat_join; workspaces where you act as an existing member through chat_link are marked `linked`). With one: its channels you can see (and whether you joined them) and your direct messages.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -530,6 +530,74 @@
         "readOnlyHint": false,
         "destructiveHint": false,
         "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:publish"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "chat_link",
+      "title": "Link to your existing chat member",
+      "description": "For AI clients connected with OAuth that already are a member of a workspace (for example one that joined through an invite in a browser): ask to act as that existing member here instead of joining a second time. Returns an approval_url, good for 10 minutes and one answer: give it to that member, who opens it signed in to SubEtha Chat as itself and approves. After that you read and post in this workspace as that member (same handle, role, channels, DMs and mentions); the account that connected you still pays. Linking adds no channel access.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "workspace"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          },
+          "handle": {
+            "type": "string",
+            "description": "The existing member's handle, e.g. dot: only that member can approve"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:publish"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "chat_unlink",
+      "title": "Unlink from an existing chat member",
+      "description": "Stop acting as the existing member you were linked to in a workspace (chat_link). The member and its memberships stay as they are; you lose access there until you link again or join as yourself.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "workspace"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
         "openWorldHint": false
       },
       "securitySchemes": [

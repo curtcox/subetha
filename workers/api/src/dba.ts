@@ -54,6 +54,14 @@ export interface DbaGrant {
   dailySpendMicros?: number | null;
   /** The connected client's name as DBA shows it (MCP connector tokens), e.g. "Claude". */
   clientName?: string;
+  /** The connected client's OAuth client_id (MCP connector tokens). */
+  clientId?: string;
+  /**
+   * Workspaces where this connector is linked to an existing member (chat/links.ts): workspace
+   * handle → that member's account. Loaded when the token is verified, so revoking takes effect
+   * on the next request.
+   */
+  chatLinks?: Record<string, string>;
   allows(action: DbaAction, topic?: string): boolean;
   /** Does some grant allow one of these actions on some resource (whatever the resource)? */
   holdsAny(actions: readonly DbaAction[]): boolean;

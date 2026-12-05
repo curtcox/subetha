@@ -6,6 +6,7 @@ import { bindUploads, parseRange, servesInline, thumbnail } from "./chat/media.t
 import { parseChatTopic } from "@subetha/sdk/chat";
 import { isWorkspace, registerChatRoutes } from "./chat/routes.ts";
 import { registerJoinRoutes } from "./chat/join.ts";
+import { registerChatLinkRoutes } from "./chat/links.ts";
 import { registerCommandRoutes } from "./chat/commands.ts";
 import { registerIntegrationRoutes } from "./chat/integrations.ts";
 import { registerHistoryRoutes } from "./chat/history.ts";
@@ -173,7 +174,7 @@ export function isChatPage(path: string): boolean {
 export function isAssetRequest(method: string, path: string): boolean {
   if (method !== "GET") return false;
   // Invite links (/join/@ws/<code>) look the invite up, so they're rate-limited like the API.
-  if (path.startsWith("/v1/") || path.startsWith("/file/") || path.startsWith("/.well-known/") || path.startsWith("/join/") || path === "/mcp") return false;
+  if (path.startsWith("/v1/") || path.startsWith("/file/") || path.startsWith("/.well-known/") || path.startsWith("/join/") || path === "/chat-link" || path.startsWith("/chat-link/") || path === "/mcp") return false;
   try { return parseTopicPath(path) === null; } catch { return false; }
 }
 
@@ -790,6 +791,8 @@ app.post("/v1/ack", async (c) => {
 });
 
 registerControlRoutes(app, principal);
+// Before the chat routes: /v1/chat/links would otherwise read as a workspace named "links".
+registerChatLinkRoutes(app, principal);
 registerChatRoutes(app, principal, (c, parsed) => doPublish(c, parsed));
 registerJoinRoutes(app, principal);
 registerCommandRoutes(app, principal);

@@ -14,6 +14,7 @@
 // client per account, so the credential id is the per-client key for both caps.
 import type { Hono } from "hono";
 import { DBA_ACTIONS, DBA_AUDIENCE, DBA_NAMESPACE, dbaFetch, dbaGrant, dbaIssuer, grantChecker, linkedAccount, notLinkedError, verificationError } from "./dba.ts";
+import { activeChatLinks } from "./chat/link-store.ts";
 import { ApiError } from "./errors.ts";
 import { markUnlinked } from "./mcp-unlinked.ts";
 import { DEFAULT_OAUTH_DAILY_CAP_MICROS } from "./oauth.ts";
@@ -80,9 +81,14 @@ export async function authenticateConnector(req: Request, env: Env): Promise<Pri
   const row = await env.DB.prepare("SELECT oauth_daily_cap_micros FROM accounts WHERE id = ?").bind(accountId).first<{ oauth_daily_cap_micros: number | null }>();
   const daily = row?.oauth_daily_cap_micros ?? DEFAULT_OAUTH_DAILY_CAP_MICROS;
   if (daily <= 0) throw new ApiError("forbidden", "OAuth access (AI clients) is turned off for this account", { code: "oauth_disabled" });
+  const clientId = typeof r.payload.client_id === "string" ? r.payload.client_id : undefined;
+  const chatLinks = await activeChatLinks(env, accountId, r.dbaAccount, r.credentialId, clientId);
   return {
     kind: "device", accountId, deviceId: `connector:${r.credentialId}`, transports: null, denyTransports: null,
-    dba: { ...dbaGrant(r, await grantChecker(env, auth, r, accountId)), service: "connector", dailySpendMicros: daily, ...clientName(r.payload.device?.name) },
+    dba: {
+      ...dbaGrant(r, await grantChecker(env, auth, r, accountId)), service: "connector", dailySpendMicros: daily, ...clientName(r.payload.device?.name),
+      ...(clientId ? { clientId } : {}), ...(chatLinks ? { chatLinks } : {}),
+    },
   };
 }
 

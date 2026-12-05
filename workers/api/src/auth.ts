@@ -187,9 +187,19 @@ export function isConnector(p: Principal): p is Extract<Principal, { kind: "devi
  * The chat member a principal acts as. Normally its account; an AI client connected through
  * devicebasedauth.org is a member of its own, `<account>:<credential>`, so a workspace can tell
  * it from the person who connected it. Charges still go to the account (memberAccount).
+ *
+ * With `workspace`: where the client's connection is linked to an existing member (chat/links.ts),
+ * that member's account. Charges still go to the principal's account (keys.ts meterApiRequest).
  */
-export function chatMember(p: Principal, accountId: string): string {
-  return isConnector(p) ? `${accountId}:${p.dba.credentialId}` : accountId;
+export function chatMember(p: Principal, accountId: string, workspace?: string): string {
+  if (!isConnector(p)) return accountId;
+  const linked = workspace ? p.dba.chatLinks?.[workspace] : undefined;
+  return linked ?? `${accountId}:${p.dba.credentialId}`;
+}
+
+/** The existing member this connector is linked to in `workspace` (chat/links.ts), if any. */
+export function linkedMember(p: Principal, workspace: string): string | null {
+  return isConnector(p) ? p.dba.chatLinks?.[workspace] ?? null : null;
 }
 
 export { memberAccount } from "./member.ts";
@@ -205,7 +215,7 @@ export function callerOf(p: Principal): Caller {
     case "device": return { accountId: p.accountId,
       tokenId: dbaBudget ? `dba:${dbaBudget.credentialId}:${new Date().toISOString().slice(0, 7)}` : null,
       deviceId: p.deviceId, caps: { daily: p.dba?.dailySpendMicros ?? null, total: dbaBudget?.monthlySpendMicros ?? null }, transports: p.transports, denyTransports: p.denyTransports,
-      ...(isConnector(p) ? { member: chatMember(p, p.accountId) } : {}) };
+      ...(isConnector(p) ? { member: chatMember(p, p.accountId), ...(p.dba.chatLinks && Object.keys(p.dba.chatLinks).length ? { chatLinks: p.dba.chatLinks } : {}) } : {}) };
   }
 }
 

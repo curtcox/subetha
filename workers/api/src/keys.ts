@@ -27,6 +27,9 @@ export const MAX_KEYS_PER_TOPIC = 1000;
 export async function meterApiRequest(env: Env, accountId: string, p: Principal, what: string, sku: "api_request" | "attachment_upload" | "chat_link_preview" | "scheduled_publish" = "api_request"): Promise<number> {
   // A chat member key (`<account>:<credential>`, member.ts) bills its account.
   accountId = memberAccount(accountId);
+  // An AI client linked to an existing member (chat/links.ts) acts as that member's account, but
+  // what it does is still billed to the account that connected it (its principal's).
+  if (p.kind === "device" && p.dba?.service === "connector") accountId = p.accountId;
   const tier = await accountTier(env, accountId);
   const price = actionPriceMicros(PRICES, sku, tier);
   const caller = callerOf(p);

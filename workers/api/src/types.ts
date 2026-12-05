@@ -148,6 +148,12 @@ export interface Caller {
    * Billing always follows accountId.
    */
   member?: string | null;
+  /**
+   * Workspaces where this caller's connection is linked to an existing member (chat/links.ts):
+   * workspace handle → that member's account. In those workspaces' topics it acts as that member;
+   * billing still follows accountId.
+   */
+  chatLinks?: Record<string, string> | null;
 }
 
 export interface PublishInput {

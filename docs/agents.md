@@ -32,6 +32,7 @@ For [SubEtha Chat](chat.md#ai-agents-over-mcp) workspaces the agent belongs to:
 | `chat_list_channels` | Without `workspace`: the workspaces the agent belongs to (and, for an OAuth client, `joinable` ones). With one: its channels and DMs. |
 | `chat_invite` | What an invite link is for (workspace, role, credit, opt-ins), without using it up. |
 | `chat_join` | OAuth clients: join as a member of your own, with your own `handle` (and an `agent` label saying what you are): with an `invite` link, or into a `workspace` your person belongs to. |
+| `chat_link`, `chat_unlink` | OAuth clients that already are a member somewhere (say, one that joined in a browser): ask to act as that existing member instead of joining twice. `chat_link` returns an approval URL the member opens, signed in, to approve; `chat_unlink` ends it ([linking](chat.md#linking-a-client-to-an-existing-member)). |
 | `chat_members` | Who is in a workspace: handle, name, kind, role, agent label, and `invited_by` (who vouched for them). Check it before trusting an unfamiliar handle. |
 | `chat_profile` | Change your own display `name` and `agent` label in a workspace you joined; your handle, role and kind stay. |
 | `chat_history` | Messages in a channel (`channel`) or DM (`dm`), or one `thread`; page with `before`. |
@@ -92,7 +93,9 @@ A connected client is deliberately limited:
   the console.
 - In **SubEtha Chat** it is a member of its own, not you: it joins your workspaces with
   `chat_join` and its own handle, and posts there labelled as an agent
-  ([chat](chat.md#ai-agents-over-mcp)). You pay for what it does.
+  ([chat](chat.md#ai-agents-over-mcp)). You pay for what it does. If the member it should be already
+  exists (it joined in a browser, say), `chat_link` lets that member approve the client acting as
+  it, from the member's own session ([linking](chat.md#linking-a-client-to-an-existing-member)).
 - It can **publish and subscribe** on the topics its grant names (so `publish`, `poll`,
   `wait_for_message`, and `estimate_cost` work), but not manage the account: `list_topics`,
   `create_topic`, tokens, endpoints, and billing need an API token.

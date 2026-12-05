@@ -5,6 +5,7 @@ import { validateChatEvent, withMentions } from "@subetha/sdk/chat";
 import type { Envelope } from "@subetha/sdk/protocol";
 import { rpcError } from "../errors.ts";
 import type { Caller } from "../types.ts";
+import { chatWho, topicWorkspace } from "../member.ts";
 import type { ChatAccess, ChatHistoryParams, ChatMessageView } from "../chat/types.ts";
 import { layersOf, mediaMechanisms, mentionMechanisms, requireMechanism } from "../chat/policy.ts";
 import type { LayerPolicy } from "@subetha/sdk/chat";
@@ -96,8 +97,9 @@ function liveTarget(sql: SqlStorage, id: string | undefined, kind: string): Chat
 export function prepareChatEvent(sql: SqlStorage, input: Envelope, caller: Caller, access: ChatAccess | null, signed: boolean, opts: { membershipOnly?: boolean; operator?: LayerPolicy; scheduled?: boolean } = {}): Envelope {
   if (!access) throw rpcError("forbidden", "this chat topic isn't set up");
   if (access.archived) throw rpcError("topic_paused", "this channel is archived");
-  // The member posting: the account, or an AI client that is its own member (Caller.member).
-  const acct = caller.member ?? caller.accountId;
+  // The member posting: the account, an AI client that is its own member (Caller.member), or the
+  // existing member its connection is linked to in this workspace (Caller.chatLinks).
+  const acct = chatWho(caller, topicWorkspace(input.topic));
   if (!acct) throw rpcError("forbidden", "anonymous posting isn't enabled in this channel");
   const member = access.members[acct];
   if (!member) throw rpcError("forbidden", "not a member of this channel");
