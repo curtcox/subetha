@@ -1,4 +1,5 @@
 // Account directory (D1) helpers.
+import { memberAccount } from "./member.ts";
 import { HANDLE_RE, TRANSPORTS, ulid, type Transport } from "@subetha/sdk/protocol";
 import { tierFor, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
@@ -129,6 +130,8 @@ export async function recordTopic(env: Env, meta: TopicMeta) {
 }
 
 export async function audit(env: Env, accountId: string, actor: string, action: string, detail?: unknown) {
+  // A chat member key (`<account>:<credential>`, member.ts) is logged under its account.
+  accountId = memberAccount(accountId);
   // A row written during an agent browser's request names the agent (DBA B17 VX13; agent-traffic.ts).
   const via = agentVia();
   const plain = detail !== null && typeof detail === "object" && !Array.isArray(detail);

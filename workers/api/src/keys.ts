@@ -1,5 +1,6 @@
 // Wrapped topic keys (spec §5.1, PLAN §9): a topic owner uploads E2EE topic keys sealed to
 // enrolled devices; each device fetches the ones addressed to it. The relay can't open them.
+import { memberAccount } from "./member.ts";
 import type { Context, Hono } from "hono";
 import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
@@ -24,6 +25,8 @@ export const MAX_KEYS_PER_TOPIC = 1000;
  * caller's token caps, and returns the price. Key-store calls and /v1/whoami use it.
  */
 export async function meterApiRequest(env: Env, accountId: string, p: Principal, what: string, sku: "api_request" | "attachment_upload" | "chat_link_preview" | "scheduled_publish" = "api_request"): Promise<number> {
+  // A chat member key (`<account>:<credential>`, member.ts) bills its account.
+  accountId = memberAccount(accountId);
   const tier = await accountTier(env, accountId);
   const price = actionPriceMicros(PRICES, sku, tier);
   const caller = callerOf(p);

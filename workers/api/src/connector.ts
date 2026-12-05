@@ -15,6 +15,7 @@
 import type { Hono } from "hono";
 import { DBA_ACTIONS, DBA_AUDIENCE, DBA_NAMESPACE, dbaFetch, dbaGrant, dbaIssuer, grantChecker, linkedAccount, notLinkedError, verificationError } from "./dba.ts";
 import { ApiError } from "./errors.ts";
+import { markUnlinked } from "./mcp-unlinked.ts";
 import { DEFAULT_OAUTH_DAILY_CAP_MICROS } from "./oauth.ts";
 import type { Env, Principal } from "./types.ts";
 import { createSiteAuth, type SiteAuth } from "./vendor/devicebasedauth/site.js";
@@ -55,14 +56,6 @@ function connectorAuth(env: Env): SiteAuth {
   return site.auth;
 }
 
-// Connector requests to /mcp whose DBA account isn't linked yet, with the refusal to show.
-const unlinked = new WeakMap<Request, ApiError>();
-
-/** The refusal for a connector token whose DBA account is unlinked (POST /mcp only), or null. */
-export function unlinkedConnector(req: Request): ApiError | null {
-  return unlinked.get(req) ?? null;
-}
-
 /** The principal for a DBA connector token, or null when the request carries none. */
 export async function authenticateConnector(req: Request, env: Env): Promise<Principal | null> {
   if (!hasConnectorToken(req)) return null;
@@ -81,7 +74,7 @@ export async function authenticateConnector(req: Request, env: Env): Promise<Pri
     // with how to link (mcp.ts): a 403 on every request reads as a broken connection in AI
     // clients, so the person never sees why. Other requests get the 403.
     if (req.method !== "POST") throw e;
-    unlinked.set(req, e);
+    markUnlinked(req, e);
     return { kind: "anonymous" };
   }
   const row = await env.DB.prepare("SELECT oauth_daily_cap_micros FROM accounts WHERE id = ?").bind(accountId).first<{ oauth_daily_cap_micros: number | null }>();
@@ -89,8 +82,15 @@ export async function authenticateConnector(req: Request, env: Env): Promise<Pri
   if (daily <= 0) throw new ApiError("forbidden", "OAuth access (AI clients) is turned off for this account", { code: "oauth_disabled" });
   return {
     kind: "device", accountId, deviceId: `connector:${r.credentialId}`, transports: null, denyTransports: null,
-    dba: { ...dbaGrant(r, await grantChecker(env, auth, r, accountId)), service: "connector", dailySpendMicros: daily },
+    dba: { ...dbaGrant(r, await grantChecker(env, auth, r, accountId)), service: "connector", dailySpendMicros: daily, ...clientName(r.payload.device?.name) },
   };
+}
+
+/** The client's name from the token's device name ("Claude (connector)" → "Claude"). */
+function clientName(device: unknown): { clientName?: string } {
+  if (typeof device !== "string") return {};
+  const name = device.replace(/\s*\(connector\)\s*$/i, "").trim().slice(0, 64);
+  return name ? { clientName: name } : {};
 }
 
 /** RFC 9728 protected-resource metadata for /mcp, naming DBA as the authorization server. */

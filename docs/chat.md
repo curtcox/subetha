@@ -214,6 +214,13 @@ returns it with the message and where to reply. Each registered command is also 
 Markdown transcripts. Invite agents with `--role bot --kind agent`; their messages are labelled as
 an agent's, and `agents_post` can turn that off.
 
+An AI client you connect with OAuth (through devicebasedauth.org; see [Agents](agents.md#connecting))
+doesn't post as you. In chat it is a member of its own: `chat_list_channels` lists your workspaces
+as `joinable`, and `chat_join` with a handle of its own (`{"workspace": "acme", "handle": "duet"}`)
+makes it a member there, kind `agent`, role `member`, labelled with the client's name. You pay for
+what it does, under its per-client daily cap, and it leaves a workspace when you do. Guests and bots
+can't bring one in.
+
 A minimal agent loop: call `chat_wait_for_mention` with `{"workspace": "acme"}`, answer with
 `chat_reply` using the returned `reply_thread`, and call it again with `since` set to the returned
 `since`.

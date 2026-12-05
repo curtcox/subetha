@@ -14,6 +14,7 @@ import { emojiTopic, uploadsTopic } from "../chat/media.ts";
 import { randomBase32, sha256Hex } from "../crypto.ts";
 import { topicStub } from "./topic.ts";
 import { accountStub } from "./account.ts";
+import { memberAccount } from "../auth.ts";
 import { signWebhook } from "../delivery/webhook.ts";
 import { INVITE_GIFTS_SCHEMA, inviteState, inviteUrl, migrateInvites, parseCredit, type InvitePayer, type InvitePreview, type InviteState } from "./workspace-invites.ts";
 import {
@@ -152,7 +153,13 @@ export class WorkspaceDO extends DurableObject<Env> {
   private requireMember(actor: string): MemberRecord {
     this.info();
     const m = this.member(actor);
-    if (!m) throw rpcError("not_found", "no such workspace (or you aren't a member)");
+    if (!m) {
+      // An AI client whose person is a member here, but that hasn't joined as itself yet.
+      if (actor !== memberAccount(actor) && this.member(memberAccount(actor))) {
+        throw rpcError("not_found", `this AI client isn't a member of @${this.info().workspace} yet: join it as yourself, with a handle of your own, with chat_join (POST /v1/chat/${this.info().workspace}/join)`, { code: "agent_not_joined" });
+      }
+      throw rpcError("not_found", "no such workspace (or you aren't a member)");
+    }
     return m;
   }
   private requireAdmin(actor: string): MemberRecord {
@@ -403,7 +410,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       const row: InviteRow = { id: `invite_${ulid()}`, hash: await sha256Hex(code), role, kind, max_uses: maxUses, uses: 0, expires: Math.floor(Date.now() / 1000) + ttl, created_by: actor, created_at: Date.now(), revoked: 0, fund_micros: credit, settled: credit > 0 ? 0 : 1 };
       if (credit > 0) {
         const total = credit * maxUses!;
-        const r = await accountStub(this.env, actor).charge(total, `invfund:${row.id}`, payer!.tokenId, payer!.caps, false, `sku=invite_credit workspace=${this.info().workspace}`);
+        const r = await accountStub(this.env, memberAccount(actor)).charge(total, `invfund:${row.id}`, payer!.tokenId, payer!.caps, false, `sku=invite_credit workspace=${this.info().workspace}`);
         if (!r.ok) {
           if (r.code === "insufficient_balance") throw rpcError("insufficient_balance", `this invite holds $${(total / 1e6).toFixed(2)} (${maxUses} × $${(credit / 1e6).toFixed(2)}); your balance is $${(r.available / 1e6).toFixed(2)}`, { required_usd_micros: total, shortfall_usd_micros: r.shortfall });
           if (r.cap === "account_paused") throw rpcError("forbidden", "your account is paused");
@@ -448,7 +455,7 @@ export class WorkspaceDO extends DurableObject<Env> {
     if (r.fund_micros <= 0 || r.settled) return 0;
     if (inviteState(r) === "open") return 0;
     const unclaimed = Math.max(0, (r.max_uses ?? 0) - r.uses) * r.fund_micros;
-    if (unclaimed > 0) await accountStub(this.env, r.created_by).adjust(unclaimed, `invrefund:${r.id}`, `unclaimed invite credit returned (@${this.info().workspace})`);
+    if (unclaimed > 0) await accountStub(this.env, memberAccount(r.created_by)).adjust(unclaimed, `invrefund:${r.id}`, `unclaimed invite credit returned (@${this.info().workspace})`);
     this.sql.exec("UPDATE invites SET settled = 1 WHERE id = ?", r.id);
     return unclaimed;
   }
@@ -458,7 +465,7 @@ export class WorkspaceDO extends DurableObject<Env> {
     const ws = this.info().workspace;
     for (const g of this.sql.exec<{ invite: string; account: string; amount: number }>("SELECT invite, account, amount FROM invite_gifts WHERE paid = 0 LIMIT 50").toArray()) {
       try {
-        await accountStub(this.env, g.account).adjust(g.amount, `invgift:${g.invite}:${g.account}`, `invite credit from @${ws}`);
+        await accountStub(this.env, memberAccount(g.account)).adjust(g.amount, `invgift:${g.invite}:${g.account}`, `invite credit from @${ws}`);
         this.sql.exec("UPDATE invite_gifts SET paid = 1 WHERE invite = ? AND account = ?", g.invite, g.account);
       } catch (e) {
         console.error("chat invite gift", g.invite, g.account, e); // the alarm tries again
@@ -532,6 +539,38 @@ export class WorkspaceDO extends DurableObject<Env> {
     });
   }
 
+  /**
+   * An AI client connected through devicebasedauth.org joins as a member of its own (`agent`
+   * kind, role member), brought by the person whose account connected it, so the workspace can
+   * tell who is talking. `key` is `<owner>:<credential>` (auth.ts chatMember); the owner pays.
+   */
+  async joinAsAgent(owner: string, key: string, o: { handle?: unknown; name?: unknown; agent?: unknown; accept?: unknown }): Promise<RpcResult<MemberRecord>> {
+    return asResult(async () => {
+      if (memberAccount(key) !== owner || key === owner) throw rpcError("bad_request", "not an AI client's member key");
+      const me = this.member(owner);
+      if (!me) throw rpcError("not_found", "no such workspace (or the person who connected you isn't a member): ask for an invite");
+      if (me.role === "guest" || me.role === "bot") throw rpcError("forbidden", "guests and bots can't bring an AI client in");
+      await this.opLayer();
+      if (this.member(key)) throw rpcError("conflict", "this AI client is already a member of this workspace");
+      if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM members").one().n >= MAX_MEMBERS) throw rpcError("conflict", `this workspace has reached ${MAX_MEMBERS} members`);
+      if (!o.handle) throw rpcError("bad_request", `pick a handle of your own, not @${me.handle}'s: {"handle": "…"}`);
+      const handle = checkMemberHandle(o.handle);
+      if (this.sql.exec("SELECT 1 FROM members WHERE handle = ?", handle).toArray().length) throw rpcError("conflict", `@${handle} is taken in this workspace; pass another handle`);
+      const name = o.name === undefined || o.name === null ? null : text("name", o.name);
+      const agent = o.agent === undefined || o.agent === null ? null : text("agent", o.agent);
+      const accepted = this.requireAccepted(null, o.accept);
+      const rec: MemberRecord = { account: key, handle, name, role: "member", kind: "agent", agent, joined_at: Date.now() };
+      this.ctx.storage.transactionSync(() => {
+        for (const id of accepted) recordConsent(this.sql, key, WS_SCOPE, id, rec.joined_at);
+        this.sql.exec("INSERT INTO members (account, handle, name, role, kind, agent, joined_at, invited_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", key, handle, name, rec.role, rec.kind, agent, rec.joined_at, owner);
+        if (this.room("c_general")) this.sql.exec("INSERT OR IGNORE INTO room_members (room, account, added_by, joined_at) VALUES ('c_general', ?, ?, ?)", key, owner, rec.joined_at);
+      });
+      await this.d1Member(rec);
+      await this.syncRoomsFor(this.optIns(null).length ? null : key);
+      return rec;
+    });
+  }
+
   async members(actor: string): Promise<RpcResult<MemberRecord[]>> {
     return asResult(async () => {
       this.requireMember(actor);
@@ -575,6 +614,17 @@ export class WorkspaceDO extends DurableObject<Env> {
       const m = this.memberByHandle(handle);
       if (m.account !== actor && !ADMIN.has(me.role)) throw rpcError("forbidden", "only admins remove members");
       if (m.role === "owner") throw rpcError("forbidden", "the owner can't leave; delete the workspace instead");
+      await this.dropMember(m);
+      // AI clients the member brought in as members of their own (joinAsAgent) leave with them.
+      if (m.account === memberAccount(m.account)) {
+        for (const a of this.sql.exec<MemberRow>("SELECT account, handle, name, role, kind, agent, joined_at FROM members WHERE substr(account, 1, ?) = ?", m.account.length + 1, `${m.account}:`).toArray()) await this.dropMember(a);
+      }
+      return { removed: true as const };
+    });
+  }
+
+  private async dropMember(m: MemberRecord) {
+    {
       const rooms = this.sql.exec<{ room: string }>("SELECT room FROM rooms WHERE private = 0 UNION SELECT room FROM room_members WHERE account = ?", m.account).toArray();
       const inbox = this.sql.exec<{ topic: string }>("SELECT topic FROM inboxes WHERE account = ?", m.account).toArray()[0]?.topic;
       this.ctx.storage.transactionSync(() => {
@@ -593,8 +643,7 @@ export class WorkspaceDO extends DurableObject<Env> {
         for (const { room } of rooms) await this.syncRoom(room);
         for (const { name } of this.sql.exec<{ name: string }>("SELECT name FROM commands WHERE bot = ? OR created_by = ?", m.account, m.account).toArray()) await this.syncCommand(name);
       }
-      return { removed: true as const };
-    });
+    }
   }
 
   // ---------- channels ----------
@@ -1032,7 +1081,7 @@ export class WorkspaceDO extends DurableObject<Env> {
     }, idem, false);
     if (r.visibility === "ephemeral") { await ephemeral(r.message, r.content_type, `resp:${r.id}`); return; }
     const topic = this.topicOf(room.room);
-    const caller: Caller = { accountId: r.by, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
+    const caller: Caller = { accountId: memberAccount(r.by), member: r.by, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
     let error: string | null = null;
     try {
       const out = await topicStub(this.env, topic).publish({
@@ -1331,7 +1380,7 @@ export class WorkspaceDO extends DurableObject<Env> {
     if (!v.ok) throw new HookRefused(`not sent: ${v.reason}`);
     if (first) {
       const price = actionPriceMicros(PRICES, "deliver_webhook", await accountTier(this.env, w.created_by));
-      const c = await accountStub(this.env, w.created_by).charge(price, `chat_webhook:${w.id}:${m.id}`, null, { tokenDaily: null, tokenTotal: null });
+      const c = await accountStub(this.env, memberAccount(w.created_by)).charge(price, `chat_webhook:${w.id}:${m.id}`, null, { tokenDaily: null, tokenTotal: null });
       if (!c.ok) throw new HookRefused(`not sent: ${c.code === "insufficient_balance" ? "its creator's balance is too low" : "its creator's account is paused or capped"}`);
     }
     const { body, contentType } = outgoingBody(w.format!, w.id, w.secret!, m, trigger);
@@ -1353,7 +1402,7 @@ export class WorkspaceDO extends DurableObject<Env> {
     const bot = this.member(w.bot);
     if (!bot) return `ok (HTTP ${res.status}); its answer wasn't posted: the bot is no longer a member`;
     const topic = this.topicOf(r.room);
-    const caller: Caller = { accountId: bot.account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
+    const caller: Caller = { accountId: memberAccount(bot.account), member: bot.account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
     const out = await topicStub(this.env, topic).publish({
       envelope: { topic, message: answer.message, content_type: answer.content_type, chat: m.thread ? { v: 1, kind: "reply", thread: m.thread } : { v: 1, kind: "post" } } as Envelope,
       caller, autoCreateOwner: null, chatWorkspace: true, idempotencyKey: `hook:${w.id}:${m.id}`, bodyHash: m.id, dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null },
@@ -1944,7 +1993,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       // A retried alarm publishes again with the same idempotency key, so nothing posts twice.
       if (!m) { this.sql.exec("UPDATE scheduled SET state = 'failed', error = 'no longer a member' WHERE id = ?", id); continue; }
       const envelope = JSON.parse(s.body as string) as Envelope;
-      const caller: Caller = { accountId: m.account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
+      const caller: Caller = { accountId: memberAccount(m.account), member: m.account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
       let error: string | null = null;
       try {
         const r = await topicStub(this.env, envelope.topic).publish({ envelope, caller, autoCreateOwner: null, chatWorkspace: true, scheduled: true, idempotencyKey: `sched:${id}`, bodyHash: id, dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null } });
@@ -1969,7 +2018,7 @@ export class WorkspaceDO extends DurableObject<Env> {
 /** A delivery that retrying won't fix (policy, balance, a 4xx). */
 class HookRefused extends Error {}
 
-export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "previewInvite" | "join" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "isEncrypted" | "addChatDevice" | "listChatDevices" | "removeChatDevice" | "roomKeys" | "putRoomKeys" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
+export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "previewInvite" | "join" | "joinAsAgent" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "isEncrypted" | "addChatDevice" | "listChatDevices" | "removeChatDevice" | "roomKeys" | "putRoomKeys" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
   | "onChatEvent" | "unreads" | "markRead" | "setLevel" | "followThread" | "addReminder" | "listReminders" | "updateReminder" | "deleteReminder" | "remindersCalendar"
   | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms" | "searchScope"
   | "setCommand" | "deleteCommand" | "listCommands" | "resolveCommand" | "commandHandler" | "onCommandResponse"

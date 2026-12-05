@@ -142,6 +142,12 @@ export interface Caller {
   caps: { daily: number | null; total: number | null };
   transports: Transport[] | null;
   denyTransports?: Transport[] | null;
+  /**
+   * The chat member this caller acts as, when it isn't the account itself: an AI client connected
+   * through devicebasedauth.org is its own member, `<account>:<credential>` (auth.ts chatMember).
+   * Billing always follows accountId.
+   */
+  member?: string | null;
 }
 
 export interface PublishInput {

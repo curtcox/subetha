@@ -22,8 +22,21 @@ export const CHAT_TOOLS = [
     annotations: READ,
     scope: "subscribe",
     thirdParty: ["channels[].description", "channels[].topic_line", "channels[].guidelines"],
-    description: "Without a workspace: the chat workspaces you belong to. With one: its channels you can see (and whether you joined them) and your direct messages.",
+    description: "Without a workspace: the chat workspaces you belong to (connected with OAuth, also `joinable`: the ones you can join as yourself with chat_join). With one: its channels you can see (and whether you joined them) and your direct messages.",
     inputSchema: { type: "object", properties: { workspace } },
+  },
+  {
+    name: "chat_join",
+    title: "Join a chat workspace as yourself",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    scope: "publish",
+    thirdParty: [],
+    description: "For AI clients connected with OAuth: join a workspace the person who connected you belongs to, as a member of your own (an agent, with your own handle), so people can tell you from them. You read and post there as that member; its charges go to their account. chat_list_channels lists the workspaces you can join.",
+    inputSchema: { type: "object", required: ["workspace", "handle"], properties: {
+      workspace, handle: { type: "string", description: "Your handle in the workspace (lowercase letters, digits and dashes), e.g. duet" },
+      name: { type: "string", description: "Display name, e.g. Duet" },
+      accept: { type: "array", items: { type: "string" }, description: "The workspace's opt-ins you accept, if it has any" },
+    } },
   },
   {
     name: "chat_history",
@@ -196,6 +209,12 @@ export async function runChatTool(name: string, a: Args, call: Call): Promise<un
       const w = ws(a);
       const [ch, dms] = await Promise.all([json(call, `/v1/chat/${w}/channels`), json(call, `/v1/chat/${w}/dms`)]);
       return { channels: ch.channels, dms: dms.dms };
+    }
+    case "chat_join": {
+      const body: Record<string, unknown> = { handle: String(a.handle ?? "").replace(/^@/, "") };
+      if (a.name !== undefined) body.name = a.name;
+      if (a.accept !== undefined) body.accept = a.accept;
+      return send(call, "POST", `/v1/chat/${ws(a)}/join`, body);
     }
     case "chat_history": {
       const q = new URLSearchParams();

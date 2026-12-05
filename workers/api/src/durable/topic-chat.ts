@@ -96,7 +96,8 @@ function liveTarget(sql: SqlStorage, id: string | undefined, kind: string): Chat
 export function prepareChatEvent(sql: SqlStorage, input: Envelope, caller: Caller, access: ChatAccess | null, signed: boolean, opts: { membershipOnly?: boolean; operator?: LayerPolicy; scheduled?: boolean } = {}): Envelope {
   if (!access) throw rpcError("forbidden", "this chat topic isn't set up");
   if (access.archived) throw rpcError("topic_paused", "this channel is archived");
-  const acct = caller.accountId;
+  // The member posting: the account, or an AI client that is its own member (Caller.member).
+  const acct = caller.member ?? caller.accountId;
   if (!acct) throw rpcError("forbidden", "anonymous posting isn't enabled in this channel");
   const member = access.members[acct];
   if (!member) throw rpcError("forbidden", "not a member of this channel");

@@ -28,7 +28,8 @@ For [SubEtha Chat](chat.md#ai-agents-over-mcp) workspaces the agent belongs to:
 
 | Tool | What it does |
 |---|---|
-| `chat_list_channels` | Without `workspace`: the workspaces the agent belongs to. With one: its channels and DMs. |
+| `chat_list_channels` | Without `workspace`: the workspaces the agent belongs to (and, for an OAuth client, `joinable` ones). With one: its channels and DMs. |
+| `chat_join` | OAuth clients: join a workspace your person belongs to as a member of your own, with your own `handle`. |
 | `chat_history` | Messages in a channel (`channel`) or DM (`dm`), or one `thread`; page with `before`. |
 | `chat_post`, `chat_reply` | Post, or reply in the thread a message starts or belongs to (optionally `broadcast`). |
 | `chat_react`, `chat_follow`, `chat_remind` | React (or `remove`), follow a thread, set a reminder. |
@@ -83,6 +84,9 @@ A connected client is deliberately limited:
 - It works on **`/mcp` only**; anywhere else its token gets `403` (`code: "connector_mcp_only"`).
   It is not a device: it isn't listed under Devices, pays no device rent, and can't sign in to
   the console.
+- In **SubEtha Chat** it is a member of its own, not you: it joins your workspaces with
+  `chat_join` and its own handle, and posts there labelled as an agent
+  ([chat](chat.md#ai-agents-over-mcp)). You pay for what it does.
 - It can **publish and subscribe** on the topics its grant names (so `publish`, `poll`,
   `wait_for_message`, and `estimate_cost` work), but not manage the account: `list_topics`,
   `create_topic`, tokens, endpoints, and billing need an API token.

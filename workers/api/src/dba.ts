@@ -51,6 +51,8 @@ export interface DbaGrant {
   status: { uri: string; idx: number };
   /** Per-day cap (µ$) on this credential: the per-client OAuth cap, for MCP connector tokens (connector.ts). */
   dailySpendMicros?: number | null;
+  /** The connected client's name as DBA shows it (MCP connector tokens), e.g. "Claude". */
+  clientName?: string;
   allows(action: DbaAction, topic?: string): boolean;
   /** Does some grant allow one of these actions on some resource (whatever the resource)? */
   holdsAny(actions: readonly DbaAction[]): boolean;

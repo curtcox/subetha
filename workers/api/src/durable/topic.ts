@@ -563,8 +563,10 @@ export class TopicDO extends DurableObject<Env> {
     const m = this.meta!;
     // Chat topics are read by the members in the workspace's snapshot (and the paying owner).
     // A member's inbox is theirs alone, not the paying owner's.
-    if (m.policy.chat?.kind === "member") return !!c.accountId && !!this.chatAccess?.members[c.accountId];
-    if (m.policy.chat) return !!c.accountId && (c.accountId === m.owner || !!this.chatAccess?.members[c.accountId]);
+    // An AI client that is its own member (Caller.member) reads as that member, not as the owner.
+    const who = c.member ?? c.accountId;
+    if (m.policy.chat?.kind === "member") return !!who && !!this.chatAccess?.members[who];
+    if (m.policy.chat) return !!who && ((who === c.accountId && c.accountId === m.owner) || !!this.chatAccess?.members[who]);
     return m.name.startsWith("t_") || c.accountId === m.owner || !!m.policy.public_read || idMatch(m.policy.allowed_readers, c);
   }
 
@@ -1114,7 +1116,7 @@ export class TopicDO extends DurableObject<Env> {
       const pair = new WebSocketPair();
       const [client, server] = [pair[0], pair[1]];
       this.ctx.acceptWebSocket(server);
-      server.serializeAttachment({ id, filter: params.filter, deviceId: params.caller.deviceId, account: params.caller.accountId, rentToken: rentTokenOf(params.caller) } satisfies WsAttachment);
+      server.serializeAttachment({ id, filter: params.filter, deviceId: params.caller.deviceId, account: params.caller.member ?? params.caller.accountId, rentToken: rentTokenOf(params.caller) } satisfies WsAttachment);
       server.send(JSON.stringify(openEvt));
       for (const m of backlog) server.send(JSON.stringify(m));
       return new Response(null, { status: 101, webSocket: client });
@@ -1126,7 +1128,7 @@ export class TopicDO extends DurableObject<Env> {
       cancel: () => { this.streams.delete(id); },
     });
     const stream: Stream = {
-      id, format: params.format, filter: params.filter, deviceId: params.caller.deviceId, account: params.caller.accountId, rentToken: rentTokenOf(params.caller),
+      id, format: params.format, filter: params.filter, deviceId: params.caller.deviceId, account: params.caller.member ?? params.caller.accountId, rentToken: rentTokenOf(params.caller),
       send: (b) => { try { controller.enqueue(b); } catch { this.streams.delete(id); } },
       close: () => { try { controller.close(); } catch { /* already closed */ } },
     };

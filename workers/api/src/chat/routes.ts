@@ -6,7 +6,7 @@ import type { Context, Hono } from "hono";
 import { CHAT_MARKDOWN, CUSTOM_EMOJI_RE, WORKSPACE_RE, isReaction, isSystemShortcode, parse, toPlainText } from "@subetha/sdk/chat";
 import { ULID_RE, ulid, validateEnvelope, type Envelope } from "@subetha/sdk/protocol";
 import { audit, getAccount } from "../accounts.ts";
-import { actorOf, callerOf, requireAccount, requireTopics, scopeAllows } from "../auth.ts";
+import { actorOf, callerOf, chatMember, isConnector, requireAccount, requireTopics, scopeAllows } from "../auth.ts";
 import { requireDbaGrant } from "../dba.ts";
 import { topicStub } from "../durable/topic.ts";
 import { workspaceStub } from "../durable/workspace.ts";
@@ -46,10 +46,12 @@ export const body = async (c: C): Promise<Record<string, unknown>> => {
 
 /**
  * Reading the directory: any of the account's credentials that may touch this workspace (an
- * admin/topics token, or a publish/subscribe scope covering one of its topics).
+ * admin/topics token, or a publish/subscribe scope covering one of its topics). Returns the chat
+ * member the caller acts as (auth.ts chatMember): its account, or an AI client's own member key.
+ * Metering and audit take either (member.ts).
  */
 export function requireReader(p: Principal, ws: string): string {
-  const id = requireAccount(p);
+  const id = chatMember(p, requireAccount(p));
   if (p.kind === "token" && !scopeAllows(p.scopes, "admin") && !scopeAllows(p.scopes, "topics")) {
     const covers = p.scopes.some((s) => /^(publish|subscribe):/.test(s) && (s.endsWith(":*") || s.slice(s.indexOf(":") + 1).startsWith(`@${ws}/`)));
     if (!covers) throw new ApiError("forbidden", "token has no scope for this workspace");
@@ -99,11 +101,18 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
   app.get("/v1/chat/workspaces", async (c) => {
     const p = await principal(c);
     const id = requireAccount(p);
+    const me = chatMember(p, id);
     await meter(c, id, p);
-    const { results } = await c.env.DB.prepare(
-      "SELECT m.workspace, m.handle, m.role, m.joined_at, w.owner_account_id = ? AS owner FROM chat_members m JOIN chat_workspaces w ON w.handle = m.workspace WHERE m.account_id = ? ORDER BY m.workspace",
-    ).bind(id, id).all<{ workspace: string; handle: string; role: string; joined_at: number; owner: number }>();
-    return c.json({ workspaces: results.map((r) => ({ workspace: r.workspace, handle: r.handle, role: r.role, joined_at: r.joined_at })) });
+    const mine = (who: string) => c.env.DB.prepare(
+      "SELECT m.workspace, m.handle, m.role, m.joined_at FROM chat_members m JOIN chat_workspaces w ON w.handle = m.workspace WHERE m.account_id = ? ORDER BY m.workspace",
+    ).bind(who).all<{ workspace: string; handle: string; role: string; joined_at: number }>();
+    const { results } = await mine(me);
+    const workspaces = results.map((r) => ({ workspace: r.workspace, handle: r.handle, role: r.role, joined_at: r.joined_at }));
+    if (me === id) return c.json({ workspaces });
+    // An AI client (its own member): also the workspaces its person is in that it can join as itself.
+    const joined = new Set(workspaces.map((w) => w.workspace));
+    const joinable = (await mine(id)).results.filter((r) => !joined.has(r.workspace) && r.role !== "guest" && r.role !== "bot").map((r) => ({ workspace: r.workspace, brought_by: r.handle }));
+    return c.json({ workspaces, joinable, ...(joinable.length ? { note: "You post as yourself, an AI client, not as the person who connected you. Join a workspace in `joinable` with chat_join (POST /v1/chat/{workspace}/join with a handle of your own)." } : {}) });
   });
 
   app.post("/v1/chat/workspaces", async (c) => {
@@ -218,7 +227,17 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
 
   app.post("/v1/chat/:ws/join", async (c) => {
     const p = await principal(c);
-    return c.json(await joinAsAccount(c, p, wsParam(c), await body(c)), 201);
+    const b = await body(c);
+    if (isConnector(p)) {
+      // An AI client joins as a member of its own, where the person who connected it is a member.
+      if (b.code !== undefined) throw new ApiError("unsupported", "AI clients connected with OAuth can't accept invite codes yet: ask the person who connected you to join, then join with chat_join and no code");
+      const workspace = wsParam(c);
+      await meter(c, p.accountId, p);
+      const m = unwrap(await ws(c).joinAsAgent(p.accountId, chatMember(p, p.accountId), { handle: b.handle, name: b.name, agent: b.agent ?? p.dba.clientName ?? null, accept: b.accept }));
+      await audit(c.env, p.accountId, actorOf(p), "chat.workspace.join", { workspace, handle: m.handle, as: "agent" });
+      return c.json(m, 201);
+    }
+    return c.json(await joinAsAccount(c, p, wsParam(c), b), 201);
   });
 
   app.get("/v1/chat/:ws/members", async (c) => {

@@ -178,6 +178,22 @@ export function validateTransports(t: unknown): Transport[] | null {
   return t as Transport[];
 }
 
+/** Is this an AI client connected through devicebasedauth.org (connector.ts)? */
+export function isConnector(p: Principal): p is Extract<Principal, { kind: "device" }> & { dba: NonNullable<Extract<Principal, { kind: "device" }>["dba"]> } {
+  return p.kind === "device" && p.dba?.service === "connector";
+}
+
+/**
+ * The chat member a principal acts as. Normally its account; an AI client connected through
+ * devicebasedauth.org is a member of its own, `<account>:<credential>`, so a workspace can tell
+ * it from the person who connected it. Charges still go to the account (memberAccount).
+ */
+export function chatMember(p: Principal, accountId: string): string {
+  return isConnector(p) ? `${accountId}:${p.dba.credentialId}` : accountId;
+}
+
+export { memberAccount } from "./member.ts";
+
 export function callerOf(p: Principal): Caller {
   const dbaBudget = p.kind === "device" ? p.dba ?? p.dbaSpend : undefined;
   switch (p.kind) {
@@ -188,7 +204,8 @@ export function callerOf(p: Principal): Caller {
     // reservations and leases; renewals and access tokens share the same credential id.
     case "device": return { accountId: p.accountId,
       tokenId: dbaBudget ? `dba:${dbaBudget.credentialId}:${new Date().toISOString().slice(0, 7)}` : null,
-      deviceId: p.deviceId, caps: { daily: p.dba?.dailySpendMicros ?? null, total: dbaBudget?.monthlySpendMicros ?? null }, transports: p.transports, denyTransports: p.denyTransports };
+      deviceId: p.deviceId, caps: { daily: p.dba?.dailySpendMicros ?? null, total: dbaBudget?.monthlySpendMicros ?? null }, transports: p.transports, denyTransports: p.denyTransports,
+      ...(isConnector(p) ? { member: chatMember(p, p.accountId) } : {}) };
   }
 }
 
