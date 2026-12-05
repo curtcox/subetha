@@ -28,6 +28,13 @@ function stubProviders(provider: (url: string) => Response) {
   return calls;
 }
 
+/**
+ * The calls made to one endpoint's address. The fetch stub is global to the isolate, so it also
+ * records background requests still finishing from earlier tests (more of them under a loaded
+ * full-suite run); counting only this test's own address keeps the assertion about this test.
+ */
+const callsTo = (calls: string[], address: string) => calls.filter((u) => u.startsWith(address));
+
 const ok = () => new Response(JSON.stringify({ sid: "SM1", num_segments: "1" }), { status: 201 });
 
 async function alertTopic(handle: string, credit = 10) {
@@ -99,9 +106,8 @@ describe("alert delivery states", () => {
     expect((await ack(t.a.token, t.topic, msg.id, "browser")).status).toBe(200);
     const job = await jobFor(t, msg, s, "webhook", hook.id, 120);
     const before = await balance(t.a.token);
-    const sent = calls.length;
     expect(await processJob(job, E)).toBe("skipped");
-    expect(calls.length).toBe(sent);
+    expect(callsTo(calls, "https://hooks.example.com/late")).toEqual([]);
     expect(await balance(t.a.token)).toBe(before + job.reservation.micros);
     const tr = await trace(t.a.token, t.topic, msg.id);
     expect(tr.delivery).toMatchObject({ state: "acknowledged", skipped: 1 });
@@ -153,9 +159,8 @@ describe("stop sharing", () => {
     // The person stops sharing while the step is still queued.
     expect((await SELF.fetch(`${BASE}/v1/subscriptions/${s}`, { method: "DELETE", headers: auth(t.a.token) })).status).toBe(200);
     const before = await balance(t.a.token);
-    const sent = calls.length;
     expect(await processJob(job, E)).toBe("skipped");
-    expect(calls.length).toBe(sent);
+    expect(callsTo(calls, "https://hooks.example.com/helper")).toEqual([]);
     expect(await balance(t.a.token)).toBe(before + job.reservation.micros);
     const tr = await trace(t.a.token, t.topic, msg.id);
     expect(tr.events?.at(-1)).toMatchObject({ sub: s, result: "skipped: subscription deleted" });
@@ -215,9 +220,8 @@ describe("expiry and funds", () => {
     expect(msg.expires).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 120);
     const job = await jobFor(t, msg, s, "webhook", hook.id, 60, 20_000, { expires_ms: Date.now() - 1 });
     const before = await balance(t.a.token);
-    const sent = calls.length;
     expect(await processJob(job, E)).toBe("skipped");
-    expect(calls.length).toBe(sent);
+    expect(callsTo(calls, "https://hooks.example.com/exp")).toEqual([]);
     expect(await balance(t.a.token)).toBe(before + job.reservation.micros);
     expect((await trace(t.a.token, t.topic, msg.id)).events?.at(-1)).toMatchObject({ result: "skipped: message expired" });
   });
