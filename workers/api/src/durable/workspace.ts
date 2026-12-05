@@ -499,22 +499,28 @@ export class WorkspaceDO extends DurableObject<Env> {
    * whether the join would succeed (the invite, the handle, opt-ins), changing nothing: the invite
    * link checks this before it creates an account for someone new.
    */
-  async join(account: string, o: { code: string; handle?: string | null; name?: unknown; agent?: unknown; accept?: unknown; check?: boolean }): Promise<RpcResult<MemberRecord & { credit_usd_micros: number }>> {
+  /**
+   * Joins with an invite. `asAgent`: an AI client connected through devicebasedauth.org accepting
+   * it as a member of its own (`account` is its key, `<owner>:<credential>`): it takes the
+   * invite's role but is always labelled an agent, and its owner's account gets any credit.
+   */
+  async join(account: string, o: { code: string; handle?: string | null; name?: unknown; agent?: unknown; accept?: unknown; check?: boolean; asAgent?: boolean }): Promise<RpcResult<MemberRecord & { credit_usd_micros: number }>> {
     return asResult(async () => {
       this.info();
       await this.opLayer();
       const code = String(o.code ?? "");
       const inv = this.openInvite(code, await sha256Hex(code));
-      if (this.member(account)) throw rpcError("conflict", "already a member of this workspace");
+      if (o.asAgent && memberAccount(account) === account) throw rpcError("bad_request", "not an AI client's member key");
+      if (this.member(account)) throw rpcError("conflict", o.asAgent ? "this AI client is already a member of this workspace" : "already a member of this workspace");
       if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM members").one().n >= MAX_MEMBERS) throw rpcError("conflict", `this workspace has reached ${MAX_MEMBERS} members`);
-      if (!o.handle) throw rpcError("bad_request", "pick a member handle (your account has none): {\"handle\": \"…\"}");
+      if (!o.handle) throw rpcError("bad_request", o.asAgent ? "pick a handle of your own: {\"handle\": \"…\"}" : "pick a member handle (your account has none): {\"handle\": \"…\"}");
       const handle = checkMemberHandle(o.handle);
       if (this.sql.exec("SELECT 1 FROM members WHERE handle = ?", handle).toArray().length) throw rpcError("conflict", `@${handle} is taken in this workspace; pass another handle`);
       const name = o.name === undefined || o.name === null ? null : text("name", o.name);
       const agent = o.agent === undefined || o.agent === null ? null : text("agent", o.agent);
       // Joining a workspace whose policy has opt-ins means accepting them (spec/chat.md §6).
       const accepted = this.requireAccepted(null, o.accept);
-      const rec: MemberRecord = { account, handle, name, role: inv.role, kind: inv.kind, agent, joined_at: Date.now() };
+      const rec: MemberRecord = { account, handle, name, role: inv.role, kind: o.asAgent ? "agent" : inv.kind, agent, joined_at: Date.now() };
       if (o.check) return { ...rec, credit_usd_micros: inv.fund_micros };
       this.ctx.storage.transactionSync(() => {
         for (const id of accepted) recordConsent(this.sql, account, WS_SCOPE, id, rec.joined_at);

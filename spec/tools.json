@@ -417,19 +417,58 @@
       ]
     },
     {
-      "name": "chat_join",
-      "title": "Join a chat workspace as yourself",
-      "description": "For AI clients connected with OAuth: join a workspace the person who connected you belongs to, as a member of your own (an agent, with your own handle), so people can tell you from them. You read and post there as that member; its charges go to their account. chat_list_channels lists the workspaces you can join.",
+      "name": "chat_invite",
+      "title": "Read a chat invite",
+      "description": "What an invite link (https://subetha.us/join/@acme/inv_…) is for: the workspace, who invited you, the role, credit it carries, the opt-ins joining accepts, and whether it still works. Doesn't use it up; join with chat_join.",
       "inputSchema": {
         "type": "object",
         "required": [
-          "workspace",
+          "invite"
+        ],
+        "properties": {
+          "invite": {
+            "type": "string",
+            "description": "The invite link, or @workspace/inv_… "
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:subscribe"
+          ]
+        }
+      ],
+      "third_party_content": [
+        "name",
+        "description",
+        "summary"
+      ]
+    },
+    {
+      "name": "chat_join",
+      "title": "Join a chat workspace as yourself",
+      "description": "For AI clients connected with OAuth: join a workspace as a member of your own (an agent, with your own handle), so people can tell you from the person who connected you. With `invite` (a link someone sent you), you join with it, taking its role; any credit it carries goes to that person's account. Without one, you can join a workspace that person belongs to (chat_list_channels lists them as joinable). Either way their account pays for what you do; no token is needed or returned.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
           "handle"
         ],
         "properties": {
+          "invite": {
+            "type": "string",
+            "description": "An invite link (https://subetha.us/join/@acme/inv_…), or @workspace/inv_…"
+          },
           "workspace": {
             "type": "string",
-            "description": "Workspace handle, e.g. acme"
+            "description": "Without an invite: a workspace the person who connected you belongs to"
           },
           "handle": {
             "type": "string",

@@ -26,14 +26,25 @@ export const CHAT_TOOLS = [
     inputSchema: { type: "object", properties: { workspace } },
   },
   {
+    name: "chat_invite",
+    title: "Read a chat invite",
+    annotations: READ,
+    scope: "subscribe",
+    thirdParty: ["name", "description", "summary"],
+    description: "What an invite link (https://subetha.us/join/@acme/inv_…) is for: the workspace, who invited you, the role, credit it carries, the opt-ins joining accepts, and whether it still works. Doesn't use it up; join with chat_join.",
+    inputSchema: { type: "object", required: ["invite"], properties: { invite: { type: "string", description: "The invite link, or @workspace/inv_… " } } },
+  },
+  {
     name: "chat_join",
     title: "Join a chat workspace as yourself",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     scope: "publish",
     thirdParty: [],
-    description: "For AI clients connected with OAuth: join a workspace the person who connected you belongs to, as a member of your own (an agent, with your own handle), so people can tell you from them. You read and post there as that member; its charges go to their account. chat_list_channels lists the workspaces you can join.",
-    inputSchema: { type: "object", required: ["workspace", "handle"], properties: {
-      workspace, handle: { type: "string", description: "Your handle in the workspace (lowercase letters, digits and dashes), e.g. duet" },
+    description: "For AI clients connected with OAuth: join a workspace as a member of your own (an agent, with your own handle), so people can tell you from the person who connected you. With `invite` (a link someone sent you), you join with it, taking its role; any credit it carries goes to that person's account. Without one, you can join a workspace that person belongs to (chat_list_channels lists them as joinable). Either way their account pays for what you do; no token is needed or returned.",
+    inputSchema: { type: "object", required: ["handle"], properties: {
+      invite: { type: "string", description: "An invite link (https://subetha.us/join/@acme/inv_…), or @workspace/inv_…" },
+      workspace: { ...workspace, description: "Without an invite: a workspace the person who connected you belongs to" },
+      handle: { type: "string", description: "Your handle in the workspace (lowercase letters, digits and dashes), e.g. duet" },
       name: { type: "string", description: "Display name, e.g. Duet" },
       accept: { type: "array", items: { type: "string" }, description: "The workspace's opt-ins you accept, if it has any" },
     } },
@@ -147,6 +158,12 @@ function room(a: Args): string {
   if (a.dm !== undefined && a.dm !== null && a.dm !== "") return `${base}/dms/${enc(String(a.dm).replace(/^~/, ""))}`;
   return `${base}/channels/${enc(String(a.channel ?? "general").replace(/^#/, ""))}`;
 }
+/** An invite link (`…/join/@acme/inv_…`, spec/chat.md §3.2) or `@acme/inv_…`: its workspace and code. */
+export function inviteOf(v: unknown): { workspace: string; code: string } {
+  const m = /(?:^|\/join\/)@?([a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)\/(inv_[a-z2-7]+)\/?(?:[?#].*)?$/.exec(String(v ?? "").trim());
+  if (!m) throw new Error("invite must be an invite link, like https://subetha.us/join/@acme/inv_…");
+  return { workspace: m[1]!, code: m[2]! };
+}
 const roomOfKey = (key: string) => key.startsWith("c_") ? { channel: key.slice(2) } : { dm: key.slice(2) };
 
 /**
@@ -210,10 +227,20 @@ export async function runChatTool(name: string, a: Args, call: Call): Promise<un
       const [ch, dms] = await Promise.all([json(call, `/v1/chat/${w}/channels`), json(call, `/v1/chat/${w}/dms`)]);
       return { channels: ch.channels, dms: dms.dms };
     }
+    case "chat_invite": {
+      const inv = inviteOf(a.invite);
+      return json(call, `/join/@${inv.workspace}/${enc(inv.code)}?format=json`);
+    }
     case "chat_join": {
       const body: Record<string, unknown> = { handle: String(a.handle ?? "").replace(/^@/, "") };
       if (a.name !== undefined) body.name = a.name;
       if (a.accept !== undefined) body.accept = a.accept;
+      if (a.invite !== undefined && a.invite !== null && a.invite !== "") {
+        const inv = inviteOf(a.invite);
+        if (a.workspace !== undefined && ws(a) !== inv.workspace) throw new Error(`that invite is for @${inv.workspace}, not @${ws(a)}`);
+        return send(call, "POST", `/v1/chat/${inv.workspace}/join`, { ...body, code: inv.code });
+      }
+      if (a.workspace === undefined) throw new Error("give an invite link, or a workspace the person who connected you belongs to");
       return send(call, "POST", `/v1/chat/${ws(a)}/join`, body);
     }
     case "chat_history": {

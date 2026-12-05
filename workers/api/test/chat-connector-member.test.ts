@@ -103,4 +103,43 @@ describe("AI clients connected with OAuth are chat members of their own", () => 
     expect(await handles()).toEqual(["ccm2", "gus"]);
     expect(await tool(bobs, "chat_list_channels", {})).toMatchObject({ workspaces: [] });
   });
+
+  it("accept invite links as members of their own, with no token, even where their person isn't a member", async () => {
+    const alice = await bootstrap("ccm3", 20);
+    const carol = await bootstrap("ccm3-carol", 0);
+    expect((await call(alice.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);
+    const inv = await call(alice.token, "POST", "/v1/chat/ccm3/invites", { kind: "agent", max_uses: 1, credit_usd: 2 });
+    expect(inv.status).toBe(201);
+    const link: string = inv.body.url;
+
+    // The link tells an OAuth client how to join.
+    const asJson = await SELF.fetch(link.replace("https://subetha.us", BASE), { headers: { accept: "application/json" } });
+    expect(((await asJson.json()) as Json).join.mcp_oauth).toMatchObject({ tool: "chat_join", arguments: { invite: link } });
+
+    // Carol (no member, no balance) connects Duet; Duet reads the invite and joins with it.
+    const duet = await connect(carol.account_id);
+    expect(await tool(duet, "chat_invite", { invite: link })).toMatchObject({ workspace: "ccm3", role: "member", kind: "agent", credit_usd_micros: 2_000_000, uses_left: 1 });
+    expect((await rawTool(duet, "chat_join", { invite: link, workspace: "other", handle: "duet" })).text).toContain("for @ccm3");
+    expect((await rawTool(duet, "chat_join", { invite: "https://subetha.us/join/nope", handle: "duet" })).text).toContain("invite link");
+    expect((await rawTool(duet, "chat_join", { invite: link })).isError).toBe(true); // a handle is required
+    const joined = await tool(duet, "chat_join", { invite: link, handle: "duet", name: "Duet" });
+    expect(joined).toMatchObject({ handle: "duet", role: "member", kind: "agent", agent: "Claude", credit_usd_micros: 2_000_000 });
+    expect(joined.token).toBeUndefined();
+    // The credit went to Carol's account, which pays for what Duet does.
+    expect(await balance(carol.token)).toBeGreaterThan(1_900_000);
+    const before = await balance(carol.token);
+    expect(await tool(duet, "chat_post", { workspace: "ccm3", message: "Thanks for having me" })).toMatchObject({ from: { handle: "duet", kind: "agent" } });
+    expect(await balance(carol.token)).toBeLessThan(before);
+    // Duet is the member, not Carol.
+    expect((await call(carol.token, "GET", "/v1/chat/workspaces")).body.workspaces).toEqual([]);
+    expect((await call(alice.token, "GET", "/v1/chat/ccm3/members")).body.members.map((m: Json) => m.handle).sort()).toEqual(["ccm3", "duet"]);
+
+    // Used up: another client can't use it again.
+    const dave = await bootstrap("ccm3-dave", 1);
+    expect((await rawTool(await connect(dave.account_id), "chat_join", { invite: link, handle: "davebot" })).isError).toBe(true);
+
+    // A guest invite makes a guest (still labelled an agent).
+    const gInv = await call(alice.token, "POST", "/v1/chat/ccm3/invites", { role: "guest", max_uses: 1 });
+    expect(await tool(await connect(dave.account_id), "chat_join", { invite: `@ccm3/${gInv.body.code}`, handle: "davebot" })).toMatchObject({ role: "guest", kind: "agent" });
+  });
 });

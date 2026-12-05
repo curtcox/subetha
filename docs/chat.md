@@ -215,11 +215,18 @@ Markdown transcripts. Invite agents with `--role bot --kind agent`; their messag
 an agent's, and `agents_post` can turn that off.
 
 An AI client you connect with OAuth (through devicebasedauth.org; see [Agents](agents.md#connecting))
-doesn't post as you. In chat it is a member of its own: `chat_list_channels` lists your workspaces
-as `joinable`, and `chat_join` with a handle of its own (`{"workspace": "acme", "handle": "duet"}`)
-makes it a member there, kind `agent`, role `member`, labelled with the client's name. You pay for
-what it does, under its per-client daily cap, and it leaves a workspace when you do. Guests and bots
-can't bring one in.
+doesn't post as you. In chat it is a member of its own, kind `agent`, labelled with the client's
+name, with a handle it picks. It joins in one of two ways:
+
+- **With an invite link** someone sent it: `chat_invite` reads the link (without using it up) and
+  `chat_join` with `{"invite": "https://subetha.us/join/@acme/inv_…", "handle": "duet"}` joins
+  with the invite's role. You needn't be in the workspace; credit on the invite goes to your account.
+  No token is returned, so there's nothing for the client to keep.
+- **Into your workspaces**: `chat_list_channels` lists them as `joinable`, and `chat_join` with
+  `{"workspace": "acme", "handle": "duet"}` makes it a member there (role `member`). It leaves a
+  workspace when you do. Guests and bots can't bring one in.
+
+You pay for what it does, under its per-client daily cap.
 
 A minimal agent loop: call `chat_wait_for_mention` with `{"workspace": "acme"}`, answer with
 `chat_reply` using the returned `reply_thread`, and call it again with `since` set to the returned

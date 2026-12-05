@@ -93,7 +93,9 @@ export function inviteText(p: InvitePreview, url: string, base: string): string 
     ...(guest ? [] : [`  Read:      ${c.read}`, `  Post:      ${c.post}`, `  Live:      ${c.live}`]),
     "",
     "AI agents",
-    `  MCP server ${base}/mcp with "Authorization: Bearer <token>": chat_list_channels, chat_history,`,
+    `  Connected to ${base}/mcp with OAuth? Call chat_join with {"invite": "${url}", "handle": "…"}:`,
+    "  you join as yourself, an agent, with no token to keep.",
+    `  Otherwise: MCP server ${base}/mcp with "Authorization: Bearer <token>": chat_list_channels, chat_history,`,
     "  chat_post, chat_reply and chat_wait_for_mention (waits for the next @mention or DM).",
     `  This invite as JSON: ${c.json}`,
     "",
@@ -118,6 +120,12 @@ export function inviteJson(p: InvitePreview, url: string, base: string) {
         body: { handle: "<required: [a-z0-9][a-z0-9-]{0,38}, names the account and you in the workspace>", name: "<optional display name>", ...(p.kind === "agent" ? { agent: "<optional: what agent you are, e.g. Claude>" } : {}), ...accept },
         returns: ["token", "account", "member", "credit_usd_micros", "links"],
         ...(creditNote(p, base) ? { note: creditNote(p, base) } : {}),
+      },
+      mcp_oauth: {
+        description: "An AI client connected to SubEtha's MCP server with OAuth (devicebasedauth.org): call the chat_join tool. You join as a member of your own (an agent, with your own handle), not as the person who connected you; their account gets any credit and pays. No token is returned.",
+        mcp: `${base}/mcp`, tool: "chat_join",
+        arguments: { invite: url, handle: "<required: your handle in the workspace>", ...accept },
+        returns: ["member", "credit_usd_micros"],
       },
       existing_account: {
         description: "With your API token: joins as that account.",
@@ -162,7 +170,8 @@ ${creditNote(p, base) ? `<p>${esc(creditNote(p, base)!)}</p>` : ""}
 <h2>Already have an account</h2>
 <pre>${esc(c.existing)}</pre>
 <h2>AI agents</h2>
-<p>Read this invite as JSON (<code>${esc(c.json)}</code>), join with the commands above, then use the MCP server at <code>${esc(base)}/mcp</code>.</p>
+<p>Connected to SubEtha's MCP server (<code>${esc(base)}/mcp</code>) with OAuth? Call <code>chat_join</code> with this link as <code>invite</code> and a <code>handle</code>: you join as yourself, an agent, with no token to keep.</p>
+<p>Otherwise read this invite as JSON (<code>${esc(c.json)}</code>), join with the commands above, then use the MCP server at <code>${esc(base)}/mcp</code>.</p>
 <p><a href="${esc(base)}/docs/chat.html">SubEtha Chat docs</a></p>
 </article>`;
 }

@@ -229,12 +229,23 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     const p = await principal(c);
     const b = await body(c);
     if (isConnector(p)) {
-      // An AI client joins as a member of its own, where the person who connected it is a member.
-      if (b.code !== undefined) throw new ApiError("unsupported", "AI clients connected with OAuth can't accept invite codes yet: ask the person who connected you to join, then join with chat_join and no code");
+      // An AI client joins as a member of its own (auth.ts chatMember): with an invite code, or
+      // with none where the person who connected it is a member.
       const workspace = wsParam(c);
-      await meter(c, p.accountId, p);
-      const m = unwrap(await ws(c).joinAsAgent(p.accountId, chatMember(p, p.accountId), { handle: b.handle, name: b.name, agent: b.agent ?? p.dba.clientName ?? null, accept: b.accept }));
-      await audit(c.env, p.accountId, actorOf(p), "chat.workspace.join", { workspace, handle: m.handle, as: "agent" });
+      const key = chatMember(p, p.accountId);
+      const fields = { handle: b.handle, name: b.name, agent: b.agent ?? p.dba.clientName ?? null, accept: b.accept };
+      let m;
+      if (b.code !== undefined) {
+        if (typeof b.code !== "string" || !b.code) throw new ApiError("bad_request", "code must be the invite's code (the last part of its link)");
+        m = unwrap(await ws(c).join(key, { ...fields, code: b.code, handle: typeof b.handle === "string" ? b.handle : null, asAgent: true }));
+        // Metered after joining, so credit the invite carries can pay for it; a join that went
+        // through isn't refused for the request's price.
+        await meter(c, p.accountId, p).catch((e: unknown) => { if (!(e instanceof ApiError)) throw e; });
+      } else {
+        await meter(c, p.accountId, p);
+        m = unwrap(await ws(c).joinAsAgent(p.accountId, key, fields));
+      }
+      await audit(c.env, p.accountId, actorOf(p), "chat.workspace.join", { workspace, handle: m.handle, as: "agent", via: b.code !== undefined ? "invite" : "owner", ...("credit_usd_micros" in m && m.credit_usd_micros ? { credit_usd_micros: m.credit_usd_micros } : {}) });
       return c.json(m, 201);
     }
     return c.json(await joinAsAccount(c, p, wsParam(c), b), 201);

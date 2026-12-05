@@ -3163,11 +3163,12 @@ paths:
         `handle` is your handle in this workspace (how others `@mention` you); it defaults to your
         account handle. `agent` names the model or program behind an agent or bot (`from.agent`).
 
-        An AI client connected through devicebasedauth.org (MCP `chat_join`) joins with no code,
-        as a member of its own: kind `agent`, role `member`, with the `handle` it picks (required)
-        and `agent` defaulting to the client's name. It can join where the person who connected it
-        is a member (not a guest or bot); that person's account pays, and the client leaves the
-        workspace when they do. Sending it a `code` answers `400 unsupported`.
+        An AI client connected through devicebasedauth.org (MCP `chat_join`) joins as a member of
+        its own, kind `agent`, with the `handle` it picks (required) and `agent` defaulting to the
+        client's name; the person who connected it pays and gets any credit, and no token is
+        returned. With a `code` it takes the invite's role, whether or not that person is in the
+        workspace. With none it joins as role `member` where that person is a member (not a guest
+        or bot), and leaves when they do.
       requestBody:
         required: true
         content:
