@@ -133,6 +133,19 @@ export async function linkedAccount(env: Env, dbaAccount: string): Promise<strin
   return row?.account_id ?? null;
 }
 
+/**
+ * The refusal for a DBA account that no subetha account is linked to, saying both ways out:
+ * signing in to the console with devicebasedauth.org (which creates an account linked to it), or
+ * linking it from an account you already have.
+ */
+export function notLinkedError(env: Env, dbaAccount: string): ApiError {
+  const base = (env.BASE_URL || "https://subetha.us").replace(/\/+$/, "");
+  const links = { signin: `${base}/console/`, link: `${base}/console/#tab=devices`, docs: `${base}/docs/agents.html` };
+  return new ApiError("forbidden",
+    `devicebasedauth.org account ${dbaAccount} isn't linked to a SubEtha account yet. New to SubEtha: open ${links.signin} and choose "Sign in with devicebasedauth.org"; that creates a SubEtha account linked to it. Already have one: sign in there and link devicebasedauth.org under Devices (${links.link}). Then try again; there's no need to reconnect.`,
+    { code: "account_not_linked", reason: "account_not_linked", dba_account: dbaAccount, links });
+}
+
 export function verificationError(r: Extract<SiteAuthResult, { ok: false }>): ApiError {
   if (r.status === 503) return new ApiError("provider_unavailable", `devicebasedauth.org is unavailable (${r.code}); try again shortly`, { dba_code: r.code });
   return new ApiError("unauthorized", `devicebasedauth.org credential refused: ${r.code}${r.message ? ` (${r.message})` : ""}`, { dba_code: r.code });
@@ -151,9 +164,7 @@ export async function authenticateDba(req: Request, env: Env): Promise<Principal
   if (!r) return null;
   if (!r.ok) throw verificationError(r);
   const accountId = await linkedAccount(env, r.dbaAccount);
-  if (!accountId) {
-    throw new ApiError("forbidden", `Link devicebasedauth.org account ${r.dbaAccount} to your subetha account first (console → Devices)`, { code: "account_not_linked", reason: "account_not_linked", dba_account: r.dbaAccount });
-  }
+  if (!accountId) throw notLinkedError(env, r.dbaAccount);
   if (r.proof && !(await accountStub(env, accountId).claimNonce(`dpop:${r.proof.jkt}:${r.proof.jti}`, PROOF_REPLAY_MS))) {
     throw new ApiError("unauthorized", "replayed DPoP proof", { dba_code: "replayed_proof" });
   }

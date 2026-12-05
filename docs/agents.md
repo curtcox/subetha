@@ -70,8 +70,13 @@ allowed. Topic and monthly spend limits in its grant hold here as they do for an
 credential. Revoke the connection under Credentials at DBA and it stops working here within the
 status list's cache time.
 
-First link your DBA account to your SubEtha account (console → Devices); a connector token of an
-unlinked account gets `403` with `reason: "account_not_linked"`.
+The DBA account needs a SubEtha account linked to it. New to SubEtha? Choose *Sign in with
+devicebasedauth.org* in the [console](https://subetha.us/console/): that creates a SubEtha account
+linked to it. With an account already, link DBA under Devices. Until then the client still
+connects and lists the tools, and each tool call returns an error (`code: "account_not_linked"`,
+with `links.signin` and `links.link`) saying how to link, so the AI client can show it to you.
+Once linked, the same connection works with no need to reconnect. Requests other than `POST /mcp`
+get `403` with `reason: "account_not_linked"`.
 
 A connected client is deliberately limited:
 

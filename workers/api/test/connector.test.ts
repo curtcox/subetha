@@ -58,10 +58,27 @@ describe("devicebasedauth.org connector tokens", () => {
   });
 
   it("are refused when unlinked, revoked, for another audience, or anywhere but /mcp", async () => {
+    // Unlinked: the client connects and lists tools; each call says how to link (and isn't run).
     const unlinked = await dbaConnector("acct_connnobody");
-    const r = await rpc(unlinked.token, "tools/list");
-    expect(r.status).toBe(403);
-    expect((await err(r)).reason).toBe("account_not_linked");
+    const init = (await (await rpc(unlinked.token, "initialize", { protocolVersion: "2025-06-18" })).json()) as { result: { instructions: string } };
+    expect(init.result.instructions).toMatch(/^Not ready yet: devicebasedauth\.org account acct_connnobody isn't linked/);
+    const listed = await rpc(unlinked.token, "tools/list");
+    expect(listed.status).toBe(200);
+    expect(((await listed.json()) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name)).toContain("publish");
+    const call = await tool(unlinked.token, "publish", { topic: "@connrefuse/x", message: "x" });
+    expect(call.isError).toBe(true);
+    expect(call.structuredContent).toMatchObject({ code: "account_not_linked", dba_account: "acct_connnobody", links: { signin: expect.stringMatching(/\/console\/$/), link: expect.stringMatching(/#tab=devices$/) } });
+    expect(call.content[0]!.text).toContain("Sign in with devicebasedauth.org");
+    // Anything but a POST to /mcp still gets the 403.
+    const off = await SELF.fetch(`${BASE}/mcp`, { headers: auth(unlinked.token) });
+    expect(off.status).toBe(403);
+    expect((await err(off)).reason).toBe("account_not_linked");
+    // Once linked, the same token works without reconnecting.
+    const later = await bootstrap("connlater", 1);
+    await linkDba(later.account_id, "acct_connnobody");
+    expect((await publish("@connlater/x", "hello", auth(later.token))).status).toBe(200);
+    const after = await tool(unlinked.token, "poll", { topic: "@connlater/x" });
+    expect(after.isError, after.content[0]!.text).toBe(false);
 
     const a = await bootstrap("connrefuse", 1);
     const dbaAccount = await linkDba(a.account_id);

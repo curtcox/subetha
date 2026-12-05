@@ -13,7 +13,7 @@
 // default $1, 0 turns AI-client access off). DBA keeps one connector record (credential) per
 // client per account, so the credential id is the per-client key for both caps.
 import type { Hono } from "hono";
-import { DBA_ACTIONS, DBA_AUDIENCE, DBA_NAMESPACE, dbaFetch, dbaGrant, dbaIssuer, grantChecker, linkedAccount, verificationError } from "./dba.ts";
+import { DBA_ACTIONS, DBA_AUDIENCE, DBA_NAMESPACE, dbaFetch, dbaGrant, dbaIssuer, grantChecker, linkedAccount, notLinkedError, verificationError } from "./dba.ts";
 import { ApiError } from "./errors.ts";
 import { DEFAULT_OAUTH_DAILY_CAP_MICROS } from "./oauth.ts";
 import type { Env, Principal } from "./types.ts";
@@ -55,6 +55,14 @@ function connectorAuth(env: Env): SiteAuth {
   return site.auth;
 }
 
+// Connector requests to /mcp whose DBA account isn't linked yet, with the refusal to show.
+const unlinked = new WeakMap<Request, ApiError>();
+
+/** The refusal for a connector token whose DBA account is unlinked (POST /mcp only), or null. */
+export function unlinkedConnector(req: Request): ApiError | null {
+  return unlinked.get(req) ?? null;
+}
+
 /** The principal for a DBA connector token, or null when the request carries none. */
 export async function authenticateConnector(req: Request, env: Env): Promise<Principal | null> {
   if (!hasConnectorToken(req)) return null;
@@ -68,7 +76,13 @@ export async function authenticateConnector(req: Request, env: Env): Promise<Pri
   if (r.kind !== "connector" || r.payload.svc !== "connector") throw new ApiError("unauthorized", "not a devicebasedauth.org connector token");
   const accountId = await linkedAccount(env, r.dbaAccount);
   if (!accountId) {
-    throw new ApiError("forbidden", `Link devicebasedauth.org account ${r.dbaAccount} to your subetha account first (console → Devices)`, { code: "account_not_linked", reason: "account_not_linked", dba_account: r.dbaAccount });
+    const e = notLinkedError(env, r.dbaAccount);
+    // On a POST to /mcp the client still connects and lists tools, and each tool call answers
+    // with how to link (mcp.ts): a 403 on every request reads as a broken connection in AI
+    // clients, so the person never sees why. Other requests get the 403.
+    if (req.method !== "POST") throw e;
+    unlinked.set(req, e);
+    return { kind: "anonymous" };
   }
   const row = await env.DB.prepare("SELECT oauth_daily_cap_micros FROM accounts WHERE id = ?").bind(accountId).first<{ oauth_daily_cap_micros: number | null }>();
   const daily = row?.oauth_daily_cap_micros ?? DEFAULT_OAUTH_DAILY_CAP_MICROS;

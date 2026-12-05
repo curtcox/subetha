@@ -3,6 +3,7 @@
 // (auth, scopes, policies, prepaid charges) applies exactly as it does to any other client.
 import type { Context, Hono } from "hono";
 import { CONTENT_TYPES, isTopic } from "@subetha/sdk/protocol";
+import { unlinkedConnector } from "./connector.ts";
 import type { Env, Principal } from "./types.ts";
 import { CHAT_RESOURCE_TEMPLATES, CHAT_TOOLS, commandTools, isChatTool, listChatResources, readChatResource, runChatTool, waitOn } from "./mcp-chat.ts";
 
@@ -289,9 +290,25 @@ export function registerMcp(app: App) {
       return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, 400);
     }
     const call = inProcess(app, c, preAuth, authz);
+    // A devicebasedauth.org client whose account isn't linked yet (connector.ts): it connects and
+    // sees the tools, and every call says how to link, so the person reads it in their AI client.
+    const notLinked = unlinkedConnector(c.req.raw);
+    const notLinkedBody = notLinked ? JSON.parse(await notLinked.toResponse().text()) as Record<string, unknown> : null;
     const handle = async (req: RpcRequest) => {
       const id = req.id ?? null;
       const ok = (result: unknown) => ({ jsonrpc: "2.0", id, result });
+      if (notLinked) {
+        switch (req.method) {
+          case "tools/list":
+            return ok({ tools: [...TOOLS, ...CHAT_TOOLS].map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations: { title, ...annotations } })) });
+          case "resources/list":
+            return ok({ resources: [] });
+          case "resources/read":
+            return { jsonrpc: "2.0", id, error: { code: -32002, message: notLinked.message, data: notLinkedBody } };
+          case "tools/call":
+            return ok({ content: [{ type: "text", text: JSON.stringify(notLinkedBody) }], structuredContent: notLinkedBody, isError: true });
+        }
+      }
       switch (req.method) {
         case "initialize": {
           const asked = String(req.params?.protocolVersion ?? "");
@@ -299,7 +316,7 @@ export function registerMcp(app: App) {
             protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
             capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
             serverInfo: { name: "subetha", version: "0.1.0" },
-            instructions: "SubEtha relays messages between devices over any transport. Use publish to send, wait_for_message or poll to receive, ask to question a topic's recent messages (where its owner allows), and estimate_cost to preview the price. All usage is prepaid from the account balance. In SubEtha Chat workspaces you belong to, chat_list_channels, chat_history and chat_search read, chat_post and chat_reply write, chat_wait_for_mention waits for someone to @mention or DM you, and chat_run_command runs slash commands; channels and threads are also resources (subetha-chat://workspace/channel).",
+            instructions: (notLinked ? `Not ready yet: ${notLinked.message} Until then every tool call answers with these steps; tell the user. ` : "") + "SubEtha relays messages between devices over any transport. Use publish to send, wait_for_message or poll to receive, ask to question a topic's recent messages (where its owner allows), and estimate_cost to preview the price. All usage is prepaid from the account balance. In SubEtha Chat workspaces you belong to, chat_list_channels, chat_history and chat_search read, chat_post and chat_reply write, chat_wait_for_mention waits for someone to @mention or DM you, and chat_run_command runs slash commands; channels and threads are also resources (subetha-chat://workspace/channel).",
           });
         }
         case "ping":
