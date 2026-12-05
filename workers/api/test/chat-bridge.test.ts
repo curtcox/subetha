@@ -6,7 +6,7 @@ import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SubEtha } from "@subetha/sdk";
 import { ChatClient, ChatEncryption } from "@subetha/sdk/chat";
-import { ChatBridge, createChatBridgeState, memoryBridgeStore } from "@subetha/sdk/chat-bridge";
+import { ChatBridge, connectCodeHash, createChatBridgeState, durableObjectBridgeStore, memoryBridgeStore, sharedMemoryBridgeStore } from "@subetha/sdk/chat/bridge";
 import { base64urlEncode, generateDeviceKey } from "@subetha/sdk/protocol";
 import { dbaConnector, linkDba } from "./dba.ts";
 import { auth, balance, BASE, bootstrap } from "./helpers.ts";
@@ -70,13 +70,13 @@ async function newBridge(ws: string, handle: string) {
   const { state, connectCode } = await createChatBridgeState({ relay: BASE, workspace: ws, handle, endpoint: "https://bridge.example/mcp", name: "dot-bridge" });
   const store = memoryBridgeStore(state);
   const bridge = await ChatBridge.open(store, { fetch: relayFetch });
-  return { bridge, store, connectCode };
+  return { bridge, store, connectCode: connectCode! };
 }
 
 /** Pairs the bridge through the linked connection and has Dot approve it. */
 async function pairAndApprove(ws: string, s: Awaited<ReturnType<typeof scene>>, bridge: ChatBridge) {
   const p = await bridge.pairing();
-  const req = await tool(s.chatgpt.token, "chat_bridge_pair", { workspace: ws, device: p.device, proof: p.proof, endpoint: p.endpoint, name: p.name });
+  const req = await tool(s.chatgpt.token, "chat_bridge_pair", { ...(await bridge.pairArgs()) });
   const ok = await call(s.dot.token, "POST", `/v1/chat/bridge-requests/${codeOf(req.approval_url)}/approve`, { confirm: true, plaintext: true, verification_code: p.verification_code });
   expect(ok.status, JSON.stringify(ok.body)).toBe(200);
   return req;
@@ -174,13 +174,13 @@ describe("chat bridges: ChatGPT as Dot in an encrypted room", () => {
     const p = await bridge.pairing();
     // Another client of the same sponsor isn't linked to Dot: it can't pair a bridge for Dot.
     const claude = await dbaConnector(s.dbaAccount, { name: "Claude" });
-    const other = await rawTool(claude.token, "chat_bridge_pair", { workspace: ws, device: p.device, proof: p.proof, endpoint: p.endpoint, name: p.name });
+    const other = await rawTool(claude.token, "chat_bridge_pair", { ...(await bridge.pairArgs()) });
     expect(other.isError).toBe(true);
     expect(other.text).toContain("bridge_needs_link");
     // The proof covers the endpoint: one the bridge didn't sign is refused.
-    expect((await rawTool(s.chatgpt.token, "chat_bridge_pair", { workspace: ws, device: p.device, proof: p.proof, endpoint: "https://evil.example/mcp", name: p.name })).text).toContain("bad_signature");
+    expect((await rawTool(s.chatgpt.token, "chat_bridge_pair", { ...(await bridge.pairArgs()), endpoint: "https://evil.example/mcp" })).text).toContain("bad_signature");
 
-    const req = await tool(s.chatgpt.token, "chat_bridge_pair", { workspace: ws, device: p.device, proof: p.proof, endpoint: p.endpoint, name: p.name });
+    const req = await tool(s.chatgpt.token, "chat_bridge_pair", { ...(await bridge.pairArgs()) });
     expect(req).toMatchObject({ status: "pending", member: s.dot.handle, device: p.device, verification_code: p.verification_code, endpoint: p.endpoint });
     expect(req.plaintext).toContain("plain text");
     const code = codeOf(req.approval_url);
@@ -371,7 +371,111 @@ describe("chat bridges: ChatGPT as Dot in an encrypted room", () => {
     const { bridge } = await newBridge(ws, s.dot.handle);
     await pairAndApprove(ws, s, bridge);
     const p = await bridge.pairing();
-    const again = await rawTool(s.chatgpt.token, "chat_bridge_pair", { workspace: ws, device: p.device, proof: p.proof, endpoint: p.endpoint, name: p.name });
+    const again = await rawTool(s.chatgpt.token, "chat_bridge_pair", { ...(await bridge.pairArgs()) });
     expect(again.text).toContain("bridge_already_paired");
+  });
+});
+
+// ---------------------------------------------------------------- hosting (CHAT_BRIDGE_HOSTING_PLAN.md)
+// The same bridge core through each way to run it: a local (stdio) bridge with no endpoint or OAuth,
+// and a Cloudflare one whose state sits in Durable Object storage with its seed in a secret. Both
+// run here inside workerd, which answers R2's WebCrypto question (Ed25519, X25519) for Workers.
+describe("chat bridges: where they run", () => {
+  let rpcN = 0;
+  const viaRpc = async (bridge: ChatBridge, name: string, args: Json) => {
+    const r = (await bridge.rpc({ jsonrpc: "2.0", id: ++rpcN, method: "tools/call", params: { name, arguments: args } })) as { result: Json };
+    if (r.result.isError) throw new Error(`${name}: ${JSON.stringify(r.result.structuredContent)}`);
+    return r.result.structuredContent as Json;
+  };
+  const pairWith = async (s: Awaited<ReturnType<typeof scene>>, ws: string, bridge: ChatBridge) => {
+    const args = await bridge.pairArgs();
+    const req = await tool(s.chatgpt.token, "chat_bridge_pair", args);
+    const review = await call(s.dot.token, "GET", `/v1/chat/bridge-requests/${codeOf(req.approval_url)}`);
+    const ok = await call(s.dot.token, "POST", `/v1/chat/bridge-requests/${codeOf(req.approval_url)}/approve`, { confirm: true, plaintext: true, verification_code: (await bridge.pairing()).verification_code });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    return { req, review: review.body };
+  };
+
+  it("a local (stdio) bridge pairs with no endpoint, the member is told plaintext stays on the operator's device, and it reads and posts encrypted", async () => {
+    const ws = "cbh1";
+    const s = await scene(ws);
+    const { state, connectCode } = await createChatBridgeState({ relay: BASE, workspace: ws, handle: s.dot.handle, hosting: "local", name: "dot-local" });
+    expect(connectCode).toBeNull();
+    // Like a state file several stdio processes share.
+    const store = sharedMemoryBridgeStore(state);
+    const bridge = await ChatBridge.open(store, { fetch: relayFetch });
+    const args = await bridge.pairArgs();
+    expect(args).toMatchObject({ hosting: "local" });
+    expect(args.endpoint).toBeUndefined();
+    // Hosting is signed: claiming another is refused, and so is an endpoint for a local bridge.
+    expect((await rawTool(s.chatgpt.token, "chat_bridge_pair", { ...args, hosting: "node" })).text).toContain("bad_request");
+    expect((await rawTool(s.chatgpt.token, "chat_bridge_pair", { ...args, hosting: "other" })).text).toContain("bad_signature");
+    expect((await rawTool(s.chatgpt.token, "chat_bridge_pair", { ...args, endpoint: "https://x.example/mcp" })).text).toContain("no endpoint");
+    const { req, review } = await pairWith(s, ws, bridge);
+    expect(req).toMatchObject({ hosting: "local", endpoint: null });
+    expect(req.plaintext).toContain("its operator's own");
+    expect(review.hosting_text).toContain("local (stdio)");
+    // No HTTP at all.
+    expect((await bridge.handle(new Request("https://bridge.example/.well-known/oauth-authorization-server"))).status).toBe(404);
+
+    await s.curtE2ee.ready({ channel: "team" });
+    expect(await viaRpc(bridge, "chat_status", {})).toMatchObject({ ready: true, bridge: { hosting: "local", endpoint: null } });
+    const ask = await s.curtE2ee.post({ channel: "team" }, `@${s.dot.handle} LOCAL-ASK-9X`);
+    const posted = await viaRpc(bridge, "chat_reply", { channel: "team", thread: ask.id, message: "LOCAL-REPLY-4M", request_id: "l1" });
+    expect(posted).toMatchObject({ encrypted: true, from: { handle: s.dot.handle } });
+    expect((await viaRpc(bridge, "chat_history", { channel: "team", thread: ask.id })).messages.map((m: Json) => m.text)).toEqual([`@${s.dot.handle} LOCAL-ASK-9X`, "LOCAL-REPLY-4M"]);
+    expect(JSON.stringify(store.state)).not.toContain("LOCAL-REPLY");
+    const stored = await storedText(ws, [`@${ws}/c_team`]);
+    for (const m of ["LOCAL-ASK-9X", "LOCAL-REPLY-4M"]) expect(stored).not.toContain(m);
+    expect(await tool(s.chatgpt.token, "chat_bridge_status", { workspace: ws })).toMatchObject({ bridge: { hosting: "local" } });
+  });
+
+  it("a Cloudflare bridge keeps its state in Durable Object storage without the seed, and works end to end; R9 timing", async () => {
+    const ws = "cbh2";
+    const s = await scene(ws);
+    const made = await createChatBridgeState({ relay: BASE, workspace: ws, handle: s.dot.handle, endpoint: "https://bridge.example/mcp", hosting: "cloudflare", name: "dot-worker" });
+    // What `wrangler secret bulk` gets, and what the Worker's vars say.
+    const secrets = { seed: made.state.seed!, connect_code_hash: await connectCodeHash(made.connectCode!) };
+    const config = { relay: BASE, workspace: ws, handle: s.dot.handle, endpoint: "https://bridge.example/mcp", name: "dot-worker", hosting: "cloudflare" as const };
+    const kv = new Map<string, unknown>();
+    const storage = { async get<T>(k: string) { return structuredClone(kv.get(k)) as T | undefined; }, async put<T>(k: string, v: T) { kv.set(k, structuredClone(v)); } };
+    const bridge = await ChatBridge.open(durableObjectBridgeStore(storage), { fetch: relayFetch, config, secrets, clientsEpoch: "1" });
+    expect(bridge.device.deviceId).toBe((await (await ChatBridge.open(memoryBridgeStore(made.state))).pairing()).device);
+    const { req, review } = await pairWith(s, ws, bridge);
+    expect(req).toMatchObject({ hosting: "cloudflare", endpoint: "https://bridge.example/mcp" });
+    expect(req.plaintext).toContain("Cloudflare also hosts this relay");
+    expect(review.hosting_text).toContain("Cloudflare account");
+    await s.curtE2ee.ready({ channel: "team" });
+    const token = await connectClient(bridge, made.connectCode!);
+    const r1 = await btool(bridge, token, "chat_post", { channel: "team", message: "WORKER-POST-2Z", request_id: "w1" });
+    expect(r1).toMatchObject({ encrypted: true, from: { handle: s.dot.handle } });
+    const saved = JSON.stringify(kv.get("bridge"));
+    expect(saved).not.toContain(made.state.seed!);
+    expect(saved).not.toContain(secrets.connect_code_hash);
+    expect(saved).not.toContain("WORKER-POST");
+    expect(saved).toContain("w1");
+
+    // R9: chat_history of 50 encrypted messages through the bridge (local workerd, no network).
+    for (let i = 0; i < 50; i++) await s.curtE2ee.post({ channel: "team" }, `bulk ${i}`);
+    const t0 = Date.now();
+    const page = await btool(bridge, token, "chat_history", { channel: "team", limit: 50 });
+    const ms = Date.now() - t0;
+    expect(page.messages).toHaveLength(50);
+    expect(page.messages.every((m: Json) => m.encrypted && typeof m.text === "string")).toBe(true);
+    console.info(`R9: chat_history of 50 encrypted messages through a bridge in workerd took ${ms} ms`);
+    expect(ms).toBeLessThan(10_000);
+  });
+
+  it("a bridge made before hosting was signed still pairs (v1 proof), with hosting not stated", async () => {
+    const ws = "cbh3";
+    const s = await scene(ws);
+    const { state } = await createChatBridgeState({ relay: BASE, workspace: ws, handle: s.dot.handle, endpoint: "https://bridge.example/mcp" });
+    delete state.hosting;
+    const bridge = await ChatBridge.open(memoryBridgeStore(state), { fetch: relayFetch });
+    expect((await bridge.pairArgs()).hosting).toBeUndefined();
+    const { req, review } = await pairWith(s, ws, bridge);
+    expect(req.hosting).toBeNull();
+    expect(review.hosting_text).toContain("Not stated");
+    expect(req.plaintext).toContain("whoever runs it");
   });
 });

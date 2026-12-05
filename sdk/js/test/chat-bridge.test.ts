@@ -114,3 +114,181 @@ describe("subetha chat bridge", () => {
     expect((await fetch(`${base3}/mcp`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${tok.access_token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 4, method: "ping" }) })).status).toBe(401);
   });
 });
+
+// ---------------------------------------------------------------- hosting (CHAT_BRIDGE_HOSTING_PLAN.md)
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { ChatBridge, connectCodeHash, memoryBridgeStore, serveChatBridgeStdio, sharedMemoryBridgeStore, type ChatBridgeConfig } from "../src/chat/bridge.ts";
+import { chatBridgeProofMessage } from "../src/chat/bridge-pairing.ts";
+import { fileBridgeStore } from "../src/chat-bridge-cli.ts";
+import { base64urlDecode } from "../src/protocol/encoding.ts";
+import { publicKeyFromDeviceId } from "../src/protocol/index.ts";
+
+const UNREACHABLE = "http://127.0.0.1:1";
+async function cliIo(argv: string[], statePath: string, io: { lines?: AsyncIterable<string>; outIsTTY?: boolean } = {}) {
+  const out: string[] = [], err: string[] = [];
+  const code = await runBridgeCli([...argv, "--state", statePath], { out: (s) => out.push(s), err: (s) => err.push(s), env: { SUBETHA_URL: UNREACHABLE }, onServer: (s) => servers.push(s), ...io });
+  return { code, out, err };
+}
+async function* linesOf(...msgs: unknown[]) { for (const m of msgs) yield typeof m === "string" ? m : JSON.stringify(m); }
+const verifyProof = async (p: { device: string; proof: string; workspace: string; endpoint?: string; hosting?: string }, handle: string) => {
+  const key = await crypto.subtle.importKey("raw", publicKeyFromDeviceId(p.device).slice().buffer as ArrayBuffer, { name: "Ed25519" }, false, ["verify"]);
+  return crypto.subtle.verify({ name: "Ed25519" }, key, base64urlDecode(p.proof).slice().buffer as ArrayBuffer, chatBridgeProofMessage(p.workspace, handle, p.device, p.endpoint ?? null, (p.hosting ?? null) as never).slice().buffer as ArrayBuffer);
+};
+
+describe("chat bridge hosting", () => {
+  it("the bridge core imports nothing Node-specific, so it runs on any runtime", () => {
+    const seen = new Set<string>();
+    const walk = (file: string) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      for (const m of readFileSync(file, "utf8").matchAll(/^\s*(?:import|export)\s[^;]*?from\s+"([^"]+)"/gm)) {
+        const spec = m[1]!;
+        expect(spec, `${file} imports ${spec}`).not.toMatch(/^node:|^(fs|os|path|http|crypto|readline)$/);
+        if (spec.startsWith(".")) walk(resolve(dirname(file), spec));
+      }
+    };
+    walk(resolve(__dirname, "../src/chat/bridge.ts"));
+    expect(seen.size).toBeGreaterThan(5);
+  });
+
+  it("init --stdio makes a local bridge: no endpoint, no connect code, a v2 proof signed with hosting local, served on stdio only", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bridge-"));
+    const path = join(dir, "bridge.json");
+    expect((await cliIo(["init", "--workspace", "curtcox", "--handle", "dot", "--stdio", "--endpoint", "https://x.example/mcp"], path)).code).toBe(2);
+    const init = await cliIo(["init", "--workspace", "curtcox", "--handle", "dot", "--stdio"], path);
+    expect(init.code).toBe(0);
+    const text = init.out.join("\n");
+    expect(text).toContain("subetha chat bridge stdio --state");
+    expect(text).not.toMatch(/connect code/i);
+    const state = JSON.parse(await readFile(path, "utf8"));
+    expect(state).toMatchObject({ endpoint: null, hosting: "local" });
+    expect(state.connect_code_hash).toBeUndefined();
+    const pair = JSON.parse((await cliIo(["pair"], path)).out.join("\n")).chat_bridge_pair;
+    expect(pair).toMatchObject({ workspace: "curtcox", hosting: "local", name: "dot-bridge" });
+    expect(pair.endpoint).toBeUndefined();
+    expect(await verifyProof(pair, "dot")).toBe(true);
+    // The v1 message doesn't verify: hosting is signed.
+    expect(await verifyProof({ ...pair, hosting: undefined }, "dot")).toBe(false);
+    expect(await verifyProof({ ...pair, hosting: "cloudflare" }, "dot")).toBe(false);
+
+    // No HTTP, no OAuth: serve and rotate-code refuse.
+    expect((await cliIo(["serve", "--port", "0"], path)).code).toBe(1);
+    expect((await cliIo(["rotate-code"], path)).code).toBe(1);
+    const b = await ChatBridge.open(fileBridgeStore(path));
+    expect((await b.handle(new Request("https://anything.example/mcp", { method: "POST", body: "{}" }))).status).toBe(404);
+
+    // stdio: one JSON line per answer, none for notifications; stdout carries nothing else.
+    const r = await cliIo(["stdio"], path, { lines: linesOf(
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } },
+      { jsonrpc: "2.0", method: "notifications/initialized" },
+      "",
+      { jsonrpc: "2.0", id: 2, method: "tools/list" },
+      "not json",
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "chat_status", arguments: {} } },
+      { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "chat_post", arguments: { channel: "team", message: "" } } },
+    ) });
+    expect(r.code).toBe(0);
+    const answers = r.out.map((l) => JSON.parse(l));
+    expect(answers).toHaveLength(5);
+    const byId = new Map(answers.map((a) => [a.id, a]));
+    expect(byId.get(1).result.instructions).toContain("your user's own device");
+    expect(byId.get(2).result.tools.map((t: { name: string }) => t.name)).toContain("chat_post");
+    expect(byId.get(null).error.code).toBe(-32700);
+    expect(byId.get(3).result.structuredContent).toMatchObject({ ready: false, approved: false, bridge: { hosting: "local", endpoint: null } });
+    expect(byId.get(4).result).toMatchObject({ isError: true, structuredContent: { error: "bad_request" } });
+    expect(r.err.join("\n")).toContain("on stdio");
+    expect(r.out.join("\n")).not.toContain(state.seed);
+  });
+
+  it("init --cloudflare prints the deploy steps and connect code; secrets go only to a pipe", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bridge-"));
+    const path = join(dir, "bridge.json");
+    const init = await cliIo(["init", "--workspace", "curtcox", "--handle", "dot", "--cloudflare", "--endpoint", "https://dot-bridge.curt.workers.dev/mcp", "--name", "Dot's bridge"], path);
+    expect(init.code).toBe(0);
+    const text = init.out.join("\n");
+    expect(text).toContain("npx wrangler deploy --name dot-bridge");
+    expect(text).toContain(`--var 'BRIDGE_NAME:Dot'\\''s bridge'`);
+    expect(text).toContain("--var 'BRIDGE_ENDPOINT:https://dot-bridge.curt.workers.dev/mcp'");
+    expect(text).toContain("wrangler secret bulk --name dot-bridge");
+    const connect = /connect code \(shown once\):\s+(\S+)/.exec(text)![1]!;
+    const state = JSON.parse(await readFile(path, "utf8"));
+    expect(state.hosting).toBe("cloudflare");
+    expect(text).not.toContain(state.seed);
+    const pair = JSON.parse((await cliIo(["pair"], path)).out.join("\n")).chat_bridge_pair;
+    expect(pair).toMatchObject({ hosting: "cloudflare", endpoint: "https://dot-bridge.curt.workers.dev/mcp" });
+    expect(await verifyProof(pair, "dot")).toBe(true);
+
+    expect((await cliIo(["cloudflare-secrets"], path, { outIsTTY: true })).code).toBe(2);
+    const secrets = JSON.parse((await cliIo(["cloudflare-secrets"], path, { outIsTTY: false })).out.join(""));
+    expect(secrets).toEqual({ BRIDGE_SEED: state.seed, BRIDGE_CONNECT_CODE_HASH: await connectCodeHash(connect) });
+    expect((await cliIo(["cloudflare"], path)).out.join("\n")).not.toContain(state.seed);
+    expect((await cliIo(["rotate-code"], path)).out.join("\n")).toContain("cloudflare-secrets");
+    expect((await cliIo(["reset-clients"], path)).err.join("\n")).toContain("BRIDGE_CLIENTS_EPOCH");
+  });
+
+  it("secrets kept apart from the store are never written to it; a new clients epoch forgets every client", async () => {
+    const config: ChatBridgeConfig = { relay: UNREACHABLE, workspace: "curtcox", handle: "dot", endpoint: "https://dot-bridge.curt.workers.dev/mcp", name: "dot-bridge", hosting: "cloudflare" };
+    const seed = base64urlEncode(crypto.getRandomValues(new Uint8Array(32)));
+    const secrets = { seed, connect_code_hash: await connectCodeHash("ABCDE-FGHJK-LMNPQ-RSTUV") };
+    const store = memoryBridgeStore(null);
+    await expect(ChatBridge.open(store, { config })).rejects.toThrow(/BRIDGE_SEED/);
+    await expect(ChatBridge.open(store, { config, secrets: { seed } })).rejects.toThrow(/BRIDGE_CONNECT_CODE_HASH/);
+    const b = await ChatBridge.open(store, { config, secrets, clientsEpoch: "1" });
+    const origin = "https://dot-bridge.curt.workers.dev";
+    const reg = await b.handle(new Request(`${origin}/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: "ChatGPT", redirect_uris: ["https://chatgpt.com/cb"] }) }));
+    const { client_id } = (await reg.json()) as { client_id: string };
+    const { challenge } = await pkce();
+    const authorize = (code: string) => b.handle(new Request(`${origin}/authorize`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id, redirect_uri: "https://chatgpt.com/cb", response_type: "code", code_challenge: challenge, code_challenge_method: "S256", decision: "approve", connect_code: code }).toString() }));
+    expect((await authorize("WRONG-WRONG-WRONG-WRONG")).status).toBe(403);
+    expect((await authorize("abcde-fghjk-lmnpq-rstuv")).status).toBe(302);
+    expect(store.state!.clients[client_id]).toBeDefined();
+    expect(store.state!.seed).toBeUndefined();
+    expect(store.state!.connect_code_hash).toBeUndefined();
+    expect(JSON.stringify(store.state)).not.toContain(seed);
+    expect((await b.pairing()).hosting).toBe("cloudflare");
+    // A different seed than the one the state was made with is refused, not silently a new device.
+    const other = memoryBridgeStore({ ...store.state!, seed: base64urlEncode(crypto.getRandomValues(new Uint8Array(32))) });
+    await expect(ChatBridge.open(other, { config, secrets })).rejects.toThrow(/another device key/);
+    // Same epoch: clients kept. New epoch: forgotten.
+    await ChatBridge.open(store, { config, secrets, clientsEpoch: "1" });
+    expect(Object.keys(store.state!.clients)).toEqual([client_id]);
+    await ChatBridge.open(store, { config, secrets, clientsEpoch: "2" });
+    expect(store.state!.clients).toEqual({});
+    expect(store.state!.clients_epoch).toBe("2");
+  });
+
+  it("concurrent writers lose no change: two bridges on one shared file, and on a compare-and-swap store (R8)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bridge-"));
+    const path = join(dir, "bridge.json");
+    await cliIo(["init", "--workspace", "curtcox", "--handle", "dot", "--endpoint", "https://bridge.example/mcp"], path);
+    const register = (b: ChatBridge, i: number) => b.handle(new Request("https://bridge.example/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: `c${i}`, redirect_uris: ["https://chatgpt.com/cb"] }) }));
+    // Two processes' worth of bridges over the same file, registering at once.
+    const [a, b] = [await ChatBridge.open(fileBridgeStore(path)), await ChatBridge.open(fileBridgeStore(path))];
+    const results = await Promise.all(Array.from({ length: 24 }, (_, i) => register(i % 2 ? a : b, i)));
+    expect(results.map((r) => r.status)).toEqual(Array(24).fill(201));
+    const saved = JSON.parse(await readFile(path, "utf8"));
+    expect(Object.keys(saved.clients)).toHaveLength(24);
+    expect(saved.rev).toBe(24);
+    // A change from another process (rotate-code) is seen by a running bridge without a restart.
+    const rotated = /shown once\):\s+(\S+)/.exec((await cliIo(["rotate-code"], path)).out.join("\n"))![1]!;
+    const { client_id } = (await (await register(a, 99)).json()) as { client_id: string };
+    const { challenge } = await pkce();
+    const ans = await a.handle(new Request("https://bridge.example/authorize", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id, redirect_uri: "https://chatgpt.com/cb", response_type: "code", code_challenge: challenge, code_challenge_method: "S256", decision: "approve", connect_code: rotated }).toString() }));
+    expect(ans.status).toBe(302);
+
+    // The same on an in-memory compare-and-swap store, with a stdio bridge's sends.
+    const shared = sharedMemoryBridgeStore(JSON.parse(await readFile(path, "utf8")));
+    const [x, y] = [await ChatBridge.open(shared), await ChatBridge.open(shared)];
+    await Promise.all(Array.from({ length: 10 }, (_, i) => register(i % 2 ? x : y, i)));
+    expect(Object.keys(shared.state!.clients)).toHaveLength(35);
+  });
+
+  it("serveChatBridgeStdio answers requests concurrently and waits for the last before it returns", async () => {
+    const b = await ChatBridge.open(memoryBridgeStore((await (await import("../src/chat/bridge.ts")).createChatBridgeState({ relay: UNREACHABLE, workspace: "w", handle: "h", hosting: "local" })).state));
+    const out: string[] = [];
+    await serveChatBridgeStdio(b, { lines: linesOf({ jsonrpc: "2.0", id: "a", method: "ping" }, [{ jsonrpc: "2.0", id: "b", method: "ping" }, { jsonrpc: "2.0", method: "notifications/x" }], 42), write: (l) => { out.push(l); } });
+    expect(out.map((l) => JSON.parse(l))).toEqual([{ jsonrpc: "2.0", id: "a", result: {} }, [{ jsonrpc: "2.0", id: "b", result: {} }], { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } }]);
+    expect(out.every((l) => !l.includes("\n"))).toBe(true);
+  });
+});

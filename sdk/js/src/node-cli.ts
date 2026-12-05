@@ -13,7 +13,7 @@ const file = join(dir, "config.json");
 const argv = process.argv.slice(2);
 if (argv[0] === "chat" && argv[1] === "bridge") {
   const { runBridgeCli } = await import("./chat-bridge-cli.ts");
-  process.exit(await runBridgeCli(argv.slice(2), { out: (s) => process.stdout.write(s + "\n"), err: (s) => process.stderr.write(s + "\n"), env: process.env }));
+  process.exit(await runBridgeCli(argv.slice(2), { out: (s) => process.stdout.write(s + "\n"), err: (s) => process.stderr.write(s + "\n"), env: process.env, outIsTTY: !!process.stdout.isTTY }));
 }
 
 const code = await main(argv, {

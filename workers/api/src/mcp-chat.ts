@@ -85,13 +85,14 @@ export const CHAT_TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     scope: "publish",
     thirdParty: [],
-    description: "For an AI client linked to an existing member (chat_link): ask for a SubEtha chat bridge to become one of that member's devices, so you can read and post in end-to-end encrypted rooms through it. The relay can't decrypt those rooms, so you can't do it here: a bridge is a separate MCP endpoint its operator runs, with a device key of its own. Pass the values the bridge printed (`subetha chat bridge init`): device, proof, endpoint and name. Returns an approval_url (10 minutes, one answer) the member opens signed in as itself, and a verification_code the member checks against the bridge. The bridge's operator and you will see those rooms' plaintext; the relay won't.",
+    description: "For an AI client linked to an existing member (chat_link): ask for a SubEtha chat bridge to become one of that member's devices, so you can read and post in end-to-end encrypted rooms through it. The relay can't decrypt those rooms, so you can't do it here: a bridge is a separate MCP endpoint its operator runs, with a device key of its own. Pass the values the bridge printed (`subetha chat bridge init`): device, proof, endpoint (none for a local bridge), name and hosting. Returns an approval_url (10 minutes, one answer) the member opens signed in as itself, and a verification_code the member checks against the bridge. The bridge's operator and you will see those rooms' plaintext; the relay won't.",
     inputSchema: { type: "object", required: ["workspace", "device", "proof"], properties: {
       workspace,
       device: { type: "string", description: "The bridge's device id (dev_…), as the bridge printed it" },
       proof: { type: "string", description: "The bridge's pairing signature (base64url), as the bridge printed it" },
       endpoint: { type: "string", description: "The bridge's public MCP URL (https://…/mcp), exactly as the bridge printed it (it is signed)" },
       name: { type: "string", description: "A name for the bridge, e.g. dot-bridge" },
+      hosting: { type: "string", enum: ["local", "node", "cloudflare", "other"], description: "Where the bridge runs, exactly as the bridge printed it (it is signed; bridges made before don't print it): local (stdio on its operator's device, no endpoint), node, cloudflare (the operator's own account) or other" },
     } },
   },
   {
@@ -349,6 +350,7 @@ export async function runChatTool(name: string, a: Args, call: Call): Promise<un
       const body: Record<string, unknown> = { device: String(a.device ?? ""), proof: String(a.proof ?? "") };
       if (a.endpoint !== undefined && a.endpoint !== null && a.endpoint !== "") body.endpoint = String(a.endpoint);
       if (a.name !== undefined) body.name = a.name;
+      if (a.hosting !== undefined && a.hosting !== null && a.hosting !== "") body.hosting = String(a.hosting);
       return send(call, "POST", `/v1/chat/${ws(a)}/bridges`, body);
     }
     case "chat_bridge_status":
@@ -434,15 +436,15 @@ async function bridgeStatus(call: Call, a: Args): Promise<Record<string, unknown
   if (!active) {
     return {
       ...base, ready: false,
-      bridge: { ok: false, pending: pending.map((b) => ({ id: b.id, name: b.name, device: b.device, verification_code: b.verification_code, endpoint: b.endpoint, expires_at: b.expires_at })) },
+      bridge: { ok: false, pending: pending.map((b) => ({ id: b.id, name: b.name, device: b.device, verification_code: b.verification_code, endpoint: b.endpoint, hosting: b.hosting ?? null, expires_at: b.expires_at })) },
       next: pending.length
         ? `Waiting for @${member} to approve the bridge request (the approval_url chat_bridge_pair returned; it lasts 10 minutes). If it expired, run chat_bridge_pair again with the bridge's values.`
-        : `Run a SubEtha chat bridge (subetha chat bridge init --workspace ${w} --handle ${member} --endpoint https://<public host>/mcp), then chat_bridge_pair with the device, proof, endpoint and name it prints, and have @${member} approve the URL.`,
+        : `Run a SubEtha chat bridge: for an AI client that runs local MCP servers, subetha chat bridge init --workspace ${w} --handle ${member} --stdio; for a remote one, --endpoint https://<public host>/mcp (served with Node), or --cloudflare --endpoint https://<worker>.<subdomain>.workers.dev/mcp (a Worker in your own Cloudflare account). Then chat_bridge_pair with the values it prints, and have @${member} approve the URL.`,
     };
   }
   const { devices } = await json(call, `/v1/chat/${w}/me/devices`);
   const registered = (devices as { device: string }[]).some((d) => d.device === active.device);
-  const bridge = { ok: registered, id: active.id, name: active.name, device: active.device, verification_code: active.verification_code, endpoint: active.endpoint, approved_at: active.approved_at };
+  const bridge = { ok: registered, id: active.id, name: active.name, device: active.device, verification_code: active.verification_code, endpoint: active.endpoint, hosting: active.hosting ?? null, approved_at: active.approved_at };
   if (!registered) return { ...base, ready: false, bridge, next: `The bridge was approved but its device isn't among @${member}'s devices any more (removed, or @${member} left): pair it again.` };
   // Encrypted rooms to check: the one named, or every one the member is in.
   const targets: Args[] = [];

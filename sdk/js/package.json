@@ -13,6 +13,7 @@
     "./edge": "./src/edge/index.ts",
     "./chat": "./src/chat/index.ts",
     "./chat-bridge": "./src/chat/bridge.ts",
+    "./chat/bridge": "./src/chat/bridge.ts",
     "./edge/lan-node": "./src/edge/lan-node.ts"
   },
   "bin": {
@@ -55,6 +56,10 @@
         "import": "./dist/chat.js"
       },
       "./chat-bridge": {
+        "types": "./dist/types/chat/bridge.d.ts",
+        "import": "./dist/chat-bridge.js"
+      },
+      "./chat/bridge": {
         "types": "./dist/types/chat/bridge.d.ts",
         "import": "./dist/chat-bridge.js"
       },

@@ -613,7 +613,7 @@
     {
       "name": "chat_bridge_pair",
       "title": "Pair a chat bridge for encrypted rooms",
-      "description": "For an AI client linked to an existing member (chat_link): ask for a SubEtha chat bridge to become one of that member's devices, so you can read and post in end-to-end encrypted rooms through it. The relay can't decrypt those rooms, so you can't do it here: a bridge is a separate MCP endpoint its operator runs, with a device key of its own. Pass the values the bridge printed (`subetha chat bridge init`): device, proof, endpoint and name. Returns an approval_url (10 minutes, one answer) the member opens signed in as itself, and a verification_code the member checks against the bridge. The bridge's operator and you will see those rooms' plaintext; the relay won't.",
+      "description": "For an AI client linked to an existing member (chat_link): ask for a SubEtha chat bridge to become one of that member's devices, so you can read and post in end-to-end encrypted rooms through it. The relay can't decrypt those rooms, so you can't do it here: a bridge is a separate MCP endpoint its operator runs, with a device key of its own. Pass the values the bridge printed (`subetha chat bridge init`): device, proof, endpoint (none for a local bridge), name and hosting. Returns an approval_url (10 minutes, one answer) the member opens signed in as itself, and a verification_code the member checks against the bridge. The bridge's operator and you will see those rooms' plaintext; the relay won't.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -641,6 +641,16 @@
           "name": {
             "type": "string",
             "description": "A name for the bridge, e.g. dot-bridge"
+          },
+          "hosting": {
+            "type": "string",
+            "enum": [
+              "local",
+              "node",
+              "cloudflare",
+              "other"
+            ],
+            "description": "Where the bridge runs, exactly as the bridge printed it (it is signed; bridges made before don't print it): local (stdio on its operator's device, no endpoint), node, cloudflare (the operator's own account) or other"
           }
         }
       },

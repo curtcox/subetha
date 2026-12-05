@@ -19,7 +19,7 @@
 //   4. The member, the sponsor, the connection or the bridge itself revokes it (unlinking does
 //      too): the device leaves the key directory and the rooms it held keys for rotate.
 import type { Hono } from "hono";
-import { chatBridgeProofMessage, chatBridgeVerificationCode } from "@subetha/sdk/chat";
+import { chatBridgeProofMessage, chatBridgeVerificationCode, isChatBridgeHosting, type ChatBridgeHosting } from "@subetha/sdk/chat";
 import { DEVICE_ID_RE, base64urlDecode, publicKeyFromDeviceId, ulid } from "@subetha/sdk/protocol";
 import { audit } from "../accounts.ts";
 import { actorOf, isConnector, requireAccount, requireAdmin } from "../auth.ts";
@@ -44,6 +44,8 @@ export interface BridgeRow {
   id: string; code_hash: string; link_id: string; workspace: string;
   member_account: string; member_handle: string; sponsor_account: string; dba_account: string; credential_id: string;
   client_id: string | null; client_name: string | null; device: string; name: string; endpoint: string | null;
+  /** Where the bridge runs, as its v2 proof signed it; null for v1 proofs (migration 0032). */
+  hosting: ChatBridgeHosting | null;
   status_uri: string; status_idx: number; grants: string; monthly_cap_micros: number | null;
   status: "pending" | "active" | "revoked" | "denied";
   created_at: number; expires_at: number; approved_at: number | null; revoked_at: number | null; revoked_by: string | null;
@@ -52,16 +54,34 @@ export interface BridgeRow {
 export const bridgeState = (r: BridgeRow, now = Date.now()) => (r.status === "pending" && r.expires_at <= now ? "expired" : r.status);
 export const bridgeApprovalUrl = (env: Env, code: string) => `${env.BASE_URL}/chat-bridge/${code}`;
 
+/** Where a bridge runs, in words, for the approval page and the bridge's views. */
+export function hostingText(h: ChatBridgeHosting | null | undefined): string {
+  switch (h) {
+    case "local": return "On its operator's own device, as a local (stdio) MCP server the AI client launches. It has no public endpoint.";
+    case "node": return "On a machine its operator controls, as a Node server (the operator says so; the relay can't check).";
+    case "cloudflare": return "In its operator's own Cloudflare account, as a Worker (the operator says so; the relay can't check).";
+    case "other": return "Somewhere its operator chose (not one of the hosting options SubEtha documents).";
+    default: return "Not stated (a bridge made before bridges signed where they run).";
+  }
+}
+
 /** The plaintext notice the member reads before approving, and the connection sees when it asks. */
-export function plaintextNotice(r: Pick<BridgeRow, "member_handle" | "workspace" | "endpoint" | "client_name">): string {
+export function plaintextNotice(r: Pick<BridgeRow, "member_handle" | "workspace" | "endpoint" | "client_name"> & { hosting?: ChatBridgeHosting | null }): string {
+  const client = `the AI client that calls it${r.client_name ? ` (${r.client_name})` : ""}`;
   const where = r.endpoint ? `the bridge at ${r.endpoint}` : "the bridge";
-  return `Approving makes ${where} one of @${r.member_handle}'s devices in @${r.workspace}. Once a member's client shares a room key with it, ${where} decrypts that encrypted room: whoever runs it, and the AI client that calls it${r.client_name ? ` (${r.client_name})` : ""}, see the room's messages in plain text, and the bridge posts encrypted messages as @${r.member_handle}. The relay still sees only ciphertext. Revoke it at any time; the rooms it held keys for then get new keys.`;
+  // Who, besides the AI client, holds the plaintext: it depends on where the bridge runs.
+  const who = r.hosting === "local"
+    ? `the device it runs on (its operator's own) and ${client}, which means that client's provider too, see the room's messages in plain text`
+    : r.hosting === "cloudflare"
+      ? `whoever owns the Cloudflare account it runs in, Cloudflare itself, and ${client} see the room's messages in plain text. Cloudflare also hosts this relay, so it handles both the ciphertext and the plaintext; SubEtha's operators still can't read the room`
+      : `whoever runs it${r.hosting === "node" ? " (on a machine they control)" : ""}, and ${client}, see the room's messages in plain text`;
+  return `Approving makes ${where} one of @${r.member_handle}'s devices in @${r.workspace}. Once a member's client shares a room key with it, ${where} decrypts that encrypted room: ${who}, and the bridge posts encrypted messages as @${r.member_handle}. The relay still sees only ciphertext. Revoke it at any time; the rooms it held keys for then get new keys.`;
 }
 
 async function view(r: BridgeRow, extra: Record<string, unknown> = {}) {
   return {
     id: r.id, workspace: r.workspace, status: bridgeState(r), member: r.member_handle,
-    device: r.device, verification_code: await chatBridgeVerificationCode(r.device), name: r.name, endpoint: r.endpoint,
+    device: r.device, verification_code: await chatBridgeVerificationCode(r.device), name: r.name, endpoint: r.endpoint, hosting: r.hosting ?? null,
     link: r.link_id, client: { name: r.client_name, client_id: r.client_id, connection: r.credential_id },
     created_at: Math.floor(r.created_at / 1000), expires_at: Math.floor(r.expires_at / 1000),
     approved_at: r.approved_at ? Math.floor(r.approved_at / 1000) : null, revoked_at: r.revoked_at ? Math.floor(r.revoked_at / 1000) : null,
@@ -95,14 +115,23 @@ async function activeLink(env: Env, p: Principal, workspace: string): Promise<Li
   return link;
 }
 
-async function verifyProof(workspace: string, handle: string, device: string, endpoint: string | null, proof: unknown): Promise<void> {
+async function verifyProof(workspace: string, handle: string, device: string, endpoint: string | null, hosting: ChatBridgeHosting | null, proof: unknown): Promise<void> {
   if (typeof proof !== "string" || !/^[A-Za-z0-9_-]{80,100}$/.test(proof)) throw new ApiError("bad_request", "proof must be the bridge device's base64url signature of its pairing (spec/chat.md §5.2)");
   let ok = false;
   try {
     const key = await crypto.subtle.importKey("raw", publicKeyFromDeviceId(device).slice().buffer as ArrayBuffer, { name: "Ed25519" }, false, ["verify"]);
-    ok = await crypto.subtle.verify({ name: "Ed25519" }, key, base64urlDecode(proof).slice().buffer as ArrayBuffer, chatBridgeProofMessage(workspace, handle, device, endpoint).slice().buffer as ArrayBuffer);
+    ok = await crypto.subtle.verify({ name: "Ed25519" }, key, base64urlDecode(proof).slice().buffer as ArrayBuffer, chatBridgeProofMessage(workspace, handle, device, endpoint, hosting).slice().buffer as ArrayBuffer);
   } catch { ok = false; }
-  if (!ok) throw new ApiError("bad_signature", "proof isn't this device's signature of a pairing with this member and endpoint");
+  if (!ok) throw new ApiError("bad_signature", "proof isn't this device's signature of a pairing with this member, endpoint and hosting");
+}
+
+/** The signed hosting (v2 proof), or null for a v1 proof; and the endpoint it requires or forbids. */
+function hostingOf(v: unknown, endpoint: string | null): ChatBridgeHosting | null {
+  if (v === undefined || v === null || v === "") return null;
+  if (!isChatBridgeHosting(v)) throw new ApiError("bad_request", "hosting must be local, node, cloudflare or other, exactly as the bridge printed it (it is signed)");
+  if (v === "local" && endpoint) throw new ApiError("bad_request", "a local (stdio) bridge has no endpoint: leave endpoint out");
+  if ((v === "node" || v === "cloudflare") && !endpoint) throw new ApiError("bad_request", `a ${v} bridge serves MCP at an endpoint: give it (https://…/mcp)`);
+  return v;
 }
 
 function endpointOf(v: unknown): string | null {
@@ -221,7 +250,8 @@ export function registerChatBridgeRoutes(app: Hono<Vars>, principal: PrincipalFn
     if (!DEVICE_ID_RE.test(device)) throw new ApiError("bad_request", "device must be the bridge's device id (dev_ + 52 base32 characters)");
     try { publicKeyFromDeviceId(device); } catch { throw new ApiError("bad_request", "non-canonical device id"); }
     const endpoint = endpointOf(b.endpoint);
-    await verifyProof(workspace, link.member_handle!, device, endpoint, b.proof);
+    const hosting = hostingOf(b.hosting, endpoint);
+    await verifyProof(workspace, link.member_handle!, device, endpoint, hosting, b.proof);
     const name = b.name === undefined || b.name === null ? "bridge" : String(b.name).replace(/[\u0000-\u001f]/g, "").trim().slice(0, 64) || "bridge";
     const now = Date.now();
     if (await c.env.DB.prepare("SELECT 1 FROM devices WHERE id = ? AND revoked_at IS NULL").bind(device).first()) {
@@ -236,12 +266,12 @@ export function registerChatBridgeRoutes(app: Hono<Vars>, principal: PrincipalFn
     const row: BridgeRow = {
       id: `brg_${ulid()}`, code_hash: await sha256Hex(code), link_id: link.id, workspace, member_account: link.member_account!, member_handle: link.member_handle!,
       sponsor_account: p.accountId, dba_account: p.dba.dbaAccount, credential_id: p.dba.credentialId, client_id: p.dba.clientId ?? null, client_name: p.dba.clientName ?? null,
-      device, name, endpoint, status_uri: p.dba.status.uri, status_idx: p.dba.status.idx, grants: JSON.stringify(p.dba.grants ?? []), monthly_cap_micros: p.dba.monthlySpendMicros,
+      device, name, endpoint, hosting, status_uri: p.dba.status.uri, status_idx: p.dba.status.idx, grants: JSON.stringify(p.dba.grants ?? []), monthly_cap_micros: p.dba.monthlySpendMicros,
       status: "pending", created_at: now, expires_at: now + BRIDGE_REQUEST_TTL_MS, approved_at: null, revoked_at: null, revoked_by: null,
     };
-    await c.env.DB.prepare("INSERT INTO chat_bridges (id, code_hash, link_id, workspace, member_account, member_handle, sponsor_account, dba_account, credential_id, client_id, client_name, device, name, endpoint, status_uri, status_idx, grants, monthly_cap_micros, status, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)")
-      .bind(row.id, row.code_hash, row.link_id, workspace, row.member_account, row.member_handle, row.sponsor_account, row.dba_account, row.credential_id, row.client_id, row.client_name, device, name, endpoint, row.status_uri, row.status_idx, row.grants, row.monthly_cap_micros, now, row.expires_at).run();
-    await audit(c.env, p.accountId, actorOf(p), "chat.bridge.request", { workspace, bridge: row.id, device, link: link.id });
+    await c.env.DB.prepare("INSERT INTO chat_bridges (id, code_hash, link_id, workspace, member_account, member_handle, sponsor_account, dba_account, credential_id, client_id, client_name, device, name, endpoint, hosting, status_uri, status_idx, grants, monthly_cap_micros, status, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)")
+      .bind(row.id, row.code_hash, row.link_id, workspace, row.member_account, row.member_handle, row.sponsor_account, row.dba_account, row.credential_id, row.client_id, row.client_name, device, name, endpoint, hosting, row.status_uri, row.status_idx, row.grants, row.monthly_cap_micros, now, row.expires_at).run();
+    await audit(c.env, p.accountId, actorOf(p), "chat.bridge.request", { workspace, bridge: row.id, device, link: link.id, hosting });
     return c.json(await view(row, {
       approval_url: bridgeApprovalUrl(c.env, code), plaintext: plaintextNotice(row),
       note: `Ask @${row.member_handle} to open approval_url signed in to SubEtha Chat as itself, check that the verification code matches the one the bridge shows, and approve, within ${BRIDGE_REQUEST_TTL_MS / 60_000} minutes. Until then the bridge can't act.`,
@@ -269,6 +299,7 @@ export function registerChatBridgeRoutes(app: Hono<Vars>, principal: PrincipalFn
       sponsor: { handle: sponsor?.handle ?? null },
       billing: { payer: sponsor?.handle ?? null, daily_cap_usd_micros: daily, terms: `What the bridge does as you is charged to ${who}'s account (the account that connected the AI client), within the same AI-client cap of $${(daily / 1e6).toFixed(2)} a day and the connection's devicebasedauth.org limits as the client itself. Your balance isn't charged and no cap changes.` },
       encrypted_rooms: rooms,
+      hosting_text: hostingText(r.hosting),
       plaintext: plaintextNotice(r),
       access: "The bridge reads and posts as you in this workspace only, in the channels and DMs you are in: messages, threads, reactions and room keys. It can't change members, channels, invites or links, and it adds you to nothing.",
       ...(r.member_account !== approver ? { mismatch: `This request is for @${r.member_handle}, but you are @${you.handle} here: approve only from @${r.member_handle}'s session.` } : {}),
@@ -319,7 +350,7 @@ export function registerChatBridgeRoutes(app: Hono<Vars>, principal: PrincipalFn
       await c.env.DB.prepare("UPDATE chat_bridges SET status = 'denied', revoked_at = ?, revoked_by = ? WHERE id = ?").bind(Date.now(), "relay", r.id).run();
       unwrap(added);
     }
-    const detail = { workspace: r.workspace, bridge: r.id, device: r.device, member: r.member_handle, link: r.link_id, endpoint: r.endpoint };
+    const detail = { workspace: r.workspace, bridge: r.id, device: r.device, member: r.member_handle, link: r.link_id, endpoint: r.endpoint, hosting: r.hosting ?? null };
     await audit(c.env, approver, actorOf(p), "chat.bridge.approve", detail);
     await audit(c.env, r.sponsor_account, actorOf(p), "chat.bridge.approve", detail);
     return c.json(await view({ ...r, status: "active", approved_at: now }, { next: "A member client that holds each encrypted room's key (an open SubEtha Chat tab or the CLI) shares it with the bridge's device the next time it opens the room. chat_bridge_status shows when it has." }));
@@ -434,7 +465,7 @@ function bridgePage(code: string | null): string {
     const live = bridges.filter((b) => b.status === "active");
     if (!live.length) { show(el("p", { textContent: "No chat bridge acts for your members." })); return; }
     show(el("ul", {}, ...live.map((b) => el("li", {},
-      "@" + b.workspace + ": " + b.name + " (" + (b.endpoint || "no endpoint given") + ", code " + b.verification_code + ") acts as @" + b.member + " for " + (b.client.name || "an AI client") + " ",
+      "@" + b.workspace + ": " + b.name + " (" + (b.endpoint || (b.hosting === "local" ? "local, on its operator's device" : "no endpoint given")) + ", code " + b.verification_code + ") acts as @" + b.member + " for " + (b.client.name || "an AI client") + " ",
       el("button", { textContent: "Revoke", onclick: async () => { await api("DELETE", "/v1/chat/bridges/" + encodeURIComponent(b.id)); await list(); } })))));
   };
   const review = async () => {
@@ -444,7 +475,8 @@ function bridgePage(code: string | null): string {
       ...row("Workspace", "@" + r.workspace + (r.workspace_name ? " (" + r.workspace_name + ")" : "")),
       ...row("Member (you)", "@" + r.member.handle + (r.member.name ? " · " + r.member.name : "") + " · " + r.member.role + " · " + r.member.kind),
       ...row("Bridge", r.name + " · device " + r.device),
-      ...row("Endpoint", r.endpoint || "(not given)"),
+      ...row("Runs", r.hosting_text),
+      ...row("Endpoint", r.endpoint || (r.hosting === "local" ? "none: local (stdio)" : "(not given)")),
       ...row("Requested by", (r.requesting_client.name || "an AI client") + (r.requesting_client.client_id ? " · " + r.requesting_client.client_id : "") + " · connection " + r.requesting_client.connection),
       ...row("Sponsor", r.sponsor.handle ? "@" + r.sponsor.handle : "unknown"),
       ...row("Billing", r.billing.terms),
@@ -465,7 +497,7 @@ function bridgePage(code: string | null): string {
       ok.onchange = check; pt.onchange = check; vc.oninput = check;
       kids.push(el("p", {}, el("label", { htmlFor: "vc", textContent: "Verification code the bridge shows (its operator reads it from the bridge): " }), vc),
         el("p", {}, ok, el("label", { htmlFor: "ok", textContent: " I am @" + r.member.handle + " and I want this bridge to read and post as me in @" + r.workspace + "." })),
-        el("p", {}, pt, el("label", { htmlFor: "pt", textContent: " I understand the bridge's operator and the AI client that calls it will see the plaintext of my encrypted rooms here." })),
+        el("p", {}, pt, el("label", { htmlFor: "pt", textContent: r.hosting === "local" ? " I understand the device this bridge runs on and the AI client that runs it (and that client's provider) will see the plaintext of my encrypted rooms here." : r.hosting === "cloudflare" ? " I understand the owner of the Cloudflare account this bridge runs in, Cloudflare, and the AI client that calls it will see the plaintext of my encrypted rooms here." : " I understand the bridge's operator and the AI client that calls it will see the plaintext of my encrypted rooms here." })),
         approve, el("button", { textContent: "Deny", onclick: async () => { await api("POST", "/v1/chat/bridge-requests/" + code + "/deny"); show(el("p", { textContent: "Denied. Nothing was paired." })); } }));
     }
     show(...kids);
