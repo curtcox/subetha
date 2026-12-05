@@ -5,10 +5,13 @@
 > (devicebasedauth.org, cronly.org, hashbin.org), without letting any service we operate read
 > those rooms.
 
-Status: **planned, not implemented** (written 2026-12-05). The chat bridge itself is implemented
-([docs/chat-bridge.md](docs/chat-bridge.md), `sdk/js/src/chat/bridge.ts`, spec/chat.md §5.2); its
-only packaged runtime today is the Node CLI (`subetha chat bridge serve`). Decisions are marked
-**[B n]** and collected in §10.
+Status (2026-12-05): **Phases 1–3 implemented and tested locally**; the live checks of Phase 0
+that need ChatGPT, Claude.ai, a fresh Cloudflare account or each local MCP client are still open
+(§5.1). Phases 4–8 are not started. The bridge runs three ways from one codebase
+([docs/chat-bridge.md](docs/chat-bridge.md#three-ways-to-run-it), `sdk/js/src/chat/bridge.ts`,
+spec/chat.md §5.2): Node (`subetha chat bridge serve`), stdio (`… stdio`) and a Worker in the
+user's own Cloudflare account (`workers/chat-bridge`). Decisions are marked **[B n]** and
+collected in §10.
 
 ## 1. Goal and constraints
 
@@ -133,9 +136,32 @@ that depends on it starts. "Unknown" below means not checked yet; don't assume a
 | **R8** | Concurrency: can two Worker isolates serve one bridge at once and lose a `save`? | Design check plus a test with concurrent requests against the DO adapter | §6.1, §6.3 |
 | **R9** | Latency budget: relay round trip plus key fetch plus decrypt for `chat_read` of 50 messages, on Node and in a Worker | Measure in tests and in the live deployment | §6.3 |
 
+### 5.1 Answers so far
+
+Checked here, with no live accounts. Each open part says what is left.
+
+| # | Answer | Open |
+|---|---|---|
+| R1 | — | All of it: needs a deployed bridge and ChatGPT developer mode. |
+| R2 | **WebCrypto: yes.** The bridge core (Ed25519 signing, X25519 key agreement, SHA-256/512, XChaCha20 in code) runs in workerd: the relay's bridge tests pair, decrypt and post through it there, and `workers/chat-bridge` runs without `nodejs_compat`. The Worker bundles to about 130 KiB (36 KiB gzipped), far under the free plan's size limit. It uses a SQLite Durable Object (`new_sqlite_classes`) and two Worker secrets. | Deploy to a fresh free account and confirm SQLite Durable Objects, secrets and request volume fit the free plan. A Deploy to Cloudflare button needs a self-contained bundle first (Phase 4), so it isn't offered yet. |
+| R3 | Each client's documented setting for a stdio server is in docs/chat-bridge.md. The stdio transport is tested at the protocol level: newline-delimited JSON-RPC, concurrent requests, no output for notifications, diagnostics only on stderr. Several processes may share one state file (compare-and-swap behind a lock file), so a client that starts a process per session is safe. | Configure and use it in Claude Desktop, Claude Code, Cursor, VS Code, Codex CLI and Gemini CLI; note how each shows tool errors. |
+| R4 | — | All of it: needs a deployed bridge and claude.ai. |
+| R5–R7 | — | Not started (Phases 4, 5 and 8). |
+| R8 | **No lost writes.** In a Durable Object, the one instance's requests share one in-memory state and each save writes it whole, so interleaved requests can't lose each other's changes: 30 concurrent registrations and 5 concurrent token grants in one object all persist (`workers/chat-bridge/test`). Runtimes with several writers use the store's `saveIf` (compare-and-swap) and the bridge retries a lost race: two bridges on one state file, 24 concurrent registrations, none lost (`sdk/js/test/chat-bridge.test.ts`). | — |
+| R9 | `chat_history` of 50 encrypted messages through a bridge in workerd against the local relay: **27 ms** (no network; one run). | Measure Node and a deployed Worker against subetha.us. |
+
 ## 6. Phases
 
-### 6.1 Phase 1 — Bridge core, runtime-neutral
+### 6.1 Phase 1 — Bridge core, runtime-neutral (done)
+
+Done as planned. The core is exported as `@subetha/sdk/chat/bridge` (also still `chat-bridge`), and a
+test checks that its imports reach nothing Node-specific. The runtime may supply secrets and fixed
+settings (`ChatBridgeSecrets`, `ChatBridgeConfig`), which are never saved. `saveIf` is the optional
+compare-and-swap. The Node file store implements it, so a running bridge also sees `rotate-code`
+without a restart. `durableObjectBridgeStore` is the single-writer store. The relay suite's "where
+they run" tests and the Worker's tests drive the core through each adapter. OAuth authorization
+codes stay in memory for their 60 seconds: a Durable Object evicted in between means connecting
+again.
 
 - Move the Node-specific code out of `bridge.ts`'s imports (it's already mostly separate) and
   export the core from a subpath that is safe on every runtime (`@subetha/sdk/chat/bridge`).
@@ -149,7 +175,12 @@ that depends on it starts. "Unknown" below means not checked yet; don't assume a
 - Tests: the existing `workers/api/test/chat-bridge.test.ts` suite runs against the core
   through each adapter.
 
-### 6.2 Phase 2 — stdio bridge for local MCP clients
+### 6.2 Phase 2 — stdio bridge for local MCP clients (done; R3 open)
+
+Done as planned. The local form is a signed `hosting` field, not a special endpoint:
+`subetha-chat-bridge-v2` proofs add a line for `local`, `node`, `cloudflare` or `other`, and
+`local` means no endpoint (migration 0032). The command is `subetha chat bridge stdio --state …`
+(the default state path stays `~/.config/subetha/chat-bridge.json`).
 
 - A stdio transport for the MCP JSON-RPC handler, with no OAuth: the client launched the
   process, so the trust boundary is the user's device.
@@ -164,7 +195,14 @@ that depends on it starts. "Unknown" below means not checked yet; don't assume a
   confirm that the relay sees only ciphertext (reuse the existing assertions); confirm that the
   stdio stream and the logs carry no key material.
 
-### 6.3 Phase 3 — One-step Cloudflare deploy in the user's own account (for ChatGPT and Dot)
+### 6.3 Phase 3 — One-step Cloudflare deploy in the user's own account (for ChatGPT and Dot) (code done; live acceptance open)
+
+Built as `workers/chat-bridge` (not `bridge-worker/`, to match the repository's layout). Deploying
+takes two commands for now: `wrangler deploy` with `--var`s, then
+`subetha chat bridge cloudflare-secrets | npx wrangler secret bulk`. The button waits for Phase 4's
+self-contained bundle. To forget every connected client, change `BRIDGE_CLIENTS_EPOCH`. The
+Worker's logs are off by default. Still to do: R1, R2's live part, R4, R9's live part, and the
+acceptance below, in a test workspace.
 
 - `bridge-worker/`: a Worker that routes every request to **one Durable Object per bridge**,
   which runs `ChatBridge.handle`. State lives in DO storage; the seed comes from a Worker secret.

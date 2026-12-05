@@ -100,6 +100,21 @@ An AI client linked to a member (ChatGPT as `@dot`, say) reads what that member 
   you run and that decrypts for the AI client. The relay still sees only ciphertext. The bridge's
   host and the AI provider see plaintext.
 
+Who that host is depends on where the bridge runs. The bridge signs it into its pairing, and the
+approval page shows it before the member approves:
+
+| The bridge runs | Who sees an encrypted room's plaintext |
+|---|---|
+| **Locally** (stdio), launched by an AI client on your own device: Claude Code, Claude Desktop, Cursor and others | Your device, and the AI client's provider |
+| **With Node** on a machine you control, usually behind a tunnel | That machine (and whoever can get into it), and the AI client's provider |
+| **In your own Cloudflare account**, as a Worker | You, as the account's owner; Cloudflare; and the AI client's provider |
+
+SubEtha's operators (subetha.us, devicebasedauth.org, cronly.org, hashbin.org) can't read the
+rooms in any of these. They don't host bridges, and devicebasedauth.org only approves and revokes
+connections. **The Cloudflare caveat:** the relay also runs on Cloudflare, so with a Worker bridge
+Cloudflare as a company handles both a room's ciphertext and its plaintext. If that matters to
+you, run the bridge locally or with Node instead.
+
 ## Changing the settings
 
 The channel's owner (the member who created it) or a workspace admin changes privacy and

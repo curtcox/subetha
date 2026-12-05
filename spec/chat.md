@@ -447,11 +447,19 @@ client do. A bridge is bound to a link (a verified AI-client connection acting a
 member, in one workspace) and is approved by that member:
 
 1. **Request.** The linked connection sends `POST /v1/chat/{ws}/bridges` with `device` (an Ed25519
-   device id), `endpoint` (an `https` URL, or `http` on localhost), optional `name`, and `proof`:
-   the device's signature (base64url) of `"subetha-chat-bridge-v1\n" + ws + "\n" + member handle +
-   "\n" + device + "\n" + endpoint`. The relay refuses devices that are already one of an
-   account's devices or an active bridge, and connections that aren't linked in `ws`. The answer
-   has a single-use `approval_url`, valid for 10 minutes.
+   device id), `endpoint` (an `https` URL, or `http` on localhost; absent for a local bridge),
+   optional `name`, `hosting`, and `proof`: the device's signature (base64url) of
+   `"subetha-chat-bridge-v2\n" + ws + "\n" + member handle + "\n" + device + "\n" + endpoint +
+   "\n" + hosting` (`endpoint` is `""` when absent). `hosting` says where the bridge runs:
+   `local` (a stdio process its AI client launched on the operator's device; no `endpoint`),
+   `node` or `cloudflare` (the operator's own machine or Cloudflare account; `endpoint` required),
+   or `other`. A request without `hosting` carries the v1 proof, of
+   `"subetha-chat-bridge-v1\n" + ws + "\n" + member handle + "\n" + device + "\n" + endpoint`,
+   and its hosting is unknown. The relay refuses devices that are already one of an account's
+   devices or an active bridge, and connections that aren't linked in `ws`. The answer has a
+   single-use `approval_url`, valid for 10 minutes, and a `plaintext` notice that names who sees
+   plaintext for that hosting. The relay can't check the hosting; it shows the operator's signed
+   claim.
 2. **Verification code.** Both sides derive `code = base32(SHA-256("subetha-chat-bridge-code-v1\n"
    + device))[0..8]`, shown as `ABCD-EFGH`. The bridge shows it to its operator; the approval page
    does not show it, and approval requires the member to type it.

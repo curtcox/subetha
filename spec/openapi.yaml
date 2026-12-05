@@ -3343,14 +3343,17 @@ paths:
         `chat_bridge_pair`; else `403 bridge_needs_link`). A bridge is a device the client's operator
         runs, which encrypts and decrypts end-to-end encrypted rooms for the client (spec/chat.md
         §5.2, docs/chat-bridge.md). `proof` is the device's signature (base64url) of
+        `"subetha-chat-bridge-v2\n" + ws + "\n" + handle + "\n" + device + "\n" + endpoint + "\n" + hosting`
+        (`endpoint` `""` when absent), or, without `hosting`, of the v1 message
         `"subetha-chat-bridge-v1\n" + ws + "\n" + handle + "\n" + device + "\n" + endpoint`.
+        A `local` bridge has no `endpoint`; `node` and `cloudflare` bridges must give one.
         Returns a pending request with `approval_url` (10 minutes, one answer). `409
         bridge_already_paired` for a device that is already an account device or an active bridge.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [device, proof, endpoint], properties: { device: { type: string }, proof: { type: string }, endpoint: { type: string, description: "https URL (http only on localhost) where the bridge serves MCP" }, name: { type: string, maxLength: 80 } } }
+            schema: { type: object, required: [device, proof], properties: { device: { type: string }, proof: { type: string }, endpoint: { type: string, description: "https URL (http only on localhost) where the bridge serves MCP; absent for a local (stdio) bridge" }, name: { type: string, maxLength: 80 }, hosting: { type: string, enum: [local, node, cloudflare, other], description: "Where the bridge runs, signed by the v2 proof. Absent: v1 proof, hosting unknown." } } }
       responses:
         "201":
           description: The pending request, with `approval_url`, `plaintext` (who will see plaintext) and `note`.
@@ -5881,10 +5884,12 @@ components:
         verification_code: { type: string, description: "ABCD-EFGH, derived from the device id. Not in the approval review." }
         name: { type: string }
         endpoint: { type: [string, "null"] }
+        hosting: { type: [string, "null"], enum: [local, node, cloudflare, other, null], description: "Where the bridge runs, as its pairing proof signed it; null for v1 proofs." }
         link: { type: string, description: "The chat link it is bound to." }
         client: { type: object, properties: { name: { type: [string, "null"] }, client_id: { type: [string, "null"] }, connection: { type: string } } }
         approval_url: { type: string, description: "Only when the request is made." }
-        plaintext: { type: string, description: "Who will see the encrypted rooms' plaintext." }
+        plaintext: { type: string, description: "Who will see the encrypted rooms' plaintext, for where the bridge runs." }
+        hosting_text: { type: string, description: "Only in the approval review: where the bridge runs, in words." }
         created_at: { type: integer }
         expires_at: { type: integer }
         approved_at: { type: [integer, "null"] }
