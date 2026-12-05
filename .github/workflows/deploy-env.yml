@@ -5,8 +5,8 @@ name: Deploy environment
 #
 # Needs, per GitHub Environment (staging, production):
 #   secrets CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, and any Worker secrets to push.
-# Until CLOUDFLARE_API_TOKEN is set and the REPLACE_WITH_* ids in workers/api/wrangler.jsonc are
-# filled in for the target environment, the deploy job only reports what's missing.
+# If CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is unset, or REPLACE_WITH_* ids remain in
+# workers/api/wrangler.jsonc for the target environment, the job fails before deploying anything.
 
 on:
   workflow_call:
@@ -34,7 +34,6 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Preflight
-        id: preflight
         run: |
           missing=""
           [ -n "$CLOUDFLARE_API_TOKEN" ] || missing="$missing CLOUDFLARE_API_TOKEN"
@@ -43,42 +42,34 @@ jobs:
             missing="$missing wrangler.jsonc:REPLACE_WITH_${TARGET^^}_*"
           fi
           if [ -n "$missing" ]; then
-            echo "::warning title=Deploy skipped::$TARGET is not configured yet:$missing (see infra/README.md)"
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "::error title=Deploy not configured::$TARGET is missing:$missing (see infra/README.md)"
+            echo "Configure Cloudflare secrets in GitHub Settings → Environments → $TARGET before retrying."
+            exit 1
           fi
 
-      - if: steps.preflight.outputs.ready == 'true'
-        uses: pnpm/action-setup@v4
-      - if: steps.preflight.outputs.ready == 'true'
-        uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-      - if: steps.preflight.outputs.ready == 'true'
-        run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
 
       # The Worker serves apps/site/public as static assets: sdk.js, the docs and SubEtha Chat
       # (apps/chat → apps/site/public/chat) are build outputs.
       - name: Build sdk.js, the site and SubEtha Chat
-        if: steps.preflight.outputs.ready == 'true'
         run: |
           pnpm --filter @subetha/sdk build
           SITE_URL="$BASE_URL" APP_URL="$BASE_URL" pnpm --filter @subetha/site build
           pnpm --filter @subetha/chat build
 
       - name: Apply D1 migrations
-        if: steps.preflight.outputs.ready == 'true'
         run: pnpm --filter @subetha/api exec wrangler d1 migrations apply DB --env "$TARGET" --remote
 
       - name: Deploy the Worker
-        if: steps.preflight.outputs.ready == 'true'
         run: pnpm --filter @subetha/api exec wrangler deploy --env "$TARGET"
 
       # After the first deploy, so the Worker exists; each secret change rolls out a new version.
       - name: Push Worker secrets that are set in this environment
-        if: steps.preflight.outputs.ready == 'true'
         env:
           CLERK_ISSUER: ${{ secrets.CLERK_ISSUER }}
           CLERK_PUBLISHABLE_KEY: ${{ secrets.CLERK_PUBLISHABLE_KEY }}
@@ -137,9 +128,9 @@ jobs:
           rm -f "$RUNNER_TEMP/worker-secrets.json"
 
       - name: Smoke test
-        if: steps.preflight.outputs.ready == 'true'
         run: |
           for i in 1 2 3 4 5 6; do
+            echo "Health check attempt $i/6: $BASE_URL/v1/health"
             if curl -fsS "$BASE_URL/v1/health"; then echo; exit 0; fi
             sleep 10
           done

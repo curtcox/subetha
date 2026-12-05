@@ -46,8 +46,8 @@ npx wrangler queues create subetha-delivery-dlq-staging
 
 Then put the printed ids into `workers/api/wrangler.jsonc` under that environment (staging's and
 production's are already there). A new environment starts from the placeholders
-`REPLACE_WITH_<ENV>_D1_ID` and `REPLACE_WITH_<ENV>_KV_ID`; the deploy workflow skips an environment
-(with a warning) while they remain. These ids aren't secret; commit them.
+`REPLACE_WITH_<ENV>_D1_ID` and `REPLACE_WITH_<ENV>_KV_ID`; the deploy workflow fails before deployment
+while they remain. These ids aren't secret; commit them.
 
 Other bindings need no creation step:
 
@@ -92,13 +92,27 @@ curl https://staging.subetha.us/v1/config   # console config, including telephon
 4. For Pages: Settings → Pages → Source: **GitHub Actions**. For a custom domain, set the repository variables `PAGES_BASE_PATH=/` and `PAGES_URL=https://dev.subetha.us`
    and add the CNAME in Pages settings.
 
+To add the deployment token from a terminal, run these commands and paste the token into each
+hidden prompt (use a token scoped to both environments, or a separate token for each):
+
+```bash
+gh secret set CLOUDFLARE_API_TOKEN --repo curtcox/subetha --env staging
+gh secret set CLOUDFLARE_API_TOKEN --repo curtcox/subetha --env production
+```
+
+Both environments need credentials because a push to `main` deploys staging before production.
+After adding them, push the workflow changes to `main`, or rerun **Deploy** if the updated workflow
+is already on `main`. A green `main` run means both deployments and their health checks succeeded;
+missing credentials fail the run.
+
 ## Deploying
 
 - **Every push to `main`** runs `deploy.yml`: typecheck and tests, then staging — build `sdk.js` and
   the docs into `apps/site/public`, `wrangler d1 migrations apply --remote`,
   `wrangler deploy --env staging`, push secrets, then a health check — and, once staging's health
   check passes, the same steps with `--env production` (`subetha.us`). A failed staging deploy stops
-  production. Deploys run one at a time.
+  production. Deploys run one at a time. An environment missing `CLOUDFLARE_API_TOKEN`,
+  `CLOUDFLARE_ACCOUNT_ID` or its `wrangler.jsonc` ids fails the run rather than skipping it.
 - **A `v*` tag** (e.g. `git tag v0.1.0 && git push origin v0.1.0`) deploys production only.
 - **By hand**: Actions → Deploy → Run workflow redeploys `main` to both.
 
