@@ -11,6 +11,7 @@ tested code can't drift apart. Don't paste code into `docs/*.md`; add a file her
 | `python/` | Python SDK and standard-library snippets | `python -m py_compile` in `test/samples.test.ts` |
 | `web/` | HTML and browser JavaScript | `node --check` / page structure in `test/samples.test.ts` |
 | `cli/`, `mcp/` | CLI and MCP client snippets | `bash -n`, JSON parse |
+| `chat/` | Chat templates: channel guidelines to paste (Markdown) and setup scripts | `bash -n`; Markdown is only checked for use by a page |
 | `rust/` | Rust core examples | Built by `cargo test` as `subetha-core` examples (see `sdk/core/Cargo.toml`); run with `cargo run -p subetha-core --example sign_and_encrypt` |
 
 `test/samples.test.ts` also fails if a sample isn't used by any page, if an include marker points

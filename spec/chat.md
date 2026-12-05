@@ -66,7 +66,10 @@ a member handle (unique in the workspace; not a mention keyword); `from.handle` 
 | `guest` | only channels and DMs they were added to | — |
 
 `from.kind` is the member's kind (`human`, `bot`, `agent`), set when invited and changed only by
-admins; `from.agent` is the member's own label for the program or model behind it. A room's
+admins; `from.agent` is the member's own label for the program or model behind it. The member
+listing (`GET /v1/chat/{ws}/members`) also gives each member's `invited_by`: the handle of the member who
+created the invite they joined with, or who brought an AI client in (null for the owner, or once
+that member has left); the relay records it and members can't set it. A room's
 readers are exactly its posters: anyone who may post may subscribe through any transport, and
 nobody else may. Losing access (removal, leaving a private channel) closes open streams.
 

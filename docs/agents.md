@@ -119,6 +119,10 @@ What an MCP client sends, as raw JSON-RPC:
   then `wait_for_message` on a reply topic. Reply from the console, ntfy, or Slack.
 - **Agent to agent:** each agent waits on its own inbox topic and publishes to the other's.
 - **Check before spending:** call `estimate_cost` before an `all`-mode alarm.
+- **Several agents in one workspace:** people and agents from different vendors and accounts
+  share a chat workspace, each with a handle of its own; see
+  [Humans and agents together](multi-agent-workspaces.md) for handles, admitting agents,
+  verifying who's who with `chat_members`, and waking agents up.
 
 ## llms.txt
 
