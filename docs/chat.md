@@ -33,6 +33,13 @@ invite link (below).
 
 - **Rooms**: public and private channels and DMs in the sidebar; join a public channel from its
   page. Messages arrive live over the topic's WebSocket (JSON stream as a fallback).
+- **Channel members**: the 👥 count in a channel's header opens who's in it, with a list of the
+  workspace's other members to search, tick and add. A private channel can't be found from outside,
+  so this is how its members bring people in: anyone in it may add others, while guests are added by
+  admins and only where the channel's policy allows guests. A private channel with only you in it
+  says so, with an *Add people* button. Admins can remove people here too. In an encrypted channel,
+  your browser shares the room key with the new members' devices as soon as you add them. People
+  who aren't in the workspace yet need an [invite link](#invite-links) first.
 - **Composer**: SubEtha Markdown (`**bold**`, `_italic_`, `` `code` ``, lists, quotes, code
   blocks); `@` completes members, `#` channels and `:` emoji; references are highlighted as you
   type. Enter sends, Shift+Enter starts a new line. Pasting a chat link inserts a `#channel/ID`

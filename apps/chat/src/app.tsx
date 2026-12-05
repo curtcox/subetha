@@ -10,6 +10,7 @@ import { Emoji, firstLink, MessageBody, type RenderContext } from "./markdown.ts
 import { formatDuration, formatSize, kindOf, relayFile, thumbUrl, type PreparedAttachment } from "./media.ts";
 import { EmojiPicker } from "./picker.tsx";
 import { InvitePanel, JoinPage } from "./invite.tsx";
+import { AloneInChannel, ChannelMembersPanel } from "./members.tsx";
 import { authorName, dayOf, groupsWith } from "./messages.ts";
 import { routePath } from "./route.ts";
 import * as S from "./store.ts";
@@ -62,7 +63,7 @@ function Shell() {
       <a class="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to the conversation</a>
       <Sidebar />
       <main class="main" id="main" tabIndex={-1}>
-        {r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.panel.value === "policy" ? <PolicyPanel /> : S.panel.value === "integrations" ? <IntegrationsPanel /> : S.panel.value === "search" ? <SearchPanel /> : S.panel.value === "invite" ? <InvitePanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
+        {r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.panel.value === "policy" ? <PolicyPanel /> : S.panel.value === "integrations" ? <IntegrationsPanel /> : S.panel.value === "search" ? <SearchPanel /> : S.panel.value === "invite" ? <InvitePanel /> : S.panel.value === "members" ? <ChannelMembersPanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
       </main>
       {showThread && <ThreadPane />}
     </div>
@@ -308,7 +309,9 @@ function RoomPane() {
         {encrypted && <span class="badge e2ee" id="e2eeBadge" title="End-to-end encrypted: only members' devices can read it. Search, feeds, webhooks, commands and link previews are off here.">End-to-end encrypted</span>}
         {ch?.topic_line && <span class="muted topic-line">{ch.topic_line}</span>}
         <span class="spacer" />
-        {ch && <span class="muted small">{ch.member_count} {ch.member_count === 1 ? "member" : "members"}</span>}
+        {ch && (joined
+          ? <button class="link small" id="roomMembersBtn" title={ch.private ? "See who's here and add people" : "See who's here"} aria-label={`${ch.member_count} ${ch.member_count === 1 ? "member" : "members"}: see who's here and add people`} onClick={() => S.openPanel("members")}>👥 {ch.member_count}{ch.private ? <span class="add-hint"> · Add people</span> : null}</button>
+          : <span class="muted small">{ch.member_count} {ch.member_count === 1 ? "member" : "members"}</span>)}
         {joined && <LevelPicker />}
         {joined && isChannel && <button class={`link small${ch?.opt_ins?.length ? " opt" : ""}`} id="roomPolicyBtn" title={ch?.opt_ins?.length ? `Opt-ins here: ${ch.opt_ins.join(", ")}` : "What's allowed in this channel"} onClick={() => S.openPanel("policy")}>🛡{ch?.opt_ins?.length ? ` ${ch.opt_ins.length}` : ""}</button>}
         {joined && !encrypted && <button class="link small" id="roomIntegrationsBtn" title="Feeds and webhooks" aria-label="Feeds and webhooks" onClick={() => S.openPanel("integrations")}>🔌</button>}
@@ -330,6 +333,7 @@ function RoomPane() {
         </div>
       ) : (
         <>
+          {ch?.private && ch.member_count <= 1 && <AloneInChannel label={title} />}
           <MessageList messages={r.messages} ctx={ctx} hasMore={r.hasMore} hasNewer={r.hasNewer} loading={r.loading} />
           <Ephemerals ctx={ctx} room={S.roomName(r.room)} />
           {encrypted && keyState === "waiting" ? (

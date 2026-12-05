@@ -336,3 +336,17 @@ button.link.opt { color: var(--mention); }
   .join-page .card { padding: 14px; }
   .segmented button { font-size: 14px; }
 }
+
+/* Channel members: who is in a channel, and adding workspace members to it. */
+.channel-add { display: flex; flex-direction: column; gap: 8px; max-width: 560px; }
+.channel-add .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.member-pick { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.member-pick li + li { border-top: 1px solid var(--line); }
+.member-pick label.check { display: flex; width: 100%; padding: 8px 10px; color: var(--fg); cursor: pointer; min-height: 44px; }
+.member-pick label.check.disabled { color: var(--muted); cursor: not-allowed; }
+.member-pick .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge.role { text-transform: capitalize; }
+#roomMembersBtn { white-space: nowrap; }
+.add-hint { color: var(--accent); }
+.alone { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; margin: 8px 16px 0; padding: 8px 12px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); font-size: 14px; }
+.alone button { margin: 0; }

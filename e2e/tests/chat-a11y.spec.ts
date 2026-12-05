@@ -87,6 +87,15 @@ test("the app's screens pass axe (WCAG 2.1 AA)", async ({ browser, request }) =>
   await a.locator("#roomIntegrationsBtn").click();
   found.push(...(await audit(a, "integrations")));
   await a.goto(`/chat/@${ws}/general`);
+  // A private channel: alone in it, then the members panel with people to add.
+  expect((await request.post(`/v1/chat/${ws}/channels`, { headers: auth(alice.token), data: { name: "hush", private: true } })).status()).toBe(201);
+  await a.goto(`/chat/@${ws}/hush`);
+  await expect(a.locator("#aloneInChannel")).toBeVisible();
+  found.push(...(await audit(a, "private channel, alone")));
+  await a.locator("#roomMembersBtn").click();
+  await a.getByRole("checkbox", { name: /@bob/ }).check();
+  found.push(...(await audit(a, "channel members")));
+  await a.goto(`/chat/@${ws}/general`);
   await a.locator("#inviteBtn").click();
   await a.locator("#inviteUses").fill("2");
   await a.locator("#inviteCredit").fill("1");
