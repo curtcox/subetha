@@ -3305,6 +3305,32 @@ paths:
       responses:
         "200": { description: "The revoked link.", content: { application/json: { schema: { $ref: "#/components/schemas/ChatLink" } } } }
         "404": { $ref: "#/components/responses/Error" }
+  /chat-link:
+    get:
+      operationId: chatLinkListPage
+      tags: [chat]
+      summary: "Linked AI clients page"
+      description: "Lists the AI clients linked to the signed-in browser's chat members (as member or sponsor), with Unlink. Signs in with the SubEtha Chat session kept in this browser."
+      responses:
+        "200": { description: "An HTML page (no-store, not frameable).", content: { text/html: { schema: { type: string } } } }
+  /chat-link/:
+    get:
+      operationId: chatLinkListPageSlash
+      tags: [chat]
+      summary: "Linked AI clients page"
+      description: "Lists the AI clients linked to the signed-in browser's chat members (as member or sponsor), with Unlink. Signs in with the SubEtha Chat session kept in this browser."
+      responses:
+        "200": { description: "An HTML page (no-store, not frameable).", content: { text/html: { schema: { type: string } } } }
+  /chat-link/{code}:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string, pattern: "^[a-z2-7]{32}$" } }
+    get:
+      operationId: chatLinkApprovalPage
+      tags: [chat]
+      summary: "Approve a link request"
+      description: "The approval URL chat_link returns. Shows the request (GET /v1/chat/link-requests/{code}) to the signed-in existing member and asks for an explicit approval or denial."
+      responses:
+        "200": { description: "An HTML page (no-store, not frameable).", content: { text/html: { schema: { type: string } } } }
   /join/{ws}/{code}:
     parameters:
       - name: ws
