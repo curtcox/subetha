@@ -148,6 +148,12 @@ app.use("*", async (c, next) => {
   if (isAssetRequest(c.req.method, path)) return next();
   // The dev bootstrap only exists locally behind its secret; test suites make many accounts at once.
   if (path === "/v1/dev/bootstrap" && c.env.ENVIRONMENT === "local") return next();
+  // devicebasedauth.org's link checks carry its own JWT, not a credential for this site (dba.ts).
+  if (path === "/v1/dba/link-status") {
+    const { success } = c.env.RL_ANON ? await c.env.RL_ANON.limit({ key: `ip:${c.req.header("cf-connecting-ip") ?? "unknown"}` }) : { success: true };
+    if (!success) throw new ApiError("rate_limited", "too many requests");
+    return next();
+  }
   const p = await principal(c);
   const limiter = p.kind === "anonymous" ? c.env.RL_ANON : c.env.RL_AUTH;
   if (limiter) {
@@ -348,7 +354,7 @@ app.patch("/v1/account", async (c) => {
 // Public halves of subetha's own site-event keys (DBA B11 J7); empty until SITE_EVENT_KEYS is set.
 app.get("/.well-known/jwks.json", (c) => siteEventJwksResponse(c.env));
 
-app.get("/.well-known/dba-site.json", (c) => c.json({"name": "subetha.us", "namespace": "subetha", "origin": "https://subetha.us", "summary_url": "https://subetha.us/v1/dba/summary", "openapi_url": "https://subetha.us/openapi.json", "llms_url": "https://subetha.us/llms.txt", "mcp_url": "https://subetha.us/mcp", "link_url": "https://subetha.us/console/#tab=devices", "deposit_url": "https://subetha.us/console/#tab=billing", "events_jwks_url": "https://subetha.us/.well-known/jwks.json", "service_tokens": ["joined-view", "events"], "credential_spend_version": 1, "credential_spend_covers_recurring": true}));
+app.get("/.well-known/dba-site.json", (c) => c.json({"name": "subetha.us", "namespace": "subetha", "origin": "https://subetha.us", "summary_url": "https://subetha.us/v1/dba/summary", "openapi_url": "https://subetha.us/openapi.json", "llms_url": "https://subetha.us/llms.txt", "mcp_url": "https://subetha.us/mcp", "link_url": "https://subetha.us/console/#tab=devices", "link_status_url": "https://subetha.us/v1/dba/link-status", "signin_url": "https://subetha.us/console/#signin=dba", "deposit_url": "https://subetha.us/console/#tab=billing", "events_jwks_url": "https://subetha.us/.well-known/jwks.json", "service_tokens": ["joined-view", "events", "link-check"], "credential_spend_version": 1, "credential_spend_covers_recurring": true}));
 
 app.get("/v1/dba/summary", async (c) => {
   const p = await principal(c);

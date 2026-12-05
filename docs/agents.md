@@ -73,9 +73,11 @@ allowed. Topic and monthly spend limits in its grant hold here as they do for an
 credential. Revoke the connection under Credentials at DBA and it stops working here within the
 status list's cache time.
 
-The DBA account needs a SubEtha account linked to it. New to SubEtha? Choose *Sign in with
-devicebasedauth.org* in the [console](https://subetha.us/console/): that creates a SubEtha account
-linked to it. With an account already, link DBA under Devices. Until then the client still
+The DBA account needs a SubEtha account linked to it. DBA checks while you approve the client
+(it asks `GET /v1/dba/link-status`) and, if there's none yet, its consent page says so and links
+here. New to SubEtha? Choose *Sign in with devicebasedauth.org* in the
+[console](https://subetha.us/console/#signin=dba): that creates a SubEtha account linked to it.
+With an account already, sign in and link DBA under Devices. Until then the client still
 connects and lists the tools, and each tool call returns an error (`code: "account_not_linked"`,
 with `links.signin` and `links.link`) saying how to link, so the AI client can show it to you.
 Once linked, the same connection works with no need to reconnect. Requests other than `POST /mcp`

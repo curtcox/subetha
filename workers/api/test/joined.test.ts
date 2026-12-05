@@ -113,6 +113,6 @@ describe("site-event publish tokens (DBA B11 J7)", () => {
   it("are advertised in discovery so DBA may issue event consent", async () => {
     const site = (await (await SELF.fetch(`${BASE}/.well-known/dba-site.json`)).json()) as { service_tokens: string[]; credential_spend_covers_recurring?: boolean };
     expect(site.credential_spend_covers_recurring).toBe(true);
-    expect(site.service_tokens).toEqual(["joined-view", "events"]);
+    expect(site.service_tokens).toEqual(["joined-view", "events", "link-check"]);
   });
 });

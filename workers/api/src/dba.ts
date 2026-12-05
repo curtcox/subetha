@@ -25,6 +25,7 @@ import type { Env, Principal } from "./types.ts";
 import { stageSiteEvent } from "./site-event-producer.ts";
 import { createOidcClient, createSiteAuth, type DbaPayload, type SiteAuth, type SiteAuthResult } from "./vendor/devicebasedauth/site.js";
 import { verifyLeakedKeys, type LeakedKeysPayload } from "./vendor/devicebasedauth/leaked-keys.js";
+import { verifyJwt } from "./vendor/devicebasedauth/jwt.js";
 
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
 type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
@@ -293,6 +294,33 @@ export function oidcClient(env: Env) {
   return createOidcClient({ clientId: DBA_AUDIENCE, redirectUri: `${env.BASE_URL}/auth/dba/callback`, issuer: dbaIssuer(env), fetch: dbaFetch(env) });
 }
 
+/** The JWT type of devicebasedauth.org's link checks (GET /v1/dba/link-status). */
+export const LINK_CHECK_TYP = "dba-link-check+jwt";
+/** How long a link check may live, in seconds (DBA mints them for 60 s). */
+const LINK_CHECK_MAX_S = 120;
+
+/**
+ * Is this DBA account linked to a subetha account? Answers devicebasedauth.org, which asks while
+ * its owner approves an AI client for subetha.us, so it can offer to create or link an account
+ * before the client is refused with account_not_linked. The question is a short-lived JWT the
+ * issuer signs (typ dba-link-check+jwt, svc "link-check", aud subetha.us, acct the DBA account):
+ * no one else can learn which DBA accounts are linked here, and the answer is only the boolean.
+ */
+export async function dbaLinkStatus(env: Env, req: Request): Promise<{ site: string; linked: boolean }> {
+  const m = /^Bearer\s+(\S+)$/i.exec(req.headers.get("authorization") ?? "");
+  if (!m) throw new ApiError("unauthorized", "a devicebasedauth.org link check is required (Authorization: Bearer <dba-link-check+jwt>)");
+  const verifier = siteAuth(env).verifier;
+  const check = async (force: boolean) => (await verifyJwt(m[1]!, await verifier.jwks(force), { issuer: verifier.issuer, audience: DBA_AUDIENCE, typ: LINK_CHECK_TYP, maxLifetime: LINK_CHECK_MAX_S })).payload;
+  let payload: Record<string, unknown>;
+  try {
+    try { payload = await check(false); } catch (e) { if ((e as Error).message !== "unknown_key") throw e; payload = await check(true); }
+  } catch (e) {
+    throw new ApiError("unauthorized", `link check refused: ${(e as Error).message}`, { dba_code: (e as Error).message });
+  }
+  if (payload.svc !== "link-check" || typeof payload.acct !== "string" || !payload.acct || payload.acct.length > 128) throw new ApiError("unauthorized", "link check refused: not a link check");
+  return { site: DBA_AUDIENCE, linked: (await linkedAccount(env, payload.acct)) !== null };
+}
+
 export async function dropLinkCache(env: Env, dbaAccount: string) {
   await env.CACHE.delete(`dba-link:${dbaAccount}`);
 }
@@ -309,6 +337,12 @@ export function registerDbaRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const signin = state ? await c.env.DB.prepare("SELECT 1 AS x FROM dba_signin_states WHERE state = ?").bind(state).first() : null;
     const flow = signin ? "dba-signin" : "dba-callback";
     return new Response(null, { status: 302, headers: { location: `/console/#${flow}=1&${keep.toString()}`, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+  });
+
+  // devicebasedauth.org asks while approving an AI client; rate-limited per IP (app.ts).
+  app.get("/v1/dba/link-status", async (c) => {
+    const r = await dbaLinkStatus(c.env, c.req.raw);
+    return c.json(r, 200, { "cache-control": "no-store" });
   });
 
   app.get("/v1/dba/link", async (c) => {

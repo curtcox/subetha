@@ -166,6 +166,12 @@ async function refresh() {
   $("signin").hidden = !!client;
   $("signout").hidden = !client && !clerk?.session;
   if (!client) {
+    // devicebasedauth.org sends people here (#signin=dba, dba-site.json signin_url) when it finds
+    // their account isn't linked to one here yet: signing in with it makes a linked account.
+    if (new URLSearchParams(location.hash.slice(1)).get("signin") === "dba") {
+      $("authMsg").textContent = "Sign in with devicebasedauth.org to create a subetha.us account linked to it. Already have an account here? Sign in with Google or GitHub below, then link devicebasedauth.org under Devices.";
+      $("dbaSignin").focus();
+    }
     if (clerk && !clerk.session) clerk.mountSignIn($("clerk-signin"), { routing: "hash", forceRedirectUrl: "/console/", signUpForceRedirectUrl: "/console/" });
     return;
   }
@@ -227,8 +233,10 @@ $("createBtn").onclick = async () => {
   }
 };
 
-/** Deep links: #tab=…, #topic=…, #dba-callback (devicebasedauth.org linking), #device, #slack=installed (Slack OAuth), #topup=ok (Stripe). */
+/** Deep links: #tab=…, #topic=…, #dba-callback (devicebasedauth.org linking), #signin=dba (from devicebasedauth.org), #device, #slack=installed (Slack OAuth), #topup=ok (Stripe). */
 function routeHash(hash) {
+  // Already signed in: linking devicebasedauth.org is under Devices.
+  if (hash.get("signin") === "dba") { showTab("devices"); return; }
   if (hash.has("dba-callback")) {
     showTab("devices");
     // The one-time code leaves the address bar (and history) before anything else happens.

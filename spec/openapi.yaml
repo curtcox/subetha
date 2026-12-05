@@ -571,6 +571,35 @@ paths:
         '403':
           description: Missing account scope, unlinked account, paused account or spend cap.
 
+  /v1/dba/link-status:
+    get:
+      tags: [account]
+      summary: Tell devicebasedauth.org whether a DBA account is linked
+      description: >-
+        devicebasedauth.org asks while its owner approves an AI client for subetha.us, so its
+        consent page can offer to create or link a SubEtha account first. The bearer token is a
+        JWT DBA signs (typ dba-link-check+jwt, svc link-check, aud subetha.us, acct the DBA
+        account, at most 120 seconds), verified with DBA's JWKS; nothing else is accepted.
+        Rate-limited per IP; free. Advertised in dba-site.json as link_status_url (with
+        service_tokens including link-check) beside signin_url, where the console offers
+        Sign in with devicebasedauth.org.
+      security: []
+      responses:
+        '200':
+          description: Whether the account is linked. Not cached.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [site, linked]
+                properties:
+                  site: { type: string, example: subetha.us }
+                  linked: { type: boolean }
+        '401':
+          description: Missing or refused link check (dba_code says why).
+        '429':
+          description: Too many requests from this address.
+
   /v1/dba/events:
     post:
       tags: [account]
