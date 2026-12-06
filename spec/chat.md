@@ -847,17 +847,28 @@ The query language (the SDK's `parseSearchQuery`):
 | `"rolling back"` | the phrase |
 | `deploy*` | words starting with `deploy` (two characters or more) |
 | `-staging` | leaves out messages with the word |
-| `in:#ops` | in that channel (repeat for any of several) |
+| `in:#ops` | in that channel |
+| `in:@acme`, `in:@acme/#ops` | in that workspace; in that channel of that workspace |
 | `from:@ana`, `from:me` | by that member (repeat for any of several) |
+| `with:@ana`, `with:me` | in DMs that include that member (repeat: DMs that include every one) |
 | `on:2026-03-01`, `during:2026-03`, `during:2026` | on that UTC day, month or year (`today`, `yesterday` too) |
 | `before:2026-03-01`, `after:2026-03-01` | before that day; after it (from the next day) |
 | `has:link`, `has:file` | with a link; with an attachment |
-| `is:thread` | replies in threads |
+| `is:thread`, `is:root` | replies in threads; messages that aren't replies |
+| `is:dm`, `is:channel` | in DMs; in channels |
+| `is:system` | system messages (policy and settings changes) |
+
+Repeated `in:` qualifiers, of any form, find messages in any of the places they name; so do
+repeated `from:`. `is:thread` with `is:root`, or `is:dm` with `is:channel`, narrows nothing.
+`with:` finds only DMs. Different qualifiers narrow together. Handles are those of the workspace
+searched.
 
 Other `key:value` words (URLs, times) are searched as text. A query that can't be read answers
-`400 bad_request` saying what (`has:pdf`, a bad date, an unknown `in:` channel or `from:`
-member); `in:` a channel where search is off answers `403 mechanism_off`. A query without words
-or filters finds nothing.
+`400 bad_request` saying what (`has:pdf`, a bad date, an unknown `in:` channel or `from:`/`with:`
+member). In a workspace's search, `in:@` another workspace answers `400` unless another `in:`
+names somewhere in this one; `in:@` this workspace searches all of it. `in:` a channel where search
+is off answers `403 mechanism_off`. A query without words or filters finds nothing. A search
+feed's query (§9.1) is checked the same way when the feed is made.
 
 - **Scope.** A member searches the channels they can see (public ones whether or not they
   joined, private ones they're in) and DMs they're in, where `search` applies to the room. A token

@@ -173,7 +173,11 @@ export class SearchDO extends DurableObject<Env> {
     if (q.until !== undefined) { where.push("d.time < ?"); args.push(q.until); }
     if (q.has.includes("link")) where.push(`(d.flags & ${SEARCH_FLAG_LINK}) != 0`);
     if (q.has.includes("file")) where.push(`(d.flags & ${SEARCH_FLAG_FILE}) != 0`);
-    if (q.is.includes("thread")) where.push(`(d.flags & ${SEARCH_FLAG_REPLY}) != 0`);
+    // is:thread and is:root are one group (both: no narrowing); is:system narrows on its own.
+    const replies = q.is.includes("thread"), roots = q.is.includes("root");
+    if (replies && !roots) where.push(`(d.flags & ${SEARCH_FLAG_REPLY}) != 0`);
+    if (roots && !replies) where.push(`(d.flags & ${SEARCH_FLAG_REPLY}) = 0`);
+    if (q.is.includes("system")) where.push("d.kind = 'system'");
     const relevant = p.sort === "relevant" && !!match;
     let offset = 0;
     if (p.cursor) {

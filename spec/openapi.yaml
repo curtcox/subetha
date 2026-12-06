@@ -4465,7 +4465,9 @@ paths:
       description: |
         Searches the channels you can see and DMs you're in where the `search` mechanism applies,
         archive included (spec/chat.md §10.2): words, "phrases", -exclusions, prefix*, in:#channel,
-        from:@member or from:me, on:/during:/before:/after: dates, has:link, has:file, is:thread.
+        in:@workspace, in:@workspace/#channel, from:@member or from:me, with:@member (DMs),
+        on:/during:/before:/after: dates, has:link, has:file, is:thread, is:root, is:system, is:dm,
+        is:channel. End-to-end encrypted rooms aren't searched.
         Newest first, or by relevance (BM25, 1,000 deep). The workspace owner pays the query.
       parameters:
         - { name: q, in: query, required: true, schema: { type: string, maxLength: 1000 } }

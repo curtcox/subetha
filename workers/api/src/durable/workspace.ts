@@ -3,7 +3,7 @@
 // room's topic (owned by the workspace's account, which pays fan-out, D2) and pushes an access
 // snapshot (chat/types.ts) to it whenever who may read or post there changes.
 import { DurableObject } from "cloudflare:workers";
-import { CHANNEL_NAME_RE, dmTopic, memberTopic, MENTION_KEYWORDS, parseSearchQuery, searchIsEmpty, WORKSPACE_RE } from "@subetha/sdk/chat";
+import { CHANNEL_NAME_RE, dmTopic, memberTopic, MENTION_KEYWORDS, parseSearchQuery, searchIsEmpty, searchPlacesIn, WORKSPACE_RE } from "@subetha/sdk/chat";
 import { actionPriceMicros, tierFor, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { ULID_RE, ulid, type Envelope } from "@subetha/sdk/protocol";
@@ -1240,6 +1240,7 @@ export class WorkspaceDO extends DurableObject<Env> {
         const q = parseSearchQuery(o.query);
         if (q.errors.length) throw rpcError("bad_request", `can't search for that: ${q.errors.join("; ")}`);
         if (searchIsEmpty(q)) throw rpcError("bad_request", "query must search for something");
+        if (!searchPlacesIn(q, this.info().workspace)) throw rpcError("bad_request", `a search feed is in @${this.info().workspace}; in:@ names another workspace`);
         query = o.query.trim();
         await this.need("feeds", actor, null);
       } else if (scope !== "inbox") {
@@ -1746,20 +1747,25 @@ export class WorkspaceDO extends DurableObject<Env> {
 
   /**
    * What a member's search covers (spec/chat.md §10.2): the channels they can see and DMs they're
-   * in where search is on, narrowed to `inNames` (channel names) when given, and `from` handles
-   * resolved (`me` is them). Unknown channels and members are errors, like in the search box.
+   * in where search is on, narrowed to `in` (channel names) when given, to channels or DMs by
+   * `kinds`, and to DMs that include every `with` member; `from` handles resolved (`me` is them).
+   * Unknown channels and members are errors, like in the search box.
    */
-  async searchScope(actor: string, inNames: string[], from: string[]): Promise<RpcResult<{
+  async searchScope(actor: string, o: { in: string[]; from: string[]; with?: string[]; kinds?: ("channel" | "dm")[] }): Promise<RpcResult<{
     owner: string; rooms: { room: string; kind: "channel" | "dm"; channel?: string }[]; from: string[]; off: string[];
   }>> {
     return asResult(async () => {
       const me = this.requireMember(actor);
       const layers = await this.opLayer();
-      const handles = from.map((h) => {
-        if (h === "me") return me.handle;
-        if (!this.sql.exec("SELECT 1 FROM members WHERE handle = ?", h).toArray().length) throw rpcError("bad_request", `from:@${h}: no such member`);
-        return h;
-      });
+      const member = (key: string, h: string) => {
+        if (h === "me") return me;
+        const m = this.sql.exec<{ account: string; handle: string }>("SELECT account, handle FROM members WHERE handle = ?", h).toArray()[0];
+        if (!m) throw rpcError("bad_request", `${key}:@${h}: no such member`);
+        return m;
+      };
+      const handles = o.from.map((h) => member("from", h).handle);
+      const withAccounts = [...new Set((o.with ?? []).map((h) => member("with", h).account))];
+      const inNames = o.in;
       let rows: RoomRow[];
       if (inNames.length) {
         rows = inNames.map((n) => {
@@ -1773,6 +1779,9 @@ export class WorkspaceDO extends DurableObject<Env> {
           ...this.sql.exec<RoomRow>("SELECT r.* FROM rooms r JOIN room_members rm ON rm.room = r.room WHERE r.kind = 'dm' AND rm.account = ?", actor).toArray(),
         ];
       }
+      const kinds = new Set(o.kinds?.length ? o.kinds : ["channel", "dm"]);
+      if (withAccounts.length) kinds.delete("channel");
+      rows = rows.filter((r) => kinds.has(r.kind) && withAccounts.every((a) => this.inRoom(r.room, a)));
       const rooms: { room: string; kind: "channel" | "dm"; channel?: string }[] = [];
       const off: string[] = [];
       for (const r of rows) {

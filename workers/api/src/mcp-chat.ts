@@ -132,7 +132,7 @@ export const CHAT_TOOLS = [
     annotations: READ,
     scope: "subscribe",
     thirdParty: ["results[].snippet"],
-    description: "Search a workspace's messages you can read: words, \"phrases\", -exclusions, prefix*, and in:#channel, from:@handle (or from:me), before:/after:/on:/during: dates (YYYY-MM-DD, YYYY-MM, YYYY, today, yesterday), has:link, has:file, is:thread. Results are newest first (or by relevance), each with a snippet, where it is and a permalink; read around one with chat_history.",
+    description: "Search a workspace's messages you can read (not end-to-end encrypted rooms): words, \"phrases\", -exclusions, prefix*, and in:#channel (or in:@workspace/#channel), from:@handle (or from:me), with:@handle (DMs that include them), before:/after:/on:/during: dates (YYYY-MM-DD, YYYY-MM, YYYY, today, yesterday), has:link, has:file, is:thread (replies), is:root (not replies), is:system, is:dm, is:channel. Results are newest first (or by relevance), each with a snippet, where it is and a permalink; read around one with chat_history.",
     inputSchema: { type: "object", required: ["workspace", "query"], properties: { workspace, query: { type: "string", maxLength: 1000 }, sort: { type: "string", enum: ["recent", "relevant"], default: "recent" }, limit: { type: "integer", minimum: 1, maximum: 100, default: 20 }, cursor: { type: "string", description: "The cursor of the previous page" } } },
   },
   {

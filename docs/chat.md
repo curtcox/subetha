@@ -425,15 +425,18 @@ the archive.
 
 The search box at the top of the sidebar (or `/search`, `subetha chat search`, the `chat_search`
 MCP tool, `GET /v1/chat/{ws}/search?q=…`) searches every channel you can see and every DM
-you're in, archive included:
+you're in, archive included. End-to-end encrypted rooms aren't searched: the relay can't read them.
 
 | Write | Finds |
 |---|---|
 | `deploy failed` | messages with both words (case and accents don't matter) |
 | `"rolling back"`, `deploy*`, `-staging` | a phrase; words starting with…; without a word |
 | `in:#ops`, `from:@ana`, `from:me` | in a channel; by someone |
+| `in:@acme`, `in:@acme/#ops` | in a workspace; in a channel of that workspace |
+| `with:@ana`, `is:dm`, `is:channel` | in DMs with someone (repeat for DMs with all of them); only DMs; only channels |
 | `on:2026-03-01`, `during:2026-03`, `before:…`, `after:…` | by date (UTC; `today` and `yesterday` work too) |
-| `has:link`, `has:file`, `is:thread` | with a link; with an attachment; replies |
+| `has:link`, `has:file` | with a link; with an attachment |
+| `is:thread`, `is:root`, `is:system` | replies; not replies; system messages |
 
 Results are newest first, or **Most relevant**; each shows where it is, who wrote it and the
 matching words, and opens the message in place. **Feed of this search** makes a feed (below) of

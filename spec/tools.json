@@ -817,7 +817,7 @@
     {
       "name": "chat_search",
       "title": "Search chat",
-      "description": "Search a workspace's messages you can read: words, \"phrases\", -exclusions, prefix*, and in:#channel, from:@handle (or from:me), before:/after:/on:/during: dates (YYYY-MM-DD, YYYY-MM, YYYY, today, yesterday), has:link, has:file, is:thread. Results are newest first (or by relevance), each with a snippet, where it is and a permalink; read around one with chat_history.",
+      "description": "Search a workspace's messages you can read (not end-to-end encrypted rooms): words, \"phrases\", -exclusions, prefix*, and in:#channel (or in:@workspace/#channel), from:@handle (or from:me), with:@handle (DMs that include them), before:/after:/on:/during: dates (YYYY-MM-DD, YYYY-MM, YYYY, today, yesterday), has:link, has:file, is:thread (replies), is:root (not replies), is:system, is:dm, is:channel. Results are newest first (or by relevance), each with a snippet, where it is and a permalink; read around one with chat_history.",
       "inputSchema": {
         "type": "object",
         "required": [

@@ -3,7 +3,7 @@
 // mechanism applies there), then asks the workspace's SearchDO; the workspace owner pays. Export
 // pages through a room's hot and archived messages, oldest first, as JSON pages or one NDJSON stream.
 import type { Hono } from "hono";
-import { parseSearchQuery, searchIsEmpty } from "@subetha/sdk/chat";
+import { parseSearchQuery, searchIsEmpty, searchPlacesIn } from "@subetha/sdk/chat";
 import { callerOf, scopeAllows } from "../auth.ts";
 import { requireDbaGrant } from "../dba.ts";
 import { MAX_SEARCH_LIMIT, searchStub } from "../durable/search.ts";
@@ -35,7 +35,10 @@ export async function searchWorkspace(env: Env, account: string, ws: string, o: 
   if (query.errors.length) throw new ApiError("bad_request", `can't search for that: ${query.errors.join("; ")}`);
   const sort = o.sort ?? "recent";
   if (searchIsEmpty(query)) return { results: [], has_more: false, sort, query: o.q };
-  const scope = unwrap(await workspaceStub(env, ws).searchScope(account, query.in, query.from));
+  const places = searchPlacesIn(query, ws);
+  if (!places) throw new ApiError("bad_request", `this search is in @${ws}: ${[...query.workspaces, ...query.places.map((p) => p.workspace)].filter((w) => w !== ws).map((w) => `in:@${w}`).join(", ")} names another workspace`);
+  const kinds = query.is.filter((i): i is "channel" | "dm" => i === "channel" || i === "dm");
+  const scope = unwrap(await workspaceStub(env, ws).searchScope(account, { in: "channels" in places ? places.channels : [], from: query.from, with: query.with, kinds }));
   if (query.in.length && scope.off.length) throw new ApiError("mechanism_off", `search is off in ${scope.off.map((n) => `#${n}`).join(", ")}`);
   const rooms = scope.rooms.filter((r) => !o.canRead || o.canRead(`@${ws}/${r.room}`));
   const page = unwrap(await searchStub(env, ws).search({

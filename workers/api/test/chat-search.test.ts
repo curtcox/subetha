@@ -167,6 +167,65 @@ describe("workspace search", () => {
   });
 });
 
+describe("narrowing qualifiers", () => {
+  it("narrows by workspace, room kind, DM partner and message kind", async () => {
+    const { owner, bob } = await workspace("srch7");
+    const carol = await bootstrap("srch7-carol", 5);
+    const inv = await call(owner.token, "POST", "/v1/chat/srch7/invites", { max_uses: 1 });
+    expect((await call(carol.token, "POST", "/v1/chat/srch7/join", { code: inv.body.code, handle: "carol" })).status).toBe(201);
+    const g = "channels/general";
+    const root = await post(owner.token, "srch7", g, { message: "kiwi in general" });
+    await post(bob.token, "srch7", g, { message: "kiwi reply", thread: root.id });
+    const dm = async (members: string[], message: string) => {
+      const d = (await call(owner.token, "POST", "/v1/chat/srch7/dms", { members })).body;
+      await post(owner.token, "srch7", `dms/${d.id}`, { message });
+      return d.id as string;
+    };
+    const withBob = await dm(["bob"], "kiwi dm with bob");
+    const group = await dm(["bob", "carol"], "kiwi group dm");
+    await dm(["carol"], "kiwi dm with carol");
+    await until(async () => expect(texts(await search(owner.token, "srch7", "kiwi"))).toHaveLength(5));
+    const sorted = async (token: string, q: string) => {
+      const r = await search(token, "srch7", q);
+      expect(r.status, r.text).toBe(200);
+      return texts(r).sort();
+    };
+
+    // Room kind.
+    expect(await sorted(owner.token, "kiwi is:dm")).toEqual(["kiwi dm with bob", "kiwi dm with carol", "kiwi group dm"]);
+    expect(await sorted(owner.token, "kiwi is:channel")).toEqual(["kiwi in general", "kiwi reply"]);
+    expect(await sorted(owner.token, "kiwi is:dm is:channel")).toHaveLength(5);
+    expect(await sorted(owner.token, "kiwi in:#general is:dm")).toEqual([]);
+    // DM partner: DMs that include every one named; never DMs the searcher isn't in.
+    expect(await sorted(owner.token, "kiwi with:@bob")).toEqual(["kiwi dm with bob", "kiwi group dm"]);
+    expect(await sorted(owner.token, "kiwi with:@bob with:@carol")).toEqual(["kiwi group dm"]);
+    expect(await sorted(bob.token, "kiwi with:@carol")).toEqual(["kiwi group dm"]);
+    expect(await sorted(bob.token, "kiwi with:me")).toEqual(["kiwi dm with bob", "kiwi group dm"]);
+    expect(((await search(owner.token, "srch7", "kiwi with:@bob")).body.results as Json[]).map((r) => r.dm).sort()).toEqual([withBob, group].sort());
+    expect((await search(owner.token, "srch7", "with:@nobody")).body.message).toContain("with:@nobody: no such member");
+    // Replies or not.
+    expect(await sorted(owner.token, "kiwi is:root in:#general")).toEqual(["kiwi in general"]);
+    expect(await sorted(owner.token, "kiwi is:thread")).toEqual(["kiwi reply"]);
+    expect(await sorted(owner.token, "kiwi is:thread is:root")).toHaveLength(5);
+    // System messages (a channel's policy change is announced in it).
+    expect((await call(owner.token, "PUT", "/v1/chat/srch7/channels/general/policy", { mechanisms: { scheduled_messages: "deny" } })).status).toBe(200);
+    await until(async () => expect(texts(await search(owner.token, "srch7", "deny is:system"))).toHaveLength(1));
+    const sys = (await search(owner.token, "srch7", "is:system")).body.results as Json[];
+    expect(sys.length).toBeGreaterThan(0);
+    expect(sys.every((r) => r.kind === "system")).toBe(true);
+    expect(texts(await search(owner.token, "srch7", "kiwi is:system"))).toEqual([]);
+    // The workspace itself: in:@srch7 is everything; in:@srch7/#general is that channel; another workspace is a 400.
+    expect(await sorted(owner.token, "kiwi in:@srch7")).toHaveLength(5);
+    expect(await sorted(owner.token, "kiwi in:@srch7/#general")).toEqual(["kiwi in general", "kiwi reply"]);
+    expect(await sorted(owner.token, "kiwi in:@elsewhere in:#general")).toEqual(["kiwi in general", "kiwi reply"]);
+    const other = await search(owner.token, "srch7", "kiwi in:@elsewhere");
+    expect(other.status).toBe(400);
+    expect(other.body.message).toContain("in:@elsewhere names another workspace");
+    expect((await search(owner.token, "srch7", "kiwi in:@srch7/#nope")).body.message).toContain("no such channel");
+    expect((await call(owner.token, "POST", "/v1/chat/srch7/feeds", { scope: "search", query: "kiwi in:@elsewhere" })).status).toBe(400);
+  });
+});
+
 describe("search everywhere, and export", () => {
   it("answers /search, chat_search and search feeds", async () => {
     const { bob } = await workspace("srch6");

@@ -1124,7 +1124,7 @@ function SearchBox({ ws }: { ws: string }) {
   );
 }
 
-const SEARCH_HELP = 'Words, "phrases", -exclude, prefix*, in:#channel, from:@someone (or from:me), on:/before:/after:/during: a date (2026-03-01, 2026-03, today), has:link, has:file, is:thread';
+const SEARCH_HELP = 'Words, "phrases", -exclude, prefix*, in:#channel, from:@someone (or from:me), with:@someone (DMs), on:/before:/after:/during: a date (2026-03-01, 2026-03, today), has:link, has:file, is:thread (replies), is:root, is:dm, is:channel, is:system. Encrypted rooms aren\'t searched.';
 
 function SearchPanel() {
   const w = S.workspace.value!;
