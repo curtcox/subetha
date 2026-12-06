@@ -1,4 +1,4 @@
-// Nightly logical backup of D1 to R2 (PLAN §14 Phase 3), alongside D1 Time Travel's 30-day
+// Nightly logical backup of D1 to R2, alongside D1 Time Travel's 30-day
 // point-in-time restore. Each run writes, under d1/<YYYY-MM-DD>/:
 //   <table>.ndjson.gz   one JSON object per row (BLOBs as {"$b64": "…"}), gzip-compressed
 //   manifest.json       schema SQL, row counts, SHA-256 of every file, written last

@@ -171,7 +171,10 @@ shows what is live.
 | Control plane: DBA devices and sign-in, policies, traces, dry runs, escalation, webhooks, alerts ([docs/alerts.md](docs/alerts.md)) | Done | Escalation E2E in staging |
 | Web Push, FCM, APNs (operator and BYO credentials) | Code done | Keys, sample-app registration, SDK helpers and live checks: [PUSH_PLAN.md](PUSH_PLAN.md) |
 | Static web apps through DBA | Done | Live check through DBA's frame |
-| Email, Slack, MCP | Done | Provider setup in production; a real MCP client round trip through DBA |
+| Email, Slack | Done | Provider setup in production |
+| MCP: hosted `/mcp` and the chat bridge | Done (MCP 2026-07-28, elicitation, tasks, prompts, MCP Registry entry) | Refresh-balance decision, live stay-connected check: [MCP_PLAN.md](MCP_PLAN.md) |
+| SubEtha Chat ([docs/chat.md](docs/chat.md)) | Done (workspaces, threads, media, attention, policies, commands, feeds, search, encrypted rooms) | Launch checklist and later features: [CHAT_PLAN.md §9](CHAT_PLAN.md#9-status-and-remaining-work) |
+| Chat bridges (stdio, Node, a Worker in the user's account) | Done | Live acceptance with ChatGPT and Claude.ai; hashbin provenance; cronly: [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md) |
 | Twilio SMS/voice | Code done | **A2P 10DLC approval**; staging escalation test |
 | P2PMFA guarded-line voice bridge ([docs/guarded-voice.md](docs/guarded-voice.md)) | Code + adversarial tests done (feature-gated off by default) | Legal review of [draft consent policy](docs/legal/guarded-voice-consent.md); live consented staged-scam check |
 | Reticulum gateway | Done | Hosted deployment; Sideband round trip |
@@ -197,20 +200,15 @@ Clerk ↔ DBA linking, and a real Stripe top-up.
 | D4 | Early transports | Email + Slack + MCP, Twilio SMS/voice (US), Reticulum, BLE/audio/QR edge, all in parallel. |
 | D5 | Auth | devicebasedauth.org for devices and sign-in; Clerk optional. |
 
-### Planned, not implemented
+### Plans
 
-- **SubEtha Chat**: a Slack-like web UI whose channels are topics, with feeds, commands, bots
-  and layered channel policies. Plan and decisions in [CHAT_PLAN.md](CHAT_PLAN.md). The backend
-  (Phase 1: workspaces, channels, DMs, messages, history, CLI) and the web app MVP at `/chat/`
-  (Phase 2, `apps/chat`) are implemented ([docs/chat.md](docs/chat.md)); later phases are not.
-- **Chat bridges for every MCP client**: stdio and user-owned cloud hosting for the encrypted-room
-  bridge, release provenance through hashbin, and cronly for scheduled work, with no operator able
-  to read encrypted rooms. Plan and research list in
-  [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md).
+- [PUSH_PLAN.md](PUSH_PLAN.md): Web Push, FCM and APNs in production.
+- [MCP_PLAN.md](MCP_PLAN.md): what's left for the hosted MCP server and the chat bridge.
+- [CHAT_PLAN.md](CHAT_PLAN.md): SubEtha Chat's design, decisions and remaining work.
+- [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md): encrypted-room bridges for every MCP
+  client, with no operator able to read encrypted rooms.
 - **Telephone-band machine channel research**: requirements in
-  [docs/p2pmfa-dependencies.md](docs/p2pmfa-dependencies.md). (The P2PMFA guarded-line voice
-  bridge is implemented and feature-gated off by default until legal review of
-  [docs/legal/guarded-voice-consent.md](docs/legal/guarded-voice-consent.md).)
+  [docs/p2pmfa-dependencies.md](docs/p2pmfa-dependencies.md).
 
 ### Open questions
 
@@ -221,7 +219,8 @@ Numbered as referenced elsewhere in the repository.
    balances are reported as non-refundable (Terms §2).
 4. **Code sharing with hashbin:** reuse hashbin.org's billing ledger, Clerk integration or docs
    tooling?
-5. **Entity and accounts:** is there a business entity for A2P 10DLC, and do Twilio, Apple and
-   Google developer accounts exist?
+5. **Entity and accounts:** is there a business entity for A2P 10DLC? Apple Developer and
+   Google Cloud accounts probably exist (to confirm); a Twilio account is needed. PUSH_PLAN.md step 3
+   covers creating the Apple and Firebase ones.
 6. **Topic namespace:** global ntfy-style names (`subetha.us/anything`) in addition to `@handle/…`
    and `t_<random>`? Friendlier, but invites squatting.

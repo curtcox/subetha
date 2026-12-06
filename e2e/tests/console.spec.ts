@@ -1,5 +1,5 @@
-// The web console against a real relay under wrangler dev. The first test is the Phase 1 exit
-// criterion (PLAN §14): a curl publish reaches the browser console, and the balance is debited.
+// The web console against a real relay under wrangler dev. The first test is the core
+// promise: a curl publish reaches the browser console, and the balance is debited.
 import { expect, test } from "@playwright/test";
 import { auth, balance, bootstrap, funds, headerFunds, price, signIn, usd } from "./helpers.ts";
 

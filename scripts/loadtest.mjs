@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Load test (PLAN §14 Phase 3): S subscribers on one topic, P publishers sending N messages each.
+// Load test: S subscribers on one topic, P publishers sending N messages each.
 // Measures publish latency and publish→receive latency. Every message is charged, so run it
 // against staging or local (`wrangler dev`) with a funded test account.
 //

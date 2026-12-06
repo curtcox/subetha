@@ -2,7 +2,7 @@
 
 What P2PMFA needs from SubEtha. Publishing, escalation, acks and E2EE are reused throughout.
 
-## Phase 2: alert delivery
+## Alert delivery
 
 Done: the contract is [Alerts and acknowledgements](alerts.md).
 

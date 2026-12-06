@@ -200,7 +200,7 @@ app.get("/v1/prices/destinations", async (c) => {
   return c.json({ updated_at: t ? Math.floor(t.updated_at / 1000) : null, countries });
 });
 
-// Status page data (PLAN §14 Phase 3): component health and which transports are configured.
+// Status page data: component health and which transports are configured.
 app.get("/v1/status", async (c) => {
   const timed = async (fn: () => Promise<unknown>) => {
     const t = Date.now();

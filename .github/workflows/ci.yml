@@ -64,7 +64,7 @@ jobs:
       - run: pip install -e "sdk/python[test]" -e "gateways/reticulum[test]" -e "gateways/mqtt[test]" -e "gateways/meshtastic[test]"
       - run: pytest sdk/python gateways/reticulum gateways/mqtt gateways/meshtastic
 
-  # The console against the relay under wrangler dev, in Chromium (e2e/; PLAN §12, Phase 1 exit).
+  # The console against the relay under wrangler dev, in Chromium (e2e/).
   e2e:
     runs-on: ubuntu-latest
     steps:
