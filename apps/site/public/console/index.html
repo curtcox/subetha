@@ -101,7 +101,7 @@
     <section data-panel="topics" hidden>
       <div class="card">
         <h3>Your topics</h3>
-        <div class="scroll"><table><thead><tr><th>Topic</th><th>Endpoints</th><th>Policy</th><th></th></tr></thead><tbody id="topicRows"></tbody></table></div>
+        <div class="scroll"><table><thead><tr><th>Topic</th><th>Endpoints</th><th>Routing</th><th>Policy</th><th></th></tr></thead><tbody id="topicRows"></tbody></table></div>
       </div>
       <div class="card">
         <h3>Create or update a topic</h3>
@@ -145,10 +145,15 @@
             <div><label for="polReaders">Allowed readers (ids)</label><input id="polReaders" placeholder="dev_…, acct_…"></div>
           </div>
           <div class="row">
-            <div><label for="polDeadLetter">Dead-letter topic</label><input id="polDeadLetter" placeholder="@me/dlq"></div>
-            <div><label for="polDeadLetterOn">Dead-letter on</label><input id="polDeadLetterOn" placeholder="failed, not_sent, unacknowledged"></div>
+            <div><label for="polDeadLetter">Dead-letter topic</label><select id="polDeadLetter"><option value="">None</option></select></div>
             <div><label for="polDeadLetterCap">Dead letters / hour</label><input id="polDeadLetterCap" type="number" min="1" max="600" step="1" placeholder="60"></div>
           </div>
+          <fieldset id="polDeadLetterOn" class="row"><legend>Dead-letter when a delivery…</legend>
+            <label class="check" title="Default. A retried delivery gave up: a 4xx, a revoked token, or 5 failed attempts."><input type="checkbox" data-dlon="failed"> failed for good</label>
+            <label class="check" title="The delivery was refused before sending: balance, caps, or the account kill switch."><input type="checkbox" data-dlon="not_sent"> couldn't be sent</label>
+            <label class="check" title="Only for escalations (subscriptions with After): every step ran, someone got it, nobody acked."><input type="checkbox" data-dlon="unacknowledged"> escalation ran out unacked</label>
+            <p class="muted small" style="flex-basis:100%;margin:0">With none ticked, only <b>failed</b> dead-letters. <b>Escalation ran out</b> applies only to subscriptions with an <b>After</b> delay.</p>
+          </fieldset>
           <label for="polEmailSenders">Allowed inbound email senders (comma-separated, * = anyone)</label><input id="polEmailSenders" placeholder="alerts@example.com">
         </fieldset>
         <details>

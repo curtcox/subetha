@@ -4,6 +4,12 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **Console: topic routing at a glance.**
+  - The topic editor picks the dead-letter topic from your other non-chat topics and sets `dead_letter_on` with three checkboxes and a hint.
+  - The Topics table has a Routing column (forwards to, fed by, dead letters to and from), and its endpoint count says how many are forwards.
+  - Deleting a topic warns which forwards will be paused or removed and which topics use it for dead letters.
+  - Topic endpoints show as "topic (forward)", "ready" or "target deleted". A subscription paused by a deletion says so. Their Test button is labelled "Test (publishes)" and asks first, because it publishes a real message into the target.
+  - Tests: site `routing.test.ts`.
 - **Console: forwards, dead letters and redelivery.** The trace view shows the message's delivery state, where a forward went (target, depth, "already there") and where it came from, and where a dead letter went, each with a link to that trace. Notes such as `dead-lettered` and `redelivery queued` are no longer shown in red as failures. A **Redeliver** button sits on each subscription's last failure. Dead letters in the live inbox show as a card with the reason, error and attempts, plus **Trace original** and **Redeliver**. Also fixed: redelivering a topic forward kept no forward depth, so it restarted the 4-forward limit.
   - Tests: site `trace.test.ts`.
 - **Topic forwarding** ([ROUTING_PLAN.md](ROUTING_PLAN.md) phase 4; [docs](docs/transports.md#topic-forwarding)). A new endpoint kind and transport, `topic`, whose address is another of the owner's topics: subscribing it forwards each matching message there, unchanged (same `id`, `time`, `sig`, `enc`; no transform), with filters, `min_priority` and `after_s` as for any subscription. Loops end at the target's duplicate check and after 4 forwards. Each forward is billed as the new `deliver_topic` SKU and the target charges no second publish fee. Deleting a topic pauses the forwards into it, and a forward that fails for good dead-letters. `topic` is added to the transport enum (schema, OpenAPI, Rust, TypeScript and Python SDKs); the console's endpoint form offers it.

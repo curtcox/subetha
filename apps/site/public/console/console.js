@@ -4,6 +4,7 @@ import { buildRequest, operations, toCurl } from "./explorer.js";
 import { renderUsageChart } from "./usage-chart.js";
 import { renderInspection, verifyWebhookSignature } from "./inspector.js";
 import { renderTrace } from "./trace.js";
+import { deleteEffects, missingForwardTarget, routingCell, topicLinks } from "./routing.js";
 
 const $ = (id) => document.getElementById(id);
 const usd = (micros) => `$${(micros / 1e6).toFixed(micros < 10000 ? 6 : 2)}`;
@@ -524,8 +525,11 @@ function syncFormFromPolicy(p) {
   $("polPublishers").value = (p.allowed_publishers ?? []).join(", ");
   $("polReaders").value = (p.allowed_readers ?? []).join(", ");
   $("polEmailSenders").value = (p.email_senders ?? []).join(", ");
-  $("polDeadLetter").value = p.dead_letter ?? "";
-  $("polDeadLetterOn").value = (p.dead_letter_on ?? []).join(", ");
+  const dlSel = $("polDeadLetter");
+  // A dead-letter topic that isn't in the list (deleted since, or not loaded yet) stays visible.
+  if (p.dead_letter && ![...dlSel.options].some((o) => o.value === p.dead_letter)) dlSel.add(new Option(`${p.dead_letter} (not one of your topics now)`, p.dead_letter));
+  dlSel.value = p.dead_letter ?? "";
+  document.querySelectorAll("[data-dlon]").forEach((c) => { c.checked = (p.dead_letter_on ?? []).includes(c.dataset.dlon); });
   $("polDeadLetterCap").value = p.dead_letter_per_hour != null ? String(p.dead_letter_per_hour) : "";
 }
 function syncPolicyFromForm() {
@@ -571,9 +575,10 @@ function syncPolicyFromForm() {
   setList("allowed_publishers", $("polPublishers").value);
   setList("allowed_readers", $("polReaders").value);
   setList("email_senders", $("polEmailSenders").value);
-  const dl = $("polDeadLetter").value.trim();
+  const dl = $("polDeadLetter").value;
   if (dl) p.dead_letter = dl; else delete p.dead_letter;
-  setList("dead_letter_on", $("polDeadLetterOn").value);
+  const dlOn = [...document.querySelectorAll("[data-dlon]")].filter((c) => c.checked).map((c) => c.dataset.dlon);
+  if (dlOn.length) p.dead_letter_on = dlOn; else delete p.dead_letter_on;
   const dlCap = $("polDeadLetterCap").value.trim();
   if (dlCap !== "") p.dead_letter_per_hour = Math.round(Number(dlCap)); else delete p.dead_letter_per_hour;
   $("topicPolicy").value = JSON.stringify(p, null, 2);
@@ -582,19 +587,39 @@ $("polForm").addEventListener("input", syncPolicyFromForm);
 $("polForm").addEventListener("change", syncPolicyFromForm);
 $("topicPolicy").addEventListener("input", () => { try { syncFormFromPolicy(JSON.parse($("topicPolicy").value || "{}")); } catch {} });
 
+/** The dead-letter picker: the account's other non-chat topics. */
+function fillDeadLetterOptions(topics, self) {
+  const sel = $("polDeadLetter");
+  sel.replaceChildren(new Option("None", ""), ...topics.filter((t) => t.name !== self && !t.policy?.chat).map((t) => new Option(t.name, t.name)));
+}
 async function loadTopics() {
-  const { topics } = await client.topics();
+  const [{ topics }, eps, subs] = await Promise.all([
+    client.topics(),
+    client.listEndpoints().catch(() => ({ endpoints: [] })),
+    client.listSubscriptions().catch(() => ({ subscriptions: [] })),
+  ]);
   loadKeys(topics).catch((e) => { $("keyMsg").textContent = `${e.code ?? "error"}: ${e.message}`; });
-  $("topicRows").innerHTML = topics.map((t) => `<tr><td><code>${esc(t.name)}</code></td><td>${esc(t.endpoint_subscriptions ?? 0)}</td><td><code>${esc(JSON.stringify(t.policy))}</code></td><td><button class="secondary" data-edit="${esc(t.name)}">Edit</button> <button class="secondary" data-topicdel="${esc(t.name)}">Delete</button></td></tr>`).join("") || `<tr><td colspan=4 class="muted">No topics yet. Publishing to @${esc(me.handle)}/anything creates one.</td></tr>`;
+  const links = topicLinks(topics, eps.endpoints, subs.subscriptions);
+  // Refresh the dead-letter picker for whatever is in the editor, keeping its policy's choice.
+  fillDeadLetterOptions(topics, $("topicName").value.trim());
+  try { syncFormFromPolicy(JSON.parse($("topicPolicy").value || "{}")); } catch {}
+  // The Endpoints count (active subscriptions) includes forwards (topic endpoints), so say how many.
+  const count = (t) => {
+    const n = t.endpoint_subscriptions ?? 0, f = links.get(t.name)?.forwardsTo.filter((x) => !x.paused).length ?? 0;
+    return f ? `${n} (${f} forward${f === 1 ? "" : "s"})` : String(n);
+  };
+  $("topicRows").innerHTML = topics.map((t) => `<tr><td><code>${esc(t.name)}</code></td><td>${esc(count(t))}</td><td>${routingCell(t.name, links)}</td><td><code>${esc(JSON.stringify(t.policy))}</code></td><td><button class="secondary" data-edit="${esc(t.name)}">Edit</button> <button class="secondary" data-topicdel="${esc(t.name)}">Delete</button></td></tr>`).join("") || `<tr><td colspan=5 class="muted">No topics yet. Publishing to @${esc(me.handle)}/anything creates one.</td></tr>`;
   document.querySelectorAll("[data-topicdel]").forEach((b) => b.onclick = async () => {
     const name = b.dataset.topicdel;
-    if (!confirm(`Delete topic ${name}? This closes live connections and deletes its retained messages, subscriptions, and wrapped keys.`)) return;
+    const effects = deleteEffects(name, links);
+    if (!confirm(`Delete topic ${name}? This closes live connections and deletes its retained messages, subscriptions, and wrapped keys.${effects.length ? `\n\nAlso:\n• ${effects.join("\n• ")}` : ""}`)) return;
     try { await client.deleteTopic(name); loadTopics(); } catch (e) { alert(`${e.code ?? "error"}: ${e.message}`); }
   });
   document.querySelectorAll("[data-edit]").forEach((b) => b.onclick = async () => {
     const t = topics.find((x) => x.name === b.dataset.edit);
     $("topicName").value = t.name;
     $("topicPolicy").value = JSON.stringify(t.policy, null, 2);
+    fillDeadLetterOptions(topics, t.name);
     syncFormFromPolicy(t.policy);
     $("topicSubs").hidden = true;
     try {
@@ -990,18 +1015,30 @@ const syncEpKindFields = () => {
 $("epKind").onchange = syncEpKindFields;
 let endpoints = [];
 async function loadEndpoints() {
-  const [eps, subs, teams, bindings, pcreds] = await Promise.all([
+  const [eps, subs, teams, bindings, pcreds, owned] = await Promise.all([
     client.listEndpoints(),
     client.listSubscriptions(),
     client.listSlackTeams().catch(() => ({ teams: [] })),
     client.listSlackBindings().catch(() => ({ bindings: [] })),
     client.listPushCredentials().catch(() => ({ credentials: [] })),
+    client.topics().catch(() => null),
   ]);
   endpoints = eps.endpoints;
-  $("epRows").innerHTML = endpoints.map((e) => `<tr><td>${esc(e.kind)}</td><td><code>${esc(e.address)}</code>${e.name ? ` <span class="muted">${esc(e.name)}</span>` : ""}${e.inbound_topic ? `<br><span class="muted">inbound → <code>${esc(e.inbound_topic)}</code></span>` : ""}</td><td>${e.verified ? '<span class="ok">verified</span>' : `<span class="row"><input data-code="${esc(e.id)}" placeholder="6-digit code" inputmode="numeric" maxlength="6" aria-label="Verification code"><button class="secondary" data-verify="${esc(e.id)}">Verify</button></span>`}</td><td>${e.verified ? `<button class="secondary" data-eptest="${esc(e.id)}">Test</button> ` : ""}${e.verified && (e.kind === "sms" || e.kind === "whatsapp" || e.kind === "telegram") ? `<button class="secondary" data-epinbound="${esc(e.id)}">Inbound…</button> ` : ""}<button class="secondary" data-epdel="${esc(e.id)}">Delete</button></td></tr>`).join("") || `<tr><td colspan="4" class="muted">No endpoints yet. "Notify this browser" on Send / receive adds a Web Push one.</td></tr>`;
+  // Topic endpoints forward to another of your topics: no code to verify, but the target can go away.
+  const topicNames = owned ? new Set(owned.topics.map((t) => t.name)) : null;
+  const targetGone = (e) => !!topicNames && missingForwardTarget(e, topicNames);
+  const epKind = (e) => (e.kind === "topic" ? "topic (forward)" : e.kind);
+  const epStatus = (e) => e.kind === "topic"
+    ? (targetGone(e) ? '<span class="bad" title="The target topic was deleted; subscriptions forwarding to it were paused.">target deleted</span>' : '<span class="ok">ready</span>')
+    : e.verified ? '<span class="ok">verified</span>' : null;
+  $("epRows").innerHTML = endpoints.map((e) => `<tr><td>${esc(epKind(e))}</td><td><code>${esc(e.address)}</code>${e.name ? ` <span class="muted">${esc(e.name)}</span>` : ""}${e.inbound_topic ? `<br><span class="muted">inbound → <code>${esc(e.inbound_topic)}</code></span>` : ""}</td><td>${epStatus(e) ?? `<span class="row"><input data-code="${esc(e.id)}" placeholder="6-digit code" inputmode="numeric" maxlength="6" aria-label="Verification code"><button class="secondary" data-verify="${esc(e.id)}">Verify</button></span>`}</td><td>${e.verified && !targetGone(e) ? `<button class="secondary" data-eptest="${esc(e.id)}" data-epkind="${esc(e.kind)}" data-epaddr="${esc(e.address)}"${e.kind === "topic" ? ' title="Publishes a real test message into that topic, which delivers it to its own subscribers (charged)."' : ""}>${e.kind === "topic" ? "Test (publishes)" : "Test"}</button> ` : ""}${e.verified && (e.kind === "sms" || e.kind === "whatsapp" || e.kind === "telegram") ? `<button class="secondary" data-epinbound="${esc(e.id)}">Inbound…</button> ` : ""}<button class="secondary" data-epdel="${esc(e.id)}">Delete</button></td></tr>`).join("") || `<tr><td colspan="4" class="muted">No endpoints yet. "Notify this browser" on Send / receive adds a Web Push one.</td></tr>`;
   const label = (id) => { const e = endpoints.find((x) => x.id === id); return e ? `${e.kind} ${e.address}` : id; };
   $("subEp").innerHTML = endpoints.filter((e) => e.verified).map((e) => `<option value="${esc(e.id)}">${esc(label(e.id))}</option>`).join("") || `<option value="">No verified endpoints</option>`;
-  $("subRows").innerHTML = subs.subscriptions.map((s) => `<tr><td><code>${esc(s.topic)}</code>${s.paused ? ' <span class="bad">paused</span>' : ""}</td><td>${esc(label(s.endpoint_id))}</td><td>${s.after_s ? `${s.after_s}s` : "now"}</td><td>${s.min_priority ?? ""}</td><td><code>${esc([s.filter?.tags?.length ? `tags ${s.filter.tags.join(",")}` : "", s.filter?.tags_any?.length ? `any of ${s.filter.tags_any.join(",")}` : "", s.filter?.priority?.length ? `priority ${s.filter.priority.join(",")}` : ""].filter(Boolean).join("; "))}</code></td><td><button class="secondary" data-subedit="${esc(s.id)}">Edit…</button> <button class="secondary" data-subtoggle="${esc(s.id)}" data-subpaused="${s.paused ? "1" : ""}">${s.paused ? "Resume" : "Pause"}</button> <button class="secondary" data-subdel="${esc(s.id)}">Remove</button></td></tr>`).join("") || `<tr><td colspan="6" class="muted">No endpoint subscriptions.</td></tr>`;
+  const pausedWhy = (s) => {
+    const e = endpoints.find((x) => x.id === s.endpoint_id);
+    return e && targetGone(e) ? ' <span class="bad" title="Its target topic was deleted. Recreate the topic and resume, or remove this.">paused: target deleted</span>' : ' <span class="bad">paused</span>';
+  };
+  $("subRows").innerHTML = subs.subscriptions.map((s) => `<tr><td><code>${esc(s.topic)}</code>${s.paused ? pausedWhy(s) : ""}</td><td>${esc(label(s.endpoint_id))}</td><td>${s.after_s ? `${s.after_s}s` : "now"}</td><td>${s.min_priority ?? ""}</td><td><code>${esc([s.filter?.tags?.length ? `tags ${s.filter.tags.join(",")}` : "", s.filter?.tags_any?.length ? `any of ${s.filter.tags_any.join(",")}` : "", s.filter?.priority?.length ? `priority ${s.filter.priority.join(",")}` : ""].filter(Boolean).join("; "))}</code></td><td><button class="secondary" data-subedit="${esc(s.id)}">Edit…</button> <button class="secondary" data-subtoggle="${esc(s.id)}" data-subpaused="${s.paused ? "1" : ""}">${s.paused ? "Resume" : "Pause"}</button> <button class="secondary" data-subdel="${esc(s.id)}">Remove</button></td></tr>`).join("") || `<tr><td colspan="6" class="muted">No endpoint subscriptions.</td></tr>`;
   $("pushCredRows").innerHTML = (pcreds.credentials ?? []).map((c) => {
     const info = c.kind === "apns" ? `${c.topic}${c.sandbox ? " (sandbox)" : ""} · ${c.team_id}/${c.key_id}` : `${c.project_id} · ${c.client_email}`;
     return `<tr><td>${esc(c.kind)}</td><td>${esc(c.name || "—")}</td><td><code>${esc(info)}</code></td><td>${c.is_default ? '<span class="ok">default</span>' : ""}</td><td><button class="secondary" data-pcdel="${esc(c.id)}">Delete</button></td></tr>`;
@@ -1041,6 +1078,7 @@ async function loadEndpoints() {
     loadEndpoints();
   });
   document.querySelectorAll("[data-eptest]").forEach((b) => b.onclick = async () => {
+    if (b.dataset.epkind === "topic" && !confirm(`Publish a test message into ${b.dataset.epaddr}? It's a real message there: that topic delivers it to its own subscribers, and those deliveries are charged.`)) return;
     const out = $("insOut");
     b.disabled = true;
     out.innerHTML = '<p class="muted">Sending…</p>';
