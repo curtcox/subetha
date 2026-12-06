@@ -1305,7 +1305,9 @@ paths:
         `google_chat` (a Google Chat incoming webhook URL): those post the chat service's own payload
         (an Adaptive Card, or `{ text }`) with mentions and links in the message neutralised; the URL
         is the credential, so it is never shown back in full and there is no signing secret.
-        Slack endpoints are created by `POST /v1/slack/bindings`.
+        Slack endpoints are created by `POST /v1/slack/bindings`. An `apns`, `fcm` or `webpush`
+        address the account already registered returns that endpoint (200), taking the new
+        `credential_id` and `name`, so an app can register its token on every launch.
 
         Needs admin, except for a devicebasedauth.org device with `subetha:notify`
         (docs/static-web-apps.md): it may register only a `webpush` endpoint owned by itself
@@ -1357,10 +1359,13 @@ paths:
                   description: "devicebasedauth.org devices (subetha:notify) only, and required for them: the topics to subscribe the endpoint to."
       responses:
         "200":
-          description: "subetha:notify: a dry run (`dry_run: true`, prices only), or the same push subscription registered again."
+          description: "The push address was already registered: its endpoint (`Endpoint`, or for subetha:notify `DeviceEndpoint`). subetha:notify also answers a dry run (`dry_run: true`, prices only) with 200."
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/DeviceEndpoint" }
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Endpoint"
+                  - $ref: "#/components/schemas/DeviceEndpoint"
         "201":
           description: Created.
           content:

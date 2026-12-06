@@ -22,7 +22,7 @@ each one works end to end in production.
 | Senders, payload trimming, dead-token cleanup, BYO credentials | Done, with Miniflare tests |
 | Browser side: `/sw.js` (acks on click through the payload's `ack_url`), `subscribeWebPush()`, the console's "Notify this browser" button, DBA device-owned `webpush` endpoints | Done; VAPID keys live in staging and production; not yet checked on real devices |
 | APNs relay (`gateways/apns-relay`) | Done, with tests; not hosted. It has one upstream, so sandbox and production need two instances, or the change in step 5. |
-| Native SDKs (Swift, Kotlin, Flutter, React Native) | No helper to register a push token. Python and TypeScript have `create_endpoint`/`createEndpoint`. |
+| SDKs | `registerPush`/`unregisterPush` in TypeScript, React Native, Swift, Kotlin and Flutter (`register_push` in Python); a repeated token reuses its endpoint |
 | Sample apps | None asks for notification permission or registers a token |
 | DBA devices | Can register only their own `webpush` endpoints, not `apns` or `fcm` (`notify.ts`) |
 | Web app manifests | Done for the console and chat |
@@ -65,16 +65,13 @@ Steps 1–4 are done.
 
 ### 2. Code gaps (no accounts needed)
 
-1. **SDK helpers** in Swift, Kotlin, Flutter and React Native: `registerPush(kind, token,
-   topics, credentialId?)`. It creates the endpoint, or reuses one with the same address, and
-   subscribes it. Add an unregister call as well. docs/transports.md should then describe them.
-2. **Device-owned native endpoints:** let a DBA device with `subetha:notify` register its own
+1. **Device-owned native endpoints:** let a DBA device with `subetha:notify` register its own
    `apns` or `fcm` endpoint, as it already can for `webpush`. Then apps signed in through DBA
    need no API token. Update `notify.ts`, docs/devices.md and the OpenAPI.
-3. **Notification handling** in the samples and docs: read the `subetha` payload (APNs custom
+2. **Notification handling** in the samples and docs: read the `subetha` payload (APNs custom
    key; FCM `data.subetha`), fetch the full message by id when `truncated` is set, and ack with
    `POST /v1/ack`.
-4. **Status (optional):** report BYO-capable transports in `/v1/status` separately from the
+3. **Status (optional):** report BYO-capable transports in `/v1/status` separately from the
    operator's credentials (docs/transports.md explains the difference for now).
 
 ### 3. Accounts and credentials
@@ -109,7 +106,7 @@ These steps are written for someone starting from nothing. Skip what already exi
 
 | Sample | Work |
 |---|---|
-| iOS (`samples/ios`) | Push capability and `aps-environment` entitlement in `project.yml`, `UNUserNotificationCenter` permission, `registerForRemoteNotifications`, send the hex token with the SDK helper |
+| iOS (`samples/ios`) | Push capability and `aps-environment` entitlement in `project.yml`, `UNUserNotificationCenter` permission, `registerForRemoteNotifications`, send the token with `registerPush(apnsToken:topics:)` |
 | Android (`samples/android`) | Firebase Messaging, `google-services.json` (from the project for the environment it targets), `POST_NOTIFICATIONS` permission (Android 13+), send the token on start and from `onNewToken` |
 | Flutter (`samples/flutter`) | `firebase_messaging` for both platforms (FCM for iOS too), or APNs on iOS |
 | React Native (`samples/react-native`, Expo) | `expo-notifications` `getDevicePushTokenAsync()` for the native APNs/FCM token, not an Expo push token |

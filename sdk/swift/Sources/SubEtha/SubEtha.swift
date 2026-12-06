@@ -419,6 +419,44 @@ public final class SubEtha: @unchecked Sendable {
     public func deleteEndpoint(_ id: String) async throws -> [String: JSONValue] { try await requestObject("DELETE", "/v1/endpoints/\(Self.q(id))") }
     public func subscriptions() async throws -> [String: JSONValue] { try await requestObject("GET", "/v1/subscriptions") }
     public func deleteSubscription(_ id: String) async throws -> [String: JSONValue] { try await requestObject("DELETE", "/v1/subscriptions/\(Self.q(id))") }
+
+    // MARK: - Push
+
+    /// Registers this device for push and subscribes it to `topics`. `token` is the APNs device
+    /// token in hex, the FCM registration token, or the Web Push subscription JSON. Safe to call on
+    /// every launch: the same token gets its endpoint back, and only missing subscriptions are
+    /// added. `credentialID` picks a BYO credential (`POST /v1/push/credentials`). Needs an API
+    /// token that can manage endpoints.
+    @discardableResult
+    public func registerPush(_ kind: PushKind, token: String, topics: [String], credentialID: String? = nil, name: String? = nil) async throws -> PushRegistration {
+        var body: [String: JSONValue] = ["kind": .string(kind.rawValue), "address": .string(token)]
+        if let credentialID { body["credential_id"] = .string(credentialID) }
+        if let name { body["name"] = .string(name) }
+        let endpoint = try await requestObject("POST", "/v1/endpoints", body: .object(body))
+        guard let id = endpoint["id"]?.stringValue else { throw SubEthaClientError.invalidResponse("endpoint without an id") }
+        let subs = try await subscriptions()["subscriptions"]?.arrayValue ?? []
+        var have = Set(subs.compactMap { s -> String? in
+            guard let o = s.objectValue, o["endpoint_id"]?.stringValue == id else { return nil }
+            return o["topic"]?.stringValue
+        })
+        var added: [String] = []
+        for topic in topics where !have.contains(topic) {
+            _ = try await requestObject("POST", "/v1/subscriptions", body: ["topic": .string(topic), "endpoint_id": .string(id)])
+            have.insert(topic)
+            added.append(topic)
+        }
+        return PushRegistration(endpointID: id, endpoint: endpoint, addedTopics: added)
+    }
+
+    /// `registerPush` with the device token from `didRegisterForRemoteNotificationsWithDeviceToken`.
+    @discardableResult
+    public func registerPush(apnsToken: Data, topics: [String], credentialID: String? = nil, name: String? = nil) async throws -> PushRegistration {
+        try await registerPush(.apns, token: apnsToken.map { String(format: "%02x", $0) }.joined(), topics: topics, credentialID: credentialID, name: name)
+    }
+
+    /// Stops push to this device: deletes the endpoint and its subscriptions.
+    @discardableResult
+    public func unregisterPush(endpointID: String) async throws -> [String: JSONValue] { try await deleteEndpoint(endpointID) }
     public func tokens() async throws -> [String: JSONValue] { try await requestObject("GET", "/v1/tokens") }
     public func revokeToken(_ id: String) async throws -> [String: JSONValue] { try await requestObject("DELETE", "/v1/tokens/\(Self.q(id))") }
     public func listWrappedKeys(topic: String? = nil) async throws -> [String: JSONValue] {

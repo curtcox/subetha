@@ -74,8 +74,15 @@ endpoint owned by its device (`subetha:notify`): see [Static web apps](static-we
 
 ## APNs and FCM
 
-Native apps register their push token as an endpoint (`createEndpoint` in the TypeScript SDK,
-`create_endpoint` in Python; the mobile SDKs don't have a helper yet):
+Native apps register their push token with the SDK's `registerPush` (TypeScript, React Native,
+Swift, Kotlin, Flutter; `register_push` in Python): it creates the `apns` or `fcm` endpoint
+(`webpush` works too), subscribes it to the topics given, and returns the endpoint id for
+`unregisterPush`. Call it on every launch and whenever the token changes. The same token gets
+its endpoint back (200, taking the new `credential_id` and `name`), and only missing
+subscriptions are added, so a repeat creates no second endpoint. It needs an account API token
+that can manage endpoints; a device signed in through devicebasedauth.org can register only Web
+Push for now. In Swift, `registerPush(apnsToken:topics:)` takes the `Data` from
+`didRegisterForRemoteNotificationsWithDeviceToken`. The raw calls:
 
 <!-- include: samples/curl/endpoint-push.sh -->
 

@@ -713,6 +713,27 @@ class Client:
     def delete_subscription(self, subscription_id: str) -> dict[str, Any]:
         return self._json(self._http.delete(f"/v1/subscriptions/{subscription_id}"))
 
+    def register_push(self, kind: str, token: str, topics: list[str], credential_id: str | None = None, name: str | None = None) -> dict[str, Any]:
+        """Register a device for push (kind "apns", "fcm" or "webpush") and subscribe it to topics.
+
+        Safe to repeat: the same token gets its endpoint back, and only missing subscriptions are
+        added. Returns {"endpoint_id", "endpoint", "added_topics"}; keep endpoint_id for
+        unregister_push. credential_id picks a BYO push credential.
+        """
+        extra = {k: v for k, v in (("credential_id", credential_id), ("name", name)) if v}
+        endpoint = self.create_endpoint(kind, token, **extra)
+        have = {s["topic"] for s in self.list_subscriptions() if s.get("endpoint_id") == endpoint["id"]}
+        added: list[str] = []
+        for topic in dict.fromkeys(topics):
+            if topic not in have:
+                self.create_subscription(topic, endpoint["id"])
+                added.append(topic)
+        return {"endpoint_id": endpoint["id"], "endpoint": endpoint, "added_topics": added}
+
+    def unregister_push(self, endpoint_id: str) -> dict[str, Any]:
+        """Stop push to a device: deletes the endpoint and its subscriptions."""
+        return self.delete_endpoint(endpoint_id)
+
     # -- helpers --
 
     @staticmethod

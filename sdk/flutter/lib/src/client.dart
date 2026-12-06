@@ -479,6 +479,37 @@ class SubEtha {
   Future<Map<String, dynamic>> deleteEndpoint(String id) => _requestObject('DELETE', '/v1/endpoints/${Uri.encodeComponent(id)}');
   Future<Map<String, dynamic>> subscriptions() => _requestObject('GET', '/v1/subscriptions');
   Future<Map<String, dynamic>> deleteSubscription(String id) => _requestObject('DELETE', '/v1/subscriptions/${Uri.encodeComponent(id)}');
+
+  /// Registers this device for push and subscribes it to [topics]. [token] is the FCM
+  /// registration token (`FirebaseMessaging.instance.getToken()`), the APNs device token in hex,
+  /// or the Web Push subscription JSON. Safe to call on every start and on every new token: the
+  /// same token gets its endpoint back, and only missing subscriptions are added. [credentialId]
+  /// picks a BYO credential (`POST /v1/push/credentials`). Needs an API token that can manage
+  /// endpoints.
+  Future<PushRegistration> registerPush(PushKind kind, String token, List<String> topics, {String? credentialId, String? name}) async {
+    final endpoint = await _requestObject('POST', '/v1/endpoints', body: {
+      'kind': kind.name,
+      'address': token,
+      if (credentialId != null) 'credential_id': credentialId,
+      if (name != null) 'name': name,
+    });
+    final id = endpoint['id'];
+    if (id is! String) throw const FormatException('endpoint without an id');
+    final have = <String>{
+      for (final s in (await subscriptions())['subscriptions'] as List? ?? const [])
+        if (s is Map && s['endpoint_id'] == id && s['topic'] is String) s['topic'] as String,
+    };
+    final added = <String>[];
+    for (final topic in topics) {
+      if (!have.add(topic)) continue;
+      await _requestObject('POST', '/v1/subscriptions', body: {'topic': topic, 'endpoint_id': id});
+      added.add(topic);
+    }
+    return PushRegistration(id, endpoint, added);
+  }
+
+  /// Stops push to this device: deletes the endpoint and its subscriptions.
+  Future<Map<String, dynamic>> unregisterPush(String endpointId) => deleteEndpoint(endpointId);
   Future<Map<String, dynamic>> tokens() => _requestObject('GET', '/v1/tokens');
   Future<Map<String, dynamic>> revokeToken(String id) => _requestObject('DELETE', '/v1/tokens/${Uri.encodeComponent(id)}');
   Future<Map<String, dynamic>> listWrappedKeys({String? topic}) =>

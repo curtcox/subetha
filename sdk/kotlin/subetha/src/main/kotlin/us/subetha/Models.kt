@@ -142,3 +142,14 @@ public interface Subscription {
 public fun interface MessageListener {
     public fun onMessage(message: Message)
 }
+
+/** A push service a device registers with [SubEtha.registerPush]. */
+public enum class PushKind(public val wire: String) { APNS("apns"), FCM("fcm"), WEBPUSH("webpush") }
+
+/** What [SubEtha.registerPush] did: the endpoint (new or reused) and the topics it newly subscribed. */
+public data class PushRegistration(
+    /** Keep this for [SubEtha.unregisterPush]. */
+    val endpointId: String,
+    val endpoint: JsonObject,
+    val addedTopics: List<String>,
+)

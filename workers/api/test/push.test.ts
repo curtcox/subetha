@@ -103,6 +103,28 @@ async function setup(handle: string, kind: string, address: string, msg: Partial
   return { a, ep, job, verified };
 }
 
+describe("push endpoint registration", () => {
+  it("returns the existing endpoint when the same token registers again", async () => {
+    const a = await bootstrap("pushreuse", 1);
+    const b = await bootstrap("pushreuse2", 1);
+    const make = async (token: string, body: Record<string, unknown>) => {
+      const r = await SELF.fetch(`${BASE}/v1/endpoints`, { method: "POST", headers: auth(token), body: JSON.stringify(body) });
+      return { status: r.status, ep: (await r.json()) as { id: string; name?: string; credential_id?: string } };
+    };
+    const first = await make(a.token, { kind: "fcm", address: "tok_" + "r".repeat(140), name: "Pixel" });
+    expect(first.status).toBe(201);
+    const again = await make(a.token, { kind: "fcm", address: "tok_" + "r".repeat(140) });
+    expect(again).toMatchObject({ status: 200, ep: { id: first.ep.id, name: "Pixel" } });
+    // Another kind, another token, or another account gets an endpoint of its own.
+    expect((await make(a.token, { kind: "fcm", address: "tok_" + "s".repeat(140) })).status).toBe(201);
+    expect((await make(b.token, { kind: "fcm", address: "tok_" + "r".repeat(140) })).status).toBe(201);
+    const apns = await make(a.token, { kind: "apns", address: "c3".repeat(32) });
+    expect((await make(a.token, { kind: "apns", address: "c3".repeat(32) })).ep.id).toBe(apns.ep.id);
+    const list = (await (await SELF.fetch(`${BASE}/v1/endpoints`, { headers: auth(a.token) })).json()) as { endpoints: unknown[] };
+    expect(list.endpoints).toHaveLength(3);
+  });
+});
+
 describe("push payload trimming", () => {
   it("keeps small envelopes intact and trims big ones, dropping large fields first", () => {
     const small: Envelope = { topic: "@a/b", id: "x", message: "hi" };
@@ -463,6 +485,11 @@ describe("BYO push credentials (PLAN §6)", () => {
       method: "POST", headers: auth(a.token), body: JSON.stringify({ kind: "apns", address: "b2".repeat(32), credential_id: c2.id }),
     })).json()) as { id: string; credential_id: string };
     expect(ep2.credential_id).toBe(c2.id);
+    // Registering the same token again with another credential moves it to that credential.
+    const moved = (await (await SELF.fetch(`${BASE}/v1/endpoints`, {
+      method: "POST", headers: auth(a.token), body: JSON.stringify({ kind: "apns", address: "a1".repeat(32), credential_id: c2.id }),
+    })).json()) as { id: string; credential_id: string };
+    expect(moved).toMatchObject({ id: ep1.id, credential_id: c2.id });
 
     const calls2 = stubProviders(() => new Response(null, { status: 200 }));
     const job2: DeliveryJob = {

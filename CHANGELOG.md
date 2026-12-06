@@ -2,6 +2,14 @@
 
 All notable changes to SubEtha are tracked here.
 
+## Unreleased
+
+- **Push: SDK helpers** ([PUSH_PLAN.md](PUSH_PLAN.md); [docs](docs/transports.md#apns-and-fcm)). `registerPush(kind, token, topics)` and `unregisterPush(endpointId)` in the TypeScript, React Native, Swift, Kotlin and Flutter SDKs (`register_push` in Python). Swift also takes the APNs token as `Data`. `POST /v1/endpoints` returns the existing endpoint (200) when the same `apns`, `fcm` or `webpush` address registers again, taking the new `credential_id` and `name`, so an app can register on every launch without paying for a second endpoint.
+  - Tests: relay `push.test.ts` (reuse), and each SDK's client tests.
+- **Web Push: a notification click acks** ([docs](docs/transports.md#web-push)). Each payload carries `ack_url` (`POST /v1/hooks/webpush/ack`, signed for that one message), and `/sw.js` posts to it on click, so escalation stops.
+  - Tests: relay `push.test.ts`.
+- **Web Push: live in staging and production.** The console and SubEtha Chat install as home-screen web apps (manifests and icons), which iOS needs before it allows Web Push; on an iPhone not opened from the Home Screen, "Notify this browser" says how to add it.
+
 ## v0.2.0 (2026-12-06)
 
 - **MCP: discovery and a desktop extension** ([MCP_PLAN.md](MCP_PLAN.md) phase 7).

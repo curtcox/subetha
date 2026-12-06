@@ -337,6 +337,17 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
         if (!cred) throw new ApiError("not_found", `no such ${kind} push credential`);
         config.credential_id = body.credential_id;
       }
+      // The same push token or subscription registering again (an app does it on every launch)
+      // gets its endpoint back, taking the new credential_id and name, rather than a second
+      // endpoint that would pay rent and deliver twice.
+      if (kind === "apns" || kind === "fcm" || kind === "webpush") {
+        const old = await c.env.DB.prepare("SELECT * FROM endpoints WHERE account_id = ? AND kind = ? AND address = ? AND owner_device IS NULL ORDER BY created_at LIMIT 1").bind(accountId, kind, address).first<EndpointRecord>();
+        if (old) {
+          const merged = JSON.stringify({ ...JSON.parse(old.config || "{}"), credential_id: config.credential_id, ...(config.name ? { name: config.name } : {}) });
+          if (merged !== old.config) await c.env.DB.prepare("UPDATE endpoints SET config = ? WHERE id = ?").bind(merged, old.id).run();
+          return c.json(publicEndpoint({ ...old, config: merged }), 200);
+        }
+      }
       let secret: string | undefined;
       if (body.format === "cronly") { config.format = "cronly"; config.secret = body.secret; }
       else if (isChatFormat(body.format)) config.format = body.format;

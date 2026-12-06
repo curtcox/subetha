@@ -50,6 +50,30 @@ class Relay {
 }
 
 void main() {
+  test('registerPush reuses the endpoint and adds only missing subscriptions', () async {
+    final relay = Relay((r, _) {
+      switch ('${r.request.method} ${r.pathAndQuery}') {
+        case 'POST /v1/endpoints':
+          return Relay.json('{"id":"ep_1","kind":"fcm"}');
+        case 'GET /v1/subscriptions':
+          return Relay.json('{"subscriptions":[{"id":"sub_a","topic":"@a/door","endpoint_id":"ep_1"},{"id":"sub_x","topic":"@a/bell","endpoint_id":"ep_2"}]}');
+        case 'POST /v1/subscriptions':
+          return Relay.json('{"id":"sub_b"}', status: 201);
+        default:
+          return Relay.json('{"deleted":true}');
+      }
+    });
+    final c = SubEtha(baseUrl: 'https://x.test', token: 'se_t', httpClient: relay.client);
+    final reg = await c.registerPush(PushKind.fcm, 'tok', ['@a/door', '@a/bell', '@a/bell'], credentialId: 'pc_1');
+    expect(reg.endpointId, 'ep_1');
+    expect(reg.addedTopics, ['@a/bell']);
+    expect(relay.requests[0].json, {'kind': 'fcm', 'address': 'tok', 'credential_id': 'pc_1'});
+    expect(relay.requests.map((r) => '${r.request.method} ${r.pathAndQuery}'), ['POST /v1/endpoints', 'GET /v1/subscriptions', 'POST /v1/subscriptions']);
+    expect(relay.requests[2].json, {'topic': '@a/bell', 'endpoint_id': 'ep_1'});
+    await c.unregisterPush('ep_1');
+    expect('${relay.requests[3].request.method} ${relay.requests[3].pathAndQuery}', 'DELETE /v1/endpoints/ep_1');
+  });
+
   test('publish sends JSON with auth, idempotency key and route', () async {
     final relay = Relay((r, _) => Relay.json(r.body));
     final c = SubEtha(baseUrl: 'https://x.test/', token: 'se_t', httpClient: relay.client);

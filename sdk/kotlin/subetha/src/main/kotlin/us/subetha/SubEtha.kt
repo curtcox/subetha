@@ -444,6 +444,41 @@ public class SubEtha @JvmOverloads constructor(
     public suspend fun deleteEndpoint(id: String): JsonObject = requestObject("DELETE", "/v1/endpoints/${enc(id)}")
     public suspend fun subscriptions(): JsonObject = requestObject("GET", "/v1/subscriptions")
     public suspend fun deleteSubscription(id: String): JsonObject = requestObject("DELETE", "/v1/subscriptions/${enc(id)}")
+
+    /**
+     * Registers this device for push and subscribes it to [topics]. [token] is the FCM
+     * registration token (from `FirebaseMessaging.getToken()` or `onNewToken`), the APNs device
+     * token in hex, or the Web Push subscription JSON. Safe to call on every start and on every
+     * new token: the same token gets its endpoint back, and only missing subscriptions are added.
+     * [credentialId] picks a BYO credential (`POST /v1/push/credentials`). Needs an API token that
+     * can manage endpoints.
+     */
+    public suspend fun registerPush(kind: PushKind, token: String, topics: List<String>, credentialId: String? = null, name: String? = null): PushRegistration {
+        val endpoint = requestObject("POST", "/v1/endpoints", buildJsonObject {
+            put("kind", kind.wire)
+            put("address", token)
+            if (credentialId != null) put("credential_id", credentialId)
+            if (name != null) put("name", name)
+        })
+        val id = endpoint.str("id") ?: throw IOException("endpoint without an id")
+        val have = (subscriptions()["subscriptions"] as? JsonArray).orEmpty()
+            .mapNotNull { it as? JsonObject }
+            .filter { it.str("endpoint_id") == id }
+            .mapNotNull { it.str("topic") }
+            .toMutableSet()
+        val added = mutableListOf<String>()
+        for (topic in topics) {
+            if (!have.add(topic)) continue
+            requestObject("POST", "/v1/subscriptions", buildJsonObject { put("topic", topic); put("endpoint_id", id) })
+            added += topic
+        }
+        return PushRegistration(id, endpoint, added)
+    }
+
+    /** Stops push to this device: deletes the endpoint and its subscriptions. */
+    public suspend fun unregisterPush(endpointId: String): JsonObject = deleteEndpoint(endpointId)
+
+    private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
     public suspend fun tokens(): JsonObject = requestObject("GET", "/v1/tokens")
     public suspend fun revokeToken(id: String): JsonObject = requestObject("DELETE", "/v1/tokens/${enc(id)}")
     public suspend fun listWrappedKeys(topic: String? = null): JsonObject =

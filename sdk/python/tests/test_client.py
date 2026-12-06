@@ -325,3 +325,25 @@ def test_dba_device_attaches_a_signing_key_and_manages_the_link():
     assert seen[-1].headers["authorization"] == "DBA x"
     with pytest.raises(ValueError):
         Client(device_key=key, sign_requests=True, dba=FakeDba())
+
+
+def test_register_push_reuses_endpoint_and_adds_missing_subscriptions():
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append((req.method, req.url.path, json.loads(req.content) if req.content else None))
+        if req.url.path == "/v1/endpoints":
+            return httpx.Response(200, json={"id": "ep_1", "kind": "fcm"})
+        if req.url.path == "/v1/subscriptions" and req.method == "GET":
+            return httpx.Response(200, json={"subscriptions": [{"id": "sub_a", "topic": "@a/door", "endpoint_id": "ep_1"}]})
+        if req.url.path == "/v1/subscriptions":
+            return httpx.Response(201, json={"id": "sub_b"})
+        return httpx.Response(200, json={"deleted": True})
+
+    c = make_client(handler)
+    r = c.register_push("fcm", "tok", ["@a/door", "@a/bell"], name="Pixel")
+    assert r["endpoint_id"] == "ep_1" and r["added_topics"] == ["@a/bell"]
+    assert seen[0] == ("POST", "/v1/endpoints", {"kind": "fcm", "address": "tok", "name": "Pixel"})
+    assert seen[2] == ("POST", "/v1/subscriptions", {"topic": "@a/bell", "endpoint_id": "ep_1"})
+    c.unregister_push("ep_1")
+    assert seen[3][:2] == ("DELETE", "/v1/endpoints/ep_1")

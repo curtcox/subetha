@@ -186,3 +186,19 @@ class TopicKey {
     if (key.length != 32) throw ArgumentError('topic keys are 32 bytes');
   }
 }
+
+/// A push service a device registers with [SubEtha.registerPush].
+enum PushKind {
+  apns,
+  fcm,
+  webpush,
+}
+
+/// What [SubEtha.registerPush] did: the endpoint (new or reused) and the topics it newly subscribed.
+class PushRegistration {
+  /// Keep this for [SubEtha.unregisterPush].
+  final String endpointId;
+  final Map<String, dynamic> endpoint;
+  final List<String> addedTopics;
+  const PushRegistration(this.endpointId, this.endpoint, this.addedTopics);
+}

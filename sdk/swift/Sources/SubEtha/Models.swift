@@ -168,3 +168,16 @@ public struct TopicKey: Sendable {
         self.key = key
     }
 }
+
+/// A push service a device registers with `registerPush`.
+public enum PushKind: String, Sendable {
+    case apns, fcm, webpush
+}
+
+/// What `registerPush` did: the endpoint (new or reused) and the topics it newly subscribed.
+public struct PushRegistration: Sendable {
+    /// Keep this for `unregisterPush`.
+    public let endpointID: String
+    public let endpoint: [String: JSONValue]
+    public let addedTopics: [String]
+}
