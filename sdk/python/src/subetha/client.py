@@ -411,10 +411,13 @@ class Client:
         verify: bool = False,
         require_signature: bool = False,
         raw: bool = False,
+        id: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Returns cached messages (``GET /<topic>/json?poll=1``)."""
+        """Returns cached messages (``GET /<topic>/json?poll=1``); with ``id``, just that one."""
         params: dict[str, str] = {"poll": "1"}
-        if since is not None:
+        if id is not None:
+            params["id"] = id
+        elif since is not None:
             params["since"] = str(since)
         if priority:
             params["priority"] = ",".join(str(p) for p in priority)
@@ -431,6 +434,11 @@ class Client:
                 if processed is not None:
                     out.append(processed)
         return out
+
+    def fetch_message(self, topic: str, id: str) -> dict[str, Any] | None:
+        """One cached message by id (say, the rest of a trimmed push), or None if unknown or expired."""
+        msgs = self.poll(topic, id=id)
+        return msgs[0] if msgs else None
 
     def subscribe(
         self,

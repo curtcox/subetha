@@ -50,6 +50,20 @@ class Relay {
 }
 
 void main() {
+  test('pushMessage reads FCM and APNs payloads and fetches trimmed ones', () async {
+    final relay = Relay((r, _) => Relay.json('{"id":"01A","topic":"@a/door","message":"the whole message"}\n'));
+    final c = SubEtha(baseUrl: 'https://x.test', token: 'se_t', httpClient: relay.client);
+    final apns = {'aps': {'alert': 'x'}, 'subetha': {'id': '01A', 'topic': '@a/door', 'message': 'short'}};
+    expect((await c.pushMessage(apns))?.message, 'short');
+    expect(relay.requests, isEmpty);
+    final fcm = {'subetha': '{"id":"01A","topic":"@a/door","message":"the who…","truncated":true}'};
+    expect(SubEtha.pushEnvelope(fcm)?.isTruncated, isTrue);
+    expect((await c.pushMessage(fcm))?.message, 'the whole message');
+    expect(relay.requests.single.pathAndQuery, '/@a/door/json?poll=1&id=01A');
+    expect(SubEtha.pushEnvelope({'subetha': 'not json'}), isNull);
+    expect(SubEtha.pushEnvelope({'other': 1}), isNull);
+  });
+
   test('registerPush registers and subscribes in one request', () async {
     final relay = Relay((r, _) => r.request.method == 'POST' && r.pathAndQuery == '/v1/endpoints'
         ? Relay.json('{"id":"ep_1","kind":"fcm","subscriptions":[{"id":"sub_a","topic":"@a/door","created":false},{"id":"sub_b","topic":"@a/bell","created":true}]}')

@@ -39,6 +39,21 @@ class SubEthaTest {
         json.parseToJsonElement(java.io.File(System.getProperty("subetha.vectors"), name).readText()).jsonObject
 
     @Test
+    fun pushMessageReadsFcmDataAndFetchesTrimmedOnes() = runBlocking {
+        MockServer { _, ex -> MockServer.respond(ex, 200, """{"id":"01A","topic":"@a/door","message":"the whole message"}""" + "\n") }.use { s ->
+            val c = SubEtha(baseUrl = s.url, token = "se_t")
+            assertEquals("short", c.pushMessage(mapOf("subetha" to """{"id":"01A","topic":"@a/door","message":"short"}"""))?.message)
+            assertEquals(0, s.requests.size)
+            val trimmed = mapOf("subetha" to """{"id":"01A","topic":"@a/door","message":"the who…","truncated":true}""")
+            assertTrue(SubEtha.pushEnvelope(trimmed)!!.isTruncated)
+            assertEquals("the whole message", c.pushMessage(trimmed)?.message)
+            assertEquals("GET /@a/door/json?poll=1&id=01A", s.requests.single().let { "${it.method} ${it.pathAndQuery}" })
+            assertNull(SubEtha.pushEnvelope(mapOf("other" to "x")))
+            assertNull(SubEtha.pushEnvelope(mapOf("subetha" to "not json")))
+        }
+    }
+
+    @Test
     fun registerPushRegistersAndSubscribesInOneRequest() = runBlocking {
         MockServer { r, ex ->
             if (r.method == "POST" && r.pathAndQuery == "/v1/endpoints") MockServer.respond(ex, 200, """{"id":"ep_1","kind":"fcm","subscriptions":[{"id":"sub_a","topic":"@a/door","created":false},{"id":"sub_b","topic":"@a/bell","created":true}]}""")

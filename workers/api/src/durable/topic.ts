@@ -97,6 +97,8 @@ export interface SubscribeParams {
   poll: boolean;
   /** Optional transport override for policy/metering (e.g. "mcp" from the MCP worker). */
   transport?: "ws" | "sse" | "poll" | "mcp";
+  /** Poll just this message (an app fetching what a trimmed push left out). */
+  id?: string;
 }
 
 const enc = new TextEncoder();
@@ -1075,7 +1077,9 @@ export class TopicDO extends DurableObject<Env> {
   private async pollInner(params: SubscribeParams): Promise<Envelope[]> {
     const transport = params.transport ?? "poll";
     this.checkRead(params.caller, transport);
-    const msgs = this.backlog(params.since ?? "all", params.filter);
+    const msgs = params.id
+      ? this.sql.exec<{ json: string }>("SELECT json FROM messages WHERE id = ? AND expires >= ?", params.id.toUpperCase(), Math.floor(Date.now() / 1000)).toArray().map((r) => JSON.parse(r.json) as Envelope)
+      : this.backlog(params.since ?? "all", params.filter);
     const deliverySku = transport === "mcp" ? "deliver_mcp" : "deliver_live";
     const cost = actionPriceMicros(PRICES, "api_request", this.tier()) + msgs.length * actionPriceMicros(PRICES, deliverySku, this.tier());
     const tracked = await this.capTokenRead(params.caller, cost);

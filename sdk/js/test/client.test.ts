@@ -13,6 +13,21 @@ function mockFetch(handler: (url: string, init: RequestInit) => Response | Promi
 }
 
 describe("SubEtha client", () => {
+  it("pushMessage reads FCM, APNs and Web Push payloads and fetches trimmed ones", async () => {
+    const { f, calls } = mockFetch(() => new Response(JSON.stringify({ id: "01A", topic: "@a/door", message: "the whole message" }) + "\n"));
+    const c = new SubEtha({ baseUrl: "https://x.test", token: "se_t", fetch: f });
+    expect((await c.pushMessage({ aps: {}, subetha: { id: "01A", topic: "@a/door", message: "short" } }))?.message).toBe("short");
+    expect((await c.pushMessage({ id: "01A", topic: "@a/door", message: "web push", ack_url: "https://x.test/a" }))?.message).toBe("web push");
+    expect(calls).toHaveLength(0);
+    const fcm = { subetha: JSON.stringify({ id: "01A", topic: "@a/door", message: "the who…", truncated: true }) };
+    expect(SubEtha.pushEnvelope(fcm)?.truncated).toBe(true);
+    expect((await c.pushMessage(fcm))?.message).toBe("the whole message");
+    expect(calls[0]!.url).toBe("https://x.test/%40a/door/json?poll=1&id=01A");
+    expect(SubEtha.pushEnvelope({ subetha: "not json" })).toBeNull();
+    expect(SubEtha.pushEnvelope({ other: 1 })).toBeNull();
+    expect(SubEtha.pushEnvelope(null)).toBeNull();
+  });
+
   it("registerPush registers and subscribes in one request; unregisterPush deletes the endpoint", async () => {
     const { f, calls } = mockFetch((u) => u.endsWith("/v1/endpoints")
       ? Response.json({ id: "ep_1", kind: "apns", subscriptions: [{ id: "sub_a", topic: "@a/door", created: false }, { id: "sub_b", topic: "@a/bell", created: true }] })

@@ -343,3 +343,17 @@ def test_register_push_registers_and_subscribes_in_one_request():
     assert seen == [("POST", "/v1/endpoints", {"kind": "fcm", "address": "tok", "topics": ["@a/door", "@a/bell"], "name": "Pixel"})]
     c.unregister_push("ep_1")
     assert seen[1][:2] == ("DELETE", "/v1/endpoints/ep_1")
+
+
+def test_fetch_message_polls_one_message_by_id():
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(str(req.url))
+        body = '{"id":"01A","topic":"@a/door","message":"whole"}\n' if req.url.params.get("id") == "01A" else ""
+        return httpx.Response(200, text=body)
+
+    c = make_client(handler)
+    assert c.fetch_message("@a/door", "01A")["message"] == "whole"
+    assert "poll=1" in seen[0] and "id=01A" in seen[0] and "since" not in seen[0]
+    assert c.fetch_message("@a/door", "01B") is None

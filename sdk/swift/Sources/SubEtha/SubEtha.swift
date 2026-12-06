@@ -235,12 +235,13 @@ public final class SubEtha: @unchecked Sendable {
         }.joined(separator: ",")
     }
 
-    private func subscribeURL(_ topics: [String], since: String?, priority: [Int], tags: [String], poll: Bool) -> URL {
+    private func subscribeURL(_ topics: [String], since: String?, priority: [Int], tags: [String], poll: Bool, id: String? = nil) -> URL {
         var c = URLComponents(string: baseURL.absoluteString)!
         c.percentEncodedPath = c.percentEncodedPath + "/" + Self.topicPath(topics) + "/json"
         var q: [URLQueryItem] = []
         if poll { q.append(URLQueryItem(name: "poll", value: "1")) }
         if let since { q.append(URLQueryItem(name: "since", value: since)) }
+        if let id { q.append(URLQueryItem(name: "id", value: id)) }
         if !priority.isEmpty { q.append(URLQueryItem(name: "priority", value: priority.map(String.init).joined(separator: ","))) }
         if !tags.isEmpty { q.append(URLQueryItem(name: "tags", value: tags.joined(separator: ","))) }
         c.queryItems = q.isEmpty ? nil : q
@@ -258,6 +259,36 @@ public final class SubEtha: @unchecked Sendable {
         return String(decoding: data, as: UTF8.self)
             .split(whereSeparator: \.isNewline)
             .compactMap { try? JSONValue.parse(String($0)).objectValue }
+    }
+
+    /// One cached message by id, or nil if it's unknown or expired. Decrypted like `poll`.
+    public func fetchMessage(topic: String, id: String) async throws -> Message? {
+        let url = subscribeURL([topic], since: nil, priority: [], tags: [], poll: true, id: id)
+        let data = try await send(try await makeRequest("GET", url))
+        return String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline)
+            .compactMap { try? JSONValue.parse(String($0)).objectValue }.first.map(receive)
+    }
+
+    /// The SubEtha envelope in a push notification's `userInfo`, as sent (maybe trimmed, maybe
+    /// encrypted), or nil if it isn't a SubEtha push. APNs puts it under the `subetha` key as an
+    /// object; FCM as a JSON string.
+    public static func pushEnvelope(_ userInfo: [AnyHashable: Any]) -> Message? {
+        let raw = userInfo["subetha"]
+        let data: Data?
+        if let s = raw as? String { data = Data(s.utf8) }
+        else if let o = raw, JSONSerialization.isValidJSONObject(o) { data = try? JSONSerialization.data(withJSONObject: o) }
+        else { data = nil }
+        guard let data, let obj = try? JSONValue.parse(data).objectValue, obj["topic"]?.stringValue != nil else { return nil }
+        return Message(json: obj)
+    }
+
+    /// The whole message behind a push notification: the envelope from `userInfo`, fetched in full
+    /// when the push was trimmed (`isTruncated`) or encrypted, and decrypted with `topicKeys`. Nil
+    /// if it isn't a SubEtha push. Ack it with `ack(topic:id:via: "apns")` (or "fcm") once seen.
+    public func pushMessage(_ userInfo: [AnyHashable: Any]) async throws -> Message? {
+        guard let m = Self.pushEnvelope(userInfo) else { return nil }
+        if (m.isTruncated || m.isEncrypted), let id = m.id, let full = try await fetchMessage(topic: m.topic, id: id) { return full }
+        return receive(m.json)
     }
 
     /// Acknowledges a message so escalation stops.

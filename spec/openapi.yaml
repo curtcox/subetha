@@ -219,6 +219,7 @@ paths:
       parameters: &subscribeParams
         - $ref: "#/components/parameters/Since"
         - $ref: "#/components/parameters/Poll"
+        - $ref: "#/components/parameters/MessageId"
         - $ref: "#/components/parameters/PriorityFilter"
         - $ref: "#/components/parameters/TagsFilter"
         - $ref: "#/components/parameters/Scheduled"
@@ -5546,6 +5547,11 @@ components:
       in: query
       description: "`1` returns cached messages and closes."
       schema: { enum: ["1", "true", "yes"] }
+    MessageId:
+      name: id
+      in: query
+      description: "Poll just this message (one topic only): say, the rest of a push that arrived trimmed (`truncated: true`). Nothing when it's unknown or expired. Implies `poll=1`."
+      schema: { type: string, maxLength: 64, examples: [01JD0000000000000000000000] }
     PriorityFilter:
       name: priority
       in: query

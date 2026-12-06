@@ -125,6 +125,20 @@ describe("push endpoint registration", () => {
   });
 });
 
+describe("fetching what a trimmed push left out", () => {
+  it("polls one message by id", async () => {
+    const a = await bootstrap("pushfetch", 1);
+    const ids: string[] = [];
+    for (const m of ["one", "two", "three"]) ids.push(((await (await publish("@pushfetch/x", m, auth(a.token))).json()) as { id: string }).id);
+    const get = (q: string) => SELF.fetch(`${BASE}/@pushfetch/x/json?${q}`, { headers: auth(a.token) });
+    const lines = async (r: Response) => (await r.text()).split("\n").filter(Boolean).map((l) => JSON.parse(l) as { id: string; message: string });
+    expect(await lines(await get(`id=${ids[1]}`))).toMatchObject([{ id: ids[1], message: "two" }]);
+    expect(await lines(await get(`poll=1&id=${ids[1]!.toLowerCase()}`))).toMatchObject([{ message: "two" }]);
+    expect(await lines(await get("id=01JD0000000000000000000000"))).toEqual([]);
+    expect((await SELF.fetch(`${BASE}/@pushfetch/x,@pushfetch/y/json?id=${ids[0]}`, { headers: auth(a.token) })).status).toBe(400);
+  });
+});
+
 describe("push payload trimming", () => {
   it("keeps small envelopes intact and trims big ones, dropping large fields first", () => {
     const small: Envelope = { topic: "@a/b", id: "x", message: "hi" };

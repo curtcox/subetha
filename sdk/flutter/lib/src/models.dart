@@ -30,6 +30,9 @@ class Message {
   /// Still encrypted (no topic key configured, or the wrong one).
   bool get isEncrypted => json['enc'] != null;
 
+  /// A push trimmed this envelope to fit; [SubEtha.pushMessage] / [SubEtha.fetchMessage] get the rest.
+  bool get isTruncated => json['truncated'] == true;
+
   dynamic operator [](String key) => json[key];
 
   String toJson() => jsonEncode(json);

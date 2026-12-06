@@ -345,10 +345,11 @@ export class SubEtha {
     return data as Estimate;
   }
 
-  private query(o: { since?: string; priority?: number[]; tags?: string[]; poll?: boolean }): string {
+  private query(o: { since?: string; priority?: number[]; tags?: string[]; poll?: boolean; id?: string }): string {
     const q = new URLSearchParams();
     if (o.poll) q.set("poll", "1");
     if (o.since) q.set("since", o.since);
+    if (o.id) q.set("id", o.id);
     if (o.priority?.length) q.set("priority", o.priority.join(","));
     if (o.tags?.length) q.set("tags", o.tags.join(","));
     const s = q.toString();
@@ -356,8 +357,8 @@ export class SubEtha {
   }
 
   /** Cached messages (since defaults to "all"). */
-  async poll(topics: string | string[], o: { since?: string; priority?: number[]; tags?: string[] } = {}): Promise<Envelope[]> {
-    const r = await this.f(`${this.baseUrl}/${topicPath(topics)}/json${this.query({ ...o, since: o.since ?? "all", poll: true })}`, { headers: await this.headers() });
+  async poll(topics: string | string[], o: { since?: string; priority?: number[]; tags?: string[]; id?: string } = {}): Promise<Envelope[]> {
+    const r = await this.f(`${this.baseUrl}/${topicPath(topics)}/json${this.query({ ...o, since: o.id ? undefined : o.since ?? "all", poll: true })}`, { headers: await this.headers() });
     const text = await r.text();
     if (!r.ok) throw new SubEthaError(r.status, (() => { try { return JSON.parse(text); } catch { return { message: text }; } })());
     const out: Envelope[] = [];
@@ -371,6 +372,39 @@ export class SubEtha {
       if (dec) return dec;
     }
     return env;
+  }
+
+  /** One cached message by id, or null if it's unknown or expired. Decrypted like `poll`. */
+  async fetchMessage(topic: string, id: string): Promise<Envelope | null> {
+    return (await this.poll(topic, { id }))[0] ?? null;
+  }
+
+  /**
+   * The SubEtha envelope in a push's data, as sent (maybe trimmed, maybe encrypted), or null if
+   * it isn't a SubEtha push. Takes FCM data (`subetha` as a JSON string), an APNs payload
+   * (`subetha` as an object; in Expo, `notification.request.content.data`), or a Web Push
+   * payload (the envelope itself).
+   */
+  static pushEnvelope(data: unknown): Envelope | null {
+    if (!data || typeof data !== "object") return null;
+    let raw: unknown = "subetha" in data ? (data as { subetha: unknown }).subetha : data;
+    if (typeof raw === "string") { try { raw = JSON.parse(raw); } catch { return null; } }
+    return raw && typeof raw === "object" && typeof (raw as Envelope).topic === "string" ? (raw as Envelope) : null;
+  }
+
+  /**
+   * The whole message behind a push: `pushEnvelope(data)`, fetched in full when the push was
+   * trimmed (`truncated: true`) or encrypted, and decrypted with `topicKeys`. Null if it isn't a
+   * SubEtha push. Ack it with `ack(topic, id, "apns")` (or "fcm", "webpush") once seen.
+   */
+  async pushMessage(data: unknown): Promise<Envelope | null> {
+    const m = SubEtha.pushEnvelope(data);
+    if (!m) return null;
+    if ((m.truncated || m.enc) && m.id) {
+      const full = await this.fetchMessage(m.topic, m.id);
+      if (full) return full;
+    }
+    return this.receive(m);
   }
 
   async ack(topic: string, id: string, via = "http"): Promise<void> {

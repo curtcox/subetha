@@ -260,10 +260,11 @@ class SubEtha {
         .join(',');
   }
 
-  Uri _subscribeUri(List<String> topics, {String? since, List<int> priority = const [], List<String> tags = const [], bool poll = false}) {
+  Uri _subscribeUri(List<String> topics, {String? since, List<int> priority = const [], List<String> tags = const [], bool poll = false, String? id}) {
     final q = <String>[
       if (poll) 'poll=1',
       if (since != null) 'since=${Uri.encodeQueryComponent(since)}',
+      if (id != null) 'id=${Uri.encodeQueryComponent(id)}',
       if (priority.isNotEmpty) 'priority=${priority.join(',')}',
       if (tags.isNotEmpty) 'tags=${Uri.encodeQueryComponent(tags.join(','))}',
     ];
@@ -281,6 +282,43 @@ class SubEtha {
   Future<List<Message>> poll(List<String> topics, {String since = 'all', List<int> priority = const [], List<String> tags = const []}) async {
     final text = await _send('GET', _subscribeUri(topics, since: since, priority: priority, tags: tags, poll: true));
     return _ndjson(text).map(_receive).toList();
+  }
+
+  /// One cached message by id, or null if it's unknown or expired. Decrypted like [poll].
+  Future<Message?> fetchMessage(String topic, String id) async {
+    final text = await _send('GET', _subscribeUri([topic], poll: true, id: id));
+    final raw = _ndjson(text);
+    return raw.isEmpty ? null : _receive(raw.first);
+  }
+
+  /// The SubEtha envelope in a push's data (`RemoteMessage.data` from firebase_messaging, or an
+  /// APNs `userInfo`), as sent (maybe trimmed, maybe encrypted), or null if it isn't a SubEtha
+  /// push. FCM sends it under `subetha` as a JSON string, APNs as an object.
+  static Message? pushEnvelope(Map<dynamic, dynamic> data) {
+    var raw = data['subetha'];
+    if (raw is String) {
+      try {
+        raw = jsonDecode(raw);
+      } on FormatException {
+        return null;
+      }
+    }
+    if (raw is! Map || raw['topic'] is! String) return null;
+    return Message(Map<String, dynamic>.from(raw));
+  }
+
+  /// The whole message behind a push: [pushEnvelope], fetched in full when the push was trimmed
+  /// ([Message.isTruncated]) or encrypted, and decrypted with `topicKeys`. Null if it isn't a
+  /// SubEtha push. Ack it with `ack(topic, id, via: 'fcm')` (or 'apns') once seen.
+  Future<Message?> pushMessage(Map<dynamic, dynamic> data) async {
+    final m = pushEnvelope(data);
+    if (m == null) return null;
+    final id = m.id;
+    if ((m.isTruncated || m.isEncrypted) && id != null) {
+      final full = await fetchMessage(m.topic, id);
+      if (full != null) return full;
+    }
+    return _receive(m.json);
   }
 
   /// Acknowledges a message so escalation stops.

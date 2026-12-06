@@ -22,7 +22,7 @@ each one works end to end in production.
 | Senders, payload trimming, dead-token cleanup, BYO credentials | Done, with Miniflare tests |
 | Browser side: `/sw.js` (acks on click through the payload's `ack_url`), `subscribeWebPush()`, the console's "Notify this browser" button, DBA device-owned `webpush` endpoints | Done; VAPID keys live in staging and production; not yet checked on real devices |
 | APNs relay (`gateways/apns-relay`) | Done, with tests; not hosted. It has one upstream, so sandbox and production need two instances, or the change in step 5. |
-| SDKs | `registerPush`/`unregisterPush` in TypeScript, React Native, Swift, Kotlin and Flutter (`register_push` in Python); a repeated token reuses its endpoint |
+| SDKs | `registerPush`/`unregisterPush`, and `pushMessage`, which reads a notification's `subetha` payload and fetches a trimmed message by id (`GET /{topic}/json?id=`), in TypeScript, React Native, Swift, Kotlin and Flutter (`register_push`, `fetch_message` in Python) |
 | Sample apps | None asks for notification permission or registers a token |
 | DBA devices | Register their own `webpush`, `apns` or `fcm` endpoints with `subetha:notify` (`notify.ts`), so apps signed in through DBA need no API token |
 | Web app manifests | Done for the console and chat |
@@ -65,10 +65,7 @@ Steps 1–4 are done.
 
 ### 2. Code gaps (no accounts needed)
 
-1. **Notification handling** in the samples and docs: read the `subetha` payload (APNs custom
-   key; FCM `data.subetha`), fetch the full message by id when `truncated` is set, and ack with
-   `POST /v1/ack`.
-2. **Status (optional):** report BYO-capable transports in `/v1/status` separately from the
+1. **Status (optional):** report BYO-capable transports in `/v1/status` separately from the
    operator's credentials (docs/transports.md explains the difference for now).
 
 ### 3. Accounts and credentials
@@ -107,6 +104,10 @@ These steps are written for someone starting from nothing. Skip what already exi
 | Android (`samples/android`) | Firebase Messaging, `google-services.json` (from the project for the environment it targets), `POST_NOTIFICATIONS` permission (Android 13+), send the token on start and from `onNewToken` |
 | Flutter (`samples/flutter`) | `firebase_messaging` for both platforms (FCM for iOS too), or APNs on iOS |
 | React Native (`samples/react-native`, Expo) | `expo-notifications` `getDevicePushTokenAsync()` for the native APNs/FCM token, not an Expo push token |
+
+Each sample also handles a notification the same way: `pushMessage(…)` for the whole message,
+show it, and `ack(topic, id, "apns" or "fcm")` when it's opened (docs/samples/ts/push-handling.ts
+shows the calls).
 
 `mobile.yml` builds must keep working without Firebase files: use a placeholder config or skip
 the push setup when the files are absent. Debug builds from Xcode get **sandbox** tokens, but the

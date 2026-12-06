@@ -251,6 +251,26 @@ public class SubEtha @JvmOverloads constructor(
 
     public suspend fun poll(topic: String, since: String = "all"): List<Message> = poll(listOf(topic), since)
 
+    /** One cached message by id, or null if it's unknown or expired. Decrypted like [poll]. */
+    public suspend fun fetchMessage(topic: String, id: String): Message? {
+        val url = "$baseUrl/${topicPath(listOf(topic))}/json?poll=1&id=${enc(id)}"
+        val text = withContext(Dispatchers.IO) { send("GET", url, null, emptyMap()).use { it.readText() } }
+        return text.lineSequence().filter { it.isNotBlank() }.firstOrNull()?.let { receive(json.parseToJsonElement(it) as JsonObject) }
+    }
+
+    /**
+     * The whole message behind a push: the envelope from the FCM data (`RemoteMessage.data`),
+     * fetched in full when the push was trimmed ([Message.isTruncated]) or encrypted, and
+     * decrypted with `topicKeys`. Null if it isn't a SubEtha push. Ack it with
+     * `ack(topic, id, via = "fcm")` once seen.
+     */
+    public suspend fun pushMessage(data: Map<String, String>): Message? {
+        val m = pushEnvelope(data) ?: return null
+        val id = m.id
+        if ((m.isTruncated || m.isEncrypted) && id != null) fetchMessage(m.topic, id)?.let { return it }
+        return receive(m.json)
+    }
+
     /** Acknowledges a message so escalation stops. */
     public suspend fun ack(topic: String, id: String, via: String = "http") {
         request("POST", "/v1/ack", buildJsonObject { put("topic", topic); put("id", id); put("via", via) })
@@ -488,6 +508,16 @@ public class SubEtha @JvmOverloads constructor(
     }
 
     public companion object {
+        /**
+         * The SubEtha envelope in a push's FCM data (the `subetha` key, a JSON string), as sent
+         * (maybe trimmed, maybe encrypted), or null if it isn't a SubEtha push.
+         */
+        @JvmStatic
+        public fun pushEnvelope(data: Map<String, String>): Message? {
+            val obj = data["subetha"]?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() } ?: return null
+            return if ((obj["topic"] as? JsonPrimitive)?.isString == true) Message(obj) else null
+        }
+
         public const val DEFAULT_BASE_URL: String = "https://subetha.us"
         public const val VERSION: String = "0.1.0"
         private const val USER_AGENT = "subetha-kotlin/$VERSION"

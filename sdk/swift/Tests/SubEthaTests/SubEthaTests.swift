@@ -103,6 +103,23 @@ final class SubEthaTests: XCTestCase {
         XCTAssertEqual("\(t.requests[1].httpMethod!) \(t.requests[1].url!.path)", "DELETE /v1/endpoints/ep_1")
     }
 
+    func testPushMessageReadsAPNsAndFCMPayloadsAndFetchesTrimmedOnes() async throws {
+        let t = MockTransport { _, _ in .init(body: #"{"id":"01A","topic":"@a/door","message":"the whole message"}"# + "\n") }
+        let c = SubEtha(baseURL: base, token: "se_t", transport: t)
+        // APNs: an object under "subetha"; complete, so no request.
+        let apns: [AnyHashable: Any] = ["aps": ["alert": ["title": "Door"]], "subetha": ["id": "01A", "topic": "@a/door", "message": "short"]]
+        let m1 = try await c.pushMessage(apns)
+        XCTAssertEqual(m1?.message, "short")
+        XCTAssertEqual(t.requests.count, 0)
+        // FCM: a JSON string; trimmed, so fetched by id.
+        let fcm: [AnyHashable: Any] = ["subetha": #"{"id":"01A","topic":"@a/door","message":"the who…","truncated":true}"#]
+        XCTAssertEqual(SubEtha.pushEnvelope(fcm)?.isTruncated, true)
+        let m2 = try await c.pushMessage(fcm)
+        XCTAssertEqual(m2?.message, "the whole message")
+        XCTAssertEqual(pathAndQuery(t.requests[0]), "/@a/door/json?poll=1&id=01A")
+        XCTAssertNil(SubEtha.pushEnvelope(["aps": ["alert": "x"]]))
+    }
+
     func testEstimateSendsDryRun() async throws {
         let t = MockTransport { r, _ in
             .init(body: #"{"dry_run":true,"estimate_usd_micros":1500,"plan":[{"transport":"ws"},{"transport":"sms"}],"message":"# + String(decoding: r.httpBody!, as: UTF8.self) + "}")

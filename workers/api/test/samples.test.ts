@@ -77,6 +77,13 @@ describe("docs samples (TypeScript)", () => {
     expect(msgs.map((m) => m.message)).toEqual(["disk 91% full"]);
   });
 
+  it("push-handling.ts", async () => {
+    const { endpointId, message, sent } = await run("push-handling");
+    expect(endpointId).toMatch(/^ep_/);
+    expect(message.message).toBe(sent.message);
+    expect(message.truncated).toBeUndefined();
+  });
+
   it("dry-run.ts", async () => {
     const est = await run("dry-run");
     expect(est.dry_run).toBe(true);

@@ -34,6 +34,8 @@ public class Message(public val json: JsonObject) {
     public val isSigned: Boolean get() = json["sig"] != null
     /** Still encrypted (no topic key configured, or the wrong one). */
     public val isEncrypted: Boolean get() = json["enc"] != null
+    /** A push trimmed this envelope to fit; [SubEtha.pushMessage] / [SubEtha.fetchMessage] get the rest. */
+    public val isTruncated: Boolean get() = (json["truncated"] as? JsonPrimitive)?.content == "true"
 
     public operator fun get(key: String): JsonElement? = json[key]
 

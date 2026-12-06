@@ -997,9 +997,12 @@ async function doSubscribe(c: C, topics: string[], format: string): Promise<Resp
   for (const t of topics) if (p.kind === "token" && !scopeAllows(p.scopes, "subscribe", t)) throw new ApiError("forbidden", `token lacks subscribe scope for ${t}`);
   for (const t of topics) requireDbaGrant(p, "subscribe", t);
   const url = new URL(c.req.url);
-  const poll = ["1", "true", "yes"].includes(url.searchParams.get("poll") ?? "");
+  // id=<message id> polls just that message (an app fetching what a trimmed push left out).
+  const id = url.searchParams.get("id") || undefined;
+  if (id !== undefined && (id.length > 64 || topics.length !== 1)) throw new ApiError("bad_request", "id takes one message id on one topic");
+  const poll = !!id || ["1", "true", "yes"].includes(url.searchParams.get("poll") ?? "");
   const isMcp = c.req.header("x-subetha-mcp-internal") === mcpInternalSecret();
-  const params: SubscribeParams = { format: format as SubscribeParams["format"], since: url.searchParams.get("since"), filter: parseFilter(url), caller: callerOf(p), poll, ...(isMcp ? { transport: "mcp" as const } : {}) };
+  const params: SubscribeParams = { format: format as SubscribeParams["format"], since: url.searchParams.get("since"), filter: parseFilter(url), caller: callerOf(p), poll, ...(id ? { id } : {}), ...(isMcp ? { transport: "mcp" as const } : {}) };
 
   if (format === "auth") {
     for (const t of topics) unwrap(await topicStub(c.env, t).checkAuth(params.caller));

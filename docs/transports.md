@@ -82,6 +82,8 @@ changes: the same token gets its endpoint back (200, taking the new `credential_
 and only missing subscriptions are added. In Swift, `registerPush(apnsToken:topics:)` takes the
 `Data` from `didRegisterForRemoteNotificationsWithDeviceToken`.
 
+<!-- include: samples/ts/push-handling.ts#register -->
+
 It works with an account API token that can manage endpoints, or, with no token in the app, as a
 [devicebasedauth.org device](devices.md) with `subetha:notify` on the topics. A device's endpoint
 is its own: it counts toward the device's 5, and it's deleted when the device is revoked or the
@@ -89,13 +91,22 @@ push service says the token is gone. The raw calls:
 
 <!-- include: samples/curl/endpoint-push.sh -->
 
-Each push carries the SubEtha envelope, trimmed to fit the service's payload limit: large
-optional fields go first, and `id`, `topic`, `title`, `message`, and `priority` are always kept
-(the message may be shortened). A trimmed envelope has `truncated: true`, so the app can fetch the
-full message by id. When a push service says a token is gone (Web Push 404/410, FCM
-`UNREGISTERED`, APNs 410 `BadDeviceToken`/`Unregistered`), the endpoint is marked unverified and
-removed from its topics; the app must register again. A device-owned Web Push endpoint
-(`subetha:notify`) is deleted instead.
+Each push shows an OS notification from the message's title and text, and carries the SubEtha
+envelope under `subetha`: an object in the APNs payload, a JSON string in FCM `data`. The
+envelope is trimmed to fit the service's payload limit: large optional fields go first, and `id`,
+`topic`, `title`, `message`, and `priority` are always kept (the message may be shortened, and
+ciphertext is dropped rather than cut). A trimmed envelope has `truncated: true`.
+
+The SDK's `pushMessage` turns a notification into the whole message. It reads the envelope from
+FCM data, an APNs `userInfo` or a Web Push payload, fetches the message by id when the push was
+trimmed or encrypted (`GET /{topic}/json?id=<id>`, charged as a poll; `fetchMessage` in the SDKs),
+and decrypts it with your topic keys. Then ack it (`ack`, or `POST /v1/ack`) so escalation stops:
+
+<!-- include: samples/ts/push-handling.ts#snippet -->
+
+When a push service says a token is gone (Web Push 404/410, FCM `UNREGISTERED`, APNs 410
+`BadDeviceToken`/`Unregistered`), the endpoint is marked unverified and removed from its topics;
+the app must register again. A device-owned endpoint (`subetha:notify`) is deleted instead.
 
 **FCM setup:** set `FCM_SERVICE_ACCOUNT` to the service-account JSON from the Firebase console.
 The relay mints and caches OAuth2 access tokens itself. FCM also reaches iOS apps that use

@@ -27,6 +27,8 @@ public struct Message: Equatable, Sendable, CustomStringConvertible {
     public var isSigned: Bool { json["sig"] != nil }
     /// Still encrypted (no topic key configured, or the wrong one).
     public var isEncrypted: Bool { json["enc"] != nil }
+    /// A push trimmed this envelope to fit; `pushMessage` / `fetchMessage` get the rest.
+    public var isTruncated: Bool { json["truncated"]?.boolValue == true }
 
     public subscript(key: String) -> JSONValue? { json[key] }
 
