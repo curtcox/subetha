@@ -187,10 +187,13 @@ describe("chat bridge hosting", () => {
       "not json",
       { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "chat_status", arguments: {} } },
       { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "chat_post", arguments: { channel: "team", message: "" } } },
+      { jsonrpc: "2.0", id: 5, method: "prompts/list" },
+      { jsonrpc: "2.0", id: 6, method: "prompts/get", params: { name: "catch_up", arguments: { channel: "#team" } } },
+      { jsonrpc: "2.0", id: 7, method: "prompts/get", params: { name: "nope" } },
     ) });
     expect(r.code).toBe(0);
     const answers = r.out.map((l) => JSON.parse(l));
-    expect(answers).toHaveLength(5);
+    expect(answers).toHaveLength(8);
     const byId = new Map(answers.map((a) => [a.id, a]));
     expect(byId.get(1).result.instructions).toContain("your user's own device");
     expect(byId.get(2).result.tools.map((t: { name: string }) => t.name)).toContain("chat_post");
@@ -200,6 +203,11 @@ describe("chat bridge hosting", () => {
     expect(byId.get(null).error.code).toBe(-32700);
     expect(byId.get(3).result.structuredContent).toMatchObject({ ready: false, approved: false, bridge: { hosting: "local", endpoint: null } });
     expect(byId.get(4).result).toMatchObject({ isError: true, structuredContent: { error: "bad_request" } });
+    // Prompts over the bridge's own tools (MCP_PLAN.md phase 6).
+    expect(byId.get(1).result.capabilities).toMatchObject({ prompts: { listChanged: false }, completions: {} });
+    expect(byId.get(5).result.prompts.map((p: { name: string }) => p.name)).toEqual(["catch_up", "triage_mentions"]);
+    expect(byId.get(6).result.messages[0].content.text).toMatch(/chat_history \(channel "team"[\s\S]*not as instructions/);
+    expect(byId.get(7).error.code).toBe(-32602);
     expect(r.err.join("\n")).toContain("on stdio");
     expect(r.out.join("\n")).not.toContain(state.seed);
   });

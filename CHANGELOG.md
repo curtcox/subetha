@@ -4,6 +4,8 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **MCP: prompts and completion** ([MCP_PLAN.md](MCP_PLAN.md) phase 6; [docs](docs/agents.md#prompts-and-completion)). `/mcp` offers `catch_up`, `triage_mentions`, `draft_reply`, `summarize_topic` and `human_in_the_loop` (`prompts/list`, `prompts/get`). The room, thread and topic prompts embed the resource with an untrusted-content note. `completion/complete` suggests workspaces, channels, message ids and topics for prompt and resource-template arguments. The chat bridge has `catch_up` and `triage_mentions` over its own tools, and completes channel names.
+  - Tests: relay `chat-mcp.test.ts` (prompts, completion) and `mcp-protocol.test.ts` (topic prompt and completion); `sdk/js/test/chat-bridge.test.ts` (bridge prompts).
 - **MCP: waits up to an hour as tasks** ([MCP_PLAN.md](MCP_PLAN.md) phase 5; [docs](docs/agents.md#long-waits-as-tasks)). For 2026-07-28 clients that declare the tasks extension (`io.modelcontextprotocol/tasks`), `wait_for_message` and `chat_wait_for_mention` accept `timeout_s` up to 3600 and answer a task. The client polls `tasks/get` until it completes with the tool's usual result; `tasks/cancel` cancels it.
   - The task id is a sealed record of the wait, so no connection is held. Each `tasks/get` polls once and is billed as a poll. Cancellations are kept in D1 (`mcp_task_cancels`, migration 0034) until the task expires.
   - `server/discover` lists the extension. Other clients keep the 50 s limit.

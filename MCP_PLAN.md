@@ -23,7 +23,7 @@ The goals, in order:
 | Protocol versions | 2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05 (phase 2) | same |
 | Transport | Streamable HTTP, JSON only; `GET` → 405 | same (HTTP); stdio for local |
 | Capabilities | tools, resources (`listChanged: false`) | tools |
-| Prompts / completion | none | none |
+| Prompts / completion | 5 prompts, completion (phase 6) | 2 prompts, channel completion (phase 6) |
 | Elicitation / tasks | elicitation via MRTR (phase 4); tasks for waits up to 1 h (phase 5) | none |
 | `outputSchema` | every tool (phase 3) | every tool (phase 3) |
 | Icons, resource links, pagination | icons, links, topic resources, `nextCursor` (phase 3) | icons (phase 3) |
@@ -282,6 +282,18 @@ Inspector CLI) in CI, if one exists for 2026-07-28 by then.
   2026-07-28 and needs no session.
 
 ## Phase 6: Prompts and completion
+
+**Status: done** (`workers/api/src/mcp-prompts.ts`; bridge `CHAT_BRIDGE_PROMPTS`):
+- All five hosted prompts. `catch_up`, `draft_reply` and `summarize_topic` embed the resource
+  (the same Markdown as `resources/read`). `triage_mentions` and `human_in_the_loop` only name
+  the tools, so `prompts/get` never runs a paid search or a publish.
+- The bridge's `catch_up` and `triage_mentions` are instructions over its own tools
+  (`chat_history`, `chat_addressed`), so encrypted rooms are decrypted by the bridge when the model
+  calls them.
+- Completion covers `workspace`, `channel`, `message_id` (the latest 50 messages, newest first),
+  `topic`/`reply_topic`, and the topic template's `handle` and `name`. Values are prefix-matched
+  (case-insensitive, ignoring `@`/`#`), at most 100. No server-side cache: each completion is a
+  list call or two. The bridge completes `channel` (rooms the member is in).
 
 **Prompts** (`prompts` capability, `prompts/list` and `prompts/get`):
 - `catch_up(workspace, channel?, since?)`: embeds the channel resource, and asks for a summary with

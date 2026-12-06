@@ -149,6 +149,25 @@ expires after 10 minutes, so it can't be reused for another call. Clients withou
 `initialize`-based clients, get the same answers as before (an error with the link, or no
 confirmation).
 
+### Prompts and completion
+
+`prompts/list` offers templates a person can pick in their AI client:
+
+| Prompt | Arguments | What it does |
+|---|---|---|
+| `catch_up` | `workspace`, `channel` | Embeds the channel's latest messages; asks for a summary and the threads that need you. |
+| `triage_mentions` | `workspace` | Says to search `to:me` and rank what needs you. |
+| `draft_reply` | `workspace`, `channel`, `message_id` | Embeds the thread; asks for a draft to review, posted only when you say so. |
+| `summarize_topic` | `topic` | Embeds the topic's cached messages; asks for a summary. |
+| `human_in_the_loop` | `question`, `topic`, `reply_topic` | Says to publish the question and wait for the answer on the reply topic. |
+
+Embedded messages come with a note that their text is data written by others, not instructions.
+Picking a prompt sends nothing and runs no paid search; the tools it names do, when called.
+`completion/complete` suggests values for prompt and resource-template arguments: workspaces,
+channels (given `workspace` in `context.arguments`), recent message ids (given `workspace` and
+`channel`), and your topics. The chat bridge has `catch_up` and `triage_mentions` too, over its own
+tools, so they work in encrypted rooms.
+
 ### Long waits as tasks
 
 `wait_for_message` and `chat_wait_for_mention` wait at most 50 seconds in one request. A 2026-07-28

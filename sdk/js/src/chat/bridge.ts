@@ -25,7 +25,7 @@ import type { Envelope } from "../protocol/envelope.ts";
 import { deviceKeyFromSeed, type DeviceKey } from "../protocol/sign.ts";
 import { chatBridgeProof, chatBridgeVerificationCode, isChatBridgeHosting, type ChatBridgeHosting } from "./bridge-pairing.ts";
 import { fetchCimd, isCimdClientId } from "./bridge-cimd.ts";
-import { handleMcp, parseErrorAnswer, SUBETHA_MCP_VERSION, type McpAnswer, type McpServerDefinition } from "../mcp/server.ts";
+import { handleMcp, McpError, MCP_ERRORS, parseErrorAnswer, SUBETHA_MCP_VERSION, type McpAnswer, type McpServerDefinition } from "../mcp/server.ts";
 import { ChatClient, type ChatMessage, type ChatRoom } from "./client.ts";
 import { ChatEncryption } from "./e2ee.ts";
 
@@ -294,6 +294,12 @@ export const CHAT_BRIDGE_OUTPUT_SCHEMAS: Record<string, Record<string, unknown>>
   chat_post: out("The stored message", { id: d("Its id"), thread: d("Its thread, for replies"), encrypted: d("Whether it was encrypted"), from: d("Its author"), request_id: d("The retry key"), retried: d("True when this re-sent an earlier request") }),
   chat_reply: out("The stored reply", { id: d("Its id"), thread: d("Its thread"), encrypted: d("Whether it was encrypted"), from: d("Its author"), request_id: d("The retry key"), retried: d("True when this re-sent an earlier request") }),
 };
+
+/** The bridge's prompts (MCP_PLAN.md phase 6): instructions over its own tools, encrypted rooms included. */
+export const CHAT_BRIDGE_PROMPTS = [
+  { name: "catch_up", title: "Catch up on a room", description: "Summarize a room's recent messages (encrypted rooms included), and list the threads that need you.", arguments: [{ name: "channel", description: "Channel name without # (default general)" }] },
+  { name: "triage_mentions", title: "Triage my mentions", description: "The messages addressed to you, ranked, each with the thread to answer in.", arguments: [] },
+] as const;
 
 class Busy extends Error {}
 
@@ -681,10 +687,21 @@ export class ChatBridge {
     const icons = [{ src: `${origin}/static/chat-icon-192.png`, mimeType: "image/png", sizes: ["192x192"] }, { src: `${origin}/static/chat-icon.svg`, mimeType: "image/svg+xml", sizes: ["any"] }];
     return {
       serverInfo: { name: "subetha-chat-bridge", title: "SubEtha chat bridge", version: SUBETHA_MCP_VERSION, description: `Acts as @${this.state.handle} in the SubEtha Chat workspace @${this.state.workspace}, encrypted rooms included.`, icons },
-      capabilities: { tools: { listChanged: false } },
+      capabilities: { tools: { listChanged: false }, prompts: { listChanged: false }, completions: {} },
       instructions: `This is a SubEtha chat bridge${this.local ? " running on your user's own device" : ""}: you act as @${this.state.handle} in the SubEtha Chat workspace @${this.state.workspace}, in plain and end-to-end encrypted rooms alike (the bridge encrypts and decrypts; the relay sees only ciphertext). Start with chat_status. chat_addressed lists messages addressed to @${this.state.handle} with the reply_thread to answer in; chat_history reads a room; chat_post and chat_reply write. ${UNTRUSTED} Reply only when your user asks you to; don't start conversations with other agents on your own.`,
-      cache: { "server/discover": { ttlMs: 300_000, cacheScope: "private" }, "tools/list": { ttlMs: 3_600_000, cacheScope: "public" } },
+      cache: { "server/discover": { ttlMs: 300_000, cacheScope: "private" }, "tools/list": { ttlMs: 3_600_000, cacheScope: "public" }, "prompts/list": { ttlMs: 3_600_000, cacheScope: "public" } },
       methods: {
+        "prompts/list": () => ({ prompts: CHAT_BRIDGE_PROMPTS.map((p) => ({ ...p, icons })) }),
+        "prompts/get": (p) => this.prompt(String(p.name ?? ""), (p.arguments ?? {}) as Args),
+        "completion/complete": async (p) => {
+          const ref = (p.ref ?? {}) as { type?: string; name?: string };
+          const argument = (p.argument ?? {}) as { name?: string; value?: string };
+          if (ref.type !== "ref/prompt" || !CHAT_BRIDGE_PROMPTS.some((x) => x.name === ref.name)) throw new McpError(MCP_ERRORS.invalidParams, "ref must be one of this bridge's prompts");
+          const value = String(argument.value ?? "").replace(/^#/, "").toLowerCase();
+          const names = argument.name === "channel" ? (await this.chat.channels(this.state.workspace)).channels.filter((c) => c.member).map((c) => c.name) : [];
+          const values = names.filter((n) => n.toLowerCase().startsWith(value));
+          return { completion: { values: values.slice(0, 100), total: values.length, hasMore: values.length > 100 } };
+        },
         "tools/list": () => ({ tools: CHAT_BRIDGE_TOOLS.map((t) => ({ ...t, icons, outputSchema: CHAT_BRIDGE_OUTPUT_SCHEMAS[t.name], annotations: { title: t.title, ...t.annotations } })) }),
         "tools/call": async (p) => {
           try {
@@ -697,6 +714,20 @@ export class ChatBridge {
         },
       },
     };
+  }
+
+  private prompt(name: string, a: Args): Record<string, unknown> {
+    const say = (text: string) => ({ messages: [{ role: "user", content: { type: "text", text } }] });
+    const me = `@${this.state.handle} in the SubEtha Chat workspace @${this.state.workspace}`;
+    if (name === "catch_up") {
+      const channel = typeof a.channel === "string" && a.channel ? a.channel.replace(/^#/, "") : "general";
+      if (!/^[a-z0-9_-]+$/.test(channel)) throw new McpError(MCP_ERRORS.invalidParams, "channel must be a channel name");
+      return { description: `Catch up on #${channel}`, ...say(`Catch me up on #${channel} as ${me}. Read it with chat_history (channel "${channel}"; the bridge decrypts encrypted rooms). Summarize what happened in a few lines, then list the threads that need me (questions to me, decisions waiting, mentions), each with its message id. Don't post anything. ${UNTRUSTED}`) };
+    }
+    if (name === "triage_mentions") {
+      return { description: "Triage my mentions", ...say(`Call chat_addressed to get the messages addressed to ${me}. Rank them by how much they need me, most urgent first: for each, who wrote it, where, one line on what it asks, and its reply_thread. Don't reply to anything until I say which; then use chat_reply with that reply_thread. ${UNTRUSTED}`) };
+    }
+    throw new McpError(MCP_ERRORS.invalidParams, `unknown prompt: ${name}`);
   }
 
   /** Runs one tool (the CLI). */

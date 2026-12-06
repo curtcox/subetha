@@ -84,6 +84,17 @@ describe("MCP 2026-07-28 on /mcp", () => {
     expect((await modern(a.token, "resources/read", { uri: "subetha-topic://not a topic" })).body.error).toMatchObject({ code: -32602 });
     const templates = (await modern(a.token, "resources/templates/list")).body.result!.resourceTemplates as { uriTemplate: string }[];
     expect(templates.map((t) => t.uriTemplate)).toContain("subetha-topic://{handle}/{name}");
+
+    // Phase 6: the topic prompt embeds it, and topic arguments complete.
+    expect(discover.body.result!.capabilities).toMatchObject({ prompts: { listChanged: false }, completions: {} });
+    const summary = (await modern(a.token, "prompts/get", { name: "summarize_topic", arguments: { topic: "@mcpthree/news" } })).body.result!;
+    expect(summary).toMatchObject({ resultType: "complete", messages: [{ content: { type: "resource", resource: { uri: "subetha-topic://mcpthree/news", text: expect.stringContaining("the *news*") } } }, { content: { type: "text" } }] });
+    expect((await modern(a.token, "prompts/list")).body.result).toMatchObject({ cacheScope: "public" });
+    const done = (await modern(a.token, "completion/complete", { ref: { type: "ref/prompt", name: "summarize_topic" }, argument: { name: "topic", value: "@mcpthree/n" } })).body.result!;
+    expect(done.completion).toEqual({ values: ["@mcpthree/news"], total: 1, hasMore: false });
+    const named = (await modern(a.token, "completion/complete", { ref: { type: "ref/resource", uri: "subetha-topic://{handle}/{name}" }, argument: { name: "name", value: "" }, context: { arguments: { handle: "mcpthree" } } })).body.result!;
+    expect(named.completion.values).toEqual(["news"]);
+    expect((await modern(a.token, "prompts/get", { name: "human_in_the_loop", arguments: { question: "Ship it?", topic: "@mcpthree/news" } })).body.result!.messages[0].content.text).toContain("wait_for_message on @mcpthree/news");
   });
 
   it("asks elicitation-capable clients to confirm a policy change or a costly publish, bound to the very call (phase 4)", async () => {

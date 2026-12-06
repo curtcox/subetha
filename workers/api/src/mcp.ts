@@ -8,6 +8,7 @@ import { hmacSha256Hex, sha256Hex } from "./crypto.ts";
 import { unlinkedConnector } from "./mcp-unlinked.ts";
 import type { Env, Principal } from "./types.ts";
 import { CHAT_RESOURCE_TEMPLATES, CHAT_TOOLS, chatLink, commandTools, isChatTool, listChatResources, mentionAccepts, mentionAnswer, readChatResource, runChatTool, waitOn } from "./mcp-chat.ts";
+import { complete, getPrompt, PROMPTS } from "./mcp-prompts.ts";
 import { cancelTask, clientHasTasks, getTask, requireTasks, startTask, TASK_TOOLS, TASK_WAIT_INLINE_MAX_S, TASKS_EXTENSION, updateTask, type TaskDeps } from "./mcp-tasks.ts";
 import { COMMAND_OUTPUT, OUTPUT_SCHEMAS, structured } from "./mcp-schemas.ts";
 import { listTopicResources, readTopicResource, TOPIC_RESOURCE_TEMPLATES, TOPIC_SCHEME, topicUri } from "./mcp-topics.ts";
@@ -316,6 +317,8 @@ function icons(env: Env) {
   return { relay: pair("icon"), chat: pair("chat-icon") };
 }
 
+const listedPrompts = (env: Env) => PROMPTS.map((p) => ({ ...p, icons: p.name === "summarize_topic" || p.name === "human_in_the_loop" ? icons(env).relay : icons(env).chat }));
+
 const listedTools = (env: Env) => {
   const ic = icons(env);
   return [...TOOLS, ...CHAT_TOOLS].map(({ name, title, description, inputSchema, annotations }) => ({
@@ -459,7 +462,7 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
   const base = {
     serverInfo,
     // The tasks extension is offered to 2026-07-28 clients (the protocol layer drops extensions for older ones).
-    capabilities: { tools: { listChanged: false }, resources: { listChanged: false }, extensions: { [TASKS_EXTENSION]: {} } },
+    capabilities: { tools: { listChanged: false }, resources: { listChanged: false }, prompts: { listChanged: false }, completions: {}, extensions: { [TASKS_EXTENSION]: {} } },
     instructions: (blocked ? `Not ready yet: ${blocked.message} Until then every tool call answers with these steps; tell the user. ` : "") + INSTRUCTIONS,
     // Lists depend on who asks (registered commands, channels): private. Templates don't.
     cache: {
@@ -468,6 +471,7 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
       "resources/list": { ttlMs: 5_000, cacheScope: "private" as const },
       "resources/templates/list": { ttlMs: 3_600_000, cacheScope: "public" as const },
       "resources/read": { ttlMs: 5_000, cacheScope: "private" as const },
+      "prompts/list": { ttlMs: 3_600_000, cacheScope: "public" as const },
     },
   };
   if (blocked) {
@@ -475,6 +479,9 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
       ...base,
       methods: {
         "tools/list": () => ({ tools: listedTools(env) }),
+        "prompts/list": () => ({ prompts: listedPrompts(env) }),
+        "prompts/get": () => { throw new McpError(MCP_ERRORS.invalidParams, blocked.message, blocked.body); },
+        "completion/complete": () => ({ completion: { values: [], total: 0, hasMore: false } }),
         "resources/list": () => ({ resources: [] }),
         "resources/templates/list": () => ({ resourceTemplates: RESOURCE_TEMPLATES }),
         "resources/read": (_p, ctx) => { throw new McpError(ctx.era === "modern" ? MCP_ERRORS.invalidParams : MCP_ERRORS.legacyResourceNotFound, blocked.message, blocked.body); },
@@ -508,6 +515,9 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
   return {
     ...base,
     methods: {
+      "prompts/list": () => ({ prompts: listedPrompts(env) }),
+      "prompts/get": (p) => getPrompt(call, String(p.name ?? ""), p.arguments),
+      "completion/complete": (p) => complete(call, p),
       "tasks/get": (p, ctx) => withTasks(ctx, p.taskId, (d) => getTask(d, p.taskId)),
       "tasks/cancel": (p, ctx) => withTasks(ctx, p.taskId, (d) => cancelTask(d, p.taskId)),
       "tasks/update": (p, ctx) => withTasks(ctx, p.taskId, (d) => updateTask(d, p.taskId)),
