@@ -182,6 +182,7 @@ shows what is live.
 | Rust core + Swift, Kotlin, Flutter, React Native SDKs and samples | Done (CI builds) | Scripted flow on physical devices |
 | Edge transports (BLE, audio, QR, LAN) | Done (protocol, shims, sample apps) | Demos on physical phones; Apple multicast entitlement for LAN |
 | Transforms, asking, moderation, ingest, posting as the owner | Done | — |
+| Any-of tag filters, dead-letter topics, topic forwarding | Planned | All four phases: [ROUTING_PLAN.md](ROUTING_PLAN.md) |
 | Docs and tools | Done | `SAMPLES_TOKEN` for nightly samples against staging |
 | Launch hardening | Rate limits, status page, nightly backups + restore script, security review, legal drafts | Load tests, abuse tuning, legal review, restore drill in staging |
 
@@ -205,6 +206,7 @@ Clerk ↔ DBA linking, and a real Stripe top-up.
 - [PUSH_PLAN.md](PUSH_PLAN.md): Web Push, FCM and APNs in production.
 - [MCP_PLAN.md](MCP_PLAN.md): what's left for the hosted MCP server and the chat bridge.
 - [CHAT_PLAN.md](CHAT_PLAN.md): SubEtha Chat's design, decisions and remaining work.
+- [ROUTING_PLAN.md](ROUTING_PLAN.md): any-of tag filters, dead-letter topics and topic forwarding.
 - [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md): encrypted-room bridges for every MCP
   client, with no operator able to read encrypted rooms.
 - **Telephone-band machine channel research**: requirements in
