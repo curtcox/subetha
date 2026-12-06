@@ -2,9 +2,12 @@
 // telephony units). No Cloudflare globals here, so apps/site can typecheck against it.
 import type { Transport } from "@subetha/sdk/protocol";
 
-/** `failed`: a delivery failed for good. `not_sent`: its payment reservation was refused. */
-export type DeadLetterReason = "failed" | "not_sent";
-export const DEAD_LETTER_REASONS: readonly DeadLetterReason[] = ["failed", "not_sent"];
+/**
+ * `failed`: a delivery failed for good. `not_sent`: its payment reservation was refused.
+ * `unacknowledged`: an escalation ran every step and nobody acknowledged the message.
+ */
+export type DeadLetterReason = "failed" | "not_sent" | "unacknowledged";
+export const DEAD_LETTER_REASONS: readonly DeadLetterReason[] = ["failed", "not_sent", "unacknowledged"];
 export const DEFAULT_DEAD_LETTER_PER_HOUR = 60;
 
 export interface TopicPolicy {

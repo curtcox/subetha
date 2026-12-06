@@ -6603,9 +6603,9 @@ components:
         dead_letter_on:
           type: array
           minItems: 1
-          items: { type: string, enum: [failed, not_sent] }
+          items: { type: string, enum: [failed, not_sent, unacknowledged] }
           default: [failed]
-          description: "`failed`: a delivery failed for good (a 4xx, its last attempt, or past its deadline). `not_sent`: its payment reservation was refused."
+          description: "`failed`: a delivery failed for good (a 4xx, its last attempt, or past its deadline). `not_sent`: its payment reservation was refused. `unacknowledged`: an escalation (a plan with an `after_s` step) ran every step and nobody acknowledged the message; once per message."
         dead_letter_per_hour: { type: integer, minimum: 1, maximum: 600, default: 60, description: Most dead-letter events per subscription per hour; the rest are counted in the next event's `suppressed`. }
         chat:
           type: object

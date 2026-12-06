@@ -1,6 +1,7 @@
 import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { processJob } from "../src/delivery/consumer.ts";
+import { deliveryState, topicStub } from "../src/durable/topic.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
 import { auth, balance, BASE, bootstrap, publish } from "./helpers.ts";
 import { reserve } from "./reserve.ts";
@@ -164,5 +165,74 @@ describe("POST /v1/redeliver", () => {
     const r = await SELF.fetch(`${BASE}/v1/redeliver`, { method: "POST", headers: auth(t.a.token), body: JSON.stringify({ topic: t.topic, id: t.msg.id, subscription: t.sub.id }) });
     expect(r.status).toBe(409);
     expect(((await json<{ message: string }>(r)).message)).toMatch(/denied/);
+  });
+});
+
+describe("dead-lettering exhausted escalations", () => {
+  /** Two escalation steps (60 s and 120 s, so the queue holds the real jobs past the test). */
+  async function escalation(handle: string, policy: Record<string, unknown>) {
+    const a = await bootstrap(handle, 5);
+    const topic = `@${handle}/alarm`;
+    const dlq = `@${handle}/dlq`;
+    await publish(dlq, "init", auth(a.token));
+    await publish(topic, "init", auth(a.token));
+    expect((await putPolicy(a.token, topic, { dead_letter: dlq, ...policy })).status).toBe(200);
+    const steps: { sub: string; ep: string; after: number }[] = [];
+    for (const after of [60, 120]) {
+      const ep = await json<{ id: string }>(await SELF.fetch(`${BASE}/v1/endpoints`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ kind: "webhook", address: `https://hooks.example.com/${handle}/${after}` }) }));
+      const sub = await json<{ id: string }>(await SELF.fetch(`${BASE}/v1/subscriptions`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ topic, endpoint_id: ep.id, after_s: after }) }));
+      steps.push({ sub: sub.id, ep: ep.id, after });
+    }
+    const msg = await json<{ id: string }>(await publish(topic, "smoke", auth(a.token, { "X-Priority": "5" })));
+    const run = async (i: number) => processJob({
+      topic, owner: a.account_id, message: { topic, id: msg.id, message: "smoke", priority: 5 },
+      sub: { id: steps[i]!.sub, transport: "webhook", endpoint: steps[i]!.ep, after_s: steps[i]!.after },
+      reservation: { ref: await reserve(E, a.account_id, 5000), micros: 5000 }, attempt: 0,
+    }, E);
+    const deadLetters = async () => (await pollAll(a.token, dlq)).filter((m) => (m.tags as string[] | undefined)?.includes("dead-letter"));
+    return { a, topic, msg, run, deadLetters };
+  }
+
+  it("dead-letters once when every step ran and nobody acked", async () => {
+    const t = await escalation("dlunack", { dead_letter_on: ["unacknowledged"] });
+    stubProviders(200);
+    expect(await t.run(0)).toBe("delivered");
+    expect(await t.deadLetters()).toHaveLength(0);
+    expect(await t.run(1)).toBe("delivered");
+    const [dl, ...rest] = await t.deadLetters();
+    expect(rest).toHaveLength(0);
+    expect(dl).toMatchObject({ title: "No acknowledgement", tags: ["dead-letter", "unacknowledged"] });
+    const body = JSON.parse(dl!.message as string);
+    expect(body).toMatchObject({ topic: t.topic, id: t.msg.id, reason: "unacknowledged", steps: 2, delivered: 2, suppressed: 0 });
+    expect(body.subscription).toBeUndefined();
+    // More trace events for the message don't dead-letter it again.
+    await topicStub(E, t.topic).recordDelivery(t.msg.id, { result: "note" });
+    expect(await t.deadLetters()).toHaveLength(1);
+    const trace = await json<{ delivery: { state: string } }>(await SELF.fetch(`${BASE}/v1/traces/${t.msg.id}?topic=${t.topic}`, { headers: auth(t.a.token) }));
+    expect(trace.delivery.state).toBe("unacknowledged");
+  });
+
+  it("doesn't dead-letter an escalation acked before its last step", async () => {
+    const t = await escalation("dlacked", { dead_letter_on: ["unacknowledged"] });
+    stubProviders(200);
+    expect(await t.run(0)).toBe("delivered");
+    expect((await SELF.fetch(`${BASE}/v1/ack`, { method: "POST", headers: auth(t.a.token), body: JSON.stringify({ topic: t.topic, id: t.msg.id }) })).status).toBe(200);
+    expect(await t.run(1)).toBe("skipped");
+    expect(await t.deadLetters()).toHaveLength(0);
+  });
+
+  it("leaves exhausted escalations alone unless unacknowledged is chosen", async () => {
+    const t = await escalation("dlunackoff", {});
+    stubProviders(200);
+    expect(await t.run(0)).toBe("delivered");
+    expect(await t.run(1)).toBe("delivered");
+    expect(await t.deadLetters()).toHaveLength(0);
+  });
+
+  it("counts only delivery outcomes in the delivery state", () => {
+    const plan = [{ subscriber: "s", transport: "webhook" as const, sku: "deliver_webhook", cost_micros: 5, after_s: 0 }];
+    const events = [{ sub: "s", result: "failed" }, { sub: "s", result: "dead-lettered" }, { sub: "s", result: "redelivery queued" }];
+    expect(deliveryState({ plan, events }, false)).toMatchObject({ state: "undelivered", failed: 1, pending: 0 });
+    expect(deliveryState({ plan, events: [...events, { sub: "s", result: "delivered" }] }, false)).toMatchObject({ state: "unacknowledged", delivered: 1 });
   });
 });

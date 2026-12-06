@@ -36,9 +36,14 @@ const LIVE_TRANSPORTS = new Set(["ws", "sse", "poll"]);
 
 interface TraceRecord {
   plan?: PlannedDelivery[];
-  events?: { sub?: string; transport?: string; result?: string }[];
+  events?: { sub?: string; transport?: string; result?: string; [k: string]: unknown }[];
   [k: string]: unknown;
 }
+
+const isOutcome = (r: string) => r === "delivered" || r === "failed" || r === "retrying" || r === "not sent" || r.startsWith("skipped");
+
+/** The plan has a step that waits for an ack (`after_s`): an escalation that can run out. */
+const isEscalation = (t: TraceRecord) => (t.plan ?? []).some((d) => !LIVE_TRANSPORTS.has(d.transport) && d.after_s > 0);
 
 export type DeliveryStateName = "acknowledged" | "pending" | "unacknowledged" | "undelivered";
 
@@ -52,7 +57,8 @@ export type DeliveryStateName = "acknowledged" | "pending" | "unacknowledged" | 
 export function deliveryState(t: TraceRecord, acked: boolean): { state: DeliveryStateName; delivered: number; pending: number; failed: number; skipped: number; not_sent: number } {
   const plan = t.plan ?? [];
   const last = new Map<string, string>();
-  for (const e of t.events ?? []) if (e.sub && e.result) last.set(e.sub, e.result);
+  // Only delivery outcomes count: notes such as "dead-lettered" or "redelivery queued" don't.
+  for (const e of t.events ?? []) if (e.sub && e.result && isOutcome(e.result)) last.set(e.sub, e.result);
   let delivered = 0, pending = 0, failed = 0, skipped = 0, notSent = 0;
   for (const d of plan) {
     if (LIVE_TRANSPORTS.has(d.transport)) { delivered++; continue; }
@@ -78,12 +84,16 @@ const PAID_PHONE: ReadonlySet<string> = new Set(["sms", "voice", "whatsapp"]);
 export interface DeadLetterInfo {
   id: string;
   ref: string;
-  sub: string;
-  endpoint: string;
-  transport: Transport;
   reason: DeadLetterReason;
+  /** The one delivery that failed (absent for `unacknowledged`, which is about the whole message). */
+  sub?: string;
+  endpoint?: string;
+  transport?: Transport;
   error?: string;
   attempts?: number;
+  /** `unacknowledged`: how many steps the plan had and how many reached someone. */
+  steps?: number;
+  delivered?: number;
 }
 const RENT_FLUSH_MICROS = 30;
 const KEEPALIVE_MS = 45_000;
@@ -917,7 +927,7 @@ export class TopicDO extends DurableObject<Env> {
       providerCostMicros: estimatedCostMicros("publish") + estimatedCostMicros("deliver_live", livePlanned.length),
       units: 1 + livePlanned.length,
     });
-    this.trace(idKey, { published: nowMs, plan: plan.deliveries, dropped: plan.dropped, cost_micros: { publish: publishPrice, live: liveCost, queued: queuedCost, retention_nanos: retentionNanos }, publisher: caller.tokenId ?? caller.deviceId ?? caller.accountId ?? "anonymous", ...(input.transformed ? { transform: input.transformed } : {}) }, traceUntil);
+    this.trace(idKey, { published: nowMs, plan: plan.deliveries, dropped: plan.dropped, cost_micros: { publish: publishPrice, live: liveCost, queued: queuedCost, retention_nanos: retentionNanos }, publisher: caller.tokenId ?? caller.deviceId ?? caller.accountId ?? "anonymous", ...(input.transformed ? { transform: input.transformed } : {}), ...(input.deadLetter ? { dead_letter_event: true } : {}) }, traceUntil);
     await this.ensureAlarm();
     return { message: env, created_topic: created, duplicate: false, cost_micros: callerCost, plan: caller.accountId === meta.owner ? plan.deliveries : [], dry_run: false, store_until: storeUntil, ...(purged.length ? { purged } : {}) };
   }
@@ -975,9 +985,19 @@ export class TopicDO extends DurableObject<Env> {
     const key = id.toUpperCase();
     const prev = this.sql.exec<{ json: string; expires: number }>("SELECT json, expires FROM traces WHERE id = ?", key).toArray()[0];
     if (!prev) return;
-    const t = JSON.parse(prev.json);
+    const t = JSON.parse(prev.json) as TraceRecord;
     (t.events ??= []).push({ at: Date.now(), ...event });
+    // An escalation that just ran out with nobody acknowledging: dead-letter it once, if asked to.
+    const policy = this.meta?.policy;
+    const unacked = !t.unacked_dead_letter && !t.dead_letter_event && !!policy?.dead_letter && (policy.dead_letter_on ?? ["failed"]).includes("unacknowledged")
+      && isEscalation(t) && deliveryState(t, this.sql.exec("SELECT 1 FROM acks WHERE id = ?", key).toArray().length > 0).state === "unacknowledged";
+    if (unacked) t.unacked_dead_letter = true;
     this.sql.exec("UPDATE traces SET json = ? WHERE id = ?", JSON.stringify(t), key);
+    if (unacked) {
+      const s = deliveryState(t, false);
+      // Awaited, like a failed delivery's: the flag above is already stored, so this runs once.
+      await this.deadLetter({ id: key, ref: `unacked:${key}`, reason: "unacknowledged", steps: (t.plan ?? []).length, delivered: s.delivered });
+    }
   }
 
   async getTrace(id: string, caller: Caller): Promise<RpcResult<Record<string, unknown> | null>> {
@@ -1041,7 +1061,7 @@ export class TopicDO extends DurableObject<Env> {
     if (!meta || !target || !(meta.policy.dead_letter_on ?? ["failed"]).includes(d.reason)) return;
     const hour = Math.floor(Date.now() / 3_600_000);
     const cap = meta.policy.dead_letter_per_hour ?? DEFAULT_DEAD_LETTER_PER_HOUR;
-    const key = `dead_letter:${d.sub}`;
+    const key = `dead_letter:${d.sub ?? d.reason}`;
     const st = this.kvGet<{ hour: number; n: number; suppressed: number }>(key) ?? { hour, n: 0, suppressed: 0 };
     if (st.hour !== hour) Object.assign(st, { hour, n: 0 });
     if (st.n >= cap) {
@@ -1063,11 +1083,14 @@ export class TopicDO extends DurableObject<Env> {
       return;
     }
     const body = {
-      topic: meta.name, id: d.id, subscription: d.sub, endpoint: d.endpoint, transport: d.transport, reason: d.reason,
-      ...(d.error ? { error: d.error.slice(0, 500) } : {}), ...(d.attempts !== undefined ? { attempts: d.attempts } : {}), suppressed,
+      topic: meta.name, id: d.id, ...(d.sub ? { subscription: d.sub, endpoint: d.endpoint, transport: d.transport } : {}), reason: d.reason,
+      ...(d.error ? { error: d.error.slice(0, 500) } : {}), ...(d.attempts !== undefined ? { attempts: d.attempts } : {}),
+      ...(d.steps !== undefined ? { steps: d.steps, delivered: d.delivered } : {}), suppressed,
     };
+    const title = d.reason === "unacknowledged" ? "No acknowledgement" : `${d.reason === "failed" ? "Delivery failed" : "Not sent"}: ${d.transport}`;
+    const tags = d.transport ? ["dead-letter", d.reason, d.transport] : ["dead-letter", d.reason];
     const r = await stub.publish({
-      envelope: { topic: target, title: `${d.reason === "failed" ? "Delivery failed" : "Not sent"}: ${d.transport}`, message: JSON.stringify(body), tags: ["dead-letter", d.reason, d.transport], content_type: "application/json" } as Envelope,
+      envelope: { topic: target, title, message: JSON.stringify(body), tags, content_type: "application/json" } as Envelope,
       caller: { accountId: meta.owner, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null },
       autoCreateOwner: null, idempotencyKey: `dl:${d.ref}`, bodyHash: `dl:${d.ref}`, dryRun: false,
       route: { mode: "any", maxCost: null, deny: [], allow: null }, deadLetter: true,

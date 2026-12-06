@@ -4,7 +4,7 @@
 > rules: the owner pays and owns the topology, policies intersect, every message has a trace, and
 > signed or encrypted messages are never altered.
 
-Status: **phases 1–2 built** (any-of tag filters, dead-letter topics); phases 3–4 planned. This file holds the design, its decisions (cited as **[R n]**)
+Status: **phases 1–3 built** (any-of tag filters, dead-letter topics, exhausted escalations); phase 4 planned. This file holds the design, its decisions (cited as **[R n]**)
 and the phases of work (§5). The comparison that led here is in the
 [options doc](https://claude.ai/artifact/PgCG3TZGX5fGPEo85EAoCM). This plan narrows it in two places:
 dead-letter events are thin (**[R5]**), and replay is a redeliver call, not a republish (**[R7]**).
@@ -123,7 +123,7 @@ their subscribe calls only if they already expose `tags`.
 | Failure hook | `delivery/consumer.ts` permanent branch, beside `stageSiteEvent(... "endpoint.failed")` | call `topic.deadLetter(...)` unless `job.dl` |
 | Topic DO | `durable/topic.ts` | new RPC `deadLetter(msgId, sub, reason, error, attempts)`: the hourly counter, then `topicStub(dl).publish(...)`; add to `TopicRpc` |
 | Redeliver | `app.ts` (route), `durable/topic.ts` (`redeliver` RPC that rebuilds one job, reusing the reservation code in `publishInner`) | new endpoint |
-| Exhausted escalation (phase 3) | `durable/topic.ts` `recordDelivery` | after recording, if the state moved from `pending` to `unacknowledged` and no ack, dead-letter once (a `dl_sent` row per message id) |
+| Exhausted escalation (phase 3) | `durable/topic.ts` `recordDelivery` | after recording, if the plan has an `after_s` step and the state is now `unacknowledged`, dead-letter once (an `unacked_dead_letter` flag in the trace); `deliveryState` counts only delivery outcomes, not notes |
 | Spec | `spec/openapi.yaml` (`TopicPolicy`, `/v1/redeliver`); `spec/README.md` covers the protocol only, so it is unchanged | document |
 | Console | `console.js` policy form | dead-letter topic, reasons, cap |
 | Docs | `docs/alerts.md` (new "Dead letters" section with a replay recipe), `docs/tokens.md#topic-policies`, `docs/concepts.md` routing paragraph, a `docs/samples/curl/dead-letter.sh` sample (CI runs samples) | document |
@@ -227,7 +227,7 @@ dead-letters.
 |---|---|---|
 | 1 | Any-of tag filters (§2): **built** | — |
 | 2 | Dead-letter topics for `failed` and `not_sent`, flood cap, redeliver (§3): **built** | 1 (docs only) |
-| 3 | Dead-lettering exhausted escalations (`unacknowledged`) | 2 |
+| 3 | Dead-lettering exhausted escalations (`unacknowledged`): **built** | 2 |
 | 4 | Topic forwarding (§4) | 2 |
 
 Every phase adds an entry to [CHANGELOG.md](CHANGELOG.md) and updates the status table in

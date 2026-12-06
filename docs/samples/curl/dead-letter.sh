@@ -16,9 +16,9 @@ curl -sS "${AUTH[@]}" -X PUT \
 curl -sS "${AUTH[@]}" -d "{\"topic\":\"@me/dlq\",\"endpoint_id\":\"$EMAIL_ENDPOINT\",\"filter\":{\"tags_any\":[\"webhook\",\"slack\"]}}" \
   "$SUBETHA_URL/v1/subscriptions"
 
-# Each dead letter's message is JSON: the topic, the original id, the subscription, the reason and
-# the last error. Replay every one still waiting:
-curl -sS -H "Authorization: Bearer $SUBETHA_TOKEN" "$SUBETHA_URL/@me/dlq/json?poll=1&tags=dead-letter" |
+# Each dead letter's message is JSON: the topic, the original id, the reason and, for a failed
+# delivery, the subscription and the last error. Replay the failed ones still waiting:
+curl -sS -H "Authorization: Bearer $SUBETHA_TOKEN" "$SUBETHA_URL/@me/dlq/json?poll=1&tags=dead-letter,failed" |
   jq -c '.message | fromjson | {topic, id, subscription}' |
   while read -r body; do
     curl -sS "${AUTH[@]}" -d "$body" "$SUBETHA_URL/v1/redeliver"
