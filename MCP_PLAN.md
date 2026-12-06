@@ -123,6 +123,9 @@ client's double refresh against staging DBA.
 
 ## Phase 2: A shared protocol layer, and 2026-07-28 with compatibility
 
+**Status (2026-12-05): done.** `@subetha/sdk/mcp` serves both servers. Not done: OpenTelemetry
+`traceparent` passthrough, and the conformance suite in CI (none published for 2026-07-28 yet).
+
 Both servers hand-roll JSON-RPC dispatch, and every feature below would otherwise be written twice.
 Put the shared part in `sdk/js/src/mcp/server.ts` (the Worker already imports `@subetha/sdk`):
 version negotiation, dispatch, result wrapping, errors, cache hints, and the elicitation and task

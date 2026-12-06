@@ -9,6 +9,12 @@ prepaid, capped billing as everything else.
 SubEtha runs a remote [Model Context Protocol](https://modelcontextprotocol.io) server at
 **`https://subetha.us/mcp`** (Streamable HTTP, JSON responses). Authenticate with a bearer token.
 
+It speaks MCP **2026-07-28** (stateless: each request carries its protocol version and the
+client's capabilities in `_meta`, `server/discover` describes the server, and the
+`MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers must match the body) and the
+`initialize`-based versions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05, on the same URL.
+2026-07-28 results carry `resultType`, cache hints (`ttlMs`, `cacheScope`) and `serverInfo`.
+
 | Tool | What it does |
 |---|---|
 | `publish` | Publish a message (`topic`, `message`, and optionally `title`, `priority`, `tags`, `click`, `route_mode`, `max_cost_usd`, `idempotency_key`). Returns the stored message. |

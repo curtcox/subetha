@@ -1,0 +1,66 @@
+// /mcp speaks MCP 2026-07-28 (stateless, server/discover, header checks, result wrapping) beside the
+// initialize-based versions (MCP_PLAN.md phase 2). The protocol layer itself is unit-tested in
+// sdk/js/test/mcp-server.test.ts; this checks it end to end through the Worker.
+import { SELF } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { auth, BASE, bootstrap, publish } from "./helpers.ts";
+
+type Rpc = { result?: Record<string, any>; error?: { code: number; message: string; data?: any } };
+const META = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}, "io.modelcontextprotocol/clientInfo": { name: "test", version: "1" } };
+const NAMED: Record<string, string> = { "tools/call": "name", "resources/read": "uri", "prompts/get": "name" };
+
+/** A 2026-07-28 request: _meta in the body and the matching headers (unless `headers` overrides them). */
+async function modern(token: string, method: string, params: Record<string, unknown> = {}, headers: Record<string, string> = {}) {
+  const name = NAMED[method] ? String(params[NAMED[method]!]) : undefined;
+  const r = await SELF.fetch(`${BASE}/mcp`, {
+    method: "POST",
+    headers: auth(token, { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2026-07-28", "mcp-method": method, ...(name !== undefined ? { "mcp-name": name } : {}), ...headers }),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 7, method, params: { ...params, _meta: META } }),
+  });
+  return { status: r.status, body: (await r.json()) as Rpc };
+}
+
+describe("MCP 2026-07-28 on /mcp", () => {
+  it("answers server/discover and stateless calls with resultType, cache hints and serverInfo", async () => {
+    const a = await bootstrap("mcpmodern");
+    const discover = await modern(a.token, "server/discover");
+    expect(discover.status).toBe(200);
+    expect(discover.body.result).toMatchObject({
+      resultType: "complete", supportedVersions: expect.arrayContaining(["2026-07-28", "2025-11-25", "2025-06-18"]),
+      capabilities: { tools: { listChanged: false }, resources: { listChanged: false } }, instructions: expect.stringContaining("publish"),
+      cacheScope: "private", ttlMs: expect.any(Number), _meta: { "io.modelcontextprotocol/serverInfo": { name: "subetha", title: "SubEtha", version: expect.any(String) } },
+    });
+    const tools = await modern(a.token, "tools/list");
+    expect(tools.body.result).toMatchObject({ resultType: "complete", cacheScope: "private", ttlMs: 60_000 });
+    expect(tools.body.result!.tools.map((t: { name: string }) => t.name)).toContain("publish");
+    expect((await publish("@mcpmodern/x", "hello modern", auth(a.token))).status).toBe(200);
+    const polled = await modern(a.token, "tools/call", { name: "poll", arguments: { topic: "@mcpmodern/x" } });
+    expect(polled.body.result).toMatchObject({ resultType: "complete", isError: false, structuredContent: { messages: [{ message: "hello modern" }] } });
+    expect(polled.body.result).not.toHaveProperty("ttlMs");
+    const templates = await modern(a.token, "resources/templates/list");
+    expect(templates.body.result).toMatchObject({ cacheScope: "public" });
+  });
+
+  it("refuses mismatched headers and unknown versions with 400, unknown methods with 404, and missing resources with -32602", async () => {
+    const a = await bootstrap("mcpstrict");
+    const mismatch = await modern(a.token, "tools/call", { name: "poll", arguments: { topic: "@mcpstrict/x" } }, { "mcp-name": "publish" });
+    expect([mismatch.status, mismatch.body.error?.code]).toEqual([400, -32020]);
+    const noVersionHeader = await modern(a.token, "tools/list", {}, { "mcp-protocol-version": "2025-06-18" });
+    expect([noVersionHeader.status, noVersionHeader.body.error?.code]).toEqual([400, -32020]);
+    const r = await SELF.fetch(`${BASE}/mcp`, { method: "POST", headers: auth(a.token, { "content-type": "application/json" }), body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: { _meta: { ...META, "io.modelcontextprotocol/protocolVersion": "2030-01-01" } } }) });
+    expect(r.status).toBe(400);
+    expect(await r.json()).toMatchObject({ error: { code: -32022, data: { requested: "2030-01-01", supported: expect.arrayContaining(["2026-07-28"]) } } });
+    const unknown = await modern(a.token, "frobnicate/now");
+    expect([unknown.status, unknown.body.error?.code]).toEqual([404, -32601]);
+    const missing = await modern(a.token, "resources/read", { uri: "subetha-chat://nowhere/nothing" });
+    expect(missing.body.error).toMatchObject({ code: -32602, data: { uri: "subetha-chat://nowhere/nothing" } });
+  });
+
+  it("still serves initialize-based clients as before", async () => {
+    const a = await bootstrap("mcplegacy");
+    const r = await SELF.fetch(`${BASE}/mcp`, { method: "POST", headers: auth(a.token, { "content-type": "application/json" }), body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {} } }) });
+    const init = (await r.json()) as Rpc;
+    expect(init.result).toMatchObject({ protocolVersion: "2025-11-25", serverInfo: { name: "subetha" } });
+    expect(init.result).not.toHaveProperty("resultType");
+  });
+});

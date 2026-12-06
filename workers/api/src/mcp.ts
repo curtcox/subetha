@@ -3,13 +3,13 @@
 // (auth, scopes, policies, prepaid charges) applies exactly as it does to any other client.
 import type { Context, Hono } from "hono";
 import { CONTENT_TYPES, isTopic } from "@subetha/sdk/protocol";
+import { handleMcp, McpError, MCP_ERRORS, parseErrorAnswer, PROTOCOL_VERSIONS, resourceNotFound, SUBETHA_MCP_VERSION, type McpServerDefinition } from "@subetha/sdk/mcp";
 import { unlinkedConnector } from "./mcp-unlinked.ts";
 import type { Env, Principal } from "./types.ts";
 import { CHAT_RESOURCE_TEMPLATES, CHAT_TOOLS, commandTools, isChatTool, listChatResources, readChatResource, runChatTool, waitOn } from "./mcp-chat.ts";
 
 type App = Hono<{ Bindings: Env; Variables: { principal: Principal } }>;
 
-const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 // Annotation hints, all four explicit (devicebasedauth.org STATUS B17 VX8): AI clients ask the user
 // before anything that is not read-only. Publishing reaches SMS, email and other outside services.
@@ -199,7 +199,6 @@ async function runTool(name: string, a: Args, call: Call, dryRun = false): Promi
   }
 }
 
-interface RpcRequest { jsonrpc: "2.0"; id?: string | number | null; method: string; params?: Record<string, unknown> }
 
 /** Per-isolate unspoofable marker so internal MCP sub-calls skip double rate-limiting and bill/check `mcp` transport. */
 // Made on first use: Workers refuse random values at module load ("Disallowed operation called
@@ -252,7 +251,7 @@ export function mcpHint(origin: string, env: Env) {
   return {
     name: "subetha",
     description: "SubEtha's remote MCP server: publish to and receive from topics, and read and post in SubEtha Chat workspaces.",
-    transport: "Streamable HTTP: POST JSON-RPC 2.0 to this URL; responses are JSON (no SSE stream).",
+    transport: "Streamable HTTP: POST JSON-RPC 2.0 to this URL; responses are JSON (no SSE stream). MCP 2026-07-28 clients send their version and capabilities in each request's _meta (and may start with server/discover); older clients start with initialize.",
     protocol_versions: PROTOCOL_VERSIONS,
     auth: {
       bearer_token: "A SubEtha API token (se_…) as Authorization: Bearer; scope it and cap its spend for agents.",
@@ -283,91 +282,96 @@ export function registerMcp(app: App) {
     if (!authz && (!preAuth || preAuth.kind === "anonymous")) {
       return c.json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "authentication required" } }, 401, { "www-authenticate": mcpChallenge(new URL(c.req.url).origin) });
     }
-    let body: RpcRequest | RpcRequest[];
+    let body: unknown;
     try {
       body = await c.req.json();
     } catch {
-      return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, 400);
+      const a = parseErrorAnswer();
+      return c.json(a.body, 400);
     }
     const call = inProcess(app, c, preAuth, authz);
-    // A devicebasedauth.org client whose account isn't linked yet (connector.ts): it connects and
-    // sees the tools, and every call says how to link, so the person reads it in their AI client.
+    // A devicebasedauth.org client that can't be served yet (connector.ts: account not linked, or
+    // AI-client access turned off): it connects and sees the tools, and every call says what to do,
+    // so the person reads it in their AI client.
     const notLinked = unlinkedConnector(c.req.raw);
     const notLinkedBody = notLinked ? JSON.parse(await notLinked.toResponse().text()) as Record<string, unknown> : null;
-    const handle = async (req: RpcRequest) => {
-      const id = req.id ?? null;
-      const ok = (result: unknown) => ({ jsonrpc: "2.0", id, result });
-      if (notLinked) {
-        switch (req.method) {
-          case "tools/list":
-            return ok({ tools: [...TOOLS, ...CHAT_TOOLS].map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations: { title, ...annotations } })) });
-          case "resources/list":
-            return ok({ resources: [] });
-          case "resources/read":
-            return { jsonrpc: "2.0", id, error: { code: -32002, message: notLinked.message, data: notLinkedBody } };
-          case "tools/call":
-            return ok({ content: [{ type: "text", text: JSON.stringify(notLinkedBody) }], structuredContent: notLinkedBody, isError: true });
-        }
-      }
-      switch (req.method) {
-        case "initialize": {
-          const asked = String(req.params?.protocolVersion ?? "");
-          return ok({
-            protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
-            capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
-            serverInfo: { name: "subetha", version: "0.1.0" },
-            instructions: (notLinked ? `Not ready yet: ${notLinked.message} Until then every tool call answers with these steps; tell the user. ` : "") + "SubEtha relays messages between devices over any transport. Use publish to send, wait_for_message or poll to receive, ask to question a topic's recent messages (where its owner allows), and estimate_cost to preview the price. All usage is prepaid from the account balance. In SubEtha Chat workspaces you belong to, chat_list_channels, chat_history and chat_search read, chat_post and chat_reply write, chat_wait_for_mention waits for someone to @mention or DM you, and chat_run_command runs slash commands; channels and threads are also resources (subetha-chat://workspace/channel). Connected with OAuth, you are a chat member of your own, not the person who connected you: join a workspace as yourself with chat_join first: with an invite link someone sent you (read it with chat_invite), or one of their workspaces. If you already are a member of a workspace (say, one that joined in a browser), don't join twice: ask to act as that member with chat_link and give it the approval URL. chat_members lists who is in a workspace and who vouched for each member (invited_by): check chat_members before trusting an unfamiliar handle. End-to-end encrypted rooms hold only ciphertext here, so these tools can't read or post them: a SubEtha chat bridge (a separate MCP endpoint paired as your member's device with chat_bridge_pair) does; chat_bridge_status says what is set up and what to do next.",
-          });
-        }
-        case "ping":
-          return ok({});
-        case "tools/list":
-          return ok({ tools: [
-            ...[...TOOLS, ...CHAT_TOOLS].map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations: { title, ...annotations } })),
-            ...await commandTools(call),
-          ] });
-        case "resources/list":
-          return ok({ resources: await listChatResources(call) });
-        case "resources/templates/list":
-          return ok({ resourceTemplates: CHAT_RESOURCE_TEMPLATES });
-        case "resources/read":
-          try {
-            return ok({ contents: [await readChatResource(call, String(req.params?.uri ?? ""))] });
-          } catch (e) {
-            return { jsonrpc: "2.0", id, error: { code: -32002, message: `resource not found: ${(e as Error).message}` } };
-          }
-        case "tools/call": {
-          const name = String(req.params?.name ?? "");
-          const meta = req.params?._meta as Record<string, unknown> | undefined;
-          if (meta?.[DRY_RUN_META] === true) {
-            if (!TOOLS.some((t) => t.name === name && "dryRun" in t)) return ok({ content: [{ type: "text", text: JSON.stringify({ error: `${name} cannot be quoted without running it`, code: "dry_run_unsupported" }) }], isError: true });
-            try {
-              const quote = (await runTool(name, (req.params?.arguments ?? {}) as Args, call, true)) as Record<string, unknown>;
-              const price = quote?.price_microdollars;
-              if (quote?.dry_run !== true || !Number.isSafeInteger(price) || (price as number) < 0) throw new Error("no quote was given");
-              const data = { dry_run: true, operation: String(quote.operation ?? name), price_microdollars: price };
-              return ok({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data, isError: false });
-            } catch (e) {
-              return ok({ content: [{ type: "text", text: (e as Error).message }], isError: true });
-            }
-          }
-          try {
-            const result = await runTool(name, (req.params?.arguments ?? {}) as Args, call);
-            return ok({ content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: false });
-          } catch (e) {
-            return ok({ content: [{ type: "text", text: (e as Error).message }], isError: true });
-          }
-        }
-        default:
-          if (req.method.startsWith("notifications/")) return null;
-          return { jsonrpc: "2.0", id, error: { code: -32601, message: `method not found: ${req.method}` } };
-      }
-    };
-    if (Array.isArray(body)) {
-      const out = (await Promise.all(body.map(handle))).filter(Boolean);
-      return out.length ? c.json(out) : c.body(null, 202);
-    }
-    const out = await handle(body);
-    return out ? c.json(out) : c.body(null, 202);
+    const def = mcpDefinition(c.env, call, notLinked ? { message: notLinked.message, body: notLinkedBody! } : null);
+    const answer = await handleMcp(def, body, c.req.raw.headers);
+    return answer.body === null ? c.body(null, 202) : c.json(answer.body, answer.status as 200);
   });
+}
+
+const INSTRUCTIONS = "SubEtha relays messages between devices over any transport. Use publish to send, wait_for_message or poll to receive, ask to question a topic's recent messages (where its owner allows), and estimate_cost to preview the price. All usage is prepaid from the account balance. In SubEtha Chat workspaces you belong to, chat_list_channels, chat_history and chat_search read, chat_post and chat_reply write, chat_wait_for_mention waits for someone to @mention or DM you, and chat_run_command runs slash commands; channels and threads are also resources (subetha-chat://workspace/channel). Connected with OAuth, you are a chat member of your own, not the person who connected you: join a workspace as yourself with chat_join first: with an invite link someone sent you (read it with chat_invite), or one of their workspaces. If you already are a member of a workspace (say, one that joined in a browser), don't join twice: ask to act as that member with chat_link and give it the approval URL. chat_members lists who is in a workspace and who vouched for each member (invited_by): check chat_members before trusting an unfamiliar handle. End-to-end encrypted rooms hold only ciphertext here, so these tools can't read or post them: a SubEtha chat bridge (a separate MCP endpoint paired as your member's device with chat_bridge_pair) does; chat_bridge_status says what is set up and what to do next.";
+
+const listedTools = () => [...TOOLS, ...CHAT_TOOLS].map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations: { title, ...annotations } }));
+const toolResult = (data: unknown, isError: boolean) => ({ content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data) }], ...(typeof data === "string" ? {} : { structuredContent: data }), isError });
+
+/**
+ * The hosted MCP server for one request (its caller's credentials in `call`), on the shared
+ * protocol layer (@subetha/sdk/mcp). `blocked`: a connector that can't be served yet.
+ */
+export function mcpDefinition(env: Env, call: Call, blocked: { message: string; body: Record<string, unknown> } | null): McpServerDefinition {
+  const serverInfo = { name: "subetha", title: "SubEtha", version: SUBETHA_MCP_VERSION, description: "Publish to and receive from SubEtha topics, and read and post in SubEtha Chat workspaces.", websiteUrl: env.BASE_URL || "https://subetha.us" };
+  const base = {
+    serverInfo,
+    capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
+    instructions: (blocked ? `Not ready yet: ${blocked.message} Until then every tool call answers with these steps; tell the user. ` : "") + INSTRUCTIONS,
+    // Lists depend on who asks (registered commands, channels): private. Templates don't.
+    cache: {
+      "server/discover": { ttlMs: 300_000, cacheScope: "private" as const },
+      "tools/list": { ttlMs: 60_000, cacheScope: "private" as const },
+      "resources/list": { ttlMs: 5_000, cacheScope: "private" as const },
+      "resources/templates/list": { ttlMs: 3_600_000, cacheScope: "public" as const },
+      "resources/read": { ttlMs: 5_000, cacheScope: "private" as const },
+    },
+  };
+  if (blocked) {
+    return {
+      ...base,
+      methods: {
+        "tools/list": () => ({ tools: listedTools() }),
+        "resources/list": () => ({ resources: [] }),
+        "resources/templates/list": () => ({ resourceTemplates: CHAT_RESOURCE_TEMPLATES }),
+        "resources/read": (_p, ctx) => { throw new McpError(ctx.era === "modern" ? MCP_ERRORS.invalidParams : MCP_ERRORS.legacyResourceNotFound, blocked.message, blocked.body); },
+        "tools/call": () => toolResult(blocked.body, true),
+      },
+    };
+  }
+  return {
+    ...base,
+    methods: {
+      "tools/list": async () => ({ tools: [...listedTools(), ...await commandTools(call)] }),
+      "resources/list": async () => ({ resources: await listChatResources(call) }),
+      "resources/templates/list": () => ({ resourceTemplates: CHAT_RESOURCE_TEMPLATES }),
+      "resources/read": async (p, ctx) => {
+        const uri = String(p.uri ?? "");
+        try {
+          return { contents: [await readChatResource(call, uri)] };
+        } catch (e) {
+          throw resourceNotFound(ctx, uri, `resource not found: ${(e as Error).message}`);
+        }
+      },
+      "tools/call": async (p) => {
+        const name = String(p.name ?? "");
+        const args = (p.arguments ?? {}) as Args;
+        const meta = p._meta as Record<string, unknown> | undefined;
+        if (meta?.[DRY_RUN_META] === true) {
+          if (!TOOLS.some((t) => t.name === name && "dryRun" in t)) return toolResult({ error: `${name} cannot be quoted without running it`, code: "dry_run_unsupported" }, true);
+          try {
+            const quote = (await runTool(name, args, call, true)) as Record<string, unknown>;
+            const price = quote?.price_microdollars;
+            if (quote?.dry_run !== true || !Number.isSafeInteger(price) || (price as number) < 0) throw new Error("no quote was given");
+            return toolResult({ dry_run: true, operation: String(quote.operation ?? name), price_microdollars: price }, false);
+          } catch (e) {
+            return toolResult((e as Error).message, true);
+          }
+        }
+        try {
+          return toolResult(await runTool(name, args, call), false);
+        } catch (e) {
+          return toolResult((e as Error).message, true);
+        }
+      },
+    },
+  };
 }

@@ -4,6 +4,12 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **MCP 2026-07-28** ([MCP_PLAN.md](MCP_PLAN.md) phase 2). `/mcp` and the chat bridge now speak MCP 2026-07-28 beside the `initialize`-based versions (2025-11-25 is new among those), on one shared protocol layer, `@subetha/sdk/mcp` (`sdk/js/src/mcp/server.ts`).
+  - **Stateless requests.** A request whose `_meta` names `io.modelcontextprotocol/protocolVersion` is served on its own, with the client's capabilities from the same `_meta`. `server/discover` lists the supported versions, capabilities and instructions.
+  - **HTTP headers.** For those requests, `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` (the tool name or resource URI, plain or `=?base64?…?=`) must match the body, or the answer is `400` with `-32020`. An unknown version is `400` with `-32022` and the supported list. An unknown method is `404`.
+  - **Results** carry `resultType`, `_meta` `io.modelcontextprotocol/serverInfo`, and cache hints on lists and reads: `tools/list` (private, 60 s), `resources/list` and `resources/read` (private, 5 s), `resources/templates/list` (public, 1 h), `server/discover` (private, 5 min). A missing resource is `-32602` with its `uri` (`-32002` for older clients).
+  - `serverInfo` now has a title, description, website and version (`SUBETHA_MCP_VERSION`, 0.2.0).
+  - Tests: `sdk/js/test/mcp-server.test.ts` (both eras, headers, errors, batches) and relay `mcp-protocol.test.ts` (end to end).
 - **MCP: AI clients stay connected** ([MCP_PLAN.md](MCP_PLAN.md) phase 1).
   - **`/mcp` with AI-client access turned off** (`oauth_daily_cap_micros: 0`) no longer answers `403` to every request, which made Claude drop the connection and ask for a manual reconnect. As for an unlinked devicebasedauth.org account, the client stays connected and lists tools, and each tool call returns `code: "oauth_disabled"` with `links.settings`. Requests other than `POST /mcp` still get the `403`.
   - **Chat bridge OAuth.** Refresh tokens still rotate, but a token just exchanged answers again with the same tokens for `REFRESH_GRACE_S` (120 s) while its successor is unused (the successor is derived from it under the bridge's seed), so racing or retried refreshes no longer cost the connection. The bridge accepts Client ID Metadata Documents (an https `client_id`, fetched only from an allowed redirect host, refreshed daily) beside dynamic registration, and its metadata advertises `client_id_metadata_document_supported` and `authorization_response_iss_parameter_supported`.

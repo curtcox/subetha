@@ -25,6 +25,7 @@ import type { Envelope } from "../protocol/envelope.ts";
 import { deviceKeyFromSeed, type DeviceKey } from "../protocol/sign.ts";
 import { chatBridgeProof, chatBridgeVerificationCode, isChatBridgeHosting, type ChatBridgeHosting } from "./bridge-pairing.ts";
 import { fetchCimd, isCimdClientId } from "./bridge-cimd.ts";
+import { handleMcp, parseErrorAnswer, SUBETHA_MCP_VERSION, type McpAnswer, type McpServerDefinition } from "../mcp/server.ts";
 import { ChatClient, type ChatMessage, type ChatRoom } from "./client.ts";
 import { ChatEncryption } from "./e2ee.ts";
 
@@ -635,9 +636,9 @@ export class ChatBridge {
       return json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "authentication required" } }, 401, { "www-authenticate": `Bearer resource_metadata="${this.origin}/.well-known/oauth-protected-resource"` });
     }
     let body: unknown;
-    try { body = await req.json(); } catch { return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, 400); }
-    const out = await this.dispatch(body);
-    return out ? json(out) : new Response(null, { status: 202 });
+    try { body = await req.json(); } catch { const a = parseErrorAnswer(); return json(a.body, a.status); }
+    const out = await this.dispatch(body, req.headers);
+    return out.body === null ? new Response(null, { status: 202 }) : json(out.body, out.status);
   }
 
   /**
@@ -647,45 +648,33 @@ export class ChatBridge {
    */
   async rpc(body: unknown): Promise<unknown> {
     await this.sync();
-    return this.dispatch(body);
+    return (await this.dispatch(body)).body;
   }
 
-  private async dispatch(body: unknown): Promise<unknown> {
-    if (body === null || typeof body !== "object") return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } };
-    const one = async (r: { id?: unknown; method?: string; params?: Record<string, unknown> }) => {
-      const id = r.id ?? null;
-      const ok = (result: unknown) => ({ jsonrpc: "2.0", id, result });
-      switch (r.method) {
-        case "initialize":
-          return ok({
-            protocolVersion: ["2025-06-18", "2025-03-26", "2024-11-05"].includes(String(r.params?.protocolVersion)) ? r.params!.protocolVersion : "2025-06-18",
-            capabilities: { tools: { listChanged: false } }, serverInfo: { name: "subetha-chat-bridge", version: "0.1.0" },
-            instructions: `This is a SubEtha chat bridge${this.local ? " running on your user's own device" : ""}: you act as @${this.state.handle} in the SubEtha Chat workspace @${this.state.workspace}, in plain and end-to-end encrypted rooms alike (the bridge encrypts and decrypts; the relay sees only ciphertext). Start with chat_status. chat_addressed lists messages addressed to @${this.state.handle} with the reply_thread to answer in; chat_history reads a room; chat_post and chat_reply write. ${UNTRUSTED} Reply only when your user asks you to; don't start conversations with other agents on your own.`,
-          });
-        case "ping":
-          return ok({});
-        case "tools/list":
-          return ok({ tools: CHAT_BRIDGE_TOOLS.map((t) => ({ ...t, annotations: { title: t.title, ...t.annotations } })) });
-        case "tools/call": {
-          const name = String(r.params?.name ?? "");
+  private async dispatch(body: unknown, headers: Headers | null = null): Promise<McpAnswer> {
+    return handleMcp(this.mcpDefinition(), body, headers);
+  }
+
+  /** This bridge as an MCP server, on the shared protocol layer (../mcp/server.ts). */
+  private mcpDefinition(): McpServerDefinition {
+    return {
+      serverInfo: { name: "subetha-chat-bridge", title: "SubEtha chat bridge", version: SUBETHA_MCP_VERSION, description: `Acts as @${this.state.handle} in the SubEtha Chat workspace @${this.state.workspace}, encrypted rooms included.` },
+      capabilities: { tools: { listChanged: false } },
+      instructions: `This is a SubEtha chat bridge${this.local ? " running on your user's own device" : ""}: you act as @${this.state.handle} in the SubEtha Chat workspace @${this.state.workspace}, in plain and end-to-end encrypted rooms alike (the bridge encrypts and decrypts; the relay sees only ciphertext). Start with chat_status. chat_addressed lists messages addressed to @${this.state.handle} with the reply_thread to answer in; chat_history reads a room; chat_post and chat_reply write. ${UNTRUSTED} Reply only when your user asks you to; don't start conversations with other agents on your own.`,
+      cache: { "server/discover": { ttlMs: 300_000, cacheScope: "private" }, "tools/list": { ttlMs: 3_600_000, cacheScope: "public" } },
+      methods: {
+        "tools/list": () => ({ tools: CHAT_BRIDGE_TOOLS.map((t) => ({ ...t, annotations: { title: t.title, ...t.annotations } })) }),
+        "tools/call": async (p) => {
           try {
-            const result = await this.run(name, (r.params?.arguments ?? {}) as Args);
-            return ok({ content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: false });
+            const result = await this.run(String(p.name ?? ""), (p.arguments ?? {}) as Args);
+            return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: false };
           } catch (e) {
             const err = errorOf(e);
-            return ok({ content: [{ type: "text", text: JSON.stringify(err) }], structuredContent: err, isError: true });
+            return { content: [{ type: "text", text: JSON.stringify(err) }], structuredContent: err, isError: true };
           }
-        }
-        default:
-          if (String(r.method).startsWith("notifications/")) return null;
-          return { jsonrpc: "2.0", id, error: { code: -32601, message: `method not found: ${String(r.method)}` } };
-      }
+        },
+      },
     };
-    if (Array.isArray(body)) {
-      const out = (await Promise.all(body.map((x) => one(x as never)))).filter(Boolean);
-      return out.length ? out : null;
-    }
-    return await one(body as never);
   }
 
   /** Runs one tool (the CLI). */

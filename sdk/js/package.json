@@ -14,7 +14,8 @@
     "./chat": "./src/chat/index.ts",
     "./chat-bridge": "./src/chat/bridge.ts",
     "./chat/bridge": "./src/chat/bridge.ts",
-    "./edge/lan-node": "./src/edge/lan-node.ts"
+    "./edge/lan-node": "./src/edge/lan-node.ts",
+    "./mcp": "./src/mcp/server.ts"
   },
   "bin": {
     "subetha": "./bin/subetha.js"
@@ -66,6 +67,10 @@
       "./edge/lan-node": {
         "types": "./dist/types/edge/lan-node.d.ts",
         "import": "./dist/edge-lan-node.js"
+      },
+      "./mcp": {
+        "types": "./dist/types/mcp/server.d.ts",
+        "import": "./dist/mcp.js"
       }
     }
   }
