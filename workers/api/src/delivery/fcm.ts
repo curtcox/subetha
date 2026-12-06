@@ -4,7 +4,7 @@
 // registration token. FCM also delivers to iOS (via APNs), which avoids the HTTP/2 issue in apns.ts.
 import type { Env } from "../types.ts";
 import { resolvePushCredential, type FcmCredentialConfig } from "../push-credentials.ts";
-import { alertText, pemToDer, signJwt, trimEnvelope, unverifyEndpoint } from "./push.ts";
+import { alertText, pemToDer, requireOwnerDevice, retireEndpoint, signJwt, trimEnvelope } from "./push.ts";
 import { httpFailure, loadEndpoint, PermanentError, registerSender } from "./senders.ts";
 
 export const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
@@ -90,6 +90,7 @@ export function fcmMessage(token: string, m: Parameters<typeof alertText>[0]) {
 
 registerSender("fcm", async (job, env) => {
   const ep = await loadEndpoint(env, job.sub.endpoint);
+  await requireOwnerDevice(env, ep);
   const byo = await resolvePushCredential<FcmCredentialConfig>(env, ep.account_id, "fcm", typeof ep.cfg.credential_id === "string" ? ep.cfg.credential_id : undefined);
   const sa: ServiceAccount = byo ? byo.config : parseServiceAccount(env);
   const cacheScope = byo ? byo.id : "env";
@@ -105,7 +106,7 @@ registerSender("fcm", async (job, env) => {
   let body: FcmError = {};
   try { body = JSON.parse(text) as FcmError; } catch { /* not JSON */ }
   if (isDeadToken(r.status, body)) {
-    await unverifyEndpoint(env, ep.id);
+    await retireEndpoint(env, ep, `FCM answered ${r.status}`);
     throw new PermanentError(`FCM token rejected (HTTP ${r.status}): ${body.error?.message ?? text.slice(0, 200)}`);
   }
   if (r.status === 401) {

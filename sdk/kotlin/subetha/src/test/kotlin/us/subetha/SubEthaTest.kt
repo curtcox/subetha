@@ -39,24 +39,19 @@ class SubEthaTest {
         json.parseToJsonElement(java.io.File(System.getProperty("subetha.vectors"), name).readText()).jsonObject
 
     @Test
-    fun registerPushReusesEndpointAndAddsMissingSubscriptions() = runBlocking {
+    fun registerPushRegistersAndSubscribesInOneRequest() = runBlocking {
         MockServer { r, ex ->
-            when ("${r.method} ${r.pathAndQuery}") {
-                "POST /v1/endpoints" -> MockServer.respond(ex, 200, """{"id":"ep_1","kind":"fcm"}""")
-                "GET /v1/subscriptions" -> MockServer.respond(ex, 200, """{"subscriptions":[{"id":"sub_a","topic":"@a/door","endpoint_id":"ep_1"},{"id":"sub_x","topic":"@a/bell","endpoint_id":"ep_2"}]}""")
-                "POST /v1/subscriptions" -> MockServer.respond(ex, 201, """{"id":"sub_b"}""")
-                else -> MockServer.respond(ex, 200, """{"deleted":true}""")
-            }
+            if (r.method == "POST" && r.pathAndQuery == "/v1/endpoints") MockServer.respond(ex, 200, """{"id":"ep_1","kind":"fcm","subscriptions":[{"id":"sub_a","topic":"@a/door","created":false},{"id":"sub_b","topic":"@a/bell","created":true}]}""")
+            else MockServer.respond(ex, 200, """{"deleted":true}""")
         }.use { s ->
             val c = SubEtha(baseUrl = s.url, token = "se_t")
             val reg = c.registerPush(PushKind.FCM, "tok", listOf("@a/door", "@a/bell", "@a/bell"), name = "Pixel")
             assertEquals("ep_1", reg.endpointId)
             assertEquals(listOf("@a/bell"), reg.addedTopics)
-            assertEquals(obj("""{"kind":"fcm","address":"tok","name":"Pixel"}"""), obj(s.requests[0].body))
-            assertEquals(listOf("POST /v1/endpoints", "GET /v1/subscriptions", "POST /v1/subscriptions"), s.requests.map { "${it.method} ${it.pathAndQuery}" })
-            assertEquals(obj("""{"topic":"@a/bell","endpoint_id":"ep_1"}"""), obj(s.requests[2].body))
+            assertEquals(1, s.requests.size)
+            assertEquals(obj("""{"kind":"fcm","address":"tok","topics":["@a/door","@a/bell"],"name":"Pixel"}"""), obj(s.requests[0].body))
             c.unregisterPush("ep_1")
-            assertEquals("DELETE /v1/endpoints/ep_1", s.requests[3].let { "${it.method} ${it.pathAndQuery}" })
+            assertEquals("DELETE /v1/endpoints/ep_1", s.requests[1].let { "${it.method} ${it.pathAndQuery}" })
         }
     }
 

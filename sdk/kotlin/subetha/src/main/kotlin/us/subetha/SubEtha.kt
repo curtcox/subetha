@@ -446,32 +446,27 @@ public class SubEtha @JvmOverloads constructor(
     public suspend fun deleteSubscription(id: String): JsonObject = requestObject("DELETE", "/v1/subscriptions/${enc(id)}")
 
     /**
-     * Registers this device for push and subscribes it to [topics]. [token] is the FCM
-     * registration token (from `FirebaseMessaging.getToken()` or `onNewToken`), the APNs device
-     * token in hex, or the Web Push subscription JSON. Safe to call on every start and on every
-     * new token: the same token gets its endpoint back, and only missing subscriptions are added.
-     * [credentialId] picks a BYO credential (`POST /v1/push/credentials`). Needs an API token that
-     * can manage endpoints.
+     * Registers this device for push and subscribes it to [topics] (1–32), in one request. [token]
+     * is the FCM registration token (from `FirebaseMessaging.getToken()` or `onNewToken`), the APNs
+     * device token in hex, or the Web Push subscription JSON. Safe to call on every start and on
+     * every new token: the same token gets its endpoint back, and only missing subscriptions are
+     * added. [credentialId] picks a BYO credential (`POST /v1/push/credentials`). Works with an API
+     * token that can manage endpoints, or as a devicebasedauth.org device with `subetha:notify`
+     * (the endpoint is then the device's own).
      */
     public suspend fun registerPush(kind: PushKind, token: String, topics: List<String>, credentialId: String? = null, name: String? = null): PushRegistration {
         val endpoint = requestObject("POST", "/v1/endpoints", buildJsonObject {
             put("kind", kind.wire)
             put("address", token)
+            put("topics", JsonArray(topics.distinct().map { JsonPrimitive(it) }))
             if (credentialId != null) put("credential_id", credentialId)
             if (name != null) put("name", name)
         })
         val id = endpoint.str("id") ?: throw IOException("endpoint without an id")
-        val have = (subscriptions()["subscriptions"] as? JsonArray).orEmpty()
+        val added = (endpoint["subscriptions"] as? JsonArray).orEmpty()
             .mapNotNull { it as? JsonObject }
-            .filter { it.str("endpoint_id") == id }
+            .filter { (it["created"] as? JsonPrimitive)?.content == "true" }
             .mapNotNull { it.str("topic") }
-            .toMutableSet()
-        val added = mutableListOf<String>()
-        for (topic in topics) {
-            if (!have.add(topic)) continue
-            requestObject("POST", "/v1/subscriptions", buildJsonObject { put("topic", topic); put("endpoint_id", id) })
-            added += topic
-        }
         return PushRegistration(id, endpoint, added)
     }
 

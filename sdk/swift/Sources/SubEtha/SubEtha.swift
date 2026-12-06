@@ -422,28 +422,24 @@ public final class SubEtha: @unchecked Sendable {
 
     // MARK: - Push
 
-    /// Registers this device for push and subscribes it to `topics`. `token` is the APNs device
-    /// token in hex, the FCM registration token, or the Web Push subscription JSON. Safe to call on
-    /// every launch: the same token gets its endpoint back, and only missing subscriptions are
-    /// added. `credentialID` picks a BYO credential (`POST /v1/push/credentials`). Needs an API
-    /// token that can manage endpoints.
+    /// Registers this device for push and subscribes it to `topics` (1–32), in one request. `token`
+    /// is the APNs device token in hex, the FCM registration token, or the Web Push subscription
+    /// JSON. Safe to call on every launch: the same token gets its endpoint back, and only missing
+    /// subscriptions are added. `credentialID` picks a BYO credential (`POST /v1/push/credentials`).
+    /// Works with an API token that can manage endpoints, or as a devicebasedauth.org device with
+    /// `subetha:notify` (the endpoint is then the device's own).
     @discardableResult
     public func registerPush(_ kind: PushKind, token: String, topics: [String], credentialID: String? = nil, name: String? = nil) async throws -> PushRegistration {
-        var body: [String: JSONValue] = ["kind": .string(kind.rawValue), "address": .string(token)]
+        var seen = Set<String>()
+        let unique = topics.filter { seen.insert($0).inserted }
+        var body: [String: JSONValue] = ["kind": .string(kind.rawValue), "address": .string(token), "topics": .array(unique.map { .string($0) })]
         if let credentialID { body["credential_id"] = .string(credentialID) }
         if let name { body["name"] = .string(name) }
         let endpoint = try await requestObject("POST", "/v1/endpoints", body: .object(body))
         guard let id = endpoint["id"]?.stringValue else { throw SubEthaClientError.invalidResponse("endpoint without an id") }
-        let subs = try await subscriptions()["subscriptions"]?.arrayValue ?? []
-        var have = Set(subs.compactMap { s -> String? in
-            guard let o = s.objectValue, o["endpoint_id"]?.stringValue == id else { return nil }
+        let added = (endpoint["subscriptions"]?.arrayValue ?? []).compactMap { s -> String? in
+            guard let o = s.objectValue, o["created"]?.boolValue == true else { return nil }
             return o["topic"]?.stringValue
-        })
-        var added: [String] = []
-        for topic in topics where !have.contains(topic) {
-            _ = try await requestObject("POST", "/v1/subscriptions", body: ["topic": .string(topic), "endpoint_id": .string(id)])
-            have.insert(topic)
-            added.append(topic)
         }
         return PushRegistration(endpointID: id, endpoint: endpoint, addedTopics: added)
     }

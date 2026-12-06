@@ -7,7 +7,7 @@
 // deliver to iOS through FCM instead (fcm.ts), which talks to APNs on our behalf.
 import type { Env } from "../types.ts";
 import { resolvePushCredential, type ApnsCredentialConfig } from "../push-credentials.ts";
-import { alertText, pemToDer, signJwt, trimEnvelope, unverifyEndpoint } from "./push.ts";
+import { alertText, pemToDer, requireOwnerDevice, retireEndpoint, signJwt, trimEnvelope } from "./push.ts";
 import { httpFailure, loadEndpoint, PermanentError, registerSender } from "./senders.ts";
 
 export const APNS_DEFAULT_ENDPOINT = "https://api.push.apple.com";
@@ -48,6 +48,7 @@ const DEAD_REASONS = ["BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic"
 
 registerSender("apns", async (job, env) => {
   const ep = await loadEndpoint(env, job.sub.endpoint);
+  await requireOwnerDevice(env, ep);
   const byo = await resolvePushCredential<ApnsCredentialConfig>(env, ep.account_id, "apns", typeof ep.cfg.credential_id === "string" ? ep.cfg.credential_id : undefined);
   let creds: ApnsCredentialConfig;
   let cacheScope: string;
@@ -80,7 +81,7 @@ registerSender("apns", async (job, env) => {
   let reason = "";
   try { reason = (JSON.parse(text) as { reason?: string }).reason ?? ""; } catch { /* not JSON */ }
   if (r.status === 410 || DEAD_REASONS.includes(reason)) {
-    await unverifyEndpoint(env, ep.id);
+    await retireEndpoint(env, ep, `APNs answered ${r.status} ${reason}`.trim());
     throw new PermanentError(`APNs device token rejected (HTTP ${r.status} ${reason})`);
   }
   if (r.status === 403 && (reason === "ExpiredProviderToken" || reason === "InvalidProviderToken")) {

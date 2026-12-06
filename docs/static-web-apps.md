@@ -89,7 +89,8 @@ Content-Type: application/json
 
 The device can only:
 
-- register `webpush` endpoints (up to 5), subscribed to topics allowed by **both** its
+- register push endpoints of its own (up to 5: `webpush` here, or `apns`/`fcm` for a device in a
+  native app), subscribed to topics allowed by **both** its
   `subetha:subscribe` and `subetha:notify` grants, and only your account's topics (you pay for
   delivery; topics in your own namespace are created if needed);
 - list its own endpoints (`GET /v1/endpoints`), add a subscription to one

@@ -75,14 +75,17 @@ endpoint owned by its device (`subetha:notify`): see [Static web apps](static-we
 ## APNs and FCM
 
 Native apps register their push token with the SDK's `registerPush` (TypeScript, React Native,
-Swift, Kotlin, Flutter; `register_push` in Python): it creates the `apns` or `fcm` endpoint
-(`webpush` works too), subscribes it to the topics given, and returns the endpoint id for
-`unregisterPush`. Call it on every launch and whenever the token changes. The same token gets
-its endpoint back (200, taking the new `credential_id` and `name`), and only missing
-subscriptions are added, so a repeat creates no second endpoint. It needs an account API token
-that can manage endpoints; a device signed in through devicebasedauth.org can register only Web
-Push for now. In Swift, `registerPush(apnsToken:topics:)` takes the `Data` from
-`didRegisterForRemoteNotificationsWithDeviceToken`. The raw calls:
+Swift, Kotlin, Flutter; `register_push` in Python). In one `POST /v1/endpoints` with `topics`, it
+creates the `apns` or `fcm` endpoint (`webpush` works too) and subscribes it to the topics, and
+it returns the endpoint id for `unregisterPush`. Call it on every launch and whenever the token
+changes: the same token gets its endpoint back (200, taking the new `credential_id` and `name`),
+and only missing subscriptions are added. In Swift, `registerPush(apnsToken:topics:)` takes the
+`Data` from `didRegisterForRemoteNotificationsWithDeviceToken`.
+
+It works with an account API token that can manage endpoints, or, with no token in the app, as a
+[devicebasedauth.org device](devices.md) with `subetha:notify` on the topics. A device's endpoint
+is its own: it counts toward the device's 5, and it's deleted when the device is revoked or the
+push service says the token is gone. The raw calls:
 
 <!-- include: samples/curl/endpoint-push.sh -->
 

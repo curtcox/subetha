@@ -608,7 +608,7 @@ export class SubEtha {
   finishDbaLink(code: string, state: string) { return this.request<{ linked: true; dba_account: string }>("POST", "/v1/dba/link/finish", { code, state }); }
   unlinkDba() { return this.request<{ linked: false }>("DELETE", "/v1/dba/link"); }
   listEndpoints() { return this.request<{ endpoints: Record<string, unknown>[] }>("GET", "/v1/endpoints"); }
-  createEndpoint(body: { kind: string; address: string; name?: string; credential_id?: string; config?: Record<string, unknown>; inbound_topic?: string | null }) {
+  createEndpoint(body: { kind: string; address: string; name?: string; credential_id?: string; topics?: string[]; config?: Record<string, unknown>; inbound_topic?: string | null }) {
     return this.request<Record<string, unknown>>("POST", "/v1/endpoints", body);
   }
   verifyEndpoint(id: string, code: string) { return this.request<Record<string, unknown>>("POST", `/v1/endpoints/${encodeURIComponent(id)}/verify`, { code }); }
@@ -626,24 +626,17 @@ export class SubEtha {
   }
   deleteSubscription(id: string) { return this.request<{ deleted: true }>("DELETE", `/v1/subscriptions/${encodeURIComponent(id)}`); }
   /**
-   * Register this device for push and subscribe it to `topics`. `token` is the APNs device token
-   * (hex), the FCM registration token, or the Web Push subscription JSON. Safe to call on every
-   * launch: the same token gets its endpoint back, and only missing subscriptions are added.
-   * `credentialId` picks a BYO credential (POST /v1/push/credentials). Keep `endpointId` for
-   * `unregisterPush`. Needs an API token that can manage endpoints.
+   * Register this device for push and subscribe it to `topics` (1–32), in one request. `token` is
+   * the APNs device token (hex), the FCM registration token, or the Web Push subscription JSON.
+   * Safe to call on every launch: the same token gets its endpoint back, and only missing
+   * subscriptions are added. `credentialId` picks a BYO credential (POST /v1/push/credentials).
+   * Keep `endpointId` for `unregisterPush`. Works with an API token that can manage endpoints, or
+   * as a devicebasedauth.org device with `subetha:notify` (the endpoint is then the device's own).
    */
   async registerPush(kind: "apns" | "fcm" | "webpush", token: string, topics: string[], opts: { credentialId?: string; name?: string } = {}): Promise<PushRegistration> {
-    const endpoint = await this.createEndpoint({ kind, address: token, ...(opts.credentialId ? { credential_id: opts.credentialId } : {}), ...(opts.name ? { name: opts.name } : {}) });
-    const endpointId = endpoint.id as string;
-    const { subscriptions } = await this.listSubscriptions();
-    const have = new Set(subscriptions.filter((s) => s.endpoint_id === endpointId).map((s) => s.topic as string));
-    const addedTopics: string[] = [];
-    for (const topic of new Set(topics)) {
-      if (have.has(topic)) continue;
-      await this.createSubscription({ topic, endpoint_id: endpointId });
-      addedTopics.push(topic);
-    }
-    return { endpointId, endpoint, addedTopics };
+    const endpoint = await this.createEndpoint({ kind, address: token, topics: [...new Set(topics)], ...(opts.credentialId ? { credential_id: opts.credentialId } : {}), ...(opts.name ? { name: opts.name } : {}) });
+    const subs = (endpoint.subscriptions ?? []) as { topic: string; created?: boolean }[];
+    return { endpointId: endpoint.id as string, endpoint, addedTopics: subs.filter((s) => s.created).map((s) => s.topic) };
   }
   /** Stop push to this device: deletes the endpoint and its subscriptions. */
   unregisterPush(endpointId: string) { return this.deleteEndpoint(endpointId); }

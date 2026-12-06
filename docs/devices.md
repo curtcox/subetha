@@ -11,8 +11,9 @@ A device:
 - authenticates with its **DBA credential and a proof of its key** on each request, so no bearer
   token is stored on it;
 - can **publish and subscribe** within its grants (subject to topic policies), but can't manage the
-  account (tokens, billing, endpoints); with `subetha:notify` it may register its own Web Push
-  endpoint ([Static web apps](static-web-apps.md));
+  account (tokens, billing, endpoints); with `subetha:notify` it may register its own push
+  endpoint: Web Push for a browser ([Static web apps](static-web-apps.md)), or an APNs or FCM
+  token for a native app (the SDKs' `registerPush`, [Transports](transports.md#apns-and-fcm));
 - can be listed, **paused**, limited to some transports, and **revoked** at any time, here or at
   DBA;
 - costs a little rent per day while enrolled ([Pricing](pricing.md)).

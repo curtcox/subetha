@@ -13,11 +13,12 @@ with [devicebasedauth.org](https://devicebasedauth.org) (DBA) policy.
 | Party | Credential | Does |
 |---|---|---|
 | The app asking for help (a static web app) | a DBA device for its origin, through the [frame](static-web-apps.md) | publishes the alert to a topic in its namespace (`subetha:publish` on `@me/<ns>_*`) |
-| The person being asked | their own app's DBA device, or a verified phone | subscribes (`subetha:subscribe`), registers Web Push (`subetha:notify`), acks |
+| The person being asked | their own app's DBA device, or a verified phone | subscribes (`subetha:subscribe`), registers push (`subetha:notify`), acks |
 | The topic owner (the account) | its balance | pays every delivery and escalation step |
 
 A browser registers Web Push for itself with `subetha:notify` (a `webpush` endpoint owned by that
-device: [Static web apps → Web Push](static-web-apps.md#live-while-open-web-push-when-closed)).
+device: [Static web apps → Web Push](static-web-apps.md#live-while-open-web-push-when-closed)), and
+a native app its APNs or FCM token the same way ([Transports](transports.md#apns-and-fcm)).
 Telephone steps (SMS, voice) use endpoints the account verifies; see [Transports](transports.md).
 
 ## Writing an alert

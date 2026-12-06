@@ -24,7 +24,7 @@ each one works end to end in production.
 | APNs relay (`gateways/apns-relay`) | Done, with tests; not hosted. It has one upstream, so sandbox and production need two instances, or the change in step 5. |
 | SDKs | `registerPush`/`unregisterPush` in TypeScript, React Native, Swift, Kotlin and Flutter (`register_push` in Python); a repeated token reuses its endpoint |
 | Sample apps | None asks for notification permission or registers a token |
-| DBA devices | Can register only their own `webpush` endpoints, not `apns` or `fcm` (`notify.ts`) |
+| DBA devices | Register their own `webpush`, `apns` or `fcm` endpoints with `subetha:notify` (`notify.ts`), so apps signed in through DBA need no API token |
 | Web app manifests | Done for the console and chat |
 | `/v1/status` | Reports only the operator's credentials; BYO pushes work even when it says `false` (documented in docs/transports.md) |
 
@@ -65,13 +65,10 @@ Steps 1–4 are done.
 
 ### 2. Code gaps (no accounts needed)
 
-1. **Device-owned native endpoints:** let a DBA device with `subetha:notify` register its own
-   `apns` or `fcm` endpoint, as it already can for `webpush`. Then apps signed in through DBA
-   need no API token. Update `notify.ts`, docs/devices.md and the OpenAPI.
-2. **Notification handling** in the samples and docs: read the `subetha` payload (APNs custom
+1. **Notification handling** in the samples and docs: read the `subetha` payload (APNs custom
    key; FCM `data.subetha`), fetch the full message by id when `truncated` is set, and ack with
    `POST /v1/ack`.
-3. **Status (optional):** report BYO-capable transports in `/v1/status` separately from the
+2. **Status (optional):** report BYO-capable transports in `/v1/status` separately from the
    operator's credentials (docs/transports.md explains the difference for now).
 
 ### 3. Accounts and credentials

@@ -87,24 +87,20 @@ final class SubEthaTests: XCTestCase {
         XCTAssertEqual(m.priority, 3)
     }
 
-    func testRegisterPushReusesEndpointAndAddsMissingSubscriptions() async throws {
+    func testRegisterPushRegistersAndSubscribesInOneRequest() async throws {
         let t = MockTransport { r, _ in
-            switch (r.httpMethod!, r.url!.path) {
-            case ("POST", "/v1/endpoints"): return .init(body: #"{"id":"ep_1","kind":"apns"}"#)
-            case ("GET", "/v1/subscriptions"): return .init(body: #"{"subscriptions":[{"id":"sub_a","topic":"@a/door","endpoint_id":"ep_1"},{"id":"sub_x","topic":"@a/bell","endpoint_id":"ep_2"}]}"#)
-            case ("POST", "/v1/subscriptions"): return .init(status: 201, body: #"{"id":"sub_b"}"#)
-            default: return .init(body: #"{"deleted":true}"#)
-            }
+            r.url!.path == "/v1/endpoints" && r.httpMethod == "POST"
+                ? .init(body: #"{"id":"ep_1","kind":"apns","subscriptions":[{"id":"sub_a","topic":"@a/door","created":false},{"id":"sub_b","topic":"@a/bell","created":true}]}"#)
+                : .init(body: #"{"deleted":true}"#)
         }
         let c = SubEtha(baseURL: base, token: "se_t", transport: t)
         let r = try await c.registerPush(apnsToken: Data([0xab, 0x01]), topics: ["@a/door", "@a/bell", "@a/bell"], credentialID: "pc_1")
         XCTAssertEqual(r.endpointID, "ep_1")
         XCTAssertEqual(r.addedTopics, ["@a/bell"])
-        XCTAssertEqual(bodyJSON(t.requests[0]), ["kind": "apns", "address": "ab01", "credential_id": "pc_1"])
-        XCTAssertEqual(t.requests.map { "\($0.httpMethod!) \($0.url!.path)" }, ["POST /v1/endpoints", "GET /v1/subscriptions", "POST /v1/subscriptions"])
-        XCTAssertEqual(bodyJSON(t.requests[2]), ["topic": "@a/bell", "endpoint_id": "ep_1"])
+        XCTAssertEqual(t.requests.count, 1)
+        XCTAssertEqual(bodyJSON(t.requests[0]), ["kind": "apns", "address": "ab01", "topics": ["@a/door", "@a/bell"], "credential_id": "pc_1"])
         try await c.unregisterPush(endpointID: "ep_1")
-        XCTAssertEqual("\(t.requests[3].httpMethod!) \(t.requests[3].url!.path)", "DELETE /v1/endpoints/ep_1")
+        XCTAssertEqual("\(t.requests[1].httpMethod!) \(t.requests[1].url!.path)", "DELETE /v1/endpoints/ep_1")
     }
 
     func testEstimateSendsDryRun() async throws {

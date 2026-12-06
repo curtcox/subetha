@@ -1307,17 +1307,19 @@ paths:
         is the credential, so it is never shown back in full and there is no signing secret.
         Slack endpoints are created by `POST /v1/slack/bindings`. An `apns`, `fcm` or `webpush`
         address the account already registered returns that endpoint (200), taking the new
-        `credential_id` and `name`, so an app can register its token on every launch.
+        `credential_id` and `name`, so an app can register its token on every launch. With
+        `topics`, the endpoint is also subscribed to each topic it isn't subscribed to yet (the
+        rules of `POST /v1/subscriptions` apply), and the answer lists them in `subscriptions`.
 
         Needs admin, except for a devicebasedauth.org device with `subetha:notify`
-        (docs/static-web-apps.md): it may register only a `webpush` endpoint owned by itself
-        (`owner_device`), with `topics` (1–32) that its `subetha:subscribe` and `subetha:notify`
-        grants both allow and that belong to the account (missing ones in its own `@handle/`
-        namespace are created). The same push subscription registered again returns the same
+        (docs/devices.md): it may register only a `webpush`, `apns` or `fcm` endpoint owned by
+        itself (`owner_device`), with `topics` (1–32) that its `subetha:subscribe` and
+        `subetha:notify` grants both allow and that belong to the account (missing ones in its own
+        `@handle/` namespace are created). The same address registered again returns the same
         endpoint (200) with the topics added. Up to 5 per device. `X-Dry-Run: 1` returns the prices
         without changing anything. The endpoint is deleted when the device deletes it, when the
-        push service answers 404/410, when the device or its DBA credential is revoked, or when the
-        account unlinks devicebasedauth.org.
+        push service says the subscription or token is gone, when the device or its DBA credential
+        is revoked, or when the account unlinks devicebasedauth.org.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/XDryRun"
@@ -1350,20 +1352,20 @@ paths:
                 retain: { type: boolean, description: "mqtt only: publish retain flag (default false)." }
                 credential_id:
                   type: string
-                  description: Optional BYO push credential id (`pcred_…`) for `apns` or `fcm` endpoints.
+                  description: Optional BYO push credential id (`pcred_…`, the account's own) for `apns` or `fcm` endpoints.
                 topics:
                   type: array
                   items: { type: string }
                   minItems: 1
                   maxItems: 32
-                  description: "devicebasedauth.org devices (subetha:notify) only, and required for them: the topics to subscribe the endpoint to."
+                  description: "Topics to subscribe the endpoint to; only those it isn't subscribed to yet are added. Required for devicebasedauth.org devices (subetha:notify)."
       responses:
         "200":
-          description: "The push address was already registered: its endpoint (`Endpoint`, or for subetha:notify `DeviceEndpoint`). subetha:notify also answers a dry run (`dry_run: true`, prices only) with 200."
+          description: "The push address was already registered: its endpoint. subetha:notify also answers a dry run (`dry_run: true`, prices only) with 200."
           content:
             application/json:
               schema:
-                oneOf:
+                allOf:
                   - $ref: "#/components/schemas/Endpoint"
                   - $ref: "#/components/schemas/DeviceEndpoint"
         "201":
@@ -6590,12 +6592,12 @@ components:
 
     DeviceEndpoint:
       type: object
-      description: "Extra fields in answers to a devicebasedauth.org device's endpoint requests (subetha:notify)."
+      description: "Extra fields in endpoint answers: `subscriptions` when the request named `topics`; prices and `dry_run` for a devicebasedauth.org device (subetha:notify)."
       properties:
         dry_run: { type: boolean }
         subscriptions:
           type: array
-          items: { type: object, properties: { id: { type: string }, topic: { type: string } } }
+          items: { type: object, properties: { id: { type: string }, topic: { type: string }, created: { type: boolean, description: "Added by this request (false: it was already there)." } } }
         delivery_usd_micros_per_message: { type: integer, description: Price of each push delivery to this endpoint. }
         endpoint_rent_usd_micros_per_day: { type: number, description: Rent while the endpoint exists. }
 

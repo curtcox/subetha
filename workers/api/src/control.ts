@@ -27,7 +27,7 @@ import type { Env, Principal, QueuedSubscription, SubscriptionFilter } from "./t
 import { registerDeviceRoutes } from "./devices.ts";
 import { registerInspectorRoutes } from "./inspector.ts";
 import { registerPushCredentialRoutes } from "./push-credentials.ts";
-import { createDeviceEndpoint, createDeviceSubscription, dbaDevicePrincipal, deleteOwnEndpoint, deleteOwnSubscription, listDeviceEndpoints } from "./notify.ts";
+import { subscribe as subscribeEndpoint, createDeviceEndpoint, createDeviceSubscription, dbaDevicePrincipal, deleteOwnEndpoint, deleteOwnSubscription, listDeviceEndpoints } from "./notify.ts";
 import { checkTelephonyCircuit } from "./cron.ts";
 import { emitMetric, estimatedCostMicros } from "./telemetry.ts";
 import { idempotent } from "./idempotency.ts";
@@ -95,6 +95,17 @@ const maskAddress = (kind: string, a: string) =>
   : kind === "discord" ? maskDiscordUrl(a)
   : kind === "webpush" ? "(browser)"
   : a.length > 40 ? a.slice(0, 37) + "…" : a;
+
+/** May this account subscribe its endpoints to the topic? It must exist and be the account's to route. */
+async function requireSubscribableTopic(env: Env, accountId: string, topic: string): Promise<void> {
+  const meta = await topicStub(env, topic).getMeta();
+  if (!meta) throw new ApiError("not_found", `no such topic: ${topic}`);
+  // A chat member routes their own inbox (spec/chat.md §8.3), not even the workspace owner who
+  // pays for it; any other topic's paying owner decides.
+  if (meta.policy.chat?.kind === "member") {
+    if (meta.policy.chat.member !== accountId) throw new ApiError("forbidden", "only the member routes their own chat inbox");
+  } else if (meta.owner !== accountId) throw new ApiError("forbidden", "only the topic owner can add endpoint subscriptions (the owner pays for delivery)");
+}
 
 export function publicEndpoint(e: EndpointRecord) {
   const cfg = JSON.parse(e.config || "{}") as { name?: string; inbound_topic?: string; credential_id?: string; format?: string; secret?: unknown; mode?: string; target?: unknown; homeserver?: string; qos?: number; retain?: boolean };
@@ -276,11 +287,24 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     return await idempotent(c, accountId, async () => {
       const body = (await c.req.json()) as {
         kind?: Transport; address?: string; name?: string; credential_id?: string; format?: string; secret?: unknown;
-        bot_token?: unknown; homeserver?: unknown; access_token?: unknown; qos?: unknown; retain?: unknown;
+        bot_token?: unknown; homeserver?: unknown; access_token?: unknown; qos?: unknown; retain?: unknown; topics?: unknown;
       };
       const kind = body.kind!;
       if (!CREATABLE.includes(kind)) throw new ApiError("bad_request", kind === "slack" ? "Slack endpoints are created by installing the Slack app (GET /v1/slack/install)" : `kind must be one of ${CREATABLE.join(", ")}`);
       const address = validateAddress(kind, body.address);
+      // Optional: subscribe the endpoint to these topics too (the ones it isn't subscribed to yet).
+      let topics: string[] = [];
+      if (body.topics !== undefined) {
+        if (!Array.isArray(body.topics) || body.topics.length === 0 || body.topics.length > 32 || !body.topics.every((t) => typeof t === "string" && isTopic(t))) throw new ApiError("bad_request", "topics must list 1–32 topics");
+        topics = [...new Set(body.topics as string[])];
+        for (const t of topics) await requireSubscribableTopic(c.env, accountId, t);
+      }
+      const withSubscriptions = async (endpointId: string) => {
+        if (!topics.length) return {};
+        const subscriptions = await subscribeEndpoint(c.env, endpointId, topics, new Set(), accountId);
+        for (const s of subscriptions) if (s.created) await audit(c.env, accountId, actorOf(p), "subscription.create", { id: s.id, topic: s.topic });
+        return { subscriptions };
+      };
       if (kind === "sms" || kind === "voice" || kind === "whatsapp") await telephonyUnitPrice(c.env, accountId, kind, address);
       if (kind === "webhook") assertPublicWebhook(address, c.env.BASE_URL);
       if (body.format === "cronly") {
@@ -345,7 +369,7 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
         if (old) {
           const merged = JSON.stringify({ ...JSON.parse(old.config || "{}"), credential_id: config.credential_id, ...(config.name ? { name: config.name } : {}) });
           if (merged !== old.config) await c.env.DB.prepare("UPDATE endpoints SET config = ? WHERE id = ?").bind(merged, old.id).run();
-          return c.json(publicEndpoint({ ...old, config: merged }), 200);
+          return c.json({ ...publicEndpoint({ ...old, config: merged }), ...(await withSubscriptions(old.id)) }, 200);
         }
       }
       let secret: string | undefined;
@@ -365,7 +389,7 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
         }
       }
       await audit(c.env, accountId, actorOf(p), "endpoint.create", { id, kind });
-      return c.json({ ...publicEndpoint(e), ...(secret ? { secret, note: "Verify X-SubEtha-Signature with this secret. Shown once." } : {}), ...(code ? { note: "A verification code was sent. POST /v1/endpoints/:id/verify {code}." } : {}) }, 201);
+      return c.json({ ...publicEndpoint(e), ...(await withSubscriptions(id)), ...(secret ? { secret, note: "Verify X-SubEtha-Signature with this secret. Shown once." } : {}), ...(code ? { note: "A verification code was sent. POST /v1/endpoints/:id/verify {code}." } : {}) }, 201);
     });
   });
 
@@ -469,13 +493,7 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     const accountId = requireAdmin(p);
     const body = (await c.req.json()) as { topic?: string; endpoint_id?: string; filter?: SubscriptionFilter; after_s?: number; min_priority?: number; paused?: boolean };
     if (!body.topic || !isTopic(body.topic)) throw new ApiError("invalid_topic");
-    const meta = await topicStub(c.env, body.topic).getMeta();
-    if (!meta) throw new ApiError("not_found", "no such topic");
-    // A chat member routes their own inbox (spec/chat.md §8.3), not even the workspace owner who
-    // pays for it; any other topic's paying owner decides.
-    if (meta.policy.chat?.kind === "member") {
-      if (meta.policy.chat.member !== accountId) throw new ApiError("forbidden", "only the member routes their own chat inbox");
-    } else if (meta.owner !== accountId) throw new ApiError("forbidden", "only the topic owner can add endpoint subscriptions (the owner pays for delivery)");
+    await requireSubscribableTopic(c.env, accountId, body.topic);
     const ep = await c.env.DB.prepare("SELECT id FROM endpoints WHERE id = ? AND account_id = ?").bind(body.endpoint_id ?? "", accountId).first();
     if (!ep) throw new ApiError("not_found", "no such endpoint");
     const after = body.after_s ?? 0;

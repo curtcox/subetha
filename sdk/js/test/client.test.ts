@@ -13,21 +13,17 @@ function mockFetch(handler: (url: string, init: RequestInit) => Response | Promi
 }
 
 describe("SubEtha client", () => {
-  it("registerPush reuses the endpoint and adds only missing subscriptions; unregisterPush deletes it", async () => {
-    const { f, calls } = mockFetch((u, init) => {
-      if (u.endsWith("/v1/endpoints")) return Response.json({ id: "ep_1", kind: "apns" }, { status: 200 });
-      if (u.endsWith("/v1/subscriptions") && init.method === "GET") return Response.json({ subscriptions: [{ id: "sub_a", topic: "@a/door", endpoint_id: "ep_1" }, { id: "sub_x", topic: "@a/bell", endpoint_id: "ep_other" }] });
-      if (u.endsWith("/v1/subscriptions")) return Response.json({ id: "sub_b" }, { status: 201 });
-      return Response.json({ deleted: true });
-    });
+  it("registerPush registers and subscribes in one request; unregisterPush deletes the endpoint", async () => {
+    const { f, calls } = mockFetch((u) => u.endsWith("/v1/endpoints")
+      ? Response.json({ id: "ep_1", kind: "apns", subscriptions: [{ id: "sub_a", topic: "@a/door", created: false }, { id: "sub_b", topic: "@a/bell", created: true }] })
+      : Response.json({ deleted: true }));
     const c = new SubEtha({ baseUrl: "https://x.test", token: "se_t", fetch: f });
     const r = await c.registerPush("apns", "ab".repeat(32), ["@a/door", "@a/bell", "@a/bell"], { credentialId: "pc_1" });
     expect(r).toMatchObject({ endpointId: "ep_1", addedTopics: ["@a/bell"] });
-    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({ kind: "apns", address: "ab".repeat(32), credential_id: "pc_1" });
-    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual(["POST https://x.test/v1/endpoints", "GET https://x.test/v1/subscriptions", "POST https://x.test/v1/subscriptions"]);
-    expect(JSON.parse(calls[2]!.init.body as string)).toEqual({ topic: "@a/bell", endpoint_id: "ep_1" });
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({ kind: "apns", address: "ab".repeat(32), topics: ["@a/door", "@a/bell"], credential_id: "pc_1" });
     await c.unregisterPush("ep_1");
-    expect(`${calls[3]!.init.method} ${calls[3]!.url}`).toBe("DELETE https://x.test/v1/endpoints/ep_1");
+    expect(`${calls[1]!.init.method} ${calls[1]!.url}`).toBe("DELETE https://x.test/v1/endpoints/ep_1");
   });
 
   it("publishes JSON with auth, idempotency, and route options", async () => {

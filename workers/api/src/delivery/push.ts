@@ -1,8 +1,11 @@
 // Shared helpers for the push transports (Web Push, FCM, APNs): payload trimming, JWT signing
 // with WebCrypto, and retiring endpoints that a push service says are gone.
 import { base64urlDecode, base64urlEncode, utf8, type Envelope } from "@subetha/sdk/protocol";
-import { syncTopicSubscriptions } from "../control.ts";
+import { audit } from "../accounts.ts";
+import { removeEndpoint, syncTopicSubscriptions } from "../control.ts";
+import { deleteDeviceEndpoints, ownerDeviceGone } from "../notify.ts";
 import type { Env } from "../types.ts";
+import { PermanentError } from "./senders.ts";
 
 /** Fields that survive trimming no matter what (the message body may still be shortened). */
 const KEEP = new Set(["id", "topic", "title", "message", "priority"]);
@@ -62,6 +65,27 @@ export function trimEnvelope(m: Envelope, maxBytes: number): Envelope {
 export function alertText(m: Envelope, maxBody = 512): { title: string; body: string } {
   const body = m.enc ? "[encrypted message — open in a SubEtha app]" : (m.message ?? "");
   return { title: truncateUtf8(m.title || m.topic, 200), body: truncateUtf8(body, maxBody) };
+}
+
+type PushEndpoint = { id: string; account_id: string; owner_device?: string | null };
+
+/**
+ * A devicebasedauth.org device's own endpoint (subetha:notify) goes with the device: when the
+ * device is gone, delete its endpoints and fail without pushing.
+ */
+export async function requireOwnerDevice(env: Env, ep: PushEndpoint): Promise<void> {
+  if (!ep.owner_device || !(await ownerDeviceGone(env, ep.account_id, ep.owner_device))) return;
+  await deleteDeviceEndpoints(env, ep.account_id, ep.owner_device, "device revoked");
+  throw new PermanentError("the device that registered this push endpoint was revoked");
+}
+
+/**
+ * The push service says the token or subscription is gone. A device-owned endpoint is deleted (the
+ * device registers a new one); any other is unverified until its owner registers it again.
+ */
+export async function retireEndpoint(env: Env, ep: PushEndpoint, reason: string): Promise<void> {
+  if (!ep.owner_device) return unverifyEndpoint(env, ep.id);
+  if (await removeEndpoint(env, ep.account_id, ep.id)) await audit(env, ep.account_id, "system", "endpoint.delete", { id: ep.id, via: "subetha:notify", reason });
 }
 
 /** The push service says this endpoint is gone: stop using it until the client re-registers. */
