@@ -778,7 +778,7 @@ function NotificationsPanel() {
   const [minp, setMinp] = useState<number | "">(4);
   const reload = () => S.loadRouting().then(setData).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   useEffect(() => { void reload(); }, [S.inboxTopic.value]);
-  const kindLabel = (k: string) => ({ sms: "SMS", voice: "Voice call", webpush: "Browser push", email: "Email", whatsapp: "WhatsApp" } as Record<string, string>)[k] ?? k;
+  const kindLabel = (k: string) => ({ sms: "SMS", voice: "Voice call", webpush: "Browser push", email: "Email", whatsapp: "WhatsApp", topic: "Forward to topic" } as Record<string, string>)[k] ?? k;
   const routed = new Set(data?.routes.map((r) => r.endpoint_id));
   const usable = data?.endpoints.filter((e) => e.verified && !routed.has(e.id)) ?? [];
   // SMS, calls and WhatsApp from chat need mechanism paid_escalation (workspace-wide here).

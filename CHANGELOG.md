@@ -4,6 +4,7 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **Chat: topic endpoints in notification settings.** An endpoint that forwards to another of your topics is labelled "Forward to topic" where you route your chat notifications, instead of a bare `topic`.
 - **Console: topic routing at a glance.**
   - The topic editor picks the dead-letter topic from your other non-chat topics and sets `dead_letter_on` with three checkboxes and a hint.
   - The Topics table has a Routing column (forwards to, fed by, dead letters to and from), and its endpoint count says how many are forwards.
