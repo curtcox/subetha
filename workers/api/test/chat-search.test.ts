@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { actionPriceMicros, tierFor, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { ulid } from "@subetha/sdk/protocol";
+import { parseSearchQuery } from "@subetha/sdk/chat";
 import type { Env } from "../src/types.ts";
 import { auth, balance, BASE, bootstrap } from "./helpers.ts";
 
@@ -92,9 +93,9 @@ describe("workspace search", () => {
     expect(ids.length).toBeGreaterThanOrEqual(4);
 
     // Mistakes are 400s that say what's wrong; an empty box finds nothing.
-    const bad = await search(bob.token, "srch1", "has:pdf on:yesterweek in:#nope!");
+    const bad = await search(bob.token, "srch1", "has:gif on:yesterweek in:#nope!");
     expect(bad.status).toBe(400);
-    expect(bad.body.message).toContain("has:pdf");
+    expect(bad.body.message).toContain("has:gif");
     expect((await search(bob.token, "srch1", "in:#missing")).body.message).toContain("no such channel");
     expect((await search(bob.token, "srch1", "from:@nobody")).status).toBe(400);
     expect((await search(bob.token, "srch1", "   ")).body.results).toEqual([]);
@@ -224,6 +225,126 @@ describe("narrowing qualifiers", () => {
     expect(other.body.message).toContain("in:@elsewhere names another workspace");
     expect((await search(owner.token, "srch7", "kiwi in:@srch7/#nope")).body.message).toContain("no such channel");
     expect((await call(owner.token, "POST", "/v1/chat/srch7/feeds", { scope: "search", query: "kiwi in:@elsewhere" })).status).toBe(400);
+  });
+});
+
+describe("mentions and file kinds", () => {
+  const P = prices as unknown as PriceTable;
+  type Topic = { chatHousekeepingAt(n: number): Promise<void> };
+  const mentionsOf = (ws: string) => runInDurableObject(E.SEARCH.get(E.SEARCH.idFromName(ws)), async (_o, state) =>
+    state.storage.sql.exec<{ id: string; handle: string }>("SELECT d.id, m.handle FROM doc_mentions m JOIN docs d ON d.rowid = m.rowid ORDER BY m.handle").toArray().map((r) => `${r.id}:${r.handle}`));
+
+  it("finds mentions, to:me and attachment kinds, and keeps mentions current through edits and deletes", async () => {
+    const { owner, bob } = await workspace("srch8");
+    const carol = await bootstrap("srch8-carol", 5);
+    const inv = await call(owner.token, "POST", "/v1/chat/srch8/invites", { max_uses: 1 });
+    expect((await call(carol.token, "POST", "/v1/chat/srch8/join", { code: inv.body.code, handle: "carol" })).status).toBe(201);
+    expect((await call(owner.token, "POST", "/v1/chat/srch8/channels", { name: "side" })).status).toBe(201);
+    const g = "channels/general";
+    const toBob = await post(owner.token, "srch8", g, { message: "plum for @bob" });
+    await post(owner.token, "srch8", g, { message: "plum for @carol and @bob" });
+    await post(owner.token, "srch8", g, { message: "plum for @here" });
+    await post(owner.token, "srch8", "channels/side", { message: "plum for @here in side" });
+    await post(owner.token, "srch8", g, { message: "plum photo", attachments: [{ name: "plum.jpg", url: "https://cdn.example.com/plum.jpg", size: 10, type: "image/jpeg" }] });
+    await post(owner.token, "srch8", g, { message: "plum report", attachments: [{ name: "Plum Report.PDF", url: "https://cdn.example.com/r.pdf", size: 10 }] });
+    await post(owner.token, "srch8", g, { message: "plum clip", attachments: [{ name: "clip", url: "https://cdn.example.com/c", size: 10, type: "audio/ogg; codecs=opus" }] });
+    await until(async () => expect(texts(await search(owner.token, "srch8", "plum"))).toHaveLength(7));
+    const sorted = async (token: string, q: string) => {
+      const r = await search(token, "srch8", q);
+      expect(r.status, r.text).toBe(200);
+      return texts(r).sort();
+    };
+
+    expect(await sorted(owner.token, "mentions:@bob")).toEqual(["plum for @carol and @bob", "plum for @bob"].sort());
+    expect(await sorted(bob.token, "plum mentions:me")).toEqual(["plum for @carol and @bob", "plum for @bob"].sort());
+    expect(await sorted(owner.token, "mentions:@bob mentions:@carol")).toHaveLength(2);
+    expect(await sorted(owner.token, "mentions:@here")).toEqual(["plum for @here", "plum for @here in side"].sort());
+    // to:me: mentions of me, and @here/@channel/@everyone only in rooms I'm in (Bob isn't in #side).
+    expect(await sorted(bob.token, "to:me")).toEqual(["plum for @bob", "plum for @carol and @bob", "plum for @here"].sort());
+    expect(await sorted(carol.token, "plum to:me")).toEqual(["plum for @carol and @bob", "plum for @here"].sort());
+    expect(await sorted(bob.token, "to:me mentions:@carol")).toEqual(["plum for @carol and @bob"]);
+    expect((await search(owner.token, "srch8", "mentions:@nobody")).body.message).toContain("mentions:@nobody: no such member");
+    expect((await search(owner.token, "srch8", "to:bob")).body.message).toContain("to:bob");
+    // Attachment kinds: from the media type, else the name's extension.
+    expect(await sorted(owner.token, "has:image")).toEqual(["plum photo plum.jpg"]);
+    expect(await sorted(owner.token, "has:pdf")).toEqual([expect.stringContaining("plum report")]);
+    expect(await sorted(owner.token, "has:audio")).toEqual([expect.stringContaining("plum clip")]);
+    expect(await sorted(owner.token, "has:video")).toEqual([]);
+    expect(await sorted(owner.token, "has:file plum")).toHaveLength(3);
+
+    // An edit that changes who's mentioned replaces the message's mentions; a delete removes them.
+    expect((await call(owner.token, "PATCH", `/v1/chat/srch8/${g}/messages/${toBob.id}`, { message: "plum for @carol now" })).status).toBe(200);
+    await until(async () => expect(await sorted(owner.token, "mentions:@carol")).toEqual(["plum for @carol and @bob", "plum for @carol now"].sort()));
+    expect(await sorted(owner.token, "mentions:@bob")).toEqual(["plum for @carol and @bob"]);
+    expect((await mentionsOf("srch8")).filter((m) => m.startsWith(`${toBob.id}:`))).toEqual([`${toBob.id}:carol`]);
+    expect((await call(owner.token, "DELETE", `/v1/chat/srch8/${g}/messages/${toBob.id}`)).status).toBe(200);
+    await until(async () => expect((await mentionsOf("srch8")).filter((m) => m.startsWith(`${toBob.id}:`))).toEqual([]));
+  });
+
+  it("re-indexes a room from before mentions, hot and archived, without charging again", async () => {
+    const { owner, bob } = await workspace("srch9");
+    const g = "channels/general";
+    await post(owner.token, "srch9", g, { message: "old fig for @bob", attachments: [{ name: "fig.png", url: "https://cdn.example.com/fig.png", size: 10 }] });
+    await post(owner.token, "srch9", g, { message: "another old fig for @bob" });
+    await until(async () => expect(texts(await search(bob.token, "srch9", "fig"))).toHaveLength(2));
+    // Both go to the archive; then a newer, hot one.
+    const topic = E.TOPIC.get(E.TOPIC.idFromName("@srch9/c_general")) as unknown as Topic;
+    const later = Math.floor(Date.now() / 1000) + 400 * 86400;
+    await topic.chatHousekeepingAt(later);
+    await post(owner.token, "srch9", g, { message: "new fig for @bob" });
+    await until(async () => expect(texts(await search(bob.token, "srch9", "fig"))).toHaveLength(3));
+    // A deleted archived message stays out of the index.
+    const gone = await post(owner.token, "srch9", g, { message: "doomed fig for @bob" });
+    await until(async () => expect(texts(await search(bob.token, "srch9", "fig"))).toHaveLength(4));
+    expect((await call(owner.token, "DELETE", `/v1/chat/srch9/${g}/messages/${gone.id}`)).status).toBe(200);
+    await until(async () => expect(texts(await search(bob.token, "srch9", "fig"))).toHaveLength(3));
+
+    // Make it look like version 1: the index has no mentions or kinds, and the room says so.
+    await runInDurableObject(E.SEARCH.get(E.SEARCH.idFromName("srch9")), async (_o, state) => {
+      state.storage.sql.exec("DELETE FROM doc_mentions");
+      state.storage.sql.exec("UPDATE docs SET flags = flags & 7");
+    });
+    await runInDurableObject(E.TOPIC.get(E.TOPIC.idFromName("@srch9/c_general")), async (_o, state) => {
+      state.storage.sql.exec("DELETE FROM kv WHERE k = 'search_index_version'");
+      state.storage.sql.exec("INSERT INTO kv (k, v) VALUES ('search_backfilled', 'true') ON CONFLICT(k) DO UPDATE SET v = excluded.v");
+    });
+    expect(texts(await search(bob.token, "srch9", "mentions:me"))).toEqual([]);
+    expect(texts(await search(bob.token, "srch9", "has:image"))).toEqual([]);
+
+    // The alarm brings it up to date: hot and archived messages, no charge for messages the index had.
+    await topic.chatHousekeepingAt(later); // archive rent for this time is already paid
+    const b0 = await balance(owner.token);
+    await topic.chatHousekeepingAt(later);
+    await topic.chatHousekeepingAt(later);
+    expect(texts(await search(bob.token, "srch9", "mentions:me")).sort()).toEqual(["another old fig for @bob", "new fig for @bob", "old fig for @bob fig.png"].sort());
+    expect(texts(await search(bob.token, "srch9", "has:image"))).toEqual(["old fig for @bob fig.png"]);
+    const query = actionPriceMicros(P, "chat_search_query", tierFor(P, 0));
+    expect(b0 - (await balance(owner.token))).toBe(2 * query);
+    expect(await runInDurableObject(E.TOPIC.get(E.TOPIC.idFromName("@srch9/c_general")), async (_o, state) =>
+      state.storage.sql.exec<{ k: string; v: string }>("SELECT k, v FROM kv WHERE k LIKE 'search_%' ORDER BY k").toArray())).toEqual([{ k: "search_index_version", v: "2" }]);
+    expect((await mentionsOf("srch9")).some((m) => m.startsWith(`${gone.id}:`))).toBe(false);
+  });
+
+  it("counts only ids new to the index as added; re-puts touch only what's there", async () => {
+    type Index = { index(owner: string, ops: unknown[]): Promise<{ ok: boolean; value: unknown }>; query(p: unknown): { results: { id: string }[] } };
+    const id = ulid(), ghost = ulid();
+    const doc = (i: string, text: string, mentions: string[]) => ({ id: i, room: "c_general", kind: "post", author: null, time: 1, text, flags: 0, mentions });
+    const out = await runInDurableObject(E.SEARCH.get(E.SEARCH.idFromName("srch10")), async (o, state) => {
+      const s = o as unknown as Index;
+      const rows = () => state.storage.sql.exec<{ handle: string }>("SELECT handle FROM doc_mentions ORDER BY handle").toArray().map((r) => r.handle);
+      const a = await s.index("acct", [{ op: "put", doc: doc(id, "a date palm", ["ana"]) }]);
+      const b = await s.index("acct", [{ op: "put", doc: doc(id, "a coconut palm", ["bo", "cy"]) }]);
+      const m1 = rows();
+      const c = await s.index("acct", [{ op: "reput", doc: doc(id, "a coconut palm", ["Dee"]) }, { op: "reput", doc: doc(ghost, "ghost palm", ["ana"]) }]);
+      const m2 = rows();
+      const found = s.query({ rooms: ["c_general"], query: { ...parseSearchQuery("palm"), mentions: [] }, sort: "recent", limit: 10 }).results.map((r) => r.id);
+      const d = await s.index("acct", [{ op: "del", id }]);
+      return { a: a.value, b: b.value, c: c.value, d: d.value, m1, m2, m3: rows(), found };
+    });
+    expect(out).toEqual({
+      a: { put: 1, added: 1, deleted: 0 }, b: { put: 1, added: 0, deleted: 0 }, c: { put: 1, added: 0, deleted: 0 }, d: { put: 0, added: 0, deleted: 1 },
+      m1: ["bo", "cy"], m2: ["dee"], m3: [], found: [id],
+    });
   });
 });
 

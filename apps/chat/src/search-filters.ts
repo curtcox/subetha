@@ -1,5 +1,5 @@
 // The search panel's filter chips (CHAT_SEARCH_PLAN.md §6): each qualifier in the query text
-// (in:, from:, with:, has:, is:, dates) shows as a chip, and chips add or remove qualifiers by
+// (in:, from:, with:, mentions:, to:, has:, is:, dates) shows as a chip, and chips add or remove qualifiers by
 // editing the text. The text stays the one source of truth: removing a chip takes out only its own
 // words, so everything else, mistakes included, stays as typed.
 import { formatSearchQuery, parseSearchQuery, type ChatSearchQuery } from "@subetha/sdk/chat";
@@ -10,7 +10,7 @@ export interface SearchChip {
   label: string;
 }
 
-const EMPTY: ChatSearchQuery = { terms: [], in: [], workspaces: [], places: [], from: [], with: [], has: [], is: [], errors: [] };
+const EMPTY: ChatSearchQuery = { terms: [], in: [], workspaces: [], places: [], from: [], with: [], mentions: [], has: [], is: [], errors: [] };
 
 /** Splits like the SDK's parser: on spaces, keeping "quoted phrases" (and key:"values") together. */
 function tokens(q: string): string[] {
@@ -79,7 +79,14 @@ export function filterGroups(o: { all: boolean; workspaces: string[]; channels: 
   if (o.channels.length) groups.push({ label: "In channel", options: o.channels.map((c) => ({ label: `#${c}`, filter: `in:#${c}` })) });
   groups.push({ label: "From", options: [{ label: "Me", filter: "from:me" }, ...others.map((h) => ({ label: `@${h}`, filter: `from:@${h}` }))] });
   if (others.length) groups.push({ label: "DMs with", options: others.map((h) => ({ label: `@${h}`, filter: `with:@${h}` })) });
-  groups.push({ label: "Has", options: [{ label: "A link", filter: "has:link" }, { label: "A file", filter: "has:file" }] });
+  groups.push({ label: "Mentions", options: [
+    { label: "Me, by name", filter: "mentions:me" }, { label: "Me, or @here/@channel", filter: "to:me" },
+    ...others.map((h) => ({ label: `@${h}`, filter: `mentions:@${h}` })),
+  ] });
+  groups.push({ label: "Has", options: [
+    { label: "A link", filter: "has:link" }, { label: "A file", filter: "has:file" }, { label: "An image", filter: "has:image" },
+    { label: "A video", filter: "has:video" }, { label: "Audio", filter: "has:audio" }, { label: "A PDF", filter: "has:pdf" },
+  ] });
   groups.push({ label: "Kind", options: [
     { label: "In DMs", filter: "is:dm" }, { label: "In channels", filter: "is:channel" },
     { label: "Replies", filter: "is:thread" }, { label: "Not replies", filter: "is:root" }, { label: "System messages", filter: "is:system" },

@@ -1,7 +1,7 @@
 // Workspace search queries (spec/chat.md §10.2): words, "phrases", -exclusions and prefix* terms,
 // with Slack-style modifiers — in:#channel, in:@workspace, in:@workspace/#channel, from:@member,
-// with:@member, before:/after:/on:/during: dates, has:link, has:file, and is:thread, is:root,
-// is:system, is:dm, is:channel. Dates are UTC days. The relay turns the terms into an SQLite FTS5
+// with:@member, mentions:@member, to:me, before:/after:/on:/during: dates, has:link, has:file,
+// has:image, has:video, has:audio, has:pdf, and is:thread, is:root, is:system, is:dm, is:channel. Dates are UTC days. The relay turns the terms into an SQLite FTS5
 // expression with searchMatch(); formatSearchQuery() writes a query back as text.
 
 import { WORKSPACE_RE } from "./names.ts";
@@ -16,7 +16,7 @@ export interface SearchTerm {
   negate?: boolean;
 }
 
-export type SearchHas = "link" | "file";
+export type SearchHas = "link" | "file" | "image" | "video" | "audio" | "pdf";
 /**
  * `thread` (replies) and `root` (not replies) are one group, `dm` and `channel` another: values in
  * a group OR together (both is everything). `system` (system messages) narrows on its own.
@@ -41,6 +41,13 @@ export interface ChatSearchQuery {
   from: string[];
   /** Member handles from with:@handle: DMs that include every one of them; `me` stays `me`. */
   with: string[];
+  /**
+   * Handles from mentions:@handle: messages that mention any of them. `me` stays `me`; `here`,
+   * `channel` and `everyone` are the keywords.
+   */
+  mentions: string[];
+  /** to:me: messages that mention me, or @here/@channel/@everyone in rooms I'm in. */
+  toMe?: true;
   /** Unix seconds: messages at or after. */
   since?: number;
   /** Unix seconds: messages before. */
@@ -51,8 +58,8 @@ export interface ChatSearchQuery {
   errors: string[];
 }
 
-const MODIFIERS = new Set(["in", "from", "with", "before", "after", "on", "during", "has", "is"]);
-const HAS: readonly string[] = ["link", "file"];
+const MODIFIERS = new Set(["in", "from", "with", "mentions", "to", "before", "after", "on", "during", "has", "is"]);
+const HAS: readonly SearchHas[] = ["link", "file", "image", "video", "audio", "pdf"];
 const IS: readonly SearchIs[] = ["thread", "root", "system", "dm", "channel"];
 const CHANNEL_RE = /^[a-z0-9][a-z0-9_-]{0,79}$/;
 const HANDLE_RE = /^[a-z0-9][a-z0-9_.-]{0,62}$/;
@@ -105,7 +112,7 @@ export function dateRange(v: string, now = Date.now()): [number, number] | null 
 
 /** Reads a search box's text. Unknown `key:value` words (URLs, times) are searched as text. */
 export function parseSearchQuery(q: string, now = Date.now()): ChatSearchQuery {
-  const out: ChatSearchQuery = { terms: [], in: [], workspaces: [], places: [], from: [], with: [], has: [], is: [], errors: [] };
+  const out: ChatSearchQuery = { terms: [], in: [], workspaces: [], places: [], from: [], with: [], mentions: [], has: [], is: [], errors: [] };
   const narrow = (since: number | undefined, until: number | undefined) => {
     if (since !== undefined) out.since = Math.max(out.since ?? since, since);
     if (until !== undefined) out.until = Math.min(out.until ?? until, until);
@@ -134,13 +141,18 @@ export function parseSearchQuery(q: string, now = Date.now()): ChatSearchQuery {
           break;
         }
         case "from":
-        case "with": {
+        case "with":
+        case "mentions": {
           const h = value.replace(/^@/, "").toLowerCase();
           if (HANDLE_RE.test(h)) out[key].push(h); else out.errors.push(`${key}:${value} isn't a member handle`);
           break;
         }
+        case "to":
+          if (value.toLowerCase() === "me") out.toMe = true; else out.errors.push(`to:${value} (use to:me)`);
+          break;
         case "has":
-          if (HAS.includes(value.toLowerCase())) out.has.push(value.toLowerCase() as SearchHas); else out.errors.push(`has:${value} (use has:link or has:file)`);
+          if ((HAS as readonly string[]).includes(value.toLowerCase())) out.has.push(value.toLowerCase() as SearchHas);
+          else out.errors.push(`has:${value} (use has:link, has:file, has:image, has:video, has:audio or has:pdf)`);
           break;
         case "is":
           if ((IS as readonly string[]).includes(value.toLowerCase())) out.is.push(value.toLowerCase() as SearchIs);
@@ -173,6 +185,7 @@ export function parseSearchQuery(q: string, now = Date.now()): ChatSearchQuery {
   out.places = out.places.filter((p, i) => out.places.findIndex((o) => o.workspace === p.workspace && o.channel === p.channel) === i);
   out.from = [...new Set(out.from)];
   out.with = [...new Set(out.with)];
+  out.mentions = [...new Set(out.mentions)];
   out.has = [...new Set(out.has)];
   out.is = [...new Set(out.is)];
   if (out.since !== undefined && out.until !== undefined && out.since >= out.until) out.errors.push("the dates leave no time to search");
@@ -202,7 +215,7 @@ export function searchMatch(terms: readonly SearchTerm[]): { match: string | nul
 /** Whether a query asks for anything (terms or filters); an empty box searches nothing. */
 export function searchIsEmpty(q: ChatSearchQuery): boolean {
   return !q.terms.some((t) => !t.negate) && !q.in.length && !q.workspaces.length && !q.places.length && !q.from.length && !q.with.length
-    && q.since === undefined && q.until === undefined && !q.has.length && !q.is.length;
+    && !q.mentions.length && !q.toMe && q.since === undefined && q.until === undefined && !q.has.length && !q.is.length;
 }
 
 /**
@@ -235,6 +248,8 @@ export function formatSearchQuery(q: Omit<ChatSearchQuery, "errors"> & { errors?
   parts.push(...q.in.map((c) => `in:#${c}`));
   parts.push(...q.from.map((h) => (h === "me" ? "from:me" : `from:@${h}`)));
   parts.push(...q.with.map((h) => (h === "me" ? "with:me" : `with:@${h}`)));
+  parts.push(...(q.mentions ?? []).map((h) => (h === "me" ? "mentions:me" : `mentions:@${h}`)));
+  if (q.toMe) parts.push("to:me");
   const since = q.since === undefined ? undefined : Math.floor(q.since / DAY) * DAY;
   const until = q.until === undefined ? undefined : Math.ceil(q.until / DAY) * DAY;
   if (since !== undefined && until !== undefined && until - since === DAY) parts.push(`on:${ymd(since)}`);

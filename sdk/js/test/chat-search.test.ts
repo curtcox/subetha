@@ -63,6 +63,16 @@ describe("search queries (spec/chat.md §10.2)", () => {
     ]);
   });
 
+  it("reads mention and attachment-kind qualifiers", () => {
+    const q = parseSearchQuery("mentions:@Ana mentions:me mentions:here mentions:ana to:ME has:image has:Video has:audio has:pdf x", NOW);
+    expect(q).toMatchObject({ mentions: ["ana", "me", "here"], toMe: true, has: ["image", "video", "audio", "pdf"], errors: [] });
+    expect(parseSearchQuery("x").toMe).toBeUndefined();
+    for (const e of ["mentions:me", "to:me", "has:pdf"]) expect(searchIsEmpty(parseSearchQuery(e)), e).toBe(false);
+    expect(parseSearchQuery("to:bob mentions:@!! has:gif", NOW).errors).toEqual([
+      "to:bob (use to:me)", "mentions:@!! isn't a member handle", "has:gif (use has:link, has:file, has:image, has:video, has:audio or has:pdf)",
+    ]);
+  });
+
   it("says where a query looks in each workspace", () => {
     const at = (q: string, ws: string) => searchPlacesIn(parseSearchQuery(q), ws);
     expect(at("deploy", "acme")).toEqual({ everywhere: true });
@@ -81,6 +91,7 @@ describe("search queries (spec/chat.md §10.2)", () => {
       "in:@acme in:@acme/#ops in:#general from:@ana from:me with:@bob with:me",
       "outage on:2024-05-01", "after:2024-05-01 before:2024-06-01", "during:2024-02", "after:2024-05-01", "before:2024-05-01",
       "has:link has:file is:thread is:root is:system is:dm is:channel",
+      "mentions:@ana mentions:me mentions:everyone to:me has:image has:video has:audio has:pdf",
       "10:30 in: https://example.com/x",
     ];
     for (const text of cases) {

@@ -1754,8 +1754,12 @@ export class WorkspaceDO extends DurableObject<Env> {
    * `in:` channel or `from:` member is left out (nothing is left when all are), and any unknown
    * `with:` member leaves no rooms.
    */
-  async searchScope(actor: string, o: { in: string[]; from: string[]; with?: string[]; kinds?: ("channel" | "dm")[]; lenient?: boolean }): Promise<RpcResult<{
+  async searchScope(actor: string, o: { in: string[]; from: string[]; with?: string[]; mentions?: string[]; toMe?: boolean; kinds?: ("channel" | "dm")[]; lenient?: boolean }): Promise<RpcResult<{
     owner: string; rooms: { room: string; kind: "channel" | "dm"; channel?: string }[]; from: string[]; off: string[]; unknown: string[];
+    /** mentions: as handles and keywords. */
+    mentions: string[];
+    /** to:me: the member's handle, and the rooms where @here/@channel/@everyone count (the ones they're in). */
+    to?: { handle: string; rooms: string[] };
   }>> {
     return asResult(async () => {
       const me = this.requireMember(actor);
@@ -1773,6 +1777,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       const handles = o.from.map((h) => member("from", h)?.handle).filter((h): h is string => !!h);
       const withMembers = (o.with ?? []).map((h) => member("with", h));
       const withAccounts = [...new Set(withMembers.filter((m) => !!m).map((m) => m.account))];
+      const mentioned = [...new Set((o.mentions ?? []).map((h) => ((MENTION_KEYWORDS as readonly string[]).includes(h) ? h : member("mentions", h)?.handle)).filter((h): h is string => !!h))];
       const inNames = o.in;
       let rows: RoomRow[];
       if (inNames.length) {
@@ -1787,7 +1792,7 @@ export class WorkspaceDO extends DurableObject<Env> {
         ];
       }
       // Lenient: when every from: member is unknown here, or any with: member, nothing here matches.
-      if ((o.from.length && !handles.length) || withMembers.some((m) => !m)) rows = [];
+      if ((o.from.length && !handles.length) || withMembers.some((m) => !m) || (o.mentions?.length && !mentioned.length)) rows = [];
       const kinds = new Set(o.kinds?.length ? o.kinds : ["channel", "dm"]);
       if (withAccounts.length) kinds.delete("channel");
       rows = rows.filter((r) => kinds.has(r.kind) && withAccounts.every((a) => this.inRoom(r.room, a)));
@@ -1798,7 +1803,8 @@ export class WorkspaceDO extends DurableObject<Env> {
         if (!verdict("search", layersOf(layers, snap), snap, null).ok) { if (r.kind === "channel") off.push(r.name!); continue; }
         rooms.push({ room: r.room, kind: r.kind, ...(r.kind === "channel" ? { channel: r.name! } : {}) });
       }
-      return { owner: this.info().owner, rooms, from: [...new Set(handles)], off, unknown };
+      const to = o.toMe ? { handle: me.handle, rooms: rooms.filter((r) => this.inRoom(r.room, actor)).map((r) => r.room) } : undefined;
+      return { owner: this.info().owner, rooms, from: [...new Set(handles)], off, unknown, mentions: mentioned, ...(to ? { to } : {}) };
     });
   }
 

@@ -851,21 +851,24 @@ The query language (the SDK's `parseSearchQuery`):
 | `in:@acme`, `in:@acme/#ops` | in that workspace; in that channel of that workspace |
 | `from:@ana`, `from:me` | by that member (repeat for any of several) |
 | `with:@ana`, `with:me` | in DMs that include that member (repeat: DMs that include every one) |
+| `mentions:@ana`, `mentions:me` | that mention that member (repeat for any of several); `mentions:here`, `mentions:channel`, `mentions:everyone` for the keywords |
+| `to:me` | that mention you, or say `@here`/`@channel`/`@everyone` in a room you're in |
 | `on:2026-03-01`, `during:2026-03`, `during:2026` | on that UTC day, month or year (`today`, `yesterday` too) |
 | `before:2026-03-01`, `after:2026-03-01` | before that day; after it (from the next day) |
 | `has:link`, `has:file` | with a link; with an attachment |
+| `has:image`, `has:video`, `has:audio`, `has:pdf` | with an attachment of that kind (by its `type`; by its name's extension when `type` is missing or `application/octet-stream`) |
 | `is:thread`, `is:root` | replies in threads; messages that aren't replies |
 | `is:dm`, `is:channel` | in DMs; in channels |
 | `is:system` | system messages (policy and settings changes) |
 
 Repeated `in:` qualifiers, of any form, find messages in any of the places they name; so do
-repeated `from:`. `is:thread` with `is:root`, or `is:dm` with `is:channel`, narrows nothing.
+repeated `from:` and `mentions:`. Repeated `has:` values all apply. `is:thread` with `is:root`, or `is:dm` with `is:channel`, narrows nothing.
 `with:` finds only DMs. Different qualifiers narrow together. Handles are those of the workspace
 searched.
 
 Other `key:value` words (URLs, times) are searched as text. A query that can't be read answers
-`400 bad_request` saying what (`has:pdf`, a bad date, an unknown `in:` channel or `from:`/`with:`
-member). In a workspace's search, `in:@` another workspace answers `400` unless another `in:`
+`400 bad_request` saying what (`has:gif`, `to:` anyone but `me`, a bad date, an unknown `in:`
+channel or `from:`/`with:`/`mentions:` member). In a workspace's search, `in:@` another workspace answers `400` unless another `in:`
 names somewhere in this one; `in:@` this workspace searches all of it. `in:` a channel where search
 is off answers `403 mechanism_off`. A query without words or filters finds nothing. A search
 feed's query (§9.1) is checked the same way when the feed is made.
@@ -874,14 +877,19 @@ feed's query (§9.1) is checked the same way when the feed is made.
   joined, private ones they're in) and DMs they're in, where `search` applies to the room. A token
   searches only the rooms its subscribe scopes cover.
 - **What's indexed.** Posts, replies and system messages: their text as plain text (§4), title
-  and attachment names. Not encrypted messages (§5), deleted ones, or ones that deny `search`.
-  Edits replace a message's entry and deletes remove it; archived messages stay searchable.
+  and attachment names; who it mentions (`chat.mentions`, §3.2); and its attachments' kinds. Not
+  encrypted messages (§5), deleted ones, or ones that deny `search`. Edits replace a message's
+  entry, mentions included, and deletes remove it; archived messages stay searchable. Rooms indexed
+  before mentions and attachment kinds were (index version 2) re-send their messages, hot and
+  archived, a batch a minute from the room's next activity; until a room finishes, `mentions:`, `to:` and the new `has:` kinds
+  may miss its older messages.
   Indexing follows a post within about a second; messages posted while `search` was off aren't
   indexed later.
 - **Order.** `recent` (the default) is newest first, paged with `cursor`; `relevant` ranks by
   BM25 and pages up to 1,000 results deep. Snippets are about 24 words around the matches, with
   `marks` as `[start, end)` character offsets.
-- **Cost.** The workspace owner pays: `chat_search_index` per message indexed,
+- **Cost.** The workspace owner pays: `chat_search_index` per message new to the index (not for
+  edits or re-indexing),
   `chat_search_mb_day` for the index each day, and `chat_search_query` per search (members pay
   only the API request). While the index's rent is unpaid, searches answer `402
   insufficient_balance`.

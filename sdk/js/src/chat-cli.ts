@@ -41,8 +41,9 @@ export const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and
   Search and export (spec/chat.md §10):
   subetha chat search WS QUERY… [--relevant] [--limit N] [--cursor C] [--json]
   subetha chat search --all QUERY…               every workspace you're in (same flags)
-                      words, "phrases", -word, pre*, in:#c, from:@h|me, on:|before:|after:|during:DATE,
-                      has:link|file, is:thread
+                      words, "phrases", -word, pre*, in:#c, in:@ws, from:@h|me, with:@h, mentions:@h|me,
+                      to:me, on:|before:|after:|during:DATE, has:link|file|image|video|audio|pdf,
+                      is:thread|root|system|dm|channel
   subetha chat export ROOM                        every message, oldest first, archive included (NDJSON)
 
   Attention (WHEN is 30s, 10m, 2h, 1d, an RFC 3339 time or Unix seconds):

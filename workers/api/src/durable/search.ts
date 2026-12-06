@@ -11,7 +11,9 @@ import prices from "@subetha/pricing/prices.json";
 import { asResult, rpcError, type RpcResult } from "../errors.ts";
 import { accountTier } from "../accounts.ts";
 import { accountStub } from "./account.ts";
-import { SEARCH_FLAG_FILE, SEARCH_FLAG_LINK, SEARCH_FLAG_REPLY, type SearchDoc, type SearchOp } from "./topic-search.ts";
+import {
+  SEARCH_FLAG_AUDIO, SEARCH_FLAG_FILE, SEARCH_FLAG_IMAGE, SEARCH_FLAG_LINK, SEARCH_FLAG_PDF, SEARCH_FLAG_REPLY, SEARCH_FLAG_VIDEO, type SearchDoc, type SearchOp,
+} from "./topic-search.ts";
 import type { Env } from "../types.ts";
 
 const PRICES = prices as unknown as PriceTable;
@@ -20,12 +22,18 @@ const DAY_MS = 86_400_000;
 export const MAX_SEARCH_LIMIT = 100;
 export const MAX_RELEVANT_OFFSET = 1000;
 const MARK_OPEN = "", MARK_CLOSE = "";
+const HAS_FLAG: Record<string, number> = {
+  link: SEARCH_FLAG_LINK, file: SEARCH_FLAG_FILE, image: SEARCH_FLAG_IMAGE, video: SEARCH_FLAG_VIDEO, audio: SEARCH_FLAG_AUDIO, pdf: SEARCH_FLAG_PDF,
+};
+const KEYWORDS = ["here", "channel", "everyone"];
 
 const SCHEMA = `CREATE TABLE IF NOT EXISTS docs (rowid INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, room TEXT NOT NULL, thread TEXT, kind TEXT NOT NULL, author TEXT, handle TEXT, time INTEGER NOT NULL, flags INTEGER NOT NULL, text TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS docs_room ON docs(room, rowid);
   CREATE INDEX IF NOT EXISTS docs_handle ON docs(handle, rowid);
   CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(text, content='docs', content_rowid='rowid', tokenize='unicode61 remove_diacritics 2');
-  CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);`;
+  CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS doc_mentions (rowid INTEGER NOT NULL, handle TEXT NOT NULL, PRIMARY KEY (handle, rowid)) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS doc_mentions_rowid ON doc_mentions(rowid);`;
 
 export interface SearchHit {
   id: string; room: string; thread?: string; kind: string; author: string | null; handle?: string; time: number; snippet: string; marks: [number, number][];
@@ -37,7 +45,10 @@ export interface SearchHit {
 export interface SearchParams {
   /** Rooms the searcher may read (and where search is on). */
   rooms: string[];
+  /** `mentions` holds handles as the workspace resolved them (keywords as they are). */
   query: ChatSearchQuery;
+  /** For to:me: the searcher's handle, and the rooms they're in, where @here/@channel/@everyone count. */
+  to?: { handle: string; rooms: string[] };
   sort: "recent" | "relevant";
   limit: number;
   cursor?: string;
@@ -90,38 +101,49 @@ export class SearchDO extends DurableObject<Env> {
     this.sql.exec("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", k, JSON.stringify(v));
   }
 
-  /** Applies a room's puts (insert or replace, keeping the rowid) and deletes. `owner` pays the index's rent. */
-  async index(owner: string, ops: SearchOp[]): Promise<RpcResult<{ put: number; deleted: number }>> {
+  /**
+   * Applies a room's puts (insert or replace, keeping the rowid), re-puts (replace only: a room
+   * refreshing what it sent before) and deletes. `added` counts ids the index didn't have, which
+   * are what the room is charged for. `owner` pays the index's rent.
+   */
+  async index(owner: string, ops: SearchOp[]): Promise<RpcResult<{ put: number; added: number; deleted: number }>> {
     return asResult(async () => {
-      let put = 0, deleted = 0;
+      let put = 0, added = 0, deleted = 0;
       this.ctx.storage.transactionSync(() => {
         for (const o of ops) {
           if (o.op === "del") { if (this.remove(o.id.toUpperCase())) deleted++; continue; }
-          this.put(o.doc);
-          put++;
+          const r = this.put(o.doc, o.op === "reput");
+          if (r !== "skipped") put++;
+          if (r === "added") added++;
         }
         this.kvPut("owner", owner);
       });
       if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + DAY_MS);
-      return { put, deleted };
+      return { put, added, deleted };
     });
   }
 
   private remove(id: string): boolean {
     const old = this.sql.exec<{ rowid: number; text: string }>("SELECT rowid, text FROM docs WHERE id = ?", id).toArray()[0];
     if (!old) return false;
-    this.sql.exec("INSERT INTO fts (fts, rowid, text) VALUES ('delete', ?, ?)", old.rowid, old.text);
-    this.sql.exec("DELETE FROM docs WHERE rowid = ?", old.rowid);
+    this.unlink(old.rowid, old.text);
     return true;
   }
 
-  private put(d: SearchDoc) {
+  /** Takes a doc's row, its text and its mentions out of the index. */
+  private unlink(rowid: number, text: string) {
+    this.sql.exec("INSERT INTO fts (fts, rowid, text) VALUES ('delete', ?, ?)", rowid, text);
+    this.sql.exec("DELETE FROM docs WHERE rowid = ?", rowid);
+    this.sql.exec("DELETE FROM doc_mentions WHERE rowid = ?", rowid);
+  }
+
+  private put(d: SearchDoc, onlyIfThere = false): "added" | "replaced" | "skipped" {
     const id = d.id.toUpperCase();
     const old = this.sql.exec<{ rowid: number; text: string }>("SELECT rowid, text FROM docs WHERE id = ?", id).toArray()[0];
+    if (!old && onlyIfThere) return "skipped";
     let rowid = old?.rowid;
     if (old) {
-      this.sql.exec("INSERT INTO fts (fts, rowid, text) VALUES ('delete', ?, ?)", old.rowid, old.text);
-      this.sql.exec("DELETE FROM docs WHERE rowid = ?", old.rowid);
+      this.unlink(old.rowid, old.text);
     } else {
       rowid = rowidOf(id);
       while (this.sql.exec("SELECT 1 FROM docs WHERE rowid = ?", rowid).toArray().length) rowid++;
@@ -129,6 +151,8 @@ export class SearchDO extends DurableObject<Env> {
     this.sql.exec("INSERT INTO docs (rowid, id, room, thread, kind, author, handle, time, flags, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       rowid!, id, d.room, d.thread ?? null, d.kind, d.author, d.handle ?? null, d.time, d.flags, d.text);
     this.sql.exec("INSERT INTO fts (rowid, text) VALUES (?, ?)", rowid!, d.text);
+    for (const m of new Set(d.mentions ?? [])) this.sql.exec("INSERT OR IGNORE INTO doc_mentions (rowid, handle) VALUES (?, ?)", rowid!, m.toLowerCase());
+    return old ? "replaced" : "added";
   }
 
   /** Removes a room's messages (the room was deleted). */
@@ -142,6 +166,7 @@ export class SearchDO extends DurableObject<Env> {
   async destroy(): Promise<void> {
     this.ctx.storage.transactionSync(() => {
       this.sql.exec("DELETE FROM docs");
+      this.sql.exec("DELETE FROM doc_mentions");
       this.sql.exec("INSERT INTO fts (fts) VALUES ('delete-all')");
       this.sql.exec("DELETE FROM kv");
     });
@@ -166,7 +191,7 @@ export class SearchDO extends DurableObject<Env> {
   /** The query itself (no charge): used by search() and by tests and benchmarks. */
   query(p: Omit<SearchParams, "payer">): { results: SearchHit[]; has_more: boolean; cursor?: string } {
     const limit = Math.max(1, Math.min(p.limit, MAX_SEARCH_LIMIT));
-    if (!p.rooms.length) return { results: [], has_more: false };
+    if (!p.rooms.length || (p.query.toMe && !p.to)) return { results: [], has_more: false };
     const q = p.query;
     const { match, exclude } = searchMatch(q.terms);
     const where: string[] = [], args: unknown[] = [];
@@ -175,8 +200,16 @@ export class SearchDO extends DurableObject<Env> {
     if (q.from.length) { where.push(`d.handle IN (${q.from.map(() => "?").join(", ")})`); args.push(...q.from); }
     if (q.since !== undefined) { where.push("d.time >= ?"); args.push(q.since); }
     if (q.until !== undefined) { where.push("d.time < ?"); args.push(q.until); }
-    if (q.has.includes("link")) where.push(`(d.flags & ${SEARCH_FLAG_LINK}) != 0`);
-    if (q.has.includes("file")) where.push(`(d.flags & ${SEARCH_FLAG_FILE}) != 0`);
+    for (const h of q.has) if (HAS_FLAG[h]) where.push(`(d.flags & ${HAS_FLAG[h]}) != 0`);
+    const mentions = q.mentions ?? [];
+    if (mentions.length) { where.push(`d.rowid IN (SELECT rowid FROM doc_mentions WHERE handle IN (${mentions.map(() => "?").join(", ")}))`); args.push(...mentions.map((m) => m.toLowerCase())); }
+    if (q.toMe && p.to) {
+      const near = p.to.rooms.length
+        ? ` OR (d.room IN (${p.to.rooms.map(() => "?").join(", ")}) AND d.rowid IN (SELECT rowid FROM doc_mentions WHERE handle IN (${KEYWORDS.map(() => "?").join(", ")})))`
+        : "";
+      where.push(`(d.rowid IN (SELECT rowid FROM doc_mentions WHERE handle = ?)${near})`);
+      args.push(p.to.handle.toLowerCase(), ...(p.to.rooms.length ? [...p.to.rooms, ...KEYWORDS] : []));
+    }
     // is:thread and is:root are one group (both: no narrowing); is:system narrows on its own.
     const replies = q.is.includes("thread"), roots = q.is.includes("root");
     if (replies && !roots) where.push(`(d.flags & ${SEARCH_FLAG_REPLY}) != 0`);

@@ -17,7 +17,7 @@ import type { PlannedDelivery } from "../model.ts";
 import { emitMetric, estimatedCostMicros } from "../telemetry.ts";
 import { applyChatEvent, archivedRow, CHAT_SCHEMA, CHAT_TABLES, chatMessage, CONTENT_KINDS, DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT, prepareChatEvent, type ChatRow } from "./topic-chat.ts";
 import { exportPage, RoomArchive, roomHistory, roomMessage } from "./topic-archive.ts";
-import { ackSearch, pendingSearch, queueSearchDel, queueSearchPut, SEARCH_OUTBOX_SCHEMA, SEARCH_TABLES, searchBatch, searchDocOf } from "./topic-search.ts";
+import { ackSearch, pendingSearch, queueSearchDel, queueSearchPut, queueSearchReput, SEARCH_INDEX_VERSION, SEARCH_OUTBOX_SCHEMA, SEARCH_TABLES, searchBatch, searchDocOf } from "./topic-search.ts";
 import { searchStub } from "./search.ts";
 import { CHAT_SYSTEM_FROM, type ChatAccess, type ChatActivity, type ChatHistoryParams, type ChatMessageView, type CommandResponse } from "../chat/types.ts";
 import { CHAT_MARKDOWN, commandOf, parse, toPlainText, validateChatEvent } from "@subetha/sdk/chat";
@@ -68,6 +68,9 @@ export function deliveryState(t: TraceRecord, acked: boolean): { state: Delivery
   return { state, delivered, pending, failed, skipped, not_sent: notSent };
 }
 const ALARM_MS = 60_000;
+/** The search re-index (SEARCH_INDEX_VERSION): hot messages and archive segments each alarm takes. */
+const REINDEX_HOT = 2000;
+const REINDEX_SEGMENTS = 4;
 /** Transports mechanism paid_escalation covers. */
 const PAID_PHONE: ReadonlySet<string> = new Set(["sms", "voice", "whatsapp"]);
 const RENT_FLUSH_MICROS = 30;
@@ -1222,7 +1225,7 @@ export class TopicDO extends DurableObject<Env> {
     if (this.meta?.policy.chat) {
       const due = this.sql.exec<{ t: number | null }>("SELECT MIN(expires) AS t FROM chat_messages").one().t;
       if (due !== null) next = Math.min(next, Math.max(now + ALARM_MS, due * 1000 + 1000));
-      if (pendingSearch(this.sql) || this.sql.exec("SELECT 1 FROM chat_archive_segments WHERE dirty = 1 LIMIT 1").toArray().length) next = Math.min(next, now + ALARM_MS);
+      if (pendingSearch(this.sql) || this.reindexDue() || this.sql.exec("SELECT 1 FROM chat_archive_segments WHERE dirty = 1 LIMIT 1").toArray().length) next = Math.min(next, now + ALARM_MS);
       if (this.archive.has()) next = Math.min(next, now + 86_400_000);
     }
     if (next !== Infinity) await this.ctx.storage.setAlarm(next);
@@ -1251,7 +1254,7 @@ export class TopicDO extends DurableObject<Env> {
     else if (c.kind === "edit") queueSearchDel(this.sql, id);
   }
 
-  /** Sends queued index changes to the workspace's SearchDO; each indexed message is charged to the owner. */
+  /** Sends queued index changes to the workspace's SearchDO; each message new to the index is charged to the owner. */
   private async flushSearch(): Promise<void> {
     const ws = this.meta?.policy.chat?.workspace;
     if (!ws || this.searchFlushing) return;
@@ -1263,8 +1266,8 @@ export class TopicDO extends DurableObject<Env> {
         const r = await searchStub(this.env, ws).index(this.meta!.owner, b.ops);
         if (!r.ok) throw new Error(JSON.stringify((r as { error?: unknown }).error));
         ackSearch(this.sql, b.last);
-        const puts = b.ops.filter((o) => o.op === "put").length;
-        if (puts) await this.spendOwner(puts * actionPriceMicros(PRICES, "chat_search_index", this.tier()));
+        // Only messages new to the index are charged: edits and re-index refreshes aren't.
+        if (r.value.added) await this.spendOwner(r.value.added * actionPriceMicros(PRICES, "chat_search_index", this.tier()));
       }
     } catch (e) {
       console.error("chat search flush", this.meta?.name, e);
@@ -1273,8 +1276,62 @@ export class TopicDO extends DurableObject<Env> {
     }
   }
 
+  /** The version of what this room has sent the index: 0 never, 1 before mentions and file kinds. */
+  private searchIndexVersion(): number {
+    return this.kvGet<number>("search_index_version") ?? (this.kvGet<boolean>("search_backfilled") ? 1 : 0);
+  }
+
+  private reindexDue(): boolean {
+    const a = this.chatAccess;
+    return !!a && (a.kind === "channel" || a.kind === "dm") && this.searchIndexVersion() < SEARCH_INDEX_VERSION;
+  }
+
   /**
-   * The alarm's chat work: index what predates search (once), move messages past retention into
+   * Brings the room's part of the index up to SEARCH_INDEX_VERSION, a batch per alarm: hot messages
+   * by id, then archive segments. A room never indexed puts its hot messages (charged as new); one
+   * indexed before re-puts them, and its archived messages, which the index takes only where it
+   * already has them, without charge. Deleted messages are skipped.
+   */
+  private async reindex(room: string, operator: LayerPolicy): Promise<void> {
+    const version = this.searchIndexVersion();
+    if (version >= SEARCH_INDEX_VERSION) return;
+    const queue = (v: ChatMessageView | null) => {
+      const doc = v && this.roomAllows("search", operator, v.deny) ? searchDocOf(room, v) : null;
+      if (doc) (version === 0 ? queueSearchPut : queueSearchReput)(this.sql, doc);
+    };
+    let hot = this.kvGet<string>("search_reindex_hot") ?? "";
+    if (hot !== "~") {
+      this.ctx.storage.transactionSync(() => {
+        const ids = this.sql.exec<{ id: string }>("SELECT id FROM chat_messages WHERE kind IN ('post', 'reply', 'system') AND deleted_at IS NULL AND id > ? ORDER BY id LIMIT ?", hot, REINDEX_HOT).toArray();
+        for (const { id } of ids) queue(chatMessage(this.sql, this.meta!.name, id));
+        hot = ids.length < REINDEX_HOT ? "~" : ids[ids.length - 1]!.id;
+        this.kvPut("search_reindex_hot", hot);
+      });
+      if (hot !== "~") return;
+    }
+    let done = version === 0 || !this.archive.available || !this.archive.has();
+    if (!done) {
+      const after = this.kvGet<number>("search_reindex_seg") ?? 0;
+      const segs = this.sql.exec<{ seg: number }>("SELECT seg FROM chat_archive_segments WHERE seg > ? ORDER BY seg LIMIT ?", after, REINDEX_SEGMENTS).toArray().map((r) => r.seg);
+      for (const seg of segs) {
+        // A segment that can't be read is passed over: its messages keep what the index had.
+        const views = await this.archive.segment(seg).catch((e) => { console.error("chat search reindex segment", this.meta?.name, seg, e); return new Map<string, ChatMessageView>(); });
+        this.ctx.storage.transactionSync(() => {
+          const deleted = new Set(this.sql.exec<{ id: string }>("SELECT id FROM chat_archive WHERE seg = ? AND deleted_at IS NOT NULL", seg).toArray().map((r) => r.id));
+          for (const v of views.values()) if (!deleted.has(v.id)) queue(v);
+          this.kvPut("search_reindex_seg", seg);
+        });
+      }
+      done = segs.length < REINDEX_SEGMENTS;
+    }
+    if (done) {
+      this.kvPut("search_index_version", SEARCH_INDEX_VERSION);
+      this.sql.exec("DELETE FROM kv WHERE k IN ('search_reindex_hot', 'search_reindex_seg', 'search_backfilled')");
+    }
+  }
+
+  /**
+   * The alarm's chat work: bring the room's index up to date, move messages past retention into
    * the archive (or drop them where history_archive is off), rewrite segments with deleted
    * messages, charge the archive's rent, and send queued index changes.
    */
@@ -1282,16 +1339,7 @@ export class TopicDO extends DurableObject<Env> {
     const a = this.chatAccess;
     const room = a && (a.kind === "channel" || a.kind === "dm");
     const operator = room ? await operatorPolicy(this.env) : {};
-    if (room && !this.kvGet<boolean>("search_backfilled")) {
-      this.ctx.storage.transactionSync(() => {
-        for (const r of this.sql.exec<ChatRow>("SELECT * FROM chat_messages WHERE kind IN ('post', 'reply', 'system') AND deleted_at IS NULL").toArray()) {
-          const v = chatMessage(this.sql, this.meta!.name, r.id)!;
-          const doc = this.roomAllows("search", operator, v.deny) ? searchDocOf(a!.room, v) : null;
-          if (doc) queueSearchPut(this.sql, doc);
-        }
-        this.kvPut("search_backfilled", true);
-      });
-    }
+    if (room) await this.reindex(a!.room, operator).catch((e) => console.error("chat search reindex", this.meta?.name, e));
     // Rent first: an unpaid archive takes nothing new (messages stay hot until it's paid).
     if (this.archive.has()) {
       const last = this.kvGet<number>("archive_rent_at") ?? nowSec;

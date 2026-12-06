@@ -435,8 +435,15 @@ you're in, archive included. End-to-end encrypted rooms aren't searched: the rel
 | `in:@acme`, `in:@acme/#ops` | in a workspace; in a channel of that workspace |
 | `with:@ana`, `is:dm`, `is:channel` | in DMs with someone (repeat for DMs with all of them); only DMs; only channels |
 | `on:2026-03-01`, `during:2026-03`, `before:…`, `after:…` | by date (UTC; `today` and `yesterday` work too) |
+| `mentions:@ana`, `mentions:me` | that mention someone (repeat for any of several) |
+| `to:me` | that mention you, or say @here/@channel/@everyone in a room you're in |
 | `has:link`, `has:file` | with a link; with an attachment |
+| `has:image`, `has:video`, `has:audio`, `has:pdf` | with an attachment of that kind |
 | `is:thread`, `is:root`, `is:system` | replies; not replies; system messages |
+
+Mentions and attachment kinds are indexed for messages from December 2026 on. Older messages
+catch up once their room next sees activity, a batch a minute; until then, `mentions:`, `to:me`
+and `has:image` (and the other kinds) may miss them.
 
 **Every workspace at once.** `GET /v1/chat/search?q=…` (`ChatClient.searchAll`,
 `subetha chat search --all …`, `chat_search` without `workspace`) runs the same search in every
@@ -489,7 +496,7 @@ cost. Reading a feed is charged to whoever made it, like a history page; an inco
 post is a publish by its bot; each outgoing webhook delivery is `deliver_webhook`, paid by
 whoever made the hook. The workspace owner pays for history past retention (`chat_archive_mb_day`
 for the archive and its attachments, `chat_history_page` per page read from it) and for search
-(`chat_search_index` per message indexed, `chat_search_mb_day` for the index, `chat_search_query`
+(`chat_search_index` per message indexed, not again for edits, `chat_search_mb_day` for the index, `chat_search_query`
 per search); members pay only the API request to search or export. See
 [Pricing & billing](pricing.md).
 

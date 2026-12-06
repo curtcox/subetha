@@ -40,7 +40,10 @@ const SEARCH_FANOUT = 8;
 type Sort = "recent" | "relevant";
 /** A SearchDO hit as it crosses RPC (tuples arrive as arrays). */
 type Hit = Omit<SearchHit, "marks"> & { marks: number[][] };
-type Scope = { owner: string; rooms: { room: string; kind: "channel" | "dm"; channel?: string }[]; from: string[]; off: string[]; unknown: string[] };
+type Scope = {
+  owner: string; rooms: { room: string; kind: "channel" | "dm"; channel?: string }[]; from: string[]; off: string[]; unknown: string[];
+  mentions: string[]; to?: { handle: string; rooms: string[] };
+};
 
 function readQuery(q: string): ChatSearchQuery {
   const query = parseSearchQuery(q);
@@ -51,7 +54,12 @@ function readQuery(q: string): ChatSearchQuery {
 /** Asks the workspace which rooms the member's search covers. */
 function scopeOf(env: Env, account: string, ws: string, query: ChatSearchQuery, places: { everywhere: true } | { channels: string[] }, lenient: boolean) {
   const kinds = query.is.filter((i): i is "channel" | "dm" => i === "channel" || i === "dm");
-  return workspaceStub(env, ws).searchScope(account, { in: "channels" in places ? places.channels : [], from: query.from, with: query.with, kinds, lenient });
+  return workspaceStub(env, ws).searchScope(account, { in: "channels" in places ? places.channels : [], from: query.from, with: query.with, mentions: query.mentions, toMe: !!query.toMe, kinds, lenient });
+}
+
+/** The query with its handles as the workspace resolved them. */
+function resolved(query: ChatSearchQuery, scope: Scope): ChatSearchQuery {
+  return { ...query, from: scope.from, mentions: scope.mentions };
 }
 
 function viewOf(env: Env, ws: string, h: Hit, withWorkspace: boolean): SearchResultView {
@@ -78,7 +86,7 @@ export async function searchWorkspace(env: Env, account: string, ws: string, o: 
   if (query.in.length && scope.off.length) throw new ApiError("mechanism_off", `search is off in ${scope.off.map((n) => `#${n}`).join(", ")}`);
   const rooms = scope.rooms.filter((r) => !o.canRead || o.canRead(`@${ws}/${r.room}`));
   const page = unwrap(await searchStub(env, ws).search({
-    rooms: rooms.map((r) => r.room), query: { ...query, from: scope.from }, sort, limit: o.limit ?? 20, ...(o.cursor ? { cursor: o.cursor } : {}), payer: scope.owner,
+    rooms: rooms.map((r) => r.room), query: resolved(query, scope), ...(scope.to ? { to: scope.to } : {}), sort, limit: o.limit ?? 20, ...(o.cursor ? { cursor: o.cursor } : {}), payer: scope.owner,
   }));
   return { results: page.results.map((h) => viewOf(env, ws, h, false)), has_more: page.has_more, ...(page.cursor ? { cursor: page.cursor } : {}), sort, query: o.q };
 }
@@ -191,7 +199,7 @@ export async function searchAcross(env: Env, p: Principal, o: { q: string; sort?
   const relevant = sort === "relevant" && searchMatch(query.terms).match !== null;
   const pages = await inPool(live, SEARCH_FANOUT, async ({ w, scope, rooms }): Promise<{ w: string; r: RpcResult<{ results: Hit[]; has_more: boolean }> }> => {
     const pos = at[w] ?? "";
-    return { w, r: await searchStub(env, w).search({ rooms, query: { ...query, from: scope.from }, sort, limit, ...(pos ? { cursor: pos } : {}), payer: scope.owner }) };
+    return { w, r: await searchStub(env, w).search({ rooms, query: resolved(query, scope), ...(scope.to ? { to: scope.to } : {}), sort, limit, ...(pos ? { cursor: pos } : {}), payer: scope.owner }) };
   });
   const pool: { w: string; hit: Hit }[] = [];
   const got = new Map<string, { hits: Hit[]; has_more: boolean }>();

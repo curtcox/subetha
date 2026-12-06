@@ -421,7 +421,8 @@ export class ChatClient {
   // search and export (spec/chat.md §10)
   /**
    * Searches a workspace's rooms you can read: words, "phrases", -words, prefix*, in:#c, from:@h,
-   * with:@h, before:/after:/on:/during:, has:link|file, is:thread|root|system|dm|channel.
+   * with:@h, mentions:@h|me, to:me, before:/after:/on:/during:, has:link|file|image|video|audio|pdf,
+   * is:thread|root|system|dm|channel.
    */
   search(ws: string, q: string, o: { sort?: "recent" | "relevant"; limit?: number; cursor?: string } = {}) {
     return this.t.request<ChatSearchPage>("GET", `/v1/chat/${wsSeg(ws)}/search?${searchQs(q, o)}`);

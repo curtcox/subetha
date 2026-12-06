@@ -5,9 +5,9 @@
 > the SDK, the CLI and the MCP tools. Messages in end-to-end encrypted rooms stay out of reach of
 > the relay, so they stay out of search.
 
-Status (2026-12-05): **Phases 1–3 implemented and tested** (§7.1–§7.3). Still open: a check
-that no existing account or workspace is named `search` in staging and production. Phase 4 is not
-started. Decisions are marked **[S n]** and collected in §9.
+Status (2026-12-05): **Phases 1–4 implemented and tested** (§7.1–§7.4). Still open: a check
+that no existing account or workspace is named `search` in staging and production, and a
+confirmation of the `to:me` reading (§10). Decisions are marked **[S n]** and collected in §9.
 
 ## 1. What exists today
 
@@ -242,10 +242,30 @@ URLs, filter chips.
 result in the other one, Back returns to the results) and a chips case (chip → query text →
 results; typed qualifier → chip).
 
-### 7.4 Phase 4 — Mentions and file kinds
+### 7.4 Phase 4 — Mentions and file kinds (done)
 
 `SearchDoc.mentions`, flag bits, `doc_mentions`, schema version, hot and archive backfill,
 no re-charge on re-index; `mentions:`, `to:`, `has:image|video|audio|pdf`.
+
+Done as planned, with these details:
+- `to:` takes only `me` (`ChatSearchQuery.toMe`); anything else is a `400`. It follows the
+  reading in §10: mentions of you, plus `@here`/`@channel`/`@everyone` in rooms you're a member
+  of (the WorkspaceDO passes those rooms; a public channel you haven't joined doesn't count).
+- `mentions:here`, `mentions:channel` and `mentions:everyone` match the keywords themselves.
+  Repeated `mentions:` OR together; `mentions:` and `to:me` AND, like other kinds.
+- Repeated `has:` values all apply (AND), as `has:link has:file` already did.
+- The index version lives in each room's kv (`search_index_version`), not in the SearchDO: the
+  room is what has to re-send. The old `search_backfilled` reads as version 1. Re-sends use a new
+  outbox op, `reput`, which the SearchDO applies only to ids it already has. A room never
+  indexed puts its hot messages as before. The re-index runs a batch per alarm (2,000 hot
+  messages, then 4 archive segments) and keeps the alarm at one minute until done; an idle room
+  starts at its next publish. A segment that can't be read is skipped and logged.
+- `SearchDO.index()` returns `added`, and rooms charge `chat_search_index` only for that, so
+  edits are no longer charged either (an edit that brings back a message the index had dropped
+  is a new id and is charged).
+- `doc_mentions` has a second index on `rowid` so deletes and replacements don't scan it.
+- The scale suite seeds 1% of messages with an @mention and times `mentions:me`
+  (`search_mentions`, target 250 ms).
 *Done when:* tests cover edits that add or remove a mention (and delete) updating `doc_mentions`;
 backfill of a room with hot and archived messages; billing unchanged for re-puts. The
 `test-scale` suite still meets the Phase 8 targets with `mentions:me` on the 1M-message channel.
@@ -281,7 +301,8 @@ qualifiers once they land).
 ## 10. Open questions
 
 - **`to:me` meaning.** This plan reads it as direct mentions plus `@here`/`@channel`/`@everyone`
-  in rooms I'm in. Slack reads `to:` as "DMs sent to me". Pick one before Phase 4.
+  in rooms I'm in, and Phase 4 implemented that. Slack reads `to:` as "DMs sent to me" (here,
+  `is:dm` covers that). Confirm, or change before it's documented as stable.
 - **Charging empty parts.** Every queried workspace is charged one `chat_search_query`, even if
   it adds no results to the page. If members in many workspaces make that noticeable for owners,
   charge only parts that return a hit. (The query cost is real either way.)

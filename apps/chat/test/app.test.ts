@@ -75,9 +75,10 @@ describe("routes", () => {
 describe("search filters (CHAT_SEARCH_PLAN.md §6)", () => {
   const NOW = Date.UTC(2026, 11, 5, 12);
   it("shows a query's qualifiers as chips, dates as one", () => {
-    expect(searchChips('deploy "in:#x" from:@Ana in:ops in:@acme/#dev with:me has:link is:dm on:2026-12-01 has:pdf', NOW)).toEqual([
+    expect(searchChips('deploy "in:#x" from:@Ana in:ops in:@acme/#dev with:me has:link is:dm on:2026-12-01 has:pdf has:gif mentions:me to:me', NOW)).toEqual([
       { key: "from:@ana", label: "from:@ana" }, { key: "in:#ops", label: "in:#ops" }, { key: "in:@acme/#dev", label: "in:@acme/#dev" },
       { key: "with:me", label: "with:me" }, { key: "has:link", label: "has:link" }, { key: "is:dm", label: "is:dm" }, { key: "date", label: "on:2026-12-01" },
+      { key: "has:pdf", label: "has:pdf" }, { key: "mentions:me", label: "mentions:me" }, { key: "to:me", label: "to:me" },
     ]);
     expect(searchChips("after:2026-01-01 before:2026-02-01", NOW)).toEqual([{ key: "date", label: "after:2026-01-01 before:2026-02-01" }]);
     expect(searchChips("just words")).toEqual([]);
@@ -94,11 +95,13 @@ describe("search filters (CHAT_SEARCH_PLAN.md §6)", () => {
 
   it("offers filters from what the app knows", () => {
     const g = filterGroups({ all: true, workspaces: ["acme", "home"], channels: ["general"], members: ["me1", "ana"], self: "me1", now: NOW });
-    expect(g.map((x) => x.label)).toEqual(["Workspace", "In channel", "From", "DMs with", "Has", "Kind", "Date"]);
+    expect(g.map((x) => x.label)).toEqual(["Workspace", "In channel", "From", "DMs with", "Mentions", "Has", "Kind", "Date"]);
     expect(g[0]!.options.map((o) => o.filter)).toEqual(["in:@acme", "in:@home"]);
     expect(g[2]!.options.map((o) => o.filter)).toEqual(["from:me", "from:@ana"]);
-    expect(g[6]!.options.map((o) => o.filter)).toEqual(["on:today", "on:yesterday", "during:2026-12", "during:2026"]);
-    expect(filterGroups({ all: false, workspaces: ["acme"], channels: [], members: [] }).map((x) => x.label)).toEqual(["From", "Has", "Kind", "Date"]);
+    expect(g[4]!.options.map((o) => o.filter)).toEqual(["mentions:me", "to:me", "mentions:@ana"]);
+    expect(g[5]!.options.map((o) => o.filter)).toEqual(["has:link", "has:file", "has:image", "has:video", "has:audio", "has:pdf"]);
+    expect(g[7]!.options.map((o) => o.filter)).toEqual(["on:today", "on:yesterday", "during:2026-12", "during:2026"]);
+    expect(filterGroups({ all: false, workspaces: ["acme"], channels: [], members: [] }).map((x) => x.label)).toEqual(["From", "Mentions", "Has", "Kind", "Date"]);
     for (const x of g.flatMap((x) => x.options)) expect(searchChips(x.filter, NOW), x.filter).toHaveLength(1);
   });
 });

@@ -1141,7 +1141,7 @@ function HomeSearch() {
   );
 }
 
-const SEARCH_HELP = 'Words, "phrases", -exclude, prefix*, in:#channel, in:@workspace, from:@someone (or from:me), with:@someone (DMs), on:/before:/after:/during: a date (2026-03-01, 2026-03, today), has:link, has:file, is:thread (replies), is:root, is:dm, is:channel, is:system.';
+const SEARCH_HELP = 'Words, "phrases", -exclude, prefix*, in:#channel, in:@workspace, from:@someone (or from:me), with:@someone (DMs), mentions:@someone (or mentions:me), to:me (mentions of you and @here/@channel/@everyone), on:/before:/after:/during: a date (2026-03-01, 2026-03, today), has:link, has:file, has:image, has:video, has:audio, has:pdf, is:thread (replies), is:root, is:dm, is:channel, is:system.';
 
 const SKIP_REASONS: Record<string, string> = {
   search_off: "search is off there", insufficient_balance: "its owner's balance is too low", spend_cap_exceeded: "its owner's spending is capped",

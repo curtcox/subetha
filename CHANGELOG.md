@@ -4,6 +4,14 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **SubEtha Chat: search by mention and attachment kind** ([docs](docs/chat.md#search-and-export); [spec/chat.md](spec/chat.md) §10.2; [CHAT_SEARCH_PLAN.md](CHAT_SEARCH_PLAN.md) Phase 4). Workspace search and search across workspaces take new qualifiers:
+  - `mentions:@ana` and `mentions:me` find messages that mention someone (repeat for any of several). `mentions:here`, `mentions:channel` and `mentions:everyone` find the keywords.
+  - `to:me` finds messages that mention you, plus `@here`/`@channel`/`@everyone` in rooms you're a member of.
+  - `has:image`, `has:video`, `has:audio` and `has:pdf` find attachments of that kind, from the attachment's `type`, or from its name's extension when the type is missing.
+  - **Index.** Each indexed message now keeps who it mentions (SearchDO `doc_mentions`) and its attachment kinds (new flag bits), updated by edits and removed by deletes. Rooms indexed before this re-send their messages, hot and archived, a batch a minute from their next activity. Until a room finishes, the new qualifiers may miss its older messages.
+  - **Cost.** `chat_search_index` is now charged only for a message new to the index, so edits and the re-index aren't charged.
+  - **Clients.** SDK `ChatSearchQuery` gains `mentions` and `toMe`, `SearchHas` takes the new kinds, and `formatSearchQuery` writes them. The app's **＋ Filter** gains **Mentions** (me, me or @here/@channel, or someone) and the new **Has** kinds, and the help text lists them. `chat_search`'s description and `spec/tools.json` are updated.
+  - Tests: relay `chat-search.test.ts` ("mentions and file kinds": the qualifiers, edits and deletes updating mentions, re-indexing a room with hot and archived messages without charges, `added` and `reput`). Also `sdk/js/test/chat-search.test.ts`, `apps/chat/test/app.test.ts`, and the scale suite's new `search_mentions` timing.
 - **SubEtha Chat app: search every workspace** ([docs](docs/chat.md#search-and-export); [CHAT_SEARCH_PLAN.md](CHAT_SEARCH_PLAN.md) Phase 3).
   - **Scope.** The search panel has a **This workspace / All workspaces** toggle, kept for the tab's session; the sidebar box follows it. Home gets a box that always searches every workspace.
   - **Results.** Across workspaces, each result shows `@workspace · #channel` and opens in its own workspace. The panel lists the workspaces searched and any skipped, with the reason, in a polite live region. It says that encrypted rooms aren't searched whenever they could be in scope. **Feed of this search** shows only for one workspace.
