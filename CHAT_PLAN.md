@@ -409,8 +409,8 @@ CI job, whose targets are in `workers/api/test-scale/`). Code comments cite thes
 - **App:**
   - Virtualized message lists, a "new messages" line and jump-to-date.
   - A formatting toolbar, drafts, and a server-side "Later" list.
-  - An installable PWA (web app manifest, offline outbox), needed for Web Push on iOS
-    ([PUSH_PLAN.md](PUSH_PLAN.md)).
+  - An offline outbox (the app already installs from its web app manifest), and turning on
+    browser push from inside the app rather than the console.
   - A string catalog.
   - Clerk sign-in inside the app, and signed posts as a DBA device.
   - Bookmarks and a channel files gallery.

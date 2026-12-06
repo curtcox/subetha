@@ -1,0 +1,16 @@
+{
+  "name": "SubEtha Console",
+  "short_name": "SubEtha",
+  "description": "Send and receive SubEtha messages, and manage topics, endpoints and billing.",
+  "id": "/console/",
+  "start_url": "/console/",
+  "scope": "/console/",
+  "display": "standalone",
+  "background_color": "#0b0d12",
+  "theme_color": "#2f5bd8",
+  "icons": [
+    { "src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

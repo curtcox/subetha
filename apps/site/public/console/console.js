@@ -454,7 +454,13 @@ $("pushBtn").onclick = async () => {
   try {
     const cfg = await fetch("/v1/config").then((r) => r.json());
     if (!cfg.vapid_public_key) return say("Web Push isn't configured on this server.");
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return say("This browser doesn't support Web Push.");
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      // iOS and iPadOS deliver Web Push only to web apps opened from the Home Screen.
+      const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      return say(ios && !navigator.standalone
+        ? "On iPhone and iPad, add this page to the Home Screen (Share → Add to Home Screen), open it from there, and try again."
+        : "This browser doesn't support Web Push.");
+    }
     if ((await Notification.requestPermission()) !== "granted") return say("Notification permission was not granted.");
     const reg = await navigator.serviceWorker.register("/sw.js");
     await navigator.serviceWorker.ready;

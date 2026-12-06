@@ -25,7 +25,7 @@ before each one works end to end in production.
 | Native SDKs (Swift, Kotlin, Flutter, React Native) | No helper to register a push token. Python and TypeScript have `create_endpoint`/`createEndpoint`. |
 | Sample apps | None asks for notification permission or registers a token |
 | DBA devices | Can register only their own `webpush` endpoints, not `apns` or `fcm` (`notify.ts`) |
-| Web app manifest | None, so iOS can't install the console or chat as a home-screen web app, which iOS needs before it allows Web Push |
+| Web app manifests | Done for the console and chat |
 | `/v1/status` | Reports only the operator's credentials; BYO pushes work even when it says `false` (documented in docs/transports.md) |
 
 ## Steps
@@ -44,8 +44,10 @@ before production, with separate keys for each environment.
    address that's read, such as `mailto:ops@subetha.us` (forwarded by Email Routing).
 3. Deploy (any push to `main`), then check that `/v1/config` returns `vapid_public_key` and
    `/v1/status` reports `webpush: true`.
-4. Add a web app manifest (`display: standalone`, icons) to the console and to `/chat/`, linked
-   from each page. iOS 16.4+ delivers Web Push only to web apps added to the home screen.
+4. ~~Web app manifests~~: done. The console (`/console/manifest.webmanifest`) and chat
+   (`/chat/manifest.webmanifest`) install as standalone web apps with 192, 512 and 180 px icons,
+   which iOS 16.4+ needs before it allows Web Push. On an iPhone not opened from the Home
+   Screen, "Notify this browser" says how to add it.
 5. Live checks, each with "Notify this browser" and a publish:
    - Desktop: Chrome, Firefox, Edge and Safari on macOS.
    - Android Chrome.

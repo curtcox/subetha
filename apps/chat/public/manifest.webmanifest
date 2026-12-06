@@ -1,0 +1,16 @@
+{
+  "name": "SubEtha Chat",
+  "short_name": "Chat",
+  "description": "Channels, threads and DMs on the SubEtha relay.",
+  "id": "/chat/",
+  "start_url": "/chat/",
+  "scope": "/chat/",
+  "display": "standalone",
+  "background_color": "#0b0d12",
+  "theme_color": "#2f5bd8",
+  "icons": [
+    { "src": "/static/chat-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/static/chat-icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/static/chat-icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
