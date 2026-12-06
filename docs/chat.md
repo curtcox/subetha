@@ -438,6 +438,14 @@ you're in, archive included. End-to-end encrypted rooms aren't searched: the rel
 | `has:link`, `has:file` | with a link; with an attachment |
 | `is:thread`, `is:root`, `is:system` | replies; not replies; system messages |
 
+**Every workspace at once.** `GET /v1/chat/search?q=…` (`ChatClient.searchAll`,
+`subetha chat search --all …`, `chat_search` without `workspace`) runs the same search in every
+workspace you're in and merges the results, newest first. Narrow it with `in:@acme`. Each result
+names its workspace. The answer also lists the workspaces it covered (`searched`) and any it
+couldn't search, with the reason (`skipped`): search off, the owner's balance, or too many
+workspaces (50 at most). Each workspace's owner pays for that workspace's part, as for a search
+inside it.
+
 Results are newest first, or **Most relevant**; each shows where it is, who wrote it and the
 matching words, and opens the message in place. **Feed of this search** makes a feed (below) of
 new matches. A channel, the workspace or the operator can turn search off (`search`); a message

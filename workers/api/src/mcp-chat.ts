@@ -132,8 +132,8 @@ export const CHAT_TOOLS = [
     annotations: READ,
     scope: "subscribe",
     thirdParty: ["results[].snippet"],
-    description: "Search a workspace's messages you can read (not end-to-end encrypted rooms): words, \"phrases\", -exclusions, prefix*, and in:#channel (or in:@workspace/#channel), from:@handle (or from:me), with:@handle (DMs that include them), before:/after:/on:/during: dates (YYYY-MM-DD, YYYY-MM, YYYY, today, yesterday), has:link, has:file, is:thread (replies), is:root (not replies), is:system, is:dm, is:channel. Results are newest first (or by relevance), each with a snippet, where it is and a permalink; read around one with chat_history.",
-    inputSchema: { type: "object", required: ["workspace", "query"], properties: { workspace, query: { type: "string", maxLength: 1000 }, sort: { type: "string", enum: ["recent", "relevant"], default: "recent" }, limit: { type: "integer", minimum: 1, maximum: 100, default: 20 }, cursor: { type: "string", description: "The cursor of the previous page" } } },
+    description: "Search the messages you can read in one workspace, or in every workspace you're in when `workspace` is left out (not end-to-end encrypted rooms): words, \"phrases\", -exclusions, prefix*, and in:#channel (or in:@workspace/#channel), from:@handle (or from:me), with:@handle (DMs that include them), before:/after:/on:/during: dates (YYYY-MM-DD, YYYY-MM, YYYY, today, yesterday), has:link, has:file, is:thread (replies), is:root (not replies), is:system, is:dm, is:channel; across workspaces, in:@workspace narrows to one. Results are newest first (or by relevance), each with a snippet, where it is (and its workspace, across workspaces) and a permalink; read around one with chat_history. Across workspaces, `skipped` lists any that couldn't be searched and why.",
+    inputSchema: { type: "object", required: ["query"], properties: { workspace: { ...workspace, description: "Workspace handle, e.g. acme; leave out to search every workspace you're in" }, query: { type: "string", maxLength: 1000 }, sort: { type: "string", enum: ["recent", "relevant"], default: "recent" }, limit: { type: "integer", minimum: 1, maximum: 100, default: 20 }, cursor: { type: "string", description: "The cursor of the previous page" } } },
   },
   {
     name: "chat_post",
@@ -358,7 +358,7 @@ export async function runChatTool(name: string, a: Args, call: Call): Promise<un
     case "chat_search": {
       const q = new URLSearchParams({ q: String(a.query ?? "") });
       for (const k of ["sort", "limit", "cursor"]) if (a[k] !== undefined) q.set(k, String(a[k]));
-      return json(call, `/v1/chat/${ws(a)}/search?${q}`);
+      return json(call, a.workspace === undefined || a.workspace === "" ? `/v1/chat/search?${q}` : `/v1/chat/${ws(a)}/search?${q}`);
     }
     case "chat_post":
       return encryptedHint(send(call, "POST", `${room(a)}/messages`, { message: String(a.message ?? "") }));

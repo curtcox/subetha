@@ -1,5 +1,5 @@
 // `subetha chat …`: run a SubEtha Chat workspace from the terminal (CHAT_PLAN.md §8).
-import { ChatClient, parseInviteLink, type ChatMessage, type ChatRoom } from "./chat/client.ts";
+import { ChatClient, parseInviteLink, type ChatMessage, type ChatRoom, type ChatSearchAllPage, type ChatSearchPage } from "./chat/client.ts";
 import { ChatEncryption } from "./chat/e2ee.ts";
 import { SubEthaError, type SubEtha } from "./client.ts";
 import { deviceKeyFromSeed, type Envelope } from "./protocol/index.ts";
@@ -40,6 +40,7 @@ export const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and
 
   Search and export (spec/chat.md §10):
   subetha chat search WS QUERY… [--relevant] [--limit N] [--cursor C] [--json]
+  subetha chat search --all QUERY…               every workspace you're in (same flags)
                       words, "phrases", -word, pre*, in:#c, from:@h|me, on:|before:|after:|during:DATE,
                       has:link|file, is:thread
   subetha chat export ROOM                        every message, oldest first, archive included (NDJSON)
@@ -589,13 +590,17 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
       return 0;
     }
     case "search": {
-      const usage = "search WS QUERY… [--relevant] [--limit N] [--cursor C] [--json]";
-      const ws = need(pos.shift(), usage);
-      const q = need(pos.join(" ").trim() || undefined, usage);
-      const r = await chat.search(ws, q, { ...(flags.relevant ? { sort: "relevant" as const } : {}), ...(str("limit") ? { limit: Number(str("limit")) } : {}), ...(str("cursor") ? { cursor: str("cursor") } : {}) });
+      const usage = "search WS QUERY… | search --all QUERY… [--relevant] [--limit N] [--cursor C] [--json]";
+      const ws = flags.all ? null : need(pos.shift(), usage);
+      // `--all walrus` and `--relevant walrus` read the next word as the flag's value: it's the query's.
+      const words = [flags.all, flags.relevant].filter((v): v is string => typeof v === "string");
+      const q = need([...words, ...pos].join(" ").trim() || undefined, usage);
+      const o = { ...(flags.relevant ? { sort: "relevant" as const } : {}), ...(str("limit") ? { limit: Number(str("limit")) } : {}), ...(str("cursor") ? { cursor: str("cursor") } : {}) };
+      const r: ChatSearchPage & { skipped?: ChatSearchAllPage["skipped"] } = ws === null ? await chat.searchAll(q, o) : await chat.search(ws, q, o);
       if (flags.json) { json(r); return 0; }
       if (!r.results.length) io.out(`nothing found for ${q}`);
-      for (const x of r.results) io.out(`${when(x.time)}  ${x.channel ? `#${x.channel}` : "DM"}  ${x.from.handle ? `@${x.from.handle}` : "?"}: ${x.snippet.replace(/\s+/g, " ")}\n    ${x.permalink}`);
+      for (const x of r.results) io.out(`${when(x.time)}  ${x.workspace ? `@${x.workspace} ` : ""}${x.channel ? `#${x.channel}` : "DM"}  ${x.from.handle ? `@${x.from.handle}` : "?"}: ${x.snippet.replace(/\s+/g, " ")}\n    ${x.permalink}`);
+      for (const s of r.skipped ?? []) io.out(`(@${s.workspace} not searched: ${s.reason.replace(/_/g, " ")})`);
       if (r.has_more && r.cursor) io.out(`… more: --cursor ${r.cursor}`);
       return 0;
     }

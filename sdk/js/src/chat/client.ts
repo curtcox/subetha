@@ -182,10 +182,16 @@ export type ChatWebhookDef =
   | { direction: "outgoing"; channel: string; url: string; name?: string; bot?: string; format?: "subetha" | "slack"; kinds?: ("post" | "reply")[]; triggers?: string[] };
 /** A search hit (spec/chat.md §10.2). `marks` are [start, end) offsets of matches in `snippet`. */
 export interface ChatSearchResult {
+  /** Set in a search across workspaces (searchAll). */
+  workspace?: string;
   id: string; channel?: string; dm?: string; thread?: string; kind: string; time: number;
   from: { account: string | null; handle?: string }; snippet: string; marks: [number, number][]; permalink: string;
 }
-export interface ChatSearchPage { results: ChatSearchResult[]; has_more: boolean; cursor?: string; sort: "recent" | "relevant" }
+export interface ChatSearchPage { results: ChatSearchResult[]; has_more: boolean; cursor?: string; sort: "recent" | "relevant"; query?: string }
+/** Why searchAll left a workspace out. */
+export type ChatSearchSkipReason = "search_off" | "insufficient_balance" | "spend_cap_exceeded" | "too_many" | "unavailable";
+/** A page of a search across workspaces: also which workspaces it covers and which it skipped. */
+export interface ChatSearchAllPage extends ChatSearchPage { searched: string[]; skipped: { workspace: string; reason: ChatSearchSkipReason }[] }
 export interface ChatExportPage { messages: (ChatMessage & { seq: number })[]; cursor?: string }
 export interface ChatCompletionItem { label: string; insert: string; detail?: string; description?: string; url?: string }
 export interface ChatCompletions { kind: "mention" | "channel" | "emoji" | "command" | null; query?: string; start?: number; end?: number; items: ChatCompletionItem[] }
@@ -202,6 +208,13 @@ export interface PostOptions {
 }
 
 const seg = (s: string) => encodeURIComponent(s);
+function searchQs(q: string, o: { sort?: "recent" | "relevant"; limit?: number; cursor?: string }): URLSearchParams {
+  const p = new URLSearchParams({ q });
+  if (o.sort) p.set("sort", o.sort);
+  if (o.limit) p.set("limit", String(o.limit));
+  if (o.cursor) p.set("cursor", o.cursor);
+  return p;
+}
 const wsSeg = (ws: string) => seg(ws.replace(/^@/, ""));
 const roomPath = (ws: string, r: ChatRoom) => `/v1/chat/${wsSeg(ws)}/${"channel" in r ? `channels/${seg(r.channel)}` : `dms/${seg(r.dm)}`}`;
 const idem = (k?: string): Record<string, string> => (k ? { "idempotency-key": k } : {});
@@ -406,13 +419,16 @@ export class ChatClient {
 
   // feeds and webhooks (spec/chat.md §9)
   // search and export (spec/chat.md §10)
-  /** Searches the rooms you can read: words, "phrases", -words, prefix*, in:#c, from:@h, before:/after:/on:/during:, has:link|file, is:thread. */
+  /**
+   * Searches a workspace's rooms you can read: words, "phrases", -words, prefix*, in:#c, from:@h,
+   * with:@h, before:/after:/on:/during:, has:link|file, is:thread|root|system|dm|channel.
+   */
   search(ws: string, q: string, o: { sort?: "recent" | "relevant"; limit?: number; cursor?: string } = {}) {
-    const p = new URLSearchParams({ q });
-    if (o.sort) p.set("sort", o.sort);
-    if (o.limit) p.set("limit", String(o.limit));
-    if (o.cursor) p.set("cursor", o.cursor);
-    return this.t.request<ChatSearchPage>("GET", `/v1/chat/${wsSeg(ws)}/search?${p}`);
+    return this.t.request<ChatSearchPage>("GET", `/v1/chat/${wsSeg(ws)}/search?${searchQs(q, o)}`);
+  }
+  /** Searches every workspace you're in (narrow with in:@workspace); results name their workspace. */
+  searchAll(q: string, o: { sort?: "recent" | "relevant"; limit?: number; cursor?: string } = {}) {
+    return this.t.request<ChatSearchAllPage>("GET", `/v1/chat/search?${searchQs(q, o)}`);
   }
   /** One page (up to 1000) of a room's whole history, oldest first, threads included; pass the cursor for the next. */
   exportPage(ws: string, room: ChatRoom, o: { cursor?: string; limit?: number } = {}) {

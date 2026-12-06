@@ -4483,6 +4483,32 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "402": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /v1/chat/search:
+    get:
+      tags: [chat]
+      operationId: chatSearchAll
+      summary: Search every workspace you're in
+      description: |
+        The workspace search (`GET /v1/chat/{ws}/search`, same query language) run in every workspace
+        you're a member of and merged (spec/chat.md §10.2.1). `in:@workspace` narrows to some; a
+        token searches only the workspaces its scopes cover. Each workspace decides which of its
+        rooms you can search, and its owner pays for its part. Newest first merges exactly by time;
+        by relevance merges each workspace's BM25 scores, so it's approximate. `searched` lists the
+        workspaces the search covers; `skipped` lists those it couldn't search, and why. Results
+        name their `workspace`. End-to-end encrypted rooms aren't searched.
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, maxLength: 1000 } }
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [recent, relevant], default: recent } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: cursor, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: A page of results.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatSearchAllPage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/export:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -6068,6 +6094,7 @@ components:
     ChatSearchResult:
       type: object
       properties:
+        workspace: { type: string, description: "In a search across workspaces (`GET /v1/chat/search`): the result's workspace." }
         id: { type: string }
         channel: { type: string }
         dm: { type: string }
@@ -6086,6 +6113,20 @@ components:
         cursor: { type: string }
         sort: { type: string, enum: [recent, relevant] }
         query: { type: string }
+    ChatSearchAllPage:
+      allOf:
+        - $ref: "#/components/schemas/ChatSearchPage"
+        - type: object
+          properties:
+            searched: { type: array, items: { type: string }, description: The workspaces this search covers, whether or not they matched. }
+            skipped:
+              type: array
+              description: Workspaces it couldn't search.
+              items:
+                type: object
+                properties:
+                  workspace: { type: string }
+                  reason: { type: string, enum: [search_off, insufficient_balance, spend_cap_exceeded, too_many, unavailable] }
     ChatExportPage:
       type: object
       properties:

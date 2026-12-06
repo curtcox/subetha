@@ -5,9 +5,9 @@
 > the SDK, the CLI and the MCP tools. Messages in end-to-end encrypted rooms stay out of reach of
 > the relay, so they stay out of search.
 
-Status (2026-12-05): **Phase 1 implemented and tested** (§7.1). It still needs a check that
-no existing account or workspace is named `search` in staging and production. Phases 2–4 are not
-started. Decisions are marked **[S n]** and collected in §9.
+Status (2026-12-05): **Phases 1 and 2 implemented and tested** (§7.1, §7.2). Still open: a
+check that no existing account or workspace is named `search` in staging and production. Phases 3
+and 4 are not started. Decisions are marked **[S n]** and collected in §9.
 
 ## 1. What exists today
 
@@ -198,7 +198,20 @@ then reserve the handle.
 *Done when:* SDK parser tests (including round trips) and `chat-search.test.ts` cases for each new
 qualifier pass, including DMs the caller isn't in never showing up for `with:`.
 
-### 7.2 Phase 2 — Cross-workspace API
+### 7.2 Phase 2 — Cross-workspace API (done)
+
+Done as planned, with these differences:
+- A token's out-of-scope workspaces are neither searched nor named in `skipped`, so a token scoped
+  to one workspace doesn't learn of the others **[S8]**.
+- Skip reasons are `search_off`, `insufficient_balance`, `spend_cap_exceeded`, `too_many` and
+  `unavailable`. The cursor also carries `skipped`, so both lists stay the same on every page.
+- The CLI uses `subetha chat search --all QUERY…`, since `search WORD` alone can't tell a
+  workspace from a query word.
+- A qualifier unknown in every workspace is checked after asking each workspace for its rooms and
+  before any SearchDO query, so a `400` costs the owners nothing.
+- The route is registered before `/v1/chat/:ws` (`registerCrossSearchRoute`).
+
+Planned:
 
 Workspace-list helper; `searchAcross()` in `chat/history.ts` with bounded fan-out, `recent`
 merge, `relevant` merge (SearchDO returns `score`), composite cursor, `skipped`. OpenAPI
@@ -251,6 +264,7 @@ qualifiers once they land).
 | S5 | `GET /v1/chat/search`, reserving `search` as a handle, unless an account or workspace already uses it (then `/v1/chat/workspaces/search`). |
 | S6 | Handles resolve per workspace; no account-based matching across workspaces for now. |
 | S7 | Repeated `with:` means DMs that include every one named, so a group DM can be found. A DM can include several people, unlike a message's one channel or author. |
+| S8 | A token searches only the workspaces its scopes cover, and the others aren't listed in `skipped`. |
 
 ## 10. Open questions
 

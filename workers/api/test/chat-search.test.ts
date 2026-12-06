@@ -1,10 +1,11 @@
 // SubEtha Chat workspace search (spec/chat.md §10.2, CHAT_PLAN.md C8, Phase 8): rooms queue index
 // changes in the publish transaction and send them to the workspace's SearchDO; a member searches
 // only rooms they can read where the search mechanism applies.
-import { env, SELF } from "cloudflare:test";
+import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { actionPriceMicros, tierFor, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
+import { ulid } from "@subetha/sdk/protocol";
 import type { Env } from "../src/types.ts";
 import { auth, balance, BASE, bootstrap } from "./helpers.ts";
 
@@ -223,6 +224,161 @@ describe("narrowing qualifiers", () => {
     expect(other.body.message).toContain("in:@elsewhere names another workspace");
     expect((await search(owner.token, "srch7", "kiwi in:@srch7/#nope")).body.message).toContain("no such channel");
     expect((await call(owner.token, "POST", "/v1/chat/srch7/feeds", { scope: "search", query: "kiwi in:@elsewhere" })).status).toBe(400);
+  });
+});
+
+describe("search across workspaces", () => {
+  const all = (token: string, q: string, extra = "") => call(token, "GET", `/v1/chat/search?q=${encodeURIComponent(q)}${extra}`);
+  const P = prices as unknown as PriceTable;
+  const QUERY_PRICE = actionPriceMicros(P, "chat_search_query", tierFor(P, 0));
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  async function owned(ws: string) {
+    const owner = await bootstrap(ws, 5);
+    expect((await call(owner.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);
+    return owner;
+  }
+  async function join(ws: string, ownerToken: string, who: { token: string }, handle: string) {
+    const inv = await call(ownerToken, "POST", `/v1/chat/${ws}/invites`, { max_uses: 1 });
+    const r = await call(who.token, "POST", `/v1/chat/${ws}/join`, { code: inv.body.code, handle });
+    expect(r.status, r.text).toBe(201);
+  }
+  /** Every page of a search, following cursors. */
+  async function pages(token: string, q: string, extra = "") {
+    const out: Json[] = [];
+    let cursor: string | undefined;
+    let n = 0;
+    do {
+      const r = await all(token, q, `${extra}${cursor ? `&cursor=${cursor}` : ""}`);
+      expect(r.status, r.text).toBe(200);
+      out.push(r.body);
+      cursor = r.body.cursor;
+      expect(r.body.has_more).toBe(!!cursor);
+    } while (cursor && ++n < 20);
+    return out;
+  }
+
+  it("merges every workspace the member is in, newest first, page by page", async () => {
+    const a = await owned("xs1a"), b = await owned("xs1b"), c = await owned("xs1c");
+    const bob = await bootstrap("xs1-bob", 5);
+    for (const [ws, o] of [["xs1a", a], ["xs1b", b], ["xs1c", c]] as const) await join(ws, o.token, bob, "bob");
+    const posted: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const ws = i % 2 ? "xs1b" : "xs1a";
+      await post(bob.token, ws, "channels/general", { message: `otter number ${i}` });
+      posted.push(`${ws} otter number ${i}`);
+      await sleep(5);
+    }
+    // In #secret of @xs1c, which Bob isn't in.
+    expect((await call(c.token, "POST", "/v1/chat/xs1c/channels", { name: "secret", private: true })).status).toBe(201);
+    await post(c.token, "xs1c", "channels/secret", { message: "otter in secret" });
+    // Ciphertext in an encrypted room of @xs1a, whose text would match if it were indexed.
+    expect((await call(a.token, "POST", "/v1/chat/xs1a/channels", { name: "vault", encrypted: true })).status).toBe(201);
+    expect((await call(a.token, "POST", "/v1/chat/xs1a/channels/vault/members", { members: ["bob"] })).status).toBeLessThan(300);
+    const sealed = { id: ulid(), time: Math.floor(Date.now() / 1000), topic: "@xs1a/c_vault", message: "otter", enc: { alg: "xchacha20poly1305", kid: "k1", nonce: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }, chat: { v: 1, kind: "post" } };
+    const enc = await call(a.token, "POST", "/v1/chat/xs1a/channels/vault/messages", { envelope: sealed });
+    expect(enc.status, enc.text).toBe(200);
+    await until(async () => expect((await all(c.token, "otter")).body.results).toHaveLength(1));
+    await until(async () => expect((await all(bob.token, "otter")).body.results).toHaveLength(6));
+    expect(texts(await all(a.token, "otter in:@xs1a"))).toHaveLength(3);
+
+    const ps = await pages(bob.token, "otter", "&limit=2");
+    expect(ps).toHaveLength(3);
+    const seen = ps.flatMap((x) => (x.results as Json[]).map((r) => `${r.workspace} ${r.snippet}`));
+    expect(seen).toEqual([...posted].reverse());
+    for (const x of ps) expect(x).toMatchObject({ searched: ["xs1a", "xs1b", "xs1c"], skipped: [], sort: "recent", query: "otter" });
+    const first = ps[0]!.results[0] as Json;
+    expect(first).toMatchObject({ workspace: "xs1b", channel: "general", from: { handle: "bob" } });
+    expect(first.permalink).toBe(`${E.BASE_URL}/chat/@xs1b/general/${first.id}`);
+
+    // By relevance: every match once, across pages.
+    const rel = await pages(bob.token, "otter", "&limit=4&sort=relevant");
+    expect(rel.flatMap((x) => (x.results as Json[]).map((r) => r.id)).length).toBe(6);
+    expect(new Set(rel.flatMap((x) => (x.results as Json[]).map((r) => r.id))).size).toBe(6);
+    expect(rel[0]!.sort).toBe("relevant");
+
+    // Narrowing to workspaces.
+    expect(texts(await all(bob.token, "otter in:@xs1a"))).toEqual(["otter number 4", "otter number 2", "otter number 0"]);
+    expect((await all(bob.token, "otter in:@xs1a")).body.searched).toEqual(["xs1a"]);
+    expect(texts(await all(bob.token, "otter in:@xs1b/#general"))).toHaveLength(3);
+    expect(texts(await all(bob.token, "otter in:#general"))).toHaveLength(6);
+    expect(texts(await all(bob.token, "otter from:@bob is:channel"))).toHaveLength(6);
+    // Names that match nothing anywhere, or a workspace Bob isn't in, are 400s; a channel that only some have narrows.
+    expect((await all(bob.token, "otter in:@nowhere")).body.message).toContain("in:@nowhere isn't a workspace you're in");
+    expect((await all(bob.token, "otter from:@nobody")).body.message).toContain("from:@nobody names nothing in any workspace you're in");
+    expect((await all(bob.token, "otter in:#nochannel")).status).toBe(400);
+    expect((await call(a.token, "POST", "/v1/chat/xs1a/channels", { name: "only-a" })).status).toBe(201);
+    expect(texts(await all(bob.token, "otter in:#only-a"))).toEqual([]);
+    // A cursor is tied to its query and order.
+    const cur = (await all(bob.token, "otter", "&limit=2")).body.cursor as string;
+    expect((await all(bob.token, "badger", `&limit=2&cursor=${cur}`)).body.message).toContain("cursor isn't from this search");
+    expect((await all(bob.token, "otter", `&limit=2&sort=relevant&cursor=${cur}`)).status).toBe(400);
+    expect((await all(bob.token, "otter", "&cursor=garbage")).status).toBe(400);
+    expect((await all(bob.token, "   ")).body).toMatchObject({ results: [], searched: [], skipped: [] });
+
+    // chat_search without a workspace searches them all.
+    const rpc = await SELF.fetch(`${BASE}/mcp`, { method: "POST", headers: auth(bob.token, { "content-type": "application/json" }), body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "chat_search", arguments: { query: "otter", limit: 3 } } }) });
+    const out = ((await rpc.json()) as { result: Json }).result;
+    expect(out.isError).toBeFalsy();
+    expect((out.structuredContent.results as Json[]).map((r) => `${r.workspace} ${r.snippet}`)).toEqual([...posted].reverse().slice(0, 3));
+  });
+
+  it("skips workspaces it can't search, charges only those it asks, and rechecks access each page", async () => {
+    const ws = ["xs2d", "xs2e", "xs2f", "xs2g"] as const;
+    const owners: Record<string, { token: string; account_id: string }> = {};
+    const bob = await bootstrap("xs2-bob", 5);
+    for (const w of ws) { owners[w] = await owned(w); await join(w, owners[w]!.token, bob, "bob"); }
+    await post(bob.token, "xs2d", "channels/general", { message: "heron in d" });
+    await post(bob.token, "xs2e", "channels/general", { message: "heron in e" });
+    await post(bob.token, "xs2f", "channels/general", { message: "heron one in f" });
+    await sleep(5);
+    await post(bob.token, "xs2f", "channels/general", { message: "heron two in f" });
+    await sleep(5);
+    await post(bob.token, "xs2g", "channels/general", { message: "heron in g" });
+    await until(async () => expect((await all(bob.token, "heron")).body.results).toHaveLength(5));
+    // @xs2d turns search off; @xs2e's index rent goes unpaid.
+    expect((await call(owners.xs2d!.token, "PUT", "/v1/chat/xs2d/policy", { mechanisms: { search: "deny" } })).status).toBe(200);
+    await runInDurableObject(E.SEARCH.get(E.SEARCH.idFromName("xs2e")), async (_o, state) => {
+      state.storage.sql.exec("INSERT INTO kv (k, v) VALUES ('unpaid', 'true') ON CONFLICT(k) DO UPDATE SET v = excluded.v");
+    });
+
+    const bal = (w: string) => balance(owners[w]!.token);
+    const before = { d: await bal("xs2d"), e: await bal("xs2e"), f: await bal("xs2f"), g: await bal("xs2g") };
+    const p1 = await all(bob.token, "heron", "&limit=1");
+    expect(p1.status, p1.text).toBe(200);
+    expect(texts(p1)).toEqual(["heron in g"]);
+    expect(p1.body).toMatchObject({ searched: ["xs2f", "xs2g"], skipped: [{ workspace: "xs2d", reason: "search_off" }, { workspace: "xs2e", reason: "insufficient_balance" }], has_more: true });
+    // Only the workspaces it searched paid.
+    expect(before.d - (await bal("xs2d"))).toBe(0);
+    expect(before.e - (await bal("xs2e"))).toBe(0);
+    expect(before.f - (await bal("xs2f"))).toBe(QUERY_PRICE);
+    expect(before.g - (await bal("xs2g"))).toBe(QUERY_PRICE);
+    // @xs2g is finished: the next page doesn't ask it, or charge its owner.
+    const [f1, g1] = [await bal("xs2f"), await bal("xs2g")];
+    const p2 = await all(bob.token, "heron", `&limit=1&cursor=${p1.body.cursor}`);
+    expect(texts(p2)).toEqual(["heron two in f"]);
+    expect(p2.body.skipped).toEqual(p1.body.skipped);
+    expect(f1 - (await bal("xs2f"))).toBe(QUERY_PRICE);
+    expect(g1 - (await bal("xs2g"))).toBe(0);
+    const p3 = await all(bob.token, "heron", `&limit=1&cursor=${p2.body.cursor}`);
+    expect(texts(p3)).toEqual(["heron one in f"]);
+    // The last page can still say more (it can't tell f is finished until it asks).
+    if (p3.body.cursor) expect((await all(bob.token, "heron", `&limit=1&cursor=${p3.body.cursor}`)).body.results).toEqual([]);
+
+    // Removed from @xs2f between pages: the next page leaves it out.
+    const q1 = await all(bob.token, "heron", "&limit=1");
+    expect((await call(owners.xs2f!.token, "DELETE", "/v1/chat/xs2f/members/bob")).status).toBe(200);
+    const q2 = await all(bob.token, "heron", `&limit=1&cursor=${q1.body.cursor}`);
+    expect(q2.status, q2.text).toBe(200);
+    expect(q2.body.results).toEqual([]);
+    expect(q2.body.searched).toEqual(["xs2g"]);
+
+    // A token searches only the workspaces its scopes cover, and doesn't name the others.
+    const tok = await call(bob.token, "POST", "/v1/tokens", { scopes: ["subscribe:@xs2g/*"] });
+    expect(tok.status, tok.text).toBe(201);
+    const t = await all(tok.body.token, "heron");
+    expect(t.status, t.text).toBe(200);
+    expect(t.body).toMatchObject({ searched: ["xs2g"], skipped: [] });
+    expect(texts(t)).toEqual(["heron in g"]);
   });
 });
 

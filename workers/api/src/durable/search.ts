@@ -29,6 +29,10 @@ const SCHEMA = `CREATE TABLE IF NOT EXISTS docs (rowid INTEGER PRIMARY KEY, id T
 
 export interface SearchHit {
   id: string; room: string; thread?: string; kind: string; author: string | null; handle?: string; time: number; snippet: string; marks: [number, number][];
+  /** The index's rowid: message time in ms × 1024, so it orders hits from any workspace's index by time. */
+  rid: number;
+  /** BM25 (lower ranks higher), when ordered by relevance. */
+  score?: number;
 }
 export interface SearchParams {
   /** Rooms the searcher may read (and where search is on). */
@@ -191,10 +195,10 @@ export class SearchDO extends DurableObject<Env> {
       }
     }
     const cols = "d.rowid AS rid, d.id, d.room, d.thread, d.kind, d.author, d.handle, d.time";
-    let rows: (Omit<SearchHit, "snippet" | "marks"> & { rid: number; snip: string; thread: string | null; handle: string | null })[];
+    let rows: (Omit<SearchHit, "snippet" | "marks" | "score"> & { snip: string; thread: string | null; handle: string | null; score?: number })[];
     if (match) {
       rows = this.sql.exec<never>(
-        `SELECT ${cols}, snippet(fts, 0, '${MARK_OPEN}', '${MARK_CLOSE}', '…', 24) AS snip FROM fts JOIN docs d ON d.rowid = fts.rowid
+        `SELECT ${cols}, snippet(fts, 0, '${MARK_OPEN}', '${MARK_CLOSE}', '…', 24) AS snip${relevant ? ", bm25(fts) AS score" : ""} FROM fts JOIN docs d ON d.rowid = fts.rowid
          WHERE fts MATCH ? AND ${where.join(" AND ")} ORDER BY ${relevant ? "bm25(fts), fts.rowid DESC" : "fts.rowid DESC"} LIMIT ? OFFSET ?`,
         match, ...args, limit + 1, offset,
       ).toArray();
@@ -206,7 +210,7 @@ export class SearchDO extends DurableObject<Env> {
     const page = rows.slice(0, limit);
     const results = page.map((r) => {
       const { snippet, marks } = match ? marksOf(r.snip) : { snippet: head(r.snip), marks: [] as [number, number][] };
-      return { id: r.id, room: r.room, ...(r.thread ? { thread: r.thread } : {}), kind: r.kind, author: r.author, ...(r.handle ? { handle: r.handle } : {}), time: r.time, snippet, marks };
+      return { id: r.id, room: r.room, ...(r.thread ? { thread: r.thread } : {}), kind: r.kind, author: r.author, ...(r.handle ? { handle: r.handle } : {}), time: r.time, snippet, marks, rid: r.rid, ...(typeof r.score === "number" ? { score: r.score } : {}) };
     });
     const cursor = has_more ? (relevant ? (offset + limit <= MAX_RELEVANT_OFFSET ? `o${offset + limit}` : undefined) : `r${page[page.length - 1]!.rid}`) : undefined;
     return { results, has_more: has_more && cursor !== undefined, ...(cursor ? { cursor } : {}) };

@@ -889,6 +889,41 @@ feed's query (§9.1) is checked the same way when the feed is made.
 The same search is the `/search` command (its first ten results, for the caller), the
 `chat_search` MCP tool, and a feed (§9.1).
 
+#### 10.2.1 Across workspaces
+
+```
+GET /v1/chat/search?q=…&sort=recent|relevant&limit=20&cursor=…
+→ {"results": [{"workspace", "id", "channel"|"dm", …}], "has_more", "cursor"?, "sort", "query",
+   "searched": ["acme", "home"],
+   "skipped": [{"workspace", "reason": "search_off"|"insufficient_balance"|"spend_cap_exceeded"|"too_many"|"unavailable"}]}
+```
+
+The same query, run in every workspace the caller is a member of (an AI client linked to existing
+members, in those members' workspaces too), and merged. Each result names its `workspace`.
+
+- **Which workspaces.** All of the caller's, narrowed by `in:@workspace` (and `in:@workspace/#channel`).
+  A token searches only the workspaces its scopes cover; the others aren't searched or named.
+  `in:@` a workspace the caller isn't in answers `400`. One search covers at most 50 workspaces,
+  by name; the rest are `skipped` as `too_many`.
+- **Rooms and qualifiers.** Each workspace decides which of its rooms the caller can search, as in
+  §10.2. Handles are looked up in each workspace: `from:me` is the caller's handle in each. A name
+  that exists only in some workspaces (`in:#ops`, `from:@ana`) narrows the search to those; one that
+  names nothing in any searched workspace answers `400`, before anything is charged.
+- **Skipped.** A workspace where search is off for every room the caller would search is
+  `search_off`. One whose owner can't pay is `insufficient_balance` or `spend_cap_exceeded`.
+  Any other failure is `unavailable`. `searched` lists the workspaces the search covers, matched or
+  not. Both lists stay the same on every page of one search.
+- **Order and paging.** `recent` merges the workspaces' results by message time, exactly.
+  `relevant` merges each workspace's BM25 scores; because each workspace has its own index, the
+  order across workspaces is approximate. Like §10.2, it pages up to 1,000 results deep. The cursor is
+  tied to the query and order: with another query or order it answers `400`. Access is checked again
+  on every page: a workspace the caller has left drops out.
+- **Cost.** The caller pays one API request. Each workspace asked for a page charges its owner one
+  `chat_search_query`. A workspace with no more results isn't asked again.
+
+The `chat_search` MCP tool searches across workspaces when `workspace` is left out, and
+`subetha chat search --all QUERY…` from the CLI.
+
 ### 10.3 Export
 
 - `GET /v1/chat/{ws}/channels/{c}/export` (or `…/dms/{id}/export`) streams every post, reply and

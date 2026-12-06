@@ -1749,36 +1749,45 @@ export class WorkspaceDO extends DurableObject<Env> {
    * What a member's search covers (spec/chat.md §10.2): the channels they can see and DMs they're
    * in where search is on, narrowed to `in` (channel names) when given, to channels or DMs by
    * `kinds`, and to DMs that include every `with` member; `from` handles resolved (`me` is them).
-   * Unknown channels and members are errors, like in the search box.
+   * Unknown channels and members are errors, like in the search box; with `lenient` (a search
+   * across workspaces) they're listed in `unknown` instead and narrow the search here: an unknown
+   * `in:` channel or `from:` member is left out (nothing is left when all are), and any unknown
+   * `with:` member leaves no rooms.
    */
-  async searchScope(actor: string, o: { in: string[]; from: string[]; with?: string[]; kinds?: ("channel" | "dm")[] }): Promise<RpcResult<{
-    owner: string; rooms: { room: string; kind: "channel" | "dm"; channel?: string }[]; from: string[]; off: string[];
+  async searchScope(actor: string, o: { in: string[]; from: string[]; with?: string[]; kinds?: ("channel" | "dm")[]; lenient?: boolean }): Promise<RpcResult<{
+    owner: string; rooms: { room: string; kind: "channel" | "dm"; channel?: string }[]; from: string[]; off: string[]; unknown: string[];
   }>> {
     return asResult(async () => {
       const me = this.requireMember(actor);
       const layers = await this.opLayer();
+      const unknown: string[] = [];
+      const missing = (what: string, message: string) => {
+        if (!o.lenient) throw rpcError("bad_request", `${what}: ${message}`);
+        unknown.push(what);
+        return null;
+      };
       const member = (key: string, h: string) => {
         if (h === "me") return me;
-        const m = this.sql.exec<{ account: string; handle: string }>("SELECT account, handle FROM members WHERE handle = ?", h).toArray()[0];
-        if (!m) throw rpcError("bad_request", `${key}:@${h}: no such member`);
-        return m;
+        return this.sql.exec<{ account: string; handle: string }>("SELECT account, handle FROM members WHERE handle = ?", h).toArray()[0] ?? missing(`${key}:@${h}`, "no such member");
       };
-      const handles = o.from.map((h) => member("from", h).handle);
-      const withAccounts = [...new Set((o.with ?? []).map((h) => member("with", h).account))];
+      const handles = o.from.map((h) => member("from", h)?.handle).filter((h): h is string => !!h);
+      const withMembers = (o.with ?? []).map((h) => member("with", h));
+      const withAccounts = [...new Set(withMembers.filter((m) => !!m).map((m) => m.account))];
       const inNames = o.in;
       let rows: RoomRow[];
       if (inNames.length) {
         rows = inNames.map((n) => {
           const r = this.room(`c_${n}`);
-          if (!r || !this.canSee(me, r)) throw rpcError("bad_request", `in:#${n}: no such channel`);
-          return r;
-        });
+          return r && this.canSee(me, r) ? r : missing(`in:#${n}`, "no such channel");
+        }).filter((r): r is RoomRow => !!r);
       } else {
         rows = [
           ...this.sql.exec<RoomRow>("SELECT * FROM rooms WHERE kind = 'channel' ORDER BY name").toArray().filter((r) => this.canSee(me, r)),
           ...this.sql.exec<RoomRow>("SELECT r.* FROM rooms r JOIN room_members rm ON rm.room = r.room WHERE r.kind = 'dm' AND rm.account = ?", actor).toArray(),
         ];
       }
+      // Lenient: when every from: member is unknown here, or any with: member, nothing here matches.
+      if ((o.from.length && !handles.length) || withMembers.some((m) => !m)) rows = [];
       const kinds = new Set(o.kinds?.length ? o.kinds : ["channel", "dm"]);
       if (withAccounts.length) kinds.delete("channel");
       rows = rows.filter((r) => kinds.has(r.kind) && withAccounts.every((a) => this.inRoom(r.room, a)));
@@ -1789,7 +1798,7 @@ export class WorkspaceDO extends DurableObject<Env> {
         if (!verdict("search", layersOf(layers, snap), snap, null).ok) { if (r.kind === "channel") off.push(r.name!); continue; }
         rooms.push({ room: r.room, kind: r.kind, ...(r.kind === "channel" ? { channel: r.name! } : {}) });
       }
-      return { owner: this.info().owner, rooms, from: [...new Set(handles)], off };
+      return { owner: this.info().owner, rooms, from: [...new Set(handles)], off, unknown };
     });
   }
 

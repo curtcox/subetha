@@ -113,6 +113,8 @@ describe("subetha chat against the relay", () => {
     expect(found[0]).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\dZ  #general  @clisx: the walrus plan$/);
     expect(found[1]).toBe(`    ${(env as { BASE_URL: string }).BASE_URL}/chat/@clisx/general/${id}`);
     expect(await cli(alice.token, "chat", "search", "clisx", "narwhal")).toEqual(["nothing found for narwhal"]);
+    const everywhere = (await cli(alice.token, "chat", "search", "--all", "walrus")).flatMap((l) => l.split("\n"));
+    expect(everywhere[0]).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\dZ  @clisx #general  @clisx: the walrus plan$/);
     const lines = (await cli(alice.token, "chat", "export", "clisx/general")).map((l) => JSON.parse(l) as { id: string; message?: string; seq: number });
     expect(lines.find((m) => m.id === id)?.message).toBe("the walrus plan");
     const feed = await cli(alice.token, "chat", "feed", "clisx", "--search", "walrus");
