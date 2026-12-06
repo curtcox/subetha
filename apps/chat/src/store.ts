@@ -2,10 +2,10 @@
 // call the actions; nothing else talks to the relay.
 import { batch, computed, signal } from "@preact/signals";
 import { SubEtha, base64urlDecode, base64urlEncode, deviceKeyFromSeed, generateDeviceKey, type DeviceKey, type Envelope, type Subscription } from "@subetha/sdk";
-import { ChatClient, ChatEncryption, parseCommandLine, parseInviteLink, type ChatInvite, type ChatInvitePreview, type ChatRole, type ChatChannel, type ChatCommand, type ChatCommandResult, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchResult, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
+import { ChatClient, ChatEncryption, parseCommandLine, parseInviteLink, type ChatInvite, type ChatInvitePreview, type ChatRole, type ChatChannel, type ChatCommand, type ChatCommandResult, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchAllPage, type ChatSearchPage, type ChatSearchResult, type ChatSearchSkipReason, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
 import type { Attachment } from "@subetha/sdk";
 import { bumpReplies, merge, replace, upsert, viewOf as view } from "./messages.ts";
-import { parseRoute, roomKey, roomTopic, routePath, sameRoom, type Route } from "./route.ts";
+import { parseRoute, roomKey, roomTopic, routePath, sameRoom, withoutSearch, type Route, type SearchRoute } from "./route.ts";
 
 export const TOKEN_KEY = "subetha.token";
 /** The console sends people back here after they sign in (apps/site/public/console/console.js). */
@@ -368,22 +368,25 @@ async function applyRoute(r: Route, force = false, keepPanel = false) {
     if (r.view === "home") {
       closeLive();
       closeInbox();
-      batch(() => { workspace.value = null; room.value = null; thread.value = null; unreads.value = new Map(); inboxTopic.value = null; });
+      batch(() => { workspace.value = null; room.value = null; thread.value = null; unreads.value = new Map(); inboxTopic.value = null; panel.value = null; });
+      if (r.search) showSearch(r.search);
       return;
     }
     if (force || workspace.value?.ws !== r.ws) await openWorkspace(r.ws);
     if (seq !== routeSeq || !workspace.value) return;
     if (r.view === "workspace") {
-      // A saved search's home (search feeds link to /chat/@ws?search=…) opens it over #general.
-      const q = new URLSearchParams(location.search).get("search");
+      // A search on the workspace's page (search feeds link to /chat/@ws?search=…) opens over #general.
       const general = workspace.value.channels.find((c) => c.name === "general" && c.member) ?? workspace.value.channels.find((c) => c.member);
       // A panel opened while the workspace loaded (the sidebar shows first) stays open.
-      if (general) navigate({ view: "room", ws: r.ws, room: { channel: general.name } }, true, { keepPanel: true });
-      else batch(() => { room.value = null; thread.value = null; });
-      if (q) void runSearch(q);
+      if (general) navigate({ view: "room", ws: r.ws, room: { channel: general.name }, ...(r.search ? { search: r.search } : {}) }, true, { keepPanel: true });
+      else {
+        batch(() => { room.value = null; thread.value = null; });
+        if (r.search) showSearch(r.search);
+      }
       return;
     }
     if (!keepPanel) panel.value = null;
+    if (r.search) showSearch(r.search);
     const cur = room.value;
     const fresh = force || !cur || cur.ws !== r.ws || !sameRoom(cur.room, r.room);
     if (fresh || (r.id && !cur!.messages.some((m) => m.id === r.id))) await openRoom(r.ws, r.room, r.id);
@@ -1241,6 +1244,8 @@ export function reminderLink(r: ChatReminder): string | null {
 }
 
 export function openPanel(p: Panel) {
+  // Another panel (or none) in place of the search: the page's address stops naming the search.
+  if (p !== "search" && panel.value === "search") setSearchUrl(null, false);
   panel.value = p;
   if (p === "reminders") void loadReminders();
   if (p === "policy" || p === "notifications") void loadPolicy();
@@ -1436,35 +1441,98 @@ export async function deleteWebhook(id: string) {
 
 // ---------- search (spec/chat.md §10.2) ----------
 
+const SCOPE_KEY = "subetha.chat.searchScope";
+function loadScope(): boolean { try { return sessionStorage.getItem(SCOPE_KEY) === "all"; } catch { return false; } }
+
 export const searchQuery = signal("");
 export const searchSort = signal<"recent" | "relevant">("recent");
+/**
+ * Whether searches cover every workspace (CHAT_SEARCH_PLAN.md §6): the panel's toggle, remembered
+ * for the browser tab. Search from Home always covers every workspace.
+ */
+export const searchAll = signal(loadScope());
 /** The current search's results (null before one runs), and the cursor of the next page. */
 export const searchResults = signal<ChatSearchResult[] | null>(null);
 export const searchCursor = signal<string | null>(null);
 export const searchBusy = signal(false);
 export const searchError = signal<string | null>(null);
+/** Across workspaces: those the search covers, and those it couldn't search and why. */
+export const searchSearched = signal<string[]>([]);
+export const searchSkipped = signal<{ workspace: string; reason: ChatSearchSkipReason }[]>([]);
+/** What the shown results are for (scope, order, text), so returning to a search doesn't run it again. */
+let searchShown: string | null = null;
 let searchSeq = 0;
+const searchKey = (q: string, sort: string, all: boolean) => `${all ? "all" : workspace.value?.ws ?? ""}|${sort}|${q}`;
 
-/** Searches the open workspace (opening the search panel); `more` fetches the next page. */
-export async function runSearch(q = searchQuery.value, sort = searchSort.value, more = false) {
+/** Sets the search scope and remembers it for this tab. */
+export function setSearchAll(all: boolean) {
+  searchAll.value = all;
+  try { sessionStorage.setItem(SCOPE_KEY, all ? "all" : "workspace"); } catch { /* ignore */ }
+}
+
+/**
+ * Names the search in the page's address (or stops naming it, with null) without reloading the
+ * page: a new search is a new history entry, so Back returns to the one before.
+ */
+function setSearchUrl(s: SearchRoute | null, push: boolean) {
+  const cur = route.value;
+  if (cur.view === "join") return;
+  const base = withoutSearch(cur) as Exclude<Route, { view: "join" }>;
+  const next: Route = s ? { ...base, search: cur.view === "home" ? { ...s, all: true } : s } : base;
+  const path = routePath(next);
+  if (path !== location.pathname + location.search) history[push ? "pushState" : "replaceState"](null, "", path);
+  route.value = next;
+}
+
+/** A search named by the page's address: shows its results, running it only if they aren't the ones shown. */
+function showSearch(s: SearchRoute) {
+  const all = s.all || route.value.view === "home";
+  if (searchShown === searchKey(s.q, s.sort, all) && searchResults.value !== null) {
+    batch(() => { searchQuery.value = s.q; searchSort.value = s.sort; searchAll.value = all; panel.value = "search"; });
+    return;
+  }
+  void runSearch(s.q, s.sort, false, all, { fromAddress: true });
+}
+
+/** Closes the search panel (and takes the search out of the page's address). */
+export function closeSearch() {
+  const r = route.value;
+  if (r.view !== "join" && r.search) navigate(withoutSearch(r), true);
+  else panel.value = null;
+}
+
+/**
+ * Searches the open workspace, or every workspace (`all`, and always from Home), opening the
+ * search panel; `more` fetches the next page.
+ */
+export async function runSearch(q = searchQuery.value, sort = searchSort.value, more = false, all = searchAll.value, o: { fromAddress?: boolean } = {}) {
   const w = workspace.value;
-  if (!w) return;
+  if (route.value.view === "home" || !w) all = true;
   const seq = ++searchSeq;
   batch(() => {
     searchQuery.value = q;
     searchSort.value = sort;
+    searchAll.value = all;
     panel.value = "search";
     searchBusy.value = true;
     searchError.value = null;
-    if (!more) { searchResults.value = null; searchCursor.value = null; }
+    if (!more) { searchResults.value = null; searchCursor.value = null; searchSearched.value = []; searchSkipped.value = []; }
   });
+  if (!more && !o.fromAddress) {
+    const r = route.value;
+    const same = r.view !== "join" && r.search?.q === q && r.search.all === all;
+    setSearchUrl({ q, all, sort }, !same);
+  }
   try {
     const cursor = more ? searchCursor.value : null;
-    const page = await api().search(w.ws, q, { sort, limit: 25, ...(cursor ? { cursor } : {}) });
+    const opts = { sort, limit: 25, ...(cursor ? { cursor } : {}) };
+    const page: ChatSearchPage & Partial<Pick<ChatSearchAllPage, "searched" | "skipped">> = all ? await api().searchAll(q, opts) : await api().search(w!.ws, q, opts);
     if (seq !== searchSeq) return;
+    searchShown = searchKey(q, sort, all);
     batch(() => {
       searchResults.value = more ? [...(searchResults.value ?? []), ...page.results] : page.results;
       searchCursor.value = page.has_more ? page.cursor ?? null : null;
+      if (page.searched) { searchSearched.value = page.searched; searchSkipped.value = page.skipped ?? []; }
     });
   } catch (e) {
     if (seq !== searchSeq) return;

@@ -1,56 +1,274 @@
-// History beyond retention, search and export over REST (spec/chat.md §10, CHAT_PLAN.md Phase 8).
-// Search asks the WorkspaceDO which rooms the member may search (they can read them and the search
-// mechanism applies there), then asks the workspace's SearchDO; the workspace owner pays. Export
-// pages through a room's hot and archived messages, oldest first, as JSON pages or one NDJSON stream.
+// History beyond retention, search and export over REST (spec/chat.md §10, CHAT_PLAN.md Phase 8,
+// CHAT_SEARCH_PLAN.md). Search asks the WorkspaceDO which rooms the member may search (they can
+// read them and the search mechanism applies there), then asks the workspace's SearchDO; the
+// workspace owner pays. A search across workspaces does that in each of the member's workspaces
+// and merges the pages. Export pages through a room's hot and archived messages, oldest first, as
+// JSON pages or one NDJSON stream.
 import type { Hono } from "hono";
-import { parseSearchQuery, searchIsEmpty } from "@subetha/sdk/chat";
-import { callerOf, scopeAllows } from "../auth.ts";
+import { parseSearchQuery, searchIsEmpty, searchMatch, searchPlacesIn, WORKSPACE_RE, type ChatSearchQuery } from "@subetha/sdk/chat";
+import { callerOf, chatMember, requireAccount, scopeAllows } from "../auth.ts";
 import { requireDbaGrant } from "../dba.ts";
-import { MAX_SEARCH_LIMIT, searchStub } from "../durable/search.ts";
+import { MAX_RELEVANT_OFFSET, MAX_SEARCH_LIMIT, searchStub, type SearchHit } from "../durable/search.ts";
 import { topicStub } from "../durable/topic.ts";
 import { workspaceStub } from "../durable/workspace.ts";
 import { messageUrl } from "../durable/workspace-attention.ts";
-import { ApiError, unwrap } from "../errors.ts";
+import { ApiError, unwrap, type RpcResult } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
 import type { Env, Principal } from "../types.ts";
-import { requireReader, roomTopic, wsParam, type C, type PrincipalFn, type Vars } from "./routes.ts";
+import { memberWorkspaces, requireReader, roomTopic, wsParam, type C, type PrincipalFn, type Vars } from "./routes.ts";
 
 export interface SearchResultView {
-  id: string; channel?: string; dm?: string; thread?: string; kind: string; time: number;
+  workspace?: string; id: string; channel?: string; dm?: string; thread?: string; kind: string; time: number;
   from: { account: string | null; handle?: string }; snippet: string; marks: [number, number][]; permalink: string;
 }
 export interface SearchPageView { results: SearchResultView[]; has_more: boolean; cursor?: string; sort: "recent" | "relevant"; query: string }
+/** Why a workspace wasn't searched: its search is off for the member, its owner can't pay, there were too many, or it failed. */
+export type SearchSkipReason = "search_off" | "insufficient_balance" | "spend_cap_exceeded" | "too_many" | "unavailable";
+export interface CrossSearchPageView extends SearchPageView {
+  /** The workspaces this search covers (whether or not they matched). */
+  searched: string[];
+  skipped: { workspace: string; reason: SearchSkipReason }[];
+}
 
 /** Export pages are at most this many messages; the NDJSON stream reads them in turn. */
 export const EXPORT_PAGE = 1000;
+/**
+ * Most workspaces one search covers; the rest are skipped as `too_many`. Measured in
+ * test-scale/chat-fanout.scale.ts (CHAT_SEARCH_PLAN.md Phase 5): about 120 ms median for 50.
+ */
+export const MAX_SEARCH_WORKSPACES = 50;
+/** Workspaces asked at once. */
+const SEARCH_FANOUT = 8;
+
+type Sort = "recent" | "relevant";
+/** A SearchDO hit as it crosses RPC (tuples arrive as arrays). */
+type Hit = Omit<SearchHit, "marks"> & { marks: number[][] };
+type Scope = {
+  owner: string; rooms: { room: string; kind: "channel" | "dm"; channel?: string }[]; from: string[]; off: string[]; unknown: string[];
+  mentions: string[]; to?: { handle: string; rooms: string[] };
+};
+
+function readQuery(q: string): ChatSearchQuery {
+  const query = parseSearchQuery(q);
+  if (query.errors.length) throw new ApiError("bad_request", `can't search for that: ${query.errors.join("; ")}`);
+  return query;
+}
+
+/** Asks the workspace which rooms the member's search covers. */
+function scopeOf(env: Env, account: string, ws: string, query: ChatSearchQuery, places: { everywhere: true } | { channels: string[] }, lenient: boolean) {
+  const kinds = query.is.filter((i): i is "channel" | "dm" => i === "channel" || i === "dm");
+  return workspaceStub(env, ws).searchScope(account, { in: "channels" in places ? places.channels : [], from: query.from, with: query.with, mentions: query.mentions, toMe: !!query.toMe, kinds, lenient });
+}
+
+/** The query with its handles as the workspace resolved them. */
+function resolved(query: ChatSearchQuery, scope: Scope): ChatSearchQuery {
+  return { ...query, from: scope.from, mentions: scope.mentions };
+}
+
+function viewOf(env: Env, ws: string, h: Hit, withWorkspace: boolean): SearchResultView {
+  return {
+    ...(withWorkspace ? { workspace: ws } : {}), id: h.id, ...(h.room.startsWith("c_") ? { channel: h.room.slice(2) } : { dm: h.room.slice(2) }), ...(h.thread ? { thread: h.thread } : {}),
+    kind: h.kind, time: h.time, from: { account: h.author, ...(h.handle ? { handle: h.handle } : {}) }, snippet: h.snippet, marks: h.marks as [number, number][],
+    permalink: messageUrl(env.BASE_URL, ws, h.room, h.id, h.thread),
+  };
+}
 
 /**
  * One page of a member's workspace search. `canRead(topic)` narrows rooms further (a token's
  * scopes). Errors in the query are bad_request, with what couldn't be read.
  */
 export async function searchWorkspace(env: Env, account: string, ws: string, o: {
-  q: string; sort?: "recent" | "relevant"; limit?: number; cursor?: string; canRead?: (topic: string) => boolean;
+  q: string; sort?: Sort; limit?: number; cursor?: string; canRead?: (topic: string) => boolean;
 }): Promise<SearchPageView> {
-  const query = parseSearchQuery(o.q);
-  if (query.errors.length) throw new ApiError("bad_request", `can't search for that: ${query.errors.join("; ")}`);
+  const query = readQuery(o.q);
   const sort = o.sort ?? "recent";
   if (searchIsEmpty(query)) return { results: [], has_more: false, sort, query: o.q };
-  const scope = unwrap(await workspaceStub(env, ws).searchScope(account, query.in, query.from));
+  const places = searchPlacesIn(query, ws);
+  if (!places) throw new ApiError("bad_request", `this search is in @${ws}: ${[...query.workspaces, ...query.places.map((p) => p.workspace)].filter((w) => w !== ws).map((w) => `in:@${w}`).join(", ")} names another workspace`);
+  const scope: Scope = unwrap(await scopeOf(env, account, ws, query, places, false));
   if (query.in.length && scope.off.length) throw new ApiError("mechanism_off", `search is off in ${scope.off.map((n) => `#${n}`).join(", ")}`);
   const rooms = scope.rooms.filter((r) => !o.canRead || o.canRead(`@${ws}/${r.room}`));
   const page = unwrap(await searchStub(env, ws).search({
-    rooms: rooms.map((r) => r.room), query: { ...query, from: scope.from }, sort, limit: o.limit ?? 20, ...(o.cursor ? { cursor: o.cursor } : {}), payer: scope.owner,
+    rooms: rooms.map((r) => r.room), query: resolved(query, scope), ...(scope.to ? { to: scope.to } : {}), sort, limit: o.limit ?? 20, ...(o.cursor ? { cursor: o.cursor } : {}), payer: scope.owner,
   }));
-  const results = page.results.map((h): SearchResultView => ({
-    id: h.id, ...(h.room.startsWith("c_") ? { channel: h.room.slice(2) } : { dm: h.room.slice(2) }), ...(h.thread ? { thread: h.thread } : {}),
-    kind: h.kind, time: h.time, from: { account: h.author, ...(h.handle ? { handle: h.handle } : {}) }, snippet: h.snippet, marks: h.marks as [number, number][],
-    permalink: messageUrl(env.BASE_URL, ws, h.room, h.id, h.thread),
+  return { results: page.results.map((h) => viewOf(env, ws, h, false)), has_more: page.has_more, ...(page.cursor ? { cursor: page.cursor } : {}), sort, query: o.q };
+}
+
+// ---------- across workspaces ----------
+
+/**
+ * Where a search across workspaces stands: each workspace's position (`""` from the start,
+ * `r<rowid>` newest-first, `o<offset>` by relevance), the ones it has finished, the ones it
+ * skipped and why, and how many results it has given (relevance pages stop at 1,000).
+ */
+interface CrossCursor { v: 1; h: string; at: Record<string, string>; done: string[]; skip: Record<string, SearchSkipReason>; n: number }
+
+/** FNV-1a: ties a cursor to its query and order (not a secret: access is checked on every page). */
+function queryHash(q: string, sort: Sort): string {
+  let h = 0x811c9dc5;
+  for (const ch of `${sort}\n${q}`) { h ^= ch.codePointAt(0)!; h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(36);
+}
+const POSITION_RE = /^(r\d{1,20}|o\d{1,4})?$/;
+const SKIP_REASONS: readonly string[] = ["search_off", "insufficient_balance", "spend_cap_exceeded", "too_many", "unavailable"];
+
+function encodeCursor(c: CrossCursor): string {
+  return btoa(JSON.stringify(c)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function decodeCursor(s: string, h: string): CrossCursor {
+  const bad = () => new ApiError("bad_request", "cursor isn't from this search");
+  let c: CrossCursor;
+  try { c = JSON.parse(atob(s.replace(/-/g, "+").replace(/_/g, "/"))) as CrossCursor; } catch { throw bad(); }
+  const names = (xs: unknown) => Array.isArray(xs) && xs.every((w) => typeof w === "string" && WORKSPACE_RE.test(w));
+  if (!c || typeof c !== "object" || c.v !== 1 || c.h !== h || !Number.isInteger(c.n) || c.n < 0) throw bad();
+  if (!c.at || typeof c.at !== "object" || !names(Object.keys(c.at)) || !Object.values(c.at).every((p) => typeof p === "string" && POSITION_RE.test(p))) throw bad();
+  if (!names(c.done) || !c.skip || typeof c.skip !== "object" || !names(Object.keys(c.skip)) || !Object.values(c.skip).every((r) => SKIP_REASONS.includes(r))) throw bad();
+  return c;
+}
+
+/** Runs `fn` over `items`, at most `n` at a time, keeping their order. */
+async function inPool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (next < items.length) { const k = next++; out[k] = await fn(items[k]!); }
   }));
-  return { results, has_more: page.has_more, ...(page.cursor ? { cursor: page.cursor } : {}), sort, query: o.q };
+  return out;
+}
+
+/**
+ * One page of a search across every workspace the principal reads as a member (spec/chat.md
+ * §10.2): narrowed by in:@workspace, by a token's scopes (workspaces it has no scope for aren't
+ * searched or named), and to MAX_SEARCH_WORKSPACES. Each workspace decides its own rooms and its
+ * owner pays for its part. Newest first merges exactly by time; by relevance merges BM25 scores
+ * from separate indexes, so it's approximate. A qualifier naming nothing in any workspace is a 400.
+ */
+export async function searchAcross(env: Env, p: Principal, o: { q: string; sort?: Sort; limit?: number; cursor?: string }): Promise<CrossSearchPageView> {
+  const query = readQuery(o.q);
+  const sort = o.sort ?? "recent";
+  const limit = o.limit ?? 20;
+  const empty: CrossSearchPageView = { results: [], has_more: false, sort, query: o.q, searched: [], skipped: [] };
+  if (searchIsEmpty(query)) return empty;
+  const h = queryHash(o.q, sort);
+  const prev = o.cursor ? decodeCursor(o.cursor, h) : null;
+
+  // The member's workspaces this credential may read, as the member it acts as in each.
+  const mine = new Map<string, string>();
+  for (const w of await memberWorkspaces(env, p)) {
+    try { mine.set(w.workspace, requireReader(p, w.workspace)); } catch (e) { if (!(e instanceof ApiError && e.code === "forbidden")) throw e; }
+  }
+  const named = [...new Set([...query.workspaces, ...query.places.map((x) => x.workspace)])].filter((w) => !mine.has(w));
+  if (named.length) throw new ApiError("bad_request", `can't search for that: ${named.map((w) => `in:@${w} isn't a workspace you're in`).join("; ")}`);
+
+  let candidates: string[];
+  const skip: Record<string, SearchSkipReason> = {};
+  const at: Record<string, string> = {};
+  const done = new Set<string>();
+  let n = 0;
+  if (prev) {
+    // Later pages: the workspaces the first page covered that the member still reads.
+    for (const [w, r] of Object.entries(prev.skip)) if (mine.has(w)) skip[w] = r;
+    for (const w of prev.done) if (mine.has(w)) done.add(w);
+    for (const [w, pos] of Object.entries(prev.at)) if (mine.has(w) && !done.has(w)) at[w] = pos;
+    candidates = Object.keys(at).sort();
+    n = prev.n;
+  } else {
+    const all = [...mine.keys()].filter((w) => searchPlacesIn(query, w));
+    for (const w of all.slice(MAX_SEARCH_WORKSPACES)) skip[w] = "too_many";
+    candidates = all.slice(0, MAX_SEARCH_WORKSPACES);
+    for (const w of candidates) at[w] = "";
+  }
+
+  // Each workspace's rooms (no charge). Workspaces where nothing can match are finished.
+  const scopes = await inPool(candidates, SEARCH_FANOUT, async (w) => ({ w, r: await scopeOf(env, mine.get(w)!, w, query, searchPlacesIn(query, w)!, true) }));
+  const live: { w: string; scope: Scope; rooms: string[] }[] = [];
+  const unknownIn: Set<string>[] = [];
+  for (const { w, r } of scopes) {
+    if (!r.ok) { skip[w] = "unavailable"; delete at[w]; continue; }
+    unknownIn.push(new Set(r.value.unknown));
+    const rooms = r.value.rooms.filter((x) => p.kind !== "token" || scopeAllows(p.scopes, "subscribe", `@${w}/${x.room}`)).map((x) => x.room);
+    if (!rooms.length) {
+      if (!r.value.rooms.length && r.value.off.length) { skip[w] = "search_off"; delete at[w]; } else { done.add(w); delete at[w]; }
+      continue;
+    }
+    live.push({ w, scope: r.value, rooms });
+  }
+  if (!prev && unknownIn.length) {
+    const nowhere = [...unknownIn[0]!].filter((u) => unknownIn.every((s) => s.has(u)));
+    if (nowhere.length) throw new ApiError("bad_request", `can't search for that: ${nowhere.map((u) => `${u} names nothing in any workspace you're in`).join("; ")}`);
+  }
+
+  // Each workspace's next page, charged to its owner; then the merge.
+  const relevant = sort === "relevant" && searchMatch(query.terms).match !== null;
+  const pages = await inPool(live, SEARCH_FANOUT, async ({ w, scope, rooms }): Promise<{ w: string; r: RpcResult<{ results: Hit[]; has_more: boolean }> }> => {
+    const pos = at[w] ?? "";
+    return { w, r: await searchStub(env, w).search({ rooms, query: resolved(query, scope), ...(scope.to ? { to: scope.to } : {}), sort, limit, ...(pos ? { cursor: pos } : {}), payer: scope.owner }) };
+  });
+  const pool: { w: string; hit: Hit }[] = [];
+  const got = new Map<string, { hits: Hit[]; has_more: boolean }>();
+  for (const { w, r } of pages) {
+    if (!r.ok) {
+      const code = r.error.code;
+      skip[w] = code === "insufficient_balance" || code === "spend_cap_exceeded" ? code : "unavailable";
+      delete at[w];
+      continue;
+    }
+    got.set(w, { hits: r.value.results, has_more: r.value.has_more });
+    for (const hit of r.value.results) pool.push({ w, hit });
+  }
+  pool.sort(relevant
+    ? (a, b) => (a.hit.score ?? 0) - (b.hit.score ?? 0) || b.hit.rid - a.hit.rid || a.w.localeCompare(b.w)
+    : (a, b) => b.hit.rid - a.hit.rid || a.w.localeCompare(b.w));
+  const take = relevant ? Math.max(0, Math.min(limit, MAX_RELEVANT_OFFSET - n)) : limit;
+  const page = pool.slice(0, take);
+
+  // Where each workspace goes on from.
+  for (const [w, g] of got) {
+    const taken = page.filter((x) => x.w === w);
+    if (taken.length === g.hits.length && !g.has_more) { done.add(w); delete at[w]; continue; }
+    if (relevant) {
+      const offset = Number((at[w] ?? "").slice(1) || 0) + taken.length;
+      if (offset >= MAX_RELEVANT_OFFSET) { done.add(w); delete at[w]; } else at[w] = `o${offset}`;
+    } else if (taken.length) at[w] = `r${taken[taken.length - 1]!.hit.rid}`;
+  }
+  n += page.length;
+  const more = Object.keys(at).length > 0 && (!relevant || n < MAX_RELEVANT_OFFSET);
+  const cursor: CrossCursor = { v: 1, h, at, done: [...done].sort(), skip, n };
+  const searched = [...new Set([...Object.keys(at), ...done])].sort();
+  return {
+    results: page.map((x) => viewOf(env, x.w, x.hit, true)),
+    has_more: more, ...(more ? { cursor: encodeCursor(cursor) } : {}), sort, query: o.q,
+    searched, skipped: Object.entries(skip).sort(([a], [b]) => a.localeCompare(b)).map(([workspace, reason]) => ({ workspace, reason })),
+  };
 }
 
 /** What a token may read (a subscribe scope on the room's topic); sessions read everything they're a member of. */
 export const tokenCanRead = (p: Principal) => (topic: string) => p.kind !== "token" || scopeAllows(p.scopes, "subscribe", topic);
+
+/** `q`, `sort`, `limit` and `cursor` from a search request. */
+function searchParams(c: C): { q: string; sort: Sort; limit: number; cursor?: string } {
+  const q = c.req.query("q") ?? "";
+  if (q.length > 1000) throw new ApiError("bad_request", "q is at most 1000 characters");
+  const sort = c.req.query("sort") ?? "recent";
+  if (sort !== "recent" && sort !== "relevant") throw new ApiError("bad_request", "sort is recent or relevant");
+  const limit = c.req.query("limit") === undefined ? 20 : Number(c.req.query("limit"));
+  if (!(Number.isInteger(limit) && limit >= 1 && limit <= MAX_SEARCH_LIMIT)) throw new ApiError("bad_request", `limit must be 1–${MAX_SEARCH_LIMIT}`);
+  const cursor = c.req.query("cursor") || undefined;
+  return { q, sort, limit, ...(cursor ? { cursor } : {}) };
+}
+
+/**
+ * GET /v1/chat/search, every workspace the caller is in. Registered before /v1/chat/:ws, which
+ * would otherwise take `search` for a workspace name (it's a reserved handle).
+ */
+export function registerCrossSearchRoute(app: Hono<Vars>, principal: PrincipalFn) {
+  app.get("/v1/chat/search", async (c) => {
+    const p = await principal(c);
+    const id = chatMember(p, requireAccount(p));
+    await meterApiRequest(c.env, id, p, "chat");
+    return c.json(await searchAcross(c.env, p, searchParams(c)));
+  });
+}
 
 export function registerHistoryRoutes(app: Hono<Vars>, principal: PrincipalFn) {
   app.get("/v1/chat/:ws/search", async (c) => {
@@ -58,14 +276,7 @@ export function registerHistoryRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const ws = wsParam(c);
     const id = requireReader(p, ws);
     await meterApiRequest(c.env, id, p, "chat");
-    const q = c.req.query("q") ?? "";
-    if (q.length > 1000) throw new ApiError("bad_request", "q is at most 1000 characters");
-    const sort = c.req.query("sort") ?? "recent";
-    if (sort !== "recent" && sort !== "relevant") throw new ApiError("bad_request", "sort is recent or relevant");
-    const limit = c.req.query("limit") === undefined ? 20 : Number(c.req.query("limit"));
-    if (!(Number.isInteger(limit) && limit >= 1 && limit <= MAX_SEARCH_LIMIT)) throw new ApiError("bad_request", `limit must be 1–${MAX_SEARCH_LIMIT}`);
-    const cursor = c.req.query("cursor") || undefined;
-    return c.json(await searchWorkspace(c.env, id, ws, { q, sort, limit, cursor, canRead: tokenCanRead(p) }));
+    return c.json(await searchWorkspace(c.env, id, ws, { ...searchParams(c), canRead: tokenCanRead(p) }));
   });
 
   /**

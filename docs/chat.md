@@ -425,15 +425,45 @@ the archive.
 
 The search box at the top of the sidebar (or `/search`, `subetha chat search`, the `chat_search`
 MCP tool, `GET /v1/chat/{ws}/search?q=…`) searches every channel you can see and every DM
-you're in, archive included:
+you're in, archive included. End-to-end encrypted rooms aren't searched: the relay can't read them.
 
 | Write | Finds |
 |---|---|
 | `deploy failed` | messages with both words (case and accents don't matter) |
 | `"rolling back"`, `deploy*`, `-staging` | a phrase; words starting with…; without a word |
 | `in:#ops`, `from:@ana`, `from:me` | in a channel; by someone |
+| `in:@acme`, `in:@acme/#ops` | in a workspace; in a channel of that workspace |
+| `with:@ana`, `is:dm`, `is:channel` | in DMs with someone (repeat for DMs with all of them); only DMs; only channels |
 | `on:2026-03-01`, `during:2026-03`, `before:…`, `after:…` | by date (UTC; `today` and `yesterday` work too) |
-| `has:link`, `has:file`, `is:thread` | with a link; with an attachment; replies |
+| `mentions:@ana`, `mentions:me` | that mention someone (repeat for any of several) |
+| `to:me` | that mention you, or say @here/@channel/@everyone in a room you're in |
+| `has:link`, `has:file` | with a link; with an attachment |
+| `has:image`, `has:video`, `has:audio`, `has:pdf` | with an attachment of that kind |
+| `is:thread`, `is:root`, `is:system` | replies; not replies; system messages |
+
+Mentions and attachment kinds are indexed for messages from December 2026 on. Older messages
+catch up once their room next sees activity, a batch a minute; until then, `mentions:`, `to:me`
+and `has:image` (and the other kinds) may miss them.
+
+**Every workspace at once.** `GET /v1/chat/search?q=…` (`ChatClient.searchAll`,
+`subetha chat search --all …`, `chat_search` without `workspace`) runs the same search in every
+workspace you're in and merges the results, newest first. Narrow it with `in:@acme`. Each result
+names its workspace. The answer also lists the workspaces it covered (`searched`) and any it
+couldn't search, with the reason (`skipped`): search off, the owner's balance, or too many
+workspaces (50 at most). Each workspace's owner pays for that workspace's part, as for a search
+inside it, even when it finds nothing there.
+
+**In the app:**
+- **Scope.** The search panel has **This workspace / All workspaces**, and the sidebar box follows
+  your choice for the rest of the tab's session. Home has a box that always searches every workspace.
+- **Results.** Across workspaces, each result shows `@workspace · #channel` and opens in its own
+  workspace. The panel says which workspaces were searched and which weren't, and why.
+- **Filters.** **＋ Filter** adds a workspace, channel, person, DM partner, kind of message or date
+  to the query. Each qualifier in the query, typed or added, shows as a chip; click a chip to
+  remove it.
+- **Addresses.** A search has its own address (`/chat/@acme/general?search=deploy&scope=all`, or
+  `/chat/?search=deploy` from Home). Back returns to it after opening a result, and the link can
+  be shared.
 
 Results are newest first, or **Most relevant**; each shows where it is, who wrote it and the
 matching words, and opens the message in place. **Feed of this search** makes a feed (below) of
@@ -466,7 +496,7 @@ cost. Reading a feed is charged to whoever made it, like a history page; an inco
 post is a publish by its bot; each outgoing webhook delivery is `deliver_webhook`, paid by
 whoever made the hook. The workspace owner pays for history past retention (`chat_archive_mb_day`
 for the archive and its attachments, `chat_history_page` per page read from it) and for search
-(`chat_search_index` per message indexed, `chat_search_mb_day` for the index, `chat_search_query`
+(`chat_search_index` per message indexed, not again for edits, `chat_search_mb_day` for the index, `chat_search_query`
 per search); members pay only the API request to search or export. See
 [Pricing & billing](pricing.md).
 

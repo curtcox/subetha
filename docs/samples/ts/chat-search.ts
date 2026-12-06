@@ -12,7 +12,7 @@ export async function run({ baseUrl, token, topic, fetch }: SampleContext) {
   await chat.post(me, { channel: "general" }, "Deploy of **v2** to staging failed, rolling back");
   // #region snippet
   // Words, "phrases", -exclusions and prefix*, with in:#channel, from:@member (or from:me),
-  // on:/before:/after:/during: dates, has:link, has:file and is:thread.
+  // mentions:@member, to:me, on:/before:/after:/during: dates, has:link, has:file, has:image and is:thread.
   let page = await chat.search(me, "deploy* in:#general from:me -prod");
   for (let i = 0; i < 20 && page.results.length === 0; i++) {
     await new Promise((r) => setTimeout(r, 50)); // indexing follows a post within about a second

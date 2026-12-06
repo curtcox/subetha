@@ -16,7 +16,7 @@ import { ulid } from "@subetha/sdk/protocol";
 import type { Envelope } from "@subetha/sdk/protocol";
 import type { Env } from "../src/types.ts";
 import { applyChatEvent, chatMessage } from "../src/durable/topic-chat.ts";
-import { queueSearchPut, searchDocOf } from "../src/durable/topic-search.ts";
+import { queueSearchPut, SEARCH_INDEX_VERSION, searchDocOf } from "../src/durable/topic-search.ts";
 import { auth, BASE, bootstrap } from "../test/helpers.ts";
 
 const E = env as unknown as Env & { SCALE_MESSAGES?: string };
@@ -35,6 +35,7 @@ export const TARGETS = {
   search_recent: 250,
   search_rare: 250,
   search_relevant: 1000,
+  search_mentions: 250,
 } as const;
 
 /** A small deterministic PRNG (mulberry32). */
@@ -108,11 +109,13 @@ describe(`a ${N.toLocaleString("en-US")}-message channel`, () => {
             if (rand() < 0.05) words.splice(Math.floor(rand() * words.length), 0, "deploy");
             const rare = rand() < 0.0001;
             if (rare) { words.push("zanzibar"); picks.rare.push(id); }
+            const mention = rand() < 0.01;
+            if (mention) words.unshift("@bob");
             const reply = roots.length > 0 && rand() < 0.1;
             const thread = reply ? roots[roots.length - 1 - Math.floor(rand() * Math.min(roots.length, 50))]! : undefined;
             const env: Envelope = {
               id, time, topic: "@scale/c_general", message: words.join(" "), content_type: CHAT_MARKDOWN,
-              from: authors[i % 2]!, chat: { v: 1, kind: reply ? "reply" : "post", ...(thread ? { thread } : {}) },
+              from: authors[i % 2]!, chat: { v: 1, kind: reply ? "reply" : "post", ...(thread ? { thread } : {}), ...(mention ? { mentions: ["bob"] } : {}) },
             } as unknown as Envelope;
             applyChatEvent(sql, env, ++seq, time + RETENTION_DAYS * DAY);
             const doc = searchDocOf("c_general", chatMessage(sql, "@scale/c_general", id)!);
@@ -123,7 +126,7 @@ describe(`a ${N.toLocaleString("en-US")}-message channel`, () => {
         });
       }
       sql.exec("UPDATE sqlite_sequence SET seq = ? WHERE name = 'messages'", seq);
-      sql.exec("INSERT INTO kv (k, v) VALUES ('search_backfilled', 'true') ON CONFLICT(k) DO UPDATE SET v = excluded.v");
+      sql.exec("INSERT INTO kv (k, v) VALUES ('search_index_version', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", String(SEARCH_INDEX_VERSION));
       return picks;
     });
     const seedMs = Date.now() - t0;
@@ -165,6 +168,8 @@ describe(`a ${N.toLocaleString("en-US")}-message channel`, () => {
       search_recent: await runs(() => get(`/v1/chat/scale/search?q=deploy&limit=20`), (b) => expect(b.results).toHaveLength(20)),
       search_rare: await runs(() => get(`/v1/chat/scale/search?q=zanzibar&limit=20`), (b) => expect(b.results.length).toBe(Math.min(20, seeded.rare.length))),
       search_relevant: await runs(() => get(`/v1/chat/scale/search?q=deploy&sort=relevant&limit=20`), (b) => expect(b.results).toHaveLength(20)),
+      // About 10,000 messages mention @bob: newest first through doc_mentions.
+      search_mentions: await runs(() => get(`/v1/chat/scale/search?q=mentions:me&limit=20`), (b) => expect(b.results).toHaveLength(20)),
     };
     const medians = Object.fromEntries(Object.entries(ms).map(([k, v]) => [k, Math.round(median(v))])) as Record<keyof typeof TARGETS, number>;
     const report = {

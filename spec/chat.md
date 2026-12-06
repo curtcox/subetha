@@ -847,36 +847,91 @@ The query language (the SDK's `parseSearchQuery`):
 | `"rolling back"` | the phrase |
 | `deploy*` | words starting with `deploy` (two characters or more) |
 | `-staging` | leaves out messages with the word |
-| `in:#ops` | in that channel (repeat for any of several) |
+| `in:#ops` | in that channel |
+| `in:@acme`, `in:@acme/#ops` | in that workspace; in that channel of that workspace |
 | `from:@ana`, `from:me` | by that member (repeat for any of several) |
+| `with:@ana`, `with:me` | in DMs that include that member (repeat: DMs that include every one) |
+| `mentions:@ana`, `mentions:me` | that mention that member (repeat for any of several); `mentions:here`, `mentions:channel`, `mentions:everyone` for the keywords |
+| `to:me` | that mention you, or say `@here`/`@channel`/`@everyone` in a room you're in |
 | `on:2026-03-01`, `during:2026-03`, `during:2026` | on that UTC day, month or year (`today`, `yesterday` too) |
 | `before:2026-03-01`, `after:2026-03-01` | before that day; after it (from the next day) |
 | `has:link`, `has:file` | with a link; with an attachment |
-| `is:thread` | replies in threads |
+| `has:image`, `has:video`, `has:audio`, `has:pdf` | with an attachment of that kind (by its `type`; by its name's extension when `type` is missing or `application/octet-stream`) |
+| `is:thread`, `is:root` | replies in threads; messages that aren't replies |
+| `is:dm`, `is:channel` | in DMs; in channels |
+| `is:system` | system messages (policy and settings changes) |
+
+Repeated `in:` qualifiers, of any form, find messages in any of the places they name; so do
+repeated `from:` and `mentions:`. Repeated `has:` values all apply. `is:thread` with `is:root`, or `is:dm` with `is:channel`, narrows nothing.
+`with:` finds only DMs. Different qualifiers narrow together. Handles are those of the workspace
+searched.
 
 Other `key:value` words (URLs, times) are searched as text. A query that can't be read answers
-`400 bad_request` saying what (`has:pdf`, a bad date, an unknown `in:` channel or `from:`
-member); `in:` a channel where search is off answers `403 mechanism_off`. A query without words
-or filters finds nothing.
+`400 bad_request` saying what (`has:gif`, `to:` anyone but `me`, a bad date, an unknown `in:`
+channel or `from:`/`with:`/`mentions:` member). In a workspace's search, `in:@` another workspace answers `400` unless another `in:`
+names somewhere in this one; `in:@` this workspace searches all of it. `in:` a channel where search
+is off answers `403 mechanism_off`. A query without words or filters finds nothing. A search
+feed's query (§9.1) is checked the same way when the feed is made.
 
 - **Scope.** A member searches the channels they can see (public ones whether or not they
   joined, private ones they're in) and DMs they're in, where `search` applies to the room. A token
   searches only the rooms its subscribe scopes cover.
 - **What's indexed.** Posts, replies and system messages: their text as plain text (§4), title
-  and attachment names. Not encrypted messages (§5), deleted ones, or ones that deny `search`.
-  Edits replace a message's entry and deletes remove it; archived messages stay searchable.
+  and attachment names; who it mentions (`chat.mentions`, §3.2); and its attachments' kinds. Not
+  encrypted messages (§5), deleted ones, or ones that deny `search`. Edits replace a message's
+  entry, mentions included, and deletes remove it; archived messages stay searchable. Rooms indexed
+  before mentions and attachment kinds were (index version 2) re-send their messages, hot and
+  archived, a batch a minute from the room's next activity; until a room finishes, `mentions:`, `to:` and the new `has:` kinds
+  may miss its older messages.
   Indexing follows a post within about a second; messages posted while `search` was off aren't
   indexed later.
 - **Order.** `recent` (the default) is newest first, paged with `cursor`; `relevant` ranks by
   BM25 and pages up to 1,000 results deep. Snippets are about 24 words around the matches, with
   `marks` as `[start, end)` character offsets.
-- **Cost.** The workspace owner pays: `chat_search_index` per message indexed,
+- **Cost.** The workspace owner pays: `chat_search_index` per message new to the index (not for
+  edits or re-indexing),
   `chat_search_mb_day` for the index each day, and `chat_search_query` per search (members pay
   only the API request). While the index's rent is unpaid, searches answer `402
   insufficient_balance`.
 
 The same search is the `/search` command (its first ten results, for the caller), the
 `chat_search` MCP tool, and a feed (§9.1).
+
+#### 10.2.1 Across workspaces
+
+```
+GET /v1/chat/search?q=…&sort=recent|relevant&limit=20&cursor=…
+→ {"results": [{"workspace", "id", "channel"|"dm", …}], "has_more", "cursor"?, "sort", "query",
+   "searched": ["acme", "home"],
+   "skipped": [{"workspace", "reason": "search_off"|"insufficient_balance"|"spend_cap_exceeded"|"too_many"|"unavailable"}]}
+```
+
+The same query, run in every workspace the caller is a member of (an AI client linked to existing
+members, in those members' workspaces too), and merged. Each result names its `workspace`.
+
+- **Which workspaces.** All of the caller's, narrowed by `in:@workspace` (and `in:@workspace/#channel`).
+  A token searches only the workspaces its scopes cover; the others aren't searched or named.
+  `in:@` a workspace the caller isn't in answers `400`. One search covers at most 50 workspaces,
+  by name; the rest are `skipped` as `too_many`.
+- **Rooms and qualifiers.** Each workspace decides which of its rooms the caller can search, as in
+  §10.2. Handles are looked up in each workspace: `from:me` is the caller's handle in each. A name
+  that exists only in some workspaces (`in:#ops`, `from:@ana`) narrows the search to those; one that
+  names nothing in any searched workspace answers `400`, before anything is charged.
+- **Skipped.** A workspace where search is off for every room the caller would search is
+  `search_off`. One whose owner can't pay is `insufficient_balance` or `spend_cap_exceeded`.
+  Any other failure is `unavailable`. `searched` lists the workspaces the search covers, matched or
+  not. Both lists stay the same on every page of one search.
+- **Order and paging.** `recent` merges the workspaces' results by message time, exactly.
+  `relevant` merges each workspace's BM25 scores; because each workspace has its own index, the
+  order across workspaces is approximate. Like §10.2, it pages up to 1,000 results deep. The cursor is
+  tied to the query and order: with another query or order it answers `400`. Access is checked again
+  on every page: a workspace the caller has left drops out.
+- **Cost.** The caller pays one API request. Each workspace asked for a page charges its owner one
+  `chat_search_query`, whether or not its part finds anything (the query costs the same either
+  way). A workspace with no more results isn't asked again.
+
+The `chat_search` MCP tool searches across workspaces when `workspace` is left out, and
+`subetha chat search --all QUERY…` from the CLI.
 
 ### 10.3 Export
 

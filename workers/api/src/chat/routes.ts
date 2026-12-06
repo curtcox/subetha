@@ -81,6 +81,31 @@ function messageId(c: C): string {
   return id.toUpperCase();
 }
 
+export interface MemberWorkspace { workspace: string; handle: string; role: string; joined_at: number; linked?: true }
+
+/** The workspaces a member account is in (D1 index), by name. */
+async function workspacesOf(env: Env, member: string): Promise<MemberWorkspace[]> {
+  const { results } = await env.DB.prepare(
+    "SELECT m.workspace, m.handle, m.role, m.joined_at FROM chat_members m JOIN chat_workspaces w ON w.handle = m.workspace WHERE m.account_id = ? ORDER BY m.workspace",
+  ).bind(member).all<MemberWorkspace>();
+  return results.map((r) => ({ workspace: r.workspace, handle: r.handle, role: r.role, joined_at: r.joined_at }));
+}
+
+/**
+ * The workspaces a principal reads as a member, by name: its account's (or an AI client's own
+ * member's), and for an AI client linked to existing members (chat/links.ts), those workspaces as
+ * those members (`linked`). A token's scopes aren't applied here; requireReader does that.
+ */
+export async function memberWorkspaces(env: Env, p: Principal): Promise<MemberWorkspace[]> {
+  const workspaces = await workspacesOf(env, chatMember(p, requireAccount(p)));
+  const links = isConnector(p) ? Object.entries(p.dba.chatLinks ?? {}) : [];
+  for (const [w, member] of links) {
+    const r = await env.DB.prepare("SELECT workspace, handle, role, joined_at FROM chat_members WHERE workspace = ? AND account_id = ?").bind(w, member).first<MemberWorkspace>();
+    if (r) workspaces.push({ workspace: r.workspace, handle: r.handle, role: r.role, joined_at: r.joined_at, linked: true });
+  }
+  return workspaces.sort((a, b) => a.workspace.localeCompare(b.workspace));
+}
+
 export const ROUTE = { mode: "any" as const, maxCost: null, deny: [], allow: null, deadlineS: null };
 
 export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publish: PublishFn) {
@@ -104,22 +129,12 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     const id = requireAccount(p);
     const me = chatMember(p, id);
     await meter(c, id, p);
-    const mine = (who: string) => c.env.DB.prepare(
-      "SELECT m.workspace, m.handle, m.role, m.joined_at FROM chat_members m JOIN chat_workspaces w ON w.handle = m.workspace WHERE m.account_id = ? ORDER BY m.workspace",
-    ).bind(who).all<{ workspace: string; handle: string; role: string; joined_at: number }>();
-    const { results } = await mine(me);
-    const workspaces: { workspace: string; handle: string; role: string; joined_at: number; linked?: true }[] = results.map((r) => ({ workspace: r.workspace, handle: r.handle, role: r.role, joined_at: r.joined_at }));
+    const workspaces = await memberWorkspaces(c.env, p);
     if (me === id) return c.json({ workspaces });
-    // An AI client linked to existing members (chat/links.ts): those workspaces, as those members.
-    const links = isConnector(p) ? Object.entries(p.dba.chatLinks ?? {}) : [];
-    for (const [w, member] of links) {
-      const r = await c.env.DB.prepare("SELECT workspace, handle, role, joined_at FROM chat_members WHERE workspace = ? AND account_id = ?").bind(w, member).first<{ workspace: string; handle: string; role: string; joined_at: number }>();
-      if (r) workspaces.push({ workspace: r.workspace, handle: r.handle, role: r.role, joined_at: r.joined_at, linked: true });
-    }
-    workspaces.sort((a, b) => a.workspace.localeCompare(b.workspace));
     // An AI client (its own member): also the workspaces its person is in that it can join as itself.
-    const joined = new Set([...workspaces.map((w) => w.workspace), ...links.map(([w]) => w)]);
-    const joinable = (await mine(id)).results.filter((r) => !joined.has(r.workspace) && r.role !== "guest" && r.role !== "bot").map((r) => ({ workspace: r.workspace, brought_by: r.handle }));
+    const links = isConnector(p) ? Object.keys(p.dba.chatLinks ?? {}) : [];
+    const joined = new Set([...workspaces.map((w) => w.workspace), ...links]);
+    const joinable = (await workspacesOf(c.env, id)).filter((r) => !joined.has(r.workspace) && r.role !== "guest" && r.role !== "bot").map((r) => ({ workspace: r.workspace, brought_by: r.handle }));
     return c.json({ workspaces, joinable, ...(joinable.length ? { note: "You post as yourself, an AI client, not as the person who connected you. Join a workspace in `joinable` with chat_join (POST /v1/chat/{workspace}/join with a handle of your own). If you already are a member there (say, one that joined in a browser), link to that member with chat_link instead of joining twice." } : {}) });
   });
 

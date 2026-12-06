@@ -5,13 +5,26 @@
 // DMs, which the spec doesn't give permalinks, use `~<dm id>` in place of the channel name
 // (`~` can't appear in a channel name, so the two never collide).
 // Invite links, /join/@acme/inv_…, open the join page (spec/chat.md §3.2); the relay serves the app there.
+// A search rides on any chat page: `?search=<query>`, with `&scope=all` (every workspace; always so
+// on /chat/) and `&sort=relevant`. Search feeds link to /chat/@acme?search=…
 import type { ChatRoom } from "@subetha/sdk/chat";
 
+/** An open search: its text, whether it covers every workspace, and its order. */
+export interface SearchRoute { q: string; all: boolean; sort: "recent" | "relevant" }
+
 export type Route =
-  | { view: "home" }
-  | { view: "workspace"; ws: string }
-  | { view: "room"; ws: string; room: ChatRoom; id?: string; reply?: string }
+  | { view: "home"; search?: SearchRoute }
+  | { view: "workspace"; ws: string; search?: SearchRoute }
+  | { view: "room"; ws: string; room: ChatRoom; id?: string; reply?: string; search?: SearchRoute }
   | { view: "join"; ws: string; code: string };
+
+/** The search a page's query string carries, if any. */
+function searchOf(params: URLSearchParams, home: boolean): SearchRoute | undefined {
+  const q = params.get("search")?.trim();
+  if (!q || q.length > 1000) return undefined;
+  return { q, all: home || params.get("scope") === "all", sort: params.get("sort") === "relevant" ? "relevant" : "recent" };
+}
+const withSearch = <R extends Route>(r: R, s: SearchRoute | undefined): R => (s ? { ...r, search: s } : r);
 
 const WS = "[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?";
 const CHANNEL = "[a-z](?:[a-z0-9_-]{0,60}[a-z0-9])?";
@@ -25,38 +38,56 @@ const ULID_RE = new RegExp(`^${ULID}$`);
 export function parseRoute(pathname: string, search = ""): Route {
   let path: string;
   try { path = decodeURIComponent(pathname); } catch { return { view: "home" }; }
+  const params = new URLSearchParams(search);
   const w = WS_RE.exec(path);
-  if (w) return { view: "workspace", ws: w[1]! };
+  if (w) return withSearch({ view: "workspace", ws: w[1]! }, searchOf(params, false));
   const j = JOIN_RE.exec(path);
   if (j) return { view: "join", ws: j[1]!, code: j[2]! };
   const m = ROOM_RE.exec(path);
-  if (!m) return { view: "home" };
+  if (!m) return withSearch({ view: "home" }, searchOf(params, true));
   const [, ws, name, id] = m as unknown as [string, string, string, string | undefined];
   const room: ChatRoom = name.startsWith("~") ? { dm: name.slice(1) } : { channel: name };
   const route: Route = { view: "room", ws, room };
   if (id) {
     route.id = id.toUpperCase();
-    const reply = new URLSearchParams(search).get("reply");
+    const reply = params.get("reply");
     if (reply && ULID_RE.test(reply)) route.reply = reply.toUpperCase();
   }
-  return route;
+  return withSearch(route, searchOf(params, false));
 }
 
 export const roomSegment = (room: ChatRoom) => ("channel" in room ? room.channel : `~${room.dm}`);
 export const roomKey = (ws: string, room: ChatRoom) => `${ws}/${roomSegment(room)}`;
 export const sameRoom = (a: ChatRoom, b: ChatRoom) => roomSegment(a) === roomSegment(b);
 
-/** The path of a route (no origin). */
+/** The path of a route (no origin), with its query string. */
 export function routePath(r: Route): string {
-  if (r.view === "home") return "/chat/";
-  if (r.view === "workspace") return `/chat/@${r.ws}`;
   if (r.view === "join") return `/join/@${r.ws}/${r.code}`;
-  let p = `/chat/@${r.ws}/${roomSegment(r.room)}`;
-  if (r.id) {
-    p += `/${r.id}`;
-    if (r.reply) p += `?reply=${r.reply}`;
+  const params = new URLSearchParams();
+  let p: string;
+  if (r.view === "home") p = "/chat/";
+  else if (r.view === "workspace") p = `/chat/@${r.ws}`;
+  else {
+    p = `/chat/@${r.ws}/${roomSegment(r.room)}`;
+    if (r.id) {
+      p += `/${r.id}`;
+      if (r.reply) params.set("reply", r.reply);
+    }
   }
-  return p;
+  if (r.search) {
+    params.set("search", r.search.q);
+    if (r.search.all && r.view !== "home") params.set("scope", "all");
+    if (r.search.sort === "relevant") params.set("sort", "relevant");
+  }
+  const qs = params.toString();
+  return qs ? `${p}?${qs}` : p;
+}
+
+/** The route without its search. */
+export function withoutSearch(r: Route): Route {
+  if (r.view === "join" || !r.search) return r;
+  const { search: _, ...rest } = r;
+  return rest as Route;
 }
 
 /** The topic a room's messages are published on (spec/chat.md §2). */
