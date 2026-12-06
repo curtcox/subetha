@@ -2,9 +2,9 @@
 
 The relay already sends all three (`workers/api/src/delivery/{webpush,fcm,apns,push}.ts`,
 BYO credentials in `push-credentials.ts`, [docs/transports.md](docs/transports.md#web-push)).
-None is configured in staging or production: `GET /v1/status` reports `webpush`, `fcm` and
-`apns` as `false`, and `GET /v1/config` has no `vapid_public_key`. This file lists what's left
-before each one works end to end in production.
+Web Push is configured in staging and production (`/v1/status` reports `webpush: true`) but not
+yet checked on real devices. FCM and APNs aren't configured. This file lists what's left before
+each one works end to end in production.
 
 ## Decisions
 
@@ -20,7 +20,7 @@ before each one works end to end in production.
 | Piece | State |
 |---|---|
 | Senders, payload trimming, dead-token cleanup, BYO credentials | Done, with Miniflare tests |
-| Browser side: `/sw.js`, `subscribeWebPush()`, the console's "Notify this browser" button, DBA device-owned `webpush` endpoints | Done; never run against a real push service |
+| Browser side: `/sw.js`, `subscribeWebPush()`, the console's "Notify this browser" button, DBA device-owned `webpush` endpoints | Done; VAPID keys live in staging and production; not yet checked on real devices |
 | APNs relay (`gateways/apns-relay`) | Done, with tests; not hosted. It has one upstream, so sandbox and production need two instances, or the change in step 5. |
 | Native SDKs (Swift, Kotlin, Flutter, React Native) | No helper to register a push token. Python and TypeScript have `create_endpoint`/`createEndpoint`. |
 | Sample apps | None asks for notification permission or registers a token |
@@ -36,15 +36,16 @@ before production, with separate keys for each environment.
 
 ### 1. Web Push
 
-1. Generate keys once per environment: `node workers/api/scripts/vapid-keys.mjs`. Never rotate
-   them, because rotating breaks every browser subscription. Keep a copy outside GitHub (for
-   example, in a password manager), since GitHub secrets can't be read back.
-2. Set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` as GitHub Environment secrets
-   in `staging` and `production`. Push services contact `VAPID_SUBJECT` about abuse, so use an
-   address that's read, such as `mailto:ops@subetha.us` (forwarded by Email Routing).
-3. Deploy (any push to `main`), then check that `/v1/config` returns `vapid_public_key` and
-   `/v1/status` reports `webpush: true`.
-4. ~~Web app manifests~~: done. The console (`/console/manifest.webmanifest`) and chat
+Steps 1–4 are done.
+
+1. Keys: one pair per environment, made with `node workers/api/scripts/vapid-keys.mjs`. The
+   owner keeps the copies (GitHub secrets can't be read back). Never rotate them: rotating breaks
+   every browser subscription.
+2. `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT=https://subetha.us` are GitHub
+   Environment secrets in `staging` and `production`, pushed to the Workers by the deploy.
+3. `/v1/config` returns each environment's `vapid_public_key`, and `/v1/status` reports
+   `webpush: true`.
+4. Web app manifests: the console (`/console/manifest.webmanifest`) and chat
    (`/chat/manifest.webmanifest`) install as standalone web apps with 192, 512 and 180 px icons,
    which iOS 16.4+ needs before it allows Web Push. On an iPhone not opened from the Home
    Screen, "Notify this browser" says how to add it.

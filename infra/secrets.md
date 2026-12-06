@@ -82,8 +82,8 @@ Production setup for the three push transports, including the Apple and Firebase
 
 | Name | Where to get it |
 |---|---|
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `node workers/api/scripts/vapid-keys.mjs`. Keep them stable: changing them invalidates every browser subscription. |
-| `VAPID_SUBJECT` | A contact URL for push services: `mailto:ops@subetha.us` or `https://subetha.us`. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | `node workers/api/scripts/vapid-keys.mjs`, one pair per environment. Keep them stable: changing them invalidates every browser subscription. GitHub secrets can't be read back, so keep a copy elsewhere. |
+| `VAPID_SUBJECT` | A contact URL for push services: a `mailto:` address someone reads, or a site URL. Staging and production use `https://subetha.us`. |
 
 ### FCM
 
