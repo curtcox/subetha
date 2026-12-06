@@ -624,6 +624,9 @@ export class TopicDO extends DurableObject<Env> {
     const { caller } = input;
     if (effectiveAccountPaused) throw rpcError("topic_paused", "account is paused");
     if (meta.policy.paused) throw rpcError("topic_paused");
+    // A forward (ROUTING_PLAN.md §4) comes only from another topic of this owner, never into a chat topic.
+    const forward = input.forward;
+    if (forward && (meta.owner !== input.caller.accountId || meta.policy.chat)) throw rpcError("forbidden", "forwards go only to the owner's own non-chat topics");
 
     // `from` is relay-attested (spec §2.1) and outside the signature, so a publisher's own is dropped.
     let env = { ...input.envelope };
@@ -709,6 +712,7 @@ export class TopicDO extends DurableObject<Env> {
         throw rpcError("conflict", "this signed message was already published");
       }
       const dup = this.messageById(idKey);
+      if (dup && forward) return { message: dup, created_topic: false, duplicate: true, cost_micros: 0, plan: [], dry_run: input.dryRun, store_until: storeUntil };
       if (dup) {
         if (anonymous) {
           this.anonRateLimit(nowMs);
@@ -768,7 +772,8 @@ export class TopicDO extends DurableObject<Env> {
       destPrice: (t, country) => (t === "sms" || t === "voice" ? destUnitPrice(dest, t, country, tier) : null),
       mms: mmsMedia(env) !== null,
     });
-    let publishPrice = actionPriceMicros(PRICES, "publish", tier);
+    // A forward was paid for on the source topic (deliver_topic); fan-out and retention here are charged as usual.
+    let publishPrice = forward ? 0 : actionPriceMicros(PRICES, "publish", tier);
     if (chat) publishPrice += actionPriceMicros(PRICES, "chat_event", tier);
     if (input.attachmentBytes) {
       const mbDays = (input.attachmentBytes / 1_048_576) * ((storeUntil - nowSec) / 86400);
@@ -905,7 +910,7 @@ export class TopicDO extends DurableObject<Env> {
           continue;
         }
         const deadline_ms = input.route.deadlineS ? nowMs + input.route.deadlineS * 1000 : undefined;
-        jobs.push({ body: { topic: meta.name, owner: payer, message: env, sub: { ...sub, after_s: d.after_s }, reservation: { ref, micros: d.cost_micros }, attempt: 0, sku: d.sku, mode: input.route.mode, ...(input.deadLetter ? { dl: true } : {}), ...(deadline_ms ? { deadline_ms } : {}), ...(publisherExpires !== undefined ? { expires_ms: publisherExpires * 1000 } : {}) }, delaySeconds: d.after_s || undefined });
+        jobs.push({ body: { topic: meta.name, owner: payer, message: env, sub: { ...sub, after_s: d.after_s }, reservation: { ref, micros: d.cost_micros }, attempt: 0, sku: d.sku, mode: input.route.mode, ...(input.deadLetter ? { dl: true } : {}), ...(d.transport === "topic" ? { fwd: { depth: forward?.depth ?? 0, route: input.route } } : {}), ...(deadline_ms ? { deadline_ms } : {}), ...(publisherExpires !== undefined ? { expires_ms: publisherExpires * 1000 } : {}) }, delaySeconds: d.after_s || undefined });
       }
       if (jobs.length && this.env.DELIVERY) {
         // Cloudflare Queues sendBatch accepts at most 100 messages per call.
@@ -927,7 +932,7 @@ export class TopicDO extends DurableObject<Env> {
       providerCostMicros: estimatedCostMicros("publish") + estimatedCostMicros("deliver_live", livePlanned.length),
       units: 1 + livePlanned.length,
     });
-    this.trace(idKey, { published: nowMs, plan: plan.deliveries, dropped: plan.dropped, cost_micros: { publish: publishPrice, live: liveCost, queued: queuedCost, retention_nanos: retentionNanos }, publisher: caller.tokenId ?? caller.deviceId ?? caller.accountId ?? "anonymous", ...(input.transformed ? { transform: input.transformed } : {}), ...(input.deadLetter ? { dead_letter_event: true } : {}) }, traceUntil);
+    this.trace(idKey, { published: nowMs, plan: plan.deliveries, dropped: plan.dropped, cost_micros: { publish: publishPrice, live: liveCost, queued: queuedCost, retention_nanos: retentionNanos }, publisher: caller.tokenId ?? caller.deviceId ?? caller.accountId ?? "anonymous", ...(input.transformed ? { transform: input.transformed } : {}), ...(input.deadLetter ? { dead_letter_event: true } : {}), ...(forward ? { forwarded: { from: forward.from, depth: forward.depth } } : {}) }, traceUntil);
     await this.ensureAlarm();
     return { message: env, created_topic: created, duplicate: false, cost_micros: callerCost, plan: caller.accountId === meta.owner ? plan.deliveries : [], dry_run: false, store_until: storeUntil, ...(purged.length ? { purged } : {}) };
   }

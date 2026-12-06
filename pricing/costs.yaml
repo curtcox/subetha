@@ -208,6 +208,13 @@ skus:
     charge: action
     components: { container_time: 0.00001, queue_ops: 0.0000012, overhead: 0.000004 }
     floor_usd: 0.00002
+  deliver_topic:
+    description: Forward a message to another of the owner's topics (a topic endpoint)
+    unit: delivery
+    transports: [topic]
+    charge: action
+    components: { queue_ops: 0.0000012, worker_request: 0.0000003, do_request: 0.00000015, do_duration: 0.0000002, cpu: 0.0000003, overhead: 0.0000005 }
+    floor_usd: 0.000005
   api_request:
     description: Any other metered API call (poll, list, dry-run, token ops)
     unit: request

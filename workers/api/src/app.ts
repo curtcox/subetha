@@ -28,7 +28,7 @@ import { parseFilter, parseHeaderPublish, parseJsonPublish, parseTopicPath, type
 import { isOrgAdminRole, verifyClerkWebhook } from "./clerk.ts";
 import { createCheckoutSession, verifyStripeSignature } from "./stripe.ts";
 import type { Env, Principal, TopicMeta } from "./types.ts";
-import { registerControlRoutes, syncAccountEndpoints } from "./control.ts";
+import { registerControlRoutes, syncAccountEndpoints, syncTopicSubscriptions } from "./control.ts";
 import { registerIngestRoutes } from "./ingest.ts";
 import { DEST_PRICES_KEY, INTL_COUNTRIES, parseCountries, type DestinationPrices } from "./delivery/destinations.ts";
 import { mcpInternalSecret, mcpChallenge, registerMcp, takeMcpPrincipal } from "./mcp.ts";
@@ -768,6 +768,14 @@ app.delete("/v1/topics/:topic{.+}", async (c) => {
     c.env.DB.prepare("DELETE FROM topic_keys WHERE topic = ?").bind(name),
     c.env.DB.prepare("DELETE FROM topics WHERE name = ? AND owner_account_id = ?").bind(name, id),
   ]);
+  // Forwards into the deleted topic (topic endpoints, ROUTING_PLAN.md §4) are paused, not deleted.
+  const forwards = await c.env.DB.prepare(
+    "SELECT DISTINCT s.topic FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id WHERE e.kind = 'topic' AND e.address = ? AND e.account_id = ? AND s.paused = 0",
+  ).bind(name, id).all<{ topic: string }>();
+  if (forwards.results.length) {
+    await c.env.DB.prepare("UPDATE subscriptions SET paused = 1 WHERE paused = 0 AND endpoint_id IN (SELECT id FROM endpoints WHERE kind = 'topic' AND address = ? AND account_id = ?)").bind(name, id).run();
+    for (const f of forwards.results) await syncTopicSubscriptions(c.env, f.topic);
+  }
   await audit(c.env, id, actorOf(p), "topic.delete", { name });
   return c.json({ deleted: true });
 });

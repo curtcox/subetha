@@ -907,6 +907,7 @@ const PLACEHOLDER = {
   mqtt: "home/alerts/doorbell",
   lxmf: "32 hex characters",
   meshtastic: "!a1b2c3d4 or channel:0",
+  topic: "@you/all-alerts (forwards every matching message there)",
   fcm: "FCM registration token",
   apns: "APNs device token (hex)",
 };
@@ -916,6 +917,13 @@ const syncEpKindFields = () => {
   $("epTelegramFields").hidden = k !== "telegram";
   $("epMatrixFields").hidden = k !== "matrix";
   $("epMqttFields").hidden = k !== "mqtt";
+  // A topic endpoint forwards to another of your topics: offer them (chat topics can't be targets).
+  if (k === "topic") {
+    $("epAddr").setAttribute("list", "epTopicList");
+    client.topics().then(({ topics }) => {
+      $("epTopicList").innerHTML = topics.filter((t) => !t.policy?.chat).map((t) => `<option value="${esc(t.name)}">`).join("");
+    }).catch(() => {});
+  } else $("epAddr").removeAttribute("list");
 };
 $("epKind").onchange = syncEpKindFields;
 let endpoints = [];

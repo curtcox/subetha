@@ -35,7 +35,7 @@ generated from the price list at build time, so it always matches what the relay
 | Action | Paid by |
 |---|---|
 | Publish (and dry runs, and uploads) | the publisher's token or account |
-| Live delivery, push, webhook, email, Slack, SMS, voice, LXMF | the topic owner |
+| Live delivery, push, webhook, email, Slack, SMS, voice, LXMF, topic forwards | the topic owner |
 | Reading: polls, stream connections and connection time, attachment downloads | the topic owner |
 | Message retention and attachment storage | the topic owner (retention), the publisher (attachment storage) |
 | Anonymous publishes (when the topic allows them) | the topic owner, within the topic's anonymous caps |

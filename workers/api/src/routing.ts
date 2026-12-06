@@ -15,7 +15,7 @@ export type LiveSubscriber = string | { id: string; transport?: "ws" | "sse" };
 
 /** Typical end-to-end delivery latency (ms), used for sorting `fast` / `all` plans. */
 const LATENCY_MS: Record<Transport, number> = {
-  lan: 20, ws: 50, sse: 80, poll: 250, ble: 400, mqtt: 500, webpush: 700, apns: 800, fcm: 800,
+  lan: 20, ws: 50, sse: 80, poll: 250, ble: 400, topic: 400, mqtt: 500, webpush: 700, apns: 800, fcm: 800,
   webhook: 900, slack: 1000, discord: 1000, mcp: 1000, telegram: 1200, audio: 1500, matrix: 1500,
   qr: 2000, whatsapp: 2500, sms: 3000, voice: 15000, email: 20000, meshtastic: 30000, lxmf: 60000,
 };

@@ -10,7 +10,7 @@ SubEtha has a small vocabulary; the rest of the API follows from it.
 | **Device** | A phone, browser, Pi, CLI, or agent enrolled at [devicebasedauth.org](https://devicebasedauth.org) (DBA) with its own key, acting for your account within the grants you gave it. It can attach an Ed25519 key for signing and E2EE. |
 | **Endpoint** | A non-SDK destination: an email address, a phone number, a Slack channel, a webhook URL, a push token, an LXMF address. |
 | **Subscription** | Topic → endpoint, with filters and an optional escalation delay. |
-| **Transport** | A path a message can take: `ws`, `sse`, `poll`, `webpush`, `apns`, `fcm`, `webhook`, `email`, `slack`, `sms`, `voice`, `whatsapp`, `mcp`, `lxmf`, and the edge transports `ble`, `audio`, `qr`, `lan`. |
+| **Transport** | A path a message can take: `ws`, `sse`, `poll`, `webpush`, `apns`, `fcm`, `webhook`, `email`, `slack`, `sms`, `voice`, `whatsapp`, `mcp`, `lxmf`, `topic` (forwarding to another of your topics), and the edge transports `ble`, `audio`, `qr`, `lan`. |
 | **Trace** | Per-message record of the route plan, each delivery attempt, acks, and cost. Only the topic owner sees it. |
 
 ## Topics

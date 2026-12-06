@@ -1369,7 +1369,7 @@ paths:
               type: object
               required: [kind, address]
               properties:
-                kind: { enum: [email, sms, voice, whatsapp, webhook, discord, telegram, matrix, mqtt, webpush, apns, fcm, lxmf, meshtastic] }
+                kind: { enum: [email, sms, voice, whatsapp, webhook, discord, telegram, matrix, mqtt, webpush, apns, fcm, lxmf, meshtastic, topic] }
                 address:
                   type: string
                   description: |
@@ -1379,7 +1379,9 @@ paths:
                     Matrix room id (`!room:server`); MQTT topic name (no wildcards);
                     Web Push subscription JSON (`{"endpoint":…,"keys":{"p256dh":…,"auth":…}}`);
                     APNs device token (hex); FCM registration token; LXMF destination hash (32 hex);
-                    Meshtastic node id (`!a1b2c3d4`) or broadcast channel (`channel:0`..`channel:7`).
+                    Meshtastic node id (`!a1b2c3d4`) or broadcast channel (`channel:0`..`channel:7`);
+                    for `topic`, another existing non-chat topic of yours, which each matching message
+                    is forwarded to unchanged (no verification code).
                 name: { type: string }
                 format: { enum: [json, cronly, teams, google_chat], description: "webhook only: json (default), cronly (signed JSON with a Cronly trigger secret), teams or google_chat." }
                 secret: { type: string, writeOnly: true, description: "cronly format only: subetha_secret from the Cronly trigger. Never returned." }
@@ -6308,7 +6310,7 @@ components:
         created_at: { type: integer }
         updated_at: { type: integer }
     Transport:
-      enum: [ws, sse, poll, webpush, apns, fcm, webhook, email, slack, discord, telegram, matrix, mqtt, sms, voice, whatsapp, mcp, lxmf, meshtastic, ble, audio, qr, lan]
+      enum: [ws, sse, poll, webpush, apns, fcm, webhook, email, slack, discord, telegram, matrix, mqtt, sms, voice, whatsapp, mcp, lxmf, meshtastic, topic, ble, audio, qr, lan]
       description: Transport ids (spec §10). `ble`, `audio`, `qr`, and `lan` are edge transports and never touch the relay.
 
     Envelope:

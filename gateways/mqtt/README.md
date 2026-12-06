@@ -12,6 +12,10 @@ accepts relay-pushed `mqtt` endpoint deliveries via HMAC-signed `POST /deliver`.
 | Ack topic | Messages on `ack_topic` carrying a message ULID (`<id>`, `/ack <id>`, or `{"id":"<id>"}`) call `POST /v1/ack` to stop escalation. |
 | Relay `/deliver` | When `deliver_secret` (`SUBETHA_DELIVER_SECRET`) matches the relay's `MQTT_GATEWAY_SECRET`, the relay pushes `mqtt` endpoint deliveries directly to `POST /deliver`. |
 
+Each mapping publishes to one SubEtha topic. To read many of them in one place, forward them to
+a shared topic with `topic` endpoints ([topic forwarding](../../docs/transports.md#topic-forwarding))
+until subscriptions take topic patterns.
+
 ## Run it
 
 ```bash

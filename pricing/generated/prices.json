@@ -649,6 +649,35 @@
       "markup": 1,
       "floor_nanos": 20000
     },
+    "deliver_topic": {
+      "description": "Forward a message to another of the owner's topics (a topic endpoint)",
+      "unit": "delivery",
+      "charge": "action",
+      "transports": [
+        "topic"
+      ],
+      "cost_nanos": 2650,
+      "components_nanos": {
+        "queue_ops": 1200,
+        "worker_request": 300,
+        "do_request": 150,
+        "do_duration": 200,
+        "cpu": 300,
+        "overhead": 500
+      },
+      "price_nanos": {
+        "standard": 11000,
+        "bulk": 10000,
+        "volume": 9000
+      },
+      "margin": {
+        "standard": 0.7591,
+        "bulk": 0.735,
+        "volume": 0.7056
+      },
+      "markup": 1,
+      "floor_nanos": 5000
+    },
     "api_request": {
       "description": "Any other metered API call (poll, list, dry-run, token ops)",
       "unit": "request",

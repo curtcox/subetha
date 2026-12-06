@@ -41,7 +41,7 @@ type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 const VERIFY_TTL_MS = 30 * 60_000;
 const MAX_PENDING_VERIFICATIONS = 5;
 const NEEDS_CODE: Transport[] = ["email", "sms", "voice", "whatsapp"];
-const CREATABLE: Transport[] = ["email", "sms", "voice", "whatsapp", "webhook", "discord", "telegram", "matrix", "mqtt", "webpush", "apns", "fcm", "lxmf", "meshtastic"];
+const CREATABLE: Transport[] = ["email", "sms", "voice", "whatsapp", "webhook", "discord", "telegram", "matrix", "mqtt", "webpush", "apns", "fcm", "lxmf", "meshtastic", "topic"];
 
 export interface EndpointRecord { id: string; account_id: string; kind: Transport; address: string; config: string; verify_code_hash: string | null; verify_attempts: number; verified_at: number | null; created_at: number; owner_device?: string | null }
 
@@ -84,6 +84,7 @@ export function validateAddress(kind: Transport, address: unknown): string {
     kind === "fcm" ? /^[\w:.-]{20,4096}$/.test(normalized) :
     kind === "lxmf" ? /^[0-9a-f]{32}$/i.test(normalized) :
     kind === "meshtastic" ? MESHTASTIC_ADDR_RE.test(normalized) :
+    kind === "topic" ? isTopic(normalized) :
     false;
   if (!ok) throw new ApiError("bad_request", kind === "sms" || kind === "voice" || kind === "whatsapp" ? `unsupported phone number: use E.164 (+…) for the US or one of ${Object.keys(INTL_COUNTRIES).join(", ")}; premium-rate and non-geographic numbers are not served` : `invalid ${kind} address`);
   return normalized;
@@ -95,6 +96,13 @@ const maskAddress = (kind: string, a: string) =>
   : kind === "discord" ? maskDiscordUrl(a)
   : kind === "webpush" ? "(browser)"
   : a.length > 40 ? a.slice(0, 37) + "…" : a;
+
+/** A forward target (ROUTING_PLAN.md §4): an existing topic of the account's own, not a chat topic. */
+async function requireForwardTarget(env: Env, accountId: string, topic: string): Promise<void> {
+  const meta = await topicStub(env, topic).getMeta();
+  if (!meta || meta.owner !== accountId) throw new ApiError("bad_request", "a topic endpoint's address must be an existing topic of yours (create it first)");
+  if (meta.policy.chat) throw new ApiError("bad_request", "a topic endpoint can't forward to a chat topic");
+}
 
 /** May this account subscribe its endpoints to the topic? It must exist and be the account's to route. */
 async function requireSubscribableTopic(env: Env, accountId: string, topic: string): Promise<void> {
@@ -299,6 +307,10 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
         topics = [...new Set(body.topics as string[])];
         for (const t of topics) await requireSubscribableTopic(c.env, accountId, t);
       }
+      if (kind === "topic") {
+        await requireForwardTarget(c.env, accountId, address);
+        if (topics.includes(address)) throw new ApiError("bad_request", "a topic can't forward to itself");
+      }
       const withSubscriptions = async (endpointId: string) => {
         if (!topics.length) return {};
         const subscriptions = await subscribeEndpoint(c.env, endpointId, topics, new Set(), accountId);
@@ -498,8 +510,9 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     const body = (await c.req.json()) as { topic?: string; endpoint_id?: string; filter?: SubscriptionFilter; after_s?: number; min_priority?: number; paused?: boolean };
     if (!body.topic || !isTopic(body.topic)) throw new ApiError("invalid_topic");
     await requireSubscribableTopic(c.env, accountId, body.topic);
-    const ep = await c.env.DB.prepare("SELECT id FROM endpoints WHERE id = ? AND account_id = ?").bind(body.endpoint_id ?? "", accountId).first();
+    const ep = await c.env.DB.prepare("SELECT id, kind, address FROM endpoints WHERE id = ? AND account_id = ?").bind(body.endpoint_id ?? "", accountId).first<{ id: string; kind: string; address: string }>();
     if (!ep) throw new ApiError("not_found", "no such endpoint");
+    if (ep.kind === "topic" && ep.address === body.topic) throw new ApiError("bad_request", "a topic can't forward to itself");
     const after = body.after_s ?? 0;
     if (!Number.isInteger(after) || after < 0 || after > 3600) throw new ApiError("bad_request", "after_s must be 0..3600");
     if (body.min_priority !== undefined && !(Number.isInteger(body.min_priority) && body.min_priority >= 1 && body.min_priority <= 5)) throw new ApiError("bad_request", "min_priority must be 1..5");

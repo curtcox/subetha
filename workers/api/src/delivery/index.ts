@@ -9,6 +9,7 @@ import "./mqtt.ts";
 import "./twilio.ts";
 import "./lxmf.ts";
 import "./meshtastic.ts";
+import "./topic.ts";
 import "./webpush.ts";
 import "./fcm.ts";
 import "./apns.ts";

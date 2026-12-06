@@ -321,8 +321,22 @@ Codes are stable and listed in `errors.json`.
 ## 10. Transport ids
 
 `ws`, `sse`, `poll`, `webpush`, `apns`, `fcm`, `webhook`, `email`, `slack`, `discord`, `telegram`,
-`matrix`, `mqtt`, `sms`, `voice`, `whatsapp`, `mcp`, `lxmf`, `meshtastic`, `ble`, `audio`, `qr`,
-`lan`. Edge transports are `ble`, `audio`, `qr`, `lan`.
+`matrix`, `mqtt`, `sms`, `voice`, `whatsapp`, `mcp`, `lxmf`, `meshtastic`, `topic`, `ble`, `audio`,
+`qr`, `lan`. Edge transports are `ble`, `audio`, `qr`, `lan`. `topic` forwards a message to another
+of the owner's topics, unchanged (relay-internal; see §10.1).
+
+### 10.1 Topic forwarding
+
+An endpoint of kind `topic` has another topic of the same account as its address. A subscription
+to it forwards each matching message, through the delivery queue, to that topic. The relay
+publishes the envelope there unchanged: the same `id`, `time`, `sender`, `sig` and `enc`, so a
+signed message still verifies and an encrypted one stays sealed. The target topic's model
+transform does not run on a forwarded message. The target's own policy and subscriptions decide
+where it goes from there; the message's `route` travels with it, and `max_cost_usd_micros` applies
+to each topic separately. A forward that reaches a topic already holding the message's id is a
+duplicate and goes no further, and a chain stops after 4 forwards. The source topic's trace
+records the forward as `delivered`; the target's trace records `forwarded` with the source topic
+and the depth.
 
 ## 11. Edge framings
 

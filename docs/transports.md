@@ -23,6 +23,7 @@ entirely on devices and never touch the relay.
 | MCP | `mcp` | live (agents) | – | – |
 | Reticulum / LXMF | `lxmf` | gateway | 32-hex LXMF destination | no |
 | Meshtastic / LoRa | `meshtastic` | gateway | `!nodeid` (8 hex) or `channel:0`..`channel:7` | no |
+| Another of your topics | `topic` | relay-internal | a topic you own (`@me/all-alerts`) | no |
 | Bluetooth LE, audio, QR, LAN | `ble`, `audio`, `qr`, `lan` | edge | – | – (free, SDK only) |
 
 The general recipe for relay-pushed transports:
@@ -372,6 +373,37 @@ for channel broadcasts. Payloads are compacted safely to ≤ 228 bytes UTF-8; me
 `/subscribe`, `/unsubscribe`, `/ack <id>`, `/status`, and `/help`.
 
 **Operator setup:** `MESHTASTIC_GATEWAY_URL` and `MESHTASTIC_GATEWAY_SECRET`.
+
+## Topic forwarding
+
+A `topic` endpoint's address is another of your own topics. Subscribing it to a topic forwards
+each matching message there, so a publisher names one topic and readers who want a wider view
+watch another: `@me/orders` and `@me/billing` can both feed `@me/all-alerts`. A forward is an
+ordinary subscription, so `filter`, `min_priority`, pausing and `after_s` all apply: "forward to
+`@me/oncall` if nobody has acked within 60 s" is one subscription.
+
+<!-- include: samples/curl/forward.sh -->
+
+- **Unchanged.** The message arrives with the same `id`, `time`, `sender`, `sig` and `enc`, and
+  its `topic` field still names the topic it was published to. A signed message still verifies and
+  an encrypted one stays sealed. The target's model transform doesn't run on forwarded messages.
+- **Policy.** The source topic decides whether to forward; the target's own policy and
+  subscriptions decide where the message goes from there. The publisher's `route` (mode, `deny`,
+  `allow`, `max_cost_usd_micros`) travels with it, and the cost cap applies to each topic
+  separately, not to the chain.
+- **Loops.** A forward that reaches a topic already holding the message is a duplicate and goes no
+  further, so `A → B → A` stops at `A`. A message is forwarded at most 4 times; the fifth forward
+  fails.
+- **Own topics only.** The target must exist and be yours, and can't be a chat topic. It's checked
+  when you create the endpoint and again on every forward. Deleting a topic pauses the
+  subscriptions that forward into it.
+- **Billing.** Each forward is one `deliver_topic` delivery, paid by the owner. The target charges
+  no second publish fee; its own deliveries and retention are charged as usual.
+- **Traces and failures.** The source trace shows the forward as `delivered` with the target topic
+  and depth; the target trace has `forwarded: {from, depth}`. A forward that fails for good (a
+  missing target, the depth limit) [dead-letters](alerts.md#dead-letters) like any delivery.
+
+**Operator setup:** none.
 
 ## Edge transports: BLE, audio, QR, LAN
 

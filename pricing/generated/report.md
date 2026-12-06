@@ -28,6 +28,7 @@ Generated from `pricing/costs.yaml`. Every SKU at every tier must have a margin 
 | `inbound_whatsapp` | message | $0.005302 | $0.007923 | $0.007393 | $0.006863 | 33.1% | 28.3% | 22.8% |
 | `deliver_lxmf` | delivery | $0.0000152 | $0.000051 | $0.000047 | $0.000043 | 70.2% | 67.7% | 64.6% |
 | `deliver_meshtastic` | delivery | $0.0000152 | $0.000051 | $0.000047 | $0.000043 | 70.2% | 67.7% | 64.6% |
+| `deliver_topic` | delivery | $0.00000265 | $0.000011 | $0.00001 | $0.000009 | 75.9% | 73.5% | 70.6% |
 | `api_request` | request | $0.000001 | $0.000003 | $0.000003 | $0.000003 | 66.7% | 66.7% | 66.7% |
 | `attachment_upload` | upload | $0.0000068 | $0.000017 | $0.000015 | $0.000014 | 60.0% | 54.7% | 51.4% |
 | `retention_message_day` | message-day | $0.00000004 | $0.0000001 | $0.00000009 | $0.00000008 | 60.0% | 55.6% | 50.0% |

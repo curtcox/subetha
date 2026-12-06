@@ -182,7 +182,7 @@ shows what is live.
 | Rust core + Swift, Kotlin, Flutter, React Native SDKs and samples | Done (CI builds) | Scripted flow on physical devices |
 | Edge transports (BLE, audio, QR, LAN) | Done (protocol, shims, sample apps) | Demos on physical phones; Apple multicast entitlement for LAN |
 | Transforms, asking, moderation, ingest, posting as the owner | Done | — |
-| Any-of tag filters, dead-letter topics, topic forwarding | Any-of tag filters and dead-letter topics (including exhausted escalations) done | Topic forwarding (phase 4): [ROUTING_PLAN.md](ROUTING_PLAN.md) |
+| Any-of tag filters, dead-letter topics, topic forwarding | Done: [ROUTING_PLAN.md](ROUTING_PLAN.md) | Open questions in ROUTING_PLAN.md §7 |
 | Docs and tools | Done | `SAMPLES_TOKEN` for nightly samples against staging |
 | Launch hardening | Rate limits, status page, nightly backups + restore script, security review, legal drafts | Load tests, abuse tuning, legal review, restore drill in staging |
 

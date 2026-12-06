@@ -190,6 +190,11 @@ export interface PublishInput {
   dryRun: boolean;
   /** A dead-letter event (relay-internal): its own failed deliveries are never dead-lettered. */
   deadLetter?: boolean;
+  /**
+   * A forward from another of the owner's topics (relay-internal, ROUTING_PLAN.md §4): the
+   * envelope is stored as is, the transform doesn't run, and `depth` counts forwards so far.
+   */
+  forward?: { from: string; depth: number };
   /** Size of an attachment uploaded with this publish (charged upload + retention to the publisher). */
   attachmentBytes?: number;
   /** How many files those bytes are (chat posts carry up to 10); each is one attachment_upload. */
@@ -248,4 +253,6 @@ export interface DeliveryJob {
   mode?: RouteMode;
   /** The message is a dead-letter event: a failure here is not dead-lettered again. */
   dl?: boolean;
+  /** Topic forwards only: forwards the message has been through, and the route it travels with. */
+  fwd?: { depth: number; route: PublishInput["route"] };
 }

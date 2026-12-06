@@ -4,7 +4,7 @@
 > rules: the owner pays and owns the topology, policies intersect, every message has a trace, and
 > signed or encrypted messages are never altered.
 
-Status: **phases 1–3 built** (any-of tag filters, dead-letter topics, exhausted escalations); phase 4 planned. This file holds the design, its decisions (cited as **[R n]**)
+Status: **all four phases built** (any-of tag filters, dead-letter topics, exhausted escalations, topic forwarding). This file holds the design, its decisions (cited as **[R n]**)
 and the phases of work (§5). The comparison that led here is in the
 [options doc](https://claude.ai/artifact/PgCG3TZGX5fGPEo85EAoCM). This plan narrows it in two places:
 dead-letter events are thin (**[R5]**), and replay is a redeliver call, not a republish (**[R7]**).
@@ -217,6 +217,20 @@ their subscribe calls only if they already expose `tags`.
 **Done when** the tests pass, the vectors and price table are regenerated and committed, and the
 sample runs in CI.
 
+### As built
+
+- The forwarded envelope keeps its `topic` field (the source topic): it's inside the signature
+  and the E2EE associated data, so it is left alone for unsigned messages too.
+- The target charges no publish fee for a forward (`deliver_topic` on the source pays for it),
+  and a forward that arrives as a duplicate is free.
+- The depth check is in the sender: the fifth forward fails with `forward depth limit reached`
+  before it calls the target.
+- A topic can't forward to itself (refused when subscribing). A job for a subscription paused by
+  a topic deletion is skipped, like any paused subscription.
+- Conformance vectors carry no transport ids, so regenerating them changed nothing.
+- Not tested separately: the transform skip (forwards never ask for one) and `after_s` on a
+  forward (the same consumer path as every escalation).
+
 ## 5. Phases
 
 Each phase is one PR and leaves `main` deployable. Phase 1 has no dependencies. Phase 2 uses
@@ -228,7 +242,7 @@ dead-letters.
 | 1 | Any-of tag filters (§2): **built** | — |
 | 2 | Dead-letter topics for `failed` and `not_sent`, flood cap, redeliver (§3): **built** | 1 (docs only) |
 | 3 | Dead-lettering exhausted escalations (`unacknowledged`): **built** | 2 |
-| 4 | Topic forwarding (§4) | 2 |
+| 4 | Topic forwarding (§4): **built** | 2 |
 
 Every phase adds an entry to [CHANGELOG.md](CHANGELOG.md) and updates the status table in
 [PLAN.md §14](PLAN.md#14-status).

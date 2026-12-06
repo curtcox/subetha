@@ -52,6 +52,7 @@ pub enum Transport {
     Mcp,
     Lxmf,
     Meshtastic,
+    Topic,
     Ble,
     Audio,
     Qr,
@@ -59,7 +60,7 @@ pub enum Transport {
 }
 
 impl Transport {
-    pub const ALL: [Transport; 23] = [
+    pub const ALL: [Transport; 24] = [
         Transport::Ws,
         Transport::Sse,
         Transport::Poll,
@@ -79,6 +80,7 @@ impl Transport {
         Transport::Mcp,
         Transport::Lxmf,
         Transport::Meshtastic,
+        Transport::Topic,
         Transport::Ble,
         Transport::Audio,
         Transport::Qr,
@@ -107,6 +109,7 @@ impl Transport {
             Transport::Mcp => "mcp",
             Transport::Lxmf => "lxmf",
             Transport::Meshtastic => "meshtastic",
+            Transport::Topic => "topic",
             Transport::Ble => "ble",
             Transport::Audio => "audio",
             Transport::Qr => "qr",
