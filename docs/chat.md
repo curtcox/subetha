@@ -446,6 +446,18 @@ couldn't search, with the reason (`skipped`): search off, the owner's balance, o
 workspaces (50 at most). Each workspace's owner pays for that workspace's part, as for a search
 inside it.
 
+**In the app:**
+- **Scope.** The search panel has **This workspace / All workspaces**, and the sidebar box follows
+  your choice for the rest of the tab's session. Home has a box that always searches every workspace.
+- **Results.** Across workspaces, each result shows `@workspace · #channel` and opens in its own
+  workspace. The panel says which workspaces were searched and which weren't, and why.
+- **Filters.** **＋ Filter** adds a workspace, channel, person, DM partner, kind of message or date
+  to the query. Each qualifier in the query, typed or added, shows as a chip; click a chip to
+  remove it.
+- **Addresses.** A search has its own address (`/chat/@acme/general?search=deploy&scope=all`, or
+  `/chat/?search=deploy` from Home). Back returns to it after opening a result, and the link can
+  be shared.
+
 Results are newest first, or **Most relevant**; each shows where it is, who wrote it and the
 matching words, and opens the message in place. **Feed of this search** makes a feed (below) of
 new matches. A channel, the workspace or the operator can turn search off (`search`); a message

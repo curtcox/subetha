@@ -14,6 +14,7 @@ import { AloneInChannel, ChannelMembersPanel } from "./members.tsx";
 import { ChannelSettingsPanel, DocLink, EncryptionOffNotice, PrivacyBadge } from "./privacy.tsx";
 import { authorName, dayOf, groupsWith } from "./messages.ts";
 import { routePath } from "./route.ts";
+import { addFilter, filterGroups, removeChip, searchChips } from "./search-filters.ts";
 import * as S from "./store.ts";
 
 export function App() {
@@ -64,7 +65,7 @@ function Shell() {
       <a class="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to the conversation</a>
       <Sidebar />
       <main class="main" id="main" tabIndex={-1}>
-        {r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.panel.value === "policy" ? <PolicyPanel /> : S.panel.value === "integrations" ? <IntegrationsPanel /> : S.panel.value === "search" ? <SearchPanel /> : S.panel.value === "invite" ? <InvitePanel /> : S.panel.value === "members" ? <ChannelMembersPanel /> : S.panel.value === "settings" ? <ChannelSettingsPanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
+        {r.view === "home" && S.panel.value === "search" ? <SearchPanel /> : r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.panel.value === "policy" ? <PolicyPanel /> : S.panel.value === "integrations" ? <IntegrationsPanel /> : S.panel.value === "search" ? <SearchPanel /> : S.panel.value === "invite" ? <InvitePanel /> : S.panel.value === "members" ? <ChannelMembersPanel /> : S.panel.value === "settings" ? <ChannelSettingsPanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
       </main>
       {showThread && <ThreadPane />}
     </div>
@@ -203,6 +204,7 @@ function Home() {
   return (
     <div class="home">
       <h1>SubEtha Chat</h1>
+      {S.workspaces.value.length > 0 && <HomeSearch />}
       {S.needsCredit.value && (
         <div class="card needs-credit" role="status">
           <h2>Add credit to start</h2>
@@ -1112,57 +1114,123 @@ function WebhookForm({ direction, channel, done }: { direction: "incoming" | "ou
   );
 }
 
-// ---------- search (spec/chat.md §10.2) ----------
+// ---------- search (spec/chat.md §10.2, CHAT_SEARCH_PLAN.md §6) ----------
 
-/** The sidebar's search box: Enter searches the workspace and opens the results. */
+/** The sidebar's search box: Enter searches the workspace (or every workspace, if that's the scope) and opens the results. */
 function SearchBox({ ws }: { ws: string }) {
   const [q, setQ] = useState("");
+  const label = S.searchAll.value ? "Search all workspaces" : `Search @${ws}`;
   return (
-    <form class="search-box" role="search" onSubmit={(e) => { e.preventDefault(); if (q.trim()) void S.runSearch(q.trim()); }}>
-      <input id="searchBox" type="search" placeholder={`Search @${ws}`} aria-label={`Search @${ws}`} value={q} onInput={(e) => setQ(e.currentTarget.value)} />
+    <form class="search-box" role="search" onSubmit={(e) => { e.preventDefault(); if (q.trim()) void S.runSearch(q.trim(), S.searchSort.value, false, S.searchAll.value); }}>
+      <input id="searchBox" type="search" placeholder={label} aria-label={label} value={q} onInput={(e) => setQ(e.currentTarget.value)} />
     </form>
   );
 }
 
-const SEARCH_HELP = 'Words, "phrases", -exclude, prefix*, in:#channel, from:@someone (or from:me), with:@someone (DMs), on:/before:/after:/during: a date (2026-03-01, 2026-03, today), has:link, has:file, is:thread (replies), is:root, is:dm, is:channel, is:system. Encrypted rooms aren\'t searched.';
+/** Home's search box: always every workspace. */
+function HomeSearch() {
+  const [q, setQ] = useState("");
+  return (
+    <form class="card search-home" role="search" onSubmit={(e) => { e.preventDefault(); if (q.trim()) void S.runSearch(q.trim(), S.searchSort.value, false, true); }}>
+      <label for="homeSearch">Search all your workspaces</label>
+      <div class="row">
+        <input id="homeSearch" type="search" value={q} onInput={(e) => setQ(e.currentTarget.value)} placeholder='e.g. deploy from:me' />
+        <button type="submit" class="small">Search</button>
+      </div>
+    </form>
+  );
+}
+
+const SEARCH_HELP = 'Words, "phrases", -exclude, prefix*, in:#channel, in:@workspace, from:@someone (or from:me), with:@someone (DMs), on:/before:/after:/during: a date (2026-03-01, 2026-03, today), has:link, has:file, is:thread (replies), is:root, is:dm, is:channel, is:system.';
+
+const SKIP_REASONS: Record<string, string> = {
+  search_off: "search is off there", insufficient_balance: "its owner's balance is too low", spend_cap_exceeded: "its owner's spending is capped",
+  too_many: "too many workspaces; narrow with in:@workspace", unavailable: "it couldn't be searched just now",
+};
 
 function SearchPanel() {
-  const w = S.workspace.value!;
+  const w = S.workspace.value;
+  const all = S.searchAll.value || !w;
   const results = S.searchResults.value;
   const [q, setQ] = useState(S.searchQuery.value);
   useEffect(() => setQ(S.searchQuery.value), [S.searchQuery.value]);
   const sort = S.searchSort.value;
+  const run = (text: string, o: { all?: boolean; sort?: "recent" | "relevant" } = {}) => { if (text.trim()) void S.runSearch(text.trim(), o.sort ?? sort, false, o.all ?? all); };
+  const chips = searchChips(q);
+  const groups = filterGroups({
+    all, workspaces: S.workspaces.value.map((x) => bare(x.workspace)),
+    channels: w ? w.channels.filter((c) => !c.archived && !c.encrypted).map((c) => c.name) : [],
+    members: w ? w.members.map((m) => m.handle) : [], ...(w ? { self: w.you.handle } : {}),
+  });
+  const encryptedHere = !!w && (w.channels.some((c) => c.encrypted) || w.dms.some((d) => d.encrypted));
+  const scopeName = all ? "your workspaces" : `@${w!.ws}`;
+  const skipped = S.searchSkipped.value;
   return (
     <div class="panel" role="region" aria-label="Search">
       <header class="room-head">
         <h2>Search</h2>
         <span class="spacer" />
-        <button class="icon" aria-label="Close" onClick={() => S.openPanel(null)}>✕</button>
+        <button class="icon" aria-label="Close" onClick={() => S.closeSearch()}>✕</button>
       </header>
       <div class="panel-body">
-        <form class="search-form" role="search" onSubmit={(e) => { e.preventDefault(); if (q.trim()) void S.runSearch(q.trim()); }}>
+        {w && (
+          <span role="radiogroup" aria-label="Where to search" class="seg search-scope">
+            {([false, true] as const).map((a) => (
+              <button key={String(a)} role="radio" aria-checked={all === a} class={`link small${all === a ? " on" : ""}`} id={a ? "searchScopeAll" : "searchScopeWs"}
+                onClick={() => { S.setSearchAll(a); if (S.searchQuery.value) run(S.searchQuery.value, { all: a }); }}>{a ? "All workspaces" : `This workspace (@${w.ws})`}</button>
+            ))}
+          </span>
+        )}
+        <form class="search-form" role="search" onSubmit={(e) => { e.preventDefault(); run(q); }}>
           <input id="searchQuery" type="search" aria-label="Search query" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
           <button type="submit" class="small">Search</button>
         </form>
+        <div class="search-filters">
+          {chips.length > 0 && (
+            <ul class="filter-chips" aria-label="Filters">
+              {chips.map((c) => (
+                <li key={c.key}><button class="filter-chip small" aria-label={`Remove filter ${c.label}`} onClick={() => { const t = removeChip(q, c.key); setQ(t); run(t); }}>{c.label} <span aria-hidden="true">✕</span></button></li>
+              ))}
+            </ul>
+          )}
+          <select id="searchAddFilter" class="small" aria-label="Add a filter" value="" onChange={(e) => {
+            const f = e.currentTarget.value;
+            e.currentTarget.value = "";
+            if (!f) return;
+            const t = addFilter(q, f);
+            setQ(t);
+            run(t);
+          }}>
+            <option value="">＋ Filter…</option>
+            {groups.map((g) => <optgroup key={g.label} label={g.label}>{g.options.map((o) => <option key={o.filter} value={o.filter}>{o.label}</option>)}</optgroup>)}
+          </select>
+        </div>
         <p class="muted small">{SEARCH_HELP}</p>
         <div class="row search-tools">
           <span role="radiogroup" aria-label="Order" class="seg">
             {(["recent", "relevant"] as const).map((s) => (
-              <button key={s} role="radio" aria-checked={sort === s} class={`link small${sort === s ? " on" : ""}`} onClick={() => void S.runSearch(S.searchQuery.value, s)}>{s === "recent" ? "Newest" : "Most relevant"}</button>
+              <button key={s} role="radio" aria-checked={sort === s} class={`link small${sort === s ? " on" : ""}`} onClick={() => run(S.searchQuery.value, { sort: s })}>{s === "recent" ? "Newest" : "Most relevant"}</button>
             ))}
           </span>
           <span class="spacer" />
-          {S.searchQuery.value && <button class="link small" id="searchFeedBtn" onClick={() => void S.createFeed("search")} title="An RSS, Atom and JSON Feed of new messages matching this search">Feed of this search</button>}
+          {!all && S.searchQuery.value && <button class="link small" id="searchFeedBtn" onClick={() => void S.createFeed("search")} title="An RSS, Atom and JSON Feed of new messages matching this search">Feed of this search</button>}
         </div>
         {S.searchError.value && <p class="error small" role="alert">{S.searchError.value}</p>}
         {results === null ? (S.searchBusy.value ? <p class="muted">Searching…</p> : null) : results.length === 0 ? (
-          !S.searchError.value && <p class="muted" id="searchEmpty">Nothing in @{w.ws} matches {S.searchQuery.value}.</p>
+          !S.searchError.value && <p class="muted" id="searchEmpty">Nothing in {scopeName} matches {S.searchQuery.value}.</p>
         ) : (
           <ul class="search-results" id="searchResults" aria-label="Results">
-            {results.map((r) => <SearchResultRow key={r.id} r={r} />)}
+            {results.map((r) => <SearchResultRow key={`${r.workspace ?? ""}/${r.id}`} r={r} />)}
           </ul>
         )}
-        {S.searchCursor.value && <button class="secondary small" id="searchMoreBtn" disabled={S.searchBusy.value} onClick={() => void S.runSearch(S.searchQuery.value, sort, true)}>More results</button>}
+        {S.searchCursor.value && <button class="secondary small" id="searchMoreBtn" disabled={S.searchBusy.value} onClick={() => void S.runSearch(S.searchQuery.value, sort, true, all)}>More results</button>}
+        <div class="search-notes" role="status" aria-live="polite">
+          {all && results !== null && S.searchSearched.value.length > 0 && <p class="muted small" id="searchSearched">Searched {S.searchSearched.value.map((x) => `@${x}`).join(", ")}.</p>}
+          {skipped.length > 0 && (
+            <p class="muted small" id="searchSkipped">Not searched: {skipped.map((x, i) => <span key={x.workspace}>{i ? "; " : ""}@{x.workspace} ({SKIP_REASONS[x.reason] ?? x.reason})</span>)}.</p>
+          )}
+        </div>
+        {(all || encryptedHere) && <p class="muted small" id="searchEncrypted">End-to-end encrypted rooms aren't searched: the relay can't read them. <DocLink section="end-to-end-encrypted-channels">How encryption works</DocLink></p>}
       </div>
     </div>
   );
@@ -1183,11 +1251,15 @@ function Snippet({ text, marks }: { text: string; marks: [number, number][] }) {
 
 function SearchResultRow({ r }: { r: ChatSearchResult }) {
   const u = new URL(r.permalink);
-  const where = r.channel ? `#${r.channel}` : dmLabel(S.workspace.value?.dms.find((d) => d.id === r.dm)?.members ?? [], S.workspace.value?.you.handle ?? "");
+  const w = S.workspace.value;
+  // DMs are named by their people where the app knows them: in the open workspace.
+  const here = !!w && (!r.workspace || r.workspace === w.ws);
+  const room = r.channel ? `#${r.channel}` : here ? dmLabel(w!.dms.find((d) => d.id === r.dm)?.members ?? [], w!.you.handle) : "a DM";
+  const where = r.workspace ? `@${r.workspace} · ${room}` : room;
   const time = new Date(r.time * 1000);
   return (
-    <li class="search-result" data-id={r.id}>
-      <a href={u.pathname + u.search} aria-label={`${where}, ${r.from.handle ? `@${r.from.handle}` : "someone"}, ${time.toLocaleString()}`}>
+    <li class="search-result" data-id={r.id} {...(r.workspace ? { "data-workspace": r.workspace } : {})}>
+      <a href={u.pathname + u.search} aria-label={`${r.workspace ? `@${r.workspace}, ` : ""}${room}, ${r.from.handle ? `@${r.from.handle}` : "someone"}, ${time.toLocaleString()}`}>
         <div class="result-head small">
           <span class="where">{where}</span>
           {r.thread && <span class="muted">in a thread</span>}

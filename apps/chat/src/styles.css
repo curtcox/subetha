@@ -283,6 +283,15 @@ button.link.opt { color: var(--mention); }
 .search-tools { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
 .search-tools .seg { display: inline-flex; gap: 12px; }
 .search-tools .link.on { font-weight: 700; text-decoration: underline; }
+.search-scope { display: inline-flex; gap: 12px; margin-bottom: 8px; }
+.search-scope .link.on { font-weight: 700; text-decoration: underline; }
+.search-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 4px; }
+.search-filters select { width: auto; padding: 3px 8px; }
+.filter-chips { display: contents; list-style: none; }
+.filter-chip { padding: 2px 10px; border-radius: 999px; background: var(--hl); color: var(--fg); border: 1px solid var(--line); }
+.filter-chip:hover, .filter-chip:focus-visible { border-color: var(--accent); }
+.search-home .row { display: flex; gap: 8px; }
+.search-home input { flex: 1; min-width: 0; }
 .search-results { list-style: none; margin: 0; padding: 0; }
 .search-result a { display: block; padding: 8px 10px; border-bottom: 1px solid var(--line); color: var(--fg); text-decoration: none; border-radius: 6px; }
 .search-result a:hover, .search-result a:focus-visible { background: var(--hover); }

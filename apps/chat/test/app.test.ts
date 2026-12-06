@@ -5,7 +5,8 @@ import { emojiText, emojiView, searchEmoji, unknownShortcode } from "../src/emoj
 import { firstLink } from "../src/markdown.tsx";
 import { fitWithin, formatDuration, formatSize, kindOf, relayFile } from "../src/media.ts";
 import { bumpReplies, groupsWith, merge, replace, upsert, viewOf } from "../src/messages.ts";
-import { internalRoute, parseRoute, roomTopic, routePath } from "../src/route.ts";
+import { internalRoute, parseRoute, roomTopic, routePath, withoutSearch } from "../src/route.ts";
+import { addFilter, filterGroups, removeChip, searchChips } from "../src/search-filters.ts";
 
 const ID = "01JD5Z0000000000000000000A";
 const ID2 = "01JD5Z0000000000000000000B";
@@ -51,6 +52,54 @@ describe("routes", () => {
     expect(internalRoute("/chat/@acme/random", "https://x.test")).toMatchObject({ room: { channel: "random" } });
     expect(internalRoute("https://evil.test/chat/@acme/general", "https://x.test")).toBeNull();
     expect(internalRoute("/console/", "https://x.test")).toBeNull();
+  });
+
+  it("carries a search on any chat page (CHAT_SEARCH_PLAN.md §6)", () => {
+    const s = (q: string, all = false, sort: "recent" | "relevant" = "recent") => ({ q, all, sort });
+    expect(parseRoute("/chat/", "?search=deploy")).toEqual({ view: "home", search: s("deploy", true) });
+    expect(parseRoute("/chat/@acme", "?search=deploy%20from%3Ame")).toEqual({ view: "workspace", ws: "acme", search: s("deploy from:me") });
+    expect(parseRoute("/chat/@acme/general", "?search=x&scope=all&sort=relevant")).toEqual({ view: "room", ws: "acme", room: { channel: "general" }, search: s("x", true, "relevant") });
+    expect(parseRoute(`/chat/@acme/general/${ID}`, `?reply=${ID2}&search=x`)).toEqual({ view: "room", ws: "acme", room: { channel: "general" }, id: ID, reply: ID2, search: s("x") });
+    expect(parseRoute("/chat/@acme/general", "?search=%20%20")).toEqual({ view: "room", ws: "acme", room: { channel: "general" } });
+    expect(routePath({ view: "room", ws: "acme", room: { channel: "general" }, search: s("deploy from:me", true, "relevant") })).toBe("/chat/@acme/general?search=deploy+from%3Ame&scope=all&sort=relevant");
+    expect(routePath({ view: "home", search: s("x", true) })).toBe("/chat/?search=x");
+    expect(routePath({ view: "room", ws: "acme", room: { channel: "general" }, id: ID, reply: ID2, search: s("x") })).toBe(`/chat/@acme/general/${ID}?reply=${ID2}&search=x`);
+    for (const r of [{ view: "home", search: s("a b", true) }, { view: "room", ws: "acme", room: { dm: DM }, search: s("is:dm", true, "relevant") }] as const) {
+      const u = new URL(routePath(r), "https://x.test");
+      expect(parseRoute(u.pathname, u.search)).toEqual(r);
+    }
+    expect(withoutSearch({ view: "workspace", ws: "acme", search: s("x") })).toEqual({ view: "workspace", ws: "acme" });
+  });
+});
+
+describe("search filters (CHAT_SEARCH_PLAN.md §6)", () => {
+  const NOW = Date.UTC(2026, 11, 5, 12);
+  it("shows a query's qualifiers as chips, dates as one", () => {
+    expect(searchChips('deploy "in:#x" from:@Ana in:ops in:@acme/#dev with:me has:link is:dm on:2026-12-01 has:pdf', NOW)).toEqual([
+      { key: "from:@ana", label: "from:@ana" }, { key: "in:#ops", label: "in:#ops" }, { key: "in:@acme/#dev", label: "in:@acme/#dev" },
+      { key: "with:me", label: "with:me" }, { key: "has:link", label: "has:link" }, { key: "is:dm", label: "is:dm" }, { key: "date", label: "on:2026-12-01" },
+    ]);
+    expect(searchChips("after:2026-01-01 before:2026-02-01", NOW)).toEqual([{ key: "date", label: "after:2026-01-01 before:2026-02-01" }]);
+    expect(searchChips("just words")).toEqual([]);
+  });
+
+  it("adds and removes filters by editing only their own words", () => {
+    expect(removeChip("deploy from:@ana has:pdf -staging", "from:@ana")).toBe("deploy has:pdf -staging");
+    expect(removeChip("x on:today before:2026-01-01", "date")).toBe("x");
+    expect(addFilter("deploy", "in:#ops")).toBe("deploy in:#ops");
+    expect(addFilter("deploy in:ops", "in:#ops")).toBe("deploy in:ops");
+    expect(addFilter("deploy on:today", "on:yesterday")).toBe("deploy on:yesterday");
+    expect(addFilter("deploy", "not a filter")).toBe("deploy");
+  });
+
+  it("offers filters from what the app knows", () => {
+    const g = filterGroups({ all: true, workspaces: ["acme", "home"], channels: ["general"], members: ["me1", "ana"], self: "me1", now: NOW });
+    expect(g.map((x) => x.label)).toEqual(["Workspace", "In channel", "From", "DMs with", "Has", "Kind", "Date"]);
+    expect(g[0]!.options.map((o) => o.filter)).toEqual(["in:@acme", "in:@home"]);
+    expect(g[2]!.options.map((o) => o.filter)).toEqual(["from:me", "from:@ana"]);
+    expect(g[6]!.options.map((o) => o.filter)).toEqual(["on:today", "on:yesterday", "during:2026-12", "during:2026"]);
+    expect(filterGroups({ all: false, workspaces: ["acme"], channels: [], members: [] }).map((x) => x.label)).toEqual(["From", "Has", "Kind", "Date"]);
+    for (const x of g.flatMap((x) => x.options)) expect(searchChips(x.filter, NOW), x.filter).toHaveLength(1);
   });
 });
 

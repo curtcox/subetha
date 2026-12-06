@@ -5,9 +5,9 @@
 > the SDK, the CLI and the MCP tools. Messages in end-to-end encrypted rooms stay out of reach of
 > the relay, so they stay out of search.
 
-Status (2026-12-05): **Phases 1 and 2 implemented and tested** (§7.1, §7.2). Still open: a
-check that no existing account or workspace is named `search` in staging and production. Phases 3
-and 4 are not started. Decisions are marked **[S n]** and collected in §9.
+Status (2026-12-05): **Phases 1–3 implemented and tested** (§7.1–§7.3). Still open: a check
+that no existing account or workspace is named `search` in staging and production. Phase 4 is not
+started. Decisions are marked **[S n]** and collected in §9.
 
 ## 1. What exists today
 
@@ -222,7 +222,19 @@ named, and the last never appears in `searched`; a cursor reused with another qu
 exhausted workspaces aren't charged on later pages; a removed member stops seeing a workspace on
 the next page; encrypted-room messages never appear.
 
-### 7.3 Phase 3 — App
+### 7.3 Phase 3 — App (done)
+
+Done as planned, with these differences:
+- Search addresses ride on the page they're on: `?search=…&scope=all&sort=relevant` on any chat
+  page, or `/chat/?search=…` from Home. Existing search feeds already link to
+  `/chat/@ws?search=…`, so their links keep working.
+- Chips come from the query text, and removing one takes out only its own words, so the rest of
+  the query (mistakes included) stays as typed. Filters are added from one **＋ Filter** menu,
+  grouped by kind. **Mentions me** comes with Phase 4.
+- The encrypted-rooms note shows in all-workspaces mode, and in one workspace when it has
+  encrypted rooms.
+
+Planned:
 
 Scope toggle, Home search box, result rows with workspace, skipped/encrypted notes, search
 URLs, filter chips.
