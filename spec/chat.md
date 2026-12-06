@@ -668,8 +668,8 @@ own endpoint, `after_s`, `min_priority`), as for any topic: for example browser 
 SMS after five minutes unread for priority ≥ 4. Only the member may route their inbox — not even
 the workspace owner, whose account owns the topic. The owner pays for publishing notifications
 and for free transports; **SMS, voice and WhatsApp to the member's own endpoints are paid by the
-member** (each reservation is made on their account). Mechanism `paid_escalation` (§6) is
-enforced from Phase 5.
+member** (each reservation is made on their account), and need mechanism `paid_escalation`
+(§6), which is off by default, plus the member's opt-in.
 
 ### 8.4 Reminders
 

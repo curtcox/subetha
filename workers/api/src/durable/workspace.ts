@@ -46,7 +46,7 @@ import {
 } from "./workspace-e2ee.ts";
 
 const PRICES = prices as unknown as PriceTable;
-/** Phase 1 keeps every member in each public channel's snapshot, so workspaces are bounded. */
+/** Every member is in each public channel's access snapshot, so workspaces are bounded. */
 export const MAX_MEMBERS = 1000;
 export const MAX_ROOMS = 500;
 /** Chat history stays in the channel's topic for the longest retention a topic allows. */

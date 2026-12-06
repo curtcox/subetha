@@ -1,4 +1,4 @@
-// Regressions for the Phase 3 security review (spend caps, replay, idempotency, races).
+// Regressions for the relay security review (infra/security-review.md): spend caps, replay, idempotency, races.
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { dbaDevice, dbaFetch, enrollDevice, linkDba } from "./dba.ts";
 import { enrollmentProof, signRequest } from "@subetha/sdk";
