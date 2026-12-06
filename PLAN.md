@@ -161,13 +161,15 @@ production, with D1 migrations in the deploy job ([infra/README.md](infra/README
 
 "Done" means implemented and tested in this repository (`pnpm -r test`, `cargo test`, `pytest`,
 Playwright E2E in CI). Production (`subetha.us`) and staging are deployed; production has DBA and
-Clerk sign-in, Stripe, live, webhook and MCP delivery. Provider transports (push, email, Slack,
-Twilio, LXMF) are not configured in production yet; `GET /v1/status` shows what is live.
+Clerk sign-in, Stripe, and live, webhook, Discord and MCP delivery. Provider transports (push, email,
+Slack, Telegram, Matrix, Twilio, gateways) are not configured in production yet; `GET /v1/status`
+shows what is live.
 
 | Area | Done | Remaining |
 |---|---|---|
 | Core relay, ledger, console, TS SDK + CLI | Done | — |
-| Control plane: DBA devices and sign-in, policies, traces, dry runs, escalation, push, webhooks, alerts ([docs/alerts.md](docs/alerts.md)) | Done | Escalation E2E in staging; VAPID keys in production |
+| Control plane: DBA devices and sign-in, policies, traces, dry runs, escalation, webhooks, alerts ([docs/alerts.md](docs/alerts.md)) | Done | Escalation E2E in staging |
+| Web Push, FCM, APNs (operator and BYO credentials) | Code done | Keys, sample-app registration, SDK helpers and live checks: [PUSH_PLAN.md](PUSH_PLAN.md) |
 | Static web apps through DBA | Done | Live check through DBA's frame |
 | Email, Slack, MCP | Done | Provider setup in production; a real MCP client round trip through DBA |
 | Twilio SMS/voice | Code done | **A2P 10DLC approval**; staging escalation test |

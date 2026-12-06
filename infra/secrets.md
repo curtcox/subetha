@@ -75,6 +75,9 @@ applications in the Clerk dashboard, so clients can register themselves.
 | `STRIPE_SECRET_KEY` | Stripe dashboard → Developers → API keys → Secret key (`sk_live_…`; `sk_test_…` for staging). A restricted key with Checkout Sessions write is enough. |
 | `STRIPE_WEBHOOK_SECRET` | Developers → Webhooks → add endpoint `https://<host>/v1/hooks/stripe` for `checkout.session.completed`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `charge.dispute.created` → Signing secret (`whsec_…`). |
 
+Production setup for the three push transports, including the Apple and Firebase accounts, is in
+[PUSH_PLAN.md](../PUSH_PLAN.md).
+
 ### Web Push
 
 | Name | Where to get it |

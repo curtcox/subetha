@@ -72,7 +72,8 @@ endpoint owned by its device (`subetha:notify`): see [Static web apps](static-we
 
 ## APNs and FCM
 
-Native apps register their push token as an endpoint (the SDKs do this):
+Native apps register their push token as an endpoint (`createEndpoint` in the TypeScript SDK,
+`create_endpoint` in Python; the mobile SDKs don't have a helper yet):
 
 <!-- include: samples/curl/endpoint-push.sh -->
 
@@ -96,7 +97,8 @@ your APNs `.p8` key or Firebase service-account JSON via `POST /v1/push/credenti
 are verified with WebCrypto on upload, stored write-only, and never returned by `GET`. The first
 credential of each kind becomes your account default; you can also pin a specific `credential_id`
 when creating or updating an `apns` or `fcm` endpoint (including `sandbox: true` for APNs
-development builds).
+development builds). BYO credentials work even where `GET /v1/status` reports `apns` or `fcm` as
+`false`, since that reports only the operator's own credentials.
 
 > **HTTP/2.** APNs only accepts HTTP/2, and a Worker's outbound `fetch()` isn't guaranteed to
 > negotiate it with `api.push.apple.com`. Run the APNs relay in
