@@ -1,7 +1,7 @@
 name: Release
 
 # Tagged release workflow (PLAN §12): verifies all workspace suites, packs publishable SDK
-# tarballs/wheels and checksums, and creates a GitHub Release on tags matching `v*.*.*`.
+# tarballs/wheels, the chat bridge .mcpb and checksums, and creates a GitHub Release on tags matching `v*.*.*`.
 
 on:
   push:
@@ -78,6 +78,12 @@ jobs:
           python -m build gateways/reticulum --outdir release-assets
           python -m build gateways/mqtt --outdir release-assets
           python -m build gateways/meshtastic --outdir release-assets
+      - name: Build the chat bridge desktop extension (.mcpb)
+        # After the pack step: sdk/js ships dist/, and the extension mustn't land in the npm tarball.
+        # A fixed name, so releases/latest/download/subetha-chat-bridge.mcpb always gets the newest.
+        run: |
+          node sdk/js/scripts/build-mcpb.mjs
+          cp sdk/js/dist/subetha-chat-bridge.mcpb release-assets/
       - name: Compute SHA-256 checksums
         working-directory: release-assets
         run: sha256sum * > SHA256SUMS.txt

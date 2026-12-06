@@ -188,14 +188,16 @@ forms. They're compatible by design but **not yet verified** with each client (p
 | Codex CLI | `~/.codex/config.toml` | `[mcp_servers.subetha-bridge]` with `command = "subetha"` and `args = ["chat", "bridge", "stdio", "--state", "…"]` |
 | Gemini CLI | `~/.gemini/settings.json` | as Claude Desktop |
 
-**Claude Desktop extension.** Instead of editing `claude_desktop_config.json`, build the bridge as
-a desktop extension and open it in Claude Desktop:
+**Claude Desktop extension.** Instead of editing `claude_desktop_config.json`, open the bridge as
+a desktop extension in Claude Desktop. Releases after v0.1.0 attach it: download
+[`subetha-chat-bridge.mcpb`](https://github.com/curtcox/subetha/releases/latest/download/subetha-chat-bridge.mcpb)
+(its checksum is in the release's `SHA256SUMS.txt`). Or build it from a checkout:
 
 ```bash
 pnpm --filter @subetha/sdk build:mcpb
 ```
 
-This writes `sdk/js/dist/subetha-chat-bridge.mcpb`, which bundles the CLI (it needs Node 22 or
+This writes `sdk/js/dist/subetha-chat-bridge.mcpb`. Either way it bundles the CLI (it needs Node 22 or
 later). Installing it asks for the state file from step 1, and runs `subetha chat bridge stdio`
 with it. The bridge's prompts (`catch_up`, `triage_mentions`) show up too.
 

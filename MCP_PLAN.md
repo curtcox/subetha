@@ -332,8 +332,10 @@ Inspector CLI) in CI, if one exists for 2026-07-28 by then.
 - `SUBETHA_MCP_VERSION` is now 0.7.0.
 - `.mcpb`: `pnpm --filter @subetha/sdk build:mcpb` writes
   `sdk/js/dist/subetha-chat-bridge.mcpb` (manifest 0.3, checked against the MCPB schema). It runs
-  the bundled CLI's `chat bridge stdio`, with the state file as `user_config`. It isn't attached to
-  releases yet.
+  the bundled CLI's `chat bridge stdio`, with the state file as `user_config`. `release.yml` builds it after packing the SDK
+  and attaches it to each release (in `SHA256SUMS.txt` too), under a fixed name so
+  `releases/latest/download/subetha-chat-bridge.mcpb` is always the newest. Its version is
+  `@subetha/sdk`'s.
 
 Not what was asked about, but cheap once phase 2 is in:
 - A server card at `/.well-known/mcp-server-card` (experimental extension, SEP-2127), generated
