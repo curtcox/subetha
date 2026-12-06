@@ -1,6 +1,6 @@
 {
   "name": "@subetha/sdk",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "SubEtha TypeScript SDK: publish and subscribe over any transport.",
   "license": "MIT",
   "type": "module",
