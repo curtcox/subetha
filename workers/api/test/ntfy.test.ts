@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parseActions, parseHeaderPublish, parseJsonPublish, parseTopicPath } from "../src/ntfy.ts";
-import { planDeliveries, inQuietHours } from "../src/routing.ts";
+import { parseActions, parseFilter, parseHeaderPublish, parseJsonPublish, parseTopicPath } from "../src/ntfy.ts";
+import { planDeliveries, inQuietHours, tagsMatch } from "../src/routing.ts";
 import prices from "@subetha/pricing/prices.json";
 import type { PriceTable } from "@subetha/pricing";
 
@@ -147,5 +147,44 @@ describe("planDeliveries", () => {
     expect(anyPlan.deliveries.map((d) => d.transport)).toEqual(["webhook", "email", "sms"]);
     const fastPlan = planDeliveries({ ...base, liveSubscribers: [], queued: mix, mode: "fast" });
     expect(fastPlan.deliveries.map((d) => d.transport)).toEqual(["webhook", "sms", "email"]);
+  });
+});
+
+describe("tag filters", () => {
+  it("tags needs every tag; tags_any needs one; both combine", () => {
+    expect(tagsMatch(undefined, undefined)).toBe(true);
+    expect(tagsMatch({}, ["a"])).toBe(true);
+    expect(tagsMatch({ tags: ["a", "b"] }, ["a"])).toBe(false);
+    expect(tagsMatch({ tags: ["a", "b"] }, ["b", "a", "c"])).toBe(true);
+    expect(tagsMatch({ tags_any: ["x", "y"] }, ["y"])).toBe(true);
+    expect(tagsMatch({ tags_any: ["x", "y"] }, ["z"])).toBe(false);
+    expect(tagsMatch({ tags_any: ["x"] }, undefined)).toBe(false);
+    expect(tagsMatch({ tags_any: ["x"] }, [])).toBe(false);
+    expect(tagsMatch({ tags: ["prod"], tags_any: ["disk", "cpu"] }, ["prod", "cpu"])).toBe(true);
+    expect(tagsMatch({ tags: ["prod"], tags_any: ["disk", "cpu"] }, ["prod"])).toBe(false);
+    expect(tagsMatch({ tags: ["prod"], tags_any: ["disk", "cpu"] }, ["disk"])).toBe(false);
+    expect(tagsMatch({ tags: [], tags_any: [] }, [])).toBe(true);
+  });
+
+  it("parses tags_any and its alias from the query string", () => {
+    expect(parseFilter(new URL("https://x/t/json?tags=a&tags_any=b,%20c"))).toEqual({ tags: ["a"], tags_any: ["b", "c"] });
+    expect(parseFilter(new URL("https://x/t/json?any_tags=b"))).toEqual({ tags_any: ["b"] });
+    expect(parseFilter(new URL("https://x/t/json?tags_any=,"))).toEqual({ tags_any: [] });
+    const many = Array.from({ length: 33 }, (_, i) => `t${i}`).join(",");
+    expect(() => parseFilter(new URL(`https://x/t/json?tags_any=${many}`))).toThrow(/at most 32/);
+    expect(parseFilter(new URL(`https://x/t/json?tags=${many}`)).tags).toHaveLength(33);
+  });
+
+  it("drops queued subscribers that fail tags_any", () => {
+    const base = { liveSubscribers: [], mode: "any" as const, priority: 3, allowLists: [], denyLists: [], policy: {}, maxCostMicros: null, prices: prices as unknown as PriceTable, tier: "standard", nowMs: Date.UTC(2026, 0, 1, 12) };
+    const queued = [
+      { id: "any", transport: "webhook" as const, endpoint: "e1", filter: { tags_any: ["disk", "cpu"] } },
+      { id: "plain", transport: "webhook" as const, endpoint: "e2" },
+    ];
+    const hit = planDeliveries({ ...base, queued, tags: ["cpu"] });
+    expect(hit.deliveries.map((d) => d.subscriber).sort()).toEqual(["any", "plain"]);
+    const miss = planDeliveries({ ...base, queued, tags: ["net"] });
+    expect(miss.deliveries.map((d) => d.subscriber)).toEqual(["plain"]);
+    expect(miss.dropped).toContainEqual({ subscriber: "any", transport: "webhook", reason: "filtered" });
   });
 });

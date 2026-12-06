@@ -2,7 +2,14 @@
 import { EDGE_TRANSPORTS, type RouteMode, type Transport } from "@subetha/sdk/protocol";
 import { actionPriceMicros, skuForTransport, type PriceTable } from "@subetha/pricing";
 import { MMS_SKU } from "./delivery/units.ts";
-import type { PlannedDelivery, QueuedSubscription, TopicPolicy } from "./model.ts";
+import type { PlannedDelivery, QueuedSubscription, SubscriptionFilter, TopicPolicy } from "./model.ts";
+
+/** A filter's tag lists: all of `tags` and, when set, at least one of `tags_any`. */
+export function tagsMatch(f: SubscriptionFilter | undefined, tags: readonly string[] | undefined): boolean {
+  if (f?.tags?.length && !f.tags.every((t) => tags?.includes(t))) return false;
+  if (f?.tags_any?.length && !f.tags_any.some((t) => tags?.includes(t))) return false;
+  return true;
+}
 
 export type LiveSubscriber = string | { id: string; transport?: "ws" | "sse" };
 
@@ -107,7 +114,7 @@ export function planDeliveries(input: PlanInput): Plan {
       quiet ? "quiet hours" :
       minPrio > input.priority ? "below minimum priority" :
       sub.filter?.priority?.length && !sub.filter.priority.includes(input.priority) ? "filtered" :
-      sub.filter?.tags?.length && !sub.filter.tags.every((t) => input.tags?.includes(t)) ? "filtered" :
+      !tagsMatch(sub.filter, input.tags) ? "filtered" :
       null;
     if (why) {
       dropped.push({ subscriber: sub.id, transport: t, reason: why });

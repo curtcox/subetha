@@ -222,7 +222,8 @@ The relay ignores `hops`.
 with a comma (`/t_a,t_b/json`), as in ntfy.
 
 Query parameters on subscribe: `since=<id|unix-seconds|duration|all>`, `poll=1`,
-`priority=4,5`, `tags=a,b`, `scheduled=0`.
+`priority=4,5`, `tags=a,b` (all of these), `tags_any=a,b` (at least one of these; alias
+`any_tags`), `scheduled=0`.
 
 Publish headers (ntfy): `X-Title`/`Title`/`t`, `X-Priority`/`Priority`/`p` (1–5 or
 `min|low|default|high|max|urgent`), `X-Tags`/`Tags`/`ta`, `X-Click`, `X-Actions`, `X-Attach`,

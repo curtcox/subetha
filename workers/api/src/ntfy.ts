@@ -260,6 +260,9 @@ export function parseFilter(url: URL): SubscriptionFilter {
   }
   const t = url.searchParams.get("tags") ?? url.searchParams.get("tag") ?? url.searchParams.get("ta");
   if (t) f.tags = t.split(",").map((s) => s.trim()).filter(Boolean);
+  const any = url.searchParams.get("tags_any") ?? url.searchParams.get("any_tags");
+  if (any) f.tags_any = any.split(",").map((s) => s.trim()).filter(Boolean);
+  if ((f.tags_any?.length ?? 0) > 32) throw new ApiError("bad_request", "tags_any takes at most 32 tags");
   return f;
 }
 

@@ -38,10 +38,11 @@ Usage:
                                  [--file PATH] [--mode any|fast|all|cheap] [--deadline SECONDS]
                                  [--max-cost USD] [--deny sms,voice] [--allow ws,webpush] [--idem KEY]
   subetha sub <topic>[,<topic>…] [--since all|10m|<id>] [--json] [--priority 4,5] [--tags a]
-                                 [--transport auto|ws|stream|poll] [--verify] [--require-signature]
+                                 [--tags-any a,b] [--transport auto|ws|stream|poll] [--verify] [--require-signature]
                                  [--no-ack] [--key BASE64URL [--kid ID]]
   subetha tail <topic>           alias for sub --since all
-  subetha poll <topic> [--since all] [--priority 4,5] [--tags a] [--key BASE64URL]
+  subetha poll <topic> [--since all] [--priority 4,5] [--tags a] [--tags-any a,b]
+                                 [--key BASE64URL]
   subetha cost <topic> [message] [pub options]   dry-run: route plan + cost estimate
   subetha route …                alias for cost
   subetha trace <topic> <id>     show delivery plan, events, ack, and cost for a message
@@ -215,6 +216,7 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
           since: typeof flags.since === "string" ? flags.since : "all",
           priority: list(flags.priority)?.map(Number),
           tags: list(flags.tags),
+          tagsAny: list(flags["tags-any"]),
         });
         for (const m of msgs) io.out(flags.json ? JSON.stringify(m) : `${m.topic}: ${m.title ? `[${m.title}] ` : ""}${m.message}`);
         return 0;
@@ -233,6 +235,7 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
             since,
             priority: list(flags.priority)?.map(Number),
             tags: list(flags.tags),
+            tagsAny: list(flags["tags-any"]),
             transport: typeof flags.transport === "string" ? (flags.transport as "auto" | "ws" | "stream" | "poll") : undefined,
             verify: !!flags.verify,
             requireSignature: !!flags["require-signature"],

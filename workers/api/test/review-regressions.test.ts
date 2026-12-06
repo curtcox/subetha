@@ -58,6 +58,22 @@ describe("review regressions", () => {
     expect((tagged.plan as unknown[]).length).toBe(1);
   });
 
+  it("applies tags_any filters to endpoint subscriptions and validates them", async () => {
+    const a = await bootstrap("tagany", 5);
+    await publish("@tagany/x", "init", auth(a.token));
+    const ep = await json(await SELF.fetch(`${BASE}/v1/endpoints`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ kind: "webhook", address: "https://hooks.example.com/any" }) }));
+    const sub = (filter: unknown) => SELF.fetch(`${BASE}/v1/subscriptions`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ topic: "@tagany/x", endpoint_id: ep.id, filter }) });
+    expect((await sub({ tags_any: Array.from({ length: 33 }, (_, i) => `t${i}`) })).status).toBe(400);
+    expect((await sub({ tags_any: [""] })).status).toBe(400);
+    expect((await sub({ tags_any: "disk" })).status).toBe(400);
+    const created = await json(await sub({ tags: ["prod"], tags_any: ["disk", "cpu"] }));
+    expect(created).toMatchObject({ filter: { tags: ["prod"], tags_any: ["disk", "cpu"] } });
+    const plan = async (tags: string) => ((await json(await publish("@tagany/x", "x", auth(a.token, { "X-Dry-Run": "1", "X-Tags": tags })))).plan as unknown[]).length;
+    expect(await plan("prod,cpu")).toBe(1);
+    expect(await plan("prod")).toBe(0);
+    expect(await plan("cpu")).toBe(0);
+  });
+
   it("refuses anonymous dry runs", async () => {
     const a = await bootstrap("anondry");
     await SELF.fetch(`${BASE}/v1/topics/@anondry/x`, { method: "PUT", headers: auth(a.token), body: JSON.stringify({ policy: { public_publish: true } }) });

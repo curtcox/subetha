@@ -465,7 +465,7 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
   const validateSubFilter = (f: unknown): SubscriptionFilter => {
     if (f === undefined) return {};
     if (typeof f !== "object" || f === null || Array.isArray(f)) throw new ApiError("bad_request", "filter must be an object");
-    const obj = f as { priority?: unknown; tags?: unknown };
+    const obj = f as { priority?: unknown; tags?: unknown; tags_any?: unknown };
     const out: SubscriptionFilter = {};
     if (obj.priority !== undefined) {
       if (!Array.isArray(obj.priority) || !obj.priority.every((n) => Number.isInteger(n) && n >= 1 && n <= 5)) throw new ApiError("bad_request", "filter.priority must be an array of integers 1..5");
@@ -474,6 +474,10 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     if (obj.tags !== undefined) {
       if (!Array.isArray(obj.tags) || obj.tags.length > 32 || !obj.tags.every((t) => typeof t === "string" && t.length > 0 && t.length <= 64)) throw new ApiError("bad_request", "filter.tags must be an array of up to 32 strings");
       if (obj.tags.length) out.tags = obj.tags;
+    }
+    if (obj.tags_any !== undefined) {
+      if (!Array.isArray(obj.tags_any) || obj.tags_any.length > 32 || !obj.tags_any.every((t) => typeof t === "string" && t.length > 0 && t.length <= 64)) throw new ApiError("bad_request", "filter.tags_any must be an array of up to 32 strings");
+      if (obj.tags_any.length) out.tags_any = obj.tags_any;
     }
     return out;
   };

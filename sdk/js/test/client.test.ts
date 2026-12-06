@@ -28,6 +28,13 @@ describe("SubEtha client", () => {
     expect(SubEtha.pushEnvelope(null)).toBeNull();
   });
 
+  it("poll sends tags and tagsAny as tags and tags_any", async () => {
+    const { f, calls } = mockFetch(() => new Response(""));
+    const c = new SubEtha({ baseUrl: "https://x.test", token: "se_t", fetch: f });
+    await c.poll("@a/b", { tags: ["prod"], tagsAny: ["disk", "cpu"] });
+    expect(calls[0]!.url).toBe("https://x.test/%40a/b/json?poll=1&since=all&tags=prod&tags_any=disk%2Ccpu");
+  });
+
   it("registerPush registers and subscribes in one request; unregisterPush deletes the endpoint", async () => {
     const { f, calls } = mockFetch((u) => u.endsWith("/v1/endpoints")
       ? Response.json({ id: "ep_1", kind: "apns", subscriptions: [{ id: "sub_a", topic: "@a/door", created: false }, { id: "sub_b", topic: "@a/bell", created: true }] })

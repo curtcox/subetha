@@ -55,6 +55,30 @@ describe("ntfy-compatible publish and poll", () => {
     expect((await m.text()).trim().split("\n").map((l) => JSON.parse(l).message).sort()).toEqual(["high", "low", "other"]);
   });
 
+  it("filters polls by tags_any, alone and with tags", async () => {
+    const a = await bootstrap("anytag");
+    await publish("@anytag/a", "disk", auth(a.token, { "X-Tags": "prod,disk" }));
+    await publish("@anytag/a", "cpu", auth(a.token, { "X-Tags": "dev,cpu" }));
+    await publish("@anytag/a", "net", auth(a.token, { "X-Tags": "prod,net" }));
+    const poll = async (q: string) => (await (await SELF.fetch(`${BASE}/@anytag/a/json?poll=1&${q}`, { headers: auth(a.token) })).text()).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l).message);
+    expect(await poll("tags_any=disk,cpu")).toEqual(["disk", "cpu"]);
+    expect(await poll("any_tags=net")).toEqual(["net"]);
+    expect(await poll("tags=prod&tags_any=disk,cpu")).toEqual(["disk"]);
+    const many = Array.from({ length: 33 }, (_, i) => `t${i}`).join(",");
+    expect((await SELF.fetch(`${BASE}/@anytag/a/json?poll=1&tags_any=${many}`, { headers: auth(a.token) })).status).toBe(400);
+  });
+
+  it("applies tags_any to a live stream", async () => {
+    const a = await bootstrap("anylive");
+    await publish("@anylive/a", "init", auth(a.token));
+    const sub = await SELF.fetch(`${BASE}/@anylive/a/json?tags_any=b,c`, { headers: auth(a.token) });
+    await publish("@anylive/a", "skip", auth(a.token, { "X-Tags": "a" }));
+    await publish("@anylive/a", "keep", auth(a.token, { "X-Tags": "a,c" }));
+    const text = await readUntil(sub.body!, (t) => t.includes('"message":"keep"'));
+    expect(text).toContain('"message":"keep"');
+    expect(text).not.toContain('"message":"skip"');
+  });
+
   it("rejects invalid topics, oversize messages, and X-Delay", async () => {
     const a = await bootstrap("erin");
     expect((await publish("@Erin/x", "x", auth(a.token))).status).toBe(400);

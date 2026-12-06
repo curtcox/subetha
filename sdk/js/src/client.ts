@@ -75,7 +75,10 @@ export interface Estimate { dry_run: true; estimate_usd_micros: number; plan: un
 export interface SubscribeOptions {
   since?: string;
   priority?: number[];
+  /** Only messages carrying every one of these tags. */
   tags?: string[];
+  /** Only messages carrying at least one of these tags (up to 32). */
+  tagsAny?: string[];
   /** "auto" picks WebSocket when available, else a JSON stream; "poll" polls every pollIntervalMs. */
   transport?: "auto" | "ws" | "stream" | "poll";
   pollIntervalMs?: number;
@@ -345,19 +348,20 @@ export class SubEtha {
     return data as Estimate;
   }
 
-  private query(o: { since?: string; priority?: number[]; tags?: string[]; poll?: boolean; id?: string }): string {
+  private query(o: { since?: string; priority?: number[]; tags?: string[]; tagsAny?: string[]; poll?: boolean; id?: string }): string {
     const q = new URLSearchParams();
     if (o.poll) q.set("poll", "1");
     if (o.since) q.set("since", o.since);
     if (o.id) q.set("id", o.id);
     if (o.priority?.length) q.set("priority", o.priority.join(","));
     if (o.tags?.length) q.set("tags", o.tags.join(","));
+    if (o.tagsAny?.length) q.set("tags_any", o.tagsAny.join(","));
     const s = q.toString();
     return s ? `?${s}` : "";
   }
 
   /** Cached messages (since defaults to "all"). */
-  async poll(topics: string | string[], o: { since?: string; priority?: number[]; tags?: string[]; id?: string } = {}): Promise<Envelope[]> {
+  async poll(topics: string | string[], o: { since?: string; priority?: number[]; tags?: string[]; tagsAny?: string[]; id?: string } = {}): Promise<Envelope[]> {
     const r = await this.f(`${this.baseUrl}/${topicPath(topics)}/json${this.query({ ...o, since: o.id ? undefined : o.since ?? "all", poll: true })}`, { headers: await this.headers() });
     const text = await r.text();
     if (!r.ok) throw new SubEthaError(r.status, (() => { try { return JSON.parse(text); } catch { return { message: text }; } })());
@@ -454,7 +458,7 @@ export class SubEtha {
 
     const run = async () => {
       if (closed) return;
-      const q = this.query({ since, priority: o.priority, tags: o.tags });
+      const q = this.query({ since, priority: o.priority, tags: o.tags, tagsAny: o.tagsAny });
       if (mode === "ws") {
         try {
           const url = new URL(`${this.baseUrl}/${topicPath(list)}/ws${q}`);
@@ -484,7 +488,7 @@ export class SubEtha {
       }
       if (mode === "poll") {
         try {
-          for (const m of await this.poll(list, { since: since ?? "all", priority: o.priority, tags: o.tags })) await deliver(m);
+          for (const m of await this.poll(list, { since: since ?? "all", priority: o.priority, tags: o.tags, tagsAny: o.tagsAny })) await deliver(m);
           since ??= String(Math.floor(Date.now() / 1000));
           setTimeout(run, o.pollIntervalMs ?? 5000);
         } catch (e) {
@@ -652,10 +656,10 @@ export class SubEtha {
   }
   deleteEndpoint(id: string) { return this.request<{ deleted: true }>("DELETE", `/v1/endpoints/${encodeURIComponent(id)}`); }
   listSubscriptions() { return this.request<{ subscriptions: Record<string, unknown>[] }>("GET", "/v1/subscriptions"); }
-  createSubscription(body: { topic: string; endpoint_id: string; after_s?: number; min_priority?: number | null; filter?: { priority?: number[]; tags?: string[] } }) {
+  createSubscription(body: { topic: string; endpoint_id: string; after_s?: number; min_priority?: number | null; filter?: { priority?: number[]; tags?: string[]; tags_any?: string[] } }) {
     return this.request<Record<string, unknown>>("POST", "/v1/subscriptions", body);
   }
-  updateSubscription(id: string, body: { filter?: { priority?: number[]; tags?: string[] }; after_s?: number; min_priority?: number | null; paused?: boolean }) {
+  updateSubscription(id: string, body: { filter?: { priority?: number[]; tags?: string[]; tags_any?: string[] }; after_s?: number; min_priority?: number | null; paused?: boolean }) {
     return this.request<Record<string, unknown>>("PATCH", `/v1/subscriptions/${encodeURIComponent(id)}`, body);
   }
   deleteSubscription(id: string) { return this.request<{ deleted: true }>("DELETE", `/v1/subscriptions/${encodeURIComponent(id)}`); }

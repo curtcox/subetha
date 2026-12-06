@@ -408,6 +408,7 @@ class Client:
         *,
         priority: Sequence[int] | None = None,
         tags: Sequence[str] | None = None,
+        tags_any: Sequence[str] | None = None,
         verify: bool = False,
         require_signature: bool = False,
         raw: bool = False,
@@ -423,6 +424,8 @@ class Client:
             params["priority"] = ",".join(str(p) for p in priority)
         if tags:
             params["tags"] = ",".join(str(t) for t in tags)
+        if tags_any:
+            params["tags_any"] = ",".join(str(t) for t in tags_any)
         resp = self._http.get(f"/{_topic_path(topic)}/json", params=params)
         if resp.status_code >= 400:
             raise SubEthaError.from_response(resp)
@@ -447,6 +450,7 @@ class Client:
         *,
         priority: Sequence[int] | None = None,
         tags: Sequence[str] | None = None,
+        tags_any: Sequence[str] | None = None,
         dedupe: bool | Deduper = True,
         reconnect: bool = True,
         max_reconnects: int | None = None,
@@ -481,6 +485,8 @@ class Client:
                 params["priority"] = ",".join(str(p) for p in priority)
             if tags:
                 params["tags"] = ",".join(str(t) for t in tags)
+            if tags_any:
+                params["tags_any"] = ",".join(str(t) for t in tags_any)
             error: Exception | None = None
             delay_hint: float | None = None
             try:

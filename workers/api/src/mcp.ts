@@ -51,7 +51,7 @@ export const TOOLS = [
     scope: "subscribe",
     thirdParty: ["messages[].message", "messages[].title", "messages[].attachment"],
     description: "Return cached messages on one or more topics (comma-separated) since an id, a unix time, a duration like 10m, or 'all'.",
-    inputSchema: { type: "object", required: ["topic"], properties: { topic: topicProp, since: { type: "string", default: "all" }, priority: { type: "string", description: "e.g. 4,5" }, tags: { type: "string" } } },
+    inputSchema: { type: "object", required: ["topic"], properties: { topic: topicProp, since: { type: "string", default: "all" }, priority: { type: "string", description: "e.g. 4,5" }, tags: { type: "string", description: "Comma-separated; every one must be on the message" }, tags_any: { type: "string", description: "Comma-separated; at least one must be on the message" } } },
   },
   {
     name: "wait_for_message",
@@ -60,7 +60,7 @@ export const TOOLS = [
     scope: "subscribe",
     thirdParty: ["message", "title", "attachment"],
     description: "Long-poll: wait up to timeout_s seconds for the next message on a topic (after `since`, default now). Returns the message or {timeout:true}.",
-    inputSchema: { type: "object", required: ["topic"], properties: { topic: topicProp, since: { type: "string" }, priority: { type: "string", description: "e.g. 4,5" }, tags: { type: "string" }, timeout_s: { type: "integer", minimum: 1, maximum: 3600, default: 25, description: "Up to 50, or up to 3600 for clients with the MCP tasks extension (the wait becomes a task)" } } },
+    inputSchema: { type: "object", required: ["topic"], properties: { topic: topicProp, since: { type: "string" }, priority: { type: "string", description: "e.g. 4,5" }, tags: { type: "string", description: "Comma-separated; every one must be on the message" }, tags_any: { type: "string", description: "Comma-separated; at least one must be on the message" }, timeout_s: { type: "integer", minimum: 1, maximum: 3600, default: 25, description: "Up to 50, or up to 3600 for clients with the MCP tasks extension (the wait becomes a task)" } } },
   },
   {
     name: "ask",
@@ -176,6 +176,7 @@ async function runTool(name: string, a: Args, call: Call, dryRun = false): Promi
       const q = new URLSearchParams({ poll: "1", since: String(a.since ?? "all") });
       if (a.priority) q.set("priority", String(a.priority));
       if (a.tags) q.set("tags", String(a.tags));
+      if (a.tags_any) q.set("tags_any", String(a.tags_any));
       const r = await call(`/${topicPath(topic)}/json?${q}`);
       const text = await r.text();
       if (!r.ok) throw Object.assign(new Error(text), { status: r.status });
@@ -187,6 +188,7 @@ async function runTool(name: string, a: Args, call: Call, dryRun = false): Promi
       if (a.since) q.set("since", String(a.since));
       if (a.priority) q.set("priority", String(a.priority));
       if (a.tags) q.set("tags", String(a.tags));
+      if (a.tags_any) q.set("tags_any", String(a.tags_any));
       const m = await waitOn(await call(`/${topicPath(topic)}/json${q.size ? `?${q}` : ""}`), timeout, () => true);
       return m ? { message: m } : { timeout: true };
     }

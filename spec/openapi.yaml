@@ -222,6 +222,7 @@ paths:
         - $ref: "#/components/parameters/MessageId"
         - $ref: "#/components/parameters/PriorityFilter"
         - $ref: "#/components/parameters/TagsFilter"
+        - $ref: "#/components/parameters/TagsAnyFilter"
         - $ref: "#/components/parameters/Scheduled"
       responses:
         "200":
@@ -5562,6 +5563,11 @@ components:
       in: query
       description: Only messages carrying all these tags. Aliases `tag`, `ta`.
       schema: { type: string, examples: ["door,warning"] }
+    TagsAnyFilter:
+      name: tags_any
+      in: query
+      description: Only messages carrying at least one of these tags (comma-separated, up to 32). Alias `any_tags`. Combines with `tags`.
+      schema: { type: string, examples: ["webhook,slack"] }
     Scheduled:
       name: scheduled
       in: query
@@ -6626,7 +6632,8 @@ components:
       type: object
       properties:
         priority: { type: array, items: { type: integer, minimum: 1, maximum: 5 } }
-        tags: { type: array, items: { type: string } }
+        tags: { type: array, maxItems: 32, items: { type: string, minLength: 1, maxLength: 64 }, description: Every one of these tags must be on the message. }
+        tags_any: { type: array, maxItems: 32, items: { type: string, minLength: 1, maxLength: 64 }, description: At least one of these tags must be on the message. }
 
     Subscription:
       type: object

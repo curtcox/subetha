@@ -145,6 +145,20 @@ def test_poll_multiple_topics():
     assert seen["path"] == b"/@alice/doorbell,t_mfrggzdfmztwq2lknnwg23tpoa/json?poll=1"
 
 
+def test_poll_and_subscribe_send_tag_filters():
+    params = []
+
+    def handler(req):
+        params.append(dict(req.url.params))
+        return httpx.Response(200, content=b"")
+
+    c = make_client(handler)
+    c.poll(TOPIC, tags=["prod"], tags_any=["disk", "cpu"])
+    list(c.subscribe(TOPIC, reconnect=False, tags_any=["disk"]))
+    assert params[0] == {"poll": "1", "tags": "prod", "tags_any": "disk,cpu"}
+    assert params[1] == {"tags_any": "disk"}
+
+
 def test_subscribe_dedupes_and_reconnects_with_since():
     m1 = {"id": "01JD5A2Z3K8Q9V6X7W4T1R0S2M", "event": "message", "topic": TOPIC, "message": "one"}
     m2 = {"id": "01JD5A2Z3K8Q9V6X7W4T1R0S2N", "event": "message", "topic": TOPIC, "message": "two"}

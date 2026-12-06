@@ -4,7 +4,7 @@
 > rules: the owner pays and owns the topology, policies intersect, every message has a trace, and
 > signed or encrypted messages are never altered.
 
-Status: **planned**, nothing built. This file holds the design, its decisions (cited as **[R n]**)
+Status: **phase 1 built** (any-of tag filters); phases 2–4 planned. This file holds the design, its decisions (cited as **[R n]**)
 and the phases of work (§5). The comparison that led here is in the
 [options doc](https://claude.ai/artifact/PgCG3TZGX5fGPEo85EAoCM). This plan narrows it in two places:
 dead-letter events are thin (**[R5]**), and replay is a redeliver call, not a republish (**[R7]**).
@@ -223,7 +223,7 @@ dead-letters.
 
 | Phase | Scope | Depends on |
 |---|---|---|
-| 1 | Any-of tag filters (§2) | — |
+| 1 | Any-of tag filters (§2): **built** | — |
 | 2 | Dead-letter topics for `failed` and `not_sent`, flood cap, redeliver (§3) | 1 (docs only) |
 | 3 | Dead-lettering exhausted escalations (`unacknowledged`) | 2 |
 | 4 | Topic forwarding (§4) | 2 |

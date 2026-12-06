@@ -148,7 +148,7 @@ export interface SimSubscription {
   transport: Transport;
   after_s?: number;
   min_priority?: number;
-  filter?: { priority?: number[]; tags?: string[] };
+  filter?: { priority?: number[]; tags?: string[]; tags_any?: string[] };
 }
 
 export interface SimInput {

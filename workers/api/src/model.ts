@@ -35,7 +35,10 @@ export interface TopicPolicy {
 
 export interface SubscriptionFilter {
   priority?: number[];
+  /** Every one of these tags must be on the message (ntfy's meaning of `tags`). */
   tags?: string[];
+  /** At least one of these tags must be on the message. */
+  tags_any?: string[];
 }
 
 export interface QueuedSubscription {

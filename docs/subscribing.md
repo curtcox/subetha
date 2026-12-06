@@ -46,6 +46,7 @@ must exist: subscribing to one that doesn't is a 404.
 | `poll=1` | Return what's cached and close. |
 | `priority` | Only these priorities, comma-separated numbers or names (`4,5`, `high,urgent`). Aliases `prio`, `p`. |
 | `tags` | Only messages carrying all of these tags. Aliases `tag`, `ta`. |
+| `tags_any` | Only messages carrying at least one of these tags (up to 32). Alias `any_tags`. Combines with `tags`: `tags=prod&tags_any=disk,cpu` is prod messages tagged disk or cpu. |
 
 A replay returns at most 1,000 messages. To resume after a disconnect without gaps or duplicates,
 reconnect with `since=<last id you saw>`. The SDKs do this for you, and dedupe by id.

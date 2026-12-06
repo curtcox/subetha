@@ -6,7 +6,7 @@ import { ulid, verifyEnvelope, type Envelope, type Transport } from "@subetha/sd
 import { actionPriceMicros, rentNanos, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { asResult, rpcError, type RpcResult } from "../errors.ts";
-import { planDeliveries, transportAllowed } from "../routing.ts";
+import { planDeliveries, tagsMatch, transportAllowed } from "../routing.ts";
 import { mmsMedia, smsBody, smsSegments, voiceMinutes } from "../delivery/twilio.ts";
 import { renderText } from "../delivery/senders.ts";
 import { DEST_PRICES_KEY, destUnitPrice, type DestinationPrices } from "../delivery/destinations.ts";
@@ -107,8 +107,7 @@ const thisMonth = () => new Date().toISOString().slice(0, 7);
 
 export function matchesFilter(m: Envelope, f: SubscriptionFilter): boolean {
   if (f.priority?.length && !f.priority.includes(m.priority ?? 3)) return false;
-  if (f.tags?.length && !f.tags.every((t) => m.tags?.includes(t))) return false;
-  return true;
+  return tagsMatch(f, m.tags);
 }
 
 function idMatch(list: string[] | undefined, c: Caller): boolean {

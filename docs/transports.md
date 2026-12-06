@@ -31,7 +31,8 @@ The general recipe for relay-pushed transports:
    receive a 6-digit code (charged like one delivery), which you confirm with
    `POST /v1/endpoints/{id}/verify` within 30 minutes (5 attempts).
 2. `POST /v1/subscriptions` to deliver a topic to that endpoint, optionally with a `filter`
-   (priorities, tags), `min_priority`, and `after_s` (an escalation delay).
+   (`priority`, `tags` that must all be present, `tags_any` of which one must be), `min_priority`,
+   and `after_s` (an escalation delay).
 
 Only the topic owner can subscribe endpoints to a topic, because the owner pays for delivery.
 Deliveries are queued, retried with backoff on transient failures (timeouts, 429, 5xx), and
