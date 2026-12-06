@@ -5,13 +5,13 @@
 > (devicebasedauth.org, cronly.org, hashbin.org), without letting any service we operate read
 > those rooms.
 
-Status (2026-12-05): **Phases 1–3 implemented and tested locally**; the live checks of Phase 0
-that need ChatGPT, Claude.ai, a fresh Cloudflare account or each local MCP client are still open
-(§5.1). Phases 4–8 are not started. The bridge runs three ways from one codebase
+Status: **Phases 1–3 are built and tested locally.** The live checks that need ChatGPT, Claude.ai,
+a fresh Cloudflare account or each local MCP client are still open (§5). Phases 4–8 are not
+started. The bridge runs three ways from one codebase
 ([docs/chat-bridge.md](docs/chat-bridge.md#three-ways-to-run-it), `sdk/js/src/chat/bridge.ts`,
 spec/chat.md §5.2): Node (`subetha chat bridge serve`), stdio (`… stdio`) and a Worker in the
 user's own Cloudflare account (`workers/chat-bridge`). Decisions are marked **[B n]** and
-collected in §10.
+collected in §9.
 
 ## 1. Goal and constraints
 
@@ -63,44 +63,24 @@ server would see it in the clear. So:
 | **DBA** (`curtcox/device-based-auth`) | Device credentials and OAuth for AI clients. "The key is made on the device and never leaves it" (`docs/devices.md` here). The browser frame keeps keys per app origin, in the user's browser, never on DBA's servers. | Approves and revokes the bridge's ChatGPT connection already. Must not become a key holder [B2]. |
 | **cronly** (`curtcox/cronly`) | Named HTTP and JavaScript actions, variables, encrypted secrets, cron, manual and webhook triggers, prepaid ledger (README). JavaScript runs in a Cloudflare Dynamic Worker Loader isolate with no bindings, behind an outbound gateway (`todo/master_plan.md` §3.4). Runs go through a Queue: hooks start a run and don't return its result (§3, §3.1). Secrets are AES-256-GCM under a per-account key **derived from cronly's `SECRETS_MASTER_KEY`** (§3.3). | Same isolate technology as a user's own Worker, but cronly's operator can decrypt its secrets, so a cronly-hosted bridge breaks [B1]. Also lacks synchronous responses, per-action state and per-action routing. |
 | **hashbin** (`curtcox/hashbin.org`) | Content distribution with 256t hash addressing, a verified browser SDK, scoped API keys, DBA credentials; first-party app origins and a hosted sandbox (`docs/owned-app-hosting.md`, `docs/hosted-run-origin.md`). | Can publish bridge releases under content hashes, so a deployment can prove which code holds the keys. |
-| **SubEtha** | The relay; bridges are already a kind of device (`workers/api/src/chat/bridges.ts`). Pairing requires an `https` endpoint, or `http` on localhost (`bridges.ts`, endpoint check). | Needs only a small change for local (stdio) bridges. |
-
-### 2.4 The bridge today
-
-- `ChatBridge.handle(Request): Promise<Response>` already uses only fetch-style Web APIs: MCP
-  (Streamable HTTP, JSON responses), its own OAuth authorization server (RFC 9728, 8414, 7591,
-  PKCE), and the connect-code approval page.
-- State goes through a two-method interface, `ChatBridgeStore { load(); save(state) }`
-  (`bridge.ts`). The Node CLI stores it in a 0600 file. Tests use `memoryBridgeStore`. State
-  holds the device key's seed, hashes of the connect code and tokens, OAuth clients, and the
-  `sent` idempotency records (ciphertext only).
-- Crypto is WebCrypto: Ed25519 signing, X25519 key agreement, SHA-256 and SHA-512. XChaCha20 is
-  done in code.
-- Only the Node CLI (`sdk/js/src/chat-bridge-cli.ts`: `node:http`, `node:fs`) is packaged.
+| **SubEtha** | The relay; bridges are a kind of member device (`workers/api/src/chat/bridges.ts`). Pairing takes an `https` endpoint, `http` on localhost, or none for a local (stdio) bridge. | Done: the approval page names how the bridge is hosted. |
 
 ## 3. The approach [B3]
 
 **One bridge codebase. One small storage interface. Three ways to run it. Every host is
 controlled by the user.**
 
-| Clients | Runs as | Who sees plaintext | New work |
+| Clients | Runs as | Who sees plaintext | State |
 |---|---|---|---|
-| Local-MCP clients: Claude Desktop, Claude Code, Cursor, VS Code and others (verify, R3) | A **stdio** process on the user's device | The user's device and the AI provider | stdio transport; relay accepts a local bridge |
-| Remote-only clients: ChatGPT, Claude.ai web and mobile | A **Cloudflare Worker plus Durable Object in the user's own account**, deployed in one step | The user's account, Cloudflare, and the AI provider | Worker adapter, deploy flow |
-| Either, for people who prefer their own machine | **Node** (today), optionally behind a tunnel | The user's machine and the AI provider | None (exists) |
+| Local-MCP clients: Claude Desktop, Claude Code, Cursor, VS Code and others (verify, R3) | A **stdio** process on the user's device | The user's device and the AI provider | built |
+| Remote-only clients: ChatGPT, Claude.ai web and mobile | A **Cloudflare Worker plus Durable Object in the user's own account** | The user's account, Cloudflare, and the AI provider | built; one-step deploy waits on Phase 4 |
+| Either, for people who prefer their own machine | **Node**, optionally behind a tunnel | The user's machine and the AI provider | built |
 
 Deno Deploy and AWS Lambda adapters are only built if someone needs them (§6.6).
 
-Generic features added, per service:
-
-- **SubEtha:** local bridges in pairing and approval (§6.2). The approval page names how the
-  bridge is hosted.
-- **Bridge (SDK):** runtime adapters and a store that tolerates concurrent writers (§6.1).
-- **hashbin:** probably nothing new; publishing bundles by 256t hash may already be enough
-  (R6).
-- **DBA:** nothing new.
-- **cronly:** nothing new for plain rooms (§6.5). An opt-in hosted mode (§6.7) would need
-  three new features, and it's deferred.
+What each service needs: **hashbin** probably nothing new (publishing bundles by 256t hash may
+be enough, R6); **DBA** nothing; **cronly** nothing for plain rooms (§6.5), and three new features
+for an opt-in hosted mode, which is deferred (§6.7).
 
 ## 4. Why not enhance cronly to host bridges [B4]
 
@@ -119,110 +99,53 @@ Generic features added, per service:
 
 cronly stays in the plan for what it's built for: schedules and triggers (§6.5).
 
-## 5. Research and validation to do first (Phase 0)
+## 5. Research still open
 
-Each item records its answer in this file (or an acceptance note under `docs/`) before the phase
-that depends on it starts. "Unknown" below means not checked yet; don't assume an answer.
+R2's WebCrypto question and R8 (concurrent writers) are answered: the bridge core runs in workerd
+without `nodejs_compat` (about 36 KiB gzipped), and neither a Durable Object nor two Node
+processes sharing a state file (`saveIf` compare-and-swap) lose writes under concurrent requests.
+Record each remaining answer here, or in an acceptance note under `docs/`, before the phase that
+depends on it.
 
 | # | Question | How to answer | Blocks |
 |---|---|---|---|
-| **R1** | ChatGPT remote MCP: the tool-call timeout; whether a cold start of about a second is tolerated; the exact OAuth redirect hosts and DCR behavior; whether custom connectors work on mobile; whether ChatGPT's scheduled tasks or agent mode can call a custom connector | Live tests with a developer-mode connector against a deployed test bridge; OpenAI docs | §6.3, §6.5 |
-| **R2** | Cloudflare: do SQLite Durable Objects, Worker secrets and the needed request volume fit the **free plan**? Can a "Deploy to Cloudflare" button create a DO migration and ask for a secret? Does workerd support WebCrypto **X25519** `deriveBits` and **Ed25519** the way `keywrap.ts` and `sign.ts` use them? | Run the existing bridge test suite under `@cloudflare/vitest-pool-workers`; deploy to a fresh free account; Cloudflare docs | §6.3 |
-| **R3** | Which clients support stdio MCP servers, and how each launches them (command, arguments, environment, working directory); whether they keep one process per session; how they show tool errors | Configure the stdio bridge in Claude Desktop, Claude Code, Cursor, VS Code, Codex CLI and Gemini CLI | §6.2 |
-| **R4** | Claude.ai remote connectors with the bridge's own OAuth: redirect hosts (`claude.ai`, `claude.com` are allowed by default), DCR, refresh | Live test against a deployed test bridge | §6.3 |
-| **R5** | MCP Apps widgets (ChatGPT Apps SDK, the MCP Apps extension): can a widget keep a key in browser storage across sessions? Can it embed the DBA frame (host CSP for nested frames)? Can it pass text to the model? Is it usable on mobile? | A throwaway spike, no production code | §6.8 |
-| **R6** | hashbin: can a release bundle be published under a 256t hash and fetched and verified by a deploy script? Retention and cost of keeping releases; who pays | Publish one test bundle; read hashbin's API docs and STATUS | §6.4 |
-| **R7** | cronly: can an HTTP action call the bridge with a secret header, and can it redact or limit what it logs from the response? What does Dot's autonomous behavior need in encrypted rooms (see §6.5)? | Build one test job on cronly local; with R1, decide whether a user-side agent is needed | §6.5 |
-| **R8** | Concurrency: can two Worker isolates serve one bridge at once and lose a `save`? | Design check plus a test with concurrent requests against the DO adapter | §6.1, §6.3 |
-| **R9** | Latency budget: relay round trip plus key fetch plus decrypt for `chat_read` of 50 messages, on Node and in a Worker | Measure in tests and in the live deployment | §6.3 |
-
-### 5.1 Answers so far
-
-Checked here, with no live accounts. Each open part says what is left.
-
-| # | Answer | Open |
-|---|---|---|
-| R1 | — | All of it: needs a deployed bridge and ChatGPT developer mode. |
-| R2 | **WebCrypto: yes.** The bridge core (Ed25519 signing, X25519 key agreement, SHA-256/512, XChaCha20 in code) runs in workerd: the relay's bridge tests pair, decrypt and post through it there, and `workers/chat-bridge` runs without `nodejs_compat`. The Worker bundles to about 130 KiB (36 KiB gzipped), far under the free plan's size limit. It uses a SQLite Durable Object (`new_sqlite_classes`) and two Worker secrets. | Deploy to a fresh free account and confirm SQLite Durable Objects, secrets and request volume fit the free plan. A Deploy to Cloudflare button needs a self-contained bundle first (Phase 4), so it isn't offered yet. |
-| R3 | Each client's documented setting for a stdio server is in docs/chat-bridge.md. The stdio transport is tested at the protocol level: newline-delimited JSON-RPC, concurrent requests, no output for notifications, diagnostics only on stderr. Several processes may share one state file (compare-and-swap behind a lock file), so a client that starts a process per session is safe. | Configure and use it in Claude Desktop, Claude Code, Cursor, VS Code, Codex CLI and Gemini CLI; note how each shows tool errors. |
-| R4 | — | All of it: needs a deployed bridge and claude.ai. |
-| R5–R7 | — | Not started (Phases 4, 5 and 8). |
-| R8 | **No lost writes.** In a Durable Object, the one instance's requests share one in-memory state and each save writes it whole, so interleaved requests can't lose each other's changes: 30 concurrent registrations and 5 concurrent token grants in one object all persist (`workers/chat-bridge/test`). Runtimes with several writers use the store's `saveIf` (compare-and-swap) and the bridge retries a lost race: two bridges on one state file, 24 concurrent registrations, none lost (`sdk/js/test/chat-bridge.test.ts`). | — |
-| R9 | `chat_history` of 50 encrypted messages through a bridge in workerd against the local relay: **27 ms** (no network; one run). | Measure Node and a deployed Worker against subetha.us. |
+| **R1** | ChatGPT remote MCP: the tool-call timeout; whether a cold start of about a second is tolerated; the exact OAuth redirect hosts and DCR behavior; whether custom connectors work on mobile; whether ChatGPT's scheduled tasks or agent mode can call a custom connector | Live tests with a developer-mode connector against a deployed test bridge; OpenAI docs | §6.3 acceptance, §6.5 |
+| **R2** | Do SQLite Durable Objects, Worker secrets and the needed request volume fit Cloudflare's **free plan**? Can a "Deploy to Cloudflare" button create a DO migration and ask for a secret? | Deploy to a fresh free account | §6.3 acceptance, §6.4 |
+| **R3** | How each local client launches a stdio server and shows tool errors. Each documented setting is already in docs/chat-bridge.md. | Use it from Claude Desktop, Claude Code, Cursor, VS Code, Codex CLI and Gemini CLI | verified-client list |
+| **R4** | Claude.ai remote connectors with the bridge's own OAuth: redirect hosts, DCR, refresh | Live test against a deployed test bridge | §6.3 acceptance |
+| **R5** | MCP Apps widgets: can a widget keep a key in browser storage across sessions, embed the DBA frame, pass text to the model, work on mobile? | A throwaway spike | §6.8 |
+| **R6** | hashbin: can a release bundle be published under a 256t hash and fetched and verified by a deploy script? Retention, cost, who pays | Publish one test bundle | §6.4 |
+| **R7** | cronly: can an HTTP action call the bridge with a secret header and limit what it logs from the response? What does Dot's autonomous behavior need in encrypted rooms? | One test job on cronly local; decide with R1 | §6.5 |
+| **R9** | Latency of `chat_history` for 50 encrypted messages on Node and a deployed Worker against subetha.us (27 ms in local workerd, no network) | Measure in the live deployment | §6.3 acceptance |
 
 ## 6. Phases
 
-### 6.1 Phase 1 — Bridge core, runtime-neutral (done)
+### 6.1–6.3 Phases 1–3 (built)
 
-Done as planned. The core is exported as `@subetha/sdk/chat/bridge` (also still `chat-bridge`), and a
-test checks that its imports reach nothing Node-specific. The runtime may supply secrets and fixed
-settings (`ChatBridgeSecrets`, `ChatBridgeConfig`), which are never saved. `saveIf` is the optional
-compare-and-swap. The Node file store implements it, so a running bridge also sees `rotate-code`
-without a restart. `durableObjectBridgeStore` is the single-writer store. The relay suite's "where
-they run" tests and the Worker's tests drive the core through each adapter. OAuth authorization
-codes stay in memory for their 60 seconds: a Durable Object evicted in between means connecting
-again.
-
-- Move the Node-specific code out of `bridge.ts`'s imports (it's already mostly separate) and
-  export the core from a subpath that is safe on every runtime (`@subetha/sdk/chat/bridge`).
-- Split **secrets from state**: the device seed (and a connect-code hash) can come from a
-  runtime secret (a Worker secret, or a 0600 file on Node), while the rest stays in the store.
-  The seed then never sits in DO storage or in a backup of it.
-- Make the store safe with concurrent writers: either (a) one writer by construction (one
-  Durable Object per bridge), or (b) `save` with a version check (compare-and-swap) and
-  retry. Pick (a) for Workers and keep (b) as an option on the interface for other runtimes
-  (R8).
-- Tests: the existing `workers/api/test/chat-bridge.test.ts` suite runs against the core
-  through each adapter.
-
-### 6.2 Phase 2 — stdio bridge for local MCP clients (done; R3 open)
-
-Done as planned. The local form is a signed `hosting` field, not a special endpoint:
-`subetha-chat-bridge-v2` proofs add a line for `local`, `node`, `cloudflare` or `other`, and
-`local` means no endpoint (migration 0032). The command is `subetha chat bridge stdio --state …`
-(the default state path stays `~/.config/subetha/chat-bridge.json`).
-
-- A stdio transport for the MCP JSON-RPC handler, with no OAuth: the client launched the
-  process, so the trust boundary is the user's device.
-- `subetha chat bridge init --stdio` and a command a client can launch:
-  `subetha chat bridge stdio --state ~/.subetha/bridge.json`.
-- **Relay change:** pairing accepts a local bridge without a URL. Choose an endpoint form, such
-  as `local:<name>`, or a `kind: "local"` field. The approval page says "runs on your own
-  device; this device and your AI provider will see plaintext". The proof is signed over the
-  same fields, so this is a version bump of the proof message, compatible with existing
-  bridges.
-- Validation (R3): set up and use an encrypted room from Claude Desktop and Claude Code;
-  confirm that the relay sees only ciphertext (reuse the existing assertions); confirm that the
-  stdio stream and the logs carry no key material.
-
-### 6.3 Phase 3 — One-step Cloudflare deploy in the user's own account (for ChatGPT and Dot) (code done; live acceptance open)
-
-Built as `workers/chat-bridge` (not `bridge-worker/`, to match the repository's layout). Deploying
-takes two commands for now: `wrangler deploy` with `--var`s, then
-`subetha chat bridge cloudflare-secrets | npx wrangler secret bulk`. The button waits for Phase 4's
-self-contained bundle. To forget every connected client, change `BRIDGE_CLIENTS_EPOCH`. The
-Worker's logs are off by default. Still to do: R1, R2's live part, R4, R9's live part, and the
-acceptance below, in a test workspace.
-
-- `bridge-worker/`: a Worker that routes every request to **one Durable Object per bridge**,
-  which runs `ChatBridge.handle`. State lives in DO storage; the seed comes from a Worker secret.
-  No other bindings. `globalOutbound` stays default, since the bridge must reach the relay.
-- Setup flow, done from the user's machine or browser:
-  1. `subetha chat bridge init --cloudflare` makes the key and prints the pairing values.
-  2. Deploy (a Deploy to Cloudflare button, or `wrangler deploy`), set the seed as a secret,
-     and note the `https://<name>.<account>.workers.dev/mcp` endpoint.
-  3. Pair with `chat_bridge_pair` from Dot, and approve as `@dot` in a browser (unchanged).
-  4. Add the endpoint to ChatGPT as a connector and enter the connect code.
-- The approval page and docs name the host: "runs in your Cloudflare account; you, Cloudflare and
-  OpenAI will see plaintext". **Caveat to document:** the relay also runs on Cloudflare, so
-  Cloudflare as a company would hold both the ciphertext and the plaintext. Our operators still
-  couldn't read the rooms. People who mind this use Node, or a Deno or Lambda adapter (§6.6).
-- Validation: R1, R2, R4, R8 and R9. Then full acceptance: Dot reads and posts in an encrypted
-  room through the Worker bridge; the browser shows the posts as `@dot` with the bridge as the
-  device; revoking the device, the connection at DBA, or the connect code each cut it off; the
-  relay stores only ciphertext. **Do this in a test workspace, not the live channel.**
+- **Core:** `@subetha/sdk/chat/bridge` reaches nothing Node-specific. Secrets and fixed settings
+  (`ChatBridgeSecrets`, `ChatBridgeConfig`) come from the runtime and are never saved. The store
+  is `ChatBridgeStore { load, save, saveIf? }`: the Node file store does compare-and-swap, and
+  `durableObjectBridgeStore` is single-writer. OAuth authorization codes stay in memory for
+  their 60 seconds.
+- **stdio:** `subetha chat bridge stdio --state …`, with no OAuth. Pairing proofs
+  (`subetha-chat-bridge-v2`) sign a `hosting` field (`local`, `node`, `cloudflare`, `other`), and
+  `local` has no endpoint (migration 0032). The approval page names the host.
+- **Worker:** `workers/chat-bridge` routes every request to one Durable Object per bridge, which
+  runs `ChatBridge.handle`. The seed is a Worker secret. Deploying takes `wrangler deploy` with
+  `--var`s, then `subetha chat bridge cloudflare-secrets | npx wrangler secret bulk`.
+  `BRIDGE_CLIENTS_EPOCH` forgets every connected client. Logs are off by default.
+- **Still open for Phase 3: live acceptance, in a test workspace, not the live channel.** R1, R2,
+  R4 and R9 come first. Then Dot reads and posts in an encrypted room through the Worker bridge,
+  and the browser shows the posts as `@dot` with the bridge as the device. Revoking the device,
+  the connection at DBA, or the connect code each cut it off. The relay stores only ciphertext.
+  Measure how long setup takes, and simplify the slowest step.
+- **Documented caveat:** the relay also runs on Cloudflare, so Cloudflare as a company could hold
+  both ciphertext and plaintext for a Worker-hosted bridge. Our operators still can't read the
+  rooms. People who mind this use Node or stdio.
 
 ### 6.4 Phase 4 — Release provenance through hashbin
+
+This also unblocks the "Deploy to Cloudflare" button, which needs a self-contained bundle.
 
 - CI builds the bridge Worker bundle reproducibly and publishes it to hashbin under its 256t
   hash. The release notes and docs list the hash.
@@ -255,7 +178,7 @@ acceptance below, in a test workspace.
 
 - Deno: Deno KV store with versionstamp compare-and-swap; the seed from an environment secret.
 - Lambda: a Function URL, DynamoDB conditional writes, the seed from Secrets Manager.
-- Build only when someone asks; the store interface already covers them (§6.1).
+- Build only when someone asks; the store interface already covers them (§6.1–6.3).
 
 ### 6.7 Phase 7 — Opt-in hosted bridges on cronly (deferred; maybe never)
 
@@ -275,31 +198,22 @@ server sees plaintext; only the AI provider does, if the widget passes text to t
 only works while the user has the chat open, so it can't give Dot autonomy. Build nothing until
 R5 answers the storage, framing and model-access questions.
 
-## 7. Dogfooding sequence
+## 7. Order
 
-1. Phase 0 research (R1–R9), with results written here.
-2. Phase 1 and Phase 2: the owner uses an encrypted test room from Claude Code or Claude Desktop with
-   a stdio bridge.
-3. Phase 3: Dot (ChatGPT) uses an encrypted test room through a bridge Worker in the owner's own
-   Cloudflare account.
-4. Phase 4: that Worker is redeployed from a hashbin-published, hash-verified release.
-5. Phase 5: a cronly job handles Dot's scheduled work in plain rooms; the encrypted-room pattern
-   is decided after R1 and R7.
-6. Only then: ask before touching the live channel or live settings, as before.
+1. The open research (§5), then Phase 3's live acceptance: Dot uses an encrypted test room
+   through a bridge Worker in the owner's own Cloudflare account, and the owner uses one from
+   Claude Code or Claude Desktop over stdio.
+2. Phase 4: that Worker is redeployed from a hashbin-published, hash-verified release.
+3. Phase 5: a cronly job handles Dot's scheduled work in plain rooms. Decide the encrypted-room
+   pattern after R1 and R7.
+4. Only then, and only after asking, touch the live channel or live settings.
 
-## 8. Documentation to update as phases land
+As each phase lands, update docs/chat-bridge.md (setup and which clients are verified),
+docs/chat-privacy.md (who sees plaintext for each host), spec/chat.md §5.2 and the OpenAPI.
 
-- [docs/chat-bridge.md](docs/chat-bridge.md): setup for each runtime; the capability matrix
-  (which clients are verified, which compatible by design, which untested).
-- [docs/chat-privacy.md](docs/chat-privacy.md), "AI clients and bridges": who sees plaintext for
-  each hosting option, including the Cloudflare caveat.
-- spec/chat.md §5.2 and spec/openapi.yaml: the local-bridge pairing form.
-- CHANGELOG.md for each shipped phase.
+## 8. Risks and open questions
 
-## 9. Risks and open questions
-
-- **Setup is still several steps** (key, deploy, pair, approve, connect). Measure how long it
-  takes in the Phase 3 acceptance and simplify whatever is slowest.
+- **Setup is still several steps** (key, deploy, pair, approve, connect).
 - **A user's own cloud account is still a third party** (Cloudflare, Deno, AWS). The docs must
   say so plainly; Node on the user's machine and stdio are the options without one.
 - **Lost seed means a lost device.** Document backup of the Worker secret or state file, and
@@ -307,9 +221,9 @@ R5 answers the storage, framing and model-access questions.
 - **Unknown ChatGPT limits** (R1) could rule out cold starts or make some flows fail. If so,
   fall back to Node plus a tunnel for ChatGPT.
 - **Concurrency bugs** in the store could lose `sent` records and cause duplicate posts. The
-  one-object-per-bridge design (§6.1) is the guard; R8 checks it.
+  one-object-per-bridge design and `saveIf` are the guards, with tests.
 
-## 10. Decisions
+## 9. Decisions
 
 | # | Decision |
 |---|---|

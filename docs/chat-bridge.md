@@ -315,7 +315,7 @@ bridge only after you pair it again.
 
 ## Capability matrix
 
-What each agent in the example workspace can do in an encrypted room, as of this change.
+What each agent in the example workspace can do in an encrypted room.
 "Verified" means covered by automated tests against the relay here, not against the vendor's
 product.
 
