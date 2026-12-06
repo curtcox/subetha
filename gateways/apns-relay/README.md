@@ -8,7 +8,8 @@ sends iOS pushes through this small service instead:
 Worker ──HTTP/1.1──▶ apns-relay ──HTTP/2 (one long-lived connection)──▶ api.push.apple.com
 ```
 
-It forwards `POST /3/device/{token}` with the APNs headers (`authorization`, `apns-topic`,
+It forwards `POST /3/device/{token}` to production APNs, and `POST /sandbox/3/device/{token}` to
+the sandbox (development builds), with the APNs headers (`authorization`, `apns-topic`,
 `apns-push-type`, `apns-priority`, `apns-expiration`, `apns-collapse-id`, `apns-id`,
 `content-type`) and the body unchanged, and returns APNs' status, `apns-id`, and error body.
 It holds **no Apple credentials**: the Worker signs the short-lived provider token. A shared
@@ -33,15 +34,17 @@ docker run -d -p 8080:8080 -e RELAY_SECRET=… subetha-apns-relay
 | Variable | Default | |
 |---|---|---|
 | `RELAY_SECRET` | (required) | At least 16 characters. The Worker's `APNS_RELAY_SECRET`. |
-| `APNS_UPSTREAM` | `https://api.push.apple.com` | `https://api.sandbox.push.apple.com` for development builds. |
+| `APNS_UPSTREAM` | `https://api.push.apple.com` | Where `/3/device/…` goes. |
+| `APNS_SANDBOX_UPSTREAM` | `https://api.sandbox.push.apple.com` | Where `/sandbox/3/device/…` goes. |
 | `PORT` | `8080` | `GET /health` answers `{"ok": true}`. |
 
 Put it behind HTTPS (a load balancer, Cloudflare Tunnel, or the container platform's TLS), then
 set the Worker's secrets:
 
 ```bash
-wrangler secret put APNS_ENDPOINT      # https://apns-relay.example.com
-wrangler secret put APNS_RELAY_SECRET  # the same value as RELAY_SECRET
+wrangler secret put APNS_ENDPOINT          # https://apns-relay.example.com
+wrangler secret put APNS_SANDBOX_ENDPOINT  # https://apns-relay.example.com/sandbox
+wrangler secret put APNS_RELAY_SECRET      # the same value as RELAY_SECRET
 ```
 
 ## Test

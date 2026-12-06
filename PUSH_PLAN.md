@@ -21,7 +21,7 @@ each one works end to end in production.
 |---|---|
 | Senders, payload trimming, dead-token cleanup, BYO credentials | Done, with Miniflare tests |
 | Browser side: `/sw.js` (acks on click through the payload's `ack_url`), `subscribeWebPush()`, the console's "Notify this browser" button, DBA device-owned `webpush` endpoints | Done; VAPID keys live in staging and production; not yet checked on real devices |
-| APNs relay (`gateways/apns-relay`) | Done, with tests; not hosted. It has one upstream, so sandbox and production need two instances, or the change in step 5. |
+| APNs relay (`gateways/apns-relay`) | Done, with tests; not hosted. One instance serves production (`/3/device/…`) and sandbox (`/sandbox/3/device/…`). |
 | SDKs | `registerPush`/`unregisterPush`, and `pushMessage`, which reads a notification's `subetha` payload and fetches a trimmed message by id (`GET /{topic}/json?id=`), in TypeScript, React Native, Swift, Kotlin and Flutter (`register_push`, `fetch_message` in Python) |
 | Sample apps | None asks for notification permission or registers a token |
 | DBA devices | Register their own `webpush`, `apns` or `fcm` endpoints with `subetha:notify` (`notify.ts`), so apps signed in through DBA need no API token |
@@ -30,9 +30,9 @@ each one works end to end in production.
 
 ## Steps
 
-Steps 1 and 2 need no Apple or Google account and can start now, and so can the relay changes
-in step 5 (the relay holds no Apple credentials). Do every step in staging
-before production, with separate keys for each environment.
+What's left of steps 1 and 2 (the real-device Web Push checks, and the optional status split)
+needs no Apple or Google account; steps 4–6 need the accounts from step 3. Do every step in
+staging before production, with separate keys for each environment.
 
 ### 1. Web Push
 
@@ -123,10 +123,8 @@ TestFlight or ad hoc build, and test sandbox with a BYO credential that has `san
 2. If not, host the relay. Workers Paid already includes Cloudflare Containers, which can serve
    the existing `Dockerfile` at `apns-relay.subetha.us`. A small VPS or Fly.io works too. Set
    `APNS_ENDPOINT` and `APNS_RELAY_SECRET` (and the relay's `RELAY_SECRET`).
-3. BYO credentials with `sandbox: true` go to `APNS_SANDBOX_ENDPOINT`. Either run a second relay
-   with `APNS_UPSTREAM=https://api.sandbox.push.apple.com`, or (recommended) let one relay serve
-   both, picking the upstream by path prefix (`/sandbox/3/device/…`), and set
-   `APNS_SANDBOX_ENDPOINT=https://apns-relay.subetha.us/sandbox`.
+3. BYO credentials with `sandbox: true` go to `APNS_SANDBOX_ENDPOINT`: set it to
+   `https://apns-relay.subetha.us/sandbox`, which the same relay sends to Apple's sandbox.
 4. Add the relay's monthly cost to `pricing/fixed-costs.yaml` and regenerate the price table.
    Monitor its `/health`, for example from `nightly.yml` or the status page.
 

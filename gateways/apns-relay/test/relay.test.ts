@@ -6,6 +6,8 @@ import { createRelay } from "../src/relay.ts";
 const SECRET = "test-relay-secret-0123456789";
 const TOKEN = "ab".repeat(32);
 let apns: Http2Server;
+let sandboxApns: Http2Server;
+const sandboxSeen: string[] = [];
 let relay: ReturnType<typeof createRelay>;
 let base = "";
 const seen: { path: string; headers: Record<string, unknown>; body: string }[] = [];
@@ -34,7 +36,19 @@ beforeAll(async () => {
   });
   await new Promise<void>((r) => apns.listen(0, "127.0.0.1", r));
   const upstream = `http://127.0.0.1:${(apns.address() as AddressInfo).port}`;
-  relay = createRelay({ secret: SECRET, upstream, timeoutMs: 300, log: () => {} });
+  // And one for api.sandbox.push.apple.com.
+  sandboxApns = createH2();
+  sandboxApns.on("stream", (stream, headers) => {
+    stream.resume();
+    stream.on("end", () => {
+      sandboxSeen.push(String(headers[":path"]));
+      stream.respond({ ":status": 200, "apns-id": "sandbox-id" });
+      stream.end();
+    });
+  });
+  await new Promise<void>((r) => sandboxApns.listen(0, "127.0.0.1", r));
+  const sandboxUpstream = `http://127.0.0.1:${(sandboxApns.address() as AddressInfo).port}`;
+  relay = createRelay({ secret: SECRET, upstream, sandboxUpstream, timeoutMs: 300, log: () => {} });
   await new Promise<void>((r) => relay.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(relay.address() as AddressInfo).port}`;
 });
@@ -43,10 +57,11 @@ afterAll(async () => {
   relay.closeAllConnections();
   await new Promise((r) => relay.close(r));
   await new Promise((r) => apns.close(r));
+  await new Promise((r) => sandboxApns.close(r));
 });
 
-const push = (token: string, init: RequestInit & { headers?: Record<string, string> } = {}) =>
-  fetch(`${base}/3/device/${token}`, { method: "POST", body: JSON.stringify({ aps: { alert: "hi" } }), ...init, headers: { "x-relay-secret": SECRET, authorization: "bearer eyJ.provider.jwt", "apns-topic": "us.subetha.app", "apns-push-type": "alert", "apns-priority": "10", "content-type": "application/json", ...init.headers } });
+const push = (token: string, init: RequestInit & { headers?: Record<string, string> } = {}, prefix = "") =>
+  fetch(`${base}${prefix}/3/device/${token}`, { method: "POST", body: JSON.stringify({ aps: { alert: "hi" } }), ...init, headers: { "x-relay-secret": SECRET, authorization: "bearer eyJ.provider.jwt", "apns-topic": "us.subetha.app", "apns-push-type": "alert", "apns-priority": "10", "content-type": "application/json", ...init.headers } });
 
 describe("APNs relay", () => {
   it("forwards over HTTP/2 with headers and body unchanged, reusing one connection", async () => {
@@ -61,6 +76,17 @@ describe("APNs relay", () => {
     expect(JSON.parse(s.body)).toEqual({ aps: { alert: "hi" } });
     await push(TOKEN);
     expect(sessions).toBe(1);
+  });
+
+  it("sends /sandbox/3/device/… to the sandbox upstream", async () => {
+    const before = seen.length;
+    const r = await push(TOKEN, {}, "/sandbox");
+    expect(r.status).toBe(200);
+    expect(r.headers.get("apns-id")).toBe("sandbox-id");
+    expect(sandboxSeen).toEqual([`/3/device/${TOKEN}`]);
+    expect(seen.length).toBe(before);
+    expect((await push(TOKEN, {}, "/other")).status).toBe(404);
+    expect((await push(TOKEN, { headers: { "x-relay-secret": "wrong" } }, "/sandbox")).status).toBe(401);
   });
 
   it("passes APNs errors through", async () => {

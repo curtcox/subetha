@@ -127,8 +127,9 @@ development builds). BYO credentials work even where `GET /v1/status` reports `a
 > negotiate it with `api.push.apple.com`. Run the APNs relay in
 > [`gateways/apns-relay`](https://github.com/curtcox/subetha/tree/main/gateways/apns-relay) (a
 > zero-dependency Node service that forwards `POST /3/device/{token}` over one long-lived HTTP/2
-> connection) and set `APNS_ENDPOINT` to its URL and `APNS_RELAY_SECRET` to its secret. Or
-> deliver to iOS through FCM instead.
+> connection) and set `APNS_ENDPOINT` to its URL and `APNS_RELAY_SECRET` to its secret. The same
+> relay sends `/sandbox/3/device/…` to Apple's sandbox, so set `APNS_SANDBOX_ENDPOINT` to its URL
+> plus `/sandbox` for credentials with `sandbox: true`. Or deliver to iOS through FCM instead.
 
 ## Webhooks
 

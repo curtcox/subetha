@@ -4,6 +4,8 @@
 // so the relay Worker (workers/api/src/delivery/apns.ts) can send to this service instead
 // (APNS_ENDPOINT). It forwards `POST /3/device/{token}` to APNs over one long-lived HTTP/2
 // connection, headers and body unchanged, and returns APNs' status, `apns-id`, and body.
+// `POST /sandbox/3/device/{token}` goes to the sandbox (development builds) the same way, so one
+// relay serves both: APNS_ENDPOINT=https://relay, APNS_SANDBOX_ENDPOINT=https://relay/sandbox.
 //
 // It holds no Apple credentials: the Worker signs the provider token and sends it in
 // `authorization`. A shared secret (`x-relay-secret`, RELAY_SECRET) keeps it from being an open
@@ -13,13 +15,16 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createHash, timingSafeEqual } from "node:crypto";
 
 export const DEFAULT_UPSTREAM = "https://api.push.apple.com";
+export const DEFAULT_SANDBOX_UPSTREAM = "https://api.sandbox.push.apple.com";
 export const MAX_BODY = 5 * 1024; // APNs payloads are at most 4 KB
-const DEVICE_PATH = /^\/3\/device\/([0-9a-fA-F]{32,200})$/;
+const DEVICE_PATH = /^(\/sandbox)?\/3\/device\/([0-9a-fA-F]{32,200})$/;
 const FORWARD = ["authorization", "apns-topic", "apns-push-type", "apns-priority", "apns-expiration", "apns-collapse-id", "apns-id", "content-type"];
 
 export interface RelayOptions {
   secret: string;
   upstream?: string;
+  /** Where `/sandbox/3/device/…` goes. */
+  sandboxUpstream?: string;
   timeoutMs?: number;
   log?: (msg: string) => void;
 }
@@ -72,7 +77,8 @@ async function readBody(req: IncomingMessage): Promise<Buffer | null> {
 export function createRelay(opts: RelayOptions): Server & { closeUpstream(): void } {
   if (!opts.secret || opts.secret.length < 16) throw new Error("RELAY_SECRET must be at least 16 characters");
   const log = opts.log ?? ((m: string) => console.log(m));
-  const upstream = new Upstream(opts.upstream ?? DEFAULT_UPSTREAM, log);
+  const production = new Upstream(opts.upstream ?? DEFAULT_UPSTREAM, log);
+  const sandbox = new Upstream(opts.sandboxUpstream ?? DEFAULT_SANDBOX_UPSTREAM, log);
   const timeoutMs = opts.timeoutMs ?? 10_000;
 
   const server = createServer(async (req, res) => {
@@ -86,7 +92,8 @@ export function createRelay(opts: RelayOptions): Server & { closeUpstream(): voi
       const body = await readBody(req);
       if (!body) return send(res, 413, { reason: "PayloadTooLarge" });
 
-      const headers: Record<string, string> = { [constants.HTTP2_HEADER_METHOD]: "POST", [constants.HTTP2_HEADER_PATH]: `/3/device/${m[1]}` };
+      const headers: Record<string, string> = { [constants.HTTP2_HEADER_METHOD]: "POST", [constants.HTTP2_HEADER_PATH]: `/3/device/${m[2]}` };
+      const upstream = m[1] ? sandbox : production;
       for (const h of FORWARD) {
         const v = req.headers[h];
         if (typeof v === "string") headers[h] = v;
@@ -116,6 +123,7 @@ export function createRelay(opts: RelayOptions): Server & { closeUpstream(): voi
       if (!res.headersSent) send(res, timeout ? 504 : 502, { reason: timeout ? "UpstreamTimeout" : "UpstreamUnavailable" });
     }
   });
-  server.on("close", () => upstream.close());
-  return Object.assign(server, { closeUpstream: () => upstream.close() });
+  const closeUpstreams = () => { production.close(); sandbox.close(); };
+  server.on("close", closeUpstreams);
+  return Object.assign(server, { closeUpstream: closeUpstreams });
 }

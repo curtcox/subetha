@@ -516,6 +516,13 @@ describe("BYO push credentials (PLAN §6)", () => {
     expect(calls2[0]!.url).toBe(`https://api.sandbox.push.apple.com/3/device/${"b2".repeat(32)}`);
     expect(calls2[0]!.headers["apns-topic"]).toBe("com.acme.app.dev");
 
+    // One relay for both: APNS_SANDBOX_ENDPOINT is the relay's /sandbox path.
+    const relayEnv = { ...E, APNS_ENDPOINT: "https://apns-relay.example.com", APNS_SANDBOX_ENDPOINT: "https://apns-relay.example.com/sandbox", APNS_RELAY_SECRET: "relay-secret-0123456789" } as Env;
+    const calls2b = stubProviders(() => new Response(null, { status: 200 }));
+    expect(await processJob({ ...job2, reservation: { ref: await reserve(E, a.account_id, 1000), micros: 1000 } }, relayEnv)).toBe("delivered");
+    expect(calls2b[0]!.url).toBe(`https://apns-relay.example.com/sandbox/3/device/${"b2".repeat(32)}`);
+    expect(calls2b[0]!.headers["x-relay-secret"]).toBe("relay-secret-0123456789");
+
     // Deleting a pinned credential fails permanently (does NOT silently fall back).
     expect((await SELF.fetch(`${BASE}/v1/push/credentials/${c2.id}`, { method: "DELETE", headers: auth(a.token) })).status).toBe(200);
     const calls3 = stubProviders(() => new Response(null, { status: 200 }));

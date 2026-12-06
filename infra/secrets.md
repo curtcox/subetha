@@ -100,7 +100,7 @@ Production setup for the three push transports, including the Apple and Firebase
 | `APNS_TEAM_ID` | Apple Developer → Membership → Team ID. |
 | `APNS_TOPIC` | The iOS app's bundle id. |
 | `APNS_ENDPOINT` | Optional. Default `https://api.push.apple.com`. APNs requires HTTP/2, which a Worker's `fetch()` may not negotiate: run [`gateways/apns-relay`](../gateways/apns-relay/README.md) and set this to its URL (e.g. `https://apns-relay.subetha.us`), or use FCM for iOS. |
-| `APNS_SANDBOX_ENDPOINT` | Optional. Default `https://api.sandbox.push.apple.com`. Used when a BYO APNs credential has `sandbox: true`. |
+| `APNS_SANDBOX_ENDPOINT` | Optional. Default `https://api.sandbox.push.apple.com`. Used when a BYO APNs credential has `sandbox: true`. With the relay, its `/sandbox` path (e.g. `https://apns-relay.subetha.us/sandbox`). |
 | `APNS_RELAY_SECRET` | With the relay: the same random value as its `RELAY_SECRET` (at least 16 characters), sent as `x-relay-secret`. |
 
 ### Slack
