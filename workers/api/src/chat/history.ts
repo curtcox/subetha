@@ -32,7 +32,10 @@ export interface CrossSearchPageView extends SearchPageView {
 
 /** Export pages are at most this many messages; the NDJSON stream reads them in turn. */
 export const EXPORT_PAGE = 1000;
-/** Most workspaces one search covers; the rest are skipped as `too_many`. */
+/**
+ * Most workspaces one search covers; the rest are skipped as `too_many`. Measured in
+ * test-scale/chat-fanout.scale.ts (CHAT_SEARCH_PLAN.md Phase 5): about 120 ms median for 50.
+ */
 export const MAX_SEARCH_WORKSPACES = 50;
 /** Workspaces asked at once. */
 const SEARCH_FANOUT = 8;

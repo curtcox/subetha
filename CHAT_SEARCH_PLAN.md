@@ -5,9 +5,9 @@
 > the SDK, the CLI and the MCP tools. Messages in end-to-end encrypted rooms stay out of reach of
 > the relay, so they stay out of search.
 
-Status (2026-12-05): **Phases 1–4 implemented and tested** (§7.1–§7.4). Still open: a check
-that no existing account or workspace is named `search` in staging and production, and a
-confirmation of the `to:me` reading (§10). Decisions are marked **[S n]** and collected in §9.
+Status (2026-12-05): **Phases 1–5 implemented and tested** (§7.1–§7.5); §10's questions are
+settled (S9–S11). Still open: a check that no existing account or workspace is named `search` in
+staging and production. Decisions are marked **[S n]** and collected in §9.
 
 ## 1. What exists today
 
@@ -270,6 +270,27 @@ Done as planned, with these details:
 backfill of a room with hot and archived messages; billing unchanged for re-puts. The
 `test-scale` suite still meets the Phase 8 targets with `mentions:me` on the 1M-message channel.
 
+### 7.5 Phase 5 — Close the open questions (done)
+
+Settle §10: measure search across workspaces at 10 and 50 workspaces in `test-scale` and fix
+`MAX_SEARCH_WORKSPACES` from it; record the answers on charging empty parts and on `to:me`.
+*Done when:* `test-scale/chat-fanout.scale.ts` times newest-first and relevance searches across
+10 and 50 workspaces against targets, checks the workspaces past the limit are skipped as
+`too_many`, and §9/§10 and the docs say what was decided.
+
+Done. Local workerd, 55 workspaces (5 past the limit), medians of 7 runs:
+
+| Messages each | 10, newest | 10, relevance | 50, newest | 50, newest, page 2 | 50, relevance |
+|---|---|---|---|---|---|
+| 5,000 | 32 ms | 36 ms | 120 ms | 187 ms | 151 ms |
+| 50,000 | 27 ms | 79 ms | 109 ms | 120 ms | 345 ms |
+
+Targets are 250 / 500 / 1,000 / 1,000 / 1,500 ms. Time grows about linearly with the number of
+workspaces (8 asked at once), and newest-first barely depends on index size. Relevance does: the
+first, cold run over 50 workspaces of 50,000 took 4.9 s (later runs 0.3 s), since BM25 ranks
+every match in each index. All of these Durable Objects share one thread locally, so production
+should do better. 50 stays the limit (S11).
+
 Phases 1 and 4 are independent of each other; 2 needs 1; 3 needs 2 (and shows Phase 4's
 qualifiers once they land).
 
@@ -297,15 +318,12 @@ qualifiers once they land).
 | S6 | Handles resolve per workspace; no account-based matching across workspaces for now. |
 | S7 | Repeated `with:` means DMs that include every one named, so a group DM can be found. A DM can include several people, unlike a message's one channel or author. |
 | S8 | A token searches only the workspaces its scopes cover, and the others aren't listed in `skipped`. |
+| S9 | Every workspace asked for a page is charged one `chat_search_query`, even if its part finds nothing: the query costs the same either way. |
+| S10 | `to:me` is mentions of the caller plus `@here`/`@channel`/`@everyone` in rooms they're a member of. "DMs to me" is `is:dm`. |
+| S11 | `MAX_SEARCH_WORKSPACES` stays 50, from Phase 5's measurements (§7.5). |
 
 ## 10. Open questions
 
-- **`to:me` meaning.** This plan reads it as direct mentions plus `@here`/`@channel`/`@everyone`
-  in rooms I'm in, and Phase 4 implemented that. Slack reads `to:` as "DMs sent to me" (here,
-  `is:dm` covers that). Confirm, or change before it's documented as stable.
-- **Charging empty parts.** Every queried workspace is charged one `chat_search_query`, even if
-  it adds no results to the page. If members in many workspaces make that noticeable for owners,
-  charge only parts that return a hit. (The query cost is real either way.)
-- **`MAX_SEARCH_WORKSPACES`.** 50 is a guess. The `test-scale` suite should measure fan-out
-  latency at 10 and 50 workspaces before the limit is fixed. Past the limit, the response lists
-  the rest as `skipped` with reason `too_many`, and the app suggests narrowing with `in:@ws`.
+None. Phase 5 settled the last three: `to:me` (S10), charging empty parts (S9) and
+`MAX_SEARCH_WORKSPACES` (S11). Revisit S9 if owners of workspaces with many members notice the
+charges for searches that find nothing there.

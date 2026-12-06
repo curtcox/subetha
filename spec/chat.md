@@ -927,7 +927,8 @@ members, in those members' workspaces too), and merged. Each result names its `w
   tied to the query and order: with another query or order it answers `400`. Access is checked again
   on every page: a workspace the caller has left drops out.
 - **Cost.** The caller pays one API request. Each workspace asked for a page charges its owner one
-  `chat_search_query`. A workspace with no more results isn't asked again.
+  `chat_search_query`, whether or not its part finds anything (the query costs the same either
+  way). A workspace with no more results isn't asked again.
 
 The `chat_search` MCP tool searches across workspaces when `workspace` is left out, and
 `subetha chat search --all QUERY…` from the CLI.

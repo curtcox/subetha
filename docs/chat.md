@@ -451,7 +451,7 @@ workspace you're in and merges the results, newest first. Narrow it with `in:@ac
 names its workspace. The answer also lists the workspaces it covered (`searched`) and any it
 couldn't search, with the reason (`skipped`): search off, the owner's balance, or too many
 workspaces (50 at most). Each workspace's owner pays for that workspace's part, as for a search
-inside it.
+inside it, even when it finds nothing there.
 
 **In the app:**
 - **Scope.** The search panel has **This workspace / All workspaces**, and the sidebar box follows

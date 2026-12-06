@@ -4,6 +4,10 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **SubEtha Chat search: the open questions are settled** ([CHAT_SEARCH_PLAN.md](CHAT_SEARCH_PLAN.md) Phase 5, decisions S9–S11).
+  - **Workspace limit.** A new scale test, `test-scale/chat-fanout.scale.ts` (`CHAT_FANOUT_WORKSPACES`, `CHAT_FANOUT_DOCS`), times search across 10 and 50 workspaces, newest first and by relevance, and checks that workspaces past the limit are skipped as `too_many`. Locally, 50 workspaces take a median of about 120 ms newest first and 150–350 ms by relevance. A search still covers at most 50 workspaces.
+  - **Charges.** Each workspace asked for a page still pays one `chat_search_query`, even when it finds nothing. The spec and docs now say so.
+  - **`to:me`** keeps its meaning: messages that mention you, plus `@here`/`@channel`/`@everyone` in rooms you're a member of.
 - **SubEtha Chat: search by mention and attachment kind** ([docs](docs/chat.md#search-and-export); [spec/chat.md](spec/chat.md) §10.2; [CHAT_SEARCH_PLAN.md](CHAT_SEARCH_PLAN.md) Phase 4). Workspace search and search across workspaces take new qualifiers:
   - `mentions:@ana` and `mentions:me` find messages that mention someone (repeat for any of several). `mentions:here`, `mentions:channel` and `mentions:everyone` find the keywords.
   - `to:me` finds messages that mention you, plus `@here`/`@channel`/`@everyone` in rooms you're a member of.

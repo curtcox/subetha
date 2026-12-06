@@ -58,9 +58,9 @@ test("search finds messages, highlights matches, and opens them at their permali
   await b.locator("#searchQuery").fill("quarterly from:@bob");
   await b.locator("#searchQuery").press("Enter");
   await expect(results).toHaveCount(1);
-  await b.locator("#searchQuery").fill("quarterly has:pdf");
+  await b.locator("#searchQuery").fill("quarterly has:gif");
   await b.locator("#searchQuery").press("Enter");
-  await expect(b.getByRole("alert")).toContainText("has:pdf");
+  await expect(b.getByRole("alert")).toContainText("has:gif");
   await b.locator("#searchQuery").fill("quarterly report");
   await b.locator("#searchQuery").press("Enter");
   await expect(results).toHaveCount(1);

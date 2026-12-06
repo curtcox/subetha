@@ -54,6 +54,9 @@ export default defineConfig(async () => {
             LOAD_SUBSCRIBERS: process.env.CHAT_LOAD_SUBSCRIBERS ?? "50",
             LOAD_MESSAGES: process.env.CHAT_LOAD_MESSAGES ?? "10",
             LOAD_RATE: process.env.CHAT_LOAD_RATE ?? "25",
+            // Search across workspaces (test-scale/chat-fanout.scale.ts); empty means its defaults.
+            FANOUT_WORKSPACES: process.env.CHAT_FANOUT_WORKSPACES ?? "",
+            FANOUT_DOCS: process.env.CHAT_FANOUT_DOCS ?? "",
           },
         },
       }),
