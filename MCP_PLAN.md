@@ -324,9 +324,11 @@ Inspector CLI) in CI, if one exists for 2026-07-28 by then.
   extension's `schema.json`.
 - `server.json` at the repository root (registry schema 2025-12-11, remote only), validated
   against the official schema. A test keeps its name, version, title and description in step
-  with the card. Published by hand: bump `version` (with `SUBETHA_MCP_VERSION`), then
-  `mcp-publisher login github && mcp-publisher publish server.json`. It could move to
-  `release.yml` (GitHub OIDC).
+  with the card. `release.yml`'s `mcp-registry` job validates it on every run. On a `v*.*.*`
+  tag it logs in with the run's GitHub OIDC token (no stored secret) and publishes, unless the
+  registry already has that version. To ship a new entry, bump `version` with
+  `SUBETHA_MCP_VERSION` and tag a release. By hand, if needed:
+  `mcp-publisher login github && mcp-publisher publish server.json`.
 - `SUBETHA_MCP_VERSION` is now 0.7.0.
 - `.mcpb`: `pnpm --filter @subetha/sdk build:mcpb` writes
   `sdk/js/dist/subetha-chat-bridge.mcpb` (manifest 0.3, checked against the MCPB schema). It runs

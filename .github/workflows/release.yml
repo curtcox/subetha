@@ -95,3 +95,44 @@ jobs:
             --title "SubEtha $TAG" \
             --notes-file CHANGELOG.md \
             --verify-tag
+
+  mcp-registry:
+    # /mcp's entry in the MCP Registry (server.json, MCP_PLAN.md phase 7). Logs in with this run's
+    # GitHub OIDC token, which proves the io.github.curtcox namespace; no secret is stored. A tag
+    # publishes server.json's version only if the registry doesn't have it yet (versions can't be
+    # republished, and SDK release tags don't move the server's version). A manual run only validates.
+    name: Publish to the MCP Registry
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.21
+      MCP_PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install mcp-publisher (pinned, checksum verified)
+        run: |
+          curl -fsSLo mcp-publisher.tar.gz "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${MCP_PUBLISHER_SHA256}  mcp-publisher.tar.gz" | sha256sum -c -
+          tar xzf mcp-publisher.tar.gz mcp-publisher
+          ./mcp-publisher --help >/dev/null
+      - name: Validate server.json
+        run: ./mcp-publisher validate server.json
+      - name: Is this version new?
+        id: check
+        run: |
+          name=$(jq -r .name server.json)
+          version=$(jq -r .version server.json)
+          code=$(curl -s -o /dev/null -w '%{http_code}' "https://registry.modelcontextprotocol.io/v0/servers/$(jq -rn --arg n "$name" '$n|@uri')/versions/${version}")
+          case "$code" in
+            200) echo "publish=false" >> "$GITHUB_OUTPUT"; echo "::notice::${name} ${version} is already in the MCP Registry: bump server.json's version (with SUBETHA_MCP_VERSION) to publish again." ;;
+            404) echo "publish=true" >> "$GITHUB_OUTPUT"; echo "${name} ${version} is new" ;;
+            *) echo "::error::the registry answered ${code} for ${name} ${version}"; exit 1 ;;
+          esac
+      - name: Publish
+        if: startsWith(github.ref, 'refs/tags/v') && steps.check.outputs.publish == 'true'
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish server.json
