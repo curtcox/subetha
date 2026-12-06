@@ -509,24 +509,40 @@ export async function commandTools(call: Call, max = 50): Promise<unknown[]> {
 // ---------- resources: channels and threads as Markdown transcripts ----------
 const SCHEME = "subetha-chat://";
 
-export async function listChatResources(call: Call, max = 100): Promise<unknown[]> {
+// resources/list pages these (mcp.ts), so the caps are generous.
+export async function listChatResources(call: Call, max = 1000): Promise<unknown[]> {
   const out: unknown[] = [];
   let workspaces: { workspace: string }[] = [];
   try { workspaces = (await json(call, "/v1/chat/workspaces")).workspaces ?? []; } catch { return out; }
-  for (const { workspace: w } of workspaces.slice(0, 10)) {
+  for (const { workspace: w } of workspaces.slice(0, 50)) {
     let chans: { name: string; description: string; member: boolean }[] = [];
     try { chans = (await json(call, `/v1/chat/${w}/channels`)).channels ?? []; } catch { continue; }
     for (const ch of chans) {
       if (out.length >= max) return out;
-      out.push({ uri: `${SCHEME}${w}/${ch.name}`, name: `@${w} #${ch.name}`, ...(ch.description ? { description: ch.description } : {}), mimeType: "text/markdown" });
+      out.push({ uri: `${SCHEME}${w}/${ch.name}`, name: `@${w} #${ch.name}`, ...(ch.description ? { description: ch.description } : {}), mimeType: "text/markdown", annotations: { audience: ["user", "assistant"], priority: ch.member ? 0.8 : 0.3 } });
     }
   }
   return out;
 }
 
+/**
+ * A resource_link to the thread chat_post or chat_reply just wrote to, so a client can show or
+ * read it (resources/read). Null when the answer has no message id.
+ */
+export function chatLink(name: string, a: Args, data: unknown): Record<string, unknown> | null {
+  if (name !== "chat_post" && name !== "chat_reply") return null;
+  const d = (data ?? {}) as { id?: unknown; chat?: { thread?: unknown } };
+  const thread = name === "chat_reply" ? (d.chat?.thread ?? a.thread) : d.id;
+  if (typeof thread !== "string" || !thread) return null;
+  const w = ws(a);
+  const dm = a.dm !== undefined && a.dm !== null && a.dm !== "" ? String(a.dm).replace(/^~/, "") : null;
+  const r = dm ? `~${dm}` : String(a.channel ?? "general").replace(/^#/, "");
+  return { type: "resource_link", uri: `${SCHEME}${w}/${r}/${thread}`, name: `Thread ${thread}`, title: `The thread in ${dm ? "a DM" : `#${r}`} (@${w})`, mimeType: "text/markdown" };
+}
+
 export const CHAT_RESOURCE_TEMPLATES = [
-  { uriTemplate: `${SCHEME}{workspace}/{channel}`, name: "A chat channel", description: "The latest messages in a channel, as Markdown", mimeType: "text/markdown" },
-  { uriTemplate: `${SCHEME}{workspace}/{channel}/{message_id}`, name: "A chat thread", description: "A thread: its first message and replies, as Markdown", mimeType: "text/markdown" },
+  { uriTemplate: `${SCHEME}{workspace}/{channel}`, name: "A chat channel", description: "The latest messages in a channel, as Markdown", mimeType: "text/markdown", annotations: { audience: ["user", "assistant"] } },
+  { uriTemplate: `${SCHEME}{workspace}/{channel}/{message_id}`, name: "A chat thread", description: "A thread: its first message and replies, as Markdown", mimeType: "text/markdown", annotations: { audience: ["user", "assistant"] } },
 ];
 
 export async function readChatResource(call: Call, uri: string): Promise<{ uri: string; mimeType: string; text: string }> {

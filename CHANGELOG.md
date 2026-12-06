@@ -4,6 +4,13 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **MCP: output schemas, icons, links and topic resources** ([MCP_PLAN.md](MCP_PLAN.md) phase 3).
+  - **Output schemas.** Every `/mcp` tool and bridge tool declares an `outputSchema`, and successful calls always return matching `structuredContent` (a bare value is wrapped as `{result}`). The schemas are open and type only fields that are always present (`workers/api/src/mcp-schemas.ts`, `CHAT_BRIDGE_OUTPUT_SCHEMAS`). Error results keep an object body as `structuredContent`, as before.
+  - **Icons.** `serverInfo` and each tool carry icons: SubEtha's mark for topic tools and the server, SubEtha Chat's for chat and command tools and the bridge, as 192 px PNG and SVG under `/static/`. `/favicon.ico` is new too.
+  - **Resource links.** `publish` returns a `resource_link` to its topic, and `chat_post` and `chat_reply` to the thread they wrote to.
+  - **Topics as resources.** `subetha-topic://<handle>/<name>` reads a topic's latest 50 cached messages as Markdown, and a template describes it. `resources/list` adds your own topics when the token has the `topics` scope. Chat resources gain `audience` and `priority` annotations.
+  - **Pagination.** `tools/list` and `resources/list` return `nextCursor` past 100 items, and the chat resource caps rise to 50 workspaces and 1000 channels.
+  - Tests: relay `mcp-protocol.test.ts` (phase 3) and `chat-mcp.test.ts`; every tool result in the MCP test files is checked against its schema (`expectConforms`); `sdk/js/test/chat-bridge.test.ts`.
 - **MCP 2026-07-28** ([MCP_PLAN.md](MCP_PLAN.md) phase 2). `/mcp` and the chat bridge now speak MCP 2026-07-28 beside the `initialize`-based versions (2025-11-25 is new among those), on one shared protocol layer, `@subetha/sdk/mcp` (`sdk/js/src/mcp/server.ts`).
   - **Stateless requests.** A request whose `_meta` names `io.modelcontextprotocol/protocolVersion` is served on its own, with the client's capabilities from the same `_meta`. `server/discover` lists the supported versions, capabilities and instructions.
   - **HTTP headers.** For those requests, `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` (the tool name or resource URI, plain or `=?base64?…?=`) must match the body, or the answer is `400` with `-32020`. An unknown version is `400` with `-32022` and the supported list. An unknown method is `404`.

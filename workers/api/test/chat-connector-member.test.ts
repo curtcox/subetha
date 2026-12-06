@@ -4,7 +4,7 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { dbaConnector, linkDba } from "./dba.ts";
-import { auth, balance, BASE, bootstrap } from "./helpers.ts";
+import { auth, balance, BASE, bootstrap, expectConforms } from "./helpers.ts";
 
 type Json = Record<string, any>;
 
@@ -18,6 +18,7 @@ async function rawTool(token: string, name: string, args: Json): Promise<{ isErr
   const r = await SELF.fetch(`${BASE}/mcp`, { method: "POST", headers: auth(token, { "content-type": "application/json" }), body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method: "tools/call", params: { name, arguments: args } }) });
   expect(r.status).toBe(200);
   const res = ((await r.json()) as { result: Json }).result;
+  await expectConforms(name, res);
   return { isError: res.isError, text: res.content[0].text, data: res.structuredContent };
 }
 const tool = async (token: string, name: string, args: Json) => {

@@ -3,13 +3,17 @@
 import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { DBA_ISSUER, dbaConnector, dbaDevice, linkDba } from "./dba.ts";
-import { auth, BASE, bootstrap, publish } from "./helpers.ts";
+import { auth, BASE, bootstrap, expectConforms, publish } from "./helpers.ts";
 
 const E = env as unknown as { DB: D1Database };
 type ToolResult = { isError: boolean; structuredContent?: Record<string, unknown>; content: { text: string }[] };
 const rpc = (token: string, method: string, params: Record<string, unknown> = {}, url = `${BASE}/mcp`) =>
   SELF.fetch(url, { method: "POST", headers: auth(token, { "content-type": "application/json" }), body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-const tool = async (token: string, name: string, args: Record<string, unknown>) => ((await (await rpc(token, "tools/call", { name, arguments: args })).json()) as { result: ToolResult }).result;
+const tool = async (token: string, name: string, args: Record<string, unknown>) => {
+  const { result } = (await (await rpc(token, "tools/call", { name, arguments: args })).json()) as { result: ToolResult };
+  await expectConforms(name, result);
+  return result;
+};
 const err = async (r: Response) => (await r.json()) as { error: string; code?: string; reason?: string; dba_code?: string };
 const devices = async (accountId: string) => (await E.DB.prepare("SELECT COUNT(*) AS n FROM devices WHERE account_id = ?").bind(accountId).first<{ n: number }>())!.n;
 

@@ -4,7 +4,7 @@
 import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Env } from "../src/types.ts";
-import { auth, BASE, bootstrap } from "./helpers.ts";
+import { auth, BASE, bootstrap, expectConforms } from "./helpers.ts";
 
 const E = env as unknown as Env;
 type Json = Record<string, any>;
@@ -24,6 +24,7 @@ async function rpc(token: string, method: string, params?: unknown): Promise<Jso
 const tool = async (token: string, name: string, args: Json) => {
   const res = await rpc(token, "tools/call", { name, arguments: args });
   if (res.isError) throw new Error(`${name}: ${res.content[0].text}`);
+  await expectConforms(name, res);
   return res.structuredContent as Json;
 };
 
@@ -63,11 +64,14 @@ describe("chat over MCP", () => {
     const reply = await tool(agent.token, "chat_reply", { workspace: "mcpchat1", channel: "general", thread: got.reply_thread, message: "All green, @alice-ish." });
     expect(reply).toMatchObject({ chat: { kind: "reply", thread: posted.body.id }, from: { handle: "helper", kind: "agent" } });
     await tool(agent.token, "chat_react", { workspace: "mcpchat1", channel: "general", message_id: posted.body.id, emoji: ":eyes:" });
+    // A post or reply links to its thread as a resource (MCP_PLAN.md phase 3), even replying to a reply.
+    const linked = await rpc(agent.token, "tools/call", { name: "chat_reply", arguments: { workspace: "mcpchat1", channel: "general", thread: reply.id, message: "Still green." } });
+    expect(linked.content).toContainEqual(expect.objectContaining({ type: "resource_link", uri: `subetha-chat://mcpchat1/general/${posted.body.id}`, mimeType: "text/markdown" }));
 
     const thread = await call(alice.token, "GET", `/v1/chat/mcpchat1/channels/general/messages?thread=${posted.body.id}`);
     expect(thread.body.messages.map((m: Json) => m.message)).toContain("All green, @alice-ish.");
     const first = await call(alice.token, "GET", `/v1/chat/mcpchat1/channels/general/messages/${posted.body.id}`);
-    expect(first.body.reply_count).toBe(1);
+    expect(first.body.reply_count).toBe(2);
     expect(first.body.reactions).toMatchObject([{ emoji: ":eyes:", count: 1 }]);
 
     // Nothing more: the wait times out (passing the last notification's id).
@@ -102,7 +106,7 @@ describe("chat over MCP", () => {
     await call(alice.token, "POST", "/v1/chat/mcpchat2/channels/general/messages", { message: "**Ship it** on Friday" });
     const resources = (await rpc(alice.token, "resources/list")).resources as Json[];
     expect(resources.map((r) => r.uri)).toContain("subetha-chat://mcpchat2/general");
-    expect((await rpc(alice.token, "resources/templates/list")).resourceTemplates).toHaveLength(2);
+    expect(((await rpc(alice.token, "resources/templates/list")).resourceTemplates as Json[]).map((t) => t.uriTemplate)).toEqual(["subetha-chat://{workspace}/{channel}", "subetha-chat://{workspace}/{channel}/{message_id}", "subetha-topic://{handle}/{name}"]);
     const read = await rpc(alice.token, "resources/read", { uri: "subetha-chat://mcpchat2/general" });
     expect(read.contents[0]).toMatchObject({ mimeType: "text/markdown" });
     expect(read.contents[0].text).toMatch(/# #general in @mcpchat2[\s\S]*\*\*@mcpchat2\*\*[\s\S]*\*\*Ship it\*\* on Friday/);

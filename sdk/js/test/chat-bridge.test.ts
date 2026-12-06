@@ -194,6 +194,9 @@ describe("chat bridge hosting", () => {
     const byId = new Map(answers.map((a) => [a.id, a]));
     expect(byId.get(1).result.instructions).toContain("your user's own device");
     expect(byId.get(2).result.tools.map((t: { name: string }) => t.name)).toContain("chat_post");
+    // Each tool has an output schema and SubEtha Chat's icon, as the server does (MCP_PLAN.md phase 3).
+    for (const t of byId.get(2).result.tools) expect(t, t.name).toMatchObject({ outputSchema: { type: "object" }, icons: [{ mimeType: "image/png", src: expect.stringMatching(/\/static\/chat-icon-192\.png$/) }, { mimeType: "image/svg+xml" }] });
+    expect(byId.get(1).result.serverInfo.icons[0].src).toMatch(/chat-icon-192\.png$/);
     expect(byId.get(null).error.code).toBe(-32700);
     expect(byId.get(3).result.structuredContent).toMatchObject({ ready: false, approved: false, bridge: { hosting: "local", endpoint: null } });
     expect(byId.get(4).result).toMatchObject({ isError: true, structuredContent: { error: "bad_request" } });

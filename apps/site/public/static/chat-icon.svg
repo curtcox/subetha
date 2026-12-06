@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="SubEtha Chat">
+  <rect width="64" height="64" rx="14" fill="#2f5bd8"/>
+  <path d="M16 18h32a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H30l-9 7v-7h-5a4 4 0 0 1-4-4V22a4 4 0 0 1 4-4z" fill="#fff"/>
+  <g fill="#2f5bd8"><circle cx="23" cy="31" r="3"/><circle cx="32" cy="31" r="3"/><circle cx="41" cy="31" r="3"/></g>
+</svg>

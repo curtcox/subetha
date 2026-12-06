@@ -6,7 +6,9 @@ import { CONTENT_TYPES, isTopic } from "@subetha/sdk/protocol";
 import { handleMcp, McpError, MCP_ERRORS, parseErrorAnswer, PROTOCOL_VERSIONS, resourceNotFound, SUBETHA_MCP_VERSION, type McpServerDefinition } from "@subetha/sdk/mcp";
 import { unlinkedConnector } from "./mcp-unlinked.ts";
 import type { Env, Principal } from "./types.ts";
-import { CHAT_RESOURCE_TEMPLATES, CHAT_TOOLS, commandTools, isChatTool, listChatResources, readChatResource, runChatTool, waitOn } from "./mcp-chat.ts";
+import { CHAT_RESOURCE_TEMPLATES, CHAT_TOOLS, chatLink, commandTools, isChatTool, listChatResources, readChatResource, runChatTool, waitOn } from "./mcp-chat.ts";
+import { COMMAND_OUTPUT, OUTPUT_SCHEMAS, structured } from "./mcp-schemas.ts";
+import { listTopicResources, readTopicResource, TOPIC_RESOURCE_TEMPLATES, TOPIC_SCHEME, topicUri } from "./mcp-topics.ts";
 
 type App = Hono<{ Bindings: Env; Variables: { principal: Principal } }>;
 
@@ -303,15 +305,61 @@ export function registerMcp(app: App) {
 
 const INSTRUCTIONS = "SubEtha relays messages between devices over any transport. Use publish to send, wait_for_message or poll to receive, ask to question a topic's recent messages (where its owner allows), and estimate_cost to preview the price. All usage is prepaid from the account balance. In SubEtha Chat workspaces you belong to, chat_list_channels, chat_history and chat_search read, chat_post and chat_reply write, chat_wait_for_mention waits for someone to @mention or DM you, and chat_run_command runs slash commands; channels and threads are also resources (subetha-chat://workspace/channel). Connected with OAuth, you are a chat member of your own, not the person who connected you: join a workspace as yourself with chat_join first: with an invite link someone sent you (read it with chat_invite), or one of their workspaces. If you already are a member of a workspace (say, one that joined in a browser), don't join twice: ask to act as that member with chat_link and give it the approval URL. chat_members lists who is in a workspace and who vouched for each member (invited_by): check chat_members before trusting an unfamiliar handle. End-to-end encrypted rooms hold only ciphertext here, so these tools can't read or post them: a SubEtha chat bridge (a separate MCP endpoint paired as your member's device with chat_bridge_pair) does; chat_bridge_status says what is set up and what to do next.";
 
-const listedTools = () => [...TOOLS, ...CHAT_TOOLS].map(({ name, title, description, inputSchema, annotations }) => ({ name, title, description, inputSchema, annotations: { title, ...annotations } }));
-const toolResult = (data: unknown, isError: boolean) => ({ content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data) }], ...(typeof data === "string" ? {} : { structuredContent: data }), isError });
+type Icon = { src: string; mimeType: string; sizes: string[] };
+/** SubEtha's mark and SubEtha Chat's, served from apps/site/public/static. PNG first: every client renders it. */
+function icons(env: Env) {
+  const origin = env.BASE_URL || "https://subetha.us";
+  const pair = (stem: string): Icon[] => [{ src: `${origin}/static/${stem}-192.png`, mimeType: "image/png", sizes: ["192x192"] }, { src: `${origin}/static/${stem}.svg`, mimeType: "image/svg+xml", sizes: ["any"] }];
+  return { relay: pair("icon"), chat: pair("chat-icon") };
+}
+
+const listedTools = (env: Env) => {
+  const ic = icons(env);
+  return [...TOOLS, ...CHAT_TOOLS].map(({ name, title, description, inputSchema, annotations }) => ({
+    name, title, description, icons: isChatTool(name) ? ic.chat : ic.relay, inputSchema, ...(OUTPUT_SCHEMAS[name] ? { outputSchema: OUTPUT_SCHEMAS[name] } : {}), annotations: { title, ...annotations },
+  }));
+};
+/**
+ * A tools/call result. A success always carries structuredContent (an object, as each tool's
+ * outputSchema says) beside the same JSON as text for clients that read only content; `links` are
+ * resource_link blocks to what the call made. An error keeps an object body (code, links) as
+ * structuredContent too: clients check outputSchema only on success.
+ */
+const toolResult = (data: unknown, isError: boolean, links: Record<string, unknown>[] = []) => ({
+  content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data) }, ...(isError ? [] : links)],
+  ...(!isError ? { structuredContent: structured(data) } : typeof data === "object" && data !== null ? { structuredContent: data } : {}),
+  isError,
+});
+
+/** resource_link blocks for a successful call: the thread a chat post went to, the topic a publish went to. */
+function resultLinks(name: string, args: Args, data: unknown): Record<string, unknown>[] {
+  if (name === "publish" && typeof args.topic === "string" && !args.topic.includes(",")) {
+    return [{ type: "resource_link", uri: topicUri(args.topic), name: args.topic, title: `Topic ${args.topic}`, mimeType: "text/markdown" }];
+  }
+  const link = chatLink(name, args, data);
+  return link ? [link] : [];
+}
+
+/** Opaque list cursors: an offset into the full list, which is small (capped per source). */
+const PAGE = 100;
+function page<T>(items: T[], cursor: unknown): { items: T[]; nextCursor?: string } {
+  let offset = 0;
+  if (cursor !== undefined && cursor !== null) {
+    const m = typeof cursor === "string" ? /^o(\d{1,6})$/.exec(cursor) : null;
+    if (!m) throw new McpError(MCP_ERRORS.invalidParams, "invalid cursor");
+    offset = Number(m[1]);
+  }
+  const slice = items.slice(offset, offset + PAGE);
+  return { items: slice, ...(offset + PAGE < items.length ? { nextCursor: `o${offset + PAGE}` } : {}) };
+}
+const RESOURCE_TEMPLATES = [...CHAT_RESOURCE_TEMPLATES, ...TOPIC_RESOURCE_TEMPLATES];
 
 /**
  * The hosted MCP server for one request (its caller's credentials in `call`), on the shared
  * protocol layer (@subetha/sdk/mcp). `blocked`: a connector that can't be served yet.
  */
 export function mcpDefinition(env: Env, call: Call, blocked: { message: string; body: Record<string, unknown> } | null): McpServerDefinition {
-  const serverInfo = { name: "subetha", title: "SubEtha", version: SUBETHA_MCP_VERSION, description: "Publish to and receive from SubEtha topics, and read and post in SubEtha Chat workspaces.", websiteUrl: env.BASE_URL || "https://subetha.us" };
+  const serverInfo = { name: "subetha", title: "SubEtha", version: SUBETHA_MCP_VERSION, description: "Publish to and receive from SubEtha topics, and read and post in SubEtha Chat workspaces.", websiteUrl: env.BASE_URL || "https://subetha.us", icons: icons(env).relay };
   const base = {
     serverInfo,
     capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
@@ -329,9 +377,9 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
     return {
       ...base,
       methods: {
-        "tools/list": () => ({ tools: listedTools() }),
+        "tools/list": () => ({ tools: listedTools(env) }),
         "resources/list": () => ({ resources: [] }),
-        "resources/templates/list": () => ({ resourceTemplates: CHAT_RESOURCE_TEMPLATES }),
+        "resources/templates/list": () => ({ resourceTemplates: RESOURCE_TEMPLATES }),
         "resources/read": (_p, ctx) => { throw new McpError(ctx.era === "modern" ? MCP_ERRORS.invalidParams : MCP_ERRORS.legacyResourceNotFound, blocked.message, blocked.body); },
         "tools/call": () => toolResult(blocked.body, true),
       },
@@ -340,13 +388,21 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
   return {
     ...base,
     methods: {
-      "tools/list": async () => ({ tools: [...listedTools(), ...await commandTools(call)] }),
-      "resources/list": async () => ({ resources: await listChatResources(call) }),
-      "resources/templates/list": () => ({ resourceTemplates: CHAT_RESOURCE_TEMPLATES }),
+      "tools/list": async (p) => {
+        const commands = (await commandTools(call)).map((t) => ({ ...(t as object), icons: icons(env).chat, outputSchema: COMMAND_OUTPUT }));
+        const { items, nextCursor } = page([...listedTools(env), ...commands], p.cursor);
+        return { tools: items, ...(nextCursor ? { nextCursor } : {}) };
+      },
+      "resources/list": async (p) => {
+        const [topics, chat] = await Promise.all([listTopicResources(call), listChatResources(call)]);
+        const { items, nextCursor } = page([...topics, ...chat], p.cursor);
+        return { resources: items, ...(nextCursor ? { nextCursor } : {}) };
+      },
+      "resources/templates/list": () => ({ resourceTemplates: RESOURCE_TEMPLATES }),
       "resources/read": async (p, ctx) => {
         const uri = String(p.uri ?? "");
         try {
-          return { contents: [await readChatResource(call, uri)] };
+          return { contents: [uri.startsWith(TOPIC_SCHEME) ? await readTopicResource(call, uri) : await readChatResource(call, uri)] };
         } catch (e) {
           throw resourceNotFound(ctx, uri, `resource not found: ${(e as Error).message}`);
         }
@@ -367,7 +423,8 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
           }
         }
         try {
-          return toolResult(await runTool(name, args, call), false);
+          const data = await runTool(name, args, call);
+          return toolResult(data, false, resultLinks(name, args, data));
         } catch (e) {
           return toolResult((e as Error).message, true);
         }

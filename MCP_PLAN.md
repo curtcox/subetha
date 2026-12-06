@@ -20,13 +20,13 @@ The goals, in order:
 
 | Area | Hosted `/mcp` | Chat bridge |
 |---|---|---|
-| Protocol versions | 2025-06-18, 2025-03-26, 2024-11-05 | same |
+| Protocol versions | 2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05 (phase 2) | same |
 | Transport | Streamable HTTP, JSON only; `GET` → 405 | same (HTTP); stdio for local |
 | Capabilities | tools, resources (`listChanged: false`) | tools |
 | Prompts / completion | none | none |
 | Elicitation / tasks | none (long waits capped at 50 s) | none |
-| `outputSchema` | none (but `structuredContent` returned) | none |
-| Icons, resource links, pagination | none (lists capped at 100 / 50) | none |
+| `outputSchema` | every tool (phase 3) | every tool (phase 3) |
+| Icons, resource links, pagination | icons, links, topic resources, `nextCursor` (phase 3) | icons (phase 3) |
 | Auth | RFC 9728 metadata → DBA. Connector token 1 h, refresh token **rotates on every use; a reuse revokes the whole connection** | Own AS: DCR only (no CIMD), single-use rotating refresh, 30-day sliding |
 | `serverInfo.version` | hard-coded `0.1.0` | hard-coded `0.1.0` |
 
@@ -167,6 +167,23 @@ the bridge in `sdk/js/test/chat-bridge.test.ts`, and the official MCP conformanc
 Inspector CLI) in CI, if one exists for 2026-07-28 by then.
 
 ## Phase 3: Tool output, icons, links, resources, pagination
+
+**Status: done** (hosted `/mcp` and the bridge), with these differences from the plan below:
+- Output schemas live in `workers/api/src/mcp-schemas.ts` (bridge: `CHAT_BRIDGE_OUTPUT_SCHEMAS`).
+  They are open objects, and fields that may be absent or null are described but not typed. So
+  `wait_for_message` uses one open object, not `oneOf`. Tests check every tool result they see
+  against its schema (`expectConforms` in `test/helpers.ts`). The DBA catalog copy doesn't carry
+  them yet (`toolCatalog()` is unchanged, so `spec/tools.json` needs no sync).
+- Icons are two marks, SubEtha (topic tools, `serverInfo`) and SubEtha Chat (chat and command
+  tools, the bridge), at `/static/icon{,-192.png}` and `/static/chat-icon{.svg,-192.png}`. Also
+  `/favicon.ico`.
+- Resource links: `publish`, `chat_post` and `chat_reply` (a reply links its thread's first
+  message). `chat_history` doesn't link each thread.
+- Topics: `subetha-topic://handle/name` (no `@`, so the URI has no userinfo part), Markdown only.
+  `resources/list` lists owned topics when the token has `topics`; connector tokens list none.
+- Annotations: `audience` and `priority` (channels you're in rank higher). No `lastModified`.
+- Pagination: a plain offset cursor (`o100`) over lists that are capped per source (50
+  workspaces, 1000 channels, 50 commands); a bad cursor is `-32602`.
 
 - **`outputSchema` for every tool**, generated next to `inputSchema` in `TOOLS` and `CHAT_TOOLS`,
   with `structuredContent` checked against it in tests. `wait_for_message` uses `oneOf` (a message

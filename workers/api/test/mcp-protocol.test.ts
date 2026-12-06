@@ -56,6 +56,34 @@ describe("MCP 2026-07-28 on /mcp", () => {
     expect(missing.body.error).toMatchObject({ code: -32602, data: { uri: "subetha-chat://nowhere/nothing" } });
   });
 
+  it("lists output schemas and icons, links what a call made, and serves topics as resources (phase 3)", async () => {
+    const a = await bootstrap("mcpthree");
+    const discover = await modern(a.token, "server/discover");
+    expect(discover.body.result!._meta["io.modelcontextprotocol/serverInfo"].icons).toEqual(expect.arrayContaining([expect.objectContaining({ mimeType: "image/png", src: expect.stringMatching(/\/static\/icon-192\.png$/) })]));
+    const tools = (await modern(a.token, "tools/list")).body.result!.tools as { name: string; outputSchema?: { type: string }; icons?: { src: string }[] }[];
+    for (const t of tools) {
+      expect(t.outputSchema, t.name).toMatchObject({ type: "object" });
+      expect(t.icons?.[0]?.src, t.name).toMatch(t.name.startsWith("chat_") ? /chat-icon-192\.png$/ : /\/icon-192\.png$/);
+    }
+    expect((await modern(a.token, "tools/list", { cursor: "nonsense" })).body.error).toMatchObject({ code: -32602 });
+
+    const created = await modern(a.token, "tools/call", { name: "create_topic", arguments: { topic: "@mcpthree/news" } });
+    expect(created.body.result!.isError).toBe(false);
+    const published = await modern(a.token, "tools/call", { name: "publish", arguments: { topic: "@mcpthree/news", message: "the *news*", title: "Today" } });
+    expect(published.body.result).toMatchObject({ isError: false, structuredContent: { id: expect.any(String), message: "the *news*" } });
+    expect(published.body.result!.content).toContainEqual({ type: "resource_link", uri: "subetha-topic://mcpthree/news", name: "@mcpthree/news", title: "Topic @mcpthree/news", mimeType: "text/markdown" });
+
+    const resources = (await modern(a.token, "resources/list")).body.result!;
+    expect(resources.resources).toContainEqual(expect.objectContaining({ uri: "subetha-topic://mcpthree/news", mimeType: "text/markdown", annotations: expect.objectContaining({ audience: ["user", "assistant"] }) }));
+    expect(resources).not.toHaveProperty("nextCursor");
+    const read = await modern(a.token, "resources/read", { uri: "subetha-topic://mcpthree/news" });
+    expect(read.body.result!.contents[0]).toMatchObject({ uri: "subetha-topic://mcpthree/news", mimeType: "text/markdown" });
+    expect(read.body.result!.contents[0].text).toMatch(/^# @mcpthree\/news[\s\S]*\*\*Today\*\*[\s\S]*the \*news\*/);
+    expect((await modern(a.token, "resources/read", { uri: "subetha-topic://not a topic" })).body.error).toMatchObject({ code: -32602 });
+    const templates = (await modern(a.token, "resources/templates/list")).body.result!.resourceTemplates as { uriTemplate: string }[];
+    expect(templates.map((t) => t.uriTemplate)).toContain("subetha-topic://{handle}/{name}");
+  });
+
   it("still serves initialize-based clients as before", async () => {
     const a = await bootstrap("mcplegacy");
     const r = await SELF.fetch(`${BASE}/mcp`, { method: "POST", headers: auth(a.token, { "content-type": "application/json" }), body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {} } }) });

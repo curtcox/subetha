@@ -48,3 +48,33 @@ export async function readUntil(stream: ReadableStream<Uint8Array>, predicate: (
   }
   return text;
 }
+
+/**
+ * Where `value` breaks `schema`: the JSON Schema keywords /mcp's output schemas use (type,
+ * properties, required, items, const). MCP client SDKs fail a call whose structuredContent breaks
+ * its tool's outputSchema; ajv can't run in workerd (it compiles with new Function).
+ */
+export function schemaProblems(schema: Record<string, any>, value: unknown, at = "$"): string[] {
+  const types: string[] = schema.type === undefined ? [] : [schema.type].flat();
+  const kind = value === null ? "null" : Array.isArray(value) ? "array" : Number.isInteger(value) ? "integer" : typeof value;
+  if (types.length && !types.some((t) => t === kind || (t === "number" && kind === "integer"))) return [`${at}: ${kind}, not ${types.join("|")}`];
+  if ("const" in schema && value !== schema.const) return [`${at}: not ${JSON.stringify(schema.const)}`];
+  const out: string[] = [];
+  if (kind === "object") {
+    const o = value as Record<string, unknown>;
+    for (const k of schema.required ?? []) if (!(k in o)) out.push(`${at}.${k}: missing`);
+    for (const [k, s] of Object.entries((schema.properties ?? {}) as Record<string, Record<string, any>>)) if (k in o) out.push(...schemaProblems(s, o[k], `${at}.${k}`));
+  }
+  if (kind === "array" && schema.items) (value as unknown[]).forEach((v, i) => out.push(...schemaProblems(schema.items, v, `${at}[${i}]`)));
+  return out;
+}
+
+/** Fails the test if a successful tool result's structuredContent breaks the tool's outputSchema. */
+export async function expectConforms(name: string, result: { isError?: boolean; structuredContent?: unknown }) {
+  if (result.isError) return;
+  const { OUTPUT_SCHEMAS, COMMAND_OUTPUT } = await import("../src/mcp-schemas.ts");
+  const schema = name.startsWith("cmd__") ? COMMAND_OUTPUT : OUTPUT_SCHEMAS[name];
+  if (!schema) throw new Error(`${name} has no outputSchema`);
+  const problems = schemaProblems(schema, result.structuredContent);
+  if (problems.length) throw new Error(`${name}'s structuredContent breaks its outputSchema: ${problems.join("; ")}`);
+}

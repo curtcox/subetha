@@ -15,6 +15,13 @@ client's capabilities in `_meta`, `server/discover` describes the server, and th
 `initialize`-based versions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05, on the same URL.
 2026-07-28 results carry `resultType`, cache hints (`ttlMs`, `cacheScope`) and `serverInfo`.
 
+Every tool declares an `outputSchema`, and a successful call returns `structuredContent` that
+matches it, beside the same JSON as text. The schemas are open: they type only the fields that are
+always there, so new fields don't break clients. `publish`, `chat_post` and `chat_reply` also return
+a `resource_link` to the topic or thread they wrote to. Tools and the server carry icons (PNG and
+SVG from `https://subetha.us/static/`). `tools/list` and `resources/list` page with `nextCursor`
+(100 per page).
+
 | Tool | What it does |
 |---|---|
 | `publish` | Publish a message (`topic`, `message`, and optionally `title`, `priority`, `tags`, `click`, `route_mode`, `max_cost_usd`, `idempotency_key`). Returns the stored message. |
@@ -50,7 +57,10 @@ For [SubEtha Chat](chat.md#ai-agents-over-mcp) workspaces the agent belongs to:
 | `cmd__<workspace>__<command>` | Each registered command, with its arguments as the tool's input. |
 
 Chat channels and threads are also resources (`resources/list`, `resources/read`):
-`subetha-chat://<workspace>/<channel>[/<message id>]`, as Markdown transcripts.
+`subetha-chat://<workspace>/<channel>[/<message id>]`, as Markdown transcripts. So are topics:
+`subetha-topic://<handle>/<name>` is `@handle/name`, and reading it renders its cached messages
+(the latest 50, oldest first) as Markdown. `resources/list` includes the topics you own when the
+token has the `topics` scope; any topic you can read can be read by URI.
 
 Tools call the public API in-process with the agent's own credentials, so token scopes, topic
 policies, spend caps, and prepaid charges apply exactly as they would to any other client.
