@@ -12,7 +12,7 @@
 //   sessions, so later legacy requests carry no client capabilities: features that need one
 //   (elicitation, tasks) are offered to modern clients only.
 
-/** The version SubEtha's MCP servers report in serverInfo; bumped with each phase of MCP_PLAN.md. */
+/** The version SubEtha's MCP servers report in serverInfo and server.json; bump it when the MCP surface changes. */
 export const SUBETHA_MCP_VERSION = "0.7.0";
 
 export const MODERN_VERSIONS = ["2026-07-28"] as const;
