@@ -187,7 +187,7 @@ deadline, only by the caller that started it.
 experimental server-card extension): name `io.github.curtcox/subetha`, version, icons, and the
 remote with its protocol versions and the tasks extension. `/.well-known/ai-catalog.json` points
 to it. [`server.json`](https://github.com/curtcox/subetha/blob/main/server.json) at the repository
-root is the same entry in the MCP Registry's format.
+root is the same entry, published in the [MCP Registry](https://registry.modelcontextprotocol.io).
 
 ### On the wire
 

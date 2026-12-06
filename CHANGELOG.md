@@ -6,7 +6,7 @@ All notable changes to SubEtha are tracked here.
 
 - **MCP: discovery and a desktop extension** ([MCP_PLAN.md](MCP_PLAN.md) phase 7).
   - `GET /mcp/server-card` serves a server card (experimental server-card extension v1) and `/.well-known/ai-catalog.json` lists it.
-  - `server.json` describes `/mcp` for the MCP Registry, as `io.github.curtcox/subetha`. It isn't published yet.
+  - `server.json` describes `/mcp` for the MCP Registry, as `io.github.curtcox/subetha`. It's published there (0.7.0).
   - `pnpm --filter @subetha/sdk build:mcpb` packages the local chat bridge as a Claude Desktop extension (`subetha-chat-bridge.mcpb`), which asks for the bridge's state file at install.
   - `serverInfo.version` is 0.7.0.
   - Tests: relay `mcp-protocol.test.ts` (card, catalog, `server.json` in step); `sdk/js/test/mcpb.test.ts`.

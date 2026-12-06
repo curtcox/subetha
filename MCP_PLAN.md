@@ -316,15 +316,17 @@ Inspector CLI) in CI, if one exists for 2026-07-28 by then.
 
 ## Phase 7 (later, small): discovery and install
 
-**Status: built; registry publishing not done.**
+**Status: done.** `io.github.curtcox/subetha` 0.7.0 is in the MCP Registry (published
+2026-12-06 with `mcp-publisher`, logged in as curtcox).
 - Server card at `GET /mcp/server-card`, not `/.well-known/mcp-server-card`: the current draft
   (experimental-ext-server-card v1) reserves `<streamable-http-url>/server-card`, and points
   domain-level discovery at `/.well-known/ai-catalog.json`, which lists it. Checked against the
   extension's `schema.json`.
 - `server.json` at the repository root (registry schema 2025-12-11, remote only), validated
   against the official schema. A test keeps its name, version, title and description in step
-  with the card. **Not published:** that needs `mcp-publisher` login as `curtcox` (GitHub OIDC
-  or a device code). It's the owner's call, and it could run from `release.yml`.
+  with the card. Published by hand: bump `version` (with `SUBETHA_MCP_VERSION`), then
+  `mcp-publisher login github && mcp-publisher publish server.json`. It could move to
+  `release.yml` (GitHub OIDC).
 - `SUBETHA_MCP_VERSION` is now 0.7.0.
 - `.mcpb`: `pnpm --filter @subetha/sdk build:mcpb` writes
   `sdk/js/dist/subetha-chat-bridge.mcpb` (manifest 0.3, checked against the MCPB schema). It runs
