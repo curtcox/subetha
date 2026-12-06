@@ -1,4 +1,4 @@
-// The search panel's filter chips (CHAT_SEARCH_PLAN.md §6): each qualifier in the query text
+// The search panel's filter chips (CHAT_PLAN.md S4): each qualifier in the query text
 // (in:, from:, with:, mentions:, to:, has:, is:, dates) shows as a chip, and chips add or remove qualifiers by
 // editing the text. The text stays the one source of truth: removing a chip takes out only its own
 // words, so everything else, mistakes included, stays as typed.

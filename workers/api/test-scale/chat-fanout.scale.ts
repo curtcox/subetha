@@ -1,4 +1,4 @@
-// CHAT_SEARCH_PLAN.md Phase 5: search across workspaces at 10 and 50 workspaces, to fix
+// Search across workspaces at 10 and 50 workspaces, to fix
 // MAX_SEARCH_WORKSPACES. One member is in FANOUT_WORKSPACES workspaces (default the limit + 5),
 // each with FANOUT_DOCS indexed messages in #general (default 5,000). Times GET /v1/chat/search
 // newest first and by relevance, first and second pages, over 10 workspaces (in:@ each) and over
@@ -24,7 +24,7 @@ const DOCS = Number(E.FANOUT_DOCS || 5000);
 const RUNS = 7;
 const DAY = 86400;
 
-/** Targets (milliseconds, median of RUNS) — CHAT_SEARCH_PLAN.md Phase 5. */
+/** Targets (milliseconds, median of RUNS) (CHAT_PLAN.md S11). */
 export const TARGETS = {
   ws10_recent: 250,
   ws10_relevant: 500,

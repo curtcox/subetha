@@ -14,7 +14,7 @@ export const SEARCH_TEXT_MAX = 8000;
 export const SEARCH_FLAG_LINK = 1;
 export const SEARCH_FLAG_FILE = 2;
 export const SEARCH_FLAG_REPLY = 4;
-/** Attachment kinds (CHAT_SEARCH_PLAN.md Phase 4): has:image, has:video, has:audio, has:pdf. */
+/** Attachment kinds (spec/chat.md §10.2): has:image, has:video, has:audio, has:pdf. */
 export const SEARCH_FLAG_IMAGE = 8;
 export const SEARCH_FLAG_VIDEO = 16;
 export const SEARCH_FLAG_AUDIO = 32;

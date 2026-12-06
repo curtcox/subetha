@@ -1114,7 +1114,7 @@ function WebhookForm({ direction, channel, done }: { direction: "incoming" | "ou
   );
 }
 
-// ---------- search (spec/chat.md §10.2, CHAT_SEARCH_PLAN.md §6) ----------
+// ---------- search (spec/chat.md §10.2, CHAT_PLAN.md S4) ----------
 
 /** The sidebar's search box: Enter searches the workspace (or every workspace, if that's the scope) and opens the results. */
 function SearchBox({ ws }: { ws: string }) {

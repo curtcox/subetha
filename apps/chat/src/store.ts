@@ -1447,7 +1447,7 @@ function loadScope(): boolean { try { return sessionStorage.getItem(SCOPE_KEY) =
 export const searchQuery = signal("");
 export const searchSort = signal<"recent" | "relevant">("recent");
 /**
- * Whether searches cover every workspace (CHAT_SEARCH_PLAN.md §6): the panel's toggle, remembered
+ * Whether searches cover every workspace (CHAT_PLAN.md S4): the panel's toggle, remembered
  * for the browser tab. Search from Home always covers every workspace.
  */
 export const searchAll = signal(loadScope());

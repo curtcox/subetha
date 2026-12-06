@@ -1,5 +1,5 @@
-// History beyond retention, search and export over REST (spec/chat.md §10, CHAT_PLAN.md Phase 8,
-// CHAT_SEARCH_PLAN.md). Search asks the WorkspaceDO which rooms the member may search (they can
+// History beyond retention, search and export over REST (spec/chat.md §10, CHAT_PLAN.md §5 item 9,
+// decisions S1–S11). Search asks the WorkspaceDO which rooms the member may search (they can
 // read them and the search mechanism applies there), then asks the workspace's SearchDO; the
 // workspace owner pays. A search across workspaces does that in each of the member's workspaces
 // and merges the pages. Export pages through a room's hot and archived messages, oldest first, as
@@ -34,7 +34,7 @@ export interface CrossSearchPageView extends SearchPageView {
 export const EXPORT_PAGE = 1000;
 /**
  * Most workspaces one search covers; the rest are skipped as `too_many`. Measured in
- * test-scale/chat-fanout.scale.ts (CHAT_SEARCH_PLAN.md Phase 5): about 120 ms median for 50.
+ * test-scale/chat-fanout.scale.ts (CHAT_PLAN.md S11): about 120 ms median for 50.
  */
 export const MAX_SEARCH_WORKSPACES = 50;
 /** Workspaces asked at once. */

@@ -94,8 +94,8 @@ The relay-side work is done and tested in CI; these are the steps for a deployme
 - [x] Protocol vectors in TypeScript, Rust and Python; OpenAPI and error catalogue checks.
 - [x] Relay tests for every chat surface, including policy holding on every publish path,
       encrypted rooms, abuse limits and billing.
-- [x] Scale: a 1,000,000-message channel loads and searches within the Phase 8 targets.
-- [x] Load: a busy channel (100 members, 50 watching) within the Phase 9 latency and throughput
+- [x] Scale: a 1,000,000-message channel loads and searches within the targets in `workers/api/test-scale/`.
+- [x] Load: a busy channel (100 members, 50 watching) within the latency and throughput
       targets, with no lost or reordered deliveries and floods held to their burst.
 - [x] Browser: the app end to end (chat, media, escalation, policy, commands over MQTT,
       integrations, search, encrypted rooms) and an axe-core WCAG 2.1 AA audit with keyboard

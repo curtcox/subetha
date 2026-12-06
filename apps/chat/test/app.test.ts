@@ -54,7 +54,7 @@ describe("routes", () => {
     expect(internalRoute("/console/", "https://x.test")).toBeNull();
   });
 
-  it("carries a search on any chat page (CHAT_SEARCH_PLAN.md §6)", () => {
+  it("carries a search on any chat page (CHAT_PLAN.md S4)", () => {
     const s = (q: string, all = false, sort: "recent" | "relevant" = "recent") => ({ q, all, sort });
     expect(parseRoute("/chat/", "?search=deploy")).toEqual({ view: "home", search: s("deploy", true) });
     expect(parseRoute("/chat/@acme", "?search=deploy%20from%3Ame")).toEqual({ view: "workspace", ws: "acme", search: s("deploy from:me") });
@@ -72,7 +72,7 @@ describe("routes", () => {
   });
 });
 
-describe("search filters (CHAT_SEARCH_PLAN.md §6)", () => {
+describe("search filters (CHAT_PLAN.md S4)", () => {
   const NOW = Date.UTC(2026, 11, 5, 12);
   it("shows a query's qualifiers as chips, dates as one", () => {
     expect(searchChips('deploy "in:#x" from:@Ana in:ops in:@acme/#dev with:me has:link is:dm on:2026-12-01 has:pdf has:gif mentions:me to:me', NOW)).toEqual([

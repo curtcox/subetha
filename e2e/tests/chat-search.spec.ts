@@ -91,7 +91,7 @@ test("search finds messages, highlights matches, and opens them at their permali
   expect(feed.items.some((i) => i.content_html.includes("<mark>quarterly</mark>"))).toBe(true);
 });
 
-// CHAT_SEARCH_PLAN.md Phase 3: search every workspace from the app; results open in their own
+// Search every workspace from the app; results open in their own
 // workspace, Back returns to the results, Home searches everywhere, and chips edit the query.
 test("searches every workspace, opens a result in another, and Back returns to the results", async ({ browser, request }) => {
   const alice = await bootstrap(request, 5);
