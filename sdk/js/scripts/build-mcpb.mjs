@@ -11,7 +11,6 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(root, "..", "..");
 const cli = join(root, "dist", "cli.js");
-if (!existsSync(cli)) throw new Error("dist/cli.js is missing: run npm run build first");
 const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const { CHAT_BRIDGE_TOOLS, CHAT_BRIDGE_PROMPTS } = await import(join(root, "src", "chat", "bridge.ts"));
 
@@ -56,6 +55,7 @@ export function bridgeManifest(v = version) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (!existsSync(cli)) throw new Error("dist/cli.js is missing: run npm run build first");
   const stage = join(root, "dist", "mcpb");
   rmSync(stage, { recursive: true, force: true });
   mkdirSync(join(stage, "server"), { recursive: true });
