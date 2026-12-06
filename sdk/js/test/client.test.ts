@@ -28,6 +28,14 @@ describe("SubEtha client", () => {
     expect(SubEtha.pushEnvelope(null)).toBeNull();
   });
 
+  it("redeliver posts the topic, id and subscription", async () => {
+    const { f, calls } = mockFetch(() => Response.json({ queued: true, transport: "webhook", cost_micros: 12 }, { status: 202 }));
+    const c = new SubEtha({ baseUrl: "https://x.test", token: "se_t", fetch: f });
+    expect(await c.redeliver("@a/orders", "01A", "sub_1")).toEqual({ queued: true, transport: "webhook", cost_micros: 12 });
+    expect(calls[0]!.url).toBe("https://x.test/v1/redeliver");
+    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({ topic: "@a/orders", id: "01A", subscription: "sub_1" });
+  });
+
   it("poll sends tags and tagsAny as tags and tags_any", async () => {
     const { f, calls } = mockFetch(() => new Response(""));
     const c = new SubEtha({ baseUrl: "https://x.test", token: "se_t", fetch: f });

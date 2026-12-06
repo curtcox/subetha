@@ -99,6 +99,9 @@ after 60 s, a phone call after 180 s. Each step is queued with its own reservati
 (and its reservation released) once anyone acks the message: an SDK, a WebSocket ack frame, replying `ACK <id>` by SMS, pressing 1 on the call, clicking a Web Push notification, or `POST /v1/ack`.
 See the [escalation example](transports.md#escalation).
 
+A delivery that fails for good (after its retries) can publish a **dead letter** to another of the
+owner's topics, which can be watched, routed and replayed ([Dead letters](alerts.md#dead-letters)).
+
 The relay never tells a device which other devices exist or how they were reached. Only the owner
 sees that, in the [trace](pricing.md#traces).
 

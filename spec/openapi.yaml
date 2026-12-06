@@ -1278,6 +1278,42 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /v1/redeliver:
+    post:
+      tags: [traces]
+      operationId: redeliver
+      summary: Deliver a stored message to one endpoint subscription again
+      description: "The replay for a dead letter (republishing the same id would be a duplicate). Owner only. Queues one delivery now, under the topic's current policy, and records it in the message's trace. Charged an API request plus the delivery."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [topic, id, subscription]
+              properties:
+                topic: { type: string }
+                id: { type: string, description: The message id (still stored on the topic). }
+                subscription: { type: string, description: "An endpoint subscription of the topic (`sub_…`)." }
+      responses:
+        "202":
+          description: Queued.
+          headers:
+            X-Cost-Micros: { $ref: "#/components/headers/XCostMicros" }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  queued: { const: true }
+                  transport: { $ref: "#/components/schemas/Transport" }
+                  cost_micros: { type: integer }
+        "400": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
   # ------------------------------------------------------------------ endpoints
   /v1/endpoints:
     get:
@@ -6563,6 +6599,14 @@ components:
             start: { type: string, pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" }
             end: { type: string, pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" }
             tz: { type: string, description: "Optional IANA timezone (e.g. `America/Chicago`). Defaults to `UTC`." }
+        dead_letter: { type: string, description: "Another existing topic of the same owner (not a chat topic). Deliveries from this topic that can't be made publish a thin event there, tagged `dead-letter`, the reason and the transport." }
+        dead_letter_on:
+          type: array
+          minItems: 1
+          items: { type: string, enum: [failed, not_sent] }
+          default: [failed]
+          description: "`failed`: a delivery failed for good (a 4xx, its last attempt, or past its deadline). `not_sent`: its payment reservation was refused."
+        dead_letter_per_hour: { type: integer, minimum: 1, maximum: 600, default: 60, description: Most dead-letter events per subscription per hour; the rest are counted in the next event's `suppressed`. }
         chat:
           type: object
           readOnly: true

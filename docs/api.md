@@ -20,7 +20,7 @@ in test mode), `http://localhost:8787` (`wrangler dev`).
 | Account & billing | `GET /v1/whoami` (just the handle; tokens of any scope and DBA devices), `GET`/`POST`/`PATCH /v1/account`, `GET /v1/balance`, `/v1/ledger`, `/v1/usage`, `/v1/audit`, `/v1/payments`, `/v1/payments/{id}/receipt`, `POST /v1/billing/checkout` |
 | Tokens | `GET`/`POST /v1/tokens`, `DELETE /v1/tokens/{id}` |
 | Topics | `GET /v1/topics`, `GET`/`PUT`/`DELETE /v1/topics/{topic}` |
-| Traces & acks | `GET /v1/traces/{id}?topic=`, `POST /v1/ack` |
+| Traces & acks | `GET /v1/traces/{id}?topic=`, `POST /v1/ack`, `POST /v1/redeliver` ([dead-letter replay](alerts.md#dead-letters)) |
 | Endpoints | `GET`/`POST /v1/endpoints`, `PATCH`/`DELETE /v1/endpoints/{id}`, `POST /v1/endpoints/{id}/verify`, `/v1/endpoints/{id}/test`; [`as_me`](transports.md#posting-as-you-as_me): `POST /v1/endpoints/as-me`, `GET /v1/endpoints/{id}/as-me`, `POST /v1/endpoints/{id}/as-me/finish` |
 | Subscriptions | `GET`/`POST /v1/subscriptions`, `PATCH`/`DELETE /v1/subscriptions/{id}` |
 | Push credentials | `GET`/`POST /v1/push/credentials`, `PATCH`/`DELETE /v1/push/credentials/{id}` (your own APNs/FCM keys) |

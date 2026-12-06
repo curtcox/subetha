@@ -86,6 +86,9 @@ can cost you. Use one for [`<subetha-feed>` / `<subetha-send>`](sdks.md#web-comp
 | `retention_s` | How long messages are kept (default 12 h, up to 30 days). Longer costs more rent. |
 | `quiet_hours` | `{"start": "22:00", "end": "07:00", "tz": "America/Chicago"}` (`tz` is an IANA zone, default UTC): paid transports are suppressed. |
 | `email_senders` | Who may publish by [inbound email](transports.md#email): addresses, `@domain`, or `*`. |
+| `dead_letter` | Another of your topics that receives an event for each delivery that can't be made ([Dead letters](alerts.md#dead-letters)). |
+| `dead_letter_on` | Which outcomes are dead-lettered: `failed` (default) and `not_sent` (the reservation was refused). |
+| `dead_letter_per_hour` | Most dead letters per subscription per hour (default 60, up to 600); the rest are counted. |
 | `paused` | Kill switch: reject publishes. |
 
 The effective rules for any delivery are the intersection of the account, topic, subscription,

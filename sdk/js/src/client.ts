@@ -691,6 +691,8 @@ export class SubEtha {
   }
   deletePushCredential(id: string) { return this.request("DELETE", `/v1/push/credentials/${encodeURIComponent(id)}`); }
   trace(topic: string, id: string) { return this.request<Record<string, unknown>>("GET", `/v1/traces/${id}?topic=${encodeURIComponent(topic)}`); }
+  /** Deliver a stored message to one endpoint subscription again (the replay for a dead letter). Owner only. */
+  redeliver(topic: string, id: string, subscription: string) { return this.request<{ queued: true; transport: Transport; cost_micros: number }>("POST", "/v1/redeliver", { topic, id, subscription }); }
   checkout(amountUsd: number, o: { saveCard?: boolean; successUrl?: string; cancelUrl?: string } = {}) {
     return this.request<{ url: string }>("POST", "/v1/billing/checkout", {
       amount_usd: amountUsd,

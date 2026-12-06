@@ -159,6 +159,18 @@ def test_poll_and_subscribe_send_tag_filters():
     assert params[1] == {"tags_any": "disk"}
 
 
+def test_redeliver():
+    seen = {}
+
+    def handler(req):
+        seen["path"] = req.url.path
+        seen["body"] = json.loads(req.content)
+        return httpx.Response(202, json={"queued": True, "transport": "webhook", "cost_micros": 12})
+
+    assert make_client(handler).redeliver(TOPIC, "01A", "sub_1")["queued"] is True
+    assert seen == {"path": "/v1/redeliver", "body": {"topic": TOPIC, "id": "01A", "subscription": "sub_1"}}
+
+
 def test_subscribe_dedupes_and_reconnects_with_since():
     m1 = {"id": "01JD5A2Z3K8Q9V6X7W4T1R0S2M", "event": "message", "topic": TOPIC, "message": "one"}
     m2 = {"id": "01JD5A2Z3K8Q9V6X7W4T1R0S2N", "event": "message", "topic": TOPIC, "message": "two"}

@@ -4,7 +4,7 @@
 > rules: the owner pays and owns the topology, policies intersect, every message has a trace, and
 > signed or encrypted messages are never altered.
 
-Status: **phase 1 built** (any-of tag filters); phases 2–4 planned. This file holds the design, its decisions (cited as **[R n]**)
+Status: **phases 1–2 built** (any-of tag filters, dead-letter topics); phases 3–4 planned. This file holds the design, its decisions (cited as **[R n]**)
 and the phases of work (§5). The comparison that led here is in the
 [options doc](https://claude.ai/artifact/PgCG3TZGX5fGPEo85EAoCM). This plan narrows it in two places:
 dead-letter events are thin (**[R5]**), and replay is a redeliver call, not a republish (**[R7]**).
@@ -64,8 +64,9 @@ their subscribe calls only if they already expose `tags`.
 
 - **Policy field.** `TopicPolicy.dead_letter?: string`, set with `PUT /v1/topics/{topic}`. The value
   is a topic name. It must belong to the same account, must not be the topic itself, and must not
-  be a chat topic. **[R2]** Deleting the dead-letter topic clears the field on every topic that
-  points at it, in `DELETE /v1/topics/:topic` (`app.ts`).
+  be a chat topic, checked when the policy is set. **[R2]** The target is checked again on every
+  dead letter: if it was deleted or changed hands, the trace records `dead letter failed` and the
+  field stays, so re-creating the topic resumes dead-lettering.
 - **What gets dead-lettered.** `TopicPolicy.dead_letter_on?: ("failed" | "unacknowledged" |
   "not_sent")[]`, default `["failed"]`. **[R3]**
   - `failed`: the permanent-failure branch in `delivery/consumer.ts`, meaning a 4xx, a
@@ -109,7 +110,8 @@ their subscribe calls only if they already expose `tags`.
   `POST /v1/redeliver {"topic":"@me/orders","id":"01JD…","subscription":"sub_…"}`. It queues one new
   delivery job for that subscription from the stored message. It reserves funds, checks the
   current policy and records the attempt in the original trace. It needs owner credentials and
-  fails with `410 message_expired` once the message is gone. Docs advise a `retention_s` on the
+  answers `404 not_found` once the message is gone (no new error code). It answers `409 conflict`
+  when the current policy would filter the subscription out. Docs advise a `retention_s` on the
   source topic that covers the replay window.
 
 ### Changes
@@ -120,12 +122,12 @@ their subscribe calls only if they already expose `tags`.
 | Policy validation | `app.ts` `PUT /v1/topics/:topic` (policy validation it calls) | same owner, not self, not chat, cap range |
 | Failure hook | `delivery/consumer.ts` permanent branch, beside `stageSiteEvent(... "endpoint.failed")` | call `topic.deadLetter(...)` unless `job.dl` |
 | Topic DO | `durable/topic.ts` | new RPC `deadLetter(msgId, sub, reason, error, attempts)`: the hourly counter, then `topicStub(dl).publish(...)`; add to `TopicRpc` |
-| Redeliver | `control.ts` (route), `durable/topic.ts` (`redeliver` RPC that rebuilds one job, reusing the reservation code in `publishInner`) | new endpoint |
+| Redeliver | `app.ts` (route), `durable/topic.ts` (`redeliver` RPC that rebuilds one job, reusing the reservation code in `publishInner`) | new endpoint |
 | Exhausted escalation (phase 3) | `durable/topic.ts` `recordDelivery` | after recording, if the state moved from `pending` to `unacknowledged` and no ack, dead-letter once (a `dl_sent` row per message id) |
-| Spec | `spec/README.md` (policy table and a "Dead letters" section), `spec/openapi.yaml` (`TopicPolicy`, `/v1/redeliver`), `spec/errors.json` (`message_expired` if new) | document |
+| Spec | `spec/openapi.yaml` (`TopicPolicy`, `/v1/redeliver`); `spec/README.md` covers the protocol only, so it is unchanged | document |
 | Console | `console.js` policy form | dead-letter topic, reasons, cap |
 | Docs | `docs/alerts.md` (new "Dead letters" section with a replay recipe), `docs/tokens.md#topic-policies`, `docs/concepts.md` routing paragraph, a `docs/samples/curl/dead-letter.sh` sample (CI runs samples) | document |
-| SDKs | `sdk/js` and `sdk/python` topic-policy types; `redeliver()` helper | pass through |
+| SDKs | `redeliver()` in `sdk/js` and `sdk/python` (their topic policies are untyped objects) | pass through |
 
 ### Tests
 
@@ -224,7 +226,7 @@ dead-letters.
 | Phase | Scope | Depends on |
 |---|---|---|
 | 1 | Any-of tag filters (§2): **built** | — |
-| 2 | Dead-letter topics for `failed` and `not_sent`, flood cap, redeliver (§3) | 1 (docs only) |
+| 2 | Dead-letter topics for `failed` and `not_sent`, flood cap, redeliver (§3): **built** | 1 (docs only) |
 | 3 | Dead-lettering exhausted escalations (`unacknowledged`) | 2 |
 | 4 | Topic forwarding (§4) | 2 |
 
@@ -246,7 +248,7 @@ Every phase adds an entry to [CHANGELOG.md](CHANGELOG.md) and updates the status
 | # | Decision |
 |---|---|
 | R1 | `tags` stays all-of (ntfy meaning); `tags_any` is a separate list, and both may be set. |
-| R2 | A dead-letter topic belongs to the same owner, isn't the source itself, and isn't a chat topic. |
+| R2 | A dead-letter topic belongs to the same owner, isn't the source itself, and isn't a chat topic; checked when set and again on every dead letter. |
 | R3 | Dead-letter reasons are `failed` (default), `unacknowledged` and `not_sent`, chosen per topic. |
 | R4 | Recursion is stopped by a relay-set flag on the publish and the job, never by tags. |
 | R5 | Dead-letter messages are thin events that reference the original by topic and id; no copy. |

@@ -13,7 +13,7 @@ import { DEST_PRICES_KEY, destUnitPrice, type DestinationPrices } from "../deliv
 import type { Caller, DeliveryJob, Env, PublishInput, PublishResult, QueuedSubscription, SubscriptionFilter, TopicMeta, TransformSummary } from "../types.ts";
 import { accountStub } from "./account.ts";
 import { chatWho } from "../member.ts";
-import type { PlannedDelivery } from "../model.ts";
+import { DEFAULT_DEAD_LETTER_PER_HOUR, type DeadLetterReason, type PlannedDelivery } from "../model.ts";
 import { emitMetric, estimatedCostMicros } from "../telemetry.ts";
 import { applyChatEvent, archivedRow, CHAT_SCHEMA, CHAT_TABLES, chatMessage, CONTENT_KINDS, DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT, prepareChatEvent, type ChatRow } from "./topic-chat.ts";
 import { exportPage, RoomArchive, roomHistory, roomMessage } from "./topic-archive.ts";
@@ -73,6 +73,18 @@ const REINDEX_HOT = 2000;
 const REINDEX_SEGMENTS = 4;
 /** Transports mechanism paid_escalation covers. */
 const PAID_PHONE: ReadonlySet<string> = new Set(["sms", "voice", "whatsapp"]);
+
+/** One delivery that can't be made (deadLetter). `ref` is its reservation, so retries are idempotent. */
+export interface DeadLetterInfo {
+  id: string;
+  ref: string;
+  sub: string;
+  endpoint: string;
+  transport: Transport;
+  reason: DeadLetterReason;
+  error?: string;
+  attempts?: number;
+}
 const RENT_FLUSH_MICROS = 30;
 const KEEPALIVE_MS = 45_000;
 const MAX_BACKLOG = 1000;
@@ -879,10 +891,11 @@ export class TopicDO extends DurableObject<Env> {
         if (!r.ok) {
           this.trace(idKey, {}, traceUntil);
           await this.recordDelivery(idKey, { sub: sub.id, transport: d.transport, result: "not sent", error: r.code });
+          if (!input.deadLetter) this.ctx.waitUntil(this.deadLetter({ id: idKey, ref, sub: sub.id, endpoint: sub.endpoint, transport: d.transport, reason: "not_sent", error: r.code }));
           continue;
         }
         const deadline_ms = input.route.deadlineS ? nowMs + input.route.deadlineS * 1000 : undefined;
-        jobs.push({ body: { topic: meta.name, owner: payer, message: env, sub: { ...sub, after_s: d.after_s }, reservation: { ref, micros: d.cost_micros }, attempt: 0, sku: d.sku, mode: input.route.mode, ...(deadline_ms ? { deadline_ms } : {}), ...(publisherExpires !== undefined ? { expires_ms: publisherExpires * 1000 } : {}) }, delaySeconds: d.after_s || undefined });
+        jobs.push({ body: { topic: meta.name, owner: payer, message: env, sub: { ...sub, after_s: d.after_s }, reservation: { ref, micros: d.cost_micros }, attempt: 0, sku: d.sku, mode: input.route.mode, ...(input.deadLetter ? { dl: true } : {}), ...(deadline_ms ? { deadline_ms } : {}), ...(publisherExpires !== undefined ? { expires_ms: publisherExpires * 1000 } : {}) }, delaySeconds: d.after_s || undefined });
       }
       if (jobs.length && this.env.DELIVERY) {
         // Cloudflare Queues sendBatch accepts at most 100 messages per call.
@@ -1008,6 +1021,109 @@ export class TopicDO extends DurableObject<Env> {
 
   async wasSent(ref: string): Promise<boolean> {
     return this.sql.exec("SELECT 1 FROM sent WHERE ref = ?", ref).toArray().length > 0;
+  }
+
+  // ---------- dead letters (ROUTING_PLAN.md §3) ----------
+  /**
+   * A delivery from this topic can't be made: publish a thin event on the owner's dead-letter topic,
+   * at most `dead_letter_per_hour` per subscription (the rest are counted into the next event's
+   * `suppressed`). Never throws: a dead letter that can't be sent is noted in the trace.
+   */
+  async deadLetter(d: DeadLetterInfo): Promise<void> {
+    await this.deadLetterInner(d).catch(async (e) => {
+      await this.recordDelivery(d.id, { sub: d.sub, result: "dead letter failed", error: String((e as Error)?.message ?? e) }).catch(() => {});
+    });
+  }
+
+  private async deadLetterInner(d: DeadLetterInfo): Promise<void> {
+    const meta = this.meta;
+    const target = meta?.policy.dead_letter;
+    if (!meta || !target || !(meta.policy.dead_letter_on ?? ["failed"]).includes(d.reason)) return;
+    const hour = Math.floor(Date.now() / 3_600_000);
+    const cap = meta.policy.dead_letter_per_hour ?? DEFAULT_DEAD_LETTER_PER_HOUR;
+    const key = `dead_letter:${d.sub}`;
+    const st = this.kvGet<{ hour: number; n: number; suppressed: number }>(key) ?? { hour, n: 0, suppressed: 0 };
+    if (st.hour !== hour) Object.assign(st, { hour, n: 0 });
+    if (st.n >= cap) {
+      this.kvPut(key, { ...st, suppressed: st.suppressed + 1 });
+      await this.recordDelivery(d.id, { sub: d.sub, result: "dead letter suppressed", error: `more than ${cap} this hour` });
+      return;
+    }
+    const suppressed = st.suppressed;
+    this.kvPut(key, { hour: st.hour, n: st.n + 1, suppressed: 0 });
+    const giveBack = () => {
+      const cur = this.kvGet<{ hour: number; n: number; suppressed: number }>(key);
+      if (cur) this.kvPut(key, { ...cur, suppressed: cur.suppressed + suppressed });
+    };
+    const stub = topicStub(this.env, target);
+    const tm = await stub.getMeta();
+    if (!tm || tm.owner !== meta.owner || tm.policy.chat) {
+      giveBack();
+      await this.recordDelivery(d.id, { sub: d.sub, result: "dead letter failed", error: `${target} is not a topic of this owner` });
+      return;
+    }
+    const body = {
+      topic: meta.name, id: d.id, subscription: d.sub, endpoint: d.endpoint, transport: d.transport, reason: d.reason,
+      ...(d.error ? { error: d.error.slice(0, 500) } : {}), ...(d.attempts !== undefined ? { attempts: d.attempts } : {}), suppressed,
+    };
+    const r = await stub.publish({
+      envelope: { topic: target, title: `${d.reason === "failed" ? "Delivery failed" : "Not sent"}: ${d.transport}`, message: JSON.stringify(body), tags: ["dead-letter", d.reason, d.transport], content_type: "application/json" } as Envelope,
+      caller: { accountId: meta.owner, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null },
+      autoCreateOwner: null, idempotencyKey: `dl:${d.ref}`, bodyHash: `dl:${d.ref}`, dryRun: false,
+      route: { mode: "any", maxCost: null, deny: [], allow: null }, deadLetter: true,
+    });
+    if (r.ok) {
+      await this.recordDelivery(d.id, { sub: d.sub, result: "dead-lettered", topic: target, message: r.value.message.id });
+    } else {
+      giveBack();
+      await this.recordDelivery(d.id, { sub: d.sub, result: "dead letter failed", error: r.error.code });
+    }
+  }
+
+  /**
+   * Queue one new delivery of a stored message to one of this topic's endpoint subscriptions (the
+   * replay for a dead letter: republishing the same id would be a duplicate). Owner only; charged an
+   * API request plus the delivery, under the topic's current policy.
+   */
+  async redeliver(id: string, subId: string, caller: Caller): Promise<RpcResult<{ queued: true; transport: Transport; cost_micros: number }>> {
+    return asResult(async () => {
+      const meta = this.meta;
+      if (!meta || caller.accountId !== meta.owner) throw rpcError("forbidden", "only the topic owner can redeliver");
+      const env = this.messageById(id);
+      if (!env || (env.expires !== undefined && env.expires <= Math.floor(Date.now() / 1000))) throw rpcError("not_found", "no such message on this topic (unknown or expired)");
+      const sub = this.queuedSubs().find((q) => q.id === subId);
+      if (!sub) throw rpcError("not_found", "no such endpoint subscription on this topic");
+      if (this.accountPaused) throw rpcError("topic_paused", "account is paused");
+      if (meta.policy.paused) throw rpcError("topic_paused");
+      if (!this.env.DELIVERY) throw rpcError("provider_unavailable", "the delivery queue isn't configured");
+      const tier = meta.tier ?? "standard";
+      const dest = await this.destPrices();
+      const plan = planDeliveries({
+        liveSubscribers: [], queued: [{ ...sub, after_s: 0 }], mode: "any", priority: env.priority ?? 3,
+        allowLists: [caller.transports, this.accountTransports.allow], denyLists: [caller.denyTransports, this.accountTransports.deny],
+        policy: meta.policy, maxCostMicros: null, deadlineS: null, prices: PRICES, tier, nowMs: Date.now(),
+        units: { sms: smsSegments(smsBody(env)), voice: voiceMinutes(renderText(env, 1500)) }, tags: env.tags ?? [],
+        destPrice: (t, country) => (t === "sms" || t === "voice" ? destUnitPrice(dest, t, country, tier) : null),
+        mms: mmsMedia(env) !== null,
+      });
+      const d = plan.deliveries[0];
+      if (!d) throw rpcError("conflict", `this subscription wouldn't get the message now: ${plan.dropped[0]?.reason ?? "filtered"}`);
+      const apiPrice = actionPriceMicros(PRICES, "api_request", tier);
+      await this.chargeCaller(caller, apiPrice, `redeliver:${id.toUpperCase()}:${ulid()}`);
+      const payer = sub.payer ?? meta.owner;
+      const ref = `dlv:${id.toUpperCase()}:${sub.id}:${ulid()}`;
+      const r = await accountStub(this.env, payer).reserve(d.cost_micros, ref, null, {}, PAID_PHONE.has(d.transport) ? "telephony" : null, d.sku ? `sku=${d.sku}` : undefined);
+      if (!r.ok) throw rpcError(r.code === "insufficient_balance" ? "insufficient_balance" : "spend_cap_exceeded", `the delivery couldn't be paid for: ${r.code}`);
+      const job: DeliveryJob = { topic: meta.name, owner: payer, message: env, sub: { ...sub, after_s: 0 }, reservation: { ref, micros: d.cost_micros }, attempt: 0, sku: d.sku, mode: "any" };
+      try {
+        await this.env.DELIVERY.send(job);
+      } catch (e) {
+        await accountStub(this.env, payer).release(ref).catch(() => {});
+        throw rpcError("internal", `couldn't queue the delivery: ${String((e as Error)?.message ?? e)}`);
+      }
+      await this.recordDelivery(id, { sub: sub.id, transport: d.transport, result: "redelivery queued" });
+      return { queued: true as const, transport: d.transport, cost_micros: apiPrice + d.cost_micros };
+    });
   }
 
   async isAcked(id: string): Promise<boolean> {
@@ -1427,7 +1543,7 @@ export class TopicDO extends DurableObject<Env> {
 }
 
 /** Typed RPC surface (Envelope's index signature defeats the generated Rpc types). */
-export type TopicRpc = Pick<TopicDO, "configure" | "setTransform" | "destroy" | "setAccountTransports" | "setAccountPaused" | "setTier" | "getMeta" | "subscriberCounts" | "setSubscriptions" | "publish" | "checkAuth" | "poll" | "fetch" | "recordDelivery" | "getTrace" | "ack" | "ackAs" | "isAcked" | "markSent" | "wasSent" | "flushLeases" | "closeDevice" | "setChatAccess" | "chatHistory" | "chatMessage" | "chatExport">;
+export type TopicRpc = Pick<TopicDO, "configure" | "setTransform" | "destroy" | "setAccountTransports" | "setAccountPaused" | "setTier" | "getMeta" | "subscriberCounts" | "setSubscriptions" | "publish" | "checkAuth" | "poll" | "fetch" | "recordDelivery" | "deadLetter" | "redeliver" | "getTrace" | "ack" | "ackAs" | "isAcked" | "markSent" | "wasSent" | "flushLeases" | "closeDevice" | "setChatAccess" | "chatHistory" | "chatMessage" | "chatExport">;
 
 export function topicStub(env: Env, topic: string): TopicRpc {
   return env.TOPIC.get(env.TOPIC.idFromName(topic)) as unknown as TopicRpc;

@@ -494,6 +494,9 @@ function syncFormFromPolicy(p) {
   $("polPublishers").value = (p.allowed_publishers ?? []).join(", ");
   $("polReaders").value = (p.allowed_readers ?? []).join(", ");
   $("polEmailSenders").value = (p.email_senders ?? []).join(", ");
+  $("polDeadLetter").value = p.dead_letter ?? "";
+  $("polDeadLetterOn").value = (p.dead_letter_on ?? []).join(", ");
+  $("polDeadLetterCap").value = p.dead_letter_per_hour != null ? String(p.dead_letter_per_hour) : "";
 }
 function syncPolicyFromForm() {
   let base = {};
@@ -538,6 +541,11 @@ function syncPolicyFromForm() {
   setList("allowed_publishers", $("polPublishers").value);
   setList("allowed_readers", $("polReaders").value);
   setList("email_senders", $("polEmailSenders").value);
+  const dl = $("polDeadLetter").value.trim();
+  if (dl) p.dead_letter = dl; else delete p.dead_letter;
+  setList("dead_letter_on", $("polDeadLetterOn").value);
+  const dlCap = $("polDeadLetterCap").value.trim();
+  if (dlCap !== "") p.dead_letter_per_hour = Math.round(Number(dlCap)); else delete p.dead_letter_per_hour;
   $("topicPolicy").value = JSON.stringify(p, null, 2);
 }
 $("polForm").addEventListener("input", syncPolicyFromForm);

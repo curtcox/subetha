@@ -142,11 +142,47 @@ not change any approval policy at DBA; that is a separate change there.
 | Case | What SubEtha does | What the app should show |
 |---|---|---|
 | No funds | the publish or the step is refused (`402`, or `not sent` in the trace) | "could not alert"; never "sent" |
-| Push service failure | step `failed` (a gone subscription is removed); later steps still run | keep waiting for the next step |
+| Push service failure | step `failed` (a gone subscription is removed); later steps still run; a [dead letter](#dead-letters) if the topic has one | keep waiting for the next step |
 | SMS refused or unavailable | `failed` / not planned | never "texted" |
 | Exhausted escalation | `unacknowledged` | "no response": fall back to another way of reaching them |
 | Late acknowledgement after expiry | refused | treat as unacknowledged |
 | Replay of an ack or a publish | no change / `X-Duplicate: 1` | nothing |
+
+## Dead letters
+
+A topic can name a **dead-letter topic**: another topic of yours that receives an event for each
+delivery that can't be made. Set it with `dead_letter` in the topic's
+[policy](tokens.md#topic-policies). Without one, a failed delivery is only in the
+[trace](pricing.md#traces).
+
+| Reason (`dead_letter_on`) | When |
+|---|---|
+| `failed` (default) | A delivery failed for good: a `4xx`, the 5th attempt, or past its `X-Deadline` |
+| `not_sent` | The delivery's payment reservation was refused (usually an empty balance, so the dead letter may be refused too) |
+
+Each dead letter is a thin event that refers to the original rather than copying it:
+
+- **Tags:** `dead-letter`, the reason and the transport, so subscriptions on the dead-letter
+  topic can route by them (`"filter": {"tags_any": ["webhook", "slack"]}`).
+- **Title:** `Delivery failed: webhook` or `Not sent: sms`.
+- **Message:** JSON with `topic`, `id`, `subscription`, `endpoint`, `transport`, `reason`,
+  `error`, `attempts` and `suppressed`.
+
+Each dead letter is a publish charged to you, plus the dead-letter topic's own fan-out. A broken
+endpoint on a busy topic would publish one per message, so at most `dead_letter_per_hour` (default
+60) are sent per subscription each hour. The next one after the cap carries the count held back
+in `suppressed`.
+
+A failure delivering a dead letter is never dead-lettered again. The original message's trace
+records each dead letter (`dead-lettered`, `dead letter suppressed` or `dead letter failed`).
+
+**Replay:** republishing a message with its original id would be dropped as a duplicate, so use
+`POST /v1/redeliver {"topic", "id", "subscription"}`. It queues one new delivery to that
+subscription under the topic's current policy, charged as an API request plus the delivery. It
+needs the original message to still be stored, so give the source topic a `retention_s` that
+covers how long you might take to replay.
+
+<!-- include: samples/curl/dead-letter.sh -->
 
 ## See also
 

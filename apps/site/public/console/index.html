@@ -144,6 +144,11 @@
             <div><label for="polPublishers">Allowed publishers (ids)</label><input id="polPublishers" placeholder="dev_…, acct_…"></div>
             <div><label for="polReaders">Allowed readers (ids)</label><input id="polReaders" placeholder="dev_…, acct_…"></div>
           </div>
+          <div class="row">
+            <div><label for="polDeadLetter">Dead-letter topic</label><input id="polDeadLetter" placeholder="@me/dlq"></div>
+            <div><label for="polDeadLetterOn">Dead-letter on</label><input id="polDeadLetterOn" placeholder="failed (or failed, not_sent)"></div>
+            <div><label for="polDeadLetterCap">Dead letters / hour</label><input id="polDeadLetterCap" type="number" min="1" max="600" step="1" placeholder="60"></div>
+          </div>
           <label for="polEmailSenders">Allowed inbound email senders (comma-separated, * = anyone)</label><input id="polEmailSenders" placeholder="alerts@example.com">
         </fieldset>
         <details>

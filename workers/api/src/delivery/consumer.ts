@@ -86,6 +86,8 @@ export async function processJob(job: DeliveryJob, env: Env): Promise<"delivered
     await topic.recordDelivery(job.message.id!, { sub: job.sub.id, transport: job.sub.transport, result: permanent ? "failed" : "retrying", error: String((e as Error).message ?? e), attempt: job.attempt }).catch(() => {});
     if (permanent) {
       await account.release(job.reservation.ref).catch(() => {});
+      // The owner's dead-letter topic, if the topic has one (never for a dead-letter event itself).
+      if (!job.dl) await topic.deadLetter({ id: job.message.id!, ref: job.reservation.ref, sub: job.sub.id, endpoint: job.sub.endpoint, transport: job.sub.transport, reason: "failed", error: String((e as Error).message ?? e), attempts: job.attempt + 1 }).catch(() => {});
       // At most one endpoint.failed per subscription per hour (the charge is once per event id).
       await stageSiteEvent(env, job.owner, { type: "endpoint.failed", id: `${job.sub.id}${Math.floor(Date.now() / 3_600_000)}`,
         data: { subscription: job.sub.id, endpoint: job.sub.endpoint, transport: job.sub.transport, topic: job.topic } });

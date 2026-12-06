@@ -741,6 +741,7 @@ app.put("/v1/topics/:topic{.+}", async (c) => {
   if (existing && existing.owner !== id) throw new ApiError("forbidden", "topic belongs to another account");
   await refuseChatTopic(c, name, existing);
   if (!existing && (await autoCreateOwnerFor(c.env, id, name)) !== id) throw new ApiError("forbidden", "you can only create topics in your own @handle namespace or secret t_ topics");
+  if (policy.dead_letter !== undefined) await checkDeadLetterTopic(c, id, name, policy.dead_letter);
   const acct = await getAccount(c.env, id);
   const meta: TopicMeta & { tier: string } = { name, owner: id, policy, created_at: existing?.created_at ?? Date.now(), tier: tierFor(PRICES, acct?.topups_12mo_micros ?? 0) };
   await stub.configure(meta, accountTransportsOf(acct));
@@ -771,6 +772,14 @@ app.delete("/v1/topics/:topic{.+}", async (c) => {
   return c.json({ deleted: true });
 });
 
+/** A dead-letter topic (ROUTING_PLAN.md §3): another existing topic of the same owner, not a chat room. */
+async function checkDeadLetterTopic(c: C, owner: string, name: string, target: string) {
+  if (target === name) throw new ApiError("bad_request", "a topic can't be its own dead_letter topic");
+  const meta = await topicStub(c.env, target).getMeta();
+  if (!meta || meta.owner !== owner) throw new ApiError("bad_request", "dead_letter must be an existing topic of yours (create it first)");
+  if (meta.policy.chat) throw new ApiError("bad_request", "dead_letter can't be a chat topic");
+}
+
 /** Chat rooms are managed through /v1/chat (their policy carries the workspace's access rules). */
 async function refuseChatTopic(c: C, name: string, existing: TopicMeta | null) {
   const room = parseChatTopic(name);
@@ -798,6 +807,19 @@ app.post("/v1/ack", async (c) => {
   const known = unwrap(await topicStub(c.env, body.topic).ackAs(body.id, String(body.via ?? "http").slice(0, 16), callerOf(p)));
   if (!known) throw new ApiError("not_found", "no such message on this topic (unknown or expired)");
   return c.json({ acked: true });
+});
+
+/** One new delivery of a stored message to one endpoint subscription (ROUTING_PLAN.md §3, dead-letter replay). */
+app.post("/v1/redeliver", async (c) => {
+  const p = await principal(c);
+  requireAdmin(p);
+  const body = (await c.req.json().catch(() => ({}))) as { topic?: unknown; id?: unknown; subscription?: unknown };
+  if (typeof body.topic !== "string" || !isTopic(body.topic) || typeof body.id !== "string" || !body.id || typeof body.subscription !== "string" || !body.subscription) {
+    throw new ApiError("bad_request", "topic, id and subscription are required");
+  }
+  const r = unwrap(await topicStub(c.env, body.topic).redeliver(body.id.slice(0, 64), body.subscription.slice(0, 64), callerOf(p)));
+  c.header("X-Cost-Micros", String(r.cost_micros));
+  return c.json(r, 202);
 });
 
 registerControlRoutes(app, principal);

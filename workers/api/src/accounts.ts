@@ -1,11 +1,12 @@
 // Account directory (D1) helpers.
 import { memberAccount } from "./member.ts";
-import { HANDLE_RE, TRANSPORTS, ulid, type Transport } from "@subetha/sdk/protocol";
+import { HANDLE_RE, isTopic, TRANSPORTS, ulid, type Transport } from "@subetha/sdk/protocol";
 import { tierFor, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, TopicMeta, TopicPolicy } from "./types.ts";
+import { DEAD_LETTER_REASONS } from "./model.ts";
 import { agentVia } from "./agent-traffic.ts";
 
 const PRICES = prices as unknown as PriceTable;
@@ -179,6 +180,9 @@ export function validatePolicy(p: unknown): TopicPolicy {
     ["allowed_publishers", STRS], ["email_senders", STRS], ["allowed_readers", STRS], ["allow_transports", TRANSPORT_LIST], ["deny_transports", TRANSPORT_LIST],
     ["min_priority", validMinPriority],
     ["quiet_hours", validQuietHours],
+    ["dead_letter", (v) => v === undefined || (typeof v === "string" && isTopic(v))],
+    ["dead_letter_on", (v) => v === undefined || (Array.isArray(v) && v.length > 0 && v.every((r) => (DEAD_LETTER_REASONS as readonly unknown[]).includes(r)))],
+    ["dead_letter_per_hour", (v) => v === undefined || (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 600)],
   ];
   for (const [k, ok] of checks) if (!ok(x[k])) throw new ApiError("bad_request", `invalid policy field: ${k}`);
   const known = new Set(checks.map(([k]) => k));

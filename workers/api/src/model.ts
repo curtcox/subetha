@@ -2,6 +2,11 @@
 // telephony units). No Cloudflare globals here, so apps/site can typecheck against it.
 import type { Transport } from "@subetha/sdk/protocol";
 
+/** `failed`: a delivery failed for good. `not_sent`: its payment reservation was refused. */
+export type DeadLetterReason = "failed" | "not_sent";
+export const DEAD_LETTER_REASONS: readonly DeadLetterReason[] = ["failed", "not_sent"];
+export const DEFAULT_DEAD_LETTER_PER_HOUR = 60;
+
 export interface TopicPolicy {
   /** Anyone may publish (charged to the owner, rate-limited and capped). */
   public_publish?: boolean;
@@ -29,6 +34,12 @@ export interface TopicPolicy {
   email_senders?: string[];
   /** "HH:MM"–"HH:MM" (optional IANA tz, default UTC): paid transports are suppressed. */
   quiet_hours?: { start: string; end: string; tz?: string };
+  /** Topic (same owner) that receives an event when a delivery from this topic can't be made. */
+  dead_letter?: string;
+  /** Which outcomes are dead-lettered (default ["failed"]). */
+  dead_letter_on?: DeadLetterReason[];
+  /** Most dead-letter events per subscription per hour (default 60); the rest are counted. */
+  dead_letter_per_hour?: number;
   /** Chat topics only, set by the workspace (spec/chat.md §2); never by PUT /v1/topics. */
   chat?: { workspace: string; kind: "channel" | "dm" | "member" | "command"; /** Member topics: whose they are. */ member?: string };
 }

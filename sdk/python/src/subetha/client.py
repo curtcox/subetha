@@ -639,6 +639,11 @@ class Client:
     def trace(self, topic: str, message_id: str) -> dict[str, Any]:
         return self._json(self._http.get(f"/v1/traces/{message_id}", params={"topic": topic}))
 
+    def redeliver(self, topic: str, message_id: str, subscription: str) -> dict[str, Any]:
+        """Delivers a stored message to one endpoint subscription again (``POST /v1/redeliver``), the
+        replay for a dead letter. Owner only."""
+        return self._json(self._http.post("/v1/redeliver", json={"topic": topic, "id": message_id, "subscription": subscription}))
+
     def topics(self) -> list[dict[str, Any]]:
         return list(self._json(self._http.get("/v1/topics")).get("topics", []))
 
