@@ -2,7 +2,7 @@
 
 All notable changes to SubEtha are tracked here.
 
-## Unreleased
+## v0.2.0 (2026-12-06)
 
 - **MCP: discovery and a desktop extension** ([MCP_PLAN.md](MCP_PLAN.md) phase 7).
   - `GET /mcp/server-card` serves a server card (experimental server-card extension v1) and `/.well-known/ai-catalog.json` lists it.
