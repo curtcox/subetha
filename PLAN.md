@@ -220,7 +220,7 @@ Numbered as referenced elsewhere in the repository.
 4. **Code sharing with hashbin:** reuse hashbin.org's billing ledger, Clerk integration or docs
    tooling?
 5. **Entity and accounts:** is there a business entity for A2P 10DLC? Apple Developer and
-   Google Cloud accounts probably exist (to confirm); a Twilio account is needed. PUSH_PLAN.md step 3
+   Google Cloud accounts probably exist (to confirm); a Twilio account is needed. PUSH_PLAN.md step 2
    covers creating the Apple and Firebase ones.
 6. **Topic namespace:** global ntfy-style names (`subetha.us/anything`) in addition to `@handle/…`
    and `t_<random>`? Friendlier, but invites squatting.

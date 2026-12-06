@@ -36,8 +36,9 @@ The general recipe for relay-pushed transports:
 Only the topic owner can subscribe endpoints to a topic, because the owner pays for delivery.
 Deliveries are queued, retried with backoff on transient failures (timeouts, 429, 5xx), and
 dropped on permanent ones (4xx, a revoked push token, an unverified endpoint). Every attempt is in
-the message's [trace](pricing.md#traces). `GET /v1/status` shows which transports a deployment
-has configured, and `GET /v1/config` reports `telephony: {sms, voice, whatsapp}`.
+the message's [trace](pricing.md#traces). `GET /v1/status` shows which transports work with the
+operator's credentials (`transports`) and which also work with your own (`byo_transports`: APNs,
+FCM, Telegram, Matrix), and `GET /v1/config` reports `telephony: {sms, voice, whatsapp}`.
 
 Each section below also lists the secrets an operator must set for the transport to work (see
 [`infra/secrets.md`](https://github.com/curtcox/subetha/blob/main/infra/secrets.md) for where to
@@ -120,8 +121,8 @@ your APNs `.p8` key or Firebase service-account JSON via `POST /v1/push/credenti
 are verified with WebCrypto on upload, stored write-only, and never returned by `GET`. The first
 credential of each kind becomes your account default; you can also pin a specific `credential_id`
 when creating or updating an `apns` or `fcm` endpoint (including `sandbox: true` for APNs
-development builds). BYO credentials work even where `GET /v1/status` reports `apns` or `fcm` as
-`false`, since that reports only the operator's own credentials.
+development builds). BYO credentials work wherever `GET /v1/status` lists `apns` or `fcm` in
+`byo_transports`, even when `transports` (the operator's own credentials) says `false`.
 
 > **HTTP/2.** APNs only accepts HTTP/2, and a Worker's outbound `fetch()` isn't guaranteed to
 > negotiate it with `api.push.apple.com`. Run the APNs relay in

@@ -300,6 +300,14 @@ describe("webpush sender", () => {
     expect(tr.ack).toMatchObject({ via: "webpush" });
   });
 
+  it("/v1/status reports APNs and FCM as usable with BYO credentials when the operator has none", async () => {
+    expect(E.APNS_KEY_P8).toBeFalsy();
+    expect(E.FCM_SERVICE_ACCOUNT).toBeFalsy();
+    const st = (await (await SELF.fetch(`${BASE}/v1/status`)).json()) as { transports: Record<string, boolean>; byo_transports: Record<string, boolean> };
+    expect(st.transports).toMatchObject({ apns: false, fcm: false });
+    expect(st.byo_transports).toEqual({ apns: true, fcm: true, telegram: true, matrix: true });
+  });
+
   it("exposes the VAPID public key in /v1/config", async () => {
     const r = (await (await SELF.fetch(`${BASE}/v1/config`)).json()) as Record<string, unknown>;
     expect(r).toHaveProperty("vapid_public_key");

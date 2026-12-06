@@ -227,8 +227,12 @@ app.get("/v1/status", async (c) => {
     lxmf: !!(e.DELIVERY && e.LXMF_GATEWAY_URL),
     meshtastic: !!(e.DELIVERY && e.MESHTASTIC_GATEWAY_URL),
   };
+  // `transports` says what works with the operator's own credentials. These also work with an
+  // account's: a BYO APNs key or Firebase service account (POST /v1/push/credentials), or a
+  // Telegram bot token or Matrix homeserver and token on the endpoint.
+  const byo_transports = { apns: !!e.DELIVERY, fcm: !!e.DELIVERY, telegram: !!e.DELIVERY, matrix: !!e.DELIVERY };
   const ok = d1.ok && kv.ok;
-  return c.json({ ok, environment: e.ENVIRONMENT, components: { d1, kv, queue: { ok: !!e.DELIVERY }, attachments: { ok: !!e.FILES } }, transports, telephony_circuit: circuit ?? null, time: Math.floor(Date.now() / 1000) }, ok ? 200 : 503);
+  return c.json({ ok, environment: e.ENVIRONMENT, components: { d1, kv, queue: { ok: !!e.DELIVERY }, attachments: { ok: !!e.FILES } }, transports, byo_transports, telephony_circuit: circuit ?? null, time: Math.floor(Date.now() / 1000) }, ok ? 200 : 503);
 });
 // `telephony` says which Twilio transports this deployment can send at all (credentials and a
 // sending number configured), so an app never promises a text or call that would be refused.

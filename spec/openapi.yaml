@@ -6678,7 +6678,15 @@ components:
               error: { type: string }
         transports:
           type: object
-          description: Which relay transports are configured (true) on this deployment.
+          description: Which transports work on this deployment with the operator's own credentials (true).
           additionalProperties: { type: boolean }
+        byo_transports:
+          type: object
+          description: "Transports an account can also use with its own credentials, whatever `transports` says: `apns` and `fcm` with a BYO push credential (`POST /v1/push/credentials`), `telegram` with a bot token and `matrix` with a homeserver and access token on the endpoint."
+          properties:
+            apns: { type: boolean }
+            fcm: { type: boolean }
+            telegram: { type: boolean }
+            matrix: { type: boolean }
         telephony_circuit: { type: [string, "null"], description: Set when the SMS/voice circuit breaker has tripped. }
         time: { type: integer }

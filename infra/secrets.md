@@ -3,7 +3,8 @@
 Everything the Worker reads from its environment (`Env` in
 [`workers/api/src/types.ts`](../workers/api/src/types.ts)). Every provider is optional: a Worker
 without Twilio secrets simply has no SMS or voice, and `GET /v1/status` shows which transports are
-configured.
+configured (`transports`), and which accounts can still use with their own credentials
+(`byo_transports`).
 
 - **Bindings** are declared in `workers/api/wrangler.jsonc` (see [`README.md`](README.md)).
 - **Vars** are plain-text `vars` in `wrangler.jsonc`.

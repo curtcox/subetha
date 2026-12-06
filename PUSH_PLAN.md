@@ -26,17 +26,17 @@ each one works end to end in production.
 | Sample apps | None asks for notification permission or registers a token |
 | DBA devices | Register their own `webpush`, `apns` or `fcm` endpoints with `subetha:notify` (`notify.ts`), so apps signed in through DBA need no API token |
 | Web app manifests | Done for the console and chat |
-| `/v1/status` | Reports only the operator's credentials; BYO pushes work even when it says `false` (documented in docs/transports.md) |
+| `/v1/status` | `transports` reports the operator's credentials; `byo_transports` says APNs and FCM also work with an account's own |
 
 ## Steps
 
-What's left of steps 1 and 2 (the real-device Web Push checks, and the optional status split)
-needs no Apple or Google account; steps 4–6 need the accounts from step 3. Do every step in
+What's left of step 1 (the real-device Web Push checks) needs no Apple or Google account;
+steps 3–5 need the accounts from step 2. Do every step in
 staging before production, with separate keys for each environment.
 
 ### 1. Web Push
 
-Steps 1–4 are done.
+Items 1–4 are done; 5 and 6 are checks on real devices.
 
 1. Keys: one pair per environment, made with `node workers/api/scripts/vapid-keys.mjs`. The
    owner keeps the copies (GitHub secrets can't be read back). Never rotate them: rotating breaks
@@ -63,12 +63,7 @@ Steps 1–4 are done.
 6. Check the same flow for a static web app through the DBA frame (`subetha:notify`), and for a
    chat member's inbox routed to Web Push (`docs/chat-operations.md`'s launch checklist).
 
-### 2. Code gaps (no accounts needed)
-
-1. **Status (optional):** report BYO-capable transports in `/v1/status` separately from the
-   operator's credentials (docs/transports.md explains the difference for now).
-
-### 3. Accounts and credentials
+### 2. Accounts and credentials
 
 These steps are written for someone starting from nothing. Skip what already exists.
 
@@ -96,7 +91,7 @@ These steps are written for someone starting from nothing. Skip what already exi
    role "Firebase Cloud Messaging API Admin".
 4. Set `FCM_SERVICE_ACCOUNT` (the whole JSON) in each GitHub Environment.
 
-### 4. Sample apps register for push
+### 3. Sample apps register for push
 
 | Sample | Work |
 |---|---|
@@ -114,7 +109,7 @@ the push setup when the files are absent. Debug builds from Xcode get **sandbox*
 operator's APNs credentials always send to production. So test the operator path with a
 TestFlight or ad hoc build, and test sandbox with a BYO credential that has `sandbox: true`.
 
-### 5. APNs transport
+### 4. APNs transport
 
 1. In staging, with no `APNS_ENDPOINT` set, send to a real device token
    (`POST /v1/endpoints/{id}/test`). If the trace shows the push accepted (`apns_id` in the
@@ -128,7 +123,7 @@ TestFlight or ad hoc build, and test sandbox with a BYO credential that has `san
 4. Add the relay's monthly cost to `pricing/fixed-costs.yaml` and regenerate the price table.
    Monitor its `/health`, for example from `nightly.yml` or the status page.
 
-### 6. Acceptance in production
+### 5. Acceptance in production
 
 For each transport, using the operator's credentials and then a BYO credential:
 - A publish arrives on a real device. The trace shows the attempt and its cost, and the ack stops

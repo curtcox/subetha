@@ -49,7 +49,8 @@
       $("components").innerHTML = Object.entries(s.components).map(([k, c]) => `<tr><td>${esc(NAMES[k] ?? k)}</td><td>${c.ok ? badge("ok", "Operational") : badge("bad", c.error ? "Failing" : "Not configured")}</td><td class="num muted">${c.ms != null ? `${c.ms} ms` : ""}</td></tr>`).join("");
       $("transports").innerHTML = Object.entries(s.transports).map(([k, on]) => {
         const paused = (k === "sms" || k === "voice") && s.telephony_circuit;
-        return `<tr><td>${esc(TNAMES[k] ?? k)}</td><td>${on ? badge("ok", "Available") : paused ? badge("bad", "Paused (spend circuit breaker)") : badge("off", "Not enabled")}</td></tr>`;
+        const byo = !on && s.byo_transports?.[k];
+        return `<tr><td>${esc(TNAMES[k] ?? k)}</td><td>${on ? badge("ok", "Available") : paused ? badge("bad", "Paused (spend circuit breaker)") : byo ? badge("ok", "With your own credentials") : badge("off", "Not enabled")}</td></tr>`;
       }).join("");
     }
     $("checked").textContent = `Last checked ${new Date().toLocaleTimeString()}. Refreshes every 30 seconds.`;
