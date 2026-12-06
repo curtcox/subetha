@@ -395,6 +395,33 @@ function rememberRecentMessage(m) {
   sel.innerHTML = `<option value="">Pick a recent message…</option>` + recentMessages.map((x) => `<option value="${esc(x.topic)}|${esc(x.id)}">${esc(x.label)}</option>`).join("");
 }
 
+/** A dead-letter event's JSON body (ROUTING_PLAN.md §3), or null for any other message. */
+function deadLetterBody(m) {
+  if (m.enc || !m.tags?.includes("dead-letter") || m.content_type !== "application/json") return null;
+  try {
+    const b = JSON.parse(m.message);
+    return b && typeof b.topic === "string" && typeof b.id === "string" ? b : null;
+  } catch { return null; }
+}
+const DEAD_REASON = { failed: "failed for good", not_sent: "couldn't be sent", unacknowledged: "escalation ran out with no acknowledgement" };
+function deadLetterHtml(m, b) {
+  const small = (attrs, label) => `<button type="button" class="secondary" style="padding:1px 6px;font-size:12px" ${attrs}>${esc(label)}</button>`;
+  const facts = [
+    b.transport ? `<code>${esc(b.transport)}</code>` : "",
+    b.subscription ? `subscription <code>${esc(b.subscription)}</code>` : "",
+    b.attempts !== undefined ? `${esc(b.attempts)} attempt${b.attempts === 1 ? "" : "s"}` : "",
+    b.steps !== undefined ? `${esc(b.delivered ?? 0)} of ${esc(b.steps)} steps reached someone` : "",
+    b.suppressed ? `<span class="bad">${esc(b.suppressed)} more suppressed by the hourly cap</span>` : "",
+  ].filter(Boolean).join(" · ");
+  const buttons = [
+    small(`data-original-topic="${esc(b.topic)}" data-original-id="${esc(b.id)}"`, "Trace original"),
+    b.subscription ? small(`data-redeliver-topic="${esc(b.topic)}" data-redeliver-id="${esc(b.id)}" data-redeliver-sub="${esc(b.subscription)}"`, "Redeliver") : "",
+  ].join(" ");
+  return `<b>${esc(m.title ?? "Dead letter")}</b> <span class="bad">${esc(DEAD_REASON[b.reason] ?? b.reason ?? "")}</span><br>`
+    + `<code>${esc(b.topic)}</code> message <code>${esc(b.id)}</code>${facts ? ` · ${facts}` : ""}`
+    + `${b.error ? `<br><span class="muted">${esc(b.error)}</span>` : ""}<br>${buttons}`;
+}
+
 function renderInboxItem(m) {
   rememberRecentMessage(m);
   const li = document.createElement("li");
@@ -402,7 +429,8 @@ function renderInboxItem(m) {
   const sender = m.sender ? ` · <code title="${esc(m.sender)}">${esc(m.sender.slice(0, 12))}…</code>` : "";
   const traceBtn = m.id ? ` <button type="button" class="secondary" style="padding:1px 6px;font-size:12px" data-trace-topic="${esc(m.topic)}" data-trace-id="${esc(m.id)}">Trace</button>` : "";
   const msgHtml = m.content_type === "text/markdown" ? renderMarkdown(m.message) : esc(m.message);
-  const body = m.enc ? `<span class="muted">🔒 Encrypted with key <code>${esc(m.enc.kid)}</code>, which isn't in this browser (Topics → End-to-end encryption keys).</span>` : `${m.title ? `<b>${esc(m.title)}</b> ` : ""}${msgHtml}`;
+  const dead = deadLetterBody(m);
+  const body = dead ? deadLetterHtml(m, dead) : m.enc ? `<span class="muted">🔒 Encrypted with key <code>${esc(m.enc.kid)}</code>, which isn't in this browser (Topics → End-to-end encryption keys).</span>` : `${m.title ? `<b>${esc(m.title)}</b> ` : ""}${msgHtml}`;
   const extras = [];
   const clickUrl = !m.enc && safeHref(m.click);
   if (clickUrl) extras.push(`<a href="${esc(clickUrl)}" target="_blank" rel="noopener noreferrer">${esc(clickUrl)}</a>`);
@@ -420,6 +448,8 @@ function renderInboxItem(m) {
     extras.push(links.join(" "));
   }
   li.innerHTML = `<span class="muted">${new Date(m.time * 1000).toLocaleTimeString()} ${esc(m.topic)} p${m.priority ?? 3}${tags}${sender}</span>${traceBtn}<br>${body}${extras.length ? `<br><small>${extras.join(" · ")}</small>` : ""}`;
+  li.querySelectorAll("[data-redeliver-sub]").forEach((b) => b.addEventListener("click", () => void redeliverWith(b, b.dataset.redeliverTopic, b.dataset.redeliverId, b.dataset.redeliverSub)));
+  li.querySelectorAll("[data-original-id]").forEach((b) => b.addEventListener("click", () => openTrace(b.dataset.originalTopic, b.dataset.originalId)));
   li.querySelector("[data-trace-id]")?.addEventListener("click", (ev) => {
     const btn = ev.currentTarget;
     $("traceTopic").value = btn.dataset.traceTopic;
@@ -892,6 +922,38 @@ $("traceBtn").onclick = async () => {
   try { out.innerHTML = renderTrace(await client.trace($("traceTopic").value.trim(), $("traceId").value.trim())); }
   catch (e) { out.innerHTML = `<p class="bad">${esc(e.code ?? "error")}: ${esc(e.message)}</p>`; }
 };
+/** Show another message's trace (a forward's target or source, a dead letter, a dead letter's original). */
+function openTrace(topic, id) {
+  $("traceTopic").value = topic;
+  $("traceId").value = id;
+  showTab("traces");
+  $("traceBtn").click();
+}
+/** POST /v1/redeliver for one subscription, after a confirm (it's charged); the button shows the outcome. */
+async function redeliverWith(button, topic, id, subscription) {
+  if (!confirm(`Deliver message ${id} on ${topic} to ${subscription} again? It's charged as an API request plus the delivery.`)) return false;
+  button.disabled = true;
+  try {
+    const r = await client.redeliver(topic, id, subscription);
+    button.textContent = `Queued (${r.transport}, $${(r.cost_micros / 1e6).toFixed(6)})`;
+    return true;
+  } catch (e) {
+    button.disabled = false;
+    button.textContent = "Redeliver";
+    alert(`${e.code ?? "error"}: ${e.message}`);
+    return false;
+  }
+}
+$("traceOut").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  if (b.dataset.traceId) openTrace(b.dataset.traceTopic, b.dataset.traceId);
+  else if (b.dataset.redeliver) {
+    const topic = $("traceTopic").value.trim(), id = $("traceId").value.trim();
+    // Re-read the trace so the new "redelivery queued" event shows.
+    if (await redeliverWith(b, topic, id, b.dataset.redeliver)) setTimeout(() => $("traceBtn").click(), 800);
+  }
+});
 
 // ---------- endpoints, subscriptions, Slack ----------
 const when = (ms) => (ms ? new Date(ms).toLocaleString() : "");

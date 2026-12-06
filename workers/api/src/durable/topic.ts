@@ -1143,6 +1143,12 @@ export class TopicDO extends DurableObject<Env> {
       const r = await accountStub(this.env, payer).reserve(d.cost_micros, ref, null, {}, PAID_PHONE.has(d.transport) ? "telephony" : null, d.sku ? `sku=${d.sku}` : undefined);
       if (!r.ok) throw rpcError(r.code === "insufficient_balance" ? "insufficient_balance" : "spend_cap_exceeded", `the delivery couldn't be paid for: ${r.code}`);
       const job: DeliveryJob = { topic: meta.name, owner: payer, message: env, sub: { ...sub, after_s: 0 }, reservation: { ref, micros: d.cost_micros }, attempt: 0, sku: d.sku, mode: "any" };
+      // A forward keeps the depth the message arrived with, so a redelivery can't reset the chain.
+      if (d.transport === "topic") {
+        const t = this.sql.exec<{ json: string }>("SELECT json FROM traces WHERE id = ?", id.toUpperCase()).toArray()[0];
+        const depth = t ? ((JSON.parse(t.json) as TraceRecord).forwarded as { depth?: number } | undefined)?.depth ?? 0 : 0;
+        job.fwd = { depth, route: { mode: "any", maxCost: null, deny: [], allow: null } };
+      }
       try {
         await this.env.DELIVERY.send(job);
       } catch (e) {

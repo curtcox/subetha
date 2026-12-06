@@ -43,4 +43,45 @@ describe("trace viewer", () => {
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;");
   });
+
+  it("shows the delivery state, forwards, dead letters and a Redeliver button on the last failure", () => {
+    const html: string = renderTrace({
+      id: "01JD0000000000000000000003",
+      published: 1763750000000,
+      publisher: "acct_1",
+      cost_micros: { publish: 0, live: 0, queued: 10, retention_nanos: 0 },
+      forwarded: { from: "@me/orders", depth: 1 },
+      delivery: { state: "undelivered" },
+      plan: [{ subscriber: "sub_hook", transport: "webhook", sku: "deliver_webhook", cost_micros: 5, after_s: 0 }],
+      events: [
+        { at: 1, sub: "sub_fwd", transport: "topic", result: "delivered", detail: { topic: "@me/all", depth: 2, duplicate: true } },
+        { at: 2, sub: "sub_hook", transport: "webhook", result: "failed", error: "HTTP 410" },
+        { at: 3, sub: "sub_hook", result: "dead-lettered", topic: "@me/dlq", message: "01JD0000000000000000000009" },
+        { at: 4, sub: "sub_hook", transport: "webhook", result: "redelivery queued" },
+      ],
+    });
+    expect(html).toContain('class="bad" title="every step ran and none reached anyone">undelivered');
+    expect(html).toContain("Forwarded from <code>@me/orders</code> (forward 1 of 4)");
+    expect(html).toContain('data-trace-topic="@me/orders" data-trace-id="01JD0000000000000000000003"');
+    expect(html).toContain("→ <code>@me/all</code> (forward 2 of 4) · already there");
+    expect(html).toContain('data-trace-topic="@me/dlq" data-trace-id="01JD0000000000000000000009"');
+    // Notes aren't failures; the failure is.
+    expect(html).toContain('<td class="">dead-lettered</td>');
+    expect(html).toContain('<td class="">redelivery queued</td>');
+    expect(html).toContain('<td class="bad">failed</td>');
+    // One Redeliver button for sub_hook, on its last failure (the dead-lettered row).
+    expect(html.match(/data-redeliver="sub_hook"/g)).toHaveLength(1);
+    expect(html).not.toContain('data-redeliver="sub_fwd"');
+  });
+
+  it("offers no Redeliver once a later attempt delivered", () => {
+    const html: string = renderTrace({
+      id: "01JD0000000000000000000004", published: 1, cost_micros: {}, plan: [],
+      events: [
+        { at: 1, sub: "sub_hook", transport: "webhook", result: "failed" },
+        { at: 2, sub: "sub_hook", transport: "webhook", result: "delivered" },
+      ],
+    });
+    expect(html).not.toContain("data-redeliver");
+  });
 });
