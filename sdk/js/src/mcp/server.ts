@@ -13,7 +13,7 @@
 //   (elicitation, tasks) are offered to modern clients only.
 
 /** The version SubEtha's MCP servers report in serverInfo; bumped with each phase of MCP_PLAN.md. */
-export const SUBETHA_MCP_VERSION = "0.2.0";
+export const SUBETHA_MCP_VERSION = "0.7.0";
 
 export const MODERN_VERSIONS = ["2026-07-28"] as const;
 export const LEGACY_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;

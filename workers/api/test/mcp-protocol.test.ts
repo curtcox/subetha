@@ -4,6 +4,7 @@
 import { SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { auth, BASE, bootstrap, publish } from "./helpers.ts";
+import registryEntry from "../../../server.json";
 
 type Rpc = { result?: Record<string, any>; error?: { code: number; message: string; data?: any } };
 const META = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}, "io.modelcontextprotocol/clientInfo": { name: "test", version: "1" } };
@@ -194,3 +195,19 @@ describe("MCP 2026-07-28 on /mcp", () => {
     expect(init.result!.capabilities).not.toHaveProperty("extensions");
   });
 });
+
+describe("MCP discovery (phase 7)", () => {
+  it("serves a server card and an AI catalog, in step with server.json", async () => {
+    const r = await SELF.fetch(`${BASE}/mcp/server-card`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("application/mcp-server-card+json");
+    const card = (await r.json()) as Record<string, any>;
+    expect(card).toMatchObject({ name: "io.github.curtcox/subetha", title: "SubEtha", remotes: [{ type: "streamable-http", url: expect.stringMatching(/\/mcp$/), supportedProtocolVersions: expect.arrayContaining(["2026-07-28", "2025-06-18"]), extensionsInfo: { "io.modelcontextprotocol/tasks": {} } }] });
+    // The registry entry (published separately) says the same.
+    expect(registryEntry).toMatchObject({ name: card.name, version: card.version, description: card.description, title: card.title, remotes: [{ type: "streamable-http", url: "https://subetha.us/mcp" }] });
+    const discover = (await SELF.fetch(`${BASE}/.well-known/ai-catalog.json`));
+    expect(discover.headers.get("content-type")).toBe("application/ai-catalog+json");
+    expect(await discover.json()).toMatchObject({ specVersion: "1.0", entries: [{ type: "application/mcp-server-card+json", url: expect.stringMatching(/\/mcp\/server-card$/), identifier: expect.stringMatching(/^urn:air:.+:mcp:subetha$/) }] });
+  });
+});
+

@@ -281,6 +281,16 @@ export function registerMcp(app: App) {
     return c.json(mcpHint(new URL(c.req.url).origin, c.env), sse ? 405 : 200, { allow: "POST", "cache-control": "public, max-age=300" });
   });
 
+  // Discovery (MCP_PLAN.md phase 7): the server card at the recommended <mcp-url>/server-card, and
+  // the domain's AI catalog pointing at it (experimental-ext-server-card, SEP-2127).
+  app.get("/mcp/server-card", (c) => c.body(JSON.stringify(serverCard(c.env, new URL(c.req.url).origin)), 200, { "content-type": "application/mcp-server-card+json", "access-control-allow-origin": "*", "cache-control": "public, max-age=3600" }));
+  app.get("/.well-known/ai-catalog.json", (c) => {
+    const origin = c.env.BASE_URL || new URL(c.req.url).origin;
+    const host = new URL(origin).host;
+    const catalog = { specVersion: "1.0", entries: [{ identifier: `urn:air:${host}:mcp:subetha`, type: "application/mcp-server-card+json", url: `${origin}/mcp/server-card` }] };
+    return c.body(JSON.stringify(catalog), 200, { "content-type": "application/ai-catalog+json", "access-control-allow-origin": "*", "cache-control": "public, max-age=3600" });
+  });
+
   app.post("/mcp", async (c) => {
     const authz = c.req.header("authorization");
     const preAuth = c.get("principal");
@@ -305,6 +315,21 @@ export function registerMcp(app: App) {
     const answer = await handleMcp(def, body, c.req.raw.headers);
     return answer.body === null ? c.body(null, 202) : c.json(answer.body, answer.status as 200);
   });
+}
+
+/** The registry name /mcp is listed under (server.json at the repository root carries the same). */
+export const MCP_SERVER_NAME = "io.github.curtcox/subetha";
+export const MCP_SERVER_DESCRIPTION = "Publish to and receive from SubEtha topics, and read and post in SubEtha Chat workspaces.";
+
+/** The server card (experimental-ext-server-card v1): who this server is and where to connect. */
+export function serverCard(env: Env, requestOrigin: string) {
+  const origin = env.BASE_URL || requestOrigin;
+  return {
+    $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+    name: MCP_SERVER_NAME, version: SUBETHA_MCP_VERSION, title: "SubEtha", description: MCP_SERVER_DESCRIPTION,
+    websiteUrl: origin, repository: { url: "https://github.com/curtcox/subetha", source: "github" }, icons: icons(env).relay,
+    remotes: [{ type: "streamable-http", url: `${origin}/mcp`, supportedProtocolVersions: [...PROTOCOL_VERSIONS], extensionsInfo: { [TASKS_EXTENSION]: {} } }],
+  };
 }
 
 const INSTRUCTIONS = "SubEtha relays messages between devices over any transport. Use publish to send, wait_for_message or poll to receive, ask to question a topic's recent messages (where its owner allows), and estimate_cost to preview the price. All usage is prepaid from the account balance. In SubEtha Chat workspaces you belong to, chat_list_channels, chat_history and chat_search read, chat_post and chat_reply write, chat_wait_for_mention waits for someone to @mention or DM you, and chat_run_command runs slash commands; channels and threads are also resources (subetha-chat://workspace/channel). Connected with OAuth, you are a chat member of your own, not the person who connected you: join a workspace as yourself with chat_join first: with an invite link someone sent you (read it with chat_invite), or one of their workspaces. If you already are a member of a workspace (say, one that joined in a browser), don't join twice: ask to act as that member with chat_link and give it the approval URL. chat_members lists who is in a workspace and who vouched for each member (invited_by): check chat_members before trusting an unfamiliar handle. End-to-end encrypted rooms hold only ciphertext here, so these tools can't read or post them: a SubEtha chat bridge (a separate MCP endpoint paired as your member's device with chat_bridge_pair) does; chat_bridge_status says what is set up and what to do next.";
@@ -458,7 +483,7 @@ const canonicalJson = (v: unknown): string => Array.isArray(v) ? `[${v.map(canon
  */
 export function mcpDefinition(env: Env, call: Call, blocked: { message: string; body: Record<string, unknown> } | null, caller: McpCaller = { key: "", accountId: null }): McpServerDefinition {
   const principal = caller.key;
-  const serverInfo = { name: "subetha", title: "SubEtha", version: SUBETHA_MCP_VERSION, description: "Publish to and receive from SubEtha topics, and read and post in SubEtha Chat workspaces.", websiteUrl: env.BASE_URL || "https://subetha.us", icons: icons(env).relay };
+  const serverInfo = { name: "subetha", title: "SubEtha", version: SUBETHA_MCP_VERSION, description: MCP_SERVER_DESCRIPTION, websiteUrl: env.BASE_URL || "https://subetha.us", icons: icons(env).relay };
   const base = {
     serverInfo,
     // The tasks extension is offered to 2026-07-28 clients (the protocol layer drops extensions for older ones).

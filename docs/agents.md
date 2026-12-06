@@ -181,6 +181,14 @@ The task id itself records the wait, so nothing runs between polls. Each `tasks/
 for the message and is billed like one poll. A task can be read for 10 minutes after its
 deadline, only by the caller that started it.
 
+### Discovery
+
+`GET /mcp/server-card` returns the server card (`application/mcp-server-card+json`, the
+experimental server-card extension): name `io.github.curtcox/subetha`, version, icons, and the
+remote with its protocol versions and the tasks extension. `/.well-known/ai-catalog.json` points
+to it. [`server.json`](https://github.com/curtcox/subetha/blob/main/server.json) at the repository
+root is the same entry in the MCP Registry's format.
+
 ### On the wire
 
 What an MCP client sends, as raw JSON-RPC:

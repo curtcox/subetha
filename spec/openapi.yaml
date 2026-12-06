@@ -2344,6 +2344,49 @@ paths:
                   bearer_methods_supported: { type: array, items: { type: string } }
                   resource_documentation: { type: string, format: uri }
 
+  /mcp/server-card:
+    get:
+      tags: [mcp]
+      operationId: mcpServerCard
+      summary: The MCP server card for /mcp (experimental server-card extension v1)
+      description: Who the server is and where to connect, for discovery before connecting. The same entry is in server.json, in the MCP Registry's format.
+      security: []
+      responses:
+        "200":
+          description: The server card.
+          content:
+            application/mcp-server-card+json:
+              schema:
+                type: object
+                required: [$schema, name, version, description]
+                properties:
+                  $schema: { type: string, format: uri }
+                  name: { type: string, description: "io.github.curtcox/subetha" }
+                  version: { type: string }
+                  title: { type: string }
+                  description: { type: string }
+                  websiteUrl: { type: string, format: uri }
+                  repository: { type: object }
+                  icons: { type: array, items: { type: object } }
+                  remotes: { type: array, items: { type: object }, description: "The streamable-http endpoint, its supported protocol versions and extensions." }
+
+  /.well-known/ai-catalog.json:
+    get:
+      tags: [mcp]
+      operationId: aiCatalog
+      summary: AI catalog listing this domain's MCP server card
+      security: []
+      responses:
+        "200":
+          description: The catalog.
+          content:
+            application/ai-catalog+json:
+              schema:
+                type: object
+                properties:
+                  specVersion: { type: string }
+                  entries: { type: array, items: { type: object, properties: { identifier: { type: string }, type: { type: string }, url: { type: string, format: uri } } } }
+
   # ------------------------------------------------------------------ attachments
   /file/{id}/{name}:
     get:

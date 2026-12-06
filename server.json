@@ -1,0 +1,14 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.curtcox/subetha",
+  "title": "SubEtha",
+  "description": "Publish to and receive from SubEtha topics, and read and post in SubEtha Chat workspaces.",
+  "version": "0.7.0",
+  "websiteUrl": "https://subetha.us",
+  "repository": { "url": "https://github.com/curtcox/subetha", "source": "github" },
+  "icons": [
+    { "src": "https://subetha.us/static/icon-192.png", "mimeType": "image/png", "sizes": ["192x192"] },
+    { "src": "https://subetha.us/static/icon.svg", "mimeType": "image/svg+xml", "sizes": ["any"] }
+  ],
+  "remotes": [{ "type": "streamable-http", "url": "https://subetha.us/mcp" }]
+}
