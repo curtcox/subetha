@@ -7,7 +7,8 @@ import { elicitationModes, handleMcp, inputRequired, inputResponse, McpError, MC
 import { hmacSha256Hex, sha256Hex } from "./crypto.ts";
 import { unlinkedConnector } from "./mcp-unlinked.ts";
 import type { Env, Principal } from "./types.ts";
-import { CHAT_RESOURCE_TEMPLATES, CHAT_TOOLS, chatLink, commandTools, isChatTool, listChatResources, readChatResource, runChatTool, waitOn } from "./mcp-chat.ts";
+import { CHAT_RESOURCE_TEMPLATES, CHAT_TOOLS, chatLink, commandTools, isChatTool, listChatResources, mentionAccepts, mentionAnswer, readChatResource, runChatTool, waitOn } from "./mcp-chat.ts";
+import { cancelTask, clientHasTasks, getTask, requireTasks, startTask, TASK_TOOLS, TASK_WAIT_INLINE_MAX_S, TASKS_EXTENSION, updateTask, type TaskDeps } from "./mcp-tasks.ts";
 import { COMMAND_OUTPUT, OUTPUT_SCHEMAS, structured } from "./mcp-schemas.ts";
 import { listTopicResources, readTopicResource, TOPIC_RESOURCE_TEMPLATES, TOPIC_SCHEME, topicUri } from "./mcp-topics.ts";
 
@@ -58,7 +59,7 @@ export const TOOLS = [
     scope: "subscribe",
     thirdParty: ["message", "title", "attachment"],
     description: "Long-poll: wait up to timeout_s seconds for the next message on a topic (after `since`, default now). Returns the message or {timeout:true}.",
-    inputSchema: { type: "object", required: ["topic"], properties: { topic: topicProp, since: { type: "string" }, priority: { type: "string", description: "e.g. 4,5" }, tags: { type: "string" }, timeout_s: { type: "integer", minimum: 1, maximum: 50, default: 25 } } },
+    inputSchema: { type: "object", required: ["topic"], properties: { topic: topicProp, since: { type: "string" }, priority: { type: "string", description: "e.g. 4,5" }, tags: { type: "string" }, timeout_s: { type: "integer", minimum: 1, maximum: 3600, default: 25, description: "Up to 50, or up to 3600 for clients with the MCP tasks extension (the wait becomes a task)" } } },
   },
   {
     name: "ask",
@@ -457,7 +458,8 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
   const serverInfo = { name: "subetha", title: "SubEtha", version: SUBETHA_MCP_VERSION, description: "Publish to and receive from SubEtha topics, and read and post in SubEtha Chat workspaces.", websiteUrl: env.BASE_URL || "https://subetha.us", icons: icons(env).relay };
   const base = {
     serverInfo,
-    capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
+    // The tasks extension is offered to 2026-07-28 clients (the protocol layer drops extensions for older ones).
+    capabilities: { tools: { listChanged: false }, resources: { listChanged: false }, extensions: { [TASKS_EXTENSION]: {} } },
     instructions: (blocked ? `Not ready yet: ${blocked.message} Until then every tool call answers with these steps; tell the user. ` : "") + INSTRUCTIONS,
     // Lists depend on who asks (registered commands, channels): private. Templates don't.
     cache: {
@@ -488,9 +490,27 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
       },
     };
   }
+  const taskDeps = async (): Promise<TaskDeps | null> => {
+    const secret = await stateSecret(env);
+    return secret ? {
+      env, call, caller: principal, secret,
+      finish: async (tool, args, found) => tool === "wait_for_message" ? { message: found } : found ? mentionAnswer(call, String(args.workspace ?? ""), found) : { timeout: true },
+      result: (data, isError) => toolResult(data, isError),
+      accepts: (tool, args, m) => tool === "wait_for_message" || mentionAccepts(args, m),
+    } : null;
+  };
+  const withTasks = async <T>(ctx: McpContext, taskId: unknown, run: (d: TaskDeps) => Promise<T>): Promise<T> => {
+    requireTasks(ctx);
+    const d = await taskDeps();
+    if (!d) throw new McpError(MCP_ERRORS.invalidParams, "unknown or expired task", { taskId });
+    return run(d);
+  };
   return {
     ...base,
     methods: {
+      "tasks/get": (p, ctx) => withTasks(ctx, p.taskId, (d) => getTask(d, p.taskId)),
+      "tasks/cancel": (p, ctx) => withTasks(ctx, p.taskId, (d) => cancelTask(d, p.taskId)),
+      "tasks/update": (p, ctx) => withTasks(ctx, p.taskId, (d) => updateTask(d, p.taskId)),
       "tools/list": async (p) => {
         const commands = (await commandTools(call)).map((t) => ({ ...(t as object), icons: icons(env).chat, outputSchema: COMMAND_OUTPUT }));
         const { items, nextCursor } = page([...listedTools(env), ...commands], p.cursor);
@@ -523,6 +543,18 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
             return toolResult({ dry_run: true, operation: String(quote.operation ?? name), price_microdollars: price }, false);
           } catch (e) {
             return toolResult((e as Error).message, true);
+          }
+        }
+        // A wait longer than a request can hold, from a client with the tasks extension: a task.
+        if (TASK_TOOLS.has(name) && Number(args.timeout_s) > TASK_WAIT_INLINE_MAX_S && clientHasTasks(ctx)) {
+          if (name === "wait_for_message" && !String(args.topic ?? "").split(",").every(isTopic)) return toolResult("invalid topic", true);
+          const d = await taskDeps();
+          if (d) {
+            try {
+              return await startTask(d, name, args);
+            } catch (e) {
+              return toolResult((e as Error).message, true);
+            }
           }
         }
         const el = await elicitor(await stateSecret(env), principal, p, ctx);

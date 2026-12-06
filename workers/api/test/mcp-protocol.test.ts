@@ -2,12 +2,12 @@
 // initialize-based versions (MCP_PLAN.md phase 2). The protocol layer itself is unit-tested in
 // sdk/js/test/mcp-server.test.ts; this checks it end to end through the Worker.
 import { SELF } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { auth, BASE, bootstrap, publish } from "./helpers.ts";
 
 type Rpc = { result?: Record<string, any>; error?: { code: number; message: string; data?: any } };
 const META = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}, "io.modelcontextprotocol/clientInfo": { name: "test", version: "1" } };
-const NAMED: Record<string, string> = { "tools/call": "name", "resources/read": "uri", "prompts/get": "name" };
+const NAMED: Record<string, string> = { "tools/call": "name", "resources/read": "uri", "prompts/get": "name", "tasks/get": "taskId", "tasks/cancel": "taskId", "tasks/update": "taskId" };
 
 /** A 2026-07-28 request: _meta in the body and the matching headers (unless `headers` overrides them). */
 async function modern(token: string, method: string, params: Record<string, unknown> = {}, headers: Record<string, string> = {}, caps: Record<string, unknown> = {}) {
@@ -21,6 +21,8 @@ async function modern(token: string, method: string, params: Record<string, unkn
 }
 
 describe("MCP 2026-07-28 on /mcp", () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
   it("answers server/discover and stateless calls with resultType, cache hints and serverInfo", async () => {
     const a = await bootstrap("mcpmodern");
     const discover = await modern(a.token, "server/discover");
@@ -134,11 +136,50 @@ describe("MCP 2026-07-28 on /mcp", () => {
     expect((await modern(a.token, "tools/call", msg)).body.result).toMatchObject({ resultType: "complete", isError: true });
   });
 
+  it("turns long waits into tasks for clients with the tasks extension (phase 5)", async () => {
+    const a = await bootstrap("mcpfive", 2);
+    const TASKS = { extensions: { "io.modelcontextprotocol/tasks": {} } };
+    const discover = await modern(a.token, "server/discover", {}, {}, TASKS);
+    expect(discover.body.result!.capabilities.extensions).toEqual({ "io.modelcontextprotocol/tasks": {} });
+    const wait = (args: Record<string, unknown>) => modern(a.token, "tools/call", { name: "wait_for_message", arguments: args }, {}, TASKS);
+    const t = (await wait({ topic: "@mcpfive/x", timeout_s: 600 })).body.result!;
+    expect(t).toMatchObject({ resultType: "task", taskId: expect.stringMatching(/^tsk_/), status: "working", pollIntervalMs: expect.any(Number), ttlMs: expect.any(Number), createdAt: expect.any(String), lastUpdatedAt: expect.any(String) });
+    const get = (id: string, token = a.token, caps: Record<string, unknown> = TASKS) => modern(token, "tasks/get", { taskId: id }, {}, caps);
+    expect((await get(t.taskId)).body.result).toMatchObject({ resultType: "complete", taskId: t.taskId, status: "working" });
+    expect((await publish("@mcpfive/x", "worth the wait", auth(a.token))).status).toBe(200);
+    const done = (await get(t.taskId)).body.result!;
+    expect(done).toMatchObject({ resultType: "complete", status: "completed", result: { isError: false, structuredContent: { message: { message: "worth the wait" } } } });
+    expect(done).not.toHaveProperty("pollIntervalMs");
+    // A since in the past that already has a match answers at once, without a task.
+    expect((await wait({ topic: "@mcpfive/x", since: "all", timeout_s: 600 })).body.result).toMatchObject({ resultType: "complete", structuredContent: { message: { message: "worth the wait" } } });
+
+    // Deadlines, cancellation, other callers, clients without the extension, and input.
+    const late = (await wait({ topic: "@mcpfive/y", timeout_s: 60 })).body.result!;
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 61_000);
+    expect((await get(late.taskId)).body.result).toMatchObject({ status: "completed", result: { structuredContent: { timeout: true } } });
+    vi.spyOn(Date, "now").mockReturnValue(now + 61_000 + 11 * 60_000);
+    expect((await get(late.taskId)).body.error).toMatchObject({ code: -32602 });
+    vi.restoreAllMocks();
+    const c = (await wait({ topic: "@mcpfive/z", timeout_s: 600 })).body.result!;
+    const b = await bootstrap("mcpfiveb", 1);
+    expect((await get(c.taskId, b.token)).body.error).toMatchObject({ code: -32602 });
+    const noExt = await get(c.taskId, a.token, {});
+    expect([noExt.status, noExt.body.error?.code]).toEqual([400, -32021]);
+    expect((await modern(a.token, "tasks/update", { taskId: c.taskId, inputResponses: {} }, {}, TASKS)).body.error).toMatchObject({ code: -32602 });
+    expect((await modern(a.token, "tasks/cancel", { taskId: c.taskId }, {}, TASKS)).body.result).toMatchObject({ status: "cancelled" });
+    expect((await publish("@mcpfive/z", "too late", auth(a.token))).status).toBe(200);
+    expect((await get(c.taskId)).body.result).toMatchObject({ status: "cancelled" });
+    expect((await get(`${c.taskId.slice(0, -1)}${c.taskId.endsWith("0") ? "1" : "0"}`)).body.error).toMatchObject({ code: -32602 });
+    expect((await wait({ topic: "not a topic", timeout_s: 600 })).body.result).toMatchObject({ isError: true });
+  });
+
   it("still serves initialize-based clients as before", async () => {
     const a = await bootstrap("mcplegacy");
     const r = await SELF.fetch(`${BASE}/mcp`, { method: "POST", headers: auth(a.token, { "content-type": "application/json" }), body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {} } }) });
     const init = (await r.json()) as Rpc;
     expect(init.result).toMatchObject({ protocolVersion: "2025-11-25", serverInfo: { name: "subetha" } });
     expect(init.result).not.toHaveProperty("resultType");
+    expect(init.result!.capabilities).not.toHaveProperty("extensions");
   });
 });

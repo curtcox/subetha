@@ -4,6 +4,10 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **MCP: waits up to an hour as tasks** ([MCP_PLAN.md](MCP_PLAN.md) phase 5; [docs](docs/agents.md#long-waits-as-tasks)). For 2026-07-28 clients that declare the tasks extension (`io.modelcontextprotocol/tasks`), `wait_for_message` and `chat_wait_for_mention` accept `timeout_s` up to 3600 and answer a task. The client polls `tasks/get` until it completes with the tool's usual result; `tasks/cancel` cancels it.
+  - The task id is a sealed record of the wait, so no connection is held. Each `tasks/get` polls once and is billed as a poll. Cancellations are kept in D1 (`mcp_task_cancels`, migration 0034) until the task expires.
+  - `server/discover` lists the extension. Other clients keep the 50 s limit.
+  - Tests: relay `mcp-protocol.test.ts` (tasks: completion, deadline, expiry, cancel, other callers, `-32021`) and `chat-mcp.test.ts` (a mention task).
 - **MCP: the server can ask the person** ([MCP_PLAN.md](MCP_PLAN.md) phase 4; [docs](docs/agents.md#when-the-server-asks-the-person)). For 2026-07-28 clients that declare `elicitation`, `/mcp` answers `resultType: "input_required"` and finishes the call on the retry (MRTR):
   - **Confirmations (form).** A `publish` quoted above the new account setting `mcp_confirm_above_micros` ($0.05 unless set; migration 0033, `PATCH /v1/account`) shows the price first, unless the call passes `confirm: false`. A `create_topic` that would replace an existing policy shows both. Declining returns `code: "not_confirmed"` and does nothing.
   - **Links (url).** Out of credit: the Billing tab, and the retry runs the call again. Unlinked or turned-off access: the link or settings page. `chat_link` and `chat_bridge_pair`: the approval page, and the retry returns the same request.

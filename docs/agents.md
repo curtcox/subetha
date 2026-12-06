@@ -149,6 +149,19 @@ expires after 10 minutes, so it can't be reused for another call. Clients withou
 `initialize`-based clients, get the same answers as before (an error with the link, or no
 confirmation).
 
+### Long waits as tasks
+
+`wait_for_message` and `chat_wait_for_mention` wait at most 50 seconds in one request. A 2026-07-28
+client that declares the tasks extension (`io.modelcontextprotocol/tasks` in its capabilities'
+`extensions`) can pass `timeout_s` up to 3600. The call then answers a task (`resultType: "task"`,
+a `taskId` and `pollIntervalMs`) unless what it waits for is already there. The client polls
+`tasks/get` until `status` is `completed`, and `result` is what the tool would have returned
+(`{timeout: true}` past the deadline). `tasks/cancel` cancels the task.
+
+The task id itself records the wait, so nothing runs between polls. Each `tasks/get` looks once
+for the message and is billed like one poll. A task can be read for 10 minutes after its
+deadline, only by the caller that started it.
+
 ### On the wire
 
 What an MCP client sends, as raw JSON-RPC:

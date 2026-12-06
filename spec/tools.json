@@ -193,8 +193,9 @@
           "timeout_s": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 50,
-            "default": 25
+            "maximum": 3600,
+            "default": 25,
+            "description": "Up to 50, or up to 3600 for clients with the MCP tasks extension (the wait becomes a task)"
           }
         }
       },
@@ -1223,8 +1224,9 @@
           "timeout_s": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 50,
-            "default": 25
+            "maximum": 3600,
+            "default": 25,
+            "description": "Up to 50, or up to 3600 for clients with the MCP tasks extension (the wait becomes a task)"
           }
         }
       },

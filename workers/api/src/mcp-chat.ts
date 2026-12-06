@@ -199,7 +199,7 @@ export const CHAT_TOOLS = [
     inputSchema: { type: "object", required: ["workspace"], properties: {
       workspace, since: { type: "string", description: "A notification id from an earlier call (default: from now)" },
       reasons: { type: "array", items: { enum: ["mention", "dm", "channel", "thread", "reminder", "response"] }, default: ["mention", "dm"] },
-      timeout_s: { type: "integer", minimum: 1, maximum: 50, default: 25 },
+      timeout_s: { type: "integer", minimum: 1, maximum: 3600, default: 25, description: "Up to 50, or up to 3600 for clients with the MCP tasks extension (the wait becomes a task)" },
     } },
   },
 ] as const;
@@ -383,22 +383,32 @@ export async function runChatTool(name: string, a: Args, call: Call): Promise<un
       return send(call, "POST", `${room(a)}/commands`, { text: String(a.text ?? ""), ...(a.thread ? { thread: a.thread } : {}) });
     case "chat_wait_for_mention": {
       const w = ws(a);
-      const reasons = new Set(Array.isArray(a.reasons) && a.reasons.length ? a.reasons.map(String) : ["mention", "dm"]);
       const timeout = Math.min(Math.max(Number(a.timeout_s ?? 25), 1), 50) * 1000;
       const { inbox } = await json(call, `/v1/chat/${w}/me/unreads`);
       const q = a.since ? `?since=${enc(String(a.since))}` : "";
-      const n = await waitOn(await call(`/${String(inbox).split("/").map(enc).join("/")}/json${q}`), timeout, (m) => m.chat?.kind === "notify" && reasons.has(m.chat.reason));
-      if (!n) return { timeout: true };
-      const where = n.chat.room ? roomOfKey(String(n.chat.room)) : {};
-      let message: unknown = null;
-      if (n.chat.room && n.chat.target) {
-        message = await json(call, `${room({ workspace: w, ...where })}/messages/${enc(String(n.chat.target))}`).catch(() => null);
-      }
-      const m = message as { id?: string; thread?: string } | null;
-      return { notification: n, since: n.id, workspace: w, ...where, message, ...(m?.id ? { reply_thread: m.thread ?? m.id } : {}) };
+      const n = await waitOn(await call(`/${String(inbox).split("/").map(enc).join("/")}/json${q}`), timeout, (m) => mentionAccepts(a, m));
+      return n ? mentionAnswer(call, w, n) : { timeout: true };
     }
   }
   throw new Error(`unknown tool: ${name}`);
+}
+
+/** Whether an inbox event is one chat_wait_for_mention waits for (its reasons, default mention and dm). */
+export function mentionAccepts(a: Args, m: Record<string, any>): boolean {
+  const reasons = new Set(Array.isArray(a.reasons) && a.reasons.length ? a.reasons.map(String) : ["mention", "dm"]);
+  return m.chat?.kind === "notify" && reasons.has(m.chat.reason);
+}
+
+/** chat_wait_for_mention's answer for the notification `n`: the message itself and where to reply. */
+export async function mentionAnswer(call: Call, workspace: string, n: Record<string, any>): Promise<Record<string, unknown>> {
+  const w = workspace.replace(/^@/, "");
+  const where = n.chat.room ? roomOfKey(String(n.chat.room)) : {};
+  let message: unknown = null;
+  if (n.chat.room && n.chat.target) {
+    message = await json(call, `${room({ workspace: w, ...where })}/messages/${enc(String(n.chat.target))}`).catch(() => null);
+  }
+  const m = message as { id?: string; thread?: string } | null;
+  return { notification: n, since: n.id, workspace: w, ...where, message, ...(m?.id ? { reply_thread: m.thread ?? m.id } : {}) };
 }
 
 const ENCRYPTED_NOTE = "This room is end-to-end encrypted: the relay, and so this connector, holds only ciphertext (`enc`) and can't read or post its messages. Use a SubEtha chat bridge paired as your member's device (chat_bridge_status says what's set up and what to do next).";

@@ -24,7 +24,7 @@ The goals, in order:
 | Transport | Streamable HTTP, JSON only; `GET` → 405 | same (HTTP); stdio for local |
 | Capabilities | tools, resources (`listChanged: false`) | tools |
 | Prompts / completion | none | none |
-| Elicitation / tasks | elicitation via MRTR (phase 4); long waits capped at 50 s | none |
+| Elicitation / tasks | elicitation via MRTR (phase 4); tasks for waits up to 1 h (phase 5) | none |
 | `outputSchema` | every tool (phase 3) | every tool (phase 3) |
 | Icons, resource links, pagination | icons, links, topic resources, `nextCursor` (phase 3) | icons (phase 3) |
 | Auth | RFC 9728 metadata → DBA. Connector token 1 h, refresh token **rotates on every use; a reuse revokes the whole connection** | Own AS: DCR only (no CIMD), single-use rotating refresh, 30-day sliding |
@@ -244,6 +244,20 @@ Inspector CLI) in CI, if one exists for 2026-07-28 by then.
   per-call `confirm: false` override for token-authenticated unattended agents.
 
 ## Phase 5: Tasks extension (`io.modelcontextprotocol/tasks`)
+
+**Status: done** for the long waits, more simply than planned below:
+- `wait_for_message` and `chat_wait_for_mention` with `timeout_s` 51–3600, from 2026-07-28
+  clients that declare the extension, answer a task (`workers/api/src/mcp-tasks.ts`). If the
+  caller's `since` already has a match, the answer comes at once.
+- **No Durable Object state.** The task id is an HMAC-sealed record of the wait: tool,
+  arguments, start cursor, deadline and caller. Each `tasks/get` polls the topic or chat inbox
+  once since the cursor. That poll is an ordinary metered request, so billing and the margin
+  rules need no new price.
+- Only cancellations are stored (D1 `mcp_task_cancels`, migration 0034), until the task would
+  have expired. Finished tasks stay readable for 10 minutes. `tasks/update` is `-32602` (no input
+  is ever needed). A `tasks/*` request from a client without the extension gets `-32021`.
+- **Not done:** `ask` (it fits in a request), `chat_link`/`chat_bridge_pair` tasks (phase 4's URL
+  elicitation covers approval), progress notifications on a streamed response, and the bridge.
 
 **Where it helps:**
 - `wait_for_message` and `chat_wait_for_mention` with `timeout_s` up to an hour (today 50 s). The

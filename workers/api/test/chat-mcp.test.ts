@@ -111,4 +111,26 @@ describe("chat over MCP", () => {
     expect(read.contents[0]).toMatchObject({ mimeType: "text/markdown" });
     expect(read.contents[0].text).toMatch(/# #general in @mcpchat2[\s\S]*\*\*@mcpchat2\*\*[\s\S]*\*\*Ship it\*\* on Friday/);
   });
+  it("a long wait for a mention is a task for clients with the tasks extension (MCP_PLAN.md phase 5)", async () => {
+    const { alice, agent } = await workspace("mcpchat3");
+    const modern = async (method: string, params: Json, name: string) => ((await (await SELF.fetch(`${BASE}/mcp`, {
+      method: "POST", headers: auth(agent.token, { "content-type": "application/json", "mcp-protocol-version": "2026-07-28", "mcp-method": method, "mcp-name": name }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params: { ...params, _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": { extensions: { "io.modelcontextprotocol/tasks": {} } } } } }),
+    })).json()) as { result: Json }).result;
+    const task = await modern("tools/call", { name: "chat_wait_for_mention", arguments: { workspace: "mcpchat3", timeout_s: 1800 } }, "chat_wait_for_mention");
+    expect(task).toMatchObject({ resultType: "task", status: "working" });
+    expect(await modern("tasks/get", { taskId: task.taskId }, task.taskId)).toMatchObject({ status: "working" });
+    // (The inbox is made on first use, here by starting the task: give it a moment, as above.)
+    await new Promise((r) => setTimeout(r, 300));
+    const posted = await call(alice.token, "POST", "/v1/chat/mcpchat3/channels/general/messages", { message: "@helper are you there?" });
+    expect(posted.status).toBe(200);
+    // Inbox delivery lands just after the post returns: poll, as a client would.
+    let done: Json = {};
+    for (let i = 0; i < 20 && done.status !== "completed"; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 100));
+      done = await modern("tasks/get", { taskId: task.taskId }, task.taskId);
+    }
+    expect(done).toMatchObject({ status: "completed", result: { isError: false, structuredContent: { workspace: "mcpchat3", channel: "general", reply_thread: posted.body.id, message: { id: posted.body.id } } } });
+    await expectConforms("chat_wait_for_mention", done.result);
+  });
 });
