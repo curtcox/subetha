@@ -497,6 +497,10 @@ paths:
                   type: [integer, "null"]
                   minimum: 0
                   description: Daily spend cap per OAuth client (MCP agents signed in through the authorization server). `null` = $1; `0` turns OAuth access off.
+                mcp_confirm_above_micros:
+                  type: [integer, "null"]
+                  minimum: 0
+                  description: A publish through `/mcp` quoted above this asks the person to confirm first, when their AI client supports elicitation. `null` = $0.05; `0` asks for every paid publish.
                 paused: { type: boolean, description: Account-wide kill switch. }
                 telephony_countries:
                   type: array
@@ -6391,6 +6395,7 @@ components:
         allow_transports: { type: [array, "null"], items: { $ref: "#/components/schemas/Transport" }, description: Account-wide transport allow-list (`null` = all). }
         deny_transports: { type: [array, "null"], items: { $ref: "#/components/schemas/Transport" }, description: Account-wide transport deny-list (`null` = none). }
         oauth_daily_cap_micros: { type: [integer, "null"], description: "Daily cap per OAuth client; null = the $1 default, 0 = OAuth off." }
+        mcp_confirm_above_micros: { type: [integer, "null"], description: "MCP publishes quoted above this ask the person to confirm (elicitation-capable clients); null = the $0.05 default." }
         telephony_countries: { type: array, items: { type: string }, description: "Opt-in countries outside the US for SMS/voice endpoints." }
         telephony_circuit: { type: [string, "null"], description: "Set when global or per-account SMS/voice circuit breaker is open." }
         has_saved_card: { type: boolean, description: "Whether a Stripe card is saved on file for auto-recharge." }

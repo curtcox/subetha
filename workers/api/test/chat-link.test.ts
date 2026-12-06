@@ -235,4 +235,18 @@ describe("linking an OAuth client to an existing chat member", () => {
     expect((await call(dot.token, "POST", `/v1/chat/link-requests/${code}/approve`, { confirm: true })).body).toMatchObject({ code: "agent_already_member" });
     expect(await tool(chatgpt.token, "chat_post", { workspace: ws, message: "as myself" })).toMatchObject({ from: { handle: "gpt" } });
   });
+  it("a 2026-07-28 client that opens links sends the member to approve, and its retry returns the same request (MCP_PLAN.md phase 4)", async () => {
+    const ws = "clk9";
+    const { chatgpt } = await scene(ws);
+    const modern = async (extra: Record<string, unknown> = {}) => ((await (await SELF.fetch(`${BASE}/mcp`, {
+      method: "POST", headers: auth(chatgpt.token, { "content-type": "application/json", "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "chat_link" }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "chat_link", arguments: { workspace: ws }, ...extra, _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": { elicitation: { url: {} } } } } }),
+    })).json()) as { result: Record<string, any> }).result;
+    const asked = await modern();
+    expect(asked).toMatchObject({ resultType: "input_required", inputRequests: { approve: { params: { mode: "url", url: expect.stringContaining("/chat-link/") } } } });
+    const url = asked.inputRequests.approve.params.url as string;
+    // The retry doesn't make a second request: it returns the one the person was sent to.
+    const done = await modern({ inputResponses: { approve: { action: "accept" } }, requestState: asked.requestState });
+    expect(done).toMatchObject({ resultType: "complete", isError: false, structuredContent: { approval_url: url } });
+  });
 });

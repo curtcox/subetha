@@ -140,6 +140,15 @@ describe("devicebasedauth.org connector tokens", () => {
     expect(refused.isError).toBe(true);
     expect(refused.structuredContent).toMatchObject({ code: "oauth_disabled", links: { settings: expect.stringMatching(/#tab=billing$/) } });
     expect((await err(await SELF.fetch(`${BASE}/mcp`, { headers: auth(offToken) }))).code).toBe("oauth_disabled");
+    // A 2026-07-28 client that can open links is sent to the settings page instead (MCP_PLAN.md phase 4).
+    const modern = async (extra: Record<string, unknown> = {}) => ((await (await SELF.fetch(`${BASE}/mcp`, {
+      method: "POST", headers: auth(offToken, { "content-type": "application/json", "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "publish" }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "publish", arguments: { topic: "@conncap/a", message: "x" }, ...extra, _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": { elicitation: { url: {} } } } } }),
+    })).json()) as { result: Record<string, any> }).result;
+    const sent = await modern();
+    expect(sent).toMatchObject({ resultType: "input_required", inputRequests: { open: { params: { mode: "url", url: expect.stringMatching(/#tab=billing$/) } } } });
+    // Still turned off on the retry: the steps, as before.
+    expect(await modern({ inputResponses: { open: { action: "accept" } }, requestState: sent.requestState })).toMatchObject({ resultType: "complete", isError: true, structuredContent: { code: "oauth_disabled" } });
   });
 
   it("leave DBA device credentials and API tokens as they were", async () => {

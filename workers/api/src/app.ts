@@ -263,7 +263,7 @@ app.get("/v1/account", async (c) => {
   const [bal, telephonyCircuit] = await Promise.all([accountStub(c.env, id).balance(), checkTelephonyCircuit(c.env, id)]);
   const transports = accountTransportsOf(acct);
   const autoRechargeLastError = await accountStub(c.env, id).autoRechargeLastError();
-  return c.json({ id: acct.id, handle: acct.handle, email: acct.email, tier: tierFor(PRICES, acct.topups_12mo_micros), balance_usd_micros: bal.available, reserved_usd_micros: bal.reserved, daily_cap_micros: acct.daily_cap_micros, monthly_cap_micros: acct.monthly_cap_micros ?? null, allow_transports: transports.allow, deny_transports: transports.deny, oauth_daily_cap_micros: acct.oauth_daily_cap_micros ?? null, telephony_countries: JSON.parse(acct.telephony_countries ?? "[]") as string[], telephony_circuit: telephonyCircuit, has_saved_card: !!acct.stripe_customer_id, auto_recharge: acct.auto_recharge ? (JSON.parse(acct.auto_recharge) as { threshold_micros: number; amount_micros: number }) : null, auto_recharge_last_error: autoRechargeLastError, paused: !!acct.paused, created_at: acct.created_at });
+  return c.json({ id: acct.id, handle: acct.handle, email: acct.email, tier: tierFor(PRICES, acct.topups_12mo_micros), balance_usd_micros: bal.available, reserved_usd_micros: bal.reserved, daily_cap_micros: acct.daily_cap_micros, monthly_cap_micros: acct.monthly_cap_micros ?? null, allow_transports: transports.allow, deny_transports: transports.deny, oauth_daily_cap_micros: acct.oauth_daily_cap_micros ?? null, mcp_confirm_above_micros: acct.mcp_confirm_above_micros ?? null, telephony_countries: JSON.parse(acct.telephony_countries ?? "[]") as string[], telephony_circuit: telephonyCircuit, has_saved_card: !!acct.stripe_customer_id, auto_recharge: acct.auto_recharge ? (JSON.parse(acct.auto_recharge) as { threshold_micros: number; amount_micros: number }) : null, auto_recharge_last_error: autoRechargeLastError, paused: !!acct.paused, created_at: acct.created_at });
 });
 
 app.post("/v1/account", async (c) => {
@@ -284,7 +284,7 @@ app.post("/v1/account", async (c) => {
 
 app.patch("/v1/account", async (c) => {
   const id = requireAdmin(await principal(c));
-  const body = (await c.req.json()) as { handle?: string; daily_cap_micros?: number | null; monthly_cap_micros?: number | null; allow_transports?: unknown; deny_transports?: unknown; oauth_daily_cap_micros?: number | null; paused?: boolean; telephony_countries?: string[]; auto_recharge?: { threshold_usd: number; amount_usd: number } | null };
+  const body = (await c.req.json()) as { handle?: string; daily_cap_micros?: number | null; monthly_cap_micros?: number | null; allow_transports?: unknown; deny_transports?: unknown; oauth_daily_cap_micros?: number | null; mcp_confirm_above_micros?: number | null; paused?: boolean; telephony_countries?: string[]; auto_recharge?: { threshold_usd: number; amount_usd: number } | null };
   const acct = await getAccount(c.env, id);
   if (body.auto_recharge !== undefined) {
     if (body.auto_recharge === null) {
@@ -330,6 +330,11 @@ app.patch("/v1/account", async (c) => {
     const v = body.oauth_daily_cap_micros;
     if (v !== null && !(Number.isInteger(v) && v >= 0)) throw new ApiError("bad_request", "oauth_daily_cap_micros must be a non-negative integer or null");
     await c.env.DB.prepare("UPDATE accounts SET oauth_daily_cap_micros = ? WHERE id = ?").bind(v, id).run();
+  }
+  if (body.mcp_confirm_above_micros !== undefined) {
+    const v = body.mcp_confirm_above_micros;
+    if (v !== null && !(Number.isInteger(v) && v >= 0)) throw new ApiError("bad_request", "mcp_confirm_above_micros must be a non-negative integer or null");
+    await c.env.DB.prepare("UPDATE accounts SET mcp_confirm_above_micros = ? WHERE id = ?").bind(v, id).run();
   }
   if (body.telephony_countries !== undefined) {
     const list = parseCountries(body.telephony_countries);

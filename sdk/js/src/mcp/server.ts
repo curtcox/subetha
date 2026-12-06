@@ -222,3 +222,87 @@ export const parseErrorAnswer = (): McpAnswer => ({ status: 400, body: errorBody
 export function resourceNotFound(ctx: McpContext, uri: string, message = `resource not found: ${uri}`): McpError {
   return ctx.era === "modern" ? new McpError(MCP_ERRORS.invalidParams, message, { uri }) : new McpError(MCP_ERRORS.legacyResourceNotFound, message);
 }
+
+// ---------------------------------------------------------------- multi round-trip requests
+// 2026-07-28 MRTR: a tools/call (or prompts/get, resources/read) that needs the person answers
+// resultType "input_required" with elicitation requests and an opaque requestState; the client asks
+// the person and calls again with the same params plus inputResponses and the requestState. The
+// server stays stateless: requestState is HMAC-sealed, bound to the method, its params and the
+// caller, and expires. It is readable by the client, so it never holds secrets.
+
+/** Which elicitation modes the client declared for this request (none for legacy requests). */
+export function elicitationModes(ctx: McpContext): { form: boolean; url: boolean } {
+  const e = ctx.era === "modern" ? ctx.clientCapabilities.elicitation : undefined;
+  if (!isObj(e)) return { form: false, url: false };
+  // {} means form only (the capability predates modes).
+  return { form: "form" in e || Object.keys(e).length === 0, url: "url" in e };
+}
+
+export type ElicitRequest =
+  | { mode: "form"; message: string; requestedSchema: { type: "object"; properties: Record<string, Obj>; required?: string[] } }
+  | { mode: "url"; message: string; url: string; elicitationId: string };
+
+export interface ElicitResult { action: "accept" | "decline" | "cancel"; content?: Obj }
+
+/** An input_required result asking for each of `requests` (keyed), carrying `requestState`. */
+export function inputRequired(requests: Record<string, ElicitRequest>, requestState: string): Obj {
+  return {
+    resultType: "input_required",
+    inputRequests: Object.fromEntries(Object.entries(requests).map(([key, params]) => [key, { method: "elicitation/create", params }])),
+    requestState,
+  };
+}
+
+/** The client's answer to the input request `key`, or null. */
+export function inputResponse(params: Obj, key: string): ElicitResult | null {
+  const r = isObj(params.inputResponses) ? params.inputResponses[key] : undefined;
+  if (!isObj(r) || !["accept", "decline", "cancel"].includes(String(r.action))) return null;
+  return { action: r.action as ElicitResult["action"], ...(isObj(r.content) ? { content: r.content } : {}) };
+}
+
+/** What a requestState is bound to: the method, its params (minus _meta and the MRTR fields) and the caller. */
+export interface StateBinding { method: string; params: Obj; principal: string }
+
+const canonical = (v: unknown): string => Array.isArray(v) ? `[${v.map(canonical).join(",")}]`
+  : isObj(v) ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(",")}}` : JSON.stringify(v) ?? "null";
+const te = new TextEncoder();
+const b64u = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+
+async function bindingDigest(b: StateBinding): Promise<string> {
+  const { _meta, inputResponses, requestState, ...params } = b.params;
+  void _meta; void inputResponses; void requestState;
+  return b64u(new Uint8Array(await crypto.subtle.digest("SHA-256", te.encode(canonical({ m: b.method, p: params, u: b.principal })))));
+}
+async function mac(secret: string, body: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", te.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return b64u(new Uint8Array(await crypto.subtle.sign("HMAC", key, te.encode(`mcp-request-state|${body}`))));
+}
+
+/** Seals `data` (small, not secret) into a requestState bound to `binding`, good for `ttlMs`. */
+export async function sealRequestState(secret: string, binding: StateBinding, data: Obj = {}, ttlMs = 600_000, now = Date.now()): Promise<string> {
+  const body = b64u(te.encode(JSON.stringify({ b: await bindingDigest(binding), e: now + ttlMs, d: data })));
+  return `${body}.${await mac(secret, body)}`;
+}
+
+/**
+ * The data a requestState sealed, if it is this server's, unexpired and bound to this very request;
+ * otherwise null (absent, altered, replayed against other params or another caller, or stale).
+ */
+export async function openRequestState(secret: string, state: unknown, binding: StateBinding, now = Date.now()): Promise<Obj | null> {
+  if (typeof state !== "string" || state.length > 8192) return null;
+  const [body, sig, extra] = state.split(".");
+  if (!body || !sig || extra !== undefined) return null;
+  const want = await mac(secret, body);
+  if (want.length !== sig.length) return null;
+  let diff = 0;
+  for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
+  if (diff !== 0) return null;
+  try {
+    const v = JSON.parse(new TextDecoder().decode(unb64u(body))) as { b?: string; e?: number; d?: Obj };
+    if (typeof v.e !== "number" || v.e < now || v.b !== await bindingDigest(binding)) return null;
+    return isObj(v.d) ? v.d : {};
+  } catch {
+    return null;
+  }
+}

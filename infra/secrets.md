@@ -149,6 +149,7 @@ applications in the Clerk dashboard, so clients can register themselves.
 | Name | Where to get it |
 |---|---|
 | `TRANSFORM_KEYS_SECRET` | A random string (`openssl rand -hex 32`) that seals topic transforms' devicebasedauth.org keys and credentials in D1 (`transform-keys.ts`). Without it `PUT /v1/transforms` answers 503 (outside local development). Changing it makes existing transforms unusable: their owners set them up again. |
+| `MCP_STATE_SECRET` | Optional. A random string that seals MCP `requestState` for elicitation retries (`mcp.ts`, MCP_PLAN.md phase 4). Without it the key is derived from `TRANSFORM_KEYS_SECRET`; with neither, `/mcp` never asks the person and answers as for clients without elicitation. Changing it only makes questions asked in the last 10 minutes be asked again. |
 
 ### SubEtha Chat
 

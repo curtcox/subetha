@@ -10,12 +10,12 @@ const META = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.mode
 const NAMED: Record<string, string> = { "tools/call": "name", "resources/read": "uri", "prompts/get": "name" };
 
 /** A 2026-07-28 request: _meta in the body and the matching headers (unless `headers` overrides them). */
-async function modern(token: string, method: string, params: Record<string, unknown> = {}, headers: Record<string, string> = {}) {
+async function modern(token: string, method: string, params: Record<string, unknown> = {}, headers: Record<string, string> = {}, caps: Record<string, unknown> = {}) {
   const name = NAMED[method] ? String(params[NAMED[method]!]) : undefined;
   const r = await SELF.fetch(`${BASE}/mcp`, {
     method: "POST",
     headers: auth(token, { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2026-07-28", "mcp-method": method, ...(name !== undefined ? { "mcp-name": name } : {}), ...headers }),
-    body: JSON.stringify({ jsonrpc: "2.0", id: 7, method, params: { ...params, _meta: META } }),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 7, method, params: { ...params, _meta: { ...META, "io.modelcontextprotocol/clientCapabilities": caps } } }),
   });
   return { status: r.status, body: (await r.json()) as Rpc };
 }
@@ -82,6 +82,56 @@ describe("MCP 2026-07-28 on /mcp", () => {
     expect((await modern(a.token, "resources/read", { uri: "subetha-topic://not a topic" })).body.error).toMatchObject({ code: -32602 });
     const templates = (await modern(a.token, "resources/templates/list")).body.result!.resourceTemplates as { uriTemplate: string }[];
     expect(templates.map((t) => t.uriTemplate)).toContain("subetha-topic://{handle}/{name}");
+  });
+
+  it("asks elicitation-capable clients to confirm a policy change or a costly publish, bound to the very call (phase 4)", async () => {
+    const a = await bootstrap("mcpfour", 5);
+    const FORM = { elicitation: { form: {} } };
+    const call = (args: Record<string, unknown>, extra: Record<string, unknown> = {}, caps: Record<string, unknown> = FORM, name = "create_topic") => modern(a.token, "tools/call", { name, arguments: args, ...extra }, {}, caps);
+    expect((await call({ topic: "@mcpfour/a", policy: { retention_s: 60 } })).body.result).toMatchObject({ resultType: "complete", isError: false });
+    // The same policy again asks nothing; another one asks first.
+    expect((await call({ topic: "@mcpfour/a", policy: { retention_s: 60 } })).body.result).toMatchObject({ resultType: "complete", isError: false });
+    const change = { topic: "@mcpfour/a", policy: { retention_s: 120 } };
+    const asked = (await call(change)).body.result!;
+    expect(asked).toMatchObject({ resultType: "input_required", requestState: expect.any(String), inputRequests: { confirm: { method: "elicitation/create", params: { mode: "form", message: expect.stringContaining("already exists"), requestedSchema: { properties: { confirm: { type: "boolean" } }, required: ["confirm"] } } } } });
+    expect(asked).not.toHaveProperty("ttlMs");
+    const yes = { confirm: { action: "accept", content: { confirm: true } } };
+    // The state is bound to the arguments, the caller and the server's key.
+    expect((await call({ ...change, policy: { retention_s: 999 } }, { inputResponses: yes, requestState: asked.requestState })).body.result!.resultType).toBe("input_required");
+    expect((await call(change, { inputResponses: yes, requestState: `${asked.requestState}x` })).body.result!.resultType).toBe("input_required");
+    const b = await bootstrap("mcpfourb", 1);
+    // Another caller can't use it: b runs as itself, and may not touch a's topic.
+    expect((await modern(b.token, "tools/call", { name: "create_topic", arguments: change, inputResponses: yes, requestState: asked.requestState }, {}, FORM)).body.result).toMatchObject({ resultType: "complete", isError: true });
+    const declined = await call(change, { inputResponses: { confirm: { action: "decline" } }, requestState: asked.requestState });
+    expect(declined.body.result).toMatchObject({ resultType: "complete", isError: true, structuredContent: { code: "not_confirmed" } });
+    expect(((await (await SELF.fetch(`${BASE}/v1/topics/@mcpfour/a`, { headers: auth(a.token) })).json()) as { policy: { retention_s: number } }).policy.retention_s).toBe(60);
+    const done = await call(change, { inputResponses: yes, requestState: asked.requestState });
+    expect(done.body.result).toMatchObject({ resultType: "complete", isError: false });
+    expect(((await (await SELF.fetch(`${BASE}/v1/topics/@mcpfour/a`, { headers: auth(a.token) })).json()) as { policy: { retention_s: number } }).policy.retention_s).toBe(120);
+    // Clients without elicitation, and legacy ones, are never asked.
+    expect((await call({ topic: "@mcpfour/a", policy: {} }, {}, {})).body.result).toMatchObject({ resultType: "complete", isError: false });
+
+    // A publish quoted above the account's threshold asks first (0: every paid publish).
+    expect((await SELF.fetch(`${BASE}/v1/account`, { method: "PATCH", headers: auth(a.token, { "content-type": "application/json" }), body: JSON.stringify({ mcp_confirm_above_micros: 0 }) })).status).toBe(200);
+    const msg = { topic: "@mcpfour/a", message: "costly" };
+    const quote = (await call(msg, {}, FORM, "publish")).body.result!;
+    expect(quote).toMatchObject({ resultType: "input_required", inputRequests: { confirm: { params: { mode: "form", message: expect.stringMatching(/will cost about \$/) } } } });
+    const sent = await call(msg, { inputResponses: yes, requestState: quote.requestState }, FORM, "publish");
+    expect(sent.body.result).toMatchObject({ resultType: "complete", isError: false, structuredContent: { message: "costly" } });
+    expect((await call({ ...msg, confirm: false }, {}, FORM, "publish")).body.result).toMatchObject({ resultType: "complete", isError: false });
+    expect((await call(msg, {}, {}, "publish")).body.result).toMatchObject({ resultType: "complete", isError: false });
+  });
+
+  it("sends the person to the deposit page when out of credit, then runs the call again (phase 4)", async () => {
+    const a = await bootstrap("mcpbroke", 0);
+    const URL_CAPS = { elicitation: { url: {} } };
+    const msg = { name: "publish", arguments: { topic: "@mcpbroke/a", message: "hi" } };
+    const asked = (await modern(a.token, "tools/call", msg, {}, URL_CAPS)).body.result!;
+    expect(asked).toMatchObject({ resultType: "input_required", inputRequests: { deposit: { method: "elicitation/create", params: { mode: "url", url: expect.stringMatching(/\/console\/#tab=billing$/), elicitationId: expect.any(String) } } } });
+    // Still out of credit on the retry: the error, not another request.
+    const retried = (await modern(a.token, "tools/call", { ...msg, inputResponses: { deposit: { action: "accept" } }, requestState: asked.requestState }, {}, URL_CAPS)).body.result!;
+    expect(retried).toMatchObject({ resultType: "complete", isError: true });
+    expect((await modern(a.token, "tools/call", msg)).body.result).toMatchObject({ resultType: "complete", isError: true });
   });
 
   it("still serves initialize-based clients as before", async () => {

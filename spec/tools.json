@@ -94,6 +94,11 @@
           },
           "idempotency_key": {
             "type": "string"
+          },
+          "confirm": {
+            "type": "boolean",
+            "default": true,
+            "description": "false: never stop to ask the person to confirm a costly publish (for unattended agents)"
           }
         }
       },

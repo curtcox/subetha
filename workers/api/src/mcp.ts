@@ -3,7 +3,8 @@
 // (auth, scopes, policies, prepaid charges) applies exactly as it does to any other client.
 import type { Context, Hono } from "hono";
 import { CONTENT_TYPES, isTopic } from "@subetha/sdk/protocol";
-import { handleMcp, McpError, MCP_ERRORS, parseErrorAnswer, PROTOCOL_VERSIONS, resourceNotFound, SUBETHA_MCP_VERSION, type McpServerDefinition } from "@subetha/sdk/mcp";
+import { elicitationModes, handleMcp, inputRequired, inputResponse, McpError, MCP_ERRORS, openRequestState, parseErrorAnswer, PROTOCOL_VERSIONS, resourceNotFound, sealRequestState, SUBETHA_MCP_VERSION, type McpContext, type McpServerDefinition } from "@subetha/sdk/mcp";
+import { hmacSha256Hex, sha256Hex } from "./crypto.ts";
 import { unlinkedConnector } from "./mcp-unlinked.ts";
 import type { Env, Principal } from "./types.ts";
 import { CHAT_RESOURCE_TEMPLATES, CHAT_TOOLS, chatLink, commandTools, isChatTool, listChatResources, readChatResource, runChatTool, waitOn } from "./mcp-chat.ts";
@@ -38,6 +39,7 @@ export const TOOLS = [
       max_cost_usd: { type: "number" }, deny: { type: "array", items: { type: "string" } },
       allow: { type: "array", items: { type: "string" } }, deadline_s: { type: "integer", minimum: 1 },
       idempotency_key: { type: "string" },
+      confirm: { type: "boolean", default: true, description: "false: never stop to ask the person to confirm a costly publish (for unattended agents)" },
     } },
   },
   {
@@ -297,7 +299,7 @@ export function registerMcp(app: App) {
     // so the person reads it in their AI client.
     const notLinked = unlinkedConnector(c.req.raw);
     const notLinkedBody = notLinked ? JSON.parse(await notLinked.toResponse().text()) as Record<string, unknown> : null;
-    const def = mcpDefinition(c.env, call, notLinked ? { message: notLinked.message, body: notLinkedBody! } : null);
+    const def = mcpDefinition(c.env, call, notLinked ? { message: notLinked.message, body: notLinkedBody! } : null, await mcpCaller(preAuth, authz));
     const answer = await handleMcp(def, body, c.req.raw.headers);
     return answer.body === null ? c.body(null, 202) : c.json(answer.body, answer.status as 200);
   });
@@ -340,6 +342,65 @@ function resultLinks(name: string, args: Args, data: unknown): Record<string, un
   return link ? [link] : [];
 }
 
+// ---------------------------------------------------------------- elicitation (MCP_PLAN.md phase 4)
+// 2026-07-28 clients that declare elicitation are asked, through MRTR (input_required, then a
+// retry with the answers), where today's answer would be an error the person has to act on or a
+// cost they'd want to see first. Other clients get today's answers. requestState is sealed with
+// MCP_STATE_SECRET (else a key derived from TRANSFORM_KEYS_SECRET): no secret, no elicitation.
+
+/**
+ * Publishes quoted above this (micro-dollars) ask the person first, unless the call says
+ * confirm: false. The account's mcp_confirm_above_micros (PATCH /v1/account) overrides it.
+ */
+export const CONFIRM_ABOVE_MICROS = 50_000;
+
+/** Who is calling: the requestState binding key, and the account whose settings apply. */
+export interface McpCaller { key: string; accountId: string | null }
+
+async function confirmAbove(env: Env, accountId: string | null): Promise<number> {
+  if (!accountId) return CONFIRM_ABOVE_MICROS;
+  const row = await env.DB.prepare("SELECT mcp_confirm_above_micros AS v FROM accounts WHERE id = ?").bind(accountId).first<{ v: number | null }>().catch(() => null);
+  return row?.v ?? CONFIRM_ABOVE_MICROS;
+}
+
+async function stateSecret(env: Env): Promise<string | null> {
+  if (env.MCP_STATE_SECRET) return env.MCP_STATE_SECRET;
+  const base = env.TRANSFORM_KEYS_SECRET || (env.ENVIRONMENT === "local" ? "subetha-local-only-mcp-state" : "");
+  return base ? hmacSha256Hex(base, "subetha mcp request state v1") : null;
+}
+
+/** Who a requestState is bound to (the token, device or user, else the bearer credential's digest), and their account. */
+async function mcpCaller(p: Principal | undefined, authz: string | undefined): Promise<McpCaller> {
+  if (p?.kind === "token") return { key: `t:${p.tokenId}`, accountId: p.accountId };
+  if (p?.kind === "device") return { key: `d:${p.accountId}:${p.deviceId}`, accountId: p.accountId };
+  if (p?.kind === "user") return { key: `u:${p.clerkId}`, accountId: p.accountId };
+  return { key: `h:${await sha256Hex(authz ?? "")}`, accountId: null };
+}
+
+type Elicitor = {
+  modes: { form: boolean; url: boolean };
+  /** The data a valid requestState for this very call sealed, or null. */
+  state: Record<string, unknown> | null;
+  /** input_required asking `requests`, sealing `data` for the retry. */
+  ask: (requests: Parameters<typeof inputRequired>[0], data?: Record<string, unknown>) => Promise<Record<string, unknown>>;
+};
+async function elicitor(secret: string | null, principal: string, p: Record<string, unknown>, ctx: McpContext): Promise<Elicitor> {
+  const none = { form: false, url: false };
+  const modes = secret ? elicitationModes(ctx) : none;
+  if (!secret || (!modes.form && !modes.url)) return { modes: none, state: null, ask: async () => { throw new Error("no elicitation"); } };
+  const binding = { method: ctx.method, params: p, principal };
+  const state = await openRequestState(secret, p.requestState, binding);
+  return { modes, state, ask: async (requests, data = {}) => inputRequired(requests, await sealRequestState(secret, binding, data)) };
+}
+const urlRequest = (message: string, url: string) => ({ mode: "url" as const, message, url, elicitationId: crypto.randomUUID() });
+const confirmRequest = (message: string, title: string) => ({
+  mode: "form" as const, message,
+  requestedSchema: { type: "object" as const, properties: { confirm: { type: "boolean", title, default: false } }, required: ["confirm"] },
+});
+const confirmed = (p: Record<string, unknown>) => { const r = inputResponse(p, "confirm"); return r?.action === "accept" && r.content?.confirm === true; };
+const usd = (micros: number) => `$${(micros / 1e6).toFixed(micros < 10_000 ? 4 : 2)}`;
+const short = (v: unknown) => { const t = JSON.stringify(v ?? {}); return t.length > 600 ? `${t.slice(0, 599)}…` : t; };
+
 /** Opaque list cursors: an offset into the full list, which is small (capped per source). */
 const PAGE = 100;
 function page<T>(items: T[], cursor: unknown): { items: T[]; nextCursor?: string } {
@@ -355,10 +416,44 @@ function page<T>(items: T[], cursor: unknown): { items: T[]; nextCursor?: string
 const RESOURCE_TEMPLATES = [...CHAT_RESOURCE_TEMPLATES, ...TOPIC_RESOURCE_TEMPLATES];
 
 /**
+ * What to ask the person before running `name`, or null: a publish quoted above the threshold
+ * (unless confirm: false), or a create_topic that changes an existing policy.
+ * A quote or read that fails asks nothing: the call itself then says what's wrong.
+ */
+async function confirmation(name: string, args: Args, call: Call, threshold: () => Promise<number>): Promise<{ message: string; title: string } | null> {
+  if (name === "publish" && args.confirm !== false) {
+    try {
+      const quote = (await runTool("publish", args, call, true)) as { price_microdollars?: number; plan?: unknown };
+      const price = Number(quote?.price_microdollars);
+      if (Number.isFinite(price) && price > await threshold()) {
+        return { title: `Publish for ${usd(price)}`, message: `Publishing this to ${String(args.topic)} will cost about ${usd(price)} from your SubEtha balance. Delivery plan: ${short(quote.plan)}` };
+      }
+    } catch { /* the publish itself reports it */ }
+  }
+  if (name === "create_topic" && typeof args.topic === "string" && isTopic(args.topic)) {
+    const r = await call(`/v1/topics/${args.topic}`).catch(() => null);
+    if (r?.ok) {
+      const existing = ((await r.json()) as { policy?: unknown }).policy ?? {};
+      let next: unknown;
+      // Loaded here, not at the top: accounts.ts imports JSON, which scripts/generate-tool-catalog.mjs (Node) can't.
+      const { validatePolicy } = await import("./accounts.ts");
+      try { next = validatePolicy(args.policy ?? {}); } catch { return null; } // the call reports it
+      if (canonicalJson(existing) !== canonicalJson(next)) {
+        return { title: "Replace the policy", message: `${args.topic} already exists. Replace its policy ${short(existing)} with ${short(next)}?` };
+      }
+    }
+  }
+  return null;
+}
+const canonicalJson = (v: unknown): string => Array.isArray(v) ? `[${v.map(canonicalJson).join(",")}]`
+  : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson((v as Record<string, unknown>)[k])}`).join(",")}}` : JSON.stringify(v) ?? "null";
+
+/**
  * The hosted MCP server for one request (its caller's credentials in `call`), on the shared
  * protocol layer (@subetha/sdk/mcp). `blocked`: a connector that can't be served yet.
  */
-export function mcpDefinition(env: Env, call: Call, blocked: { message: string; body: Record<string, unknown> } | null): McpServerDefinition {
+export function mcpDefinition(env: Env, call: Call, blocked: { message: string; body: Record<string, unknown> } | null, caller: McpCaller = { key: "", accountId: null }): McpServerDefinition {
+  const principal = caller.key;
   const serverInfo = { name: "subetha", title: "SubEtha", version: SUBETHA_MCP_VERSION, description: "Publish to and receive from SubEtha topics, and read and post in SubEtha Chat workspaces.", websiteUrl: env.BASE_URL || "https://subetha.us", icons: icons(env).relay };
   const base = {
     serverInfo,
@@ -381,7 +476,15 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
         "resources/list": () => ({ resources: [] }),
         "resources/templates/list": () => ({ resourceTemplates: RESOURCE_TEMPLATES }),
         "resources/read": (_p, ctx) => { throw new McpError(ctx.era === "modern" ? MCP_ERRORS.invalidParams : MCP_ERRORS.legacyResourceNotFound, blocked.message, blocked.body); },
-        "tools/call": () => toolResult(blocked.body, true),
+        "tools/call": async (p, ctx) => {
+          // Elicitation-capable clients open the link or settings page right away; a retry that
+          // is still blocked gets the steps, as everyone else does.
+          const el = await elicitor(await stateSecret(env), principal, p, ctx);
+          const links = (blocked.body.links ?? {}) as Record<string, unknown>;
+          const url = typeof links.link === "string" ? links.link : typeof links.settings === "string" ? links.settings : null;
+          if (el.modes.url && url && !el.state) return el.ask({ open: urlRequest(blocked.message, url) });
+          return toolResult(blocked.body, true);
+        },
       },
     };
   }
@@ -407,7 +510,7 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
           throw resourceNotFound(ctx, uri, `resource not found: ${(e as Error).message}`);
         }
       },
-      "tools/call": async (p) => {
+      "tools/call": async (p, ctx) => {
         const name = String(p.name ?? "");
         const args = (p.arguments ?? {}) as Args;
         const meta = p._meta as Record<string, unknown> | undefined;
@@ -422,10 +525,34 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
             return toolResult((e as Error).message, true);
           }
         }
+        const el = await elicitor(await stateSecret(env), principal, p, ctx);
+        // A retry of a call whose result the person was sent to act on: that result, not a second run.
+        if (el.state?.result !== undefined) return toolResult(el.state.result, false, resultLinks(name, args, el.state.result));
+        // asked: the retry answers a confirmation; confirmed: one answered before a deposit detour.
+        const asked = el.state?.asked;
+        const already = el.state?.confirmed;
+        if (already) {
+          // confirmed earlier for these very arguments
+        } else if (asked) {
+          if (!confirmed(p)) return toolResult({ error: "the person didn't confirm, so nothing was done", code: "not_confirmed" }, true);
+        } else if (el.modes.form) {
+          const ask = await confirmation(name, args, call, () => confirmAbove(env, caller.accountId));
+          if (ask) return el.ask({ confirm: confirmRequest(ask.message, ask.title) }, { asked: name });
+        }
         try {
           const data = await runTool(name, args, call);
+          // Approval links: the client opens the page for the person (the member) right away.
+          const approval = (data as { approval_url?: unknown } | null)?.approval_url;
+          if ((name === "chat_link" || name === "chat_bridge_pair") && el.modes.url && typeof approval === "string") {
+            const code = (data as { verification_code?: unknown }).verification_code;
+            return el.ask({ approve: urlRequest(`Approve this ${name === "chat_link" ? "AI client acting as" : "chat bridge as a device of"} your SubEtha Chat member${typeof code === "string" ? `; check that the page shows the code ${code}` : ""}.`, approval) }, { result: data });
+          }
           return toolResult(data, false, resultLinks(name, args, data));
         } catch (e) {
+          // Out of credit: the deposit page, then the same call again (nothing was done).
+          if ((e as { status?: number }).status === 402 && el.modes.url && el.state?.deposit === undefined) {
+            return el.ask({ deposit: urlRequest("Your SubEtha balance is too low for this. Add credit, then continue.", `${env.BASE_URL || "https://subetha.us"}/console/#tab=billing`) }, { deposit: 1, ...(asked || already ? { confirmed: asked ?? already } : {}) });
+          }
           return toolResult((e as Error).message, true);
         }
       },

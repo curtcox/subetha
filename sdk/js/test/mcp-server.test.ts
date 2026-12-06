@@ -1,7 +1,7 @@
 // The shared MCP protocol layer (src/mcp/server.ts): both protocol eras, the 2026-07-28 header
 // rules, result wrapping and errors.
 import { describe, expect, it } from "vitest";
-import { decodeMcpName, handleMcp, McpError, MCP_ERRORS, resourceNotFound, type McpServerDefinition } from "../src/mcp/server.ts";
+import { decodeMcpName, elicitationModes, handleMcp, inputRequired, inputResponse, McpError, MCP_ERRORS, openRequestState, resourceNotFound, sealRequestState, type McpContext, type McpServerDefinition } from "../src/mcp/server.ts";
 
 const serverInfo = { name: "test", version: "1.2.3" };
 const def: McpServerDefinition = {
@@ -76,5 +76,30 @@ describe("MCP protocol layer", () => {
   it("decodes the Mcp-Name base64 sentinel", () => {
     expect(decodeMcpName("plain")).toBe("plain");
     expect(decodeMcpName(`=?base64?${btoa(String.fromCharCode(...new TextEncoder().encode("café")))}?=`)).toBe("café");
+  });
+
+  it("MRTR: elicitation modes, input_required results and sealed request state", async () => {
+    const ctx = (era: "modern" | "legacy", caps: Record<string, unknown>): McpContext => ({ era, protocolVersion: "2026-07-28", clientCapabilities: caps, id: 1, method: "tools/call" });
+    expect(elicitationModes(ctx("modern", {}))).toEqual({ form: false, url: false });
+    expect(elicitationModes(ctx("modern", { elicitation: {} }))).toEqual({ form: true, url: false });
+    expect(elicitationModes(ctx("modern", { elicitation: { url: {} } }))).toEqual({ form: false, url: true });
+    expect(elicitationModes(ctx("legacy", { elicitation: { form: {}, url: {} } }))).toEqual({ form: false, url: false });
+
+    const ask = inputRequired({ go: { mode: "url", message: "m", url: "https://x", elicitationId: "e" } }, "st");
+    expect(ask).toEqual({ resultType: "input_required", inputRequests: { go: { method: "elicitation/create", params: { mode: "url", message: "m", url: "https://x", elicitationId: "e" } } }, requestState: "st" });
+    expect(inputResponse({ inputResponses: { go: { action: "accept", content: { a: 1 } } } }, "go")).toEqual({ action: "accept", content: { a: 1 } });
+    expect(inputResponse({ inputResponses: { go: { action: "maybe" } } }, "go")).toBeNull();
+    expect(inputResponse({}, "go")).toBeNull();
+
+    const binding = { method: "tools/call", params: { name: "publish", arguments: { b: 2, a: 1 } }, principal: "t:1" };
+    const state = await sealRequestState("k", binding, { asked: "publish" }, 1000, 5000);
+    // Key order, _meta and the MRTR fields don't matter; anything else does.
+    expect(await openRequestState("k", state, { ...binding, params: { arguments: { a: 1, b: 2 }, name: "publish", _meta: { x: 1 }, inputResponses: {}, requestState: state } }, 5500)).toEqual({ asked: "publish" });
+    expect(await openRequestState("k", state, binding, 6001)).toBeNull();
+    expect(await openRequestState("other", state, binding, 5500)).toBeNull();
+    expect(await openRequestState("k", state, { ...binding, principal: "t:2" }, 5500)).toBeNull();
+    expect(await openRequestState("k", state, { ...binding, params: { name: "publish", arguments: { a: 1, b: 3 } } }, 5500)).toBeNull();
+    expect(await openRequestState("k", `${state.split(".")[0]}.AAAA`, binding, 5500)).toBeNull();
+    expect(await openRequestState("k", undefined, binding, 5500)).toBeNull();
   });
 });

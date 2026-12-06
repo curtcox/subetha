@@ -4,6 +4,12 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **MCP: the server can ask the person** ([MCP_PLAN.md](MCP_PLAN.md) phase 4; [docs](docs/agents.md#when-the-server-asks-the-person)). For 2026-07-28 clients that declare `elicitation`, `/mcp` answers `resultType: "input_required"` and finishes the call on the retry (MRTR):
+  - **Confirmations (form).** A `publish` quoted above the new account setting `mcp_confirm_above_micros` ($0.05 unless set; migration 0033, `PATCH /v1/account`) shows the price first, unless the call passes `confirm: false`. A `create_topic` that would replace an existing policy shows both. Declining returns `code: "not_confirmed"` and does nothing.
+  - **Links (url).** Out of credit: the Billing tab, and the retry runs the call again. Unlinked or turned-off access: the link or settings page. `chat_link` and `chat_bridge_pair`: the approval page, and the retry returns the same request.
+  - **requestState** is HMAC-sealed (`MCP_STATE_SECRET`, else derived from `TRANSFORM_KEYS_SECRET`), bound to the call and the caller, and expires after 10 minutes. The protocol layer exports the helpers (`elicitationModes`, `inputRequired`, `inputResponse`, `sealRequestState`, `openRequestState`).
+  - Other clients get the same answers as before.
+  - Tests: relay `mcp-protocol.test.ts` (confirmations, binding, deposit), `connector.test.ts` (turned-off access), `chat-link.test.ts` (approval); `sdk/js/test/mcp-server.test.ts` (MRTR helpers).
 - **MCP: output schemas, icons, links and topic resources** ([MCP_PLAN.md](MCP_PLAN.md) phase 3).
   - **Output schemas.** Every `/mcp` tool and bridge tool declares an `outputSchema`, and successful calls always return matching `structuredContent` (a bare value is wrapped as `{result}`). The schemas are open and type only fields that are always present (`workers/api/src/mcp-schemas.ts`, `CHAT_BRIDGE_OUTPUT_SCHEMAS`). Error results keep an object body as `structuredContent`, as before.
   - **Icons.** `serverInfo` and each tool carry icons: SubEtha's mark for topic tools and the server, SubEtha Chat's for chat and command tools and the bridge, as 192 px PNG and SVG under `/static/`. `/favicon.ico` is new too.

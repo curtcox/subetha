@@ -24,7 +24,7 @@ The goals, in order:
 | Transport | Streamable HTTP, JSON only; `GET` → 405 | same (HTTP); stdio for local |
 | Capabilities | tools, resources (`listChanged: false`) | tools |
 | Prompts / completion | none | none |
-| Elicitation / tasks | none (long waits capped at 50 s) | none |
+| Elicitation / tasks | elicitation via MRTR (phase 4); long waits capped at 50 s | none |
 | `outputSchema` | every tool (phase 3) | every tool (phase 3) |
 | Icons, resource links, pagination | icons, links, topic resources, `nextCursor` (phase 3) | icons (phase 3) |
 | Auth | RFC 9728 metadata → DBA. Connector token 1 h, refresh token **rotates on every use; a reuse revokes the whole connection** | Own AS: DCR only (no CIMD), single-use rotating refresh, 30-day sliding |
@@ -202,6 +202,21 @@ Inspector CLI) in CI, if one exists for 2026-07-28 by then.
   The cursor is opaque (a signed offset or ULID).
 
 ## Phase 4: Elicitation
+
+**Status: done** for hosted `/mcp`, for 2026-07-28 clients that declare `elicitation`:
+- **Protocol layer:** `elicitationModes`, `inputRequired`, `inputResponse`, and
+  `sealRequestState`/`openRequestState` (HMAC, bound to the method, its params minus `_meta` and
+  the MRTR fields, and the caller; 10-minute expiry) in `sdk/js/src/mcp/server.ts`.
+- **Key:** `MCP_STATE_SECRET`, else derived from `TRANSFORM_KEYS_SECRET` (already deployed), else
+  no elicitation.
+- **Form:** a publish quoted above `mcp_confirm_above_micros` (migration 0033, `PATCH
+  /v1/account`, default $0.05), skipped with `confirm: false`. Also a `create_topic` that
+  changes a policy (compared after `validatePolicy`). Decline or cancel returns `not_confirmed`.
+- **URL:** blocked connectors (`links.link`, else `links.settings`), a 402 (Billing tab; the
+  retry runs the call again), and `chat_link`/`chat_bridge_pair` (the retry returns the sealed
+  result instead of making a second request). A confirmation carries through a deposit detour.
+- **Not done:** `chat_join` opt-ins as a form, and the publish cost cap at the confirmed price.
+  The bridge asks nothing (its tools need no approval).
 
 **Where it helps:**
 

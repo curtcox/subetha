@@ -115,6 +115,8 @@ export interface Env {
   // Seals topic transforms' devicebasedauth.org keys and credentials in D1 (transform-keys.ts);
   // transforms are refused without it outside local development.
   TRANSFORM_KEYS_SECRET?: string;
+  /** Seals MCP requestState for elicitation retries (mcp.ts); else derived from TRANSFORM_KEYS_SECRET. */
+  MCP_STATE_SECRET?: string;
   // Feature gate for the P2PMFA guarded-line two-way voice bridge (guarded-voice.ts).
   // Off by default until the consent/legal policy (docs/legal/guarded-voice-consent.md) is reviewed.
   GUARDED_VOICE_ENABLED?: string;

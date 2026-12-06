@@ -127,6 +127,28 @@ A connected client is deliberately limited:
 Where Clerk is configured, `/mcp` also accepts Clerk OAuth access tokens (publish, subscribe, and
 topics, under the same per-client daily cap); the metadata advertises only DBA.
 
+### When the server asks the person
+
+A 2026-07-28 client that declares the `elicitation` capability is sometimes asked to show the
+person something before a tool call finishes. The tool answers `resultType: "input_required"`
+with `inputRequests` and a `requestState`; the client asks the person, then sends the same call
+again with `inputResponses` and the `requestState`.
+
+| When | Mode | What the person sees |
+|---|---|---|
+| A `publish` quoted above the account's `mcp_confirm_above_micros` ($0.05 unless set) | form | the price and delivery plan; confirm or cancel |
+| A `create_topic` that would replace an existing topic's policy | form | both policies; confirm or cancel |
+| Out of credit (a 402) | url | the console's Billing tab; the retry runs the call again |
+| The account isn't linked, or AI-client access is turned off | url | the link or settings page |
+| `chat_link` and `chat_bridge_pair` | url | the approval page; the retry returns the same request |
+
+Cancelling or declining a confirmation returns an error with `code: "not_confirmed"`, and nothing
+is done. An unattended agent can skip the publish confirmation with `confirm: false`. The
+`requestState` is sealed by the server, bound to the call's arguments and to the caller, and
+expires after 10 minutes, so it can't be reused for another call. Clients without elicitation, and
+`initialize`-based clients, get the same answers as before (an error with the link, or no
+confirmation).
+
 ### On the wire
 
 What an MCP client sends, as raw JSON-RPC:
