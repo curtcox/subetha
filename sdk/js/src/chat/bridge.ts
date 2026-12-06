@@ -9,9 +9,11 @@
 //   POST <mcp path>                                   MCP (Streamable HTTP, JSON responses)
 //   GET  /.well-known/oauth-protected-resource[/…]    RFC 9728, naming this bridge as its own AS
 //   GET  /.well-known/oauth-authorization-server      RFC 8414
-//   POST /register                                    RFC 7591 dynamic client registration (public clients)
+//   POST /register                                    RFC 7591 dynamic client registration (public clients;
+//                                                     clients may instead use a metadata-document URL as client_id, bridge-cimd.ts)
 //   GET/POST /authorize                               the operator approves a client with the bridge's connect code
-//   POST /token                                       authorization_code (PKCE S256) and refresh_token
+//   POST /token                                       authorization_code (PKCE S256) and refresh_token (rotating, with a
+//                                                     REFRESH_GRACE_S window for racing or retried refreshes)
 // and `rpc(body)` answers MCP JSON-RPC without OAuth, for a local (stdio) bridge that its AI client
 // launched on the operator's own device. Runtimes (CHAT_BRIDGE_HOSTING_PLAN.md §3): the Node CLI
 // (`subetha chat bridge serve`, and `… stdio`), and a Cloudflare Worker with one Durable Object per
@@ -22,6 +24,7 @@ import { base64urlDecode, base64urlEncode, utf8 } from "../protocol/encoding.ts"
 import type { Envelope } from "../protocol/envelope.ts";
 import { deviceKeyFromSeed, type DeviceKey } from "../protocol/sign.ts";
 import { chatBridgeProof, chatBridgeVerificationCode, isChatBridgeHosting, type ChatBridgeHosting } from "./bridge-pairing.ts";
+import { fetchCimd, isCimdClientId } from "./bridge-cimd.ts";
 import { ChatClient, type ChatMessage, type ChatRoom } from "./client.ts";
 import { ChatEncryption } from "./e2ee.ts";
 
@@ -50,8 +53,10 @@ export interface ChatBridgeState {
   connect_code_hash?: string;
   /** The operator's "forget every client" marker (ChatBridgeOptions.clientsEpoch): a new value drops clients and tokens. */
   clients_epoch?: string;
-  clients: Record<string, { redirect_uris: string[]; name: string; created_at: number }>;
-  tokens: Record<string, { client_id: string; kind: "access" | "refresh"; expires_at: number }>;
+  /** Registered clients, and clients known by their metadata document (`cimd`: when it was fetched, seconds). */
+  clients: Record<string, { redirect_uris: string[]; name: string; created_at: number; cimd?: number }>;
+  /** `rotated`: a refresh token just exchanged, still good for its grace window while `next` (its successor) is unused. */
+  tokens: Record<string, { client_id: string; kind: "access" | "refresh" | "rotated"; expires_at: number; next?: string }>;
   /** Posts made with a request_id: retried as the same event, so the relay dedupes them. Ciphertext only. */
   sent: Record<string, { hash: string; room: ChatRoom; envelope?: Envelope; id?: string; at: number }>;
 }
@@ -142,6 +147,10 @@ export interface ChatBridgeOptions {
 export const DEFAULT_REDIRECT_HOSTS = ["chatgpt.com", "chat.openai.com", "claude.ai", "claude.com", "localhost", "127.0.0.1"];
 const ACCESS_TTL_S = 3600;
 const REFRESH_TTL_S = 30 * 86400;
+/** A refresh token just exchanged answers again with the same tokens this long (racing or retried refreshes). */
+export const REFRESH_GRACE_S = 120;
+/** A client's metadata document is fetched again after this long. */
+const CIMD_TTL_S = 86400;
 const CODE_TTL_MS = 60_000;
 const SENT_TTL_MS = 24 * 3600_000;
 const MAX_SENT = 500;
@@ -279,6 +288,7 @@ export class ChatBridge {
   readonly relay: SubEtha;
   readonly e2ee: ChatEncryption;
   private readonly redirectHosts: Set<string>;
+  private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
   private readonly codes = new Map<string, { client_id: string; redirect_uri: string; challenge: string; expires: number }>();
   private failures: number[] = [];
@@ -295,6 +305,7 @@ export class ChatBridge {
     this.config = o.config;
     this.now = o.now ?? Date.now;
     this.redirectHosts = new Set(o.allowedRedirectHosts ?? DEFAULT_REDIRECT_HOSTS);
+    this.fetchImpl = o.fetch ?? ((input, init) => fetch(input, init));
     this.relay = new SubEtha({ baseUrl: state.relay, deviceKey: device, signRequests: true, ...(o.fetch ? { fetch: o.fetch } : {}) });
     this.chat = new ChatClient(this.relay);
     this.e2ee = new ChatEncryption(this.chat, state.workspace, device);
@@ -412,7 +423,7 @@ export class ChatBridge {
       }
       if (req.method === "GET" && (path === "/.well-known/oauth-authorization-server" || path === "/.well-known/openid-configuration")) return json(this.asMetadata());
       if (path === "/register" && req.method === "POST") return await this.register(req);
-      if (path === "/authorize" && req.method === "GET") return this.authorizePage(url.searchParams);
+      if (path === "/authorize" && req.method === "GET") return await this.authorizePage(url.searchParams);
       if (path === "/authorize" && req.method === "POST") return await this.authorizeAnswer(req);
       if (path === "/token" && req.method === "POST") return await this.token(req);
       if (path === this.mcpPath) {
@@ -432,7 +443,36 @@ export class ChatBridge {
       issuer: o, authorization_endpoint: `${o}/authorize`, token_endpoint: `${o}/token`, registration_endpoint: `${o}/register`,
       response_types_supported: ["code"], grant_types_supported: ["authorization_code", "refresh_token"], code_challenge_methods_supported: ["S256"],
       token_endpoint_auth_methods_supported: ["none"], scopes_supported: ["chat"],
+      client_id_metadata_document_supported: true, authorization_response_iss_parameter_supported: true,
     };
+  }
+
+  /**
+   * Makes a client known by its metadata document (bridge-cimd.ts) before an authorization request
+   * is checked: fetched on first sight and again once a day (a failed refetch keeps what was known).
+   * Returns an error page when the document can't be used; null otherwise (registered clients too).
+   */
+  private async knowClient(client_id: string): Promise<Response | null> {
+    if (!isCimdClientId(client_id)) return null;
+    const known = this.state.clients[client_id];
+    const now = Math.floor(this.now() / 1000);
+    if (known?.cimd && now - known.cimd < CIMD_TTL_S) return null;
+    let doc: { name: string; redirect_uris: string[] };
+    try {
+      doc = await fetchCimd(client_id, { fetch: this.fetchImpl, hosts: this.redirectHosts, redirectOk: (u) => this.redirectOk(u) });
+    } catch (e) {
+      return known ? null : page("Can't connect", `<p>${esc((e as Error).message)}.</p>`, 400);
+    }
+    try {
+      await this.mutate((s) => {
+        if (!s.clients[client_id] && Object.keys(s.clients).length >= MAX_CLIENTS) throw new TooMany();
+        s.clients[client_id] = { ...doc, created_at: s.clients[client_id]?.created_at ?? now, cimd: now };
+      });
+    } catch (e) {
+      if (e instanceof TooMany) return page("Can't connect", "<p>Too many connected clients: the bridge's operator can run <code>subetha chat bridge reset-clients</code>.</p>", 400);
+      throw e;
+    }
+    return null;
   }
 
   private redirectOk(u: string): boolean {
@@ -480,7 +520,9 @@ export class ChatBridge {
     return { ok: true, client_id, client, redirect_uri, challenge, state: p.get("state") ?? "" };
   }
 
-  private authorizePage(p: URLSearchParams): Response {
+  private async authorizePage(p: URLSearchParams): Promise<Response> {
+    const refused = await this.knowClient(p.get("client_id") ?? "");
+    if (refused) return refused;
     const a = this.authParams(p);
     if (!a.ok) return a.res;
     const host = new URL(a.redirect_uri).hostname;
@@ -497,6 +539,8 @@ export class ChatBridge {
 
   private async authorizeAnswer(req: Request): Promise<Response> {
     const form = await formOf(req);
+    const refused = await this.knowClient(form.get("client_id") ?? "");
+    if (refused) return refused;
     const a = this.authParams(form);
     if (!a.ok) return a.res;
     if (form.get("decision") !== "approve") return redirect(a.redirect_uri, { error: "access_denied", state: a.state || undefined, iss: this.origin });
@@ -530,9 +574,8 @@ export class ChatBridge {
       return json(await this.issue(client_id), 200, { "cache-control": "no-store" });
     }
     if (f.get("grant_type") === "refresh_token") {
-      const key = await sha256Hex(f.get("refresh_token") ?? "");
       try {
-        return json(await this.issue(client_id, key), 200, { "cache-control": "no-store" });
+        return json(await this.issue(client_id, f.get("refresh_token") ?? ""), 200, { "cache-control": "no-store" });
       } catch (e) {
         if (e instanceof InvalidGrant) return bad("invalid_grant");
         throw e;
@@ -541,21 +584,37 @@ export class ChatBridge {
     return bad("unsupported_grant_type");
   }
 
-  /** New tokens for a client; with `refreshKey`, in exchange for that refresh token (used once, even across processes). */
-  private async issue(client_id: string, refreshKey?: string) {
+  /**
+   * New tokens for a client; with `presented`, in exchange for that refresh token (once, even across
+   * processes). The exchange's tokens are derived from the token presented, so the same token
+   * presented again within REFRESH_GRACE_S, while its successor is unused, gets the same tokens back:
+   * an AI client's racing or retried refreshes agree instead of one of them losing the connection.
+   */
+  private async issue(client_id: string, presented?: string) {
     const at = Math.floor(this.now() / 1000);
-    const access = `sba_${randomToken()}`, refresh = `sbr_${randomToken()}`;
+    const [access, refresh] = presented === undefined ? [`sba_${randomToken()}`, `sbr_${randomToken()}`] : await this.successors(presented);
     const [ak, rk] = [await sha256Hex(access), await sha256Hex(refresh)];
+    const key = presented === undefined ? null : await sha256Hex(presented);
     await this.mutate((s) => {
-      if (refreshKey) {
-        const t = s.tokens[refreshKey];
-        if (!t || t.kind !== "refresh" || t.client_id !== client_id || t.expires_at * 1000 <= this.now()) throw new InvalidGrant();
-        delete s.tokens[refreshKey];
+      if (key) {
+        const t = s.tokens[key];
+        const live = !!t && t.client_id === client_id && t.expires_at * 1000 > this.now();
+        if (live && t.kind === "rotated" && t.next === rk && s.tokens[rk]?.kind === "refresh") return;
+        if (!live || t.kind !== "refresh") throw new InvalidGrant();
+        s.tokens[key] = { client_id, kind: "rotated", expires_at: at + REFRESH_GRACE_S, next: rk };
       }
       s.tokens[ak] = { client_id, kind: "access", expires_at: at + ACCESS_TTL_S };
       s.tokens[rk] = { client_id, kind: "refresh", expires_at: at + REFRESH_TTL_S };
     });
     return { access_token: access, token_type: "Bearer", expires_in: ACCESS_TTL_S, refresh_token: refresh, scope: "chat" };
+  }
+
+  /** The access and refresh tokens a refresh token is exchanged for: only this bridge (its seed) can compute them. */
+  private async successors(presented: string): Promise<[string, string]> {
+    const secret = utf8.encode(`subetha-bridge-token-successor|${this.secrets.seed ?? this.state.seed ?? ""}`);
+    const k = await crypto.subtle.importKey("raw", secret.slice().buffer as ArrayBuffer, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const mac = async (label: string) => base64urlEncode(new Uint8Array(await crypto.subtle.sign("HMAC", k, utf8.encode(`${label}|${presented}`).slice().buffer as ArrayBuffer)));
+    return [`sba_${await mac("access")}`, `sbr_${await mac("refresh")}`];
   }
 
   /** Forgets every registered client and token: connected AI clients must connect again. */

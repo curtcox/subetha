@@ -135,9 +135,12 @@ connector (developer mode):
 
 - **MCP server URL:** the bridge's endpoint, e.g. `https://dot-bridge.example.net/mcp`
 - **Authentication:** OAuth. The bridge is its own authorization server (RFC 9728/8414
-  discovery, dynamic client registration, PKCE S256). It accepts redirects to `chatgpt.com`,
-  `chat.openai.com`, `claude.ai`, `claude.com` and localhost. Add others with
-  `--allow-redirect-host`.
+  discovery, PKCE S256). Clients identify themselves with a client metadata document (an https
+  `client_id`, as Claude does; fetched only from an allowed redirect host) or with dynamic client
+  registration. It accepts redirects to `chatgpt.com`, `chat.openai.com`, `claude.ai`,
+  `claude.com` and localhost. Add others with `--allow-redirect-host`. Refresh tokens rotate, and
+  a token just exchanged answers again with the same tokens for two minutes, so a client that
+  refreshes twice at once (or retries) stays connected.
 
 ChatGPT opens the bridge's sign-in page. It says which member the bridge acts as and who will see
 plaintext. Type the connect code and choose **Allow**. Ten wrong codes lock the page for 15

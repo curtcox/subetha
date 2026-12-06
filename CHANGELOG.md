@@ -4,6 +4,12 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **MCP: AI clients stay connected** ([MCP_PLAN.md](MCP_PLAN.md) phase 1).
+  - **`/mcp` with AI-client access turned off** (`oauth_daily_cap_micros: 0`) no longer answers `403` to every request, which made Claude drop the connection and ask for a manual reconnect. As for an unlinked devicebasedauth.org account, the client stays connected and lists tools, and each tool call returns `code: "oauth_disabled"` with `links.settings`. Requests other than `POST /mcp` still get the `403`.
+  - **Chat bridge OAuth.** Refresh tokens still rotate, but a token just exchanged answers again with the same tokens for `REFRESH_GRACE_S` (120 s) while its successor is unused (the successor is derived from it under the bridge's seed), so racing or retried refreshes no longer cost the connection. The bridge accepts Client ID Metadata Documents (an https `client_id`, fetched only from an allowed redirect host, refreshed daily) beside dynamic registration, and its metadata advertises `client_id_metadata_document_supported` and `authorization_response_iss_parameter_supported`.
+  - The matching grace window for connector refresh tokens lands in devicebasedauth.org.
+  - Tests: relay `connector.test.ts` (turned-off access stays connected); `sdk/js/test/chat-bridge.test.ts` ("chat bridge OAuth keeps AI clients connected").
+
 - **SubEtha Chat search: the open questions are settled** ([CHAT_SEARCH_PLAN.md](CHAT_SEARCH_PLAN.md) Phase 5, decisions S9–S11).
   - **Workspace limit.** A new scale test, `test-scale/chat-fanout.scale.ts` (`CHAT_FANOUT_WORKSPACES`, `CHAT_FANOUT_DOCS`), times search across 10 and 50 workspaces, newest first and by relevance, and checks that workspaces past the limit are skipped as `too_many`. Locally, 50 workspaces take a median of about 120 ms newest first and 150–350 ms by relevance. A search still covers at most 50 workspaces.
   - **Charges.** Each workspace asked for a page still pays one `chat_search_query`, even when it finds nothing. The spec and docs now say so.

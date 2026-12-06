@@ -102,7 +102,9 @@ A connected client is deliberately limited:
   `create_topic`, tokens, endpoints, and billing need an API token.
 - Each client has its own **daily spend cap**: $1 by default. Change it, or set it to 0 to turn
   AI-client access off, with `PATCH /v1/account {"oauth_daily_cap_micros": 5000000}` or in the
-  console's Billing tab.
+  console's Billing tab. Turned off, a client stays connected: each tool call returns an error
+  (`code: "oauth_disabled"`, with `links.settings`) instead of `/mcp` refusing the connection, so
+  turning access back on needs no reconnect.
 - A token issued for another site, an expired one, or a revoked one gets `401` with
   `error="invalid_token"`.
 

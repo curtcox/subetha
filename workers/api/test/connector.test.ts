@@ -128,9 +128,14 @@ describe("devicebasedauth.org connector tokens", () => {
     expect(over!.content[0]!.text).toContain("spend_cap_exceeded");
 
     expect((await patch({ oauth_daily_cap_micros: 0 })).status).toBe(200);
-    const off = await rpc((await dbaConnector(dbaAccount)).token, "tools/list");
-    expect(off.status).toBe(403);
-    expect((await err(off)).code).toBe("oauth_disabled");
+    // Turned off: the client stays connected (no 403 to make it ask for a reconnect) and each call says why.
+    const offToken = (await dbaConnector(dbaAccount)).token;
+    const off = await rpc(offToken, "tools/list");
+    expect(off.status).toBe(200);
+    const refused = await tool(offToken, "publish", { topic: "@conncap/a", message: "x" });
+    expect(refused.isError).toBe(true);
+    expect(refused.structuredContent).toMatchObject({ code: "oauth_disabled", links: { settings: expect.stringMatching(/#tab=billing$/) } });
+    expect((await err(await SELF.fetch(`${BASE}/mcp`, { headers: auth(offToken) }))).code).toBe("oauth_disabled");
   });
 
   it("leave DBA device credentials and API tokens as they were", async () => {

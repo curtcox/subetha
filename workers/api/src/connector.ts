@@ -80,7 +80,16 @@ export async function authenticateConnector(req: Request, env: Env): Promise<Pri
   }
   const row = await env.DB.prepare("SELECT oauth_daily_cap_micros FROM accounts WHERE id = ?").bind(accountId).first<{ oauth_daily_cap_micros: number | null }>();
   const daily = row?.oauth_daily_cap_micros ?? DEFAULT_OAUTH_DAILY_CAP_MICROS;
-  if (daily <= 0) throw new ApiError("forbidden", "OAuth access (AI clients) is turned off for this account", { code: "oauth_disabled" });
+  if (daily <= 0) {
+    const e = new ApiError("forbidden", "OAuth access (AI clients) is turned off for this SubEtha account. To turn it back on, set a daily cap for AI clients in the console's Billing tab.", {
+      code: "oauth_disabled", links: { settings: `${env.BASE_URL || "https://subetha.us"}/console/#tab=billing` },
+    });
+    // As for an unlinked account: on a POST to /mcp the client stays connected and each call says
+    // why (a 403 on every request makes AI clients drop the connection and ask for a reconnect).
+    if (req.method !== "POST") throw e;
+    markUnlinked(req, e);
+    return { kind: "anonymous" };
+  }
   const clientId = typeof r.payload.client_id === "string" ? r.payload.client_id : undefined;
   const chatLinks = await activeChatLinks(env, accountId, r.dbaAccount, r.credentialId, clientId);
   const checked = await grantChecker(env, auth, r, accountId);

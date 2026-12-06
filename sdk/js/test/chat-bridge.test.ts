@@ -292,3 +292,75 @@ describe("chat bridge hosting", () => {
     expect(out.every((l) => !l.includes("\n"))).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------- staying connected (MCP_PLAN.md phase 1e)
+describe("chat bridge OAuth keeps AI clients connected", () => {
+  const CLAUDE = "https://claude.ai/oauth/mcp-oauth-client-metadata";
+  const CALLBACK = "https://claude.ai/api/mcp/auth_callback";
+  const origin = "https://dot-bridge.curt.workers.dev";
+  const config: ChatBridgeConfig = { relay: UNREACHABLE, workspace: "curtcox", handle: "dot", endpoint: `${origin}/mcp`, name: "dot-bridge", hosting: "cloudflare" };
+  const CODE = "ABCDE-FGHJK-LMNPQ-RSTUV";
+
+  async function bridge(docs: Record<string, unknown> = { [CLAUDE]: { client_id: CLAUDE, client_name: "Claude", redirect_uris: [CALLBACK], token_endpoint_auth_method: "none" } }) {
+    let t = 1_800_000_000_000;
+    const fetched: string[] = [];
+    const fetchDoc = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      fetched.push(url);
+      return url in docs ? new Response(JSON.stringify(docs[url]), { headers: { "content-type": "application/json" } }) : new Response("nope", { status: 404 });
+    }) as typeof fetch;
+    const secrets = { seed: base64urlEncode(crypto.getRandomValues(new Uint8Array(32))), connect_code_hash: await connectCodeHash(CODE) };
+    const b = await ChatBridge.open(memoryBridgeStore(null), { config, secrets, fetch: fetchDoc, now: () => t });
+    return { b, fetched, advance: (ms: number) => { t += ms; } };
+  }
+  const form = (path: string, params: Record<string, string>) => new Request(`${origin}${path}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(params).toString() });
+
+  it("accepts a client metadata document, advertises it and iss, and lets racing or retried refreshes agree", async () => {
+    const { b, fetched, advance } = await bridge();
+    const meta = await (await b.handle(new Request(`${origin}/.well-known/oauth-authorization-server`))).json() as Record<string, unknown>;
+    expect(meta).toMatchObject({ client_id_metadata_document_supported: true, authorization_response_iss_parameter_supported: true });
+    const { verifier, challenge } = await pkce();
+    const auth = { client_id: CLAUDE, redirect_uri: CALLBACK, response_type: "code", code_challenge: challenge, code_challenge_method: "S256", state: "s1" };
+    const shown = await b.handle(new Request(`${origin}/authorize?${new URLSearchParams(auth)}`));
+    expect(shown.status).toBe(200);
+    expect(await shown.text()).toContain("Claude");
+    expect(fetched).toEqual([CLAUDE]);
+    const approved = await b.handle(form("/authorize", { ...auth, decision: "approve", connect_code: CODE }));
+    expect(approved.status).toBe(302);
+    const back = new URL(approved.headers.get("location")!);
+    expect(back.searchParams.get("iss")).toBe(origin);
+    const first = await (await b.handle(form("/token", { grant_type: "authorization_code", code: back.searchParams.get("code")!, client_id: CLAUDE, redirect_uri: CALLBACK, code_verifier: verifier }))).json() as { access_token: string; refresh_token: string };
+    expect(first.refresh_token).toMatch(/^sbr_/);
+
+    const refresh = (token: string) => b.handle(form("/token", { grant_type: "refresh_token", refresh_token: token, client_id: CLAUDE }));
+    const [a, c] = await Promise.all([refresh(first.refresh_token), refresh(first.refresh_token)]);
+    expect([a.status, c.status]).toEqual([200, 200]);
+    const [ja, jc] = await Promise.all([a.json(), c.json()]) as { access_token: string; refresh_token: string }[];
+    expect(jc).toEqual(ja);
+    expect(ja!.refresh_token).not.toBe(first.refresh_token);
+    const mcp = (token: string) => b.handle(new Request(`${origin}/mcp`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) }));
+    expect((await mcp(ja!.access_token)).status).toBe(200);
+
+    // Once the successor has been used, the first token is spent for good.
+    const next = await (await refresh(ja!.refresh_token)).json() as { refresh_token: string };
+    expect((await refresh(first.refresh_token)).status).toBe(400);
+    // And after the grace window, so is the one just exchanged.
+    advance(121_000);
+    expect((await refresh(ja!.refresh_token)).status).toBe(400);
+    expect((await refresh(next.refresh_token)).status).toBe(200);
+  });
+
+  it("fetches metadata only from its redirect hosts, and refuses documents that don't match", async () => {
+    const evil = "https://evil.example/client.json";
+    const wrong = "https://claude.ai/oauth/other";
+    const { b, fetched } = await bridge({ [wrong]: { client_id: CLAUDE, redirect_uris: [CALLBACK] } });
+    const { challenge } = await pkce();
+    const ask = (client_id: string) => b.handle(new Request(`${origin}/authorize?${new URLSearchParams({ client_id, redirect_uri: CALLBACK, response_type: "code", code_challenge: challenge, code_challenge_method: "S256" })}`));
+    const refused = await ask(evil);
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("accepted only from");
+    expect(fetched).toEqual([]);
+    expect((await ask(wrong)).status).toBe(400);
+    expect((await ask("https://claude.ai/missing")).status).toBe(400);
+  });
+});
