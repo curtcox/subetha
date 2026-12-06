@@ -96,8 +96,7 @@ and `deny` lists, priority thresholds, quiet hours, cost caps), then orders what
 
 **Escalation** is configured per subscription with `after_s`: for example push immediately, SMS
 after 60 s, a phone call after 180 s. Each step is queued with its own reservation and is skipped
-(and its reservation released) once anyone acks the message: an SDK, a WebSocket ack frame, a
-Web Push service worker, replying `ACK <id>` by SMS, pressing 1 on the call, or `POST /v1/ack`.
+(and its reservation released) once anyone acks the message: an SDK, a WebSocket ack frame, replying `ACK <id>` by SMS, pressing 1 on the call, or `POST /v1/ack`.
 See the [escalation example](transports.md#escalation).
 
 The relay never tells a device which other devices exist or how they were reached. Only the owner

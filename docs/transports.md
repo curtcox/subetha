@@ -56,10 +56,11 @@ a VAPID token (RFC 8292). Urgency follows priority (1â€“2 `low`, 3 `normal`, 4â€
 follows `expires` (default 24 h), and the push `Topic` is the message id, so a retried send
 replaces an undelivered copy.
 
-In the browser: read `vapid_public_key` from `GET /v1/config`, register a service worker (the
-site's [`/sw.js`](https://github.com/curtcox/subetha/blob/main/apps/site/public/sw.js) shows the
-notification, opens the click URL, and acks), call `subscribeWebPush()` from the SDK, and register
-the result as an endpoint:
+In the browser: read `vapid_public_key` from `GET /v1/config`, register a service worker, call
+`subscribeWebPush()` from the SDK, and register the result as an endpoint. The site's
+[`/sw.js`](https://github.com/curtcox/subetha/blob/main/apps/site/public/sw.js) shows the
+notification and opens its click URL. It doesn't ack, so escalation stops only when the opened
+app acks (SubEtha Chat acks what you read) or something calls `POST /v1/ack`:
 
 <!-- include: samples/web/webpush.js -->
 

@@ -30,7 +30,8 @@ before each one works end to end in production.
 
 ## Steps
 
-Steps 1, 2 and 5 need no Apple or Google account and can start now. Do every step in staging
+Steps 1 and 2 need no Apple or Google account and can start now, and so can the relay changes
+in step 5 (the relay holds no Apple credentials). Do every step in staging
 before production, with separate keys for each environment.
 
 ### 1. Web Push
@@ -51,7 +52,8 @@ before production, with separate keys for each environment.
    - iOS Safari, with the console added to the home screen.
 
    On each, check three things:
-   - Clicking the notification opens the click URL and acks, so escalation stops.
+   - Clicking the notification opens the click URL and, once step 2.4 is done, acks, so
+     escalation stops.
    - A priority 5 message stays on screen.
    - Unsubscribing in the browser, then publishing again, deletes or unverifies the endpoint
      after a 404 or 410.
@@ -69,7 +71,11 @@ before production, with separate keys for each environment.
 3. **Notification handling** in the samples and docs: read the `subetha` payload (APNs custom
    key; FCM `data.subetha`), fetch the full message by id when `truncated` is set, and ack with
    `POST /v1/ack`.
-4. **Status (optional):** report BYO-capable transports in `/v1/status` separately from the
+4. **Ack from the notification:** `/sw.js` opens the click URL but can't ack, because a service
+   worker holds no credential. Put a per-message ack token in the push payload, as SMS acks do
+   with `ackToken`, and have the service worker call it on click. Then a click stops escalation
+   even when the page it opens doesn't ack.
+5. **Status (optional):** report BYO-capable transports in `/v1/status` separately from the
    operator's credentials (docs/transports.md explains the difference for now).
 
 ### 3. Accounts and credentials
