@@ -20,7 +20,7 @@ each one works end to end in production.
 | Piece | State |
 |---|---|
 | Senders, payload trimming, dead-token cleanup, BYO credentials | Done, with Miniflare tests |
-| Browser side: `/sw.js`, `subscribeWebPush()`, the console's "Notify this browser" button, DBA device-owned `webpush` endpoints | Done; VAPID keys live in staging and production; not yet checked on real devices |
+| Browser side: `/sw.js` (acks on click through the payload's `ack_url`), `subscribeWebPush()`, the console's "Notify this browser" button, DBA device-owned `webpush` endpoints | Done; VAPID keys live in staging and production; not yet checked on real devices |
 | APNs relay (`gateways/apns-relay`) | Done, with tests; not hosted. It has one upstream, so sandbox and production need two instances, or the change in step 5. |
 | Native SDKs (Swift, Kotlin, Flutter, React Native) | No helper to register a push token. Python and TypeScript have `create_endpoint`/`createEndpoint`. |
 | Sample apps | None asks for notification permission or registers a token |
@@ -55,7 +55,7 @@ Steps 1–4 are done.
    - iOS Safari, with the console added to the home screen.
 
    On each, check three things:
-   - Clicking the notification opens the click URL and, once step 2.4 is done, acks, so
+   - Clicking the notification opens the click URL and acks (the trace shows `via: webpush`), so
      escalation stops.
    - A priority 5 message stays on screen.
    - Unsubscribing in the browser, then publishing again, deletes or unverifies the endpoint
@@ -74,11 +74,7 @@ Steps 1–4 are done.
 3. **Notification handling** in the samples and docs: read the `subetha` payload (APNs custom
    key; FCM `data.subetha`), fetch the full message by id when `truncated` is set, and ack with
    `POST /v1/ack`.
-4. **Ack from the notification:** `/sw.js` opens the click URL but can't ack, because a service
-   worker holds no credential. Put a per-message ack token in the push payload, as SMS acks do
-   with `ackToken`, and have the service worker call it on click. Then a click stops escalation
-   even when the page it opens doesn't ack.
-5. **Status (optional):** report BYO-capable transports in `/v1/status` separately from the
+4. **Status (optional):** report BYO-capable transports in `/v1/status` separately from the
    operator's credentials (docs/transports.md explains the difference for now).
 
 ### 3. Accounts and credentials

@@ -59,8 +59,9 @@ replaces an undelivered copy.
 In the browser: read `vapid_public_key` from `GET /v1/config`, register a service worker, call
 `subscribeWebPush()` from the SDK, and register the result as an endpoint. The site's
 [`/sw.js`](https://github.com/curtcox/subetha/blob/main/apps/site/public/sw.js) shows the
-notification and opens its click URL. It doesn't ack, so escalation stops only when the opened
-app acks (SubEtha Chat acks what you read) or something calls `POST /v1/ack`:
+notification, opens its click URL, and acks the message: each push carries `ack_url`, a
+`POST /v1/hooks/webpush/ack` link signed for that one message, so a click stops escalation with no
+credential in the service worker. A service worker of your own should do the same:
 
 <!-- include: samples/web/webpush.js -->
 

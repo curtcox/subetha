@@ -8,6 +8,7 @@ import { deleteDeviceEndpoints, ownerDeviceGone } from "../notify.ts";
 import type { Env } from "../types.ts";
 import { signJwt, trimEnvelope, unverifyEndpoint } from "./push.ts";
 import { httpFailure, loadEndpoint, PermanentError, registerSender } from "./senders.ts";
+import { ackToken } from "./twilio.ts";
 
 export const WEBPUSH_MAX_PAYLOAD = 3800; // push services accept 4096-byte bodies; leave room for header + tag
 const RECORD_SIZE = 4096;
@@ -104,6 +105,20 @@ export function parseSubscription(address: string): PushSubscriptionJSON {
   throw new PermanentError("invalid push subscription");
 }
 
+/**
+ * A service worker holds no credential, so each push carries `ack_url`: POSTing to it acks that
+ * one message (POST /v1/hooks/webpush/ack). The token is an HMAC of the topic and id, keyed from
+ * the VAPID private key, so it needs no secret of its own.
+ */
+export function webpushAckToken(env: Env, topic: string, id: string): Promise<string> {
+  return ackToken(`webpush-ack:${env.VAPID_PRIVATE_KEY}`, topic, id);
+}
+
+async function webpushAckUrl(env: Env, msg: Envelope): Promise<string | null> {
+  if (!msg.id || !msg.topic || !env.VAPID_PRIVATE_KEY) return null;
+  return `${env.BASE_URL}/v1/hooks/webpush/ack?topic=${encodeURIComponent(msg.topic)}&id=${encodeURIComponent(msg.id)}&t=${await webpushAckToken(env, msg.topic, msg.id)}`;
+}
+
 registerSender("webpush", async (job, env) => {
   const ep = await loadEndpoint(env, job.sub.endpoint);
   // A devicebasedauth.org device's own endpoint (subetha:notify) goes with the device.
@@ -112,7 +127,10 @@ registerSender("webpush", async (job, env) => {
     throw new PermanentError("the device that registered this push endpoint was revoked");
   }
   const sub = parseSubscription(ep.address);
-  const payload = utf8.encode(JSON.stringify(trimEnvelope(job.message, WEBPUSH_MAX_PAYLOAD)));
+  const ackUrl = await webpushAckUrl(env, job.message);
+  const room = ackUrl ? ackUrl.length + 13 : 0; // ,"ack_url":"…"
+  const trimmed = trimEnvelope(job.message, WEBPUSH_MAX_PAYLOAD - room);
+  const payload = utf8.encode(JSON.stringify(ackUrl ? { ...trimmed, ack_url: ackUrl } : trimmed));
   const body = await encryptWebPush(payload, base64urlDecode(sub.keys.p256dh), base64urlDecode(sub.keys.auth));
   const headers: Record<string, string> = {
     authorization: await vapidAuthorization(sub.endpoint, env),

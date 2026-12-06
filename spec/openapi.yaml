@@ -2484,6 +2484,25 @@ paths:
             text/xml:
               schema: { type: string }
         "401": { $ref: "#/components/responses/Error" }
+  /v1/hooks/webpush/ack:
+    post:
+      tags: [hooks]
+      operationId: webpushAck
+      summary: Acknowledge a message from a Web Push notification click
+      description: Each Web Push payload carries this URL as `ack_url`, signed for that one message, so a service worker can ack with no credential.
+      security: []
+      parameters:
+        - { name: topic, in: query, required: true, schema: { type: string } }
+        - { name: id, in: query, required: true, schema: { type: string } }
+        - { name: t, in: query, required: true, schema: { type: string }, description: Ack token bound to topic and id. }
+      responses:
+        "200":
+          description: Acknowledged (a repeated ack keeps the first).
+          content:
+            application/json:
+              schema: { type: object, properties: { acked: { type: boolean } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/hooks/twilio/voice-ack:
     post:
       tags: [hooks]

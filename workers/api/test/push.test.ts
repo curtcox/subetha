@@ -1,9 +1,10 @@
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF, waitOnExecutionContext } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { base64urlDecode, base64urlEncode, concatBytes, utf8, type Envelope } from "@subetha/sdk/protocol";
+import { app } from "../src/app.ts";
 import { processJob } from "../src/delivery/consumer.ts";
 import { trimEnvelope } from "../src/delivery/push.ts";
-import { encryptWebPush, generateVapidKeys, importP256Private, vapidAuthorization, WEBPUSH_MAX_PAYLOAD } from "../src/delivery/webpush.ts";
+import { encryptWebPush, generateVapidKeys, importP256Private, vapidAuthorization, WEBPUSH_MAX_PAYLOAD, webpushAckToken } from "../src/delivery/webpush.ts";
 import { clearFcmTokenCache, FCM_SCOPE } from "../src/delivery/fcm.ts";
 import { clearApnsTokenCache } from "../src/delivery/apns.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
@@ -221,6 +222,46 @@ describe("webpush sender", () => {
     expect(await processJob(await s.job(), { ...E, VAPID_PUBLIC_KEY: vapid.publicKey, VAPID_PRIVATE_KEY: vapid.privateKey } as Env)).toBe("delivered");
     expect(calls[0]!.headers.urgency).toBe("low");
     expect(Number(calls[0]!.headers.ttl)).toBe(86400);
+  });
+
+  it("puts a signed ack_url in the payload, and POSTing it acks the message", async () => {
+    const ua = await uaKeys();
+    const vapid = await generateVapidKeys();
+    const address = JSON.stringify({ endpoint: "https://push.example.net/wp/ack1", keys: { p256dh: base64urlEncode(ua.pub), auth: base64urlEncode(ua.auth) } });
+    const s = await setup("pushack", "webpush", address, { message: "m".repeat(5000) });
+    const envx = { ...E, VAPID_PUBLIC_KEY: vapid.publicKey, VAPID_PRIVATE_KEY: vapid.privateKey } as Env;
+    const topic = "@pushack/push";
+    const pub = (await (await publish(topic, "doorbell", auth(s.a.token))).json()) as { id: string };
+    const job = await s.job();
+    job.message.id = pub.id;
+
+    const calls = stubProviders(() => new Response(null, { status: 201 }));
+    expect(await processJob(job, envx)).toBe("delivered");
+    const sent = calls[0]!.body;
+    const m = JSON.parse(text(await decryptWebPush(sent, ua.priv, ua.pub, ua.auth))) as Envelope & { ack_url: string };
+    expect(m).toMatchObject({ id: pub.id, truncated: true });
+    expect(sent.length).toBeLessThanOrEqual(4096);
+    const url = new URL(m.ack_url);
+    expect(`${url.origin}${url.pathname}`).toBe(`${E.BASE_URL}/v1/hooks/webpush/ack`);
+    expect(Object.fromEntries(url.searchParams)).toEqual({ topic, id: pub.id, t: await webpushAckToken(envx, topic, pub.id) });
+    vi.unstubAllGlobals();
+
+    const hook = async (q: string, e: Env = envx) => {
+      const ctx = createExecutionContext();
+      const r = await app.fetch(new Request(`${BASE}/v1/hooks/webpush/ack?${q}`, { method: "POST" }), e, ctx);
+      await waitOnExecutionContext(ctx);
+      return r;
+    };
+    const q = (id: string, t: string) => `topic=${encodeURIComponent(topic)}&id=${id}&t=${t}`;
+    expect((await hook(q(pub.id, "AAAAAAAAAAAAAAAAAAAAAA"))).status).toBe(403);
+    expect((await hook(url.search.slice(1), E)).status).toBe(403); // no VAPID key, no acks
+    expect((await hook(q("01JD0000000000000000000000", await webpushAckToken(envx, topic, "01JD0000000000000000000000")))).status).toBe(404);
+    const ok = await hook(url.search.slice(1));
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ acked: true });
+    expect(ok.headers.get("access-control-allow-origin")).toBe("*");
+    const tr = (await (await SELF.fetch(`${BASE}/v1/traces/${pub.id}?topic=${encodeURIComponent(topic)}`, { headers: auth(s.a.token) })).json()) as { ack: { via: string } | null };
+    expect(tr.ack).toMatchObject({ via: "webpush" });
   });
 
   it("exposes the VAPID public key in /v1/config", async () => {

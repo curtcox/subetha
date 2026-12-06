@@ -30,7 +30,7 @@ in test mode), `http://localhost:8787` (`wrangler dev`).
 | Devices | `GET /v1/devices`, `PATCH`/`DELETE /v1/devices/{id}`, `POST /v1/devices/dba` (attach a signing key), `GET`/`DELETE /v1/dba/link`, `POST /v1/dba/link/start`, `/v1/dba/link/finish` |
 | Agents | `GET`/`POST /mcp`, `GET /.well-known/oauth-protected-resource` (and `…/mcp`) |
 | Ingest | `GET`/`POST /v1/ingest-sources`, `POST /v1/ingest-sources/{id}/secret`, `DELETE /v1/ingest-sources/{id}`, `POST /v1/ingest/{provider}/{id}` (Standard Webhooks, Anthropic, OpenAI, GitHub, Azure Event Grid → thin events on your topic, tagged `ingest`, the provider and the vendor's event type for subscription tag filters) |
-| Provider hooks | `POST /v1/hooks/stripe`, `/v1/hooks/clerk`, `/v1/hooks/slack/events`, `/v1/hooks/twilio/sms`, `/whatsapp`, `/voice-ack`, `/voice-status`; from devicebasedauth.org: `POST /v1/dba/events`, `/v1/dba/leaked-keys`, `GET /v1/dba/summary`, `/v1/dba/link-status`, `/.well-known/dba-site.json`, `/.well-known/jwks.json` |
+| Provider hooks | `POST /v1/hooks/stripe`, `/v1/hooks/clerk`, `/v1/hooks/slack/events`, `/v1/hooks/twilio/sms`, `/whatsapp`, `/voice-ack`, `/voice-status`, `/v1/hooks/webpush/ack`; from devicebasedauth.org: `POST /v1/dba/events`, `/v1/dba/leaked-keys`, `GET /v1/dba/summary`, `/v1/dba/link-status`, `/.well-known/dba-site.json`, `/.well-known/jwks.json` |
 | Local only | `POST /v1/dev/bootstrap` |
 
 ## Conventions

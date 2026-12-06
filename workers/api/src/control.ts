@@ -20,6 +20,7 @@ import { MATRIX_ROOM_RE, matrixHomeserverOrigin } from "./delivery/matrix.ts";
 import { isValidMqttTopic } from "./delivery/mqtt.ts";
 import { MESHTASTIC_ADDR_RE } from "./delivery/meshtastic.ts";
 import { chatUrlProblem, isChatFormat, maskChatUrl, CHAT_FORMATS } from "./delivery/chat-webhooks.ts";
+import { webpushAckToken } from "./delivery/webpush.ts";
 import { ackToken, fetchInboundMedia, makeCall, sendSms, sendWhatsApp, smsSegments, verifyTwilioSignature, voiceMinutes, voiceTwiml } from "./delivery/twilio.ts";
 import { DEST_PRICES_KEY, destUnitPrice, INTL_COUNTRIES, phoneCountry, type DestinationPrices } from "./delivery/destinations.ts";
 import type { Env, Principal, QueuedSubscription, SubscriptionFilter } from "./types.ts";
@@ -553,6 +554,15 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
       return twiml(c, "<Response><Say>Acknowledged. Goodbye.</Say></Response>");
     }
     return twiml(c, "<Response><Say>Not acknowledged. Goodbye.</Say></Response>");
+  });
+
+  // Web Push notification click: /sw.js POSTs the push's ack_url (no credential, so no CORS
+  // preflight; static web apps send it with mode "no-cors").
+  app.post("/v1/hooks/webpush/ack", async (c) => {
+    const topic = c.req.query("topic") ?? "", id = c.req.query("id") ?? "", tok = c.req.query("t") ?? "";
+    if (!c.env.VAPID_PRIVATE_KEY || !isTopic(topic) || !id || !timingSafeEqual(tok, await webpushAckToken(c.env, topic, id))) throw new ApiError("forbidden");
+    if (!(await topicStub(c.env, topic).ack(id, "webpush"))) throw new ApiError("not_found", "no such message on this topic (unknown or expired)");
+    return c.json({ acked: true }, 200, { "access-control-allow-origin": "*" });
   });
 
   // Call finished: settle the reservation to the billed minutes (never more than reserved).

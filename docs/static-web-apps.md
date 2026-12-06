@@ -83,8 +83,9 @@ Content-Type: application/json
    `endpoint_rent_usd_micros_per_day`. With `X-Dry-Run: 1` it returns just those prices and changes
    nothing.
 3. The service worker shows each push (the message envelope, encrypted per RFC 8291) as a
-   notification. It holds no credential and never contacts the frame; on click, the page fetches
-   and acks the message through the frame.
+   notification. It holds no credential and never contacts the frame. On click it POSTs the
+   push's `ack_url`, which acks that one message; the page can fetch the full message through
+   the frame.
 
 The device can only:
 
