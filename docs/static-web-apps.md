@@ -52,6 +52,7 @@ The grants an app asks for:
 | `subetha:publish` | send to topics in its namespace |
 | `subetha:subscribe` | receive them live (`GET /<topic>/json`, NDJSON over fetch) and poll, ack |
 | `subetha:notify` | register Web Push for this browser (below); needs `subetha:subscribe` on the same topics |
+| `subetha:topics` | create its topics and set their `public_read`, `retention_s`, `daily_cap_micros`, `monthly_cap_micros`, `max_cost_per_message_micros`, `rate_per_min` and `burst` (`PUT /v1/topics/<topic>`); the rest of a topic's policy stays as the account set it |
 
 A spend cap on the grant (`limits.spend_usd_per_month`) bounds everything the app's device does.
 Every paid call can be quoted first with `X-Dry-Run: 1`.

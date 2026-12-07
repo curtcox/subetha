@@ -27,7 +27,7 @@ import { ApiError, reviveError, unwrap } from "./errors.ts";
 import { parseFilter, parseHeaderPublish, parseJsonPublish, parseTopicPath, type ParsedPublish } from "./ntfy.ts";
 import { isOrgAdminRole, verifyClerkWebhook } from "./clerk.ts";
 import { createCheckoutSession, verifyStripeSignature } from "./stripe.ts";
-import type { Env, Principal, TopicMeta } from "./types.ts";
+import type { Env, Principal, TopicMeta, TopicPolicy } from "./types.ts";
 import { registerControlRoutes, syncAccountEndpoints, syncTopicSubscriptions } from "./control.ts";
 import { registerIngestRoutes } from "./ingest.ts";
 import { DEST_PRICES_KEY, INTL_COUNTRIES, parseCountries, type DestinationPrices } from "./delivery/destinations.ts";
@@ -35,7 +35,7 @@ import { mcpInternalSecret, mcpChallenge, registerMcp, takeMcpPrincipal } from "
 import { registerConnectorRoutes } from "./connector.ts";
 import { registerPaymentRoutes } from "./payments.ts";
 import { meterApiRequest, registerKeyRoutes } from "./keys.ts";
-import { registerDbaRoutes, requireDbaGrant } from "./dba.ts";
+import { DEVICE_POLICY_FIELDS, registerDbaRoutes, requireDbaGrant } from "./dba.ts";
 import { registerSiteEventRoutes, stageSiteEvent } from "./site-event-producer.ts";
 import { registerLeakedKeyRoutes } from "./leaked-keys.ts";
 import { dropTransform, registerTransformRoutes } from "./transforms.ts";
@@ -736,14 +736,18 @@ app.get("/v1/topics/:topic{.+}", async (c) => {
 
 app.put("/v1/topics/:topic{.+}", async (c) => {
   const p = await principal(c);
-  const id = requireTopics(p);
   const name = c.req.param("topic");
+  // A DBA device with subetha:topics on this topic may create it and set the fields in
+  // DEVICE_POLICY_FIELDS; the rest of an existing policy is kept. Other callers need topics or admin.
+  const device = p.kind === "device" && Boolean(p.dba);
+  const id = device ? (requireDbaGrant(p, "topics", name), requireAccount(p)) : requireTopics(p);
   if (!isTopic(name)) throw new ApiError("invalid_topic");
   const body = (await c.req.json().catch(() => ({}))) as { policy?: unknown };
-  const policy = validatePolicy(body.policy ?? {});
+  const asked = validatePolicy(body.policy ?? {});
   const stub = topicStub(c.env, name);
   const existing = await stub.getMeta();
   if (existing && existing.owner !== id) throw new ApiError("forbidden", "topic belongs to another account");
+  const policy = device ? devicePolicy(asked, existing?.policy) : asked;
   await refuseChatTopic(c, name, existing);
   if (!existing && (await autoCreateOwnerFor(c.env, id, name)) !== id) throw new ApiError("forbidden", "you can only create topics in your own @handle namespace or secret t_ topics");
   if (policy.dead_letter !== undefined) await checkDeadLetterTopic(c, id, name, policy.dead_letter);
@@ -784,6 +788,15 @@ app.delete("/v1/topics/:topic{.+}", async (c) => {
   await audit(c.env, id, actorOf(p), "topic.delete", { name });
   return c.json({ deleted: true });
 });
+
+/** A device's policy change: only DEVICE_POLICY_FIELDS, with every other field of the current policy kept. */
+function devicePolicy(asked: TopicPolicy, current: TopicPolicy | undefined): TopicPolicy {
+  const allowed = new Set<string>(DEVICE_POLICY_FIELDS);
+  const refused = Object.keys(asked).filter((k) => !allowed.has(k));
+  if (refused.length) throw new ApiError("forbidden", `a devicebasedauth.org device may set only ${DEVICE_POLICY_FIELDS.join(", ")} (not ${refused.join(", ")})`);
+  const kept = Object.fromEntries(Object.entries(current ?? {}).filter(([k]) => !allowed.has(k)));
+  return { ...kept, ...asked } as TopicPolicy;
+}
 
 /** A dead-letter topic (ROUTING_PLAN.md §3): another existing topic of the same owner, not a chat room. */
 async function checkDeadLetterTopic(c: C, owner: string, name: string, target: string) {
