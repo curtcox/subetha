@@ -20,7 +20,7 @@
 //
 // Local workerd, one process: it guards against regressions (a slow path, lost or reordered
 // fan-out, limits that misfire), not production speed.
-import { env, SELF } from "cloudflare:test";
+import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { chatLimits } from "../src/chat/limits.ts";
 import type { Env } from "../src/types.ts";
@@ -51,6 +51,34 @@ type Member = { account_id: string; token: string; handle: string };
 
 async function call(token: string, method: string, path: string, body?: unknown) {
   return SELF.fetch(`${BASE}${path}`, { method, headers: auth(token, { "content-type": "application/json" }), ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+}
+
+/**
+ * Waits for the workspace to catch up with the channel: every post in its room log, every mention
+ * in the mentioned member's inbox, and then a second with nothing changing. The topic hands each
+ * post to the workspace in the background (waitUntil), and under load that fan-out runs well
+ * behind the posts; work still running when the test file ends is cut off mid-call
+ * (EnvironmentTeardownError), which vitest reports as an error of the run.
+ */
+async function settle(workspace: string, posts: string[], mentions: string[]) {
+  const stub = E.WORKSPACE.get(E.WORKSPACE.idFromName(workspace));
+  const look = () => runInDurableObject(stub, (_o, state) => {
+    const sql = state.storage.sql;
+    const logged = new Set(sql.exec<{ id: string }>("SELECT id FROM room_log").toArray().map((r) => r.id));
+    const notified = new Set(sql.exec<{ id: string }>("SELECT message_id AS id FROM notifications").toArray().map((r) => r.id));
+    const acked = sql.exec<{ n: number }>("SELECT COALESCE(SUM(acked), 0) AS n FROM notifications").one().n;
+    return { behind: posts.filter((id) => !logged.has(id)).length + mentions.filter((id) => !notified.has(id)).length, mark: `${logged.size}/${notified.size}/${acked}` };
+  });
+  const deadline = Date.now() + 120_000;
+  let s = await look();
+  while (s.behind > 0 && Date.now() < deadline) { await sleep(100); s = await look(); }
+  expect(s.behind, "posts and mentions the workspace hadn't caught up with").toBe(0);
+  for (let quiet = 0; quiet < 10 && Date.now() < deadline;) {
+    await sleep(100);
+    const next = await look();
+    quiet = next.mark === s.mark ? quiet + 1 : 0;
+    s = next;
+  }
 }
 
 /** A watcher on the channel's topic: when each message arrived, and in what order. */
@@ -89,6 +117,7 @@ describe(`a busy channel: ${MEMBERS} members, ${SUBSCRIBERS} watching`, () => {
     const watchers = await Promise.all(members.slice(0, SUBSCRIBERS).map((m) => watch(m.token, "@load/c_general")));
 
     const sent = new Map<string, number>();
+    const mentioned: string[] = [];
     const postsBy = new Map<string, number>();
     let n = 0;
     const post = async (m: Member, i: number) => {
@@ -98,6 +127,7 @@ describe(`a busy channel: ${MEMBERS} members, ${SUBSCRIBERS} watching`, () => {
       const body = (await r.json()) as { id?: string };
       if (r.status !== 200 || !body.id) throw new Error(`post: ${r.status} ${JSON.stringify(body)}`);
       sent.set(body.id, start);
+      if (mention) mentioned.push(body.id);
       postsBy.set(m.handle, (postsBy.get(m.handle) ?? 0) + 1);
       return { id: body.id, ms: performance.now() - start };
     };
@@ -172,15 +202,22 @@ describe(`a busy channel: ${MEMBERS} members, ${SUBSCRIBERS} watching`, () => {
     // ---- flood: one member sends far past their burst; the rest aren't held up ----
     const { humanBurst } = chatLimits(E);
     const flooder = members[MEMBERS - 1]!;
-    const flood = await Promise.all(Array.from({ length: humanBurst + 50 }, (_, k) => call(flooder.token, "POST", "/v1/chat/load/channels/general/messages", { message: `spam ${k}` }).then(async (r) => { await r.body?.cancel(); return r.status; })));
+    const extra: string[] = [];
+    const postStatus = (m: Member, message: string) => call(m.token, "POST", "/v1/chat/load/channels/general/messages", { message }).then(async (r) => {
+      if (r.status === 200) extra.push(((await r.json()) as { id: string }).id);
+      else await r.body?.cancel();
+      return r.status;
+    });
+    const flood = await Promise.all(Array.from({ length: humanBurst + 50 }, (_, k) => postStatus(flooder, `spam ${k}`)));
     const ok = flood.filter((s) => s === 200).length;
     expect(flood.filter((s) => s !== 200 && s !== 429)).toEqual([]);
     // At least what's left of their burst after their earlier posts (refills only add to it).
     expect(ok).toBeGreaterThanOrEqual(humanBurst - (postsBy.get(flooder.handle) ?? 0));
     expect(ok).toBeLessThan(flood.length);
-    const others = await Promise.all(members.slice(0, 10).map((m) => call(m.token, "POST", "/v1/chat/load/channels/general/messages", { message: "still talking" }).then((r) => r.status)));
+    const others = await Promise.all(members.slice(0, 10).map((m) => postStatus(m, "still talking")));
     expect(others).toEqual(Array(10).fill(200));
     for (const w of watchers) w.close();
+    await settle("load", [...sent.keys(), ...extra], mentioned);
     await annotate(JSON.stringify({ flood: { sent: flood.length, accepted: ok, refused: flood.length - ok } }));
   });
 });
