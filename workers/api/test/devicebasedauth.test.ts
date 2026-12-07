@@ -29,6 +29,43 @@ describe("devicebasedauth.org device credentials", () => {
     expect(devices).toContainEqual(expect.objectContaining({ id: `dba:${device.deviceId}`, name: "door-pi" }));
   });
 
+  it("with subetha:topics:setup, set the public-channel parts of their own topics' policy, and nothing else", async () => {
+    const a = await bootstrap("dbatopics", 1);
+    const dba = await linkDba(a.account_id);
+    const app = await dbaDevice(dba, { grants: [{ actions: ["subetha:publish", "subetha:subscribe", "subetha:topics:setup"], resources: ["@dbatopics/pedway_*"] }] });
+    const put = (device: typeof app, topic: string, policy: Record<string, unknown>) => dbaFetch(device, `/v1/topics/${topic}`, { method: "PUT", body: JSON.stringify({ policy }) });
+    const channel = { public_read: true, retention_s: 30 * 86400, daily_cap_micros: 100000, monthly_cap_micros: 1000000 };
+    const created = await put(app, "@dbatopics/pedway_p-w1", channel);
+    expect(created.status).toBe(201);
+    expect(((await created.json()) as { policy: unknown }).policy).toEqual(channel);
+    // Anyone may now read it.
+    expect((await post(app, "@dbatopics/pedway_p-w1", "hello")).status).toBe(200);
+    expect(await (await SELF.fetch(`${BASE}/@dbatopics/pedway_p-w1/json?poll=1`)).text()).toContain('"message":"hello"');
+
+    // Fields the account's admin set are kept; a device can't set them.
+    expect((await SELF.fetch(`${BASE}/v1/topics/@dbatopics/pedway_p-w1`, { method: "PUT", headers: auth(a.token), body: JSON.stringify({ policy: { ...channel, allowed_publishers: ["@dbatopics"] } }) })).status).toBe(200);
+    const changed = await put(app, "@dbatopics/pedway_p-w1", { public_read: false });
+    expect(changed.status).toBe(200);
+    expect(((await changed.json()) as { policy: unknown }).policy).toEqual({ allowed_publishers: ["@dbatopics"], public_read: false });
+    for (const field of [{ allowed_publishers: [] }, { public_publish: true }, { allow_transports: ["sms"] }, { allowed_readers: ["@x"] }]) {
+      const refused = await put(app, "@dbatopics/pedway_p-w1", field);
+      expect(refused.status).toBe(403);
+      expect((await code(refused)).error).toBe("forbidden");
+    }
+
+    // Only topics the grant names, only with subetha:topics:setup, and never another account's topic.
+    expect((await put(app, "@dbatopics/other", channel)).status).toBe(403);
+    const plain = await dbaDevice(dba, { grants: [{ actions: ["subetha:publish", "subetha:subscribe"], resources: ["@dbatopics/pedway_*"] }] });
+    expect((await put(plain, "@dbatopics/pedway_p-w2", channel)).status).toBe(403);
+    const b = await bootstrap("dbatopics2", 1);
+    await SELF.fetch(`${BASE}/v1/topics/@dbatopics2/pedway_x`, { method: "PUT", headers: auth(b.token), body: JSON.stringify({ policy: {} }) });
+    const foreign = await dbaDevice(dba, { grants: [{ actions: ["subetha:topics:setup"], resources: ["@dbatopics2/*"] }] });
+    expect((await put(foreign, "@dbatopics2/pedway_x", channel)).status).toBe(403);
+    // Managing the account stays out of reach.
+    expect((await dbaFetch(app, "/v1/topics")).status).toBe(403);
+    expect((await dbaFetch(app, "/v1/topics/@dbatopics/pedway_p-w1", { method: "DELETE" })).status).toBe(403);
+  });
+
   it("publish-only grants can't subscribe", async () => {
     const a = await bootstrap("dbapubonly", 1);
     const device = await dbaDevice(await linkDba(a.account_id), { grants: [{ actions: ["subetha:publish"] }] });

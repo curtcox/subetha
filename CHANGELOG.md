@@ -4,6 +4,7 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **Apps set up their own public topics through devicebasedauth.org** ([docs](docs/static-web-apps.md)). A new DBA action, `subetha:topics:setup`, lets a device create the topics its grant names and set `public_read`, `retention_s`, `daily_cap_micros`, `monthly_cap_micros`, `max_cost_per_message_micros`, `rate_per_min` and `burst` with `PUT /v1/topics/<topic>`, so a static web app can open a public channel without a console step. Any other policy field is refused (`403`), and a device's change keeps the fields the account's admin set. Listing, deleting and other accounts' topics stay out of reach, and MCP connectors are not offered the action. devicebasedauth.org must list `subetha:topics:setup` in subetha.us's catalog before apps can ask for it.
 - **Chat: topic endpoints in notification settings.** An endpoint that forwards to another of your topics is labelled "Forward to topic" where you route your chat notifications, instead of a bare `topic`.
 - **Console: topic routing at a glance.**
   - The topic editor picks the dead-letter topic from your other non-chat topics and sets `dead_letter_on` with three checkboxes and a hint.
