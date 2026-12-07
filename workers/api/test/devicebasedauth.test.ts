@@ -29,10 +29,10 @@ describe("devicebasedauth.org device credentials", () => {
     expect(devices).toContainEqual(expect.objectContaining({ id: `dba:${device.deviceId}`, name: "door-pi" }));
   });
 
-  it("with subetha:topics, set the public-channel parts of their own topics' policy, and nothing else", async () => {
+  it("with subetha:topics:setup, set the public-channel parts of their own topics' policy, and nothing else", async () => {
     const a = await bootstrap("dbatopics", 1);
     const dba = await linkDba(a.account_id);
-    const app = await dbaDevice(dba, { grants: [{ actions: ["subetha:publish", "subetha:subscribe", "subetha:topics"], resources: ["@dbatopics/pedway_*"] }] });
+    const app = await dbaDevice(dba, { grants: [{ actions: ["subetha:publish", "subetha:subscribe", "subetha:topics:setup"], resources: ["@dbatopics/pedway_*"] }] });
     const put = (device: typeof app, topic: string, policy: Record<string, unknown>) => dbaFetch(device, `/v1/topics/${topic}`, { method: "PUT", body: JSON.stringify({ policy }) });
     const channel = { public_read: true, retention_s: 30 * 86400, daily_cap_micros: 100000, monthly_cap_micros: 1000000 };
     const created = await put(app, "@dbatopics/pedway_p-w1", channel);
@@ -53,13 +53,13 @@ describe("devicebasedauth.org device credentials", () => {
       expect((await code(refused)).error).toBe("forbidden");
     }
 
-    // Only topics the grant names, only with subetha:topics, and never another account's topic.
+    // Only topics the grant names, only with subetha:topics:setup, and never another account's topic.
     expect((await put(app, "@dbatopics/other", channel)).status).toBe(403);
     const plain = await dbaDevice(dba, { grants: [{ actions: ["subetha:publish", "subetha:subscribe"], resources: ["@dbatopics/pedway_*"] }] });
     expect((await put(plain, "@dbatopics/pedway_p-w2", channel)).status).toBe(403);
     const b = await bootstrap("dbatopics2", 1);
     await SELF.fetch(`${BASE}/v1/topics/@dbatopics2/pedway_x`, { method: "PUT", headers: auth(b.token), body: JSON.stringify({ policy: {} }) });
-    const foreign = await dbaDevice(dba, { grants: [{ actions: ["subetha:topics"], resources: ["@dbatopics2/*"] }] });
+    const foreign = await dbaDevice(dba, { grants: [{ actions: ["subetha:topics:setup"], resources: ["@dbatopics2/*"] }] });
     expect((await put(foreign, "@dbatopics2/pedway_x", channel)).status).toBe(403);
     // Managing the account stays out of reach.
     expect((await dbaFetch(app, "/v1/topics")).status).toBe(403);

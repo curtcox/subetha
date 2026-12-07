@@ -25,8 +25,8 @@ type App = Hono<{ Bindings: Env; Variables: { principal: Principal } }>;
 
 /** OAuth scopes a client may ask DBA for on subetha's behalf: subetha's DBA actions, sign-in excluded. */
 // A function, not a constant: auth.ts, dba.ts and this module import each other.
-// subetha:topics is for apps and devices that set up their own topics, not for MCP connectors.
-export const connectorScopes = () => DBA_ACTIONS.filter((a) => a !== "topics").map((a) => `${DBA_NAMESPACE}:${a}`);
+// subetha:topics:setup is for apps and devices that set up their own topics, not for MCP connectors.
+export const connectorScopes = () => DBA_ACTIONS.filter((a) => a !== "topics:setup").map((a) => `${DBA_NAMESPACE}:${a}`);
 
 /** True when the request carries what looks like a DBA connector token (the verifier decides). */
 export function hasConnectorToken(req: Request): boolean {

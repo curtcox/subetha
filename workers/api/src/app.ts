@@ -737,10 +737,10 @@ app.get("/v1/topics/:topic{.+}", async (c) => {
 app.put("/v1/topics/:topic{.+}", async (c) => {
   const p = await principal(c);
   const name = c.req.param("topic");
-  // A DBA device with subetha:topics on this topic may create it and set the fields in
+  // A DBA device with subetha:topics:setup on this topic may create it and set the fields in
   // DEVICE_POLICY_FIELDS; the rest of an existing policy is kept. Other callers need topics or admin.
   const device = p.kind === "device" && Boolean(p.dba);
-  const id = device ? (requireDbaGrant(p, "topics", name), requireAccount(p)) : requireTopics(p);
+  const id = device ? (requireDbaGrant(p, "topics:setup", name), requireAccount(p)) : requireTopics(p);
   if (!isTopic(name)) throw new ApiError("invalid_topic");
   const body = (await c.req.json().catch(() => ({}))) as { policy?: unknown };
   const asked = validatePolicy(body.policy ?? {});

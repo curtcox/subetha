@@ -10,7 +10,7 @@
 // Grants name actions subetha:publish and subetha:subscribe, with topic patterns as resources
 // ("@alice/*", "@alice/doorbell", "@alice/pages_*", and "@me/…" for the linked account's handle;
 // spec §1.4); subetha:notify lets a device register its own Web Push endpoint for topics it may
-// subscribe to (notify.ts); subetha:topics lets it set the parts of its topics' policy listed in
+// subscribe to (notify.ts); subetha:topics:setup lets it set the parts of its topics' policy listed in
 // DEVICE_POLICY_FIELDS; subetha:session is for signing in. Devices never manage the account, and
 // linking (which decides whose devices act for the account) needs the account's admin, like
 // enrolling a device did.
@@ -33,9 +33,9 @@ type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
 export const DBA_AUDIENCE = "subetha.us";
 export const DBA_NAMESPACE = "subetha";
-export const DBA_ACTIONS = ["publish", "subscribe", "notify", "account:read", "topics"] as const;
+export const DBA_ACTIONS = ["publish", "subscribe", "notify", "account:read", "topics:setup"] as const;
 /**
- * What subetha:topics lets a device set on topics its grant names: whether anyone may read them,
+ * What subetha:topics:setup lets a device set on topics its grant names: whether anyone may read them,
  * how long they are kept, and limits on what they cost. Everything else in a policy (who may
  * publish or read, transports, dead letters, quiet hours) stays with the account's admin, and a
  * device's change keeps those fields as they are.
