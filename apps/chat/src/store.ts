@@ -355,8 +355,11 @@ export function navigate(r: Route | string, replaceState = false, o: { keepPanel
 }
 
 let routeSeq = 0;
+/** Counts panels the user opened, so a route change that ends after one leaves it open. */
+let panelOpens = 0;
 async function applyRoute(r: Route, force = false, keepPanel = false) {
   const seq = ++routeSeq;
+  const opens = panelOpens;
   route.value = r;
   highlight.value = r.view === "room" ? (r.reply ?? r.id ?? null) : null;
   if (r.view === "join") {
@@ -385,7 +388,9 @@ async function applyRoute(r: Route, force = false, keepPanel = false) {
       }
       return;
     }
-    if (!keepPanel) panel.value = null;
+    // Moving to a room closes the side panel, unless the user opened one while the move loaded
+    // (opening a room's address shows the sidebar before the unread counts and the room arrive).
+    if (!keepPanel && panelOpens === opens) panel.value = null;
     if (r.search) showSearch(r.search);
     const cur = room.value;
     const fresh = force || !cur || cur.ws !== r.ws || !sameRoom(cur.room, r.room);
@@ -1246,6 +1251,7 @@ export function reminderLink(r: ChatReminder): string | null {
 export function openPanel(p: Panel) {
   // Another panel (or none) in place of the search: the page's address stops naming the search.
   if (p !== "search" && panel.value === "search") setSearchUrl(null, false);
+  panelOpens++;
   panel.value = p;
   if (p === "reminders") void loadReminders();
   if (p === "policy" || p === "notifications") void loadPolicy();

@@ -101,3 +101,28 @@ test("a panel opened while the workspace loads stays open when it lands in #gene
   await a.locator("#createInvite").click();
   await expect(a.locator("#inviteUrl")).toHaveValue(new RegExp(`/join/@${ws}/inv_`));
 });
+
+test("a panel opened while a room's address loads stays open when the room opens", async ({ browser, request }) => {
+  const alice = await bootstrap(request, 5);
+  const ws = alice.handle;
+  expect((await request.post("/v1/chat/workspaces", { headers: auth(alice.token), data: {} })).status()).toBe(201);
+  const a = await (await browser.newContext()).newPage();
+  await a.goto("/chat/");
+  await a.locator("#token").fill(alice.token);
+  await a.locator("#tokenSignin").click();
+  await expect(a.locator("#token")).toBeHidden();
+  // Opening a room's address shows the sidebar before the unread counts arrive, and the room after them.
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  await a.route("**/me/unreads", async (route) => { await held; await route.continue(); });
+  await a.goto(`/chat/@${ws}/general`);
+  await a.locator("#inviteBtn").click();
+  await expect(a.locator("#createInvite")).toBeVisible();
+  // The room loads its history after the step that used to close the panel.
+  const history = a.waitForResponse((r) => /\/channels\/general\/messages(\?|$)/.test(new URL(r.url()).pathname + new URL(r.url()).search));
+  release();
+  await history;
+  await expect(a.locator("#createInvite")).toBeVisible();
+  await a.locator("#createInvite").click();
+  await expect(a.locator("#inviteUrl")).toHaveValue(new RegExp(`/join/@${ws}/inv_`));
+});
