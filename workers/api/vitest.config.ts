@@ -15,8 +15,12 @@ export default defineConfig(async () => {
       cloudflareTest({
         wrangler: { configPath: "./wrangler.jsonc" },
         miniflare: {
-          // Tests drive the delivery consumer directly; don't auto-consume the queue.
-          queueConsumers: {},
+          // Tests drive the delivery consumer directly (processJob), so nothing may consume the
+          // queue in the background: a consumer racing a test settles or releases reservations
+          // and records delivery events mid-assertion. These options are merged key by key over
+          // wrangler.jsonc's, so `queueConsumers: {}` can't remove its consumer; instead DELIVERY
+          // sends to a queue that no Worker consumes.
+          queueProducers: { DELIVERY: { queueName: "subetha-delivery-test-unconsumed" } },
           bindings: {
             TEST_MIGRATIONS: migrations,
             STRIPE_WEBHOOK_SECRET: "whsec_test",
