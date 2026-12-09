@@ -1,6 +1,7 @@
-// Payment history and receipts (PLAN §11: billing shows "invoices/receipts"). Every Stripe
-// payment credited to an account is in stripe_payments; a receipt is rendered from that row, so
-// it shows what was paid, the top-up fee, the credit added, and any later refund or dispute.
+// Payment history and receipts (PLAN §11: billing shows "invoices/receipts") for card payments made
+// before money moved to tally: each is a stripe_payments row, and a receipt is rendered from it, so
+// it shows what was paid, the top-up fee, the credit added, and any later refund or dispute. New
+// payments are made and receipted in tally.
 import type { Context, Hono } from "hono";
 import { topupSplit, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";

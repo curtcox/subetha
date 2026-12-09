@@ -33,13 +33,13 @@ audience owner with scope `events:issue`), subetha produces its own types:
    in this isolate; `events.consent` stores the newest version for the subetha account linked to
    that DBA account (`site_event_consent`). The DBA operator sets this URL as the
    subetha.us audience's webhook (`PATCH /api/v1/audiences/subetha.us { revocation_webhook }`).
-2. The operation that causes an event charges `site_event` (44 µ$, the lowest whole µ$ keeping
-   the 15% minimum margin; once per event id, bypassing pause/caps but not the balance) and queues
+2. The operation that causes an event charges `site_event` (49 µ$, the lowest whole µ$ keeping
+   the 15% minimum margin after tally's meter and settlement share; once per event id, bypassing pause/caps but not the balance) and queues
    one job on the delivery queue:
 
    | Type | When | Data |
    |------|------|------|
-   | `balance.deposited` | A Stripe or auto-recharge top-up is credited (once per payment) | `amount_microdollars`, `balance_microdollars` |
+   | `balance.deposited` | No longer sent: money is added in tally, which subetha does not hear about | — |
    | `balance.low` | Spendable credit falls from $1 or more to below $1 | `balance_microdollars`, `threshold_microdollars` |
    | `account.frozen` | Daily rent fails and the account freezes (if the balance still covers the event) | `reason`, `grace_days` |
    | `account.link_removed` | Unlinking, or linking a different DBA account; sent to the account left | `{}` |

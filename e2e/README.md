@@ -9,8 +9,9 @@ SMS and call and lists them at `GET /__calls?to=+1…`.
 devicebasedauth.org is mocked too (`mock-dba.mjs`: sign-in, linking, device credentials, and
 status lists), and the relay's `DBA_ISSUER` points at it.
 Clerk session JWTs are signed by `mock-clerk.mjs` (port four above the relay) and verified through
-its HTTP JWKS endpoint. The Clerk browser UI is stubbed in the Clerk tests; no real Clerk users
-or payments are created.
+its HTTP JWKS endpoint. Money is kept by a mock tally (`mock-tally.mjs`, port five above), which
+answers the relay's meter and the dev bootstrap's play money. The Clerk browser UI is stubbed in the Clerk tests; no real Clerk users
+or card payments are made.
 Each test creates its own account through the local-only `/v1/dev/bootstrap` endpoint.
 
 ```bash

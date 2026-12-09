@@ -267,9 +267,12 @@ skus:
     # The lowest whole µ$ that keeps the minimum margin (owner rule for site events, DBA B11 J7):
     # two attempts each with a 10 µ$ DBA publish token, one 10 µ$ DBA receipt, two queue messages,
     # the consent read, signing and the in-process publish. Publishing itself is billed as publish.
+    # tally_meter: since money moved to tally the account's charge also funds its pool from the
+    # meter (the pool entry, its balance and ref rows, and the meter's state row: 4 writes). The
+    # floor keeps 15% after tally's 0.21% settlement share (tally PLAN §7).
     markup: 0
-    components: { dba_event_token: 0.00002, dba_event_receipt: 0.00001, queue_ops: 0.0000024, worker_request: 0.0000006, do_request: 0.0000006, d1_read: 0.000001, cpu: 0.0000004, overhead: 0.000002 }
-    floor_usd: 0.0000066
+    components: { dba_event_token: 0.00002, dba_event_receipt: 0.00001, queue_ops: 0.0000024, worker_request: 0.0000006, do_request: 0.0000006, d1_read: 0.000001, cpu: 0.0000004, overhead: 0.000002, tally_meter: 0.000004 }
+    floor_usd: 0.000008
   # A topic's model transform (devicebasedauth.org B17 VX10, workers/api/src/transforms.ts). The
   # model and DBA's broker fee are paid by the owner's own devicebasedauth.org account and provider
   # link, never by subetha; this covers subetha's side: the second TopicDO call, the D1 read of the

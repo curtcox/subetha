@@ -8,9 +8,9 @@ import { ApiError } from "./errors.ts";
 import type { Env, TopicMeta, TopicPolicy } from "./types.ts";
 import { DEAD_LETTER_REASONS } from "./model.ts";
 import { agentVia } from "./agent-traffic.ts";
+import { accountView, payerOf } from "./tally.ts";
 
 const PRICES = prices as unknown as PriceTable;
-const YEAR_MS = 365 * 86_400_000;
 
 export interface AccountRow { id: string; handle: string | null; clerk_id: string | null; email: string | null; topups_12mo_micros: number; daily_cap_micros: number | null; monthly_cap_micros?: number | null; allow_transports?: string | null; deny_transports?: string | null; oauth_daily_cap_micros?: number | null; mcp_confirm_above_micros?: number | null; telephony_countries?: string | null; stripe_customer_id?: string | null; auto_recharge?: string | null; paused: number; created_at: number }
 
@@ -52,23 +52,21 @@ export async function accountTier(env: Env, accountId: string): Promise<string> 
 }
 
 /**
- * Recomputes rolling 12-month net top-ups from stripe_payments (excluding disputed payments and
- * subtracting refunds), updates accounts.topups_12mo_micros, and propagates any tier change to
- * every topic owned by the account.
+ * Refreshes rolling 12-month top-ups from tally (`topups_12mo_microdollars` of the paying DBA
+ * account, tally T13), updates accounts.topups_12mo_micros, and propagates any tier change to every
+ * topic owned by the account. When tally can't be asked the stored value stays.
  */
 export async function recomputeAccountTopups12mo(
   env: Env,
   accountId: string,
-  now = Date.now(),
+  _now = Date.now(),
 ): Promise<{ topups12mo: number; tier: string; tierChanged: boolean }> {
   const prevRow = await env.DB.prepare("SELECT topups_12mo_micros FROM accounts WHERE id = ?").bind(accountId).first<{ topups_12mo_micros: number }>();
   const prev = Number(prevRow?.topups_12mo_micros ?? 0);
-  const sumRow = await env.DB.prepare(
-    `SELECT COALESCE(SUM(MAX(0, amount_micros - refunded_micros)), 0) AS total
-       FROM stripe_payments
-      WHERE account_id = ? AND disputed = 0 AND created_at >= ?`,
-  ).bind(accountId, now - YEAR_MS).first<{ total: number }>();
-  const next = Math.max(0, Number(sumRow?.total ?? 0));
+  const payer = await payerOf(env, accountId);
+  const view = payer ? await accountView(env, payer) : null;
+  const reported = view?.topups_12mo_microdollars;
+  const next = Number.isSafeInteger(reported) ? Math.max(0, reported as number) : prev;
   const prevTier = tierFor(PRICES, prev);
   const nextTier = tierFor(PRICES, next);
   if (next !== prev) {

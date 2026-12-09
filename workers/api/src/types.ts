@@ -62,9 +62,12 @@ export interface Env {
   OAUTH_INTROSPECTION_URL?: string; // default ${CLERK_ISSUER}/oauth/token_info
   OAUTH_CLIENT_ID?: string;
   OAUTH_CLIENT_SECRET?: string;
-  // Stripe
-  STRIPE_SECRET_KEY?: string;
-  STRIPE_WEBHOOK_SECRET?: string;
+  // Money (tally)
+  /** tally, the shared ledger (src/tally.ts): a service binding, else HTTPS to TALLY_ORIGIN. */
+  TALLY?: Fetcher;
+  TALLY_ORIGIN?: string;
+  /** tally service key for subetha (`tly_subetha_…`). Without it paid work fails closed. */
+  TALLY_KEY?: string;
   // Local development only
   DEV_BOOTSTRAP_SECRET?: string;
   // Delivery providers (secrets)

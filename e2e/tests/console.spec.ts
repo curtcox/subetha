@@ -4,11 +4,11 @@ import { expect, test } from "@playwright/test";
 import { auth, balance, bootstrap, funds, headerFunds, price, signIn, usd } from "./helpers.ts";
 
 test("curl publish reaches the console inbox and debits the balance", async ({ page, request }) => {
-  const acct = await bootstrap(request, 0.005);
+  const acct = await bootstrap(request, 0.01); // tally takes whole cents; below a cent the header shows µ$
   const topic = `@${acct.handle}/doorbell`;
   await signIn(page, acct.token);
   await expect(page.locator("#who")).toHaveText(`@${acct.handle}`);
-  await expect(page.locator("#bal")).toHaveText(usd(5000));
+  await expect(page.locator("#bal")).toHaveText(usd(10_000));
 
   await page.locator("#subTopic").fill(topic);
   await page.locator("#subBtn").click();
@@ -26,24 +26,25 @@ test("curl publish reaches the console inbox and debits the balance", async ({ p
   // The publisher paid for the publish; fan-out is paid from a lease the topic took, which shows as held.
   const publish = await price(request, "publish");
   const after = await funds(request, acct.token);
-  expect(after.total).toBeLessThanOrEqual(5000 - publish);
-  expect(after.total).toBeGreaterThan(4900);
+  expect(after.total).toBeLessThanOrEqual(10_000 - publish);
+  expect(after.total).toBeGreaterThan(9900);
   expect(after.available).toBeGreaterThanOrEqual(0);
   await page.reload();
   await expect(page.locator("#app")).toBeVisible();
   await expect.poll(() => headerFunds(page)).toBe((await funds(request, acct.token)).total);
 
-  // The ledger shows the top-up, then the reserve and settle for this publish.
+  // The ledger shows money drawn from tally (a `topup` row per draw: the publish, the topic's lease),
+  // then the reserve and settle for this publish.
   await page.locator('#tabs button[data-tab="billing"]').click();
   const rows = page.locator("#ledgerRows tr");
-  await expect(rows.filter({ hasText: "topup" })).toHaveCount(1);
+  await expect(rows.filter({ hasText: "tally" }).first()).toBeVisible();
   const forMsg = rows.filter({ hasText: `pub:${msg.id}` });
   await expect(forMsg.filter({ hasText: "reserve" })).toHaveCount(1);
   await expect(forMsg.filter({ hasText: "settle" })).toHaveCount(1);
 });
 
 test("a message composed in one console arrives in another, with a trace", async ({ browser, request }) => {
-  const acct = await bootstrap(request, 0.005); // under a cent the header shows µ$, so a debit is visible
+  const acct = await bootstrap(request, 0.01); // a cent (tally's smallest); once debited the header shows µ$
   const topic = `@${acct.handle}/alerts`;
   const receiver = await (await browser.newContext()).newPage();
   const sender = await (await browser.newContext()).newPage();
@@ -64,7 +65,7 @@ test("a message composed in one console arrives in another, with a trace", async
   const item = receiver.locator("#inbox li").first();
   await expect(item).toContainText("Kitchen sensor tripped");
   await expect(item).toContainText(`${topic} p5`);
-  await expect.poll(() => headerFunds(sender)).toBeLessThanOrEqual(5000 - (await price(request, "publish")));
+  await expect.poll(() => headerFunds(sender)).toBeLessThanOrEqual(10_000 - (await price(request, "publish")));
 
   await sender.locator('#tabs button[data-tab="traces"]').click();
   await sender.locator("#traceBtn").click();

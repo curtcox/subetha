@@ -59,6 +59,7 @@ export function registerDbaSigninRoutes(app: Hono<Vars>, _principal: PrincipalFn
       // INSERT OR IGNORE: if two first sign-ins race, the second account stays unlinked and unused.
       await c.env.DB.prepare("INSERT OR IGNORE INTO dba_links (dba_account, account_id, linked_at) VALUES (?, ?, ?)").bind(dbaAccount, acct.id, Date.now()).run();
       await dropLinkCache(c.env, dbaAccount);
+      await accountStub(c.env, acct.id).payerChanged();
       accountId = await linkedAccount(c.env, dbaAccount);
       if (!accountId) throw new ApiError("conflict", "sign-in raced another; try again");
       if (accountId === acct.id) {

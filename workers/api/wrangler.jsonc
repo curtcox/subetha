@@ -11,6 +11,8 @@
     "BASE_URL": "http://localhost:8787",
     "DEV_BOOTSTRAP_SECRET": "local-dev-only",
     "CHAT_OPERATOR_TOKEN": "local-operator-only",
+    // Money lives in tally: a local one (npm run dev:local in ../tally); TALLY_KEY goes in .dev.vars.
+    "TALLY_ORIGIN": "http://localhost:8790",
     // Local only: scripted e2e tests post in bursts (chat abuse limits, src/chat/limits.ts).
     "CHAT_RATE_BURST": "200"
   },
@@ -58,6 +60,8 @@
       "routes": [{ "pattern": "subetha.us", "custom_domain": true }, { "pattern": "mcp.subetha.us", "custom_domain": true }],
       "vars": {
         "ENVIRONMENT": "production", "BASE_URL": "https://subetha.us",
+        // Money lives in tally; the TALLY_KEY secret is set by the deploy workflow.
+        "TALLY_ORIGIN": "https://tally.devicebasedauth.org",
         "CLERK_ISSUER": "https://clerk.subetha.us",
         "CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsuc3ViZXRoYS51cyQ",
         "CLERK_AUTHORIZED_PARTIES": "https://subetha.us",

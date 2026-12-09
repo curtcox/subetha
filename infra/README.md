@@ -56,7 +56,7 @@ Other bindings need no creation step:
   `namespace_id`s `3001`/`3002` in production and `3003`/`3004` in staging, so staging load
   tests don't use up production's limits. These must be unique among rate-limit bindings in the
   Cloudflare account (another Worker there uses `1001`), so change them if they collide.
-- **Cron**: `17 3 * * *` (daily rent metering, freeze/cleanup, Stripe reconciliation, Twilio price
+- **Cron**: `17 3 * * *` (daily rent metering, freeze/cleanup, volume tiers from tally, Twilio price
   check, expired-attachment cleanup).
 - **Custom domains** (`staging.subetha.us`; `subetha.us` and `mcp.subetha.us` for production)
   are attached by `wrangler deploy` because the routes use `custom_domain: true`.

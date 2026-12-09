@@ -23,8 +23,6 @@ export default defineConfig(async () => {
           queueProducers: { DELIVERY: { queueName: "subetha-delivery-test-unconsumed" } },
           bindings: {
             TEST_MIGRATIONS: migrations,
-            STRIPE_WEBHOOK_SECRET: "whsec_test",
-            STRIPE_SECRET_KEY: "sk_test_x",
             ENVIRONMENT: "local",
             // Existing rent tests use the old daily cadence; test/rent-period.test.ts covers weekly.
             RENT_PERIOD_DAYS: "1",

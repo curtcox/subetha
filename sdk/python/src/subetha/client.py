@@ -624,6 +624,8 @@ class Client:
         return resp.text
 
     def checkout(self, amount_usd: float, *, save_card: bool = False, success_url: str | None = None, cancel_url: str | None = None) -> dict[str, Any]:
+        """Deprecated: money moved to tally. The relay answers ``money_moved`` (410) with
+        ``topup_url``, where the linked devicebasedauth.org identity adds money."""
         payload: dict[str, Any] = {"amount_usd": amount_usd}
         if save_card:
             payload["save_card"] = True

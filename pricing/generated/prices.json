@@ -846,7 +846,7 @@
       "unit": "event",
       "charge": "action",
       "transports": [],
-      "cost_nanos": 37000,
+      "cost_nanos": 41000,
       "components_nanos": {
         "dba_event_token": 20000,
         "dba_event_receipt": 10000,
@@ -855,20 +855,21 @@
         "do_request": 600,
         "d1_read": 1000,
         "cpu": 400,
-        "overhead": 2000
+        "overhead": 2000,
+        "tally_meter": 4000
       },
       "price_nanos": {
-        "standard": 44000,
-        "bulk": 44000,
-        "volume": 44000
+        "standard": 49000,
+        "bulk": 49000,
+        "volume": 49000
       },
       "margin": {
-        "standard": 0.1591,
-        "bulk": 0.1591,
-        "volume": 0.1591
+        "standard": 0.1633,
+        "bulk": 0.1633,
+        "volume": 0.1633
       },
       "markup": 0,
-      "floor_nanos": 6600
+      "floor_nanos": 8000
     },
     "transform": {
       "description": "Run a topic's model transform (summarize, translate, classify) on one message through the owner's devicebasedauth.org link",

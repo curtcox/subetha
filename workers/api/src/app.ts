@@ -14,7 +14,7 @@ import { registerCrossSearchRoute, registerHistoryRoutes } from "./chat/history.
 import { registerE2eeRoutes } from "./chat/e2ee.ts";
 import { Hono, type Context } from "hono";
 import { canonicalize, COVERED_REQUEST_HEADERS, isTopic, validateEnvelope, ulid, type Envelope, type Json } from "@subetha/sdk/protocol";
-import { actionPriceMicros, topupSplit, tierFor, type PriceTable } from "@subetha/pricing";
+import { actionPriceMicros, tierFor, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { accountTier, accountTransportsOf, audit, autoCreateOwnerFor, createAccount, flushAccountTopicLeases, getAccount, invalidateAccount, recomputeAccountTopups12mo, recordTopic, syncAccountPaused, syncAccountTier, syncAccountTopics, validateHandle, validatePolicy } from "./accounts.ts";
 import { actorOf, authenticate, callerOf, invalidateToken, isPublishableScope, newTokenSecret, requireAccount, requireAdmin, requireTopics, scopeAllows, validateScopes, validateTransports } from "./auth.ts";
@@ -26,7 +26,7 @@ import { topicStub, type SubscribeParams } from "./durable/topic.ts";
 import { ApiError, reviveError, unwrap } from "./errors.ts";
 import { parseFilter, parseHeaderPublish, parseJsonPublish, parseTopicPath, type ParsedPublish } from "./ntfy.ts";
 import { isOrgAdminRole, verifyClerkWebhook } from "./clerk.ts";
-import { createCheckoutSession, verifyStripeSignature } from "./stripe.ts";
+import { devFund, payerOf, topupUrl } from "./tally.ts";
 import type { Env, Principal, TopicMeta, TopicPolicy } from "./types.ts";
 import { registerControlRoutes, syncAccountEndpoints, syncTopicSubscriptions } from "./control.ts";
 import { registerIngestRoutes } from "./ingest.ts";
@@ -265,9 +265,12 @@ app.get("/v1/account", async (c) => {
   const acct = await getAccount(c.env, id);
   if (!acct) throw new ApiError("not_found");
   const [bal, telephonyCircuit] = await Promise.all([accountStub(c.env, id).balance(), checkTelephonyCircuit(c.env, id)]);
+  await unfreezeIfFunded(c.env, id, bal.available);
   const transports = accountTransportsOf(acct);
-  const autoRechargeLastError = await accountStub(c.env, id).autoRechargeLastError();
-  return c.json({ id: acct.id, handle: acct.handle, email: acct.email, tier: tierFor(PRICES, acct.topups_12mo_micros), balance_usd_micros: bal.available, reserved_usd_micros: bal.reserved, daily_cap_micros: acct.daily_cap_micros, monthly_cap_micros: acct.monthly_cap_micros ?? null, allow_transports: transports.allow, deny_transports: transports.deny, oauth_daily_cap_micros: acct.oauth_daily_cap_micros ?? null, mcp_confirm_above_micros: acct.mcp_confirm_above_micros ?? null, telephony_countries: JSON.parse(acct.telephony_countries ?? "[]") as string[], telephony_circuit: telephonyCircuit, has_saved_card: !!acct.stripe_customer_id, auto_recharge: acct.auto_recharge ? (JSON.parse(acct.auto_recharge) as { threshold_micros: number; amount_micros: number }) : null, auto_recharge_last_error: autoRechargeLastError, paused: !!acct.paused, created_at: acct.created_at });
+  const linked = await c.env.DB.prepare("SELECT 1 FROM dba_links WHERE account_id = ?").bind(id).first();
+  // Tiers follow the payer's top-ups in tally (T13); refreshed here and nightly.
+  const { topups12mo } = await recomputeAccountTopups12mo(c.env, id).catch(() => ({ topups12mo: acct.topups_12mo_micros }));
+  return c.json({ id: acct.id, handle: acct.handle, email: acct.email, tier: tierFor(PRICES, topups12mo), balance_usd_micros: bal.available, reserved_usd_micros: bal.reserved, daily_cap_micros: acct.daily_cap_micros, monthly_cap_micros: acct.monthly_cap_micros ?? null, allow_transports: transports.allow, deny_transports: transports.deny, oauth_daily_cap_micros: acct.oauth_daily_cap_micros ?? null, mcp_confirm_above_micros: acct.mcp_confirm_above_micros ?? null, telephony_countries: JSON.parse(acct.telephony_countries ?? "[]") as string[], telephony_circuit: telephonyCircuit, topup_url: topupUrl(c.env), dba_linked: !!linked, pre_tally_balance_usd_micros: await accountStub(c.env, id).preTally(), paused: !!acct.paused, created_at: acct.created_at });
 });
 
 app.post("/v1/account", async (c) => {
@@ -291,19 +294,7 @@ app.patch("/v1/account", async (c) => {
   const body = (await c.req.json()) as { handle?: string; daily_cap_micros?: number | null; monthly_cap_micros?: number | null; allow_transports?: unknown; deny_transports?: unknown; oauth_daily_cap_micros?: number | null; mcp_confirm_above_micros?: number | null; paused?: boolean; telephony_countries?: string[]; auto_recharge?: { threshold_usd: number; amount_usd: number } | null };
   const acct = await getAccount(c.env, id);
   if (body.auto_recharge !== undefined) {
-    if (body.auto_recharge === null) {
-      await accountStub(c.env, id).setAutoRecharge(null);
-      await c.env.DB.prepare("UPDATE accounts SET auto_recharge = NULL WHERE id = ?").bind(id).run();
-    } else {
-      const customer = (acct as { stripe_customer_id?: string | null } | null)?.stripe_customer_id;
-      if (!customer) throw new ApiError("conflict", "top up once with save_card: true to store a card first");
-      const threshold = Math.round(Number(body.auto_recharge.threshold_usd) * 1e6), amount = Math.round(Number(body.auto_recharge.amount_usd) * 100) * 10_000;
-      try { topupSplit(PRICES, amount); } catch { throw new ApiError("bad_request", "amount_usd is outside the allowed top-up range"); }
-      if (!(threshold >= 0 && threshold < amount)) throw new ApiError("bad_request", "threshold_usd must be ≥ 0 and below amount_usd");
-      const cfg = { threshold_micros: threshold, amount_micros: amount };
-      await accountStub(c.env, id).setAutoRecharge({ ...cfg, customer });
-      await c.env.DB.prepare("UPDATE accounts SET auto_recharge = ? WHERE id = ?").bind(JSON.stringify(cfg), id).run();
-    }
+    throw new ApiError("money_moved", "auto-recharge moved to tally: set an auto-allowance rule there", { topup_url: topupUrl(c.env) });
   }
   if (body.handle !== undefined) {
     if (acct?.handle) throw new ApiError("conflict", "handle can't be changed once set");
@@ -386,9 +377,23 @@ app.get("/v1/dba/summary", async (c) => {
     links: { dashboard: "https://subetha.us/console/", deposit: "https://subetha.us/console/#tab=billing" }, as_of: new Date().toISOString(), cost_microdollars: cost });
 });
 
+/**
+ * A frozen account that has money again (added in tally, which tells subetha nothing) delivers
+ * again at once; the daily rent run bills what it owes.
+ */
+async function unfreezeIfFunded(env: Env, id: string, available: number): Promise<void> {
+  if (available <= 0) return;
+  const r = await env.DB.prepare("UPDATE accounts SET frozen_since = NULL WHERE id = ? AND frozen_since IS NOT NULL").bind(id).run();
+  if (!r.meta.changes) return;
+  await invalidateAccount(env, id);
+  await syncAccountEndpoints(env, id);
+  await audit(env, id, "system", "account.unfrozen", { available_micros: available });
+}
+
 app.get("/v1/balance", async (c) => {
   const id = requireAdmin(await principal(c));
   const b = await accountStub(c.env, id).balance();
+  await unfreezeIfFunded(c.env, id, b.available);
   return c.json({ available_usd_micros: b.available, reserved_usd_micros: b.reserved });
 });
 
@@ -437,125 +442,11 @@ function assertSafeRedirectUrl(raw: string | undefined, name: string): string | 
 }
 
 // ---------------- billing ----------------
+// Money moved to tally (tally.devicebasedauth.org): the linked devicebasedauth.org identity adds
+// money there and moves it into its subetha allowance. Old clients get the way there.
 app.post("/v1/billing/checkout", async (c) => {
-  const id = requireAdmin(await principal(c));
-  const body = (await c.req.json()) as { amount_usd?: number; success_url?: string; cancel_url?: string; save_card?: boolean };
-  const amountUsd = Number(body.amount_usd);
-  if (!Number.isFinite(amountUsd)) throw new ApiError("bad_request", "amount_usd must be a number");
-  // Quantize to whole cents to match Stripe Checkout's cent-granularity unit_amount.
-  const amountMicros = Math.round(amountUsd * 100) * 10_000;
-  try {
-    topupSplit(PRICES, amountMicros);
-  } catch {
-    throw new ApiError("bad_request", `amount_usd must be between ${PRICES.topup.min_usd_micros / 1e6} and ${PRICES.topup.max_usd_micros / 1e6}`);
-  }
-  const successUrl = assertSafeRedirectUrl(body.success_url, "success_url");
-  const cancelUrl = assertSafeRedirectUrl(body.cancel_url, "cancel_url");
-  const acct = await getAccount(c.env, id);
-  const base = c.env.BASE_URL;
-  const s = await createCheckoutSession(c.env, { accountId: id, amountMicros, successUrl: successUrl ?? `${base}/console/#tab=billing&topup=ok`, cancelUrl: cancelUrl ?? `${base}/console/#tab=billing`, email: acct?.email, saveCard: !!body.save_card, customer: (acct as { stripe_customer_id?: string | null } | null)?.stripe_customer_id ?? null });
-  return c.json({ id: s.id, url: s.url, ...topupSplit(PRICES, amountMicros) });
-});
-
-app.post("/v1/hooks/stripe", async (c) => {
-  if (!c.env.STRIPE_WEBHOOK_SECRET) throw new ApiError("provider_unavailable");
-  const payload = await c.req.text();
-  if (!(await verifyStripeSignature(payload, c.req.header("stripe-signature") ?? null, c.env.STRIPE_WEBHOOK_SECRET))) throw new ApiError("unauthorized", "bad Stripe signature");
-  const evt = JSON.parse(payload) as { id: string; type: string; data: { object: Record<string, unknown> } };
-  const seen = await c.env.DB.prepare("SELECT 1 FROM stripe_events WHERE id = ?").bind(evt.id).first();
-  if (seen) return c.json({ received: true, duplicate: true });
-  const obj = evt.data.object;
-  // The merchant account also serves sibling sites. Their signed events must not create
-  // orphan balance objects or retry forever on our account foreign keys.
-  const metadata = obj.metadata as Record<string, string> | undefined;
-  const creditsAccount = evt.type === "checkout.session.completed" ||
-    ((evt.type === "payment_intent.succeeded" || evt.type === "payment_intent.payment_failed") && metadata?.auto_recharge === "1");
-  if (creditsAccount && (typeof metadata?.account_id !== "string" || !(await getAccount(c.env, metadata.account_id)))) {
-    return c.json({ received: true, ignored: true });
-  }
-  const unfreezeIfNeeded = async (accountId: string) => {
-    const r = await c.env.DB.prepare("UPDATE accounts SET frozen_since = NULL WHERE id = ? AND frozen_since IS NOT NULL").bind(accountId).run();
-    if (r.meta.changes) {
-      await invalidateAccount(c.env, accountId);
-      await syncAccountEndpoints(c.env, accountId);
-      await audit(c.env, accountId, "stripe", "account.unfrozen");
-    }
-  };
-  if (evt.type === "checkout.session.completed" && obj.payment_status === "paid") {
-    const meta = obj.metadata as { account_id?: string } | undefined;
-    const accountId = meta?.account_id;
-    const amountMicros = Number(obj.amount_total) * 10_000;
-    if (!accountId) throw new ApiError("bad_request", "missing account_id metadata");
-    const { creditMicros, feeMicros } = topupSplit(PRICES, amountMicros);
-    const credited = await accountStub(c.env, accountId).topup(creditMicros, String(obj.id), `stripe amount=${amountMicros} fee=${feeMicros}`);
-    if (credited.applied) await stageSiteEvent(c.env, accountId, { type: "balance.deposited", id: String(obj.id), data: { amount_microdollars: creditMicros, balance_microdollars: credited.available } });
-    emitMetric(c.env, { accountId, event: "topup", revenueMicros: feeMicros, detail: "checkout" });
-    if (typeof obj.payment_intent === "string") {
-      await c.env.DB.prepare("INSERT OR IGNORE INTO stripe_payments (payment_intent, account_id, amount_micros, fee_micros, kind, created_at) VALUES (?, ?, ?, ?, 'checkout', ?)").bind(obj.payment_intent, accountId, amountMicros, feeMicros, Date.now()).run();
-      await c.env.DB.batch([
-        c.env.DB.prepare("INSERT INTO stripe_events (id, type, account_id, amount_micros, created_at) VALUES (?, ?, ?, ?, ?)").bind(evt.id, evt.type, accountId, amountMicros, Date.now()),
-        c.env.DB.prepare("UPDATE accounts SET stripe_customer_id = COALESCE(?, stripe_customer_id) WHERE id = ?").bind(typeof obj.customer === "string" ? obj.customer : null, accountId),
-      ]);
-      await recomputeAccountTopups12mo(c.env, accountId);
-    } else {
-      const prev = await getAccount(c.env, accountId);
-      const prevTier = tierFor(PRICES, prev?.topups_12mo_micros ?? 0);
-      await c.env.DB.batch([
-        c.env.DB.prepare("INSERT INTO stripe_events (id, type, account_id, amount_micros, created_at) VALUES (?, ?, ?, ?, ?)").bind(evt.id, evt.type, accountId, amountMicros, Date.now()),
-        c.env.DB.prepare("UPDATE accounts SET topups_12mo_micros = topups_12mo_micros + ?, stripe_customer_id = COALESCE(?, stripe_customer_id) WHERE id = ?").bind(amountMicros, typeof obj.customer === "string" ? obj.customer : null, accountId),
-      ]);
-      const nextTier = tierFor(PRICES, (prev?.topups_12mo_micros ?? 0) + amountMicros);
-      if (nextTier !== prevTier) await syncAccountTier(c.env, accountId, nextTier);
-    }
-    await unfreezeIfNeeded(accountId);
-    await invalidateAccount(c.env, accountId);
-  } else if ((evt.type === "payment_intent.succeeded" || evt.type === "payment_intent.payment_failed") && (obj.metadata as Record<string, string> | undefined)?.auto_recharge === "1") {
-    const accountId = (obj.metadata as Record<string, string>).account_id!;
-    const amountMicros = Number(obj.amount) * 10_000;
-    if (evt.type === "payment_intent.succeeded") {
-      const { creditMicros, feeMicros } = topupSplit(PRICES, amountMicros);
-      const credited = await accountStub(c.env, accountId).topup(creditMicros, String(obj.id), `auto-recharge amount=${amountMicros} fee=${feeMicros}`);
-      if (credited.applied) await stageSiteEvent(c.env, accountId, { type: "balance.deposited", id: String(obj.id), data: { amount_microdollars: creditMicros, balance_microdollars: credited.available } });
-      emitMetric(c.env, { accountId, event: "topup", revenueMicros: feeMicros, detail: "auto_recharge" });
-      await c.env.DB.prepare("INSERT OR IGNORE INTO stripe_payments (payment_intent, account_id, amount_micros, fee_micros, kind, created_at) VALUES (?, ?, ?, ?, 'auto_recharge', ?)").bind(String(obj.id), accountId, amountMicros, feeMicros, Date.now()).run();
-      await recomputeAccountTopups12mo(c.env, accountId);
-      await unfreezeIfNeeded(accountId);
-    } else {
-      await accountStub(c.env, accountId).autoRechargeFailed("card declined");
-      await c.env.DB.prepare("UPDATE accounts SET auto_recharge = NULL WHERE id = ?").bind(accountId).run();
-      await audit(c.env, accountId, "stripe", "auto_recharge.failed", { pi: obj.id });
-    }
-    await c.env.DB.prepare("INSERT INTO stripe_events (id, type, account_id, amount_micros, created_at) VALUES (?, ?, ?, ?, ?)").bind(evt.id, evt.type, accountId, amountMicros, Date.now()).run();
-    await invalidateAccount(c.env, accountId);
-  } else if (evt.type === "charge.dispute.created" || evt.type === "charge.refunded") {
-    // Both objects carry payment_intent; map it back to the account we credited.
-    const pi = String(obj.payment_intent ?? "");
-    const pay = await c.env.DB.prepare("SELECT * FROM stripe_payments WHERE payment_intent = ?").bind(pi).first<{ account_id: string; amount_micros: number; refunded_micros: number; disputed: number }>();
-    let deducted = 0;
-    if (pay) {
-      if (evt.type === "charge.dispute.created" && !pay.disputed) {
-        deducted = Number(obj.amount ?? 0) * 10_000 + 15_000_000; // disputed amount + Stripe's dispute fee, recovered where possible
-        await c.env.DB.prepare("UPDATE stripe_payments SET disputed = 1 WHERE payment_intent = ?").bind(pi).run();
-        const r = await accountStub(c.env, pay.account_id).adjust(-deducted, `dispute:${pi}`, "chargeback");
-        if (r.unrecovered) await audit(c.env, pay.account_id, "stripe", "chargeback.unrecovered", { micros: r.unrecovered });
-        await tripAccountTelephonyCircuit(c.env, pay.account_id, "chargeback dispute");
-        emitMetric(c.env, { accountId: pay.account_id, event: "dispute", outcome: "disputed", providerCostMicros: deducted });
-        await recomputeAccountTopups12mo(c.env, pay.account_id);
-      } else if (evt.type === "charge.refunded") {
-        const total = Number(obj.amount_refunded ?? 0) * 10_000;
-        deducted = Math.max(0, total - pay.refunded_micros); // only the newly refunded part
-        if (deducted) {
-          await c.env.DB.prepare("UPDATE stripe_payments SET refunded_micros = ? WHERE payment_intent = ?").bind(total, pi).run();
-          await accountStub(c.env, pay.account_id).adjust(-deducted, `refund:${pi}:${total}`, "refund: stripe");
-          await recomputeAccountTopups12mo(c.env, pay.account_id);
-        }
-      }
-    }
-    await c.env.DB.prepare("INSERT INTO stripe_events (id, type, account_id, amount_micros, created_at) VALUES (?, ?, ?, ?, ?)").bind(evt.id, evt.type, pay?.account_id ?? null, deducted, Date.now()).run();
-  } else {
-    await c.env.DB.prepare("INSERT INTO stripe_events (id, type, created_at) VALUES (?, ?, ?)").bind(evt.id, evt.type, Date.now()).run();
-  }
-  return c.json({ received: true });
+  requireAdmin(await principal(c));
+  throw new ApiError("money_moved", undefined, { topup_url: topupUrl(c.env) });
 });
 
 app.post("/v1/hooks/clerk", async (c) => {
@@ -614,7 +505,6 @@ app.post("/v1/hooks/clerk", async (c) => {
       c.env.DB.prepare("UPDATE devices SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL").bind(now, acct.id),
     ]);
     for (const r of tokRows) await invalidateToken(c.env, r.id);
-    await accountStub(c.env, acct.id).setAutoRecharge(null);
     await accountStub(c.env, acct.id).setControls({ paused: true, dailyCapMicros: acct.daily_cap_micros, monthlyCapMicros: acct.monthly_cap_micros });
     await syncAccountPaused(c.env, acct.id, true);
     await invalidateAccount(c.env, acct.id);
@@ -882,7 +772,11 @@ app.post("/v1/dev/bootstrap", async (c) => {
   if (body.secret !== c.env.DEV_BOOTSTRAP_SECRET) throw new ApiError("unauthorized");
   const acct = await createAccount(c.env, { handle: body.handle ? validateHandle(body.handle) : null, clerkId: null });
   await accountStub(c.env, acct.id).setAccountId(acct.id);
-  if (body.credit_usd) await accountStub(c.env, acct.id).topup(Math.round(body.credit_usd * 1e6), `dev:${ulid()}`, "dev bootstrap");
+  // Play money in the local tally (npm run dev:local in ../tally; tests use test/fake-tally.ts).
+  if (body.credit_usd) {
+    const payer = await payerOf(c.env, acct.id);
+    if (!payer || !(await devFund(c.env, payer, Math.round(body.credit_usd * 100) * 10_000, `bootstrap-${acct.id}`))) throw new ApiError("provider_unavailable", "the local tally did not take the starting credit");
+  }
   const t = await newTokenSecret();
   await c.env.DB.prepare("INSERT INTO tokens (id, account_id, secret_hash, name, scopes, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(t.id, acct.id, t.hash, "dev", JSON.stringify(["admin"]), Date.now()).run();
   return c.json({ account_id: acct.id, handle: acct.handle, token: t.token }, 201);

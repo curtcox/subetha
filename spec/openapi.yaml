@@ -511,18 +511,6 @@ paths:
                     Countries outside the US whose numbers may be SMS/voice endpoints (opt-in per
                     country; see `GET /v1/prices/destinations` for the list and today's prices).
                     Removing a country stops deliveries to its numbers. `[]` = US only.
-                auto_recharge:
-                  description: |
-                    Off-session top-up with the saved card when the balance drops below
-                    `threshold_usd` (`null` turns it off). Needs a card saved by a checkout with
-                    `save_card: true` (else `conflict`). Not a subscription; it stops after a decline.
-                  oneOf:
-                    - type: "null"
-                    - type: object
-                      required: [threshold_usd, amount_usd]
-                      properties:
-                        threshold_usd: { type: number, minimum: 0 }
-                        amount_usd: { type: number }
       responses:
         "200":
           description: The updated account record.
@@ -718,7 +706,7 @@ paths:
     get:
       tags: [billing]
       operationId: listPayments
-      summary: Card payments credited to the account (newest first)
+      summary: Card payments credited to the account before money moved to tally (newest first)
       parameters:
         - name: limit
           in: query
@@ -835,33 +823,14 @@ paths:
     post:
       tags: [billing]
       operationId: createCheckout
-      summary: Start a Stripe Checkout top-up
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [amount_usd]
-              properties:
-                amount_usd: { type: number, description: "Top-up amount in USD (minimum $5)." }
-                success_url: { type: string, format: uri }
-                cancel_url: { type: string, format: uri }
-                save_card: { type: boolean, description: Save the card for auto-recharge. }
+      summary: Retired; money is added in tally
+      description: |
+        Card payments moved to tally, the ledger subetha.us shares with devicebasedauth.org,
+        hashbin.org and cronly.org. This answers `money_moved` (410) with `topup_url`, where the
+        account's linked devicebasedauth.org identity adds money and moves it into its subetha
+        allowance.
       responses:
-        "200":
-          description: Checkout session; redirect the user to `url`.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  id: { type: string }
-                  url: { type: string, format: uri }
-                  creditMicros: { type: integer }
-                  feeMicros: { type: integer }
-        "400": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
 
   # ------------------------------------------------------------------ tokens
   /v1/tokens:
@@ -2475,23 +2444,6 @@ paths:
         "416": { description: The range is outside the file. }
 
   # ------------------------------------------------------------------ hooks
-  /v1/hooks/stripe:
-    post:
-      tags: [hooks]
-      operationId: stripeWebhook
-      summary: Stripe events (checkout completion, auto-recharge payment intents, refunds, disputes)
-      security: []
-      parameters:
-        - { name: Stripe-Signature, in: header, required: true, schema: { type: string } }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { type: object, additionalProperties: true }
-      responses:
-        "200":
-          description: Received (idempotent by event id).
-        "401": { $ref: "#/components/responses/Error" }
   /v1/hooks/twilio/sms:
     post:
       tags: [hooks]
@@ -6480,6 +6432,7 @@ components:
             - bad_signature
             - insufficient_balance
             - no_funded_owner
+            - money_moved
             - forbidden
             - spend_cap_exceeded
             - transport_denied
@@ -6518,16 +6471,9 @@ components:
         mcp_confirm_above_micros: { type: [integer, "null"], description: "MCP publishes quoted above this ask the person to confirm (elicitation-capable clients); null = the $0.05 default." }
         telephony_countries: { type: array, items: { type: string }, description: "Opt-in countries outside the US for SMS/voice endpoints." }
         telephony_circuit: { type: [string, "null"], description: "Set when global or per-account SMS/voice circuit breaker is open." }
-        has_saved_card: { type: boolean, description: "Whether a Stripe card is saved on file for auto-recharge." }
-        auto_recharge:
-          description: "Configured off-session top-up rule, or null when disabled."
-          oneOf:
-            - type: "null"
-            - type: object
-              properties:
-                threshold_micros: { type: integer }
-                amount_micros: { type: integer }
-        auto_recharge_last_error: { type: [string, "null"], description: "Last off-session auto-recharge failure reason, cleared when auto-recharge is re-enabled or a top-up succeeds." }
+        topup_url: { type: string, format: uri, description: "Where money is added: tally's page for subetha." }
+        dba_linked: { type: boolean, description: "Whether a devicebasedauth.org identity is linked; it pays for this account in tally." }
+        pre_tally_balance_usd_micros: { type: integer, description: "What the account held before money moved to tally; the operator carries it into tally as an opening entry." }
         paused: { type: boolean }
         created_at: { type: integer }
 

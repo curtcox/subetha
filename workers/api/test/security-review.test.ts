@@ -9,6 +9,7 @@ import ntfySource from "../src/ntfy.ts?raw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { accountStub } from "../src/durable/account.ts";
 import type { Env } from "../src/types.ts";
+import { testTally } from "./fake-tally.ts";
 import { auth, BASE, bootstrap, publish } from "./helpers.ts";
 
 const E = env as unknown as Env;
@@ -238,7 +239,7 @@ describe("security review: rent freeze", () => {
       await meterRent(E, Date.UTC(2026, 7, d));
     }
     expect(await subs()).toBe(0);
-    await accountStub(E, a.account_id).topup(5_000_000, "test-topup");
+    testTally.fund(`local_${a.account_id}`, 5_000_000);
     await meterRent(E, Date.UTC(2026, 8, 1));
     expect(await subs()).toBe(1);
   });

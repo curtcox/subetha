@@ -12,7 +12,7 @@ configured (`transports`), and which accounts can still use with their own crede
   or by the deploy workflow from GitHub Environment secrets of the same name. Locally, put them in
   `workers/api/.dev.vars`.
 
-Use test-mode credentials (Stripe test keys, a Twilio test or trial account, a Clerk development
+Use test-mode credentials (a Twilio test or trial account, a Clerk development
 instance, a separate Firebase project) for staging.
 
 ## Bindings
@@ -69,12 +69,19 @@ Production's Clerk setup is in [`production-onboarding.md`](production-onboardin
 For "Sign in with OAuth" in MCP clients, also enable dynamic client registration for OAuth
 applications in the Clerk dashboard, so clients can register themselves.
 
-### Payments (Stripe)
+### Money (tally)
+
+subetha.us keeps no money and talks to no card processor: tally (`../tally`,
+tally.devicebasedauth.org) does both. `TALLY_ORIGIN` is a var in `wrangler.jsonc` (production only;
+staging has none, so its paid work fails closed rather than spend real money).
 
 | Name | Where to get it |
 |---|---|
-| `STRIPE_SECRET_KEY` | Stripe dashboard → Developers → API keys → Secret key (`sk_live_…`; `sk_test_…` for staging). A restricted key with Checkout Sessions write is enough. |
-| `STRIPE_WEBHOOK_SECRET` | Developers → Webhooks → add endpoint `https://<host>/v1/hooks/stripe` for `checkout.session.completed`, `payment_intent.succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `charge.dispute.created` → Signing secret (`whsec_…`). |
+| `TALLY_KEY` | tally's service key for `subetha` (`tly_subetha_…`): the tally operator registers the service (`POST /v1/admin/services {"id":"subetha","name":"subetha.us"}`) and gets the key once. Without it paid work fails closed. |
+
+The old `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` are no longer read; delete them
+(`wrangler secret delete … --env production`) and the Stripe webhook endpoint for
+`/v1/hooks/stripe`.
 
 Production setup for the three push transports, including the Apple and Firebase accounts, is in
 [PUSH_PLAN.md](../PUSH_PLAN.md).

@@ -25,8 +25,8 @@ changes in [CHANGELOG.md](CHANGELOG.md).
 
 ## 2. Like hashbin / unlike hashbin
 
-Same stack and business model as hashbin.org: Cloudflare, Stripe prepaid balances with no
-subscriptions, thin but never negative margins enforced by generated pricing, and developer docs
+Same stack and business model as hashbin.org: Cloudflare, prepaid balances with no
+subscriptions (kept by tally since December 2026, see §8), thin but never negative margins enforced by generated pricing, and developer docs
 with working samples. The difference: device-to-device, transport-agnostic delivery, with SDKs
 for every major platform and devicebasedauth.org for devices and sign-in.
 
@@ -99,17 +99,21 @@ production (`subetha.us`).
 ## 8. Pricing model
 
 0. **No free relay usage.** Only edge transports and public docs are free.
-1. **Prepaid only:** Stripe Checkout top-ups (min $5), optional auto-recharge; no subscriptions.
+1. **Prepaid only:** money is kept by tally (`../tally`, tally.devicebasedauth.org), shared with
+   devicebasedauth.org, hashbin.org and cronly.org. The linked devicebasedauth.org identity adds
+   money there (min $5, card cost added at cost) and gives subetha.us an allowance, which the
+   AccountDO meters against tally's lease and settles in batches (`src/tally.ts`). Auto-recharge is
+   tally's auto-allowance rule; no subscriptions. Until December 2026 this was Stripe Checkout here.
 2. **Price = cost × (1 + markup) + floor**, generated from `pricing/costs.yaml`; CI fails if any
    SKU's margin drops below the floor.
 3. **Reserve before act**, settle to actual cost; insufficient balance is a 402 with the shortfall.
 4. **State costs rent** (messages, attachments, devices, endpoints), billed weekly in arrears;
    at zero balance resources freeze, then are deleted after a grace period.
 5. **Variable-cost providers are priced live** (Twilio, daily); unpriced destinations are refused.
-6. **Fixed costs are covered** by per-SKU floors and a small top-up fee.
+6. **Fixed costs are covered** by per-SKU floors (the top-up fee went with the move to tally).
 7. **Volume tiers** lower the markup but never cross the floor.
 
-Fraud controls: Stripe Radar/3DS, a new-funds hold on SMS/voice, verified paid endpoints,
+Fraud controls: Stripe Radar/3DS (in tally), a new-funds hold on SMS/voice, verified paid endpoints,
 per-country telephony opt-in, and global and per-account circuit breakers.
 Prices: [docs/pricing.md](docs/pricing.md).
 

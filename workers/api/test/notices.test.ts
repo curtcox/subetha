@@ -1,9 +1,9 @@
 import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { hmacSha256Hex } from "../src/crypto.ts";
 import { meterRent } from "../src/cron.ts";
 import type { Env } from "../src/types.ts";
 import { auth, BASE, bootstrap } from "./helpers.ts";
+import { testTally } from "./fake-tally.ts";
 
 const E = env as unknown as Env;
 const DAY = 86_400_000;
@@ -81,22 +81,16 @@ describe("frozen-account emails", () => {
     expect(sent.length).toBe(before);
   });
 
-  it("unfreezes an account immediately on Stripe checkout top-up", async () => {
+  it("unfreezes an account as soon as it has money again", async () => {
     stubSes();
     const a = await frozenAccount("unfreeze1", "unfreeze@example.com");
     await meterRent(E, Date.UTC(2027, 5, 1));
     const frozen = await E.DB.prepare("SELECT frozen_since FROM accounts WHERE id = ?").bind(a.account_id).first<{ frozen_since: number | null }>();
     expect(frozen?.frozen_since).not.toBeNull();
 
-    const evt = JSON.stringify({
-      id: "evt_unfreeze_1",
-      type: "checkout.session.completed",
-      data: { object: { id: "cs_unfreeze_1", payment_status: "paid", amount_total: 500, payment_intent: "pi_unfreeze_1", metadata: { account_id: a.account_id } } },
-    });
-    const ts = Math.floor(Date.now() / 1000);
-    const sig = `t=${ts},v1=${await hmacSha256Hex(E.STRIPE_WEBHOOK_SECRET!, `${ts}.${evt}`)}`;
-    const hook = await SELF.fetch(`${BASE}/v1/hooks/stripe`, { method: "POST", headers: { "stripe-signature": sig, "content-type": "application/json" }, body: evt });
-    expect(hook.status).toBe(200);
+    // Money added in tally; the owner looks at the console.
+    testTally.fund(`local_${a.account_id}`, 5_000_000);
+    expect((await SELF.fetch(`${BASE}/v1/balance`, { headers: auth(a.token) })).status).toBe(200);
     const unfrozen = await E.DB.prepare("SELECT frozen_since FROM accounts WHERE id = ?").bind(a.account_id).first<{ frozen_since: number | null }>();
     expect(unfrozen?.frozen_since).toBeNull();
   });

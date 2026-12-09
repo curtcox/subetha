@@ -86,6 +86,13 @@ pnpm --filter @subetha/chat build    # SubEtha Chat into apps/site/public/chat
 pnpm --filter @subetha/api exec wrangler d1 migrations apply DB --local
 pnpm --filter @subetha/api dev       # wrangler dev on http://localhost:8787
 
+# Money is kept by tally (../tally). Run a local one and register subetha with it once:
+#   (cd ../tally && npm run dev:local)          # http://localhost:8790, TALLY_ORIGIN in wrangler.jsonc
+#   curl -s -X POST http://localhost:8790/v1/admin/services \
+#     -H 'Authorization: LocalDev local-operator' -H 'X-Operator-Key: local-operator-key-not-secret-0000' \
+#     -H 'Content-Type: application/json' -d '{"id":"subetha","name":"subetha.us"}'
+#   echo 'TALLY_KEY=tly_subetha_…' >> workers/api/.dev.vars
+# Local accounts pay from the local tally account local_<account id>; credit_usd is play money there.
 curl -X POST localhost:8787/v1/dev/bootstrap -d '{"secret":"local-dev-only","handle":"me","credit_usd":5}'
 # → {"account_id":"…","handle":"me","token":"se_…"}
 curl -H "Authorization: Bearer se_…" -d "hello" localhost:8787/@me/test

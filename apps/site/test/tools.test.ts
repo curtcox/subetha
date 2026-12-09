@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { actionPriceMicros, rentNanos, topupSplit } from "@subetha/pricing";
-import { calculate, DEFAULT_RETENTION_S, PRICES, RELAY_TRANSPORTS, simulate, topupFor, usd } from "../src/tools.ts";
+import { actionPriceMicros, rentNanos } from "@subetha/pricing";
+import { calculate, cardCostCents, DEFAULT_RETENTION_S, PRICES, RELAY_TRANSPORTS, simulate, TALLY_TOPUP_MIN_MICROS, topupFor, usd } from "../src/tools.ts";
 
 describe("pricing calculator", () => {
   it("prices a month the way the relay charges each message", () => {
@@ -61,15 +61,16 @@ describe("pricing calculator", () => {
     expect(a.totalMicros).toBe(b.totalMicros);
   });
 
-  it("finds the smallest top-up that covers the month after fees", () => {
+  it("finds what to add in tally for the month, with tally's card line on top", () => {
     for (const credit of [0, 1, 999_999, 4_000_000, 4_427_000, 12_345_678, 250_000_000]) {
-      const { amountMicros } = topupFor(credit);
+      const { amountMicros, cardCostMicros } = topupFor(credit);
       expect(amountMicros % 10_000).toBe(0);
-      expect(amountMicros).toBeGreaterThanOrEqual(PRICES.topup.min_usd_micros);
-      expect(topupSplit(PRICES, amountMicros).creditMicros).toBeGreaterThanOrEqual(credit);
-      const less = amountMicros - 10_000;
-      if (less >= PRICES.topup.min_usd_micros) expect(topupSplit(PRICES, less).creditMicros).toBeLessThan(credit);
+      expect(amountMicros).toBeGreaterThanOrEqual(Math.max(credit, TALLY_TOPUP_MIN_MICROS));
+      expect(amountMicros - 10_000 < Math.max(credit, TALLY_TOPUP_MIN_MICROS)).toBe(true);
+      expect(cardCostMicros % 10_000).toBe(0);
     }
+    // tally T3: $10.00 of credit is a $10.61 charge, so Stripe's 2.9% + 30¢ of it is covered.
+    expect(cardCostCents(1000)).toBe(61);
     expect(topupFor(10_000_000_000).overMax).toBe(true);
   });
 });

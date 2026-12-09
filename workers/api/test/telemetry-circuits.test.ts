@@ -1,10 +1,9 @@
 // Analytics Engine telemetry (PLAN §7) and global / per-account telephony circuit breakers (PLAN §8).
 import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { accountCircuitKey, checkProviderDivergence, checkTelephonyCircuit, checkTwilioPrices, CIRCUIT_KEY, reconcile, tripAccountTelephonyCircuit } from "../src/cron.ts";
+import { accountCircuitKey, checkProviderDivergence, checkTelephonyCircuit, checkTwilioPrices, CIRCUIT_KEY, tripAccountTelephonyCircuit } from "../src/cron.ts";
 import { accountStub } from "../src/durable/account.ts";
 import { processJob } from "../src/delivery/consumer.ts";
-import { hmacSha256Hex } from "../src/crypto.ts";
 import { emitMetric, estimatedCostMicros } from "../src/telemetry.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
 import { auth, BASE, bootstrap, publish } from "./helpers.ts";
@@ -97,7 +96,7 @@ describe("global and per-account telephony circuit breakers (PLAN §8)", () => {
     expect(reason).toContain("provider spend divergence");
   });
 
-  it("isolates per-account circuit breakers and trips on Stripe chargeback", async () => {
+  it("isolates per-account circuit breakers", async () => {
     const a = await bootstrap("cbacct1", 5);
     const b = await bootstrap("cbacct2", 5);
     await publish("@cbacct1/a", "init", auth(a.token));
@@ -150,15 +149,6 @@ describe("global and per-account telephony circuit breakers (PLAN §8)", () => {
     expect(await processJob(jobB, envTwilio)).toBe("delivered");
     expect(smsCalls).toHaveLength(1);
 
-    // Stripe charge.dispute.created automatically trips B's per-account telephony circuit!
-    await E.DB.prepare("INSERT INTO stripe_payments (payment_intent, account_id, amount_micros, fee_micros, kind, created_at) VALUES (?, ?, 5000000, 575000, 'checkout', ?)")
-      .bind("pi_disp_1", b.account_id, Date.now()).run();
-    const evt = JSON.stringify({ id: "evt_disp_cb", type: "charge.dispute.created", data: { object: { payment_intent: "pi_disp_1", amount: 500 } } });
-    const ts = Math.floor(Date.now() / 1000);
-    const sig = `t=${ts},v1=${await hmacSha256Hex(E.STRIPE_WEBHOOK_SECRET!, `${ts}.${evt}`)}`;
-    const hook = await SELF.fetch(`${BASE}/v1/hooks/stripe`, { method: "POST", headers: { "stripe-signature": sig, "content-type": "application/json" }, body: evt });
-    expect(hook.status).toBe(200);
-    expect(await E.CACHE.get(accountCircuitKey(b.account_id))).toContain("chargeback dispute");
   });
 
   it("credits back released and unused telephony hold reservations and preserves divergence circuit across price checks", async () => {
@@ -186,12 +176,5 @@ describe("global and per-account telephony circuit breakers (PLAN §8)", () => {
     await checkTwilioPrices(envTwilio);
     expect(await E.CACHE.get(CIRCUIT_KEY)).toContain("provider spend divergence");
 
-    // reconcile catches missing auto-recharge topups.
-    const now = Date.UTC(2026, 10, 22, 3, 17);
-    await E.DB.prepare("INSERT INTO stripe_events (id, type, account_id, amount_micros, created_at) VALUES (?, 'payment_intent.succeeded', ?, 5000000, ?)")
-      .bind("evt_reconcile_ar", a.account_id, now - 4 * 3_600_000).run();
-    await reconcile(E, now);
-    const missed = await E.DB.prepare("SELECT action FROM audit_log WHERE account_id = ? AND action = 'reconcile.missing_topup'").bind(a.account_id).first<{ action: string }>();
-    expect(missed?.action).toBe("reconcile.missing_topup");
   });
 });

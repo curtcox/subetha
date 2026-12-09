@@ -51,6 +51,6 @@ Either way, publish SPF (`v=spf1 include:… ~all`), DKIM, and
 | Brotli / caching | Defaults | API responses aren't cached; static assets are served by the Worker |
 | Bot Fight Mode | **Off** for API paths | It would block `curl`, ntfy clients, and webhooks from providers |
 
-Provider webhooks (`/v1/hooks/*`) must not be challenged by WAF or bot rules: Stripe, Twilio, and
+Provider webhooks (`/v1/hooks/*`) must not be challenged by WAF or bot rules: Twilio, and
 Slack retry, but they can't solve challenges. Rate limiting is done in the Worker, so no zone rate
 limiting rules are needed.

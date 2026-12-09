@@ -13,9 +13,13 @@ they leak. Organizations may share an account; the person who creates it confirm
 the organization.
 
 ## 2. Prepaid balance
-- The Service is prepaid. You add funds by card through Stripe. There is no subscription; optional
-  auto-recharge tops up your balance when it falls below a threshold you choose.
-- A top-up fee (shown before you pay) covers card processing and fixed costs.
+- The Service is prepaid. Your money is kept by tally (tally.devicebasedauth.org), the ledger
+  subetha.us shares with devicebasedauth.org, hashbin.org and cronly.org: you add funds there by
+  card and give subetha.us an allowance, which it draws on as you use the Service. Paying needs a
+  devicebasedauth.org identity linked to your account. There is no subscription; an optional
+  auto-allowance rule in tally refills the allowance when it runs low.
+- tally adds card processing at cost as a separate line before you pay; subetha.us keeps no
+  top-up fee.
 - Every metered action is priced in advance (see the pricing page and `X-Dry-Run` estimates) and is
   checked against your balance **before** it runs. If your balance can't cover an action, it is
   refused (HTTP 402); we never bill you after the fact.
@@ -24,10 +28,11 @@ the organization.
 - Stored resources (retained messages, attachments, devices, verified endpoints) accrue daily rent.
   If your balance can't pay it, resources are frozen and, after [30] days and notice to your account
   email, deleted.
-- **Refunds:** [TO DECIDE — PLAN open question 3: either "unused balance is refundable on request
-  minus processing fees" or "balance is non-refundable service credit".] Chargebacks of legitimate
-  top-ups may lead to suspension; we recover dispute fees from remaining balance where possible.
-- New funds may be subject to limits on SMS and voice spend for a period after your first top-up.
+- **Refunds** of money you added, and disputes, are handled by tally under its terms. A balance
+  you held at subetha.us before money moved to tally is carried into tally as non-refundable
+  credit. Chargebacks of legitimate payments may lead to suspension.
+- New funds may be subject to limits on SMS and voice spend for a period after your first use of
+  them here.
 
 ## 3. Your content
 You keep all rights to messages and attachments you send ("Content"). You grant us the limited
@@ -40,7 +45,7 @@ You must follow the [Acceptable Use Policy](aup.md). In particular, you may send
 email only to recipients who have consented, and we require recipients to verify paid endpoints.
 
 ## 5. Third-party services
-Delivery depends on providers we don't control (Cloudflare, Stripe, devicebasedauth.org, Clerk, Apple, Google, Slack,
+Delivery depends on providers we don't control (Cloudflare, tally, devicebasedauth.org, Clerk, Apple, Google, Slack,
 Twilio, email providers, Reticulum networks). Their terms may apply to you when you connect them
 (for example, installing the Slack app). Edge transports (Bluetooth, audio, QR, LAN) run on your
 devices; we don't operate them.

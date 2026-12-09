@@ -3,7 +3,8 @@ import { DurableObject } from "cloudflare:workers";
 import { LOW_BALANCE_MICROS, siteEventPrice, stageSiteEvent } from "../site-event-producer.ts";
 import { Ledger, type Caps, type Entry, type LedgerStore, type Reservation, type ReserveResult } from "../ledger.ts";
 import type { Env } from "../types.ts";
-import { chargeSavedCard } from "../stripe.ts";
+import { payerOf, serviceCredit, tallyMeter, type TallyMeter } from "../tally.ts";
+import type { MeterStorage } from "../vendor/tally/index.js";
 import { aggregateUsage, type RefRow, type Usage } from "../usage.ts";
 
 class SqlLedgerStore implements LedgerStore {
@@ -65,13 +66,19 @@ class SqlLedgerStore implements LedgerStore {
 }
 
 const HOLD_DAYS = 7;
-const MAX_RECHARGES_PER_DAY = 3;
-const RECHARGE_COOLDOWN_MS = 10 * 60_000;
-
-export interface AutoRecharge { threshold_micros: number; amount_micros: number; customer: string }
 const TELEPHONY_HOLD_CAP_MICROS = 5_000_000;
+/** How long an AccountDO trusts its cached payer (the linked DBA account) before asking D1 again. */
+const PAYER_TTL_MS = 60_000;
 
 export interface Balance { available: number; reserved: number }
+/** A service credit on its way to tally, kept until tally answers (durable/account.ts drain). */
+type PendingCredit = { account: string; amount: number; key: string };
+
+// Money (tally): the local Ledger below keeps subetha's caps, reservations, topic leases and
+// history. Its `available` is only a small pool: before an action, `fund` moves what the action
+// needs from the payer's subetha allowance in tally (a metered charge), and after it `drain`
+// gives anything left back (a meter refund of unsettled use, else tally's service credit). So the
+// user's money stays in tally, and what subetha spent settles there in batches from the alarm.
 
 export class AccountDO extends DurableObject<Env> {
   private readonly ledger: Ledger;
@@ -81,15 +88,44 @@ export class AccountDO extends DurableObject<Env> {
     super(ctx, env);
     this.store = new SqlLedgerStore(ctx.storage.sql);
     this.ledger = new Ledger(this.store);
+    void ctx.blockConcurrencyWhile(() => this.moveToTally());
+  }
+
+  /**
+   * Once per account, when it first runs on tally: the balance it held here (spendable plus
+   * reserved) is set aside as `pre_tally_micros`, for the operator to carry into tally as an
+   * opening entry (tally T16). It leaves the pool, and what was reserved then is absorbed as it
+   * comes back, so none of it is credited to tally twice.
+   */
+  private async moveToTally() {
+    if (await this.ctx.storage.get<boolean>("tally_moved")) return;
+    const spendable = this.ledger.available, reserved = this.ledger.reserved;
+    this.ctx.storage.transactionSync(() => {
+      if (spendable > 0) this.ledger.adjust(-spendable, "tally-move", "set aside for a tally opening entry");
+    });
+    await this.ctx.storage.put({ tally_moved: true, pre_tally_micros: spendable + reserved, pre_tally_outstanding: reserved });
+  }
+
+  /** What the account held before money moved to tally (for the operator's opening entry). */
+  async preTally(): Promise<number> {
+    return (await this.ctx.storage.get<number>("pre_tally_micros")) ?? 0;
   }
 
   private tx<T>(fn: () => T): T {
-    const before = this.ledger.available;
     const out = this.ctx.storage.transactionSync(fn);
-    // Site events (DBA B11 J7): spendable credit crossing below $1 sends balance.low once per descent.
-    if (before >= LOW_BALANCE_MICROS && this.ledger.available < LOW_BALANCE_MICROS) this.ctx.waitUntil(this.lowBalance(this.ledger.available));
     void this.scheduleJournal();
     return out;
+  }
+
+  /** Site events (DBA B11 J7): spendable credit crossing below $1 sends balance.low once per descent. */
+  private async watchLow(available: number) {
+    const sent = (await this.ctx.storage.get<boolean>("low_sent")) ?? false;
+    if (available < LOW_BALANCE_MICROS && !sent) {
+      await this.ctx.storage.put("low_sent", true);
+      this.ctx.waitUntil(this.lowBalance(available));
+    } else if (available >= LOW_BALANCE_MICROS && sent) {
+      await this.ctx.storage.delete("low_sent");
+    }
   }
 
   private async lowBalance(available: number) {
@@ -100,48 +136,100 @@ export class AccountDO extends DurableObject<Env> {
     (micros, ref) => this.charge(micros, ref, null, {}, true, "sku=site_event", true));
   }
 
-  // ---------- auto-recharge ----------
-  /** Enable (or disable with null) auto-recharge. The alarm tops up when available < threshold. */
-  async setAutoRecharge(cfg: AutoRecharge | null): Promise<void> {
-    if (cfg) {
-      await this.ctx.storage.put("auto_recharge", cfg);
-      await this.ctx.storage.delete("auto_recharge_last_error");
-    } else {
-      await this.ctx.storage.delete("auto_recharge");
-    }
-    await this.scheduleJournal();
+  // ---------- tally ----------
+  private meterCache: TallyMeter | null = null;
+  private get meter(): TallyMeter {
+    return (this.meterCache ??= tallyMeter(this.env, this.ctx.storage as unknown as MeterStorage));
+  }
+  private payerCache: { at: number; account: string | null } | null = null;
+
+  /** The tally account paying for this one (its linked DBA account), or null. */
+  private async payer(): Promise<string | null> {
+    if (this.payerCache && Date.now() - this.payerCache.at < PAYER_TTL_MS) return this.payerCache.account;
+    const id = await this.ctx.storage.get<string>("account_id");
+    const account = id ? await payerOf(this.env, id) : null;
+    this.payerCache = { at: Date.now(), account };
+    return account;
   }
 
-  async autoRechargeLastError(): Promise<string | null> {
-    return (await this.ctx.storage.get<string>("auto_recharge_last_error")) ?? null;
+  /**
+   * The account is about to link or unlink devicebasedauth.org (`before`), or just did. Before,
+   * what the pool holds goes back to the paying identity; after, the cached payer is forgotten.
+   */
+  async payerChanged(before = false): Promise<void> {
+    if (before) await this.drain();
+    this.payerCache = null;
   }
 
-  async autoRechargeFailed(reason: string): Promise<void> {
-    await this.ctx.storage.delete("auto_recharge");
-    await this.ctx.storage.put("auto_recharge_last_error", reason);
-    const accountId = await this.ctx.storage.get<string>("account_id");
-    if (accountId) {
-      await this.env.DB.prepare("UPDATE accounts SET auto_recharge = NULL WHERE id = ?").bind(accountId).run().catch(() => {});
-      await this.env.CACHE.delete(`acct:${accountId}`).catch(() => {});
-      await this.env.DB.prepare("INSERT INTO audit_log (account_id, actor, action, detail, time) VALUES (?, ?, ?, ?, ?)")
-        .bind(accountId, "system", "billing.auto_recharge_disabled", JSON.stringify({ reason }), Date.now()).run().catch(() => {});
-    }
+  /** Brings the local pool up to `need` µ$ from tally. False when tally refuses or no one pays. */
+  private async fund(need: number): Promise<boolean> {
+    const short = need - this.ledger.available;
+    if (short <= 0) return true;
+    const account = await this.payer();
+    if (!account) return false;
+    const r = await this.meter.authorize(account, short);
+    if (!r.ok) return false;
+    this.ctx.storage.transactionSync(() => {
+      this.ledger.topup(short, `tally:${crypto.randomUUID()}`, `tally payer=${account}`);
+      if (this.store.getSpend("first_topup_at", "ms") === 0) this.store.addSpend("first_topup_at", "ms", Date.now());
+    });
+    if (r.flush_at != null) await this.scheduleAlarmAt(r.flush_at);
+    return true;
   }
 
-  private async maybeRecharge(now: number) {
-    const cfg = await this.ctx.storage.get<AutoRecharge>("auto_recharge");
-    if (!cfg || this.ledger.available >= cfg.threshold_micros) return;
-    if (((await this.ctx.storage.get<number>("recharge_pending_until")) ?? 0) > now) return;
-    const day = new Date(now).toISOString().slice(0, 10);
-    const count = (await this.ctx.storage.get<number>(`recharges:${day}`)) ?? 0;
-    if (count >= MAX_RECHARGES_PER_DAY) return;
-    const accountId = (await this.ctx.storage.get<string>("account_id")) ?? this.ctx.id.toString();
-    await this.ctx.storage.put({ recharge_pending_until: now + RECHARGE_COOLDOWN_MS, [`recharges:${day}`]: count + 1 });
-    try {
-      await chargeSavedCard(this.env, { customer: cfg.customer, amountMicros: cfg.amount_micros, accountId, idempotencyKey: `recharge:${accountId}:${day}:${count}` });
-    } catch (e) {
-      await this.autoRechargeFailed(String((e as Error).message ?? e));
+  /**
+   * Gives what is left in the pool back to tally: unsettled use first (a local meter refund), the
+   * rest by service credit into the payer's subetha allowance. What tally refuses comes back to
+   * the pool, still spendable here, and the alarm tries again.
+   */
+  private async drain(): Promise<void> {
+    // Reservations and topic leases from before the move come back here; they are in the opening.
+    const outstanding = (await this.ctx.storage.get<number>("pre_tally_outstanding")) ?? 0;
+    if (outstanding > 0 && this.ledger.available > 0) {
+      const take = Math.min(outstanding, this.ledger.available);
+      this.ctx.storage.transactionSync(() => this.ledger.adjust(-take, `tally-move:${crypto.randomUUID()}`, "pre-tally reservation returned; in the opening entry"));
+      await this.ctx.storage.put("pre_tally_outstanding", outstanding - take);
     }
+    const extra = this.ledger.available;
+    const account = extra > 0 ? await this.payer() : null;
+    if (!account) return this.sendCredits();
+    const r = await this.meter.refund(account, extra);
+    if (r.refunded_microdollars > 0) this.ctx.storage.transactionSync(() => this.ledger.adjust(-r.refunded_microdollars, `tally-return:${crypto.randomUUID()}`, "returned to tally"));
+    const rest = r.remainder_microdollars;
+    if (rest > 0) {
+      // Out of the pool, and recorded with its key, before the network call: nothing here spends
+      // it, and a retry reuses the key, so tally credits it once.
+      const ref = crypto.randomUUID();
+      const id = (await this.ctx.storage.get<string>("account_id")) ?? "unknown";
+      const pending: PendingCredit = { account, amount: rest, key: `subetha-return-${id}-${ref}` };
+      this.ctx.storage.transactionSync(() => this.ledger.adjust(-rest, `tally-credit:${ref}`, "returned to tally by service credit"));
+      await this.ctx.storage.put(`credit_pending:${ref}`, pending);
+    }
+    await this.sendCredits();
+  }
+
+  /**
+   * Sends the service credits waiting in storage. Applied: done. Refused (tally answered and posted
+   * nothing): back into the pool, spendable here, for a later drain. No answer: kept with its key
+   * for the alarm to send again.
+   */
+  private async sendCredits(): Promise<void> {
+    const pending = await this.ctx.storage.list<PendingCredit>({ prefix: "credit_pending:" });
+    let refreshed = false, retry = false;
+    for (const [k, c] of pending) {
+      const r = await serviceCredit(this.env, c.account, c.amount, c.key, "subetha: credit returned to the allowance");
+      if (r === "unknown") { retry = true; continue; }
+      if (r === "refused") this.ctx.storage.transactionSync(() => this.ledger.adjust(c.amount, `tally-credit-refused:${k.slice("credit_pending:".length)}`, "service credit refused; kept here"));
+      await this.ctx.storage.delete(k);
+      // The allowance grew in tally; the meter's copy of it is stale until it asks again.
+      if (r === "ok" && !refreshed) { refreshed = true; await this.meter.refresh(c.account).catch(() => {}); }
+      if (r === "refused") retry = true;
+    }
+    if (retry) await this.scheduleAlarmAt(Date.now() + 60_000);
+  }
+
+  private insufficient(amount: number): ReserveResult {
+    return { ok: false, code: "insufficient_balance", shortfall: Math.max(0, amount - this.ledger.available), available: this.ledger.available };
   }
 
   private async scheduleAlarmAt(at: number) {
@@ -157,20 +245,25 @@ export class AccountDO extends DurableObject<Env> {
   async summary(credentials: string[] = []) {
     const iso = new Date().toISOString();
     if (credentials.length > 32 || !credentials.every(id => /^crd_[A-Za-z0-9_-]{1,100}$/.test(id))) throw new Error("invalid credential filter");
-    return { month: iso.slice(0, 7), credentials: Object.fromEntries(credentials.map(cid => [cid, this.store.getSpend(`t:dba:${cid}:${iso.slice(0, 7)}`, "total")])), available: this.ledger.available, reserved: this.ledger.reserved,
+    return { month: iso.slice(0, 7), credentials: Object.fromEntries(credentials.map(cid => [cid, this.store.getSpend(`t:dba:${cid}:${iso.slice(0, 7)}`, "total")])), available: await this.spendable(), reserved: this.ledger.reserved,
       spentToday: this.store.getSpend("a", iso.slice(0, 10)), spentMonth: this.store.getSpend("a", iso.slice(0, 7)) };
   }
 
+  /**
+   * What the account may spend here: the payer's subetha allowance in tally (less what is used here
+   * and not settled yet) plus anything in the local pool. The console asks tally every time (money
+   * added there tells subetha nothing); other callers only when there is no live lease.
+   */
   async balance(): Promise<Balance> {
-    return { available: this.ledger.available, reserved: this.ledger.reserved };
+    return { available: await this.spendable(true), reserved: this.ledger.reserved };
   }
 
-  async topup(amount: number, ref: string, meta?: string) {
-    return this.tx(() => {
-      const r = this.ledger.topup(amount, ref, meta);
-      if (r.applied && this.store.getSpend("first_topup_at", "ms") === 0) this.store.addSpend("first_topup_at", "ms", Date.now());
-      return r;
-    });
+  private async spendable(fresh = false): Promise<number> {
+    const account = await this.payer();
+    if (!account) return this.ledger.available;
+    let state = await this.meter.state(account);
+    if ((fresh || !(state.expires_at > Date.now())) && (await this.meter.refresh(account)).ok) state = await this.meter.state(account);
+    return this.ledger.available + state.allowance_microdollars;
   }
 
   // ---------- account controls (kill switch, daily/monthly caps) ----------
@@ -193,12 +286,16 @@ export class AccountDO extends DurableObject<Env> {
   private static PAUSED: ReserveResult = { ok: false, code: "spend_cap_exceeded", cap: "account_paused", remaining: 0 };
 
   async charge(amount: number, ref: string, tokenId: string | null, caps: Caps, once = false, meta?: string, bypassControls = false): Promise<ReserveResult> {
-    if (bypassControls) {
-      return this.tx(() => this.ledger.charge(amount, ref, { tokenId, caps, once, meta }));
-    }
-    const c = await this.withControls(caps);
+    const c = bypassControls ? caps : await this.withControls(caps);
     if (!c) return AccountDO.PAUSED;
-    return this.tx(() => this.ledger.charge(amount, ref, { tokenId, caps: c, once, meta }));
+    if (once && this.store.hasRef(`charge:${ref}`)) return { ok: true, available: this.ledger.available, duplicate: true };
+    if (!(await this.fund(amount))) return this.insufficient(amount);
+    const r = this.tx(() => this.ledger.charge(amount, ref, { tokenId, caps: c, once, meta }));
+    if (!r.ok) await this.drain();
+    if (!r.ok) return r;
+    const available = await this.spendable();
+    await this.watchLow(available);
+    return { ...r, available };
   }
 
   /**
@@ -209,7 +306,8 @@ export class AccountDO extends DurableObject<Env> {
     const withCtl = await this.withControls(caps);
     if (!withCtl) return AccountDO.PAUSED;
     caps = withCtl;
-    return this.tx(() => {
+    if (!(await this.fund(amount))) return this.insufficient(amount);
+    const r = this.tx(() => {
       if (category === "telephony") {
         const first = this.store.getSpend("first_topup_at", "ms");
         const young = first === 0 || Date.now() - first < HOLD_DAYS * 86_400_000;
@@ -225,6 +323,11 @@ export class AccountDO extends DurableObject<Env> {
       }
       return r;
     });
+    if (!r.ok) await this.drain();
+    if (!r.ok) return r;
+    const available = await this.spendable();
+    await this.watchLow(available);
+    return { ...r, available };
   }
 
   async trackTokenSpend(tokenId: string, amount: number, caps: Caps): Promise<ReserveResult> {
@@ -236,7 +339,7 @@ export class AccountDO extends DurableObject<Env> {
   }
 
   async settle(ref: string, actual: number) {
-    return this.tx(() => {
+    const out = this.tx(() => {
       const res = this.ledger.settle(ref, actual);
       const tel = this.store.takeTelephonyRef(ref);
       if (tel !== null && res.released > 0) {
@@ -245,10 +348,12 @@ export class AccountDO extends DurableObject<Env> {
       }
       return res;
     });
+    if (out.released > 0) await this.drain();
+    return out;
   }
 
   async release(ref: string) {
-    return this.tx(() => {
+    const out = this.tx(() => {
       const released = this.ledger.release(ref);
       const tel = this.store.takeTelephonyRef(ref);
       if (tel !== null && released > 0) {
@@ -257,6 +362,8 @@ export class AccountDO extends DurableObject<Env> {
       }
       return released;
     });
+    if (out > 0) await this.drain();
+    return out;
   }
 
   async lease(min: number, max: number, ref: string): Promise<{ granted: number; shortfall?: number; reason?: "paused" | "account_daily" | "account_monthly" | "insufficient_balance" }> {
@@ -273,16 +380,28 @@ export class AccountDO extends DurableObject<Env> {
       if (left < min) return { granted: 0, shortfall: min - Math.max(0, left), reason: "account_monthly" };
       max = Math.min(max, left);
     }
+    // As much of `max` as tally covers, and at least `min`.
+    if (!(await this.fund(max)) && !(await this.fund(min))) return { granted: 0, shortfall: Math.max(0, min - this.ledger.available), reason: "insufficient_balance" };
     const r = this.tx(() => this.ledger.lease(min, max, ref));
     return r.granted === 0 ? { ...r, reason: "insufficient_balance" } : r;
   }
 
   async returnLease(ref: string, unused: number, meta?: string) {
-    return this.tx(() => this.ledger.returnLease(ref, unused, meta));
+    const out = this.tx(() => this.ledger.returnLease(ref, unused, meta));
+    await this.drain();
+    return out;
   }
 
+  /**
+   * A correction outside an action. A positive amount gives money back (an unclaimed invite, a
+   * joiner's invite credit): it goes to the payer in tally. A negative one takes money, at most
+   * what the account has.
+   */
   async adjust(amount: number, ref: string, reason: string) {
-    return this.tx(() => this.ledger.adjust(amount, ref, reason));
+    if (amount < 0) await this.fund(Math.min(-amount, await this.spendable()));
+    const out = this.tx(() => this.ledger.adjust(amount, ref, reason));
+    if (amount > 0) await this.drain();
+    return out;
   }
 
   async entries(afterSeq = 0, limit = 100): Promise<Entry[]> {
@@ -308,8 +427,17 @@ export class AccountDO extends DurableObject<Env> {
 
   /** Journals new ledger entries to D1 (nightly reconciliation compares this to Stripe). */
   override async alarm() {
-    await this.maybeRecharge(Date.now());
     this.sweepStaleReservations(Date.now());
+    // Settle what this account spent here with tally once a batch is due, and give back what an
+    // earlier service credit could not.
+    try {
+      await this.drain();
+      const { next_at } = await this.meter.flush();
+      if (next_at != null) await this.scheduleAlarmAt(Math.max(next_at, Date.now() + 1_000));
+    } catch (e) {
+      console.error("tally settlement retry", e);
+      await this.scheduleAlarmAt(Date.now() + 60_000);
+    }
     const accountId = (await this.ctx.storage.get<string>("account_id")) ?? this.ctx.id.toString();
     const journaled = (await this.ctx.storage.get<number>("journaled_seq")) ?? 0;
     const batch = await this.entries(journaled, 500);
@@ -359,7 +487,7 @@ export class AccountDO extends DurableObject<Env> {
   }
 }
 
-export type AccountRpc = Pick<AccountDO, "summary" | "usage" | "balance" | "topup" | "charge" | "reserve" | "settle" | "release" | "lease" | "returnLease" | "adjust" | "entries" | "setAccountId" | "setAutoRecharge" | "autoRechargeLastError" | "autoRechargeFailed" | "trackTokenSpend" | "refundTokenSpend" | "setControls" | "claimNonce">;
+export type AccountRpc = Pick<AccountDO, "summary" | "usage" | "balance" | "preTally" | "payerChanged" | "charge" | "reserve" | "settle" | "release" | "lease" | "returnLease" | "adjust" | "entries" | "setAccountId" | "trackTokenSpend" | "refundTokenSpend" | "setControls" | "claimNonce">;
 
 export function accountStub(env: Env, accountId: string): AccountRpc {
   return env.ACCOUNT.get(env.ACCOUNT.idFromName(accountId)) as unknown as AccountRpc;

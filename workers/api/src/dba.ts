@@ -405,17 +405,22 @@ export function registerDbaRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const existing = await c.env.DB.prepare("SELECT account_id FROM dba_links WHERE dba_account = ?").bind(dbaAccount).first<{ account_id: string }>();
     if (existing && existing.account_id !== accountId) throw new ApiError("conflict", "that devicebasedauth.org account is linked to another subetha account; unlink it there first");
     const previous = await c.env.DB.prepare("SELECT dba_account FROM dba_links WHERE account_id = ?").bind(accountId).first<{ dba_account: string }>();
+    const replacing = !!previous && previous.dba_account !== dbaAccount;
+    // The identity being replaced pays for its own notice, while it still pays for this account.
+    if (replacing) await stageSiteEvent(c.env, accountId, { type: "account.link_removed", id: `${previous.dba_account}${Date.now()}`, dbaAccount: previous.dba_account, data: {} });
+    // Money in tally belongs to the payer: what this account holds goes back to the old one first.
+    await accountStub(c.env, accountId).payerChanged(true);
     await c.env.DB.batch([
       c.env.DB.prepare("DELETE FROM dba_links WHERE account_id = ?").bind(accountId),
       c.env.DB.prepare("INSERT INTO dba_links (dba_account, account_id, linked_at) VALUES (?, ?, ?)").bind(dbaAccount, accountId, Date.now()),
     ]);
     if (previous) await dropLinkCache(c.env, previous.dba_account);
     // Another DBA account's devices no longer act for this account: their push endpoints go.
-    if (previous && previous.dba_account !== dbaAccount) {
+    if (replacing) {
       await deleteDeviceEndpoints(c.env, accountId, null, "devicebasedauth.org account unlinked");
       await dropAccountVoiceCredentials(c.env, accountId, "credential_revoked");
-      await stageSiteEvent(c.env, accountId, { type: "account.link_removed", id: `${previous.dba_account}${Date.now()}`, dbaAccount: previous.dba_account, data: {} });
     }
+    await accountStub(c.env, accountId).payerChanged();
     await dropLinkCache(c.env, dbaAccount);
     await audit(c.env, accountId, actorOf(p), "dba.link", { dba_account: dbaAccount, replaced: previous?.dba_account ?? null });
     return c.json({ linked: true, dba_account: dbaAccount });
@@ -424,13 +429,18 @@ export function registerDbaRoutes(app: Hono<Vars>, principal: PrincipalFn) {
   app.delete("/v1/dba/link", async (c) => {
     const p = await principal(c);
     const accountId = requireAdmin(p);
+    const linked = await c.env.DB.prepare("SELECT dba_account FROM dba_links WHERE account_id = ?").bind(accountId).first<{ dba_account: string }>();
+    if (!linked) throw new ApiError("not_found", "no devicebasedauth.org account is linked");
+    // Paid by the identity leaving, while it still pays; then its money here goes back to it.
+    await stageSiteEvent(c.env, accountId, { type: "account.link_removed", id: `${linked.dba_account}${Date.now()}`, dbaAccount: linked.dba_account, data: {} });
+    await accountStub(c.env, accountId).payerChanged(true);
     const row = await c.env.DB.prepare("DELETE FROM dba_links WHERE account_id = ? RETURNING dba_account").bind(accountId).first<{ dba_account: string }>();
     if (!row) throw new ApiError("not_found", "no devicebasedauth.org account is linked");
+    await accountStub(c.env, accountId).payerChanged();
     await dropLinkCache(c.env, row.dba_account);
     await deleteDeviceEndpoints(c.env, accountId, null, "devicebasedauth.org account unlinked");
     await dropAccountVoiceCredentials(c.env, accountId, "credential_revoked");
     await audit(c.env, accountId, actorOf(p), "dba.unlink", { dba_account: row.dba_account });
-    await stageSiteEvent(c.env, accountId, { type: "account.link_removed", id: `${row.dba_account}${Date.now()}`, dbaAccount: row.dba_account, data: {} });
     return c.json({ linked: false });
   });
 }

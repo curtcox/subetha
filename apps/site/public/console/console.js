@@ -251,10 +251,6 @@ function routeHash(hash) {
     $("epNotice").textContent = `Slack is installed in ${hash.get("team") || "your workspace"}. Bind a channel below.`;
     slackTeamHint = hash.get("team_id");
   }
-  if (hash.get("topup") === "ok") {
-    $("billNotice").hidden = false;
-    $("billNotice").textContent = "Payment received. Your balance updates as soon as Stripe confirms it.";
-  }
   if (hash.get("tab")) showTab(hash.get("tab"));
 }
 let slackTeamHint = null;
@@ -832,40 +828,13 @@ $("telSave").onclick = async () => {
   } catch (e) { $("telMsg").textContent = `${e.code}: ${e.message}`; }
 };
 
-function renderAutoRecharge() {
-  const hasCard = !!me.has_saved_card;
-  const cfg = me.auto_recharge ?? null;
-  $("arForm").hidden = !hasCard;
-  $("arOff").hidden = !cfg;
-  if (!hasCard) {
-    $("arStatus").textContent = "Top up once with \"Save card\" checked to enable optional auto-recharge (not a subscription; stops if a card declines).";
-    return;
-  }
-  const errNote = me.auto_recharge_last_error ? ` Last attempt failed: ${me.auto_recharge_last_error}.` : "";
-  $("arStatus").textContent = cfg
-    ? `Active: tops up ${usd(cfg.amount_micros)} when available balance drops below ${usd(cfg.threshold_micros)}.`
-    : `Card saved on file. Auto-recharge is off.${errNote}`;
-  if (cfg) {
-    $("arThreshold").value = toUsdInput(cfg.threshold_micros);
-    $("arAmount").value = toUsdInput(cfg.amount_micros);
-  }
+/** Money lives in tally: point at it, and say who pays (the linked devicebasedauth.org identity). */
+function renderTally() {
+  if (me.topup_url) $("tallyLink").href = me.topup_url;
+  $("tallyNotice").textContent = me.dba_linked
+    ? "Your linked devicebasedauth.org identity pays for this account."
+    : "Link a devicebasedauth.org identity (Devices tab) to pay: tally keeps money for devicebasedauth.org accounts.";
 }
-$("arSave").onclick = async () => {
-  try {
-    await client.updateAccount({ auto_recharge: { threshold_usd: Number($("arThreshold").value), amount_usd: Number($("arAmount").value) } });
-    me = await client.account();
-    renderAutoRecharge();
-    $("arMsg").textContent = "Saved.";
-  } catch (e) { $("arMsg").textContent = `${e.code ?? "error"}: ${e.message}`; }
-};
-$("arOff").onclick = async () => {
-  try {
-    await client.updateAccount({ auto_recharge: null });
-    me = await client.account();
-    renderAutoRecharge();
-    $("arMsg").textContent = "Turned off.";
-  } catch (e) { $("arMsg").textContent = `${e.code ?? "error"}: ${e.message}`; }
-};
 
 let limitsDirty = false;
 for (const id of ["capDaily", "capMonthly", "capAllow", "capDeny", "capOauth", "capPaused"]) {
@@ -903,7 +872,7 @@ async function loadBilling() {
   if (me) renderLimits(me);
   me = await client.account();
   showBalance(me);
-  renderAutoRecharge();
+  renderTally();
   loadTelephonyCountries();
   loadUsage();
   if (!limitsDirty) renderLimits(me);
@@ -930,9 +899,6 @@ async function loadPayments() {
     });
   } catch (e) { $("paymentRows").innerHTML = `<tr><td colspan="6">${esc(e.code ?? "error")}: ${esc(e.message)}</td></tr>`; }
 }
-$("topupBtn").onclick = async () => {
-  try { location.href = (await client.checkout(Number($("topupAmt").value), { saveCard: $("topupSaveCard").checked })).url; } catch (e) { alert(`${e.code}: ${e.message}`); }
-};
 
 $("traceRecent").onchange = () => {
   const v = $("traceRecent").value;

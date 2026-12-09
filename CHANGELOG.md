@@ -4,6 +4,17 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **Money moved to tally** (tally.devicebasedauth.org, the ledger subetha.us shares with devicebasedauth.org, hashbin.org and cronly.org). subetha.us no longer takes card payments or keeps balances.
+  - **Who pays:** the devicebasedauth.org identity linked to the account adds money in tally and gives subetha.us an allowance. A Clerk organisation account is paid for by the identity linked to it. Local mode pays from `local_<account id>` in a local tally.
+  - **How it is spent:** each AccountDO meters spending against tally's lease (`src/tally.ts`, client vendored in `src/vendor/tally/`) and settles in batches from its alarm. Caps, reservations, topic leases, usage and the history stay as they were.
+  - **Credit given back** goes into the payer's subetha allowance with tally's service credit (`into: allowance`): unused reservations, unclaimed funded-invite credit, a joiner's invite credit. Joiners can spend it at once.
+  - **Removed:** Stripe Checkout, the webhook (`/v1/hooks/stripe`), auto-recharge (now tally's auto-allowance rule), the nightly Stripe reconciliation, the 4.5% + $0.35 top-up fee and the `balance.deposited` site event. A chargeback no longer trips the account's telephony circuit; disputes are handled in tally.
+  - **Changed endpoints:** `POST /v1/billing/checkout` and `PATCH /v1/account` with `auto_recharge` answer `money_moved` (410) with `topup_url`. `GET /v1/account` drops `has_saved_card` and the `auto_recharge` fields. It adds `topup_url`, `dba_linked` and `pre_tally_balance_usd_micros`.
+  - **Tiers and freezes:** volume tiers follow tally's `topups_12mo_microdollars`. A frozen account unfreezes once it has money again.
+  - **Pricing:** `site_event` is now 49 µ$: it counts the meter's row writes and still keeps the 15% margin. Every other SKU keeps 15% after tally's 0.21% settlement share.
+  - **Moving over:** each account's old balance is set aside once, for the operator to carry into tally as an opening entry. Old card payments keep their receipts.
+  - **Deploying:** set the `TALLY_KEY` environment secret (`tly_subetha_…`).
+  - Tests: relay `tally.test.ts` (with `test/fake-tally.ts`), e2e `payments.spec.ts` (with `mock-tally.mjs`), site `tools.test.ts`.
 - **Apps set up their own public topics through devicebasedauth.org** ([docs](docs/static-web-apps.md)). A new DBA action, `subetha:topics:setup`, lets a device create the topics its grant names and set `public_read`, `retention_s`, `daily_cap_micros`, `monthly_cap_micros`, `max_cost_per_message_micros`, `rate_per_min` and `burst` with `PUT /v1/topics/<topic>`, so a static web app can open a public channel without a console step. Any other policy field is refused (`403`), and a device's change keeps the fields the account's admin set. Listing, deleting and other accounts' topics stay out of reach, and MCP connectors are not offered the action. devicebasedauth.org must list `subetha:topics:setup` in subetha.us's catalog before apps can ask for it.
 - **Chat: topic endpoints in notification settings.** An endpoint that forwards to another of your topics is labelled "Forward to topic" where you route your chat notifications, instead of a bare `topic`.
 - **Console: topic routing at a glance.**

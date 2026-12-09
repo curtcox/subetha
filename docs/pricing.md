@@ -1,14 +1,18 @@
 # Pricing & billing
 
-SubEtha is **prepaid**. You top up a balance, every action is priced above what it costs to run,
+SubEtha is **prepaid**. You add money in advance, every action is priced above what it costs to run,
 and every action is checked against your balance *before* it runs. There's no subscription, no
 free tier, and no bill after the fact. Edge transports (BLE, audio, QR, LAN) never touch the relay
 and are free.
 
 ## The rules
 
-1. **Prepaid only.** Top up with Stripe Checkout (minimum $5). Each top-up carries a fee of 4.5% +
-   $0.35, which covers card processing and fixed costs; the rest becomes credit.
+1. **Prepaid only.** Your money is kept by [tally](https://tally.devicebasedauth.org/?service=subetha),
+   the ledger subetha.us shares with devicebasedauth.org, hashbin.org and cronly.org. Add money there
+   with a card (from $5) and give subetha.us an allowance. Card processing is a separate line tally
+   adds at cost, so subetha.us keeps no top-up fee and the whole credit is spendable. The payer is
+   the devicebasedauth.org identity linked to the account (an organisation's account is paid by the
+   identity linked to it).
 2. **Reserve before acting.** Each action reserves its worst-case cost first, then settles to the
    actual cost (an SMS's real segment count, for example) and releases the rest. If the balance
    can't cover the reservation, the request fails with **HTTP 402** and nothing happens.
@@ -21,7 +25,8 @@ and are free.
    country every day from Twilio's current prices (`GET /v1/prices/destinations`); a destination
    without a current price is rejected. See [Transports](transports.md#numbers-outside-the-us).
 6. **Volume tiers** lower prices as trailing-12-month top-ups grow (`standard`, `bulk` from $500,
-   `volume` from $5,000), without ever crossing the margin floor.
+   `volume` from $5,000), without ever crossing the margin floor. tally reports the paying
+   identity's top-ups; subetha.us refreshes the tier when you open the console and nightly.
 
 ## Prices
 
@@ -42,35 +47,33 @@ generated from the price list at build time, so it always matches what the relay
 | Endpoint verification codes | the account adding the endpoint |
 | Inbound email and SMS | the owner of the receiving topic |
 
-## Balance, ledger, and top-ups
+## Balance and allowance
 
 <!-- include: samples/curl/billing.sh -->
 
-### Auto-recharge
+The balance subetha.us shows is your subetha allowance in tally, less what has been used here and
+not yet settled. subetha.us draws on it as you use the relay and settles with tally in batches.
+Credit it gives back (an unused reservation, a funded invite's unclaimed credit, a joiner's invite
+credit) goes into the subetha allowance, so it can be spent here at once. Auto-recharge is an
+auto-allowance rule in tally: tally moves money from your tally balance into the allowance when it
+runs low.
 
-Optional, and not a subscription: top up once with `"save_card": true` in the checkout request (or
-tick **Save card for optional auto-recharge** in the console's Billing tab), then turn it on in the
-console or with `PATCH /v1/account`:
+`POST /v1/billing/checkout` and `PATCH /v1/account` with `auto_recharge` now answer
+`money_moved` (410) with `topup_url`.
 
-```json
-{ "auto_recharge": { "threshold_usd": 2, "amount_usd": 20 } }
-```
+### Payments and receipts from before tally
 
-When the balance drops below the threshold, the saved card is charged `amount_usd` (same fee as
-any top-up). A declined charge turns auto-recharge off. `{"auto_recharge": null}` turns it off.
-
-### Payments and receipts
-
-`GET /v1/payments` (admin) lists the card payments credited to the account: amount paid, top-up
-fee, credit added, and any refund or dispute. `GET /v1/payments/{id}/receipt` returns a printable
-HTML receipt for one of them, and the console's Billing tab links to each. Stripe also emails its
-own receipt to the account's address.
+`GET /v1/payments` (admin) lists the card payments credited to the account before money moved to
+tally: amount paid, top-up fee, credit added, and any refund or dispute.
+`GET /v1/payments/{id}/receipt` returns a printable HTML receipt for one of them. Payments made in
+tally are on tally's statement.
 
 ### Ledger
 
-The ledger is append-only: `topup`, `reserve`, `settle`, `release`, `refund`, and `adjust`
-entries, journaled and reconciled nightly against Stripe. Refunds and chargebacks are deducted
-from the balance (a chargeback also recovers the dispute fee where possible).
+subetha.us's own ledger is append-only: `topup` (money drawn from tally for an action), `reserve`,
+`settle`, `release`, `lease`, and `adjust` entries, journaled nightly. It keeps spend caps, usage
+and history; the money itself is in tally's double-entry book, where refunds and disputes are
+handled.
 
 ### Usage
 

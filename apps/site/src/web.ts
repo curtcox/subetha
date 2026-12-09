@@ -102,7 +102,7 @@ export function mountPricing(root: HTMLElement) {
         ${r.lines.map((l) => `<tr><td>${esc(l.label)} <span class="muted">${esc(l.sku)}</span></td><td class="num">${fmtQty(l.quantity)} ${esc(plural(l.unit, l.quantity))}</td><td class="num">${usd(l.micros)}</td></tr>`).join("")}
         </tbody><tfoot><tr><th>Total per month</th><th></th><th class="num">${usd(r.totalMicros)}</th></tr></tfoot></table></div>
         <p>Per message: <b>${usd(r.perMessageMicros)}</b> · price tier: <b>${esc(r.tier)}</b>${r.smsSegments > 1 ? ` · the typical message is <b>${r.smsSegments}</b> SMS segments` : ""}</p>
-        <p>Top up <b>$${r.topupUsd.toFixed(2)}</b> to cover a month (includes a $${r.topupFeeUsd.toFixed(2)} top-up fee for card processing).${r.topupOverMax ? ` That's more than the largest single top-up: split it, or turn on auto-recharge.` : ""}</p>
+        <p>Add <b>$${r.topupUsd.toFixed(2)}</b> in <a href="https://tally.devicebasedauth.org/?service=subetha">tally</a> to cover a month (tally adds a $${r.cardCostUsd.toFixed(2)} card-processing line on top; subetha.us keeps no fee).${r.topupOverMax ? ` That's more than tally's largest single payment: split it, or set an auto-allowance rule.` : ""}</p>
         <p class="muted">Prices come from the same generated table the relay charges from. Retention, attachments, and rent are rounded up per message or per day the way the relay rounds them. Voice is reserved at the call time limit and settled to the real call length.</p>`
       : `<p class="muted">Enter some usage, or pick a preset.</p>`;
   };

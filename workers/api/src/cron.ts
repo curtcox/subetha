@@ -48,7 +48,6 @@ export async function runCron(cron: string, env: Env, now: number) {
   if (cron === "17 3 * * *") {
     await refreshVolumeTiers(env, now);
     await meterRent(env, now);
-    await reconcile(env, now);
     await checkTwilioPrices(env);
     await checkProviderDivergence(env, now);
     await repriceDestinations(env, now);
@@ -68,9 +67,9 @@ export async function runCron(cron: string, env: Env, now: number) {
   }
 }
 
-/** Recalculates rolling 12-month top-ups from stripe_payments so expired top-ups drop off volume tiers. */
+/** Refreshes rolling 12-month top-ups from tally so expired top-ups drop off volume tiers. */
 export async function refreshVolumeTiers(env: Env, now: number) {
-  const { results } = await env.DB.prepare("SELECT DISTINCT account_id FROM stripe_payments").all<{ account_id: string }>();
+  const { results } = await env.DB.prepare("SELECT account_id FROM dba_links UNION SELECT id FROM accounts WHERE topups_12mo_micros > 0").all<{ account_id: string }>();
   for (const r of results) await recomputeAccountTopups12mo(env, r.account_id, now);
 }
 
@@ -161,39 +160,6 @@ export async function meterRent(env: Env, now: number) {
       if (now - a.frozen_since >= (GRACE_DAYS - WARNING_DAYS_BEFORE) * 86_400_000) {
         await sendAccountNotice(env, a, "deletion_warning", a.frozen_since, GRACE_DAYS);
       }
-    }
-  }
-}
-
-/** Compares Stripe top-ups, refunds, and disputes recorded from webhooks with ledger entries journaled from AccountDOs. */
-export async function reconcile(env: Env, now: number) {
-  const since = now - 2 * 86_400_000;
-  const cutoff = now - 3_600_000;
-  const { results } = await env.DB.prepare(
-    `SELECT s.account_id, SUM(s.amount_micros) AS stripe,
-       (SELECT COUNT(*) FROM ledger_journal j WHERE j.account_id = s.account_id AND j.kind = 'topup' AND j.time >= ?) AS topups,
-       (SELECT COALESCE(SUM(j.amount), 0) FROM ledger_journal j WHERE j.account_id = s.account_id AND j.kind = 'topup' AND j.time >= ?) AS credited
-     FROM stripe_events s
-     WHERE s.type IN ('checkout.session.completed', 'payment_intent.succeeded') AND s.account_id IS NOT NULL AND s.created_at >= ? AND s.created_at < ?
-     GROUP BY s.account_id`)
-    .bind(since, since, since, cutoff).all<{ account_id: string; stripe: number; topups: number; credited: number }>();
-  for (const r of results) {
-    if (r.topups === 0) {
-      await audit(env, r.account_id, "cron", "reconcile.missing_topup", { stripe_micros: r.stripe });
-    } else if (r.credited > r.stripe) {
-      await audit(env, r.account_id, "cron", "reconcile.topup_overcredit", { stripe_micros: r.stripe, credited_micros: r.credited });
-    }
-  }
-  const { results: adjEvents } = await env.DB.prepare(
-    `SELECT s.account_id, SUM(s.amount_micros) AS stripe_deducted,
-       (SELECT COUNT(*) FROM ledger_journal j WHERE j.account_id = s.account_id AND j.kind IN ('refund', 'adjust') AND j.time >= ?) AS adjustments
-     FROM stripe_events s
-     WHERE s.type IN ('charge.refunded', 'charge.dispute.created') AND s.account_id IS NOT NULL AND s.amount_micros > 0 AND s.created_at >= ? AND s.created_at < ?
-     GROUP BY s.account_id`)
-    .bind(since, since, cutoff).all<{ account_id: string; stripe_deducted: number; adjustments: number }>();
-  for (const r of adjEvents) {
-    if (r.adjustments === 0) {
-      await audit(env, r.account_id, "cron", "reconcile.missing_adjustment", { stripe_deducted_micros: r.stripe_deducted });
     }
   }
 }

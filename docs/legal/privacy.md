@@ -10,7 +10,7 @@ written to match how the system actually works (see PLAN.md and the source code)
 | Data | Why | Retention |
 |---|---|---|
 | Account: linked devicebasedauth.org account id (or Clerk user/org id), email, handle | sign-in, billing receipts, notices | while the account exists |
-| Billing: Stripe customer/session ids, amounts, ledger entries | prepaid balance, reconciliation, tax | as required by law (typically 7 years) |
+| Billing: the paying devicebasedauth.org account, amounts drawn from and settled with tally, ledger entries; Stripe ids of card payments made here before money moved to tally | prepaid balance, reconciliation, tax | as required by law (typically 7 years) |
 | API tokens (hashed), devicebasedauth.org device and credential ids, attached device public keys and names, last-seen times | authentication | until revoked or deleted |
 | Endpoints you add: email addresses, phone numbers, webhook URLs, push tokens, Slack channel ids, LXMF addresses | delivering messages you route there | until you delete them, or [30] days after a frozen account's grace period |
 | Messages and attachments | store-and-forward delivery | until the message expires (topic retention, default 12 hours, max 30 days) |
@@ -26,7 +26,7 @@ only see metadata needed for routing (topic, id, time, priority, tags, sender de
 signed).
 
 ## Who processes data for us
-Cloudflare (hosting, storage, email routing), Stripe (payments), devicebasedauth.org (sign-in and device credentials), Clerk (sign-in, where offered), and — only for
+Cloudflare (hosting, storage, email routing), tally (keeps your money and takes card payments through Stripe), devicebasedauth.org (sign-in and device credentials), Clerk (sign-in, where offered), and — only for
 transports you enable — Apple/Google push services, Slack, Twilio (SMS/voice), email providers
 (Cloudflare Email Service or Amazon SES), and the Reticulum network via our gateway. [List with
 links to each processor's privacy policy and DPA.]

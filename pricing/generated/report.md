@@ -36,7 +36,7 @@ Generated from `pricing/costs.yaml`. Every SKU at every tier must have a margin 
 | `device_day` | device-day | $0.0000005 | $0.000002 | $0.000001875 | $0.00000175 | 75.0% | 73.3% | 71.4% |
 | `endpoint_day` | endpoint-day | $0.0000021 | $0.0000092 | $0.000008675 | $0.00000815 | 77.2% | 75.8% | 74.2% |
 | `connection_hour` | connection-hour | $0.000001 | $0.000003 | $0.00000275 | $0.0000025 | 66.7% | 63.6% | 60.0% |
-| `site_event` | event | $0.000037 | $0.000044 | $0.000044 | $0.000044 | 15.9% | 15.9% | 15.9% |
+| `site_event` | event | $0.000041 | $0.000049 | $0.000049 | $0.000049 | 16.3% | 16.3% | 16.3% |
 | `transform` | message | $0.00000475 | $0.000012 | $0.000011 | $0.00001 | 60.4% | 56.8% | 52.5% |
 | `ask` | question | $0.0000053 | $0.000013 | $0.000012 | $0.00001 | 59.2% | 55.8% | 47.0% |
 | `as_me_send` | delivery | $0.00000415 | $0.000014 | $0.000013 | $0.000012 | 70.4% | 68.1% | 65.4% |
@@ -72,7 +72,6 @@ Edge transports (BLE, audio, QR, LAN) never touch the relay and are free.
 | monitoring_status_page | $0.00 |
 | **Total** | **$55.65** |
 
-- Top-up fee: 4.5% + $0.35. On an average $20 top-up (domestic card) it contributes $0.370 to fixed costs.
-- Break-even on top-up fees alone: **151 top-ups / month**.
+- No top-up fee: tally adds card processing at cost and keeps the money (tally T3). `topup` in prices.json only prices card payments made before the move, for their receipts.
 - Margin per published message with 2 live deliveries: $0.0000079; break-even on messages alone: **7,044,304 messages / month**.
 - Profit = Σ(volume × unit margin) − fixed costs, so it only rises with volume.

@@ -63,7 +63,7 @@ test("Clerk signup creates a handle, keeps its session fresh, and signs out", as
   const billingRequest = page.waitForRequest((r) => new URL(r.url()).pathname === "/v1/payments");
   await page.locator('#tabs button[data-tab="billing"]').click();
   expect((await billingRequest).headers().authorization).toBe(`Bearer ${renewed}`);
-  await expect(page.locator("#arStatus")).toContainText("Save card");
+  await expect(page.locator("#tallyNotice")).toContainText("devicebasedauth.org");
   await page.locator("#signout").click();
   await expect(page.locator("#signin")).toBeVisible();
   await expect(page.locator("#app")).toBeHidden();

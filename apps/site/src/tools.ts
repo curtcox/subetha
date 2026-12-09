@@ -61,10 +61,11 @@ export interface CalcResult {
   /** Cost of one message (publish + retention + its average deliveries), µ$. */
   perMessageMicros: number;
   smsSegments: number;
-  /** Smallest top-up (USD, whole cents) whose credit after fees covers one month. */
+  /** What to add in tally for one month (USD, whole cents, at least tally's minimum). */
   topupUsd: number;
-  topupFeeUsd: number;
-  /** The month needs more than the largest single top-up (split it, or use auto-recharge). */
+  /** tally's card-processing line on top of it (not kept by subetha.us). */
+  cardCostUsd: number;
+  /** The month needs more than tally's largest single payment (split it, or use an auto-allowance rule). */
   topupOverMax: boolean;
 }
 
@@ -124,22 +125,30 @@ export function calculate(input: CalcInput, prices: PriceTable = PRICES): CalcRe
   if (prices.skus.inbound_whatsapp) add("Inbound WhatsApp", "inbound_whatsapp", inWa, inWa * actionPriceMicros(prices, "inbound_whatsapp", tier));
 
   const totalMicros = lines.reduce((s, l) => s + l.micros, 0);
-  const topup = topupFor(totalMicros, prices);
-  return { tier, lines, totalMicros, perMessageMicros: Math.ceil(perMessage), smsSegments: segments, topupUsd: topup.amountMicros / 1e6, topupFeeUsd: topup.feeMicros / 1e6, topupOverMax: topup.overMax };
+  const topup = topupFor(totalMicros);
+  return { tier, lines, totalMicros, perMessageMicros: Math.ceil(perMessage), smsSegments: segments, topupUsd: topup.amountMicros / 1e6, cardCostUsd: topup.cardCostMicros / 1e6, topupOverMax: topup.overMax };
+}
+
+/** tally's limits on one payment (tally src/config.js): $5 to $1,000. */
+export const TALLY_TOPUP_MIN_MICROS = 5_000_000;
+export const TALLY_TOPUP_MAX_MICROS = 1_000_000_000;
+
+/**
+ * tally's card-processing line for adding `creditCents` (tally DECISIONS T3): card cost added on
+ * top, so the whole credit is spendable. `ceil((credit¢ + 30) × 1000 / 971) − credit¢`.
+ */
+export function cardCostCents(creditCents: number): number {
+  return Math.ceil(((creditCents + 30) * 1000) / 971) - creditCents;
 }
 
 /**
- * The smallest top-up (whole cents, at least the minimum) whose credit after the top-up fee
- * covers `creditMicros`. Inverse of topupSplit in @subetha/pricing.
+ * What to add in tally to cover `creditMicros`: whole cents, at least tally's minimum, with the
+ * card-processing line tally shows on top. Money moved to tally, so nothing is withheld here.
  */
-export function topupFor(creditMicros: number, prices: PriceTable = PRICES): { amountMicros: number; feeMicros: number; overMax: boolean } {
-  const { fee_percent, fee_fixed_usd_micros, min_usd_micros, max_usd_micros } = prices.topup;
-  const fee = (a: number) => Math.ceil((a * fee_percent) / 100) + fee_fixed_usd_micros;
+export function topupFor(creditMicros: number): { amountMicros: number; cardCostMicros: number; overMax: boolean } {
   const cent = 10_000;
-  let a = Math.max(min_usd_micros, Math.ceil((creditMicros + fee_fixed_usd_micros) / (1 - fee_percent / 100) / cent) * cent);
-  while (a - fee(a) < creditMicros) a += cent;
-  while (a - cent >= min_usd_micros && a - cent - fee(a - cent) >= creditMicros) a -= cent;
-  return { amountMicros: a, feeMicros: fee(a), overMax: a > max_usd_micros };
+  const a = Math.max(TALLY_TOPUP_MIN_MICROS, Math.ceil(creditMicros / cent) * cent);
+  return { amountMicros: a, cardCostMicros: cardCostCents(a / cent) * cent, overMax: a > TALLY_TOPUP_MAX_MICROS };
 }
 
 // ------------------------------------------------------------------ route simulator

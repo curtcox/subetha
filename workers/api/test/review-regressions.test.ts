@@ -87,16 +87,11 @@ import { processJob } from "../src/delivery/consumer.ts";
 import { twilioSignature } from "../src/delivery/twilio.ts";
 import { parseEmail } from "../src/email-inbound.ts";
 import { meterRent } from "../src/cron.ts";
-import { signStripePayload } from "../src/stripe.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
 import { balance } from "./helpers.ts";
 import { reserve } from "./reserve.ts";
 
 const E = env as unknown as Env;
-const stripe = async (evt: unknown) => {
-  const payload = JSON.stringify(evt);
-  return SELF.fetch(`${BASE}/v1/hooks/stripe`, { method: "POST", body: payload, headers: { "stripe-signature": await signStripePayload(payload, "whsec_test") } });
-};
 
 describe("review regressions, batch 2", () => {
   it("keeps account data and topic names away from non-admin tokens", async () => {
@@ -119,18 +114,6 @@ describe("review regressions, batch 2", () => {
     expect((await publish("@killed/x", "after", auth(a.token))).status).toBe(403);
     await SELF.fetch(`${BASE}/v1/account`, { method: "PATCH", headers: auth(a.token), body: JSON.stringify({ paused: false }) });
     expect((await publish("@killed/x", "back", auth(a.token))).status).toBe(200);
-  });
-
-  it("recovers disputes once and deducts only newly refunded amounts", async () => {
-    const a = await bootstrap("refundee", 0);
-    await stripe({ id: "evt_r1", type: "checkout.session.completed", data: { object: { id: "cs_r1", payment_intent: "pi_r1", payment_status: "paid", amount_total: 5000, metadata: { account_id: a.account_id } } } });
-    const start = await balance(a.token);
-    await stripe({ id: "evt_r2", type: "charge.refunded", data: { object: { payment_intent: "pi_r1", amount: 5000, amount_refunded: 1000 } } });
-    await stripe({ id: "evt_r3", type: "charge.refunded", data: { object: { payment_intent: "pi_r1", amount: 5000, amount_refunded: 1500 } } });
-    expect(await balance(a.token)).toBe(start - 15_000_000);
-    await stripe({ id: "evt_r4", type: "charge.dispute.created", data: { object: { payment_intent: "pi_r1", amount: 1000 } } });
-    await stripe({ id: "evt_r5", type: "charge.dispute.created", data: { object: { payment_intent: "pi_r1", amount: 1000 } } });
-    expect(await balance(a.token)).toBe(Math.max(0, start - 15_000_000 - 10_000_000 - 15_000_000));
   });
 
   it("never re-sends a delivery that already went out", async () => {

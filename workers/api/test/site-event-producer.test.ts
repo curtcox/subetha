@@ -56,7 +56,7 @@ describe("site event staging and delivery (B11 J7)", () => {
     expect((await accountStub(e, a.account_id).balance()).available).toBe(before - siteEventPrice());
     // Unconfigured deployments stage nothing.
     expect(await stageSiteEvent({ ...p, DBA_EVENTS_KEY: undefined }, a.account_id, { type: "account.frozen", id: "f", data: {} })).toBeNull();
-    expect(siteEventPrice()).toBe(44);
+    expect(siteEventPrice()).toBe(49);
   });
 
   it("delivers to the token's topic, sends a receipt for account events, and withdraws on refusal", async () => {

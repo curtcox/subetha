@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { startMockTwilio } from "./mock-twilio.mjs";
 import { startMockDba } from "./mock-dba.mjs";
 import { startMockClerk } from "./mock-clerk.mjs";
+import { E2E_TALLY_KEY, startMockTally } from "./mock-tally.mjs";
 
 const port = process.argv[2] ?? "8788";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -31,21 +32,24 @@ const dbaPort = Number(port) + 3;
 const dba = startMockDba(dbaPort);
 const clerkPort = Number(port) + 4;
 const clerk = startMockClerk(clerkPort);
+// tally keeps the money (mock-tally.mjs): the meter's leases and settlements, dev play money.
+const tallyPort = Number(port) + 5;
+const tally = startMockTally(tallyPort);
 const vars = {
   BASE_URL: `http://localhost:${port}`,
   TWILIO_API_BASE: `http://localhost:${twilioPort}`,
   TWILIO_ACCOUNT_SID: "ACe2e",
   TWILIO_AUTH_TOKEN: "e2e-twilio-token",
   TWILIO_FROM: "+15005550006",
-  // Lets tests post signed Stripe webhooks (payments.spec.ts).
-  STRIPE_WEBHOOK_SECRET: "whsec_e2e",
+  TALLY_ORIGIN: `http://localhost:${tallyPort}`,
+  TALLY_KEY: E2E_TALLY_KEY,
   DBA_ISSUER: `http://localhost:${dbaPort}`,
   DBA_STATUS_TTL: "0",
   CLERK_ISSUER: `http://localhost:${clerkPort}`,
   CLERK_AUTHORIZED_PARTIES: `http://localhost:${port}`,
 };
 const dev = spawn("pnpm", ["exec", "wrangler", "dev", "--port", port, "--persist-to", state, ...Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])], { cwd: api, env, stdio: "inherit" });
-const stop = () => { twilio.close(); dba.close(); clerk.close(); dev.kill("SIGTERM"); };
+const stop = () => { twilio.close(); dba.close(); clerk.close(); tally.close(); dev.kill("SIGTERM"); };
 process.on("SIGTERM", stop);
 process.on("SIGINT", stop);
 dev.on("exit", (code) => process.exit(code ?? 0));

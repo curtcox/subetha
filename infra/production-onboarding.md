@@ -28,8 +28,8 @@ inviting, linking, deploying, and verifying. Secrets and variables are listed in
   - Both use the callback `https://clerk.subetha.us/v1/oauth_callback`.
 - **Clerk webhook**: `https://subetha.us/v1/hooks/clerk` for `user.updated`, `user.deleted`,
   `organization.deleted`; signing secret in the Worker secret `CLERK_WEBHOOK_SECRET`.
-- **Stripe**: Worker secrets `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`; webhook
-  `https://subetha.us/v1/hooks/stripe` (event types in `secrets.md`).
+- **Money**: kept by tally (tally.devicebasedauth.org). Worker secret `TALLY_KEY` (`tly_subetha_…`,
+  see `secrets.md`); no Stripe keys or webhook on subetha.us.
 
 ## Inviting someone
 
@@ -72,5 +72,6 @@ confirm it succeeds (a user with no account is ignored).
 - **Social sign-in**: an invited address completes Google and GitHub signup and reaches the
   console; an uninvited address is rejected; an existing user signs in again; DBA signup still works.
 - **Linking**: a real account links Clerk and DBA and reaches the same account with each.
-- **Payment**: a real minimum $5 top-up. Confirm the Stripe webhook credits the account once,
-  publish and receive a message, and check the debit and receipt.
+- **Payment**: add a real $5 in tally from the DBA identity linked to the account and give
+  subetha.us an allowance. Confirm the console shows it, publish and receive a message, and check
+  that the use settles on tally's statement.

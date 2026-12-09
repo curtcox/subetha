@@ -1,7 +1,7 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { deviceKeyFromSeed, hexDecode, signEnvelope, ulid } from "@subetha/sdk/protocol";
-import { signStripePayload } from "../src/stripe.ts";
+import { testTally } from "./fake-tally.ts";
 import { auth, balance, BASE, bootstrap, clerkJwt, publish, readUntil } from "./helpers.ts";
 
 describe("ntfy-compatible publish and poll", () => {
@@ -228,22 +228,23 @@ describe("live subscriptions", () => {
   });
 });
 
-describe("Stripe top-ups", () => {
-  it("credits the balance once per checkout session, net of the fee", async () => {
-    const a = await bootstrap("pat", 0);
-    const evt = { id: "evt_1", type: "checkout.session.completed", data: { object: { id: "cs_test_1", payment_status: "paid", amount_total: 2000, metadata: { account_id: a.account_id } } } };
-    const payload = JSON.stringify(evt);
-    const sig = await signStripePayload(payload, "whsec_test");
-    const r = await SELF.fetch(`${BASE}/v1/hooks/stripe`, { method: "POST", body: payload, headers: { "stripe-signature": sig } });
-    expect(r.status).toBe(200);
-    expect(await balance(a.token)).toBe(20_000_000 - 1_250_000);
-    const again = await SELF.fetch(`${BASE}/v1/hooks/stripe`, { method: "POST", body: payload, headers: { "stripe-signature": sig } });
-    expect(((await again.json()) as { duplicate?: boolean }).duplicate).toBe(true);
-    expect(await balance(a.token)).toBe(20_000_000 - 1_250_000);
-    const bad = await SELF.fetch(`${BASE}/v1/hooks/stripe`, { method: "POST", body: payload, headers: { "stripe-signature": "t=1,v1=00" } });
-    expect(bad.status).toBe(401);
-    const ledger = (await (await SELF.fetch(`${BASE}/v1/ledger`, { headers: auth(a.token) })).json()) as { entries: { kind: string }[] };
-    expect(ledger.entries.map((e) => e.kind)).toContain("topup");
+describe("money in tally", () => {
+  it("spends from the payer's tally allowance and settles there", async () => {
+    const a = await bootstrap("pat", 2);
+    const payer = `local_${a.account_id}`;
+    expect(testTally.hold(payer)).toBe(2_000_000);
+    expect(await balance(a.token)).toBe(2_000_000);
+    const me = (await (await SELF.fetch(`${BASE}/v1/account`, { headers: auth(a.token) })).json()) as { topup_url: string; dba_linked: boolean };
+    expect(me.topup_url).toMatch(/\?service=subetha$/);
+    expect(me.dba_linked).toBe(false);
+  });
+
+  it("sends old top-up clients to tally", async () => {
+    const a = await bootstrap("pat2", 0);
+    const r = await SELF.fetch(`${BASE}/v1/billing/checkout`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ amount_usd: 20 }) });
+    expect(r.status).toBe(410);
+    expect(((await r.json()) as { error: string; topup_url: string })).toMatchObject({ error: "money_moved" });
+    expect((await SELF.fetch(`${BASE}/v1/hooks/stripe`, { method: "POST", body: "{}" })).status).toBe(404);
   });
 });
 

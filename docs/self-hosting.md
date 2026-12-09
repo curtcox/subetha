@@ -13,7 +13,7 @@ simulates all of them on your machine.
 
 `POST /v1/dev/bootstrap` exists only when `ENVIRONMENT=local` and `DEV_BOOTSTRAP_SECRET` is set
 (both are, in the default local config in `workers/api/wrangler.jsonc`). Provider integrations
-(Stripe, Twilio, Slack, push, email) stay disabled until you set their secrets in
+(tally, Twilio, Slack, push, email) stay disabled until you set their secrets in
 `workers/api/.dev.vars`; see [`infra/secrets.md`](https://github.com/curtcox/subetha/blob/main/infra/secrets.md).
 
 ## Deploy your own

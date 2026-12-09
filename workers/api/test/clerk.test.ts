@@ -7,6 +7,7 @@ import { signClerkWebhook, verifyClerkWebhook } from "../src/clerk.ts";
 import { accountStub } from "../src/durable/account.ts";
 import type { Env } from "../src/types.ts";
 import { auth, BASE, bootstrap, clerkJwt, publish } from "./helpers.ts";
+import { testTally } from "./fake-tally.ts";
 
 const E = env as unknown as Env;
 const SECRET = "whsec_dGVzdC1jbGVyay13ZWJob29rLXNlY3JldA==";
@@ -73,7 +74,6 @@ describe("Clerk webhooks and organization roles", () => {
     const a = await bootstrap("clerkdel", 5);
     await E.DB.prepare("UPDATE accounts SET clerk_id = ?, stripe_customer_id = 'cus_x', auto_recharge = '{\"threshold_micros\":1000000,\"amount_micros\":5000000}' WHERE id = ?")
       .bind("user_to_delete", a.account_id).run();
-    await accountStub(E, a.account_id).setAutoRecharge({ threshold_micros: 1_000_000, amount_micros: 5_000_000, customer: "cus_x" });
 
     // Enroll a device on this account.
     const key = await generateDeviceKey();
@@ -131,7 +131,7 @@ describe("Clerk webhooks and organization roles", () => {
     });
     expect(created.status).toBe(201);
     const { id: orgAccountId } = (await created.json()) as { id: string };
-    await accountStub(E, orgAccountId).topup(5_000_000, "test:org");
+    testTally.fund(`local_${orgAccountId}`, 5_000_000);
 
     // Org admin (both v1 and v2 claims) can read account and manage tokens/topics.
     expect((await SELF.fetch(`${BASE}/v1/account`, { headers: auth(adminJwt) })).status).toBe(200);

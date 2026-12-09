@@ -144,19 +144,15 @@ export function renderReport(table: PriceTable, fixed: FixedCostsFile): string {
   }
   lines.push("", "Edge transports (BLE, audio, QR, LAN) never touch the relay and are free.", "");
   const monthly = Object.values(fixed.monthly).reduce((a, b) => a + b, 0);
-  const t = table.topup;
-  const avg = fixed.assumptions.avg_topup_usd;
-  const feeOnAvg = (avg * t.fee_percent) / 100 + t.fee_fixed_usd_micros / 1e6;
-  const stripeOnAvg = avg * 0.029 + 0.3;
-  const contribution = feeOnAvg - stripeOnAvg;
   lines.push("## Fixed costs and break-even", "");
   lines.push(`| Item | USD / month |`, `|---|---:|`);
   for (const [k, v] of Object.entries(fixed.monthly)) lines.push(`| ${k} | $${v.toFixed(2)} |`);
   lines.push(`| **Total** | **$${monthly.toFixed(2)}** |`, "");
   const pub = table.skus.publish!, live = table.skus.deliver_live!;
   const unitMargin = (pub.price_nanos.standard! - pub.cost_nanos + fixed.assumptions.deliveries_per_publish * (live.price_nanos.standard! - live.cost_nanos)) / 1e9;
-  lines.push(`- Top-up fee: ${t.fee_percent}% + $${(t.fee_fixed_usd_micros / 1e6).toFixed(2)}. On an average $${avg} top-up (domestic card) it contributes $${contribution.toFixed(3)} to fixed costs.`);
-  lines.push(`- Break-even on top-up fees alone: **${Math.ceil(monthly / contribution)} top-ups / month**.`);
+  // Money moved to tally (tally.devicebasedauth.org): card processing is a line tally adds at cost
+  // on top of each payment (tally T3), so subetha.us keeps no top-up fee and usage covers fixed costs.
+  lines.push("- No top-up fee: tally adds card processing at cost and keeps the money (tally T3). `topup` in prices.json only prices card payments made before the move, for their receipts.");
   lines.push(`- Margin per published message with ${fixed.assumptions.deliveries_per_publish} live deliveries: $${unitMargin.toFixed(7)}; break-even on messages alone: **${Math.ceil(monthly / unitMargin).toLocaleString("en-US")} messages / month**.`);
   lines.push("- Profit = Σ(volume × unit margin) − fixed costs, so it only rises with volume.", "");
   return lines.join("\n");

@@ -533,8 +533,8 @@ export class SubEtha {
   }
 
   // ---- control plane ----
-  account() { return this.request<{ id: string; handle: string | null; email?: string | null; balance_usd_micros: number; reserved_usd_micros?: number; tier: string; has_saved_card?: boolean; auto_recharge?: { threshold_micros: number; amount_micros: number } | null; auto_recharge_last_error?: string | null; daily_cap_micros?: number | null; monthly_cap_micros?: number | null; allow_transports?: Transport[] | null; deny_transports?: Transport[] | null; oauth_daily_cap_micros?: number | null; paused?: boolean; telephony_countries?: string[]; telephony_circuit?: string | null }>("GET", "/v1/account"); }
-  updateAccount(body: { handle?: string; paused?: boolean; daily_cap_micros?: number | null; monthly_cap_micros?: number | null; oauth_daily_cap_micros?: number | null; daily_cap_usd?: number | null; monthly_cap_usd?: number | null; oauth_daily_cap_usd?: number | null; allow_transports?: Transport[] | null; deny_transports?: Transport[] | null; telephony_countries?: string[]; auto_recharge?: { threshold_usd: number; amount_usd: number } | null }) {
+  account() { return this.request<{ id: string; handle: string | null; email?: string | null; balance_usd_micros: number; reserved_usd_micros?: number; tier: string; topup_url?: string; dba_linked?: boolean; daily_cap_micros?: number | null; monthly_cap_micros?: number | null; allow_transports?: Transport[] | null; deny_transports?: Transport[] | null; oauth_daily_cap_micros?: number | null; paused?: boolean; telephony_countries?: string[]; telephony_circuit?: string | null }>("GET", "/v1/account"); }
+  updateAccount(body: { handle?: string; paused?: boolean; daily_cap_micros?: number | null; monthly_cap_micros?: number | null; oauth_daily_cap_micros?: number | null; daily_cap_usd?: number | null; monthly_cap_usd?: number | null; oauth_daily_cap_usd?: number | null; allow_transports?: Transport[] | null; deny_transports?: Transport[] | null; telephony_countries?: string[] }) {
     const { daily_cap_usd, monthly_cap_usd, oauth_daily_cap_usd, ...rest } = body;
     const payload: Record<string, unknown> = { ...rest };
     if (daily_cap_usd !== undefined && payload.daily_cap_micros === undefined) payload.daily_cap_micros = daily_cap_usd === null ? null : Math.round(daily_cap_usd * 1e6);
@@ -693,6 +693,10 @@ export class SubEtha {
   trace(topic: string, id: string) { return this.request<Record<string, unknown>>("GET", `/v1/traces/${id}?topic=${encodeURIComponent(topic)}`); }
   /** Deliver a stored message to one endpoint subscription again (the replay for a dead letter). Owner only. */
   redeliver(topic: string, id: string, subscription: string) { return this.request<{ queued: true; transport: Transport; cost_micros: number }>("POST", "/v1/redeliver", { topic, id, subscription }); }
+  /**
+   * @deprecated Money moved to tally: the relay answers `money_moved` (410) with `topup_url`, where
+   * the account's linked devicebasedauth.org identity adds money (`account().topup_url`).
+   */
   checkout(amountUsd: number, o: { saveCard?: boolean; successUrl?: string; cancelUrl?: string } = {}) {
     return this.request<{ url: string }>("POST", "/v1/billing/checkout", {
       amount_usd: amountUsd,
