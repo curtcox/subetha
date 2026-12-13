@@ -203,19 +203,21 @@ describe(`a busy channel: ${MEMBERS} members, ${SUBSCRIBERS} watching`, () => {
     const { humanBurst } = chatLimits(E);
     const flooder = members[MEMBERS - 1]!;
     const extra: string[] = [];
+    const unexpected: string[] = [];
     const postStatus = (m: Member, message: string) => call(m.token, "POST", "/v1/chat/load/channels/general/messages", { message }).then(async (r) => {
       if (r.status === 200) extra.push(((await r.json()) as { id: string }).id);
-      else await r.body?.cancel();
+      else if (r.status === 429) await r.body?.cancel();
+      else unexpected.push(`${m.handle} ${r.status} ${(await r.text()).slice(0, 300)}`);
       return r.status;
     });
     const flood = await Promise.all(Array.from({ length: humanBurst + 50 }, (_, k) => postStatus(flooder, `spam ${k}`)));
     const ok = flood.filter((s) => s === 200).length;
-    expect(flood.filter((s) => s !== 200 && s !== 429)).toEqual([]);
+    expect(flood.filter((s) => s !== 200 && s !== 429), unexpected.join("\n")).toEqual([]);
     // At least what's left of their burst after their earlier posts (refills only add to it).
     expect(ok).toBeGreaterThanOrEqual(humanBurst - (postsBy.get(flooder.handle) ?? 0));
     expect(ok).toBeLessThan(flood.length);
     const others = await Promise.all(members.slice(0, 10).map((m) => postStatus(m, "still talking")));
-    expect(others).toEqual(Array(10).fill(200));
+    expect(others, unexpected.join("\n")).toEqual(Array(10).fill(200));
     for (const w of watchers) w.close();
     await settle("load", [...sent.keys(), ...extra], mentioned);
     await annotate(JSON.stringify({ flood: { sent: flood.length, accepted: ok, refused: flood.length - ok } }));
