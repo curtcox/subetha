@@ -5,7 +5,7 @@
 > (devicebasedauth.org, cronly.org, hashbin.org), without letting any service we operate read
 > those rooms.
 
-Status: **Phases 1–3 are built and tested locally.** The live checks that need ChatGPT, Claude.ai,
+Status: tracked as `^chat-bridges` in [TASKS.md](TASKS.md). **Phases 1–3 are built and tested locally.** The live checks that need ChatGPT, Claude.ai,
 a fresh Cloudflare account or each local MCP client are still open (§5). Phases 4–8 are not
 started. The bridge runs three ways from one codebase
 ([docs/chat-bridge.md](docs/chat-bridge.md#three-ways-to-run-it), `sdk/js/src/chat/bridge.ts`,

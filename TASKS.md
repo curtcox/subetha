@@ -1,0 +1,134 @@
+# SubEtha: work
+
+The work list for this repository, in [Tasklines](https://github.com/curtcox/todo/blob/v0.1.0/docs/formats/tasklines.md):
+the only record of what is done, in progress and left. [PLAN.md](PLAN.md) and the `*_PLAN.md` files
+hold the design; their tasks link to them. Agents: see "Work tracking" in [AGENTS.md](AGENTS.md).
+
+"Done" means implemented and tested in this repository (`pnpm -r test`, `cargo test`, `pytest`,
+Playwright E2E in CI). Production (`subetha.us`) and staging are deployed; production has DBA and
+Clerk sign-in, Stripe, and live, webhook, Discord, Web Push and MCP delivery. Provider transports
+(FCM, APNs, email, Slack, Telegram, Matrix, Twilio, gateways) are not configured in production yet;
+`GET /v1/status` shows what is live.
+
+- @curt Owner can:decide,review,release,secrets,ops,legal
+- @claude Coding agent can:ts,js,rust,python,swift,kotlin,tests,docs
+- @dba devicebasedauth.org, in ../device-based-auth
+- @hashbin hashbin.org, in ../hashbin.org
+- @cronly cronly.org, in ../cronly
+
+## Areas
+
+One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece left.
+
+- [x] Core relay, ledger, console, TS SDK + CLI ^core
+- [/] Control plane: DBA devices and sign-in, policies, traces, dry runs, escalation, webhooks, alerts ^control-plane
+  [docs/alerts.md](docs/alerts.md).
+  - [ ] Escalation E2E in staging
+- [/] Web Push, FCM, APNs (operator and BYO credentials) ^push
+  Code done; Web Push keys live in staging and production. Steps: [PUSH_PLAN.md](PUSH_PLAN.md).
+  - [ ] Web Push checks on real devices (PUSH_PLAN.md step 1, items 5–6) ^push-devices needs:ops who:curt
+  - [ ] Apple and Firebase accounts (PUSH_PLAN.md step 2) ^push-accounts needs:ops,secrets who:curt #external
+  - [ ] FCM and APNs keys, sample-app registration, SDK helpers (PUSH_PLAN.md steps 3–5) ^push-native after:push-accounts
+- [/] Static web apps through DBA ^static-apps
+  - [ ] Live check through DBA's frame needs:ops who:curt
+- [/] Email, Slack ^email-slack
+  - [ ] Provider setup in production needs:ops,secrets who:curt #external
+- [/] MCP: hosted `/mcp` and the chat bridge ^mcp
+  Done: MCP 2026-07-28, elicitation, tasks, prompts, MCP Registry entry. Details: [MCP_PLAN.md](MCP_PLAN.md), "Remaining work".
+  - [ ] Decide how refreshes with an empty DBA balance behave (MCP_PLAN.md item 1) ^mcp-refresh needs:decide who:curt
+  - [ ] Live check that Claude web, Desktop and Code stay connected for two hours (item 2) ^mcp-live needs:ops who:curt
+  - [ ] Nightly double-refresh check against staging DBA (item 2) ^mcp-nightly after:mcp-live
+  - [ ] `insufficient_scope` step-up, once a 403 on `tools/call` is known not to drop clients (item 3) ^mcp-step-up
+  - [ ] Smaller gaps: `traceparent` from `_meta`, the conformance suite, output schemas in DBA's catalog, `chat_join` elicitation, capping a confirmed publish, progress notifications (item 4) ^mcp-gaps
+- [/] SubEtha Chat ^chat
+  Done: workspaces, threads, media, attention, policies, commands, feeds, search, encrypted rooms ([docs/chat.md](docs/chat.md)). Details: [CHAT_PLAN.md §9](CHAT_PLAN.md#9-status-and-remaining-work).
+  - [ ] Launch checklist in docs/chat-operations.md, a chat section in the legal drafts, and no holder of the reserved handle `search` (S5) ^chat-launch needs:ops,legal who:curt
+  - [ ] App features listed in CHAT_PLAN.md §9, "App" ^chat-app
+  - [ ] A screen-reader pass by a person ^chat-screen-reader needs:review who:curt
+  - [ ] Server features listed in CHAT_PLAN.md §9, "Server" ^chat-server
+  - [ ] Encrypted rooms: encrypted uploads, a key verification UI, key transparency ^chat-e2ee
+  - [ ] Publish the VS Code extension and `subetha-chat-lsp` ^chat-editors-publish needs:release,secrets who:curt #external
+  - [ ] `/command` argument completion in the editors ^chat-editors
+  - [ ] Search: semantic search (C8), feeds across workspaces, restoring an export ^chat-search
+- [/] Chat bridges (stdio, Node, a Worker in the user's account) ^chat-bridges
+  Phases 1–3 built and tested locally. Plan: [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md).
+  - [ ] Live acceptance with ChatGPT and Claude.ai, a fresh Cloudflare account and each local MCP client (§5) ^bridge-live needs:ops who:curt
+  - [ ] Phases 4–8 of the hosting plan ^bridge-phases
+  - [ ] hashbin provenance; cronly ^bridge-siblings
+- [/] Twilio SMS/voice ^twilio
+  Code done.
+  - [ ] A2P 10DLC approval ^a2p needs:ops,legal who:curt #external
+  - [ ] Staging escalation test after:a2p
+- [/] P2PMFA guarded-line voice bridge ^guarded-voice
+  Code and adversarial tests done, feature-gated off by default ([docs/guarded-voice.md](docs/guarded-voice.md)).
+  - [ ] Legal review of the [draft consent policy](docs/legal/guarded-voice-consent.md) needs:legal who:curt
+  - [ ] Live consented staged-scam check needs:ops who:curt
+- [/] Reticulum gateway ^reticulum
+  - [ ] Hosted deployment needs:ops who:curt #external
+  - [ ] Sideband round trip needs:ops who:curt
+- [/] Discord, Telegram, Matrix, MQTT, Meshtastic/LoRa ^gateways
+  Done: relay senders, Telegram inbound hook, MQTT and Meshtastic gateways.
+  - [ ] Hosted gateway deployments and operator credentials in production needs:ops,secrets who:curt #external
+- [/] Rust core + Swift, Kotlin, Flutter, React Native SDKs and samples ^native-sdks
+  Done; CI builds them.
+  - [ ] Scripted flow on physical devices needs:ops who:curt
+- [/] Edge transports (BLE, audio, QR, LAN) ^edge
+  Done: protocol, shims, sample apps.
+  - [ ] Demos on physical phones needs:ops who:curt
+  - [ ] Apple multicast entitlement for LAN needs:ops who:curt #external
+- [x] Transforms, asking, moderation, ingest, posting as the owner ^transforms
+- [/] Any-of tag filters, dead-letter topics, topic forwarding ^routing
+  All four phases built: [ROUTING_PLAN.md](ROUTING_PLAN.md).
+  - [ ] Answer the open questions in ROUTING_PLAN.md §7 ^routing-questions needs:decide who:curt
+- [/] Docs and tools ^docs-tools
+  - [ ] `SAMPLES_TOKEN` for nightly samples against staging needs:secrets who:curt
+- [/] Launch hardening ^launch
+  Done: rate limits, status page, nightly backups and restore script, security review, legal drafts.
+  - [ ] Load tests ^load-tests
+  - [ ] Abuse tuning ^abuse-tuning
+  - [ ] Legal review needs:legal who:curt
+  - [ ] Restore drill in staging needs:ops who:curt
+- [ ] Live acceptance in production: Google/GitHub sign-in, Clerk ↔ DBA linking, a real Stripe top-up ^live-acceptance needs:ops who:curt
+
+## Open questions
+
+From PLAN.md §15, keeping their numbers.
+
+- [ ] GitHub Pages domain: `curtcox.github.io/subetha`, or a subdomain such as `dev.subetha.us`? ^q2 needs:decide who:curt
+- [ ] Refunds: is unused balance refundable (minus fees) or non-refundable credit? ^q3 needs:decide who:curt
+  Until decided, balances are reported as non-refundable (Terms §2).
+- [ ] Code sharing with hashbin: reuse hashbin.org's billing ledger, Clerk integration or docs tooling? ^q4 needs:decide who:curt
+- [ ] Entity and accounts: a business entity for A2P 10DLC; Apple Developer, Google Cloud and Twilio accounts ^q5 needs:decide,ops who:curt
+  PUSH_PLAN.md step 2 covers creating the Apple and Firebase ones.
+- [ ] Topic namespace: global ntfy-style names (`subetha.us/anything`) besides `@handle/…` and `t_<random>`? ^q6 needs:decide who:curt
+  Friendlier, but invites squatting.
+
+## Ecosystem principles
+
+One task per declared deviation's plan (AGENTS.md, "Deviations"). When a task is done, remove
+its deviation from AGENTS.md in the same commit.
+
+- [ ] Apply `k` in the price generator and live international prices; reprice the SKUs and tiers under 15% ^apply-k needs:decide who:curt
+  §4.2.1, §4.2.3. `pricing/src/generate.ts` measures `(p − cost)/p` without `k`; with k = 0.92, 12 SKU-tier pairs fall under 15%.
+  - [ ] Apply `k` in `generate.ts` and `livePriceMicros`
+- [ ] Warn in CI above the 50% ceiling; list the SKUs over it with reasons, or lower them ^sku-ceiling needs:decide who:curt
+  §4.2.2. 100 of 147 SKU-tier pairs are above 50% on kept revenue.
+  - [ ] CI warning above the ceiling
+- [ ] Reserve device and endpoint rent in advance, or bill it from usage inside a hold ^rent-ahead
+  §4.1.3. Rent is billed weekly in arrears (`workers/api/src/cron.ts` `meterRent`).
+- [ ] Self-serve `GET /v1/export` for the whole account; fix the privacy draft's export and retention text ^account-export
+  §3.1.1, §10.4.
+- [ ] Loss budget, Cloudflare caps and billing alerts, reserve model, books and review log ^loss-budget needs:decide,ops who:curt
+  §4.3.1, §4.3.3, §4.3.4, §4.3.5. Circuit breakers cover telephony only.
+- [ ] Reconcile meters against the Cloudflare and Twilio invoices; feed gaps into costs.yaml ^invoice-reconcile
+  §4.1.7.
+- [ ] Recover fixed costs through tally's top-up fee, and take them out of the per-action margin (tally task topup-fee) ^fixed-costs needs:decide who:curt
+  §4.2.2a. $55.65 a month (`pricing/fixed-costs.yaml`).
+- [ ] Operator and platform labels on `GET /v1/prices`; say in docs/self-hosting.md to regenerate prices from the instance's costs ^price-labels
+  §4.1.6.
+- [ ] Publish the browser SDK at immutable `/sdk/vX.Y.Z/sdk.js` paths with integrity hashes ^sdk-versions
+  §8.3.2. Today it is the mutable `https://subetha.us/sdk.js`, without SRI.
+- [ ] Put Clerk behind a sign-in-provider adapter ^clerk-adapter
+  §3.3.2. `clerk.ts`, `clerk-link.ts`.
+- [ ] Decide whether setting up a topic transform counts as the explicit action ^transform-consent needs:decide who:curt
+  §11.4. If so, keep the deviation as permanent.

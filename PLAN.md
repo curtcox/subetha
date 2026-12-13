@@ -3,7 +3,7 @@
 > **subetha.us**: send and receive ntfy-style messages between any devices, over any transport,
 > without either side knowing how (or to whom) the message is being delivered.
 
-This file describes the design, the current status and what remains. Developer docs are in
+This file describes the design. What is done and what remains is in [TASKS.md](TASKS.md). Developer docs are in
 [`docs/`](docs/index.md), the protocol in [`spec/README.md`](spec/README.md), and released
 changes in [CHANGELOG.md](CHANGELOG.md).
 
@@ -163,35 +163,8 @@ production, with D1 migrations in the deploy job ([infra/README.md](infra/README
 
 ## 14. Status
 
-"Done" means implemented and tested in this repository (`pnpm -r test`, `cargo test`, `pytest`,
-Playwright E2E in CI). Production (`subetha.us`) and staging are deployed; production has DBA and
-Clerk sign-in, Stripe, and live, webhook, Discord, Web Push and MCP delivery. Provider transports
-(FCM, APNs, email, Slack, Telegram, Matrix, Twilio, gateways) are not configured in production yet; `GET /v1/status`
-shows what is live.
-
-| Area | Done | Remaining |
-|---|---|---|
-| Core relay, ledger, console, TS SDK + CLI | Done | — |
-| Control plane: DBA devices and sign-in, policies, traces, dry runs, escalation, webhooks, alerts ([docs/alerts.md](docs/alerts.md)) | Done | Escalation E2E in staging |
-| Web Push, FCM, APNs (operator and BYO credentials) | Code done; Web Push keys live in staging and production | Real-device checks; FCM and APNs keys, sample-app registration, SDK helpers: [PUSH_PLAN.md](PUSH_PLAN.md) |
-| Static web apps through DBA | Done | Live check through DBA's frame |
-| Email, Slack | Done | Provider setup in production |
-| MCP: hosted `/mcp` and the chat bridge | Done (MCP 2026-07-28, elicitation, tasks, prompts, MCP Registry entry) | Refresh-balance decision, live stay-connected check: [MCP_PLAN.md](MCP_PLAN.md) |
-| SubEtha Chat ([docs/chat.md](docs/chat.md)) | Done (workspaces, threads, media, attention, policies, commands, feeds, search, encrypted rooms) | Launch checklist and later features: [CHAT_PLAN.md §9](CHAT_PLAN.md#9-status-and-remaining-work) |
-| Chat bridges (stdio, Node, a Worker in the user's account) | Done | Live acceptance with ChatGPT and Claude.ai; hashbin provenance; cronly: [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md) |
-| Twilio SMS/voice | Code done | **A2P 10DLC approval**; staging escalation test |
-| P2PMFA guarded-line voice bridge ([docs/guarded-voice.md](docs/guarded-voice.md)) | Code + adversarial tests done (feature-gated off by default) | Legal review of [draft consent policy](docs/legal/guarded-voice-consent.md); live consented staged-scam check |
-| Reticulum gateway | Done | Hosted deployment; Sideband round trip |
-| Discord, Telegram, Matrix, MQTT, Meshtastic/LoRa | Done (relay senders, Telegram inbound hook, MQTT & Meshtastic gateways) | Hosted gateway deployments & operator credentials in production |
-| Rust core + Swift, Kotlin, Flutter, React Native SDKs and samples | Done (CI builds) | Scripted flow on physical devices |
-| Edge transports (BLE, audio, QR, LAN) | Done (protocol, shims, sample apps) | Demos on physical phones; Apple multicast entitlement for LAN |
-| Transforms, asking, moderation, ingest, posting as the owner | Done | — |
-| Any-of tag filters, dead-letter topics, topic forwarding | Done: [ROUTING_PLAN.md](ROUTING_PLAN.md) | Open questions in ROUTING_PLAN.md §7 |
-| Docs and tools | Done | `SAMPLES_TOKEN` for nightly samples against staging |
-| Launch hardening | Rate limits, status page, nightly backups + restore script, security review, legal drafts | Load tests, abuse tuning, legal review, restore drill in staging |
-
-Live acceptance still needed in production: an account holder's Google/GitHub sign-in and
-Clerk ↔ DBA linking, and a real Stripe top-up.
+What is done and what remains, area by area, is tracked in [TASKS.md](TASKS.md), "Areas": one
+task per area (`^core`, `^push`, `^mcp`, `^chat`, `^routing` …), with a part per piece left.
 
 ## 15. Decisions and open questions
 
@@ -218,15 +191,6 @@ Clerk ↔ DBA linking, and a real Stripe top-up.
 
 ### Open questions
 
-Numbered as referenced elsewhere in the repository.
-
-2. **GitHub Pages domain:** `curtcox.github.io/subetha`, or a subdomain such as `dev.subetha.us`?
-3. **Refunds:** is unused balance refundable (minus fees) or non-refundable credit? Until decided,
-   balances are reported as non-refundable (Terms §2).
-4. **Code sharing with hashbin:** reuse hashbin.org's billing ledger, Clerk integration or docs
-   tooling?
-5. **Entity and accounts:** is there a business entity for A2P 10DLC? Apple Developer and
-   Google Cloud accounts probably exist (to confirm); a Twilio account is needed. PUSH_PLAN.md step 2
-   covers creating the Apple and Firebase ones.
-6. **Topic namespace:** global ntfy-style names (`subetha.us/anything`) in addition to `@handle/…`
-   and `t_<random>`? Friendlier, but invites squatting.
+Tracked in [TASKS.md](TASKS.md), "Open questions", keeping their numbers: 2 `^q2` (GitHub Pages
+domain), 3 `^q3` (refunds), 4 `^q4` (code sharing with hashbin), 5 `^q5` (entity and accounts),
+6 `^q6` (topic namespace).

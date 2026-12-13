@@ -14,6 +14,9 @@ importers:
       '@types/node':
         specifier: ^22.10.0
         version: 22.20.5
+      todo:
+        specifier: github:curtcox/todo#v0.1.0
+        version: https://codeload.github.com/curtcox/todo/tar.gz/b84a227e5ce11c49bcb0d2f845435ef3a4af7eb6ce8de282817576f3a08aa0be
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -1787,6 +1790,12 @@ packages:
     resolution: {integrity: sha512-LgO3D9yZJjApUiuUfl9iFAwrtaX4+lok3wJIqttGoKCHlWUqHqbQpnxCf82L8FjgKsh4iGo78hqJwgL8F6To2A==}
     engines: {node: '>=14.0.0'}
 
+  todo@https://codeload.github.com/curtcox/todo/tar.gz/b84a227e5ce11c49bcb0d2f845435ef3a4af7eb6ce8de282817576f3a08aa0be:
+    resolution: {tarball: https://codeload.github.com/curtcox/todo/tar.gz/b84a227e5ce11c49bcb0d2f845435ef3a4af7eb6ce8de282817576f3a08aa0be}
+    version: 0.1.0
+    engines: {node: '>=22.12'}
+    hasBin: true
+
   tr46@0.0.3:
     resolution: {integrity: sha512-N3WMsuqV66lT30CrXNbEjx4GEwlow3v6rr4mCcv6prnfwhS01rkgyFdjPNBYd9br7LpXV1+Emh01fHnq2Gdgrw==}
 
@@ -3332,6 +3341,8 @@ snapshots:
       picomatch: 4.0.7
 
   tinyrainbow@3.2.0: {}
+
+  todo@https://codeload.github.com/curtcox/todo/tar.gz/b84a227e5ce11c49bcb0d2f845435ef3a4af7eb6ce8de282817576f3a08aa0be: {}
 
   tr46@0.0.3: {}
 

@@ -244,8 +244,8 @@ dead-letters.
 | 3 | Dead-lettering exhausted escalations (`unacknowledged`): **built** | 2 |
 | 4 | Topic forwarding (§4): **built** | 2 |
 
-Every phase adds an entry to [CHANGELOG.md](CHANGELOG.md) and updates the status table in
-[PLAN.md §14](PLAN.md#14-status).
+Every phase adds an entry to [CHANGELOG.md](CHANGELOG.md) and ticks its part of `^routing` in
+[TASKS.md](TASKS.md).
 
 ## 6. Next steps after this plan
 
@@ -276,6 +276,8 @@ Every phase adds an entry to [CHANGELOG.md](CHANGELOG.md) and updates the status
 | R13 | Forwards are billed under a new `deliver_topic` SKU; the target's fan-out is billed as usual. |
 
 ### Open questions
+
+Tracked as `^routing-questions` in [TASKS.md](TASKS.md).
 
 1. Should `max_cost_usd_micros` on a message cap the whole forwarding chain rather than each topic?
    Summing needs the running cost carried in `PublishInput.forward`.

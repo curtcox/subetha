@@ -30,6 +30,8 @@ each one works end to end in production.
 
 ## Steps
 
+Tracked as `^push` in [TASKS.md](TASKS.md), with a part per step that is left.
+
 What's left of step 1 (the real-device Web Push checks) needs no Apple or Google account;
 steps 3–5 need the accounts from step 2. Do every step in
 staging before production, with separate keys for each environment.
@@ -135,4 +137,4 @@ For each transport, using the operator's credentials and then a BYO credential:
   `401`/`403`. Write a key-rotation runbook in `infra/secrets.md`: a new APNs key or FCM service
   account key, set in GitHub, then deploy. Never rotate VAPID.
 
-Then update PLAN.md §14 and docs/transports.md, and remove this file.
+Then tick `^push` in TASKS.md, update docs/transports.md, and remove this file.

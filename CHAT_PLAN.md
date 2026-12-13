@@ -402,6 +402,8 @@ CI job, whose targets are in `workers/api/test-scale/`). Code comments cite thes
 
 ### Remaining work
 
+Tracked as parts of `^chat` in [TASKS.md](TASKS.md); the lists below are the detail.
+
 - **Launch:** the "Before opening it to people" steps in
   [docs/chat-operations.md](docs/chat-operations.md#launch-checklist), including a chat section in
   the legal drafts and checking that no account or workspace in staging or production holds the

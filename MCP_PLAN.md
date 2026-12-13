@@ -23,6 +23,8 @@ Both share the protocol layer in `sdk/js/src/mcp/server.ts`. The user docs are
 
 ## Remaining work
 
+Tracked as parts of `^mcp` in [TASKS.md](TASKS.md); the items below are the detail.
+
 1. **Refreshes with an empty DBA balance.** DBA charges `price('token')` for a connector
    refresh. With no balance the refresh fails, and to the client that looks like a dead connection,
    not "top up". Options: let refreshes through free, record them as owed, or fail the next

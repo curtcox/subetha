@@ -1,5 +1,34 @@
 # subetha
 
+## Work tracking
+
+Work is tracked in [TASKS.md](TASKS.md), a
+[Tasklines](https://github.com/curtcox/todo/blob/v0.1.0/docs/formats/tasklines.md) list:
+the only record of what is done, in progress and left.
+[PLAN.md](PLAN.md) and the `*_PLAN.md` files hold the design; their tasks link to them.
+Run the command line as `npx tasklines` (below as `tl`).
+Use it instead of editing the list by hand when it can make the change: its edits are read back and refused if anything else would change.
+
+1. At the start, `tl next --who claude` lists what you can do (a hook prints it).
+   `tl show REF` explains a task.
+2. Before working on a listed task, claim it: `tl start REF --who claude`. Commit
+   the claim on its own.
+3. Add a note for the next session only when there is something it needs:
+   `tl note REF "…"`, one line.
+4. Finish with evidence, in the commit with the work: `tl done REF --note "…"`.
+   Or give it back with a reason: `tl release REF --who claude --note "…"`. Name
+   the task's `^id` in the commit message.
+5. New work found along the way: `tl add "Title" [fields]`, with `after:` or
+   `needs:` if it waits on something. Don't start it unless asked.
+
+- Never tick a task assigned to someone else, or tagged `#external`; add a note
+  instead. Tasks needing secrets, dashboards, payment or legal decisions are
+  `who:curt`: prepare what can be prepared in code, then say what is left.
+- Never use `--force` to get past a refusal without saying why in a note.
+- Steps within one session stay in the session's own todo list, not here.
+- Never put secrets in the list. Name what is needed: `needs:"npm token"`.
+- CI runs `tl check --strict`, so the list must stay free of warnings.
+
 ## Ecosystem principles
 
 This repository is part of the 256t ecosystem and follows
@@ -18,38 +47,38 @@ this repository; rules not yet checked are listed separately. Remove an entry wh
   k = 0.92, 12 SKU-tier pairs fall under 15%: `site_event` is 9.1% at every tier, and US/international
   SMS, MMS, voice, WhatsApp and `guarded_voice_hosted_minute` fall to 10.9–13.7% at the volume tier.
   Live international prices (`livePriceMicros`) use the same check. Plan: apply `k` in both, and
-  reprice the failing SKUs and tiers.
+  reprice the failing SKUs and tiers. Task: `^apply-k`.
 - **§4.2.2** On kept revenue, 100 of 147 SKU-tier pairs are above 50% (for example `deliver_mcp` at
   about 87% and `publish` at about 73%). None is listed with a reason, and CI does not warn above the
   ceiling. Plan: add a CI warning and a list of SKUs over the ceiling with reasons, and lower markups
-  or `floor_usd` additions.
+  or `floor_usd` additions. Task: `^sku-ceiling`.
 - **§4.1.3** Device and endpoint rent is "billed weekly in arrears", with no reservation
   (`workers/api/src/cron.ts` `meterRent`). Plan: reserve rent per period in advance, or bill it
-  from usage inside a hold (§4.1.7).
+  from usage inside a hold (§4.1.7). Task: `^rent-ahead`.
 - **§3.1.1, §10.4** No documented export covers the whole account; only chat has export routes.
   docs/legal/privacy.md promises export "from the console", but the console has none, and its
   retention values are still placeholders. Plan: add a self-serve `GET /v1/export` and fix the
-  privacy draft.
+  privacy draft. Task: `^account-export`.
 - **§4.3.1, §4.3.3, §4.3.4, §4.3.5** There is no loss budget and no Cloudflare spending cap or
   billing alert; circuit breakers cover telephony only. There is also no reserve target, no
   published books and no review log. Plan: state the budget, document caps and alerts, and add a
-  reserve model, books and a review log.
+  reserve model, books and a review log. Task: `^loss-budget`.
 - **§4.1.7** Daily jobs check Twilio's prices and provider divergence, but meters are never
   reconciled against the Cloudflare or Twilio invoice. Plan: reconcile against provider invoices
-  and feed any gaps into costs.yaml.
+  and feed any gaps into costs.yaml. Task: `^invoice-reconcile`.
 - **§4.2.2a** Since the move to tally there is no top-up fee, and the $55.65 of monthly fixed costs
   (`pricing/fixed-costs.yaml`) are covered by SKU margins (`pricing/src/generate.ts`). Plan: recover
-  them through tally's top-up fee once it exists, and take them out of the per-action margin.
+  them through tally's top-up fee once it exists, and take them out of the per-action margin. Task: `^fixed-costs`.
 - **§4.1.6** `GET /v1/prices` has no operator or platform label, and docs/self-hosting.md does not
-  say to regenerate prices from the instance's own costs. Plan: add the labels and that step.
+  say to regenerate prices from the instance's own costs. Plan: add the labels and that step. Task: `^price-labels`.
 - **§8.3.2** The browser SDK is served at the mutable, unversioned `https://subetha.us/sdk.js`
-  without SRI. Plan: publish immutable `/sdk/vX.Y.Z/sdk.js` paths with integrity hashes.
+  without SRI. Plan: publish immutable `/sdk/vX.Y.Z/sdk.js` paths with integrity hashes. Task: `^sdk-versions`.
 - **§3.3.2** Clerk (`clerk.ts`, `clerk-link.ts`) is not behind an adapter, although delivery
-  senders are pluggable. Plan: add a sign-in-provider adapter.
+  senders are pluggable. Plan: add a sign-in-provider adapter. Task: `^clerk-adapter`.
 - **§11.4** Topic transforms (summarize, translate, classify) apply model output to every message
   once they are set up, and `classify` can raise priority, which can trigger paid escalation. Plan:
   owner to decide whether setup counts as the explicit action; if so, keep this entry as a
-  permanent deviation.
+  permanent deviation. Task: `^transform-consent`.
 
 Not yet audited: §3.1.1a, §3.3.3 (local mode without a Cloudflare login), §4.1.2, §4.3.2 outside
 telephony, §5.7, §10.2, §10.5, §11.2, §11.3.
