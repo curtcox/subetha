@@ -8,7 +8,7 @@
   "repository": { "url": "https://github.com/curtcox/subetha", "source": "github" },
   "icons": [
     { "src": "https://subetha.us/static/icon-192.png", "mimeType": "image/png", "sizes": ["192x192"] },
-    { "src": "https://subetha.us/static/icon.svg", "mimeType": "image/svg+xml", "sizes": ["any"] }
+    { "src": "https://subetha.us/static/icon-512.png", "mimeType": "image/png", "sizes": ["512x512"] }
   ],
   "remotes": [{ "type": "streamable-http", "url": "https://subetha.us/mcp" }]
 }

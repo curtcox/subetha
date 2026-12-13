@@ -4,7 +4,10 @@
 body { margin: 0; background: var(--bg); color: var(--fg); line-height: 1.5; }
 a { color: var(--accent); }
 header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-header .brand { font-weight: 700; letter-spacing: .02em; text-decoration: none; color: var(--fg); }
+header .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .02em; text-decoration: none; color: var(--fg); }
+header .brand-mark { width: 24px; height: 24px; display: block; flex: 0 0 auto; }
+.hero-logo { display: block; width: min(340px, 100%); margin: 8px 0 16px; overflow: hidden; }
+.hero-logo img { display: block; width: 128%; max-width: none; height: auto; margin: -4% -14%; }
 header nav { display: flex; gap: 12px; flex-wrap: wrap; }
 header .spacer { flex: 1; }
 main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; }

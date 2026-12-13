@@ -1,4 +1,10 @@
-# subetha
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="apps/site/public/static/logo-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="apps/site/public/static/logo.png">
+    <img alt="SubEtha — Messaging Platform" src="apps/site/public/static/logo.png" width="460">
+  </picture>
+</p>
 
 Messaging platform: send and receive ntfy-style messages between any devices over any
 transport (IP, push, email, Slack, SMS/voice, MCP, Reticulum, Bluetooth, audio, QR/video),

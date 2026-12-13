@@ -340,8 +340,16 @@ type Icon = { src: string; mimeType: string; sizes: string[] };
 /** SubEtha's mark and SubEtha Chat's, served from apps/site/public/static. PNG first: every client renders it. */
 function icons(env: Env) {
   const origin = env.BASE_URL || "https://subetha.us";
-  const pair = (stem: string): Icon[] => [{ src: `${origin}/static/${stem}-192.png`, mimeType: "image/png", sizes: ["192x192"] }, { src: `${origin}/static/${stem}.svg`, mimeType: "image/svg+xml", sizes: ["any"] }];
-  return { relay: pair("icon"), chat: pair("chat-icon") };
+  return {
+    relay: [
+      { src: `${origin}/static/icon-192.png`, mimeType: "image/png", sizes: ["192x192"] },
+      { src: `${origin}/static/icon-512.png`, mimeType: "image/png", sizes: ["512x512"] },
+    ] as Icon[],
+    chat: [
+      { src: `${origin}/static/chat-icon-192.png`, mimeType: "image/png", sizes: ["192x192"] },
+      { src: `${origin}/static/chat-icon.svg`, mimeType: "image/svg+xml", sizes: ["any"] },
+    ] as Icon[],
+  };
 }
 
 const listedPrompts = (env: Env) => PROMPTS.map((p) => ({ ...p, icons: p.name === "summarize_topic" || p.name === "human_in_the_loop" ? icons(env).relay : icons(env).chat }));

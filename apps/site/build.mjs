@@ -156,11 +156,11 @@ function makeMarked() {
 function fixLinks(html) {
   return html
     .replace(/href="(?!https?:|mailto:|#|\/)([^"]+?)\.md(#[^"]*)?"/g, 'href="$1.html$2"')
-    .replace(/(href|src)="\/(?!\/)/g, `$1="${base}`);
+    .replace(/(href|src|srcset)="\/(?!\/)/g, `$1="${base}`);
 }
 
 function header(rel) {
-  return `<header><a class="brand" href="${rel}index.html">SubEtha</a><nav><a href="${rel}docs/">Docs</a><a href="${rel}docs/pricing.html">Pricing</a><a href="${rel}docs/api.html">API</a><a href="${rel}tools/">Tools</a><a href="${rel}llms.txt">llms.txt</a><a href="${REPO_URL}">GitHub</a></nav><span class="spacer"></span><a href="${appUrl}/console/">Console →</a></header>`;
+  return `<header><a class="brand" href="${rel}index.html"><img class="brand-mark" src="${rel}static/icon-192.png" alt="" width="24" height="24">SubEtha</a><nav><a href="${rel}docs/">Docs</a><a href="${rel}docs/pricing.html">Pricing</a><a href="${rel}docs/api.html">API</a><a href="${rel}tools/">Tools</a><a href="${rel}llms.txt">llms.txt</a><a href="${REPO_URL}">GitHub</a></nav><span class="spacer"></span><a href="${appUrl}/console/">Console →</a></header>`;
 }
 
 function page({ title, body, slug, rel, sidebar = true, description = "" }) {
@@ -172,6 +172,9 @@ function page({ title, body, slug, rel, sidebar = true, description = "" }) {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)} · SubEtha</title>
 ${description ? `<meta name="description" content="${escapeHtml(description)}">\n` : ""}<link rel="stylesheet" href="${rel}style.css">
+<link rel="icon" href="${rel}favicon.ico" sizes="48x48">
+<link rel="icon" href="${rel}static/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="${rel}static/icon-180.png">
 ${slug ? `<link rel="alternate" type="text/markdown" href="${rel}docs/${slug}.md">\n` : ""}</head>
 <body>
 ${header(rel)}
@@ -265,9 +268,11 @@ if (pages) {
     let text = readFileSync(src, "utf8");
     // The Pages copy of the status page polls the production API (so it works when the Worker is down).
     if (f === "status/index.html") text = text.replace('data-api=""', `data-api="${appUrl}"`);
-    if (f.endsWith(".html")) text = text.replace(/href="\/console\/"/g, `href="${appUrl}/console/"`).replace(/"\/console\/(#[^"]*)?"/g, `"${appUrl}/console/$1"`).replace(/(href|src)="\/(?!\/)/g, `$1="${base}`);
+    if (f.endsWith(".html")) text = text.replace(/href="\/console\/"/g, `href="${appUrl}/console/"`).replace(/"\/console\/(#[^"]*)?"/g, `"${appUrl}/console/$1"`).replace(/(href|src|srcset)="\/(?!\/)/g, `$1="${base}`);
     write(f, text);
   }
+  if (existsSync(join(publicDir, "favicon.ico"))) copyFileSync(join(publicDir, "favicon.ico"), join(out, "favicon.ico"));
+  if (existsSync(join(publicDir, "static"))) cpSync(join(publicDir, "static"), join(out, "static"), { recursive: true });
   write("pricing-report.html", page({ title: "Pricing invariant report", rel: "", sidebar: false, body: makeMarked().parse(readFileSync(join(repo, "pricing/generated/report.md"), "utf8")) }));
   write("build-info.html", page({ title: "Build info", rel: "", sidebar: false, body: buildInfo() }));
   write("samples/index.html", page({ title: "Sample apps", rel: "../", sidebar: false, body: samplesPage() }));
