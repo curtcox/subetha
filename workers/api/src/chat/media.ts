@@ -2,10 +2,14 @@
 // thumbnails, and custom emoji images. Files live in R2 under `att/<id>` with a D1 `files` row,
 // like ntfy-style attachments, so downloads (/file/:id), rent, purges and expiry work the same.
 import { ulid, type Envelope } from "@subetha/sdk/protocol";
+import { hmacSha256Hex, sha256Hex, timingSafeEqual } from "../crypto.ts";
 import { ApiError } from "../errors.ts";
 import type { Env } from "../types.ts";
 
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+/** Presigned direct uploads support large video/media up to 100 MB (gated by `large_media`). */
+export const MAX_LARGE_UPLOAD_BYTES = 100 * 1024 * 1024;
+export const PRESIGN_TTL_S = 900;
 export const MAX_EMOJI_BYTES = 256 * 1024;
 export const MAX_EMOJI_SIDE = 128;
 /** An upload not attached to a message within this time is deleted (cron deleteExpiredFiles). */
@@ -126,6 +130,159 @@ export async function storeUpload(env: Env, ws: string, account: string, file: {
 }
 
 export const fileUrl = (env: Env, id: string, name: string) => `${env.BASE_URL}/file/${id}/${encodeURIComponent(name)}`;
+
+export interface PresignedUpload {
+  id: string;
+  name: string;
+  upload_url: string;
+  method: "PUT";
+  headers: Record<string, string>;
+  expires_at: number;
+  finalize_url: string;
+  mode: "r2" | "direct";
+}
+
+const PRESIGNED_MARKER = "__presigned__";
+
+async function hmacRaw(key: BufferSource, data: string): Promise<ArrayBuffer> {
+  const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return crypto.subtle.sign("HMAC", k, new TextEncoder().encode(data));
+}
+const hexOf = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const rfc3986 = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
+/** Pure WebCrypto AWS SigV4 presigned PUT URL for Cloudflare R2 S3-compatible endpoint. */
+export async function presignR2Put(
+  creds: { accountId: string; accessKeyId: string; secretAccessKey: string; bucket: string },
+  key: string,
+  ttlS = PRESIGN_TTL_S,
+  now = new Date(),
+): Promise<string> {
+  const host = `${creds.accountId}.r2.cloudflarestorage.com`;
+  const amzDate = now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+  const dateStamp = amzDate.slice(0, 8);
+  const region = "auto";
+  const service = "s3";
+  const scope = `${dateStamp}/${region}/${service}/aws4_request`;
+  const encodedKey = key.split("/").map(rfc3986).join("/");
+  const canonicalUri = `/${rfc3986(creds.bucket)}/${encodedKey}`;
+  const params: [string, string][] = [
+    ["X-Amz-Algorithm", "AWS4-HMAC-SHA256"],
+    ["X-Amz-Credential", `${creds.accessKeyId}/${scope}`],
+    ["X-Amz-Date", amzDate],
+    ["X-Amz-Expires", String(ttlS)],
+    ["X-Amz-SignedHeaders", "host"],
+  ];
+  params.sort((a, b) => a[0].localeCompare(b[0]));
+  const canonicalQuery = params.map(([k, v]) => `${rfc3986(k)}=${rfc3986(v)}`).join("&");
+  const canonicalRequest = ["PUT", canonicalUri, canonicalQuery, `host:${host}\n`, "host", "UNSIGNED-PAYLOAD"].join("\n");
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, await sha256Hex(canonicalRequest)].join("\n");
+  const enc = new TextEncoder();
+  const kDate = await hmacRaw(enc.encode(`AWS4${creds.secretAccessKey}`), dateStamp);
+  const kRegion = await hmacRaw(kDate, region);
+  const kService = await hmacRaw(kRegion, service);
+  const kSigning = await hmacRaw(kService, "aws4_request");
+  const sig = hexOf(await hmacRaw(kSigning, stringToSign));
+  return `https://${host}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${sig}`;
+}
+
+function directUploadSecret(env: Env): string {
+  return env.MCP_STATE_SECRET || env.CHAT_OPERATOR_TOKEN || `direct-upload:${env.BASE_URL}`;
+}
+
+export async function signDirectUpload(env: Env, ws: string, id: string, exp: number, maxBytes: number): Promise<string> {
+  return hmacSha256Hex(directUploadSecret(env), `direct:${ws}:${id}:${exp}:${maxBytes}`);
+}
+
+export async function verifyDirectUpload(env: Env, ws: string, id: string, exp: number, maxBytes: number, sig: string): Promise<boolean> {
+  if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) return false;
+  if (!sig) return false;
+  const expected = await signDirectUpload(env, ws, id, exp, maxBytes);
+  return timingSafeEqual(sig, expected);
+}
+
+/** Reserves a pending upload slot and issues a presigned R2 PUT URL (or signed streaming PUT URL). */
+export async function initPresignedUpload(
+  env: Env,
+  ws: string,
+  account: string,
+  o: { name: string; contentType: string; size: number },
+): Promise<PresignedUpload> {
+  if (!env.FILES) throw new ApiError("unsupported", "uploads are not enabled");
+  if (!Number.isInteger(o.size) || o.size < 1) throw new ApiError("bad_request", "size must be a positive integer");
+  if (o.size > MAX_LARGE_UPLOAD_BYTES) throw new ApiError("message_too_large", `large uploads are limited to ${MAX_LARGE_UPLOAD_BYTES / 1024 / 1024} MB`);
+  const id = ulid().toLowerCase();
+  const name = safeName(o.name);
+  const contentType = (o.contentType || "application/octet-stream").split(";")[0]!.trim() || "application/octet-stream";
+  const nowS = Math.floor(Date.now() / 1000);
+  const expiresAt = nowS + PRESIGN_TTL_S;
+  const fileExpires = nowS + PENDING_UPLOAD_S;
+  await env.DB.prepare("INSERT INTO files (id, topic, owner_account_id, name, type, size, message_id, expires, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, uploadsTopic(ws), account, name, contentType, o.size, PRESIGNED_MARKER, fileExpires, Date.now()).run();
+
+  const hasR2 = !!(env.R2_ACCOUNT_ID && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY && env.R2_BUCKET_NAME);
+  let uploadUrl: string;
+  let mode: "r2" | "direct";
+  if (hasR2) {
+    uploadUrl = await presignR2Put(
+      { accountId: env.R2_ACCOUNT_ID!, accessKeyId: env.R2_ACCESS_KEY_ID!, secretAccessKey: env.R2_SECRET_ACCESS_KEY!, bucket: env.R2_BUCKET_NAME! },
+      `att/${id}`,
+      PRESIGN_TTL_S,
+    );
+    mode = "r2";
+  } else {
+    const sig = await signDirectUpload(env, ws, id, expiresAt, o.size);
+    uploadUrl = `${env.BASE_URL}/v1/chat/${encodeURIComponent(ws)}/uploads/direct/${id}?exp=${expiresAt}&max=${o.size}&sig=${sig}`;
+    mode = "direct";
+  }
+  return {
+    id,
+    name,
+    upload_url: uploadUrl,
+    method: "PUT",
+    headers: { "content-type": contentType },
+    expires_at: expiresAt,
+    finalize_url: `${env.BASE_URL}/v1/chat/${encodeURIComponent(ws)}/uploads/${id}/complete`,
+    mode,
+  };
+}
+
+/** Verifies an uploaded presigned object in R2 (sniffing type & re-checking mechanisms) and marks it ready to attach. */
+export async function completePresignedUpload(
+  env: Env,
+  ws: string,
+  account: string,
+  id: string,
+  checkMechanisms: (type: string, size: number) => Promise<void>,
+): Promise<UploadView> {
+  if (!env.FILES) throw new ApiError("unsupported", "uploads are not enabled");
+  const row = await env.DB.prepare("SELECT id, name, type, size FROM files WHERE id = ? AND topic = ? AND owner_account_id = ? AND message_id = ?")
+    .bind(id, uploadsTopic(ws), account, PRESIGNED_MARKER).first<{ id: string; name: string; type: string; size: number }>();
+  if (!row) throw new ApiError("not_found", "no such pending presigned upload");
+  const key = `att/${id}`;
+  const head = await env.FILES.head(key);
+  if (!head || head.size < 1) throw new ApiError("bad_request", "upload bytes not received yet");
+  if (head.size > MAX_LARGE_UPLOAD_BYTES) {
+    await env.FILES.delete(key);
+    await env.DB.prepare("DELETE FROM files WHERE id = ?").bind(id).run();
+    throw new ApiError("message_too_large", `large uploads are limited to ${MAX_LARGE_UPLOAD_BYTES / 1024 / 1024} MB`);
+  }
+  const sampleObj = await env.FILES.get(key, { range: { offset: 0, length: Math.min(head.size, 512) } });
+  const sample = sampleObj ? new Uint8Array(await sampleObj.arrayBuffer()) : new Uint8Array(0);
+  const type = sniffType(sample, row.type || row.name);
+  try {
+    await checkMechanisms(type, head.size);
+  } catch (e) {
+    await env.FILES.delete(key);
+    await env.DB.prepare("DELETE FROM files WHERE id = ?").bind(id).run();
+    throw e;
+  }
+  const expires = Math.floor(Date.now() / 1000) + PENDING_UPLOAD_S;
+  await env.DB.prepare("UPDATE files SET type = ?, size = ?, message_id = '', expires = ? WHERE id = ?")
+    .bind(type, head.size, expires, id).run();
+  const dims = type.startsWith("image/") ? imageSize(sample) : null;
+  return { id, name: row.name, type, size: head.size, url: fileUrl(env, id, row.name), expires, ...(dims ? dims : {}) };
+}
 
 function uploadId(env: Env, url: unknown): string | null {
   if (typeof url !== "string") return null;

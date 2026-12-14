@@ -97,6 +97,7 @@ export interface ChatMessage {
 export interface ChatHistory { messages: ChatMessage[]; has_more: boolean }
 /** A file uploaded for a message not yet posted; pass `{ url, name, type, size }` (plus media fields) in `attachments`. */
 export interface ChatUpload { id: string; name: string; type: string; size: number; url: string; expires: number; width?: number; height?: number }
+export interface ChatPresignedUpload { id: string; name: string; upload_url: string; method: "PUT"; headers: Record<string, string>; expires_at: number; finalize_url: string; mode: "r2" | "direct" }
 export interface ChatEmoji { name: string; url: string; type: string; created_by: string | null; created_at: number }
 export interface ChatPreview { url: string; title?: string; description?: string; site_name?: string; image?: string; /** Why there is no preview (cached for an hour). */ unavailable?: string }
 
@@ -354,6 +355,14 @@ export class ChatClient {
   /** Uploads a file to attach to a message; post it within an hour with `attachments: [upload]`. */
   upload(ws: string, file: { name: string; bytes: Uint8Array; type?: string }) {
     return this.bytes<ChatUpload>("POST", `/v1/chat/${wsSeg(ws)}/uploads?name=${seg(file.name)}`, file.bytes, file.type);
+  }
+  /** Reserves a presigned direct upload (up to 100 MB for `large_media`); PUT bytes to `upload_url`, then call `completeUpload`. */
+  presignUpload(ws: string, o: { name: string; content_type: string; size: number; channel?: string }) {
+    return this.t.request<ChatPresignedUpload>("POST", `/v1/chat/${wsSeg(ws)}/uploads/presign`, o);
+  }
+  /** Finalizes a presigned upload after PUTting its bytes, returning an attachment-ready ChatUpload. */
+  completeUpload(ws: string, id: string, o: { channel?: string } = {}) {
+    return this.t.request<ChatUpload>("POST", `/v1/chat/${wsSeg(ws)}/uploads/${seg(id)}/complete`, o);
   }
   emoji(ws: string) { return this.t.request<{ emoji: ChatEmoji[] }>("GET", `/v1/chat/${wsSeg(ws)}/emoji`); }
   /** Adds a custom emoji: a PNG, GIF or WebP image, at most 128×128 and 256 KB. */

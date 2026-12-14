@@ -74,6 +74,11 @@ export interface Env {
   TALLY_ORIGIN?: string;
   /** tally service key for subetha (`tly_subetha_…`). Without it paid work fails closed. */
   TALLY_KEY?: string;
+  /** Optional R2 S3 API credentials for direct presigned large-media PUT URLs. */
+  R2_ACCOUNT_ID?: string;
+  R2_ACCESS_KEY_ID?: string;
+  R2_SECRET_ACCESS_KEY?: string;
+  R2_BUCKET_NAME?: string;
   // Local development only
   DEV_BOOTSTRAP_SECRET?: string;
   // Delivery providers (secrets)

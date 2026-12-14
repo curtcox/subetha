@@ -3,7 +3,7 @@
 import { SELF, env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { auth, BASE, bootstrap } from "./helpers.ts";
-import { imageSize, parseRange, sniffType } from "../src/chat/media.ts";
+import { imageSize, parseRange, presignR2Put, sniffType } from "../src/chat/media.ts";
 import { fetchPreview, parsePreview, unfurlRefusal } from "../src/chat/unfurl.ts";
 
 type Json = Record<string, any>;
@@ -267,5 +267,72 @@ describe("media helpers", () => {
     expect(parseRange("bytes=-5", 100)).toEqual({ offset: 95, length: 5 });
     expect(parseRange("bytes=0-1,5-6", 100)).toBeNull();
     expect(parseRange("bytes=100-", 100)).toBe("unsatisfiable");
+  });
+
+  it("generates valid SigV4 R2 presigned PUT URLs", async () => {
+    const url = await presignR2Put(
+      { accountId: "acct123", accessKeyId: "AKIAEXAMPLE", secretAccessKey: "secret-key", bucket: "subetha-files" },
+      "att/01testfileid",
+      900,
+      new Date("2026-12-13T12:00:00Z"),
+    );
+    const u = new URL(url);
+    expect(u.origin).toBe("https://acct123.r2.cloudflarestorage.com");
+    expect(u.pathname).toBe("/subetha-files/att/01testfileid");
+    expect(u.searchParams.get("X-Amz-Algorithm")).toBe("AWS4-HMAC-SHA256");
+    expect(u.searchParams.get("X-Amz-Credential")).toBe("AKIAEXAMPLE/20261213/auto/s3/aws4_request");
+    expect(u.searchParams.get("X-Amz-Expires")).toBe("900");
+    expect(u.searchParams.get("X-Amz-SignedHeaders")).toBe("host");
+    expect(u.searchParams.get("X-Amz-Signature")).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe("presigned direct uploads (large_media)", () => {
+  it("presigns, streams directly to R2, completes with type sniffing, attaches to a message, and enforces large_media", async () => {
+    const { owner, bob } = await workspace("large1");
+    const video = mp4();
+
+    // Presign a video upload.
+    const pre = await call(bob.token, "POST", "/v1/chat/large1/uploads/presign", {
+      name: "demo.mp4",
+      content_type: "video/mp4",
+      size: video.length,
+    });
+    expect(pre.status).toBe(201);
+    expect(pre.body).toMatchObject({ name: "demo.mp4", method: "PUT", mode: "direct" });
+
+    // Tampered signature is rejected.
+    const badPut = await SELF.fetch(`${pre.body.upload_url}x`, { method: "PUT", headers: pre.body.headers, body: video });
+    expect(badPut.status).toBe(401);
+
+    // Completing before bytes are uploaded fails.
+    expect((await call(bob.token, "POST", `/v1/chat/large1/uploads/${pre.body.id}/complete`, {})).status).toBe(400);
+
+    // Direct streaming PUT succeeds without Bearer header.
+    const put = await SELF.fetch(pre.body.upload_url, { method: "PUT", headers: pre.body.headers, body: video });
+    expect(put.status).toBe(200);
+
+    // Complete verifies bytes in R2, sniffs video/mp4, and returns a standard UploadView.
+    const done = await call(bob.token, "POST", `/v1/chat/large1/uploads/${pre.body.id}/complete`, {});
+    expect(done.status).toBe(201);
+    expect(done.body).toMatchObject({ id: pre.body.id, name: "demo.mp4", type: "video/mp4", size: video.length });
+
+    // Attach to a channel message normally.
+    const posted = await call(bob.token, "POST", "/v1/chat/large1/channels/general/messages", {
+      message: "watch this",
+      attachments: [{ url: done.body.url }],
+    });
+    expect(posted.status).toBe(200);
+    expect(posted.body.attachments).toEqual([expect.objectContaining({ name: "demo.mp4", type: "video/mp4", size: video.length })]);
+
+    // When large_media is forbidden, presigning > 5 MB is refused with 403 mechanism_off.
+    expect((await call(owner.token, "PUT", "/v1/chat/large1/policy", { mechanisms: { large_media: "forbid" } })).status).toBe(200);
+    const big = await call(bob.token, "POST", "/v1/chat/large1/uploads/presign", {
+      name: "huge.mp4",
+      content_type: "video/mp4",
+      size: 20 * 1024 * 1024,
+    });
+    expect(big.status).toBe(403);
+    expect(big.body.mechanism).toBe("large_media");
   });
 });

@@ -15,7 +15,7 @@ import { meterApiRequest } from "../keys.ts";
 import type { ParsedPublish } from "../ntfy.ts";
 import type { Env, Principal } from "../types.ts";
 import { sha256Hex } from "../crypto.ts";
-import { deleteR2Files, EMOJI_EXPIRES, emojiTopic, fileUrl, imageSize, MAX_EMOJI_BYTES, MAX_EMOJI_SIDE, MAX_UPLOAD_BYTES, resolveUploads, sniffType, storeUpload } from "./media.ts";
+import { completePresignedUpload, deleteR2Files, EMOJI_EXPIRES, emojiTopic, fileUrl, imageSize, initPresignedUpload, MAX_EMOJI_BYTES, MAX_EMOJI_SIDE, MAX_LARGE_UPLOAD_BYTES, MAX_UPLOAD_BYTES, resolveUploads, sniffType, storeUpload, verifyDirectUpload } from "./media.ts";
 import { fetchPreview, unfurlRefusal, type Preview } from "./unfurl.ts";
 import { forgetOperatorPolicy, isState, mechanismDef, mediaMechanisms, operatorPolicy, REGISTRY } from "./policy.ts";
 import { timingSafeEqual } from "../crypto.ts";
@@ -604,6 +604,68 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
       if (off) throw new ApiError("mechanism_off", v[off]?.reason, { mechanism: off });
     }
     return c.json(await storeUpload(c.env, wsParam(c), id, { name, declared, bytes }), 201);
+  });
+
+  /** Initiates a presigned direct upload (up to 100 MB, gated by `large_media` / `video_upload`). */
+  app.post("/v1/chat/:ws/uploads/presign", async (c) => {
+    const { p, id } = await member(c);
+    const b = await body(c);
+    const name = typeof b.name === "string" && b.name.trim() ? b.name.trim() : "file";
+    const contentType = typeof b.content_type === "string" && b.content_type.trim() ? b.content_type.trim() : "application/octet-stream";
+    const size = Number(b.size);
+    if (!Number.isInteger(size) || size < 1) throw new ApiError("bad_request", "size must be a positive integer");
+    if (size > MAX_LARGE_UPLOAD_BYTES) throw new ApiError("message_too_large", `large uploads are limited to ${MAX_LARGE_UPLOAD_BYTES / 1024 / 1024} MB`);
+    const channel = typeof b.channel === "string" && b.channel ? b.channel.replace(/^#/, "") : null;
+    const needs = mediaMechanisms([{ type: contentType, size }]);
+    if (needs.length) {
+      const v = unwrap(await ws(c).mechanisms(id, needs, channel));
+      const off = needs.find((m) => !v[m]?.applies);
+      if (off) throw new ApiError("mechanism_off", v[off]?.reason, { mechanism: off });
+    }
+    await meter(c, id, p);
+    return c.json(await initPresignedUpload(c.env, wsParam(c), id, { name, contentType, size }), 201);
+  });
+
+  /** Signed streaming PUT target when R2 S3 credentials aren't configured: streams straight to R2 without RAM buffering. */
+  app.put("/v1/chat/:ws/uploads/direct/:uid", async (c) => {
+    if (!c.env.FILES) throw new ApiError("unsupported", "uploads are not enabled");
+    const wsName = wsParam(c);
+    const uid = c.req.param("uid");
+    const exp = Number(c.req.query("exp") ?? "0");
+    const max = Number(c.req.query("max") ?? "0");
+    const sig = c.req.query("sig") ?? "";
+    if (!/^[0-9a-z]{26}$/.test(uid) || !(await verifyDirectUpload(c.env, wsName, uid, exp, max, sig))) {
+      throw new ApiError("unauthorized", "invalid or expired upload signature");
+    }
+    const declared = Number(c.req.header("content-length") ?? "0");
+    if (declared > Math.min(max, MAX_LARGE_UPLOAD_BYTES)) throw new ApiError("message_too_large", "upload exceeds presigned size");
+    const ct = (c.req.header("content-type") ?? "application/octet-stream").split(";")[0]!.trim() || "application/octet-stream";
+    const bodyStream = c.req.raw.body;
+    if (!bodyStream) throw new ApiError("bad_request", "empty upload");
+    const put = await c.env.FILES.put(`att/${uid}`, bodyStream, { httpMetadata: { contentType: ct } });
+    if (!put || put.size < 1) throw new ApiError("bad_request", "empty upload");
+    if (put.size > Math.min(max, MAX_LARGE_UPLOAD_BYTES)) {
+      await c.env.FILES.delete(`att/${uid}`);
+      throw new ApiError("message_too_large", "upload exceeds presigned size");
+    }
+    return c.json({ uploaded: true, id: uid, size: put.size });
+  });
+
+  /** Finalizes a presigned upload after bytes are in R2, sniffing its real type and checking mechanisms. */
+  app.post("/v1/chat/:ws/uploads/:uid/complete", async (c) => {
+    const { p, id } = await member(c);
+    const b = await body(c).catch(() => ({} as Record<string, unknown>));
+    const channel = typeof b.channel === "string" && b.channel ? b.channel.replace(/^#/, "") : (c.req.query("channel") || null);
+    await meter(c, id, p);
+    const view = await completePresignedUpload(c.env, wsParam(c), id, c.req.param("uid"), async (type, size) => {
+      const needs = mediaMechanisms([{ type, size }]);
+      if (needs.length) {
+        const v = unwrap(await ws(c).mechanisms(id, needs, channel));
+        const off = needs.find((m) => !v[m]?.applies);
+        if (off) throw new ApiError("mechanism_off", v[off]?.reason, { mechanism: off });
+      }
+    });
+    return c.json(view, 201);
   });
 
   app.get("/v1/chat/:ws/emoji", async (c) => {
