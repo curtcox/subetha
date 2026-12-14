@@ -183,6 +183,7 @@ its deviation from AGENTS.md in the same commit.
   free self-serve GET /v1/export (redacting secrets) + TopicDO.exportMessages + console Export my data button + SDK exportAccount() + OpenAPI + fixed docs/legal/privacy.md; §3.1.1, §10.4 deviation removed
 - [ ] Loss budget, Cloudflare caps and billing alerts, reserve model, books and review log ^loss-budget needs:decide,ops who:curt
   §4.3.1, §4.3.3, §4.3.4, §4.3.5. Circuit breakers cover telephony only.
+  - [/] Reserve/loss-budget model, books/review-log CLI & templates, Cloudflare alerts runbook, and relay-wide circuit breaker with tests ^loss-budget-prep who:claude
 - [ ] Reconcile meters against the Cloudflare and Twilio invoices; feed gaps into costs.yaml ^invoice-reconcile
   §4.1.7.
   - [x] Operator metering export (GET /v1/operator/metering) and invoice reconciliation CLI (pricing/src/reconcile.ts) ^invoice-reconcile-tool who:claude done:2026-12-13
