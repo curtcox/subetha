@@ -5,6 +5,8 @@
   "type": "module",
   "description": "A SubEtha chat bridge as a Cloudflare Worker in your own account: one Durable Object per bridge (CHAT_BRIDGE_HOSTING_PLAN.md §6.3, docs/chat-bridge.md).",
   "scripts": {
+    "build": "node ../../scripts/bridge-bundle.mjs build",
+    "verify": "node ../../scripts/bridge-bundle.mjs verify --manifest dist/manifest.json",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "vitest run",

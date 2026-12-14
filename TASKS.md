@@ -92,7 +92,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   Phases 1–3 built and tested locally. Plan: [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md).
   - [ ] Live acceptance with ChatGPT and Claude.ai, a fresh Cloudflare account and each local MCP client (§5) ^bridge-live needs:ops who:curt
   - [ ] Phases 4–8 of the hosting plan ^bridge-phases
-    - [/] Reproducible bridge Worker bundle builder and hash verifier (Phase 4 in-repo prep) ^bridge-phase4-bundle who:claude
+    - [x] Reproducible bridge Worker bundle builder and hash verifier (Phase 4 in-repo prep) ^bridge-phase4-bundle who:claude done:2026-12-14
+      Added reproducible single-file ESM bridge Worker builder and SHA-256/SRI content-hash verifier (scripts/bridge-bundle.mjs, workers/chat-bridge build/verify scripts). Verified: bridge-bundle.test.ts confirms byte-for-byte reproducibility, zero node: imports, and tamper rejection; tsc passes.
     - [ ] Publish bridge bundle to hashbin (R6) and Deploy-to-Cloudflare button (Phase 4 ops) ^bridge-phase4-publish who:curt needs:ops after:bridge-live
     - [ ] Phases 5–8: cronly schedules (after R1/R7), on-demand adapters, MCP Apps widget spike (R5) ^bridge-phases-5-8 who:curt needs:decide after:bridge-live
   - [ ] hashbin provenance; cronly ^bridge-siblings
