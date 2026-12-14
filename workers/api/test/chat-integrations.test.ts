@@ -322,3 +322,63 @@ describe("lookup API", () => {
     expect((await q("/search has:i")).items.map((i: Json) => i.insert)).toEqual(["has:image"]);
   });
 });
+
+describe("world-readable channels (public_read) and anonymous feeds", () => {
+  it("allows anonymous reads and RSS/Atom/JSON feeds on public_read channels, and revokes them when made private", async () => {
+    const { owner } = await workspace("pub1");
+
+    // Private or encrypted channels cannot be world-readable.
+    expect((await call(owner.token, "POST", "/v1/chat/pub1/channels", { name: "bad1", private: true, public_read: true })).status).toBe(400);
+    expect((await call(owner.token, "POST", "/v1/chat/pub1/channels", { name: "bad2", encrypted: true, public_read: true })).status).toBe(400);
+
+    // Create a world-readable channel and post messages (including one that denies feeds).
+    const created = await call(owner.token, "POST", "/v1/chat/pub1/channels", { name: "news", public_read: true, description: "Release announcements" });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ name: "news", private: false, public_read: true });
+    expect((await call(owner.token, "POST", "/v1/chat/pub1/channels/news/messages", { message: "SubEtha v2 is live!" })).status).toBe(200);
+    expect((await call(owner.token, "POST", "/v1/chat/pub1/channels/news/messages", { message: "off the feed", deny: ["feeds"] })).status).toBe(200);
+
+    // Regular (non-public_read) #general still rejects anonymous reads and feeds.
+    expect((await SELF.fetch(`${BASE}/v1/chat/pub1/channels/general`)).status).toBe(401);
+    expect((await SELF.fetch(`${BASE}/v1/chat/pub1/channels/general/messages`)).status).toBe(403);
+    expect((await SELF.fetch(`${BASE}/v1/chat/pub1/channels/general/feed/rss`)).status).toBe(404);
+
+    // Anonymous callers can read #news metadata and history without credentials.
+    const meta = await SELF.fetch(`${BASE}/v1/chat/pub1/channels/news`);
+    expect(meta.status).toBe(200);
+    expect(await meta.json()).toMatchObject({ name: "news", public_read: true, description: "Release announcements" });
+    const hist = await SELF.fetch(`${BASE}/v1/chat/pub1/channels/news/messages`);
+    expect(hist.status).toBe(200);
+    expect(((await hist.json()) as { messages: Json[] }).messages.some((m) => m.message === "SubEtha v2 is live!")).toBe(true);
+
+    // Anonymous RSS, Atom, and JSON feeds work with public caching and ETag, omitting deny: ["feeds"] messages.
+    const rss = await SELF.fetch(`${BASE}/v1/chat/pub1/channels/news/feed/rss.xml`);
+    expect(rss.status).toBe(200);
+    expect(rss.headers.get("content-type")).toContain("application/rss+xml");
+    expect(rss.headers.get("cache-control")).toContain("public");
+    const rssText = await rss.text();
+    expect(rssText).toContain("SubEtha v2 is live!");
+    expect(rssText).not.toContain("off the feed");
+    expect((await SELF.fetch(`${BASE}/v1/chat/pub1/channels/news/feed/rss.xml`, { headers: { "if-none-match": rss.headers.get("etag")! } })).status).toBe(304);
+
+    const atom = await SELF.fetch(`${BASE}/v1/chat/pub1/channels/news/feed/atom`);
+    expect(atom.status).toBe(200);
+    expect(atom.headers.get("content-type")).toContain("application/atom+xml");
+    expect(await atom.text()).toContain("SubEtha v2 is live!");
+
+    const jf = await SELF.fetch(`${BASE}/v1/chat/pub1/channels/news/feed/json`);
+    expect(jf.status).toBe(200);
+    const jBody = (await jf.json()) as { title: string; items: { content_text?: string }[] };
+    expect(jBody.title).toContain("#news");
+    expect(jBody.items).toHaveLength(1);
+    expect(jBody.items[0]!.content_text).toContain("SubEtha v2 is live!");
+
+    // Making the channel private automatically turns off public_read and revokes anonymous access & feeds.
+    const madePrivate = await call(owner.token, "PATCH", "/v1/chat/pub1/channels/news", { private: true });
+    expect(madePrivate.status).toBe(200);
+    expect(madePrivate.body).toMatchObject({ private: true, public_read: false, changed: { private: true, public_read: false } });
+    expect((await SELF.fetch(`${BASE}/v1/chat/pub1/channels/news`)).status).toBe(401);
+    expect((await SELF.fetch(`${BASE}/v1/chat/pub1/channels/news/messages`)).status).toBe(403);
+    expect((await SELF.fetch(`${BASE}/v1/chat/pub1/channels/news/feed/json`)).status).toBe(404);
+  });
+});

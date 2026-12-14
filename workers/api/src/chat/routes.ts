@@ -324,6 +324,10 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
 
   app.get("/v1/chat/:ws/channels/:c", async (c) => {
     const p = await principal(c);
+    if (p.kind === "anonymous") {
+      const pub = await ws(c).publicChannel(c.req.param("c"));
+      if (pub.ok) return c.json(pub.value);
+    }
     const id = requireReader(p, wsParam(c));
     await meter(c, id, p);
     return c.json(unwrap(await ws(c).getChannel(id, c.req.param("c"))));

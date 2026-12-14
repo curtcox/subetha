@@ -36,6 +36,8 @@ export interface ChatAccess {
    */
   kind: "channel" | "dm" | "member" | "command";
   private: boolean;
+  /** World-readable channel: anyone (including anonymous callers) can read history and public feeds. */
+  public_read?: boolean;
   archived: boolean;
   /** End-to-end encrypted (spec/chat.md §5): content must arrive encrypted. */
   encrypted?: boolean;

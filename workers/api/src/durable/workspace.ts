@@ -61,7 +61,7 @@ export interface RoomRecord {
   created_by: string; created_at: number; archived: boolean; encrypted: boolean;
 }
 export interface ChannelView {
-  name: string; topic: string; private: boolean; description: string; topic_line: string; guidelines: string;
+  name: string; topic: string; private: boolean; public_read: boolean; description: string; topic_line: string; guidelines: string;
   created_by: string | null; created_at: number; archived: boolean; member: boolean; member_count: number;
   /** End-to-end encrypted (spec/chat.md §5); such channels are private. The owner can change it. */
   encrypted: boolean;
@@ -72,7 +72,7 @@ export interface ChannelView {
   opt_ins: string[];
 }
 /** What a channel update changed in its privacy or encryption (PATCH …/channels/{c}). */
-export interface ChannelChange { private?: boolean; encrypted?: boolean; feeds_revoked?: number; webhooks_disabled?: number }
+export interface ChannelChange { private?: boolean; public_read?: boolean; encrypted?: boolean; feeds_revoked?: number; webhooks_disabled?: number }
 
 /** The `system` message announcing a privacy or encryption change (docs/chat-privacy.md). */
 export function channelChangeNotice(by: string, c: ChannelChange, wasPrivate: boolean, docs = "/docs/chat-privacy"): string {
@@ -85,6 +85,8 @@ export function channelChangeNotice(by: string, c: ChannelChange, wasPrivate: bo
   }
   if (c.private === true && c.encrypted !== true) parts.push(`@${by} made this channel private: only its members can see it, read it and add people.`);
   if (c.private === false) parts.push(`@${by} made this channel public: everyone in the workspace can find it, join it and read its history, including what was posted while it was private.`);
+  if (c.public_read === true) parts.push(`@${by} made this channel world-readable: anyone can read its history and public feeds without signing in.`);
+  if (c.public_read === false && c.private !== true && c.encrypted !== true) parts.push(`@${by} turned off world-readable access: only workspace members can read this channel now.`);
   return `${parts.join(" ")} Details: ${docs}`;
 }
 
@@ -107,7 +109,7 @@ export interface EmojiRecord { name: string; file_id: string; file_name: string;
 export const MAX_EMOJI = 500;
 export interface InviteView { id: string; role: ChatRole; kind: MemberKind; max_uses: number | null; uses: number; expires: number | null; created_by: string | null; created_at: number; revoked: boolean; state: InviteState; credit_usd_micros: number }
 
-type RoomRow = { room: string; kind: "channel" | "dm"; name: string | null; private: number; description: string; topic_line: string; guidelines: string; created_by: string; created_at: number; archived: number; encrypted: number; key_reset_at: number | null; encryption_changed_at: number | null; encryption_changed_by: string | null };
+type RoomRow = { room: string; kind: "channel" | "dm"; name: string | null; private: number; public_read: number; description: string; topic_line: string; guidelines: string; created_by: string; created_at: number; archived: number; encrypted: number; key_reset_at: number | null; encryption_changed_at: number | null; encryption_changed_by: string | null };
 type MemberRow = { account: string; handle: string; name: string | null; role: ChatRole; kind: MemberKind; agent: string | null; joined_at: number };
 type InviteRow = { id: string; hash: string; role: ChatRole; kind: MemberKind; max_uses: number | null; uses: number; expires: number | null; created_by: string; created_at: number; revoked: number; fund_micros: number; settled: number };
 
@@ -154,6 +156,10 @@ export class WorkspaceDO extends DurableObject<Env> {
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('rooms') WHERE name = 'encryption_changed_at'").toArray().length) {
       this.sql.exec("ALTER TABLE rooms ADD COLUMN encryption_changed_at INTEGER");
       this.sql.exec("ALTER TABLE rooms ADD COLUMN encryption_changed_by TEXT");
+    }
+    // World-readable channels (public_read).
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('rooms') WHERE name = 'public_read'").toArray().length) {
+      this.sql.exec("ALTER TABLE rooms ADD COLUMN public_read INTEGER NOT NULL DEFAULT 0");
     }
     // Channel reminders (reminders_to_channel).
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('reminders') WHERE name = 'target'").toArray().length) {
@@ -224,7 +230,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       : this.sql.exec<MemberRow>("SELECT * FROM members m WHERE m.role != 'guest' OR EXISTS (SELECT 1 FROM room_members rm WHERE rm.room = ? AND rm.account = m.account)", r.room).toArray();
     const members: Record<string, ChatMemberInfo> = {};
     for (const m of rows) members[m.account] = { handle: m.handle, ...(m.name ? { name: m.name } : {}), role: m.role, kind: m.kind, ...(m.agent ? { agent: m.agent } : {}) };
-    return { workspace: ws, room: r.room, kind: r.kind, private: !!r.private, archived: !!r.archived, ...(r.encrypted ? { encrypted: true } : {}), members, policy: this.policySnap(r.room) };
+    return { workspace: ws, room: r.room, kind: r.kind, private: !!r.private, ...(r.public_read && !r.private && !r.encrypted ? { public_read: true } : {}), archived: !!r.archived, ...(r.encrypted ? { encrypted: true } : {}), members, policy: this.policySnap(r.room) };
   }
 
   private async syncRoom(room: string) {
@@ -269,7 +275,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       ? this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM room_members WHERE room = ?", r.room).one().n
       : this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM members m WHERE m.role != 'guest' OR EXISTS (SELECT 1 FROM room_members rm WHERE rm.room = ? AND rm.account = m.account)", r.room).one().n;
     return {
-      name: r.name!, topic: this.topicOf(r.room), private: !!r.private, description: r.description, topic_line: r.topic_line, guidelines: r.guidelines,
+      name: r.name!, topic: this.topicOf(r.room), private: !!r.private, public_read: !!(r.public_read && !r.private && !r.encrypted), description: r.description, topic_line: r.topic_line, guidelines: r.guidelines,
       created_by: this.member(r.created_by)?.handle ?? null, created_at: r.created_at, archived: !!r.archived,
       member: this.inRoom(r.room, actor.account), member_count: count, encrypted: !!r.encrypted, opt_ins: this.optIns(r.room).map((o) => o.id),
       encryption_changed_at: r.encryption_changed_at ?? null,
@@ -689,16 +695,20 @@ export class WorkspaceDO extends DurableObject<Env> {
   }
 
   // ---------- channels ----------
-  async createChannel(actor: string, o: { name?: unknown; private?: unknown; encrypted?: unknown; description?: unknown; topic_line?: unknown; guidelines?: unknown }): Promise<RpcResult<ChannelView>> {
+  async createChannel(actor: string, o: { name?: unknown; private?: unknown; public_read?: unknown; encrypted?: unknown; description?: unknown; topic_line?: unknown; guidelines?: unknown }): Promise<RpcResult<ChannelView>> {
     return asResult(async () => {
       const me = this.requireMember(actor);
       if (me.role === "guest") throw rpcError("forbidden", "guests can't create channels");
       if (typeof o.name !== "string" || !CHANNEL_NAME_RE.test(o.name)) throw rpcError("bad_request", "channel name must match [a-z]([a-z0-9_-]{0,60}[a-z0-9])?");
       if (o.private !== undefined && typeof o.private !== "boolean") throw rpcError("bad_request", "private must be a boolean");
+      if (o.public_read !== undefined && typeof o.public_read !== "boolean") throw rpcError("bad_request", "public_read must be a boolean");
       if (o.encrypted !== undefined && typeof o.encrypted !== "boolean") throw rpcError("bad_request", "encrypted must be a boolean");
       // An encrypted channel's members are exactly the people added to it: they hold its key.
       if (o.encrypted && o.private === false) throw rpcError("bad_request", "an encrypted channel is private");
       const encrypted = o.encrypted === true;
+      const priv = o.private === true || encrypted;
+      const publicRead = o.public_read === true;
+      if (publicRead && (priv || encrypted)) throw rpcError("bad_request", "a private or encrypted channel cannot be world-readable");
       const room = `c_${o.name}`;
       if (this.room(room)) throw rpcError("conflict", `#${o.name} already exists`);
       if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM rooms").one().n >= MAX_ROOMS) throw rpcError("conflict", `this workspace has reached ${MAX_ROOMS} channels and DMs`);
@@ -707,7 +717,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       const guidelines = o.guidelines === undefined ? "" : text("guidelines", o.guidelines);
       await this.createTopicFor(room, "channel", () => {
         const now = Date.now();
-        this.sql.exec("INSERT INTO rooms (room, kind, name, private, encrypted, description, topic_line, guidelines, created_by, created_at) VALUES (?, 'channel', ?, ?, ?, ?, ?, ?, ?, ?)", room, o.name, o.private || encrypted ? 1 : 0, encrypted ? 1 : 0, description, topicLine, guidelines, actor, now);
+        this.sql.exec("INSERT INTO rooms (room, kind, name, private, public_read, encrypted, description, topic_line, guidelines, created_by, created_at) VALUES (?, 'channel', ?, ?, ?, ?, ?, ?, ?, ?, ?)", room, o.name, priv ? 1 : 0, publicRead ? 1 : 0, encrypted ? 1 : 0, description, topicLine, guidelines, actor, now);
         this.sql.exec("INSERT INTO room_members (room, account, added_by, joined_at) VALUES (?, ?, ?, ?)", room, actor, actor, now);
       });
       return this.channelView(me, this.room(room)!);
@@ -737,6 +747,25 @@ export class WorkspaceDO extends DurableObject<Env> {
     });
   }
 
+  /** Public metadata for a world-readable channel (unauthenticated callers and anonymous feeds). */
+  async publicChannel(name: string): Promise<RpcResult<{ workspace: string; name: string; topic: string; description: string; topic_line: string; guidelines: string; archived: boolean; public_read: true }>> {
+    return asResult(async () => {
+      if (!this.sql.exec("SELECT 1 FROM kv WHERE k = 'info'").toArray().length) throw rpcError("not_found", "no such channel");
+      const r = this.room(`c_${name}`);
+      if (!r || r.kind !== "channel" || !r.public_read || r.private || r.encrypted) throw rpcError("not_found", "no such public channel");
+      return {
+        workspace: this.info().workspace,
+        name: r.name!,
+        topic: this.topicOf(r.room),
+        description: r.description,
+        topic_line: r.topic_line,
+        guidelines: r.guidelines,
+        archived: !!r.archived,
+        public_read: true as const,
+      };
+    });
+  }
+
   /**
    * Channel resources (description, topic line, guidelines), archiving, privacy and end-to-end
    * encryption: its creator (the channel's owner) or an admin. Privacy and encryption changes are
@@ -748,21 +777,24 @@ export class WorkspaceDO extends DurableObject<Env> {
    *   new messages are in the clear;
    * - an encrypted channel stays private, and #general's privacy and encryption don't change.
    */
-  async updateChannel(actor: string, name: string, patch: { description?: unknown; topic_line?: unknown; guidelines?: unknown; archived?: unknown; private?: unknown; encrypted?: unknown }): Promise<RpcResult<ChannelView & { changed?: ChannelChange }>> {
+  async updateChannel(actor: string, name: string, patch: { description?: unknown; topic_line?: unknown; guidelines?: unknown; archived?: unknown; private?: unknown; public_read?: unknown; encrypted?: unknown }): Promise<RpcResult<ChannelView & { changed?: ChannelChange }>> {
     return asResult(async () => {
       const me = this.requireMember(actor);
       const r = this.visibleChannel(me, name);
       if (r.created_by !== actor && !ADMIN.has(me.role)) throw rpcError("forbidden", "only the channel's creator or an admin can change it");
       if (patch.archived !== undefined && typeof patch.archived !== "boolean") throw rpcError("bad_request", "archived must be a boolean");
       if (patch.private !== undefined && typeof patch.private !== "boolean") throw rpcError("bad_request", "private must be a boolean");
+      if (patch.public_read !== undefined && typeof patch.public_read !== "boolean") throw rpcError("bad_request", "public_read must be a boolean");
       if (patch.encrypted !== undefined && typeof patch.encrypted !== "boolean") throw rpcError("bad_request", "encrypted must be a boolean");
       if (patch.archived === true && r.room === "c_general") throw rpcError("forbidden", "#general can't be archived");
-      const wasPrivate = !!r.private, wasEncrypted = !!r.encrypted;
+      const wasPrivate = !!r.private, wasEncrypted = !!r.encrypted, wasPublicRead = !!r.public_read;
       const encrypted = patch.encrypted === undefined ? wasEncrypted : patch.encrypted;
       // Turning encryption on makes the channel private unless the request says otherwise (which it can't).
       const priv = patch.private === undefined ? (encrypted && !wasEncrypted ? true : wasPrivate) : patch.private;
       if (encrypted && !priv) throw rpcError("bad_request", wasEncrypted && patch.encrypted === undefined ? "an encrypted channel is private: turn encryption off first (\"encrypted\": false)" : "an encrypted channel is private", { code: "encrypted_is_private" });
       if (r.room === "c_general" && (priv !== wasPrivate || encrypted !== wasEncrypted)) throw rpcError("forbidden", "#general is everyone's channel: its privacy and encryption don't change");
+      const publicRead = patch.public_read === undefined ? (priv || encrypted ? false : wasPublicRead) : patch.public_read;
+      if (publicRead && (priv || encrypted)) throw rpcError("bad_request", "a private or encrypted channel cannot be world-readable");
       const next = {
         description: patch.description === undefined ? r.description : text("description", patch.description),
         topic_line: patch.topic_line === undefined ? r.topic_line : text("topic_line", patch.topic_line),
@@ -776,6 +808,10 @@ export class WorkspaceDO extends DurableObject<Env> {
         if (priv !== wasPrivate) {
           this.sql.exec("UPDATE rooms SET private = ? WHERE room = ?", priv ? 1 : 0, r.room);
           changed.private = priv;
+        }
+        if (publicRead !== wasPublicRead) {
+          this.sql.exec("UPDATE rooms SET public_read = ? WHERE room = ?", publicRead ? 1 : 0, r.room);
+          changed.public_read = publicRead;
         }
         if (encrypted !== wasEncrypted) {
           changed.encrypted = encrypted;
@@ -796,8 +832,8 @@ export class WorkspaceDO extends DurableObject<Env> {
           }
         }
       });
-      if (next.archived !== r.archived || changed.private !== undefined || changed.encrypted !== undefined) await this.syncRoom(r.room);
-      if (changed.private !== undefined || changed.encrypted !== undefined) await this.announce(r.room, channelChangeNotice(me.handle, changed, wasPrivate, `${this.env.BASE_URL}/docs/chat-privacy`), ["chat", "settings"]);
+      if (next.archived !== r.archived || changed.private !== undefined || changed.public_read !== undefined || changed.encrypted !== undefined) await this.syncRoom(r.room);
+      if (changed.private !== undefined || changed.public_read !== undefined || changed.encrypted !== undefined) await this.announce(r.room, channelChangeNotice(me.handle, changed, wasPrivate, `${this.env.BASE_URL}/docs/chat-privacy`), ["chat", "settings"]);
       const view = this.channelView(me, this.room(r.room)!);
       return Object.keys(changed).length ? { ...view, changed } : view;
     });
@@ -2280,7 +2316,7 @@ export class WorkspaceDO extends DurableObject<Env> {
 /** A delivery that retrying won't fix (policy, balance, a 4xx). */
 class HookRefused extends Error {}
 
-export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "previewInvite" | "join" | "joinAsAgent" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "isEncrypted" | "addChatDevice" | "listChatDevices" | "removeChatDevice" | "addBridgeDevice" | "removeBridgeDevice" | "roomKeys" | "putRoomKeys" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
+export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "previewInvite" | "join" | "joinAsAgent" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "publicChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "isEncrypted" | "addChatDevice" | "listChatDevices" | "removeChatDevice" | "addBridgeDevice" | "removeBridgeDevice" | "roomKeys" | "putRoomKeys" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
   | "onChatEvent" | "unreads" | "markRead" | "setLevel" | "followThread" | "addReminder" | "listReminders" | "updateReminder" | "deleteReminder" | "remindersCalendar"
   | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms" | "searchScope"
   | "setCommand" | "deleteCommand" | "listCommands" | "resolveCommand" | "commandHandler" | "onCommandResponse"

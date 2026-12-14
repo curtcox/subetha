@@ -27,7 +27,7 @@ const MAX_HOOK_BYTES = 64 * 1024;
 const caller = (account: string): Caller => ({ accountId: account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null });
 
 /** A stored chat message as a feed item, or null if it shouldn't be in one. */
-function chatItem(m: ChatMessageView, f: ResolvedFeed, base: string): FeedItem | null {
+function chatItem(m: ChatMessageView, f: Pick<ResolvedFeed, "workspace" | "channel" | "dm">, base: string): FeedItem | null {
   if (m.deleted_at || m.deny?.includes("feeds") || (m.kind !== "post" && m.kind !== "reply")) return null;
   const room = f.channel ? `c_${f.channel}` : `d_${f.dm}`;
   const from = m.from as { handle?: string; name?: string } | undefined;
@@ -154,6 +154,36 @@ export function registerIntegrationRoutes(app: Hono<Vars>, principal: PrincipalF
     const out = renderFeed(format, { title: f.title, description: f.description, home, self: feedUrl(c, token, format), items });
     const etag = `"${(await sha256Hex(out)).slice(0, 32)}"`;
     const headers = { "content-type": FEED_FORMATS[format], etag, "cache-control": "private, max-age=60", "x-content-type-options": "nosniff" };
+    if (c.req.header("if-none-match") === etag) return new Response(null, { status: 304, headers });
+    return new Response(out, { status: 200, headers });
+  });
+
+  /**
+   * Anonymous public feed for a world-readable (`public_read`) channel: RSS 2.0, Atom 1.0 or JSON Feed
+   * at `/v1/chat/:ws/channels/:c/feed/:format` (e.g. `rss`, `atom`, `json`, `rss.xml`, `atom.xml`, `feed.json`).
+   * Returns 404 for private, encrypted, or non-world-readable channels.
+   */
+  app.get("/v1/chat/:ws/channels/:c/feed/:format", async (c) => {
+    const channel = c.req.param("c");
+    const rawFormat = c.req.param("format").replace(/^feed\./, "").replace(/\.(xml|json)$/, "");
+    if (!isFeedFormat(rawFormat)) throw new ApiError("not_found", "feed format is rss, atom or json");
+    const pub = unwrap(await ws(c).publicChannel(channel));
+    const anonCaller: Caller = { accountId: null, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
+    const page = unwrap(await topicStub(c.env, pub.topic).chatHistory(anonCaller, { limit: FEED_ITEMS }));
+    const base = c.env.BASE_URL;
+    const f = { workspace: pub.workspace, channel: pub.name };
+    const items = page.messages.map((m) => chatItem(m, f, base)).filter((i): i is FeedItem => !!i).sort((a, b) => b.published - a.published);
+    const home = `${base}/chat/@${pub.workspace}/${pub.name}`;
+    const self = `${base}/v1/chat/${pub.workspace}/channels/${pub.name}/feed/${rawFormat}`;
+    const out = renderFeed(rawFormat, {
+      title: `#${pub.name} — @${pub.workspace}`,
+      description: pub.description || pub.topic_line || `Public feed for #${pub.name} in @${pub.workspace}`,
+      home,
+      self,
+      items,
+    });
+    const etag = `"${(await sha256Hex(out)).slice(0, 32)}"`;
+    const headers = { "content-type": FEED_FORMATS[rawFormat], etag, "cache-control": "public, max-age=60", "x-content-type-options": "nosniff" };
     if (c.req.header("if-none-match") === etag) return new Response(null, { status: 304, headers });
     return new Response(out, { status: 200, headers });
   });

@@ -54,7 +54,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Added inbox notifications for newly added mentions on message edits (without double-notifying existing mentions) and reaction notifications to target message authors (respecting room mute/ignore levels and ignoring self-reactions); updated spec/tools.json and verified with chat-attention.test.ts (7/7) and mcp-catalog.test.ts (3/3).
     - [x] Natural-language reminder times and reminders to channels (reminders_to_channel) ^chat-server-reminders who:claude done:2026-12-13
       Added natural-language time parsing (sdk/js/src/chat/time.ts: compound durations, relative days, weekdays, clock times) wired into WorkspaceDO.when and /remind, plus channel reminders (target: channel) gated by reminders_to_channel at creation and fire time; verified with sdk/js chat-time (3/3), chat-attention (8/8), and chat-commands (6/6).
-    - [/] World-readable channels (public_read) and anonymous feeds ^chat-server-public-read who:claude
+    - [x] World-readable channels (public_read) and anonymous feeds ^chat-server-public-read who:claude done:2026-12-13
+      Added world-readable channels (public_read flag on rooms/ChatAccess/ChannelView, incompatible with private/encrypted and auto-cleared on privatization), anonymous reads in TopicDO.canRead + GET /v1/chat/:ws/channels/:c, anonymous RSS/Atom/JSON feeds at GET /v1/chat/:ws/channels/:c/feed/:format, and SDK support; verified with chat-integrations (9/9) and chat (11/11).
     - [ ] Presigned direct uploads for large video (large_media) ^chat-server-large-media who:claude
     - [ ] Per-bot rate limits and bots as DBA devices ^chat-server-bots who:claude
     - [ ] DBA-brokered grants for MCP command handlers ^chat-server-mcp-grants who:claude

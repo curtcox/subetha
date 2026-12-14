@@ -610,6 +610,7 @@ export class TopicDO extends DurableObject<Env> {
     // (Caller.chatLinks), reads as that member, not as the owner.
     const who = chatWho(c, m.policy.chat?.workspace);
     if (m.policy.chat?.kind === "member") return !!who && !!this.chatAccess?.members[who];
+    if (m.policy.chat?.kind === "channel" && this.chatAccess?.public_read && !this.chatAccess.private && !this.chatAccess.encrypted) return true;
     if (m.policy.chat) return !!who && ((who === c.accountId && c.accountId === m.owner) || !!this.chatAccess?.members[who]);
     return m.name.startsWith("t_") || c.accountId === m.owner || !!m.policy.public_read || idMatch(m.policy.allowed_readers, c);
   }
