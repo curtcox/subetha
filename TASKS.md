@@ -186,3 +186,4 @@ its deviation from AGENTS.md in the same commit.
   pluggable SignInProvider adapter (signin-provider.ts) with Clerk registered by default; auth, clerk-link, oauth, and webhooks use it; §3.3.2 deviation removed
 - [ ] Decide whether setting up a topic transform counts as the explicit action ^transform-consent needs:decide who:curt
   §11.4. If so, keep the deviation as permanent.
+- [/] Clear cached volume totals when tally revokes top-up sharing ^tally-funded-sharing needs:ts who:claude
