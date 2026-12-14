@@ -183,7 +183,8 @@ its deviation from AGENTS.md in the same commit.
   free self-serve GET /v1/export (redacting secrets) + TopicDO.exportMessages + console Export my data button + SDK exportAccount() + OpenAPI + fixed docs/legal/privacy.md; §3.1.1, §10.4 deviation removed
 - [ ] Loss budget, Cloudflare caps and billing alerts, reserve model, books and review log ^loss-budget needs:decide,ops who:curt
   §4.3.1, §4.3.3, §4.3.4, §4.3.5. Circuit breakers cover telephony only.
-  - [/] Reserve/loss-budget model, books/review-log CLI & templates, Cloudflare alerts runbook, and relay-wide circuit breaker with tests ^loss-budget-prep who:claude
+  - [x] Reserve/loss-budget model, books/review-log CLI & templates, Cloudflare alerts runbook, and relay-wide circuit breaker with tests ^loss-budget-prep who:claude done:2026-12-14
+    Added reserve/loss-budget model (pricing/reserve.yaml, pricing/src/books.ts, books-cli.ts), draft docs/books.md, docs/review-log.md, infra/cloudflare-alerts.md, and relay-wide circuit breaker (circuit:relay, GET/PUT /v1/operator/circuits, checkRelayDailyCap, /v1/status relay_circuit, publish & delivery consumer enforcement). Fixed stale rent phrasing in docs/pricing.md. Verified: pricing tests (27/27), workers/api relay-circuit (3/3), operator-metering (2/2), telemetry-circuits (5/5), relay (22/22), apps/site (35/35), tsc.
 - [ ] Reconcile meters against the Cloudflare and Twilio invoices; feed gaps into costs.yaml ^invoice-reconcile
   §4.1.7.
   - [x] Operator metering export (GET /v1/operator/metering) and invoice reconciliation CLI (pricing/src/reconcile.ts) ^invoice-reconcile-tool who:claude done:2026-12-13

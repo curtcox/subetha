@@ -107,6 +107,14 @@ back into `pricing/costs.yaml`:
    to regenerate `pricing/generated/prices.json` and `pricing/generated/report.md`. Fixed monthly
    fees are broken out separately to cross-check against `pricing/fixed-costs.yaml`.
 
+### Books, reserve, and loss budget (operators)
+
+Monthly revenue, provider invoices, fixed costs, loss-budget burn, and reserve coverage are tracked
+with `pnpm --filter @subetha/pricing books` against `pricing/reserve.yaml` and published in
+[Books](books.md) and the [Review log](review-log.md). Cloudflare billing alerts and the
+relay-wide circuit breaker (`PUT /v1/operator/circuits`) are documented in
+[`infra/cloudflare-alerts.md`](https://github.com/curtcox/subetha/blob/main/infra/cloudflare-alerts.md).
+
 ## 402 Payment Required
 
 ```json
@@ -140,8 +148,8 @@ Plus a kill switch at every level: `paused` on a topic policy, on a device (`PAT
 ## Running out
 
 With a zero balance, every paid action fails with 402 before it runs. Rent for devices and
-endpoints accrues per day and is billed weekly in arrears, for exactly the days each existed since
-the last bill. When a bill can't be paid the account is **frozen** (records are kept); a top-up
+endpoints is reserved in advance for each rent period (weekly by default) and settled at period end
+for the exact days each existed, releasing any unused hold back to available balance. When a rent hold or bill can't be covered the account is **frozen** (records are kept); a top-up
 unfreezes it immediately. After 30 days frozen, its endpoints and subscriptions are deleted and its
 devices revoked. An account with an email address gets a notice when it's frozen, a warning 7
 days before the deletion date, and a notice when the deletion happens (each also in the audit log

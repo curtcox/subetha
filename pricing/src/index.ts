@@ -3,6 +3,7 @@
 import type { PriceTable } from "./generate.ts";
 export * from "./generate.ts";
 export * from "./reconcile.ts";
+export * from "./books.ts";
 
 export type SkuId = string;
 

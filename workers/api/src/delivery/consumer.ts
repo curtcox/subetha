@@ -5,7 +5,7 @@ import { topicStub } from "../durable/topic.ts";
 import { optedCountries } from "../control.ts";
 import type { DeliveryJob, Env } from "../types.ts";
 import { senders, PermanentError } from "./index.ts";
-import { checkTelephonyCircuit, tripAccountTelephonyCircuit } from "../cron.ts";
+import { checkRelayCircuit, checkTelephonyCircuit, tripAccountTelephonyCircuit } from "../cron.ts";
 import { emitMetric, estimatedCostMicros } from "../telemetry.ts";
 import { deliverSiteEvent, isSiteEventJob, stageSiteEvent, SITE_EVENT_ATTEMPTS } from "../site-event-producer.ts";
 
@@ -55,6 +55,8 @@ export async function processJob(job: DeliveryJob, env: Env): Promise<"delivered
   let sent = false;
   try {
     if (!send) throw new PermanentError(`no sender for transport ${job.sub.transport}`);
+    const relayCircuit = await checkRelayCircuit(env);
+    if (relayCircuit) throw new PermanentError(`relay paused: ${relayCircuit}`);
     const telephony = job.sub.transport === "sms" || job.sub.transport === "voice" || job.sub.transport === "whatsapp";
     if (telephony) {
       const circuit = await checkTelephonyCircuit(env, job.owner);

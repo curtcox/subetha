@@ -32,8 +32,10 @@ export interface Env {
   IMAGES?: ImagesBinding;
   /** "on" lets the relay fetch link previews; otherwise the operator layer forbids link_unfurl. */
   CHAT_LINK_UNFURL?: string;
-  /** X-Operator-Token secret for the operator's chat policy (PUT /v1/chat/operator/policy, the kill switch). */
+  /** X-Operator-Token secret for operator endpoints (chat policy, metering, circuit breakers). */
   CHAT_OPERATOR_TOKEN?: string;
+  /** Optional daily relay metered spend cap (µ$, PRINCIPLES.md §4.3.1); daily cron trips circuit:relay when exceeded. */
+  RELAY_DAILY_COST_CAP_MICROS?: string;
   /** Seconds each isolate caches the operator's chat policy (default 10). */
   CHAT_POLICY_TTL_S?: string;
   /** Chat abuse limits (src/chat/limits.ts); unset keeps the defaults. */

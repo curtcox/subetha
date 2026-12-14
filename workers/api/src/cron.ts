@@ -25,6 +25,7 @@ import { deleteR2Files } from "./chat/media.ts";
 const PRICES = prices as unknown as PriceTable;
 const GRACE_DAYS = 30;
 export const CIRCUIT_KEY = "circuit:telephony";
+export const RELAY_CIRCUIT_KEY = "circuit:relay";
 /** Minimum daily Twilio spend (µ$) before the divergence breaker evaluates margin (avoids noise on tiny test traffic). */
 export const DIVERGENCE_NOISE_MICROS = 250_000; // $0.25
 
@@ -36,6 +37,23 @@ export async function checkTelephonyCircuit(env: Env, accountId: string): Promis
   return global ?? acct;
 }
 
+/** Returns the active relay-wide (non-telephony + telephony) circuit-breaker reason, or null if open for business. */
+export async function checkRelayCircuit(env: Env): Promise<string | null> {
+  return env.CACHE.get(RELAY_CIRCUIT_KEY);
+}
+
+/** Trips the relay-wide circuit breaker (PRINCIPLES.md §4.3.1), halting publishes and deliveries until cleared or expired. */
+export async function tripRelayCircuit(env: Env, reason: string, ttlS = 2 * 86_400): Promise<void> {
+  const value = `open: ${reason}`;
+  await env.CACHE.put(RELAY_CIRCUIT_KEY, value, { expirationTtl: ttlS });
+  emitMetric(env, { accountId: "system", event: "circuit", transport: "relay", outcome: "tripped", detail: reason });
+}
+
+/** Clears the relay-wide circuit breaker. */
+export async function clearRelayCircuit(env: Env): Promise<void> {
+  await env.CACHE.delete(RELAY_CIRCUIT_KEY);
+}
+
 /** Trips a per-account telephony circuit breaker (PLAN §8). */
 export async function tripAccountTelephonyCircuit(env: Env, accountId: string, reason: string, ttlS = 30 * 86_400): Promise<void> {
   const value = `open: ${reason}`;
@@ -44,12 +62,36 @@ export async function tripAccountTelephonyCircuit(env: Env, accountId: string, r
   emitMetric(env, { accountId, event: "circuit", transport: "sms", outcome: "tripped", detail: reason });
 }
 
+/**
+ * Compares prior-UTC-day total net metered spend across all SKUs against optional
+ * `RELAY_DAILY_COST_CAP_MICROS` (PRINCIPLES.md §4.3.1). Trips `circuit:relay` when exceeded.
+ */
+export async function checkRelayDailyCap(env: Env, now: number): Promise<{ tripped: boolean; spendMicros: number; capMicros: number } | null> {
+  const capMicros = Number(env.RELAY_DAILY_COST_CAP_MICROS ?? 0);
+  if (!Number.isFinite(capMicros) || capMicros <= 0) return null;
+  const todayStart = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate());
+  const yestStart = todayStart - 86_400_000;
+  const row = await env.DB.prepare(
+    `SELECT COALESCE(SUM(-amount), 0) AS net
+       FROM ledger_journal
+      WHERE time >= ? AND time < ? AND kind IN ('reserve', 'settle', 'release')`,
+  ).bind(yestStart, todayStart).first<{ net: number }>();
+  const spendMicros = Math.max(0, Number(row?.net ?? 0));
+  if (spendMicros > capMicros) {
+    const reason = `daily relay spend cap exceeded ($${(spendMicros / 1e6).toFixed(2)} > cap $${(capMicros / 1e6).toFixed(2)})`;
+    await tripRelayCircuit(env, reason);
+    return { tripped: true, spendMicros, capMicros };
+  }
+  return { tripped: false, spendMicros, capMicros };
+}
+
 export async function runCron(cron: string, env: Env, now: number) {
   if (cron === "17 3 * * *") {
     await refreshVolumeTiers(env, now);
     await meterRent(env, now);
     await checkTwilioPrices(env);
     await checkProviderDivergence(env, now);
+    await checkRelayDailyCap(env, now);
     await repriceDestinations(env, now);
     await deleteExpiredFiles(env, now);
     // Push endpoints of devicebasedauth.org devices whose credential was revoked (subetha:notify).
