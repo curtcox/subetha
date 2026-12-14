@@ -50,7 +50,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] App features listed in CHAT_PLAN.md §9, "App" ^chat-app
     - [x] Virtualized message lists, new-messages line, and jump-to-date ^chat-app-list who:claude done:2026-12-14
       Added variable-height windowed virtualization + content-visibility: auto deferral for off-screen rows (apps/chat/src/list.ts, MessageList), New messages separator from initial last_read cursor, and Jump-to-date control with ULID timestamp floor history queries. Verified: apps/chat/test/app.test.ts (24/24), tsc, vite build.
-    - [ ] Formatting toolbar, drafts, and server-side Later list ^chat-app-compose
+    - [/] Formatting toolbar, drafts, and server-side Later list ^chat-app-compose who:claude
     - [ ] Offline outbox and browser push toggle inside the app ^chat-app-offline-push
     - [ ] String catalog for chat app UI copy ^chat-app-i18n
     - [ ] Clerk sign-in inside the app and signed posts as a DBA device ^chat-app-auth
