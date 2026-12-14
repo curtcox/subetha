@@ -54,7 +54,8 @@ export async function accountTier(env: Env, accountId: string): Promise<string> 
 /**
  * Refreshes rolling 12-month top-ups from tally (`topups_12mo_microdollars` of the paying DBA
  * account, tally T13), updates accounts.topups_12mo_micros, and propagates any tier change to every
- * topic owned by the account. When tally can't be asked the stored value stays.
+ * topic owned by the account. An omitted total revokes sharing and clears the cache;
+ * when tally cannot be asked the stored value stays.
  */
 export async function recomputeAccountTopups12mo(
   env: Env,
@@ -66,7 +67,8 @@ export async function recomputeAccountTopups12mo(
   const payer = await payerOf(env, accountId);
   const view = payer ? await accountView(env, payer) : null;
   const reported = view?.topups_12mo_microdollars;
-  const next = Number.isSafeInteger(reported) ? Math.max(0, reported as number) : prev;
+  const next = view && !Object.hasOwn(view, "topups_12mo_microdollars")
+    ? 0 : Number.isSafeInteger(reported) ? Math.max(0, reported as number) : prev;
   const prevTier = tierFor(PRICES, prev);
   const nextTier = tierFor(PRICES, next);
   if (next !== prev) {

@@ -26,7 +26,9 @@ and are free.
    without a current price is rejected. See [Transports](transports.md#numbers-outside-the-us).
 6. **Volume tiers** lower prices as trailing-12-month top-ups grow (`standard`, `bulk` from $500,
    `volume` from $5,000), without ever crossing the margin floor. tally reports the paying
-   identity's top-ups; subetha.us refreshes the tier when you open the console and nightly.
+   identity's top-ups while the subetha allowance is funded; subetha.us refreshes the tier when you
+   open the console and nightly. Once tally reports the allowance is empty, the cached total is
+   cleared and the standard tier applies. Temporary tally outages keep the cached tier.
 
 ## Prices
 

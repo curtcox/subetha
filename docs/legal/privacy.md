@@ -11,6 +11,7 @@ written to match how the system actually works (see PLAN.md and the source code)
 |---|---|---|
 | Account: linked devicebasedauth.org account id (or Clerk user/org id), email, handle | sign-in, billing receipts, notices | while the account exists |
 | Billing: the paying devicebasedauth.org account, amounts drawn from and settled with tally, ledger entries; Stripe ids of card payments made here before money moved to tally | prepaid balance, reconciliation, tax | as required by law (typically 7 years) |
+| Rolling 12-month top-up total from tally | volume discounts while the subetha allowance is funded | cleared on the next successful tally refresh after funding ends; pricing refreshes occur on account reads and nightly |
 | API tokens (hashed), devicebasedauth.org device and credential ids, attached device public keys and names, last-seen times | authentication | until revoked or deleted |
 | Endpoints you add: email addresses, phone numbers, webhook URLs, push tokens, Slack channel ids, LXMF addresses | delivering messages you route there | until you delete them, or 30 days after a frozen account's grace period (notice sent first) |
 | Messages and attachments | store-and-forward delivery | until the message expires (topic retention, default 12 hours, max 30 days); SubEtha Chat rooms with `history_archive` keep archived messages until deleted or the workspace is deleted |

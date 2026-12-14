@@ -14,7 +14,7 @@ export function fakeTally({ now = () => Date.now(), policy = { settle_count: 100
   const topups = new Map<string, number>(), results = new Map<string, unknown>();
   const lease = (a: string) => leases.get(a) ?? { leased: 0, expires_at: 0 };
   const view = (a: string) => ({ account: a, held_microdollars: holds.get(a) ?? 0, leased_microdollars: lease(a).leased, lease_expires_at: lease(a).expires_at || null,
-    withdrawal_pending: false, policy, topups_12mo_microdollars: topups.get(a) ?? 0 });
+    withdrawal_pending: false, policy, ...((holds.get(a) ?? 0) > 0 ? { topups_12mo_microdollars: topups.get(a) ?? 0 } : {}) });
   const grant = (a: string, want: number) => {
     const hold = holds.get(a) ?? 0;
     leases.set(a, { leased: Math.min(Math.max(lease(a).leased, Math.min(want, hold)), hold), expires_at: now() + LEASE_TTL });
