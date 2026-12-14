@@ -1,5 +1,7 @@
 # SubEtha pricing invariant report
 
+Operator: `subetha.us` · Platform: `Cloudflare Workers (Workers Paid)`.
+
 Generated from `pricing/costs.yaml`. Every SKU at every tier must have a margin ≥ 15% — this report only exists if that held.
 
 | SKU | Unit | Cost | Price (standard) | Price (bulk) | Price (volume) | Margin (standard) | Margin (bulk) | Margin (volume) |

@@ -185,6 +185,7 @@ describe("chat messages", () => {
     const { bob } = await workspace("acme6");
     const r = await SELF.fetch(`${BASE}/v1/chat/acme6/channels/general/messages`, { method: "POST", headers: auth(bob.token, { "content-type": "application/json" }), body: JSON.stringify({ message: "hi" }) });
     const prices = (await (await SELF.fetch(`${BASE}/v1/prices`)).json()) as Json;
+    expect(prices).toMatchObject({ operator: "subetha.us", platform: "Cloudflare Workers (Workers Paid)" });
     const nanos = (sku: string) => prices.skus[sku].price_nanos.standard as number;
     expect(Number(r.headers.get("x-cost-micros"))).toBe(Math.ceil(nanos("publish") / 1000) + Math.ceil(nanos("chat_event") / 1000));
   });

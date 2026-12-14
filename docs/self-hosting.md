@@ -23,6 +23,19 @@ one-time Cloudflare setup (D1, KV, R2, Queues, rate limits, custom domains) and 
 deploy workflow (every push to `main` deploys staging, then production). Point SDKs and
 clients at your deployment with `baseUrl` / `SUBETHA_URL`.
 
+Before deploying your own instance, edit `pricing/costs.yaml` to set your `operator` and `platform`
+labels and replace the unit costs with your own hosting and provider rates, then regenerate the
+price table:
+
+```bash
+pnpm pricing
+```
+
+That updates `pricing/generated/prices.json` (served at `GET /v1/prices`) and
+`pricing/generated/report.md`, checking that every SKU at every tier stays above the minimum
+margin. You can also override the `operator` and `platform` labels at deploy time with the
+`OPERATOR_NAME` and `PLATFORM_NAME` Worker variables.
+
 To deliver to iOS through APNs, also run the
 [APNs relay](https://github.com/curtcox/subetha/tree/main/gateways/apns-relay): APNs needs
 HTTP/2, which a Worker can't be relied on to speak. It's one dependency-free Node process (or

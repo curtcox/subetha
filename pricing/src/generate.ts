@@ -2,6 +2,8 @@
 
 export interface CostsFile {
   version: number;
+  operator: string;
+  platform: string;
   policy: { markup: number; min_margin: number; currency: string };
   tiers: { id: string; min_topups_usd: number; markup_factor: number }[];
   topup: { min_usd: number; max_usd: number; fee_percent: number; fee_fixed_usd: number; stripe_worst_percent: number; stripe_worst_fixed_usd: number };
@@ -39,6 +41,8 @@ export interface SkuPrice {
 
 export interface PriceTable {
   version: number;
+  operator: string;
+  platform: string;
   generated_from: string;
   currency: string;
   min_margin: number;
@@ -62,6 +66,10 @@ export function generatePrices(costs: CostsFile, source = "pricing/costs.yaml"):
   const violations: string[] = [];
   const skus: Record<string, SkuPrice> = {};
   const { min_margin } = costs.policy;
+  const operator = typeof costs.operator === "string" ? costs.operator.trim() : "";
+  const platform = typeof costs.platform === "string" ? costs.platform.trim() : "";
+  if (!operator) violations.push("operator label must be a non-empty string");
+  if (!platform) violations.push("platform label must be a non-empty string");
   if (!(min_margin > 0 && min_margin < 1)) violations.push(`policy.min_margin must be in (0,1), got ${min_margin}`);
 
   for (const [id, sku] of Object.entries(costs.skus)) {
@@ -113,6 +121,8 @@ export function generatePrices(costs: CostsFile, source = "pricing/costs.yaml"):
   if (violations.length) throw new PricingInvariantError(violations);
   return {
     version: costs.version,
+    operator,
+    platform,
     generated_from: source,
     currency: costs.policy.currency,
     min_margin,
@@ -136,6 +146,7 @@ export function renderReport(table: PriceTable, fixed: FixedCostsFile): string {
   const tiers = table.tiers.map((t) => t.id);
   const lines: string[] = [];
   lines.push("# SubEtha pricing invariant report", "");
+  lines.push(`Operator: \`${table.operator}\` · Platform: \`${table.platform}\`.`, "");
   lines.push(`Generated from \`${table.generated_from}\`. Every SKU at every tier must have a margin ≥ ${(table.min_margin * 100).toFixed(0)}% — this report only exists if that held.`, "");
   lines.push(`| SKU | Unit | Cost | ${tiers.map((t) => `Price (${t})`).join(" | ")} | ${tiers.map((t) => `Margin (${t})`).join(" | ")} |`);
   lines.push(`|---|---|---:|${tiers.map(() => "---:").join("|")}|${tiers.map(() => "---:").join("|")}|`);

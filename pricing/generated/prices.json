@@ -1,5 +1,7 @@
 {
   "version": 1,
+  "operator": "subetha.us",
+  "platform": "Cloudflare Workers (Workers Paid)",
   "generated_from": "pricing/costs.yaml",
   "currency": "USD",
   "min_margin": 0.15,

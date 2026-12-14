@@ -13,6 +13,11 @@ const clone = (): CostsFile => structuredClone(costs);
 describe("generated price table", () => {
   it("is in sync with costs.yaml", () => expect(generatePrices(costs)).toEqual(committed));
 
+  it("carries operator and platform labels", () => {
+    expect(committed.operator).toBe("subetha.us");
+    expect(committed.platform).toBe("Cloudflare Workers (Workers Paid)");
+  });
+
   it("every SKU at every tier has price > cost and margin ≥ min_margin", () => {
     for (const [id, s] of Object.entries(committed.skus)) for (const t of committed.tiers) {
       const p = s.price_nanos[t.id]!;
@@ -32,6 +37,12 @@ describe("generated price table", () => {
 });
 
 describe("invariants reject bad configs", () => {
+  it("rejects blank operator or platform labels", () => {
+    const c = clone();
+    c.operator = "  ";
+    c.platform = "";
+    expect(() => generatePrices(c)).toThrow(/operator label[\s\S]*platform label/);
+  });
   it("rejects a SKU whose markup is too thin", () => {
     const c = clone();
     c.skus.deliver_sms_us!.markup = 0.05;

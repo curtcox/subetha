@@ -11,6 +11,10 @@ export type { PlannedDelivery, QueuedSubscription, SubscriptionFilter, TopicPoli
 export interface Env {
   ENVIRONMENT: "local" | "staging" | "production";
   BASE_URL: string;
+  /** Optional operator label returned on `GET /v1/prices` (defaults to `pricing/costs.yaml`'s `operator`). */
+  OPERATOR_NAME?: string;
+  /** Optional platform label returned on `GET /v1/prices` (defaults to `pricing/costs.yaml`'s `platform`). */
+  PLATFORM_NAME?: string;
   /** Explicit local-only transport for the Cronly webhook preset. */
   LOCAL_CRONLY_ORIGIN?: string;
   /** Local mode only: a fake Teams/Google Chat receiver (delivery/chat-webhooks.ts chatTransportUrl). */

@@ -333,14 +333,26 @@ paths:
       tags: [meta]
       operationId: prices
       summary: The generated price table
-      description: Generated from `pricing/costs.yaml`. Every SKU at every tier has a margin above the floor.
+      description: Generated from `pricing/costs.yaml`, labelled with the instance's `operator` and `platform`. Every SKU at every tier has a margin above the floor.
       security: []
       responses:
         "200":
           description: Price table.
           content:
             application/json:
-              schema: { type: object, additionalProperties: true }
+              schema:
+                type: object
+                required: [version, operator, platform, currency, min_margin, tiers, skus]
+                properties:
+                  version: { type: integer }
+                  operator: { type: string, description: Operator of this instance (e.g. `subetha.us`). }
+                  platform: { type: string, description: Hosting platform the costs are derived for (e.g. `Cloudflare Workers (Workers Paid)`). }
+                  generated_from: { type: string }
+                  currency: { type: string }
+                  min_margin: { type: number }
+                  tiers: { type: array, items: { type: object } }
+                  skus: { type: object, additionalProperties: true }
+                additionalProperties: true
   /v1/prices/destinations:
     get:
       tags: [meta]

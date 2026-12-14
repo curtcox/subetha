@@ -189,7 +189,11 @@ const principal = async (c: C) => {
 };
 
 app.get("/v1/health", (c) => c.json({ ok: true, environment: c.env.ENVIRONMENT, time: Math.floor(Date.now() / 1000) }));
-app.get("/v1/prices", (c) => c.json(PRICES));
+app.get("/v1/prices", (c) => c.json({
+  ...PRICES,
+  operator: c.env.OPERATOR_NAME?.trim() || PRICES.operator,
+  platform: c.env.PLATFORM_NAME?.trim() || PRICES.platform,
+}));
 // Today's per-country SMS/voice prices outside the US (refreshed daily from Twilio; PLAN §8, rule 5).
 app.get("/v1/prices/destinations", async (c) => {
   const t = await c.env.CACHE.get<DestinationPrices>(DEST_PRICES_KEY, "json");

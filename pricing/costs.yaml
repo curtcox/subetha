@@ -9,6 +9,8 @@
 # "overhead" covers Stripe's share, Analytics Engine, logging, and support.
 
 version: 1
+operator: subetha.us
+platform: Cloudflare Workers (Workers Paid)
 
 policy:
   markup: 1.0              # default: price ≈ cost × 2 before the floor
