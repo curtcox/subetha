@@ -3,7 +3,7 @@
 // (auth, scopes, policies, prepaid charges) applies exactly as it does to any other client.
 import type { Context, Hono } from "hono";
 import { CONTENT_TYPES, isTopic } from "@subetha/sdk/protocol";
-import { elicitationModes, handleMcp, inputRequired, inputResponse, McpError, MCP_ERRORS, openRequestState, parseErrorAnswer, PROTOCOL_VERSIONS, resourceNotFound, sealRequestState, SUBETHA_MCP_VERSION, type McpContext, type McpServerDefinition } from "@subetha/sdk/mcp";
+import { elicitationModes, handleMcp, inputRequired, inputResponse, McpError, MCP_ERRORS, openRequestState, parseErrorAnswer, PROTOCOL_VERSIONS, resourceNotFound, sealRequestState, SUBETHA_MCP_VERSION, type JsonRpcNotification, type McpContext, type McpServerDefinition } from "@subetha/sdk/mcp";
 import { hmacSha256Hex, sha256Hex } from "./crypto.ts";
 import { unlinkedConnector } from "./mcp-unlinked.ts";
 import type { Env, Principal } from "./types.ts";
@@ -143,8 +143,22 @@ async function asJson(r: Response): Promise<unknown> {
 const enc = encodeURIComponent;
 const topicPath = (t: string) => t.split(",").map((x) => x.split("/").map(enc).join("/")).join(",");
 
-async function runTool(name: string, a: Args, call: Call, dryRun = false): Promise<unknown> {
-  if (isChatTool(name)) return await runChatTool(name, a, call);
+interface RunToolOpts {
+  /** Upper bound in micro-dollars confirmed by the user in an elicitation prompt (MCP_PLAN.md item 4). */
+  confirmedMaxCostMicros?: number;
+  /** Optional W3C Trace Context headers extracted from MCP `_meta`. */
+  traceHeaders?: Record<string, string>;
+  /** Optional progress emitter for long-running wait calls. */
+  notifyProgress?: (progress: number, total?: number, message?: string) => void;
+}
+
+async function runTool(name: string, a: Args, call: Call, dryRun = false, opts: RunToolOpts = {}): Promise<unknown> {
+  if (isChatTool(name)) {
+    opts.notifyProgress?.(0, 1, `Running ${name}`);
+    const out = await runChatTool(name, a, call);
+    opts.notifyProgress?.(1, 1, `Completed ${name}`);
+    return out;
+  }
   const topic = String(a.topic ?? "");
   if (name !== "list_topics" && !topic.split(",").every(isTopic)) throw new Error("invalid topic");
   switch (name) {
@@ -153,12 +167,25 @@ async function runTool(name: string, a: Args, call: Call, dryRun = false): Promi
       for (const k of ["title", "priority", "tags", "click", "icon", "actions", "content_type", "expires", "hops"]) if (a[k] !== undefined) env[k] = a[k];
       const route: Record<string, unknown> = {};
       if (a.route_mode) route.mode = a.route_mode;
-      if (a.max_cost_usd !== undefined) route.max_cost_usd_micros = Math.floor(Number(a.max_cost_usd) * 1e6);
+      let maxCostMicros = a.max_cost_usd !== undefined ? Math.floor(Number(a.max_cost_usd) * 1e6) : undefined;
+      if (opts.confirmedMaxCostMicros !== undefined) {
+        maxCostMicros = maxCostMicros !== undefined ? Math.min(maxCostMicros, opts.confirmedMaxCostMicros) : opts.confirmedMaxCostMicros;
+      }
+      if (maxCostMicros !== undefined) route.max_cost_usd_micros = maxCostMicros;
       if (Array.isArray(a.deny)) route.deny = a.deny;
       if (Array.isArray(a.allow)) route.allow = a.allow;
       if (a.deadline_s !== undefined) route.deadline_s = Number(a.deadline_s);
       if (Object.keys(route).length) env.route = route;
-      return asJson(await call("/", { method: "POST", body: JSON.stringify(env), headers: { "content-type": "application/json", ...(dryRun ? { "x-dry-run": "1" } : {}), ...(a.idempotency_key && !dryRun ? { "idempotency-key": String(a.idempotency_key) } : {}) } }));
+      return asJson(await call("/", {
+        method: "POST",
+        body: JSON.stringify(env),
+        headers: {
+          "content-type": "application/json",
+          ...(dryRun ? { "x-dry-run": "1" } : {}),
+          ...(a.idempotency_key && !dryRun ? { "idempotency-key": String(a.idempotency_key) } : {}),
+          ...(opts.traceHeaders ?? {}),
+        },
+      }));
     }
     case "estimate_cost": {
       const env: Record<string, unknown> = { topic, message: String(a.message ?? "test") };
@@ -189,7 +216,9 @@ async function runTool(name: string, a: Args, call: Call, dryRun = false): Promi
       if (a.priority) q.set("priority", String(a.priority));
       if (a.tags) q.set("tags", String(a.tags));
       if (a.tags_any) q.set("tags_any", String(a.tags_any));
+      opts.notifyProgress?.(0, 1, `Listening on ${topic}`);
       const m = await waitOn(await call(`/${topicPath(topic)}/json${q.size ? `?${q}` : ""}`), timeout, () => true);
+      opts.notifyProgress?.(1, 1, m ? "Message received" : "Timed out");
       return m ? { message: m } : { timeout: true };
     }
     case "ask": {
@@ -314,6 +343,29 @@ export function registerMcp(app: App) {
     const notLinked = unlinkedConnector(c.req.raw);
     const notLinkedBody = notLinked ? JSON.parse(await notLinked.toResponse().text()) as Record<string, unknown> : null;
     const def = mcpDefinition(c.env, call, notLinked ? { message: notLinked.message, body: notLinkedBody! } : null, await mcpCaller(preAuth, authz));
+    // Streamable HTTP SSE with `notifications/progress` when the client asks for SSE and sends `_meta.progressToken` on a tool call.
+    const wantsSse = (c.req.header("accept") ?? "").toLowerCase().includes("text/event-stream");
+    const rawPt = !Array.isArray(body) && body && typeof body === "object" && (body as { method?: unknown }).method === "tools/call"
+      ? (body as { params?: { _meta?: { progressToken?: unknown } } }).params?._meta?.progressToken
+      : undefined;
+    const reqProgressToken = typeof rawPt === "string" || (typeof rawPt === "number" && Number.isFinite(rawPt));
+    if (wantsSse && reqProgressToken) {
+      const enc = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          const emit = (msg: JsonRpcNotification | unknown) => {
+            controller.enqueue(enc.encode(`event: message\ndata: ${JSON.stringify(msg)}\n\n`));
+          };
+          try {
+            const answer = await handleMcp(def, body, c.req.raw.headers, { onNotification: emit });
+            if (answer.body !== null) emit(answer.body);
+          } finally {
+            controller.close();
+          }
+        },
+      });
+      return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache" } });
+    }
     const answer = await handleMcp(def, body, c.req.raw.headers);
     return answer.body === null ? c.body(null, 202) : c.json(answer.body, answer.status as 200);
   });
@@ -436,6 +488,29 @@ const confirmRequest = (message: string, title: string) => ({
   mode: "form" as const, message,
   requestedSchema: { type: "object" as const, properties: { confirm: { type: "boolean", title, default: false } }, required: ["confirm"] },
 });
+interface OptInMechanism { id: string; title?: string; description?: string; risk?: string }
+const optInsRequest = (mechanisms: OptInMechanism[]) => ({
+  mode: "form" as const,
+  message: `Joining this workspace requires accepting ${mechanisms.length === 1 ? "this opt-in mechanism" : "these opt-in mechanisms"}:`,
+  requestedSchema: {
+    type: "object" as const,
+    properties: Object.fromEntries(mechanisms.map((m) => [
+      m.id,
+      { type: "boolean", title: m.title || m.id, ...(m.risk || m.description ? { description: m.risk || m.description } : {}), default: false },
+    ])),
+    required: mechanisms.map((m) => m.id),
+  },
+});
+const TRACEPARENT_RE = /^[0-9a-f]{2}-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/;
+const TRACESTATE_RE = /^[\x20-\x7e]{1,512}$/;
+function traceHeadersFromMeta(meta: Record<string, unknown> | undefined): Record<string, string> | undefined {
+  if (!meta) return undefined;
+  const tp = typeof meta.traceparent === "string" ? meta.traceparent.trim().toLowerCase() : "";
+  const m = TRACEPARENT_RE.exec(tp);
+  if (!m || /^0+$/.test(m[1]!) || /^0+$/.test(m[2]!)) return undefined;
+  const ts = typeof meta.tracestate === "string" ? meta.tracestate.trim() : "";
+  return { traceparent: tp, ...(ts && TRACESTATE_RE.test(ts) ? { tracestate: ts } : {}) };
+}
 const confirmed = (p: Record<string, unknown>) => { const r = inputResponse(p, "confirm"); return r?.action === "accept" && r.content?.confirm === true; };
 const usd = (micros: number) => `$${(micros / 1e6).toFixed(micros < 10_000 ? 4 : 2)}`;
 const short = (v: unknown) => { const t = JSON.stringify(v ?? {}); return t.length > 600 ? `${t.slice(0, 599)}…` : t; };
@@ -459,13 +534,15 @@ const RESOURCE_TEMPLATES = [...CHAT_RESOURCE_TEMPLATES, ...TOPIC_RESOURCE_TEMPLA
  * (unless confirm: false), or a create_topic that changes an existing policy.
  * A quote or read that fails asks nothing: the call itself then says what's wrong.
  */
-async function confirmation(name: string, args: Args, call: Call, threshold: () => Promise<number>): Promise<{ message: string; title: string } | null> {
+async function confirmation(name: string, args: Args, call: Call, threshold: () => Promise<number>): Promise<{ message: string; title: string; maxCostMicros?: number } | null> {
   if (name === "publish" && args.confirm !== false) {
     try {
-      const quote = (await runTool("publish", args, call, true)) as { price_microdollars?: number; plan?: unknown };
+      const quote = (await runTool("publish", args, call, true)) as { price_microdollars?: number; plan?: { cost_micros?: number }[] };
       const price = Number(quote?.price_microdollars);
       if (Number.isFinite(price) && price > await threshold()) {
-        return { title: `Publish for ${usd(price)}`, message: `Publishing this to ${String(args.topic)} will cost about ${usd(price)} from your SubEtha balance. Delivery plan: ${short(quote.plan)}` };
+        const plan = Array.isArray(quote?.plan) ? quote.plan : [];
+        const maxCostMicros = plan.length ? plan.reduce((n, d) => n + (Number(d?.cost_micros) || 0), 0) : price;
+        return { title: `Publish for ${usd(price)}`, message: `Publishing this to ${String(args.topic)} will cost about ${usd(price)} from your SubEtha balance. Delivery plan: ${short(quote.plan)}`, maxCostMicros };
       }
     } catch { /* the publish itself reports it */ }
   }
@@ -608,27 +685,60 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
         // asked: the retry answers a confirmation; confirmed: one answered before a deposit detour.
         const asked = el.state?.asked;
         const already = el.state?.confirmed;
-        if (already) {
+        const confirmedMaxCostMicros = typeof el.state?.maxCostMicros === "number" && Number.isFinite(el.state.maxCostMicros) ? el.state.maxCostMicros : undefined;
+        let effectiveArgs = args;
+        const joinOptIns = Array.isArray(el.state?.joinOptIns) ? (el.state.joinOptIns as string[]) : null;
+        if (joinOptIns) {
+          const r = inputResponse(p, "accept");
+          if (!r || r.action !== "accept" || !joinOptIns.every((id) => r.content?.[id] === true)) {
+            return toolResult({ error: "the person didn't accept the workspace opt-ins, so nothing was joined", code: "not_confirmed" }, true);
+          }
+          const prev = Array.isArray(args.accept) ? (args.accept as string[]) : [];
+          effectiveArgs = { ...args, accept: [...new Set([...prev, ...joinOptIns])] };
+        } else if (already) {
           // confirmed earlier for these very arguments
         } else if (asked) {
           if (!confirmed(p)) return toolResult({ error: "the person didn't confirm, so nothing was done", code: "not_confirmed" }, true);
         } else if (el.modes.form) {
           const ask = await confirmation(name, args, call, () => confirmAbove(env, caller.accountId));
-          if (ask) return el.ask({ confirm: confirmRequest(ask.message, ask.title) }, { asked: name });
+          if (ask) {
+            return el.ask(
+              { confirm: confirmRequest(ask.message, ask.title) },
+              { asked: name, ...(ask.maxCostMicros !== undefined ? { maxCostMicros: ask.maxCostMicros } : {}) },
+            );
+          }
         }
         try {
-          const data = await runTool(name, args, call);
+          const traceHeaders = traceHeadersFromMeta(meta);
+          const data = await runTool(name, effectiveArgs, call, false, {
+            ...(confirmedMaxCostMicros !== undefined ? { confirmedMaxCostMicros } : {}),
+            ...(traceHeaders ? { traceHeaders } : {}),
+            ...(ctx.notifyProgress ? { notifyProgress: ctx.notifyProgress } : {}),
+          });
           // Approval links: the client opens the page for the person (the member) right away.
           const approval = (data as { approval_url?: unknown } | null)?.approval_url;
           if ((name === "chat_link" || name === "chat_bridge_pair") && el.modes.url && typeof approval === "string") {
             const code = (data as { verification_code?: unknown }).verification_code;
             return el.ask({ approve: urlRequest(`Approve this ${name === "chat_link" ? "AI client acting as" : "chat bridge as a device of"} your SubEtha Chat member${typeof code === "string" ? `; check that the page shows the code ${code}` : ""}.`, approval) }, { result: data });
           }
-          return toolResult(data, false, resultLinks(name, args, data));
+          return toolResult(data, false, resultLinks(name, effectiveArgs, data));
         } catch (e) {
+          const err = e as { status?: number; code?: string; body?: { mechanisms?: OptInMechanism[] } };
+          // chat_join opt-ins as an elicitation form for modern clients.
+          if (name === "chat_join" && !joinOptIns && el.modes.form && err.code === "consent_required" && Array.isArray(err.body?.mechanisms) && err.body.mechanisms.length) {
+            const mechs = err.body.mechanisms.filter((m): m is OptInMechanism => !!m && typeof m.id === "string");
+            if (mechs.length) return el.ask({ accept: optInsRequest(mechs) }, { joinOptIns: mechs.map((m) => m.id) });
+          }
           // Out of credit: the deposit page, then the same call again (nothing was done).
-          if ((e as { status?: number }).status === 402 && el.modes.url && el.state?.deposit === undefined) {
-            return el.ask({ deposit: urlRequest("Your SubEtha balance is too low for this. Add credit, then continue.", `${env.BASE_URL || "https://subetha.us"}/console/#tab=billing`) }, { deposit: 1, ...(asked || already ? { confirmed: asked ?? already } : {}) });
+          if (err.status === 402 && el.modes.url && el.state?.deposit === undefined) {
+            return el.ask(
+              { deposit: urlRequest("Your SubEtha balance is too low for this. Add credit, then continue.", `${env.BASE_URL || "https://subetha.us"}/console/#tab=billing`) },
+              {
+                deposit: 1,
+                ...(asked || already ? { confirmed: asked ?? already } : {}),
+                ...(confirmedMaxCostMicros !== undefined ? { maxCostMicros: confirmedMaxCostMicros } : {}),
+              },
+            );
           }
           return toolResult((e as Error).message, true);
         }

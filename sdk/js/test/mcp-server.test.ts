@@ -102,4 +102,41 @@ describe("MCP protocol layer", () => {
     expect(await openRequestState("k", `${state.split(".")[0]}.AAAA`, binding, 5500)).toBeNull();
     expect(await openRequestState("k", undefined, binding, 5500)).toBeNull();
   });
+
+  it("emits notifications/progress when _meta.progressToken and onNotification are provided", async () => {
+    const notes: unknown[] = [];
+    const progressDef: McpServerDefinition = {
+      ...def,
+      methods: {
+        ...def.methods,
+        "tools/call": (_p, ctx) => {
+          ctx.notifyProgress?.(1, 2, "halfway");
+          ctx.notifyProgress?.(2, 2, "done");
+          return { content: [{ type: "text", text: String(ctx.progressToken ?? "none") }] };
+        },
+      },
+    };
+    const res = await handleMcp(
+      progressDef,
+      req("tools/call", { name: "echo", _meta: { ...modernMeta(), progressToken: "tok-1" } }),
+      headers("tools/call", "echo"),
+      { onNotification: (n) => notes.push(n) },
+    );
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ result: { content: [{ text: "tok-1" }] } });
+    expect(notes).toEqual([
+      { jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: "tok-1", progress: 1, total: 2, message: "halfway" } },
+      { jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: "tok-1", progress: 2, total: 2, message: "done" } },
+    ]);
+    // Without progressToken, notifyProgress is absent and nothing is emitted.
+    notes.length = 0;
+    const without = await handleMcp(
+      progressDef,
+      req("tools/call", { name: "echo", _meta: modernMeta() }),
+      headers("tools/call", "echo"),
+      { onNotification: (n) => notes.push(n) },
+    );
+    expect(without.body).toMatchObject({ result: { content: [{ text: "none" }] } });
+    expect(notes).toEqual([]);
+  });
 });

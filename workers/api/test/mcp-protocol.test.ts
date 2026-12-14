@@ -1,10 +1,14 @@
 // /mcp speaks MCP 2026-07-28 (stateless, server/discover, header checks, result wrapping) beside the
 // initialize-based versions (MCP_PLAN.md phase 2). The protocol layer itself is unit-tested in
 // sdk/js/test/mcp-server.test.ts; this checks it end to end through the Worker.
-import { SELF } from "cloudflare:test";
+import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Env } from "../src/types.ts";
+import { dbaConnector, linkDba } from "./dba.ts";
 import { auth, BASE, bootstrap, publish } from "./helpers.ts";
 import registryEntry from "../../../server.json";
+
+const E = env as unknown as Env;
 
 type Rpc = { result?: Record<string, any>; error?: { code: number; message: string; data?: any } };
 const META = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}, "io.modelcontextprotocol/clientInfo": { name: "test", version: "1" } };
@@ -22,7 +26,11 @@ async function modern(token: string, method: string, params: Record<string, unkn
 }
 
 describe("MCP 2026-07-28 on /mcp", () => {
-  afterEach(() => { vi.restoreAllMocks(); });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    await E.DB.prepare("DELETE FROM chat_operator_policy").run();
+  });
 
   it("answers server/discover and stateless calls with resultType, cache hints and serverInfo", async () => {
     const a = await bootstrap("mcpmodern");
@@ -193,6 +201,170 @@ describe("MCP 2026-07-28 on /mcp", () => {
     expect(init.result).toMatchObject({ protocolVersion: "2025-11-25", serverInfo: { name: "subetha" } });
     expect(init.result).not.toHaveProperty("resultType");
     expect(init.result!.capabilities).not.toHaveProperty("extensions");
+  });
+
+  it("propagates _meta traceparent/tracestate into message traces", async () => {
+    const a = await bootstrap("mcptrace", 5);
+    const traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    const tracestate = "congo=t61rcWkgMzE";
+    const r = await SELF.fetch(`${BASE}/mcp`, {
+      method: "POST",
+      headers: auth(a.token, { "content-type": "application/json", "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "publish" }),
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: "publish", arguments: { topic: "@mcptrace/t", message: "traced" }, _meta: { ...META, traceparent, tracestate } },
+      }),
+    });
+    expect(r.status).toBe(200);
+    const pub = (await r.json()) as Rpc;
+    const id = pub.result!.structuredContent.id as string;
+    const tr = await SELF.fetch(`${BASE}/v1/traces/${id}?topic=${encodeURIComponent("@mcptrace/t")}`, { headers: auth(a.token) });
+    expect(tr.status).toBe(200);
+    expect(await tr.json()).toMatchObject({ trace_context: { traceparent, tracestate } });
+
+    // Invalid traceparent is ignored rather than stored.
+    const bad = await SELF.fetch(`${BASE}/mcp`, {
+      method: "POST",
+      headers: auth(a.token, { "content-type": "application/json", "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "publish" }),
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 2, method: "tools/call",
+        params: { name: "publish", arguments: { topic: "@mcptrace/t", message: "untraced" }, _meta: { ...META, traceparent: "not-a-traceparent" } },
+      }),
+    });
+    const badId = ((await bad.json()) as Rpc).result!.structuredContent.id as string;
+    const badTr = await (await SELF.fetch(`${BASE}/v1/traces/${badId}?topic=${encodeURIComponent("@mcptrace/t")}`, { headers: auth(a.token) })).json() as Record<string, unknown>;
+    expect(badTr).not.toHaveProperty("trace_context");
+  });
+
+  it("caps a confirmed publish at the confirmed price", async () => {
+    const a = await bootstrap("mcpcap", 5);
+    const FORM = { elicitation: { form: {} } };
+    expect((await SELF.fetch(`${BASE}/v1/topics/@mcpcap/a`, { method: "PUT", headers: auth(a.token, { "content-type": "application/json" }), body: JSON.stringify({ policy: {} }) })).status).toBe(201);
+    expect((await SELF.fetch(`${BASE}/v1/account`, { method: "PATCH", headers: auth(a.token, { "content-type": "application/json" }), body: JSON.stringify({ mcp_confirm_above_micros: 0 }) })).status).toBe(200);
+
+    const msg = { topic: "@mcpcap/a", message: "price-capped" };
+    const quote = (await modern(a.token, "tools/call", { name: "publish", arguments: msg }, {}, FORM)).body.result!;
+    expect(quote.resultType).toBe("input_required");
+
+    // Between confirmation quote and retry, an expensive SMS subscription is added to the topic.
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.startsWith(BASE)) return SELF.fetch(input, init);
+      return new Response(JSON.stringify({ sid: "SM1", num_segments: "1" }), { status: 201 });
+    });
+    const epRes = await SELF.fetch(`${BASE}/v1/endpoints`, {
+      method: "POST",
+      headers: auth(a.token, { "content-type": "application/json" }),
+      body: JSON.stringify({ kind: "sms", address: "+14155550101" }),
+    });
+    expect(epRes.status).toBe(201);
+    const ep = (await epRes.json()) as { id: string };
+    await E.DB.prepare("UPDATE endpoints SET verified_at = ? WHERE id = ?").bind(Date.now(), ep.id).run();
+    const sub = await SELF.fetch(`${BASE}/v1/subscriptions`, {
+      method: "POST",
+      headers: auth(a.token, { "content-type": "application/json" }),
+      body: JSON.stringify({ topic: "@mcpcap/a", endpoint_id: ep.id }),
+    });
+    expect(sub.status).toBe(201);
+
+    // Retrying with the sealed confirmation caps deliveries at the confirmed price, dropping the new SMS step.
+    const sent = (await modern(a.token, "tools/call", {
+      name: "publish", arguments: msg,
+      inputResponses: { confirm: { action: "accept", content: { confirm: true } } },
+      requestState: quote.requestState,
+    }, {}, FORM)).body.result!;
+    expect(sent).toMatchObject({ resultType: "complete", isError: false });
+    const id = sent.structuredContent.id as string;
+    const trace = await (await SELF.fetch(`${BASE}/v1/traces/${id}?topic=${encodeURIComponent("@mcpcap/a")}`, { headers: auth(a.token) })).json() as { plan: unknown[]; dropped?: { transport: string; reason: string }[]; cost_micros: { queued: number } };
+    expect(trace.plan).toEqual([]);
+    expect(trace.cost_micros.queued).toBe(0);
+    expect(trace.dropped).toEqual(expect.arrayContaining([expect.objectContaining({ transport: "sms", reason: "max cost" })]));
+  });
+
+  it("elicits workspace opt-ins as a form on chat_join", async () => {
+    const owner = await bootstrap("mcpopt", 5);
+    expect((await SELF.fetch(`${BASE}/v1/chat/workspaces`, { method: "POST", headers: auth(owner.token, { "content-type": "application/json" }), body: "{}" })).status).toBe(201);
+    // Operator denies bots_post (unanimous workspace opt-in); workspace opts in so newcomers must accept it.
+    expect((await SELF.fetch(`${BASE}/v1/chat/operator/policy`, {
+      method: "PUT",
+      headers: { "x-operator-token": "operator-test", "content-type": "application/json" },
+      body: JSON.stringify({ mechanisms: { bots_post: "deny" } }),
+    })).status).toBe(200);
+    expect((await SELF.fetch(`${BASE}/v1/chat/mcpopt/policy`, {
+      method: "PUT",
+      headers: auth(owner.token, { "content-type": "application/json" }),
+      body: JSON.stringify({ mechanisms: { bots_post: "allow" } }),
+    })).status).toBe(200);
+
+    const agentToken = (await dbaConnector(await linkDba(owner.account_id))).token;
+    const FORM = { elicitation: { form: {} } };
+    const args = { workspace: "mcpopt", handle: "duet", name: "Duet" };
+
+    // Modern client with form elicitation gets checkboxes for the workspace opt-ins.
+    const asked = (await modern(agentToken, "tools/call", { name: "chat_join", arguments: args }, {}, FORM)).body.result!;
+    expect(asked).toMatchObject({
+      resultType: "input_required",
+      requestState: expect.any(String),
+      inputRequests: {
+        accept: {
+          method: "elicitation/create",
+          params: {
+            mode: "form",
+            requestedSchema: { properties: { bots_post: { type: "boolean" } }, required: ["bots_post"] },
+          },
+        },
+      },
+    });
+
+    // Declining or leaving unchecked returns not_confirmed without joining.
+    const declined = (await modern(agentToken, "tools/call", {
+      name: "chat_join", arguments: args,
+      inputResponses: { accept: { action: "accept", content: { bots_post: false } } },
+      requestState: asked.requestState,
+    }, {}, FORM)).body.result!;
+    expect(declined).toMatchObject({ resultType: "complete", isError: true, structuredContent: { code: "not_confirmed" } });
+
+    // Accepting completes the join.
+    const joined = (await modern(agentToken, "tools/call", {
+      name: "chat_join", arguments: args,
+      inputResponses: { accept: { action: "accept", content: { bots_post: true } } },
+      requestState: asked.requestState,
+    }, {}, FORM)).body.result!;
+    expect(joined).toMatchObject({ resultType: "complete", isError: false, structuredContent: { handle: "duet", kind: "agent" } });
+  });
+
+  it("streams notifications/progress over SSE when Accept includes text/event-stream and _meta.progressToken is set", async () => {
+    const a = await bootstrap("mcpsse", 5);
+    expect((await publish("@mcpsse/x", "already here", auth(a.token))).status).toBe(200);
+    const r = await SELF.fetch(`${BASE}/mcp`, {
+      method: "POST",
+      headers: auth(a.token, {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2026-07-28",
+        "mcp-method": "tools/call",
+        "mcp-name": "wait_for_message",
+      }),
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 9, method: "tools/call",
+        params: {
+          name: "wait_for_message",
+          arguments: { topic: "@mcpsse/x", since: "all", timeout_s: 5 },
+          _meta: { ...META, progressToken: "prog-9" },
+        },
+      }),
+    });
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toContain("text/event-stream");
+    const raw = await r.text();
+    const events = raw.split("\n\n").filter(Boolean).map((block) => {
+      const line = block.split("\n").find((l) => l.startsWith("data: "));
+      return line ? JSON.parse(line.slice(6)) : null;
+    }).filter(Boolean);
+    expect(events.length).toBeGreaterThanOrEqual(3);
+    expect(events[0]).toMatchObject({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: "prog-9", progress: 0, total: 1 } });
+    expect(events[1]).toMatchObject({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: "prog-9", progress: 1, total: 1 } });
+    expect(events.at(-1)).toMatchObject({ jsonrpc: "2.0", id: 9, result: { resultType: "complete", isError: false, structuredContent: { message: { message: "already here" } } } });
   });
 });
 

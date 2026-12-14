@@ -39,12 +39,9 @@ Tracked as parts of `^mcp` in [TASKS.md](TASKS.md); the items below are the deta
    This is deferred until it's clear a 403 on `tools/call` doesn't make clients drop the
    connection.
 4. **Smaller gaps:**
-   - OpenTelemetry `traceparent`/`tracestate` from `_meta` into message traces.
    - The official conformance suite in CI, once one is published for 2026-07-28.
    - Output schemas in DBA's copy of the tool catalog.
-   - `chat_join` opt-ins as an elicitation form.
-   - Capping a confirmed publish at the confirmed price.
-   - `notifications/progress` on streamed responses.
+   - *(Done: OpenTelemetry `traceparent`/`tracestate` from `_meta` into message traces; `chat_join` opt-ins as an elicitation form; capping a confirmed publish at the confirmed price; `notifications/progress` on streamed SSE responses.)*
 
 ## Deliberately not planned
 

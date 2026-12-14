@@ -932,7 +932,7 @@ export class TopicDO extends DurableObject<Env> {
       providerCostMicros: estimatedCostMicros("publish") + estimatedCostMicros("deliver_live", livePlanned.length),
       units: 1 + livePlanned.length,
     });
-    this.trace(idKey, { published: nowMs, plan: plan.deliveries, dropped: plan.dropped, cost_micros: { publish: publishPrice, live: liveCost, queued: queuedCost, retention_nanos: retentionNanos }, publisher: caller.tokenId ?? caller.deviceId ?? caller.accountId ?? "anonymous", ...(input.transformed ? { transform: input.transformed } : {}), ...(input.deadLetter ? { dead_letter_event: true } : {}), ...(forward ? { forwarded: { from: forward.from, depth: forward.depth } } : {}) }, traceUntil);
+    this.trace(idKey, { published: nowMs, plan: plan.deliveries, dropped: plan.dropped, cost_micros: { publish: publishPrice, live: liveCost, queued: queuedCost, retention_nanos: retentionNanos }, publisher: caller.tokenId ?? caller.deviceId ?? caller.accountId ?? "anonymous", ...(input.transformed ? { transform: input.transformed } : {}), ...(input.deadLetter ? { dead_letter_event: true } : {}), ...(forward ? { forwarded: { from: forward.from, depth: forward.depth } } : {}), ...(input.traceContext ? { trace_context: input.traceContext } : {}) }, traceUntil);
     await this.ensureAlarm();
     return { message: env, created_topic: created, duplicate: false, cost_micros: callerCost, plan: caller.accountId === meta.owner ? plan.deliveries : [], dry_run: false, store_until: storeUntil, ...(purged.length ? { purged } : {}) };
   }

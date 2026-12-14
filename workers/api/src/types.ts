@@ -209,6 +209,8 @@ export interface PublishInput {
   /** How many files those bytes are (chat posts carry up to 10); each is one attachment_upload. */
   attachmentCount?: number;
   route: { mode: RouteMode; maxCost: number | null; deny: Transport[]; allow: Transport[] | null; deadlineS?: number | null };
+  /** Optional W3C Trace Context (OpenTelemetry `traceparent`/`tracestate`) recorded in the message trace. */
+  traceContext?: { traceparent: string; tracestate?: string };
   /**
    * "ask": a caller that can run the topic's model transform (transforms.ts) wants to be told
    * instead of publishing an untransformed message. Only the public publish path asks.

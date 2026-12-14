@@ -210,7 +210,11 @@ const handleRe = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/;
 async function json(call: Call, path: string, init: RequestInit = {}): Promise<Record<string, any>> {
   const r = await call(path, init.body ? { ...init, headers: { "content-type": "application/json", ...(init.headers as Record<string, string> | undefined) } } : init);
   const text = await r.text();
-  if (!r.ok) throw Object.assign(new Error(text), { status: r.status });
+  if (!r.ok) {
+    let parsed: Record<string, unknown> | undefined;
+    try { parsed = text ? JSON.parse(text) as Record<string, unknown> : undefined; } catch { /* plain text */ }
+    throw Object.assign(new Error(text), { status: r.status, ...(parsed ? { body: parsed, code: typeof parsed.error === "string" ? parsed.error : undefined } : {}) });
+  }
   return text ? JSON.parse(text) : {};
 }
 const send = (call: Call, method: string, path: string, body?: unknown) => json(call, path, { method, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });

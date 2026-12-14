@@ -57,6 +57,13 @@ export class McpError extends Error {
   }
 }
 
+/** A JSON-RPC notification emitted while answering a request (e.g. `notifications/progress`). */
+export interface JsonRpcNotification {
+  jsonrpc: "2.0";
+  method: string;
+  params: Obj;
+}
+
 /** What a method knows about the request it is answering. */
 export interface McpContext {
   era: "modern" | "legacy";
@@ -67,6 +74,10 @@ export interface McpContext {
   clientInfo?: Obj;
   id: JsonRpcId;
   method: string;
+  /** Client-supplied `_meta.progressToken`, if any. */
+  progressToken?: string | number;
+  /** Emits a `notifications/progress` notification when the client gave a progressToken and transport streams. */
+  notifyProgress?: (progress: number, total?: number, message?: string) => void;
 }
 
 /** A method: returns the result's fields (resultType defaults to "complete"). */
@@ -132,8 +143,13 @@ function errorBody(id: JsonRpcId, e: McpError) {
   return { jsonrpc: "2.0", id, error: { code: e.code, message: e.message, ...(e.data === undefined ? {} : { data: e.data }) } };
 }
 
+export interface HandleMcpOptions {
+  /** Called synchronously when a method emits a server-to-client notification (e.g. `notifications/progress`). */
+  onNotification?: (notification: JsonRpcNotification) => void;
+}
+
 /** One request or notification: its JSON-RPC response (or null) and the HTTP status it calls for. */
-async function one(def: McpServerDefinition, msg: unknown, headers: Headers | null): Promise<{ status: number; body: unknown }> {
+async function one(def: McpServerDefinition, msg: unknown, headers: Headers | null, opts?: HandleMcpOptions): Promise<{ status: number; body: unknown }> {
   if (!isObj(msg) || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
     return { status: 400, body: errorBody(isObj(msg) && (typeof msg.id === "string" || typeof msg.id === "number") ? msg.id : null, new McpError(MCP_ERRORS.invalidRequest, "invalid request")) };
   }
@@ -165,7 +181,24 @@ async function one(def: McpServerDefinition, msg: unknown, headers: Headers | nu
         clientInfo = isObj(params.clientInfo) ? params.clientInfo : undefined;
       }
     }
-    const ctx: McpContext = { era, protocolVersion, clientCapabilities, ...(clientInfo ? { clientInfo } : {}), id, method };
+    const rawToken = meta.progressToken;
+    const progressToken = typeof rawToken === "string" || (typeof rawToken === "number" && Number.isFinite(rawToken)) ? rawToken : undefined;
+    const notifyProgress = progressToken !== undefined && opts?.onNotification
+      ? (progress: number, total?: number, message?: string) => {
+          opts.onNotification!({
+            jsonrpc: "2.0",
+            method: "notifications/progress",
+            params: { progressToken, progress, ...(total !== undefined ? { total } : {}), ...(message !== undefined ? { message } : {}) },
+          });
+        }
+      : undefined;
+    const ctx: McpContext = {
+      era, protocolVersion, clientCapabilities,
+      ...(clientInfo ? { clientInfo } : {}),
+      id, method,
+      ...(progressToken !== undefined ? { progressToken } : {}),
+      ...(notifyProgress ? { notifyProgress } : {}),
+    };
     let result: Obj;
     if (method === "initialize") {
       const asked = String(params.protocolVersion ?? "");
@@ -206,13 +239,13 @@ async function one(def: McpServerDefinition, msg: unknown, headers: Headers | nu
  * Answers one JSON-RPC message or batch. `headers` are the HTTP request's (null on stdio), for the
  * modern era's header checks. Batches (legacy clients only; 2025-06-18 dropped them) answer 200.
  */
-export async function handleMcp(def: McpServerDefinition, body: unknown, headers: Headers | null = null): Promise<McpAnswer> {
+export async function handleMcp(def: McpServerDefinition, body: unknown, headers: Headers | null = null, opts?: HandleMcpOptions): Promise<McpAnswer> {
   if (Array.isArray(body)) {
     if (!body.length) return { status: 400, body: errorBody(null, new McpError(MCP_ERRORS.invalidRequest, "invalid request")) };
-    const out = (await Promise.all(body.map((m) => one(def, m, headers)))).map((r) => r.body).filter((b) => b !== null);
+    const out = (await Promise.all(body.map((m) => one(def, m, headers, opts)))).map((r) => r.body).filter((b) => b !== null);
     return out.length ? { status: 200, body: out } : { status: 202, body: null };
   }
-  return one(def, body, headers);
+  return one(def, body, headers, opts);
 }
 
 /** The answer to a body that isn't JSON. */
