@@ -3,11 +3,10 @@
 // and the lookup API editors use to complete mentions, channels, emoji and commands.
 import type { Hono } from "hono";
 import {
-  CHAT_MARKDOWN, completionAt, markdownToHtml, parse, searchSystemEmoji, slackToMarkdown, toPlainText,
-  type SlackPayload,
+  CHAT_MARKDOWN, completeCommandArgs, completionAt, markdownToHtml, parse, searchSystemEmoji, slackToMarkdown,
+  SYSTEM_COMMAND_NAMES, SYSTEM_COMMANDS, toPlainText, type SlackPayload,
 } from "@subetha/sdk/chat";
 import { ULID_RE, type Envelope } from "@subetha/sdk/protocol";
-import { SYSTEM_COMMANDS } from "@subetha/sdk/chat";
 import { audit } from "../accounts.ts";
 import { actorOf, requireTopics } from "../auth.ts";
 import { sha256Hex } from "../crypto.ts";
@@ -273,12 +272,24 @@ export function registerIntegrationRoutes(app: Hono<Vars>, principal: PrincipalF
     } else if (at.kind === "emoji") {
       const custom = unwrap(await ws(c).listEmoji(id)).filter((e) => e.name.includes(q)).map((e) => ({ label: `:${e.name}:`, insert: `:${e.name}:`, detail: "custom emoji" }));
       items = [...custom, ...searchSystemEmoji(q, limit).map((e) => ({ label: `${e.emoji} :${e.name}:`, insert: `:${e.name}:`, detail: e.names.slice(1).map((n) => `:${n}:`).join(" ") || undefined }))];
-    } else {
+    } else if (at.kind === "command") {
       const cmds = unwrap(await ws(c).listCommands(id, null));
       items = [
         ...SYSTEM_COMMANDS.filter((s) => s.name.startsWith(q)).map((s) => ({ label: `/${s.name}`, insert: `/${s.name} `, detail: s.usage ? `/${s.name} ${s.usage}` : undefined, description: s.description })),
         ...cmds.filter((k) => k.name.startsWith(q)).map((k) => ({ label: `/${k.name}`, insert: `/${k.name} `, detail: k.usage ? `/${k.name} ${k.usage}` : undefined, description: `${k.description}${k.channel ? ` (#${k.channel})` : ""}` })),
       ];
+    } else {
+      const cmd = at.command!;
+      const needsChannels = cmd === "join" || cmd === "leave" || (cmd === "search" && /^in:/i.test(at.query));
+      const needsMembers = cmd === "invite" || cmd === "kick" || cmd === "dm" || (cmd === "search" && /^(from|with|mentions):/i.test(at.query));
+      const needsCommands = !SYSTEM_COMMAND_NAMES.has(cmd);
+      const [channels, members, commands] = await Promise.all([
+        needsChannels ? ws(c).listChannels(id).then(unwrap) : Promise.resolve(undefined),
+        needsMembers ? ws(c).members(id).then(unwrap) : Promise.resolve(undefined),
+        needsCommands ? ws(c).listCommands(id, null).then(unwrap) : Promise.resolve(undefined),
+      ]);
+      items = completeCommandArgs(at, { channels, members, commands, baseUrl: base, workspace: wsParam(c) })
+        .map(({ label, insert, detail, description, url }) => ({ label, insert, detail, description, url }));
     }
     return c.json({ kind: at.kind, query: at.query, start: at.start, end: at.end, items: items.slice(0, limit).map((i) => Object.fromEntries(Object.entries(i).filter(([, v]) => v !== undefined))) });
   });

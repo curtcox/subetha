@@ -1,8 +1,9 @@
 # subetha-chat-lsp
 
 A language server (LSP 3.17, stdio or Node IPC) for SubEtha Chat messages: completion of
-`@mentions`, `#channels`, `:emoji:` and `/commands` through the relay's lookup API
-(`GET /v1/chat/{ws}/complete`), hover, document links to permalinks, and diagnostics.
+`@mentions`, `#channels`, `:emoji:`, `/commands` and `/command` arguments through the relay's lookup
+API (`GET /v1/chat/{ws}/complete`), signature help for `/commands`, hover, document links to
+permalinks, and diagnostics.
 
 Settings, first found wins: the client's `initializationOptions` or `subethaChat` configuration
 (`url`, `token`, `workspace`); `SUBETHA_URL`, `SUBETHA_TOKEN`, `SUBETHA_WORKSPACE`; the `subetha`

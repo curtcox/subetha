@@ -5,6 +5,7 @@ import type { WrappedKey } from "../protocol/keywrap.ts";
 import { CHAT_MARKDOWN } from "./events.ts";
 import type { Effective, MechanismDef, MechanismState } from "./mechanisms.ts";
 import type { CommandArgsSchema, SystemCommand } from "./commands.ts";
+import type { CompletionKind } from "./complete.ts";
 
 /** Anything with SubEtha's request(): a `SubEtha` client. */
 export interface ChatTransport {
@@ -194,7 +195,7 @@ export type ChatSearchSkipReason = "search_off" | "insufficient_balance" | "spen
 export interface ChatSearchAllPage extends ChatSearchPage { searched: string[]; skipped: { workspace: string; reason: ChatSearchSkipReason }[] }
 export interface ChatExportPage { messages: (ChatMessage & { seq: number })[]; cursor?: string }
 export interface ChatCompletionItem { label: string; insert: string; detail?: string; description?: string; url?: string }
-export interface ChatCompletions { kind: "mention" | "channel" | "emoji" | "command" | null; query?: string; start?: number; end?: number; items: ChatCompletionItem[] }
+export interface ChatCompletions { kind: CompletionKind | null; query?: string; start?: number; end?: number; items: ChatCompletionItem[] }
 
 export interface PostOptions {
   thread?: string;

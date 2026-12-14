@@ -9,10 +9,20 @@ import { acceptCompletion, autocompletion, completionStatus, type Completion, ty
 import { defaultKeymap, history, historyKeymap, insertNewline } from "@codemirror/commands";
 import { EditorState, Prec } from "@codemirror/state";
 import { Decoration, EditorView, keymap, MatchDecorator, placeholder as placeholderExt, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
-import { MENTION_KEYWORDS, parsePermalink, type ChatChannel, type ChatMember } from "@subetha/sdk/chat";
+import {
+  commandArgAt, completeCommandArgs, inCode, MENTION_KEYWORDS, parsePermalink,
+  type ChatChannel, type ChatMember, type CommandArgsSchema,
+} from "@subetha/sdk/chat";
 import { searchEmoji, type CustomEmoji } from "./emoji.ts";
 import { formatSize, kindOf, prepareAttachment, type PreparedAttachment, type UploadedFile } from "./media.ts";
 import { EmojiPicker } from "./picker.tsx";
+
+export interface ComposerCommand {
+  name: string;
+  usage: string;
+  description: string;
+  args?: CommandArgsSchema | null;
+}
 
 export interface ComposerData {
   ws: string;
@@ -20,41 +30,66 @@ export interface ComposerData {
   channels: ChatChannel[];
   emoji: CustomEmoji;
   /** Slash commands that run here (built in and registered). */
-  commands?: { name: string; usage: string; description: string }[];
+  commands?: ComposerCommand[];
 }
 
 interface Pending { key: number; name: string; size: number; type: string; preview?: string; status: "uploading" | "ready" | "error"; error?: string; attachment?: PreparedAttachment }
 let pendingKey = 0;
 
-/** Completions for the reference being typed before the cursor, or null. */
-export function completeReference(text: string, data: ComposerData): { from: number; options: Completion[] } | null {
+/** Completions for the reference or /command (or its arguments) being typed at `offset`, or null. */
+export function completeReference(
+  text: string,
+  data: ComposerData,
+  opts: { offset?: number; explicit?: boolean } = {},
+): { from: number; to?: number; options: Completion[]; validFor?: RegExp } | null {
+  const offset = opts.offset ?? text.length;
+  const before = text.slice(0, offset);
+  if (inCode(text, offset)) return null;
   // A slash command, while its name is being typed at the start of the message.
-  const cmd = /^\/([a-z0-9_-]*)$/.exec(text);
+  const cmd = /^\/([a-z0-9_-]*)$/.exec(before);
   if (cmd) {
     const q = cmd[1]!;
     const options = (data.commands ?? []).filter((c) => c.name.startsWith(q))
       .map((c) => ({ label: `/${c.name}`, detail: c.usage || undefined, info: c.description, apply: `/${c.name} `, type: "function" }));
-    return options.length ? { from: 0, options } : null;
+    return options.length ? { from: 0, options, validFor: /^\/[a-z0-9_-]*$/ } : null;
   }
-  const m = /(^|[^\w@.#&/])([@#:])([\w+-]*)$/.exec(text);
-  if (!m) return null;
-  const sigil = m[2]!, q = m[3]!.toLowerCase();
-  const from = text.length - m[3]!.length - 1;
-  let options: Completion[] = [];
-  if (sigil === "@") {
-    options = [
-      ...data.members.filter((x) => x.handle.startsWith(q) || (x.name ?? "").toLowerCase().includes(q))
-        .map((x) => ({ label: `@${x.handle}`, detail: x.name ?? (x.kind !== "human" ? x.kind : undefined), apply: `@${x.handle} `, type: "variable" })),
-      ...MENTION_KEYWORDS.filter((k) => k.startsWith(q)).map((k) => ({ label: `@${k}`, detail: "notify the channel", apply: `@${k} `, type: "keyword", boost: -1 })),
-    ];
-  } else if (sigil === "#") {
-    options = data.channels.filter((c) => c.name.includes(q) && !c.archived)
-      .map((c) => ({ label: `#${c.name}`, detail: c.private ? "private" : c.topic_line || c.description || undefined, apply: `#${c.name} `, type: "class" }));
-  } else {
-    if (q.length < 2) return null;
-    options = searchEmoji(q, data.emoji).map((e) => ({ label: `:${e.name}:`, detail: e.emoji ?? "custom", apply: `:${e.name}: `, type: "constant" }));
+  const m = /(^|[^\w@.#&/])([@#:])([\w+-]*)$/.exec(before);
+  if (m) {
+    const sigil = m[2]!, q = m[3]!.toLowerCase();
+    const from = before.length - m[3]!.length - 1;
+    let options: Completion[] = [];
+    if (sigil === "@") {
+      options = [
+        ...data.members.filter((x) => x.handle.startsWith(q) || (x.name ?? "").toLowerCase().includes(q))
+          .map((x) => ({ label: `@${x.handle}`, detail: x.name ?? (x.kind !== "human" ? x.kind : undefined), apply: `@${x.handle} `, type: "variable" })),
+        ...MENTION_KEYWORDS.filter((k) => k.startsWith(q)).map((k) => ({ label: `@${k}`, detail: "notify the channel", apply: `@${k} `, type: "keyword", boost: -1 })),
+      ];
+    } else if (sigil === "#") {
+      options = data.channels.filter((c) => c.name.includes(q) && !c.archived)
+        .map((c) => ({ label: `#${c.name}`, detail: c.private ? "private" : c.topic_line || c.description || undefined, apply: `#${c.name} `, type: "class" }));
+    } else {
+      if (q.length < 2) return null;
+      options = searchEmoji(q, data.emoji).map((e) => ({ label: `:${e.name}:`, detail: e.emoji ?? "custom", apply: `:${e.name}: `, type: "constant" }));
+    }
+    return options.length ? { from, options, validFor: /^[@#:][\w+-]*$/ } : null;
   }
-  return options.length ? { from, options } : null;
+  // Arguments of a leading `/command`: schema values/keys, or built-in channels/members/times.
+  const at = commandArgAt(text, offset);
+  if (!at) return null;
+  const items = completeCommandArgs(at, { commands: data.commands, channels: data.channels, members: data.members });
+  if (!items.length) return null;
+  // Close the list once the user has finished typing the sole matching argument so Enter submits.
+  if (!opts.explicit && items.length === 1 && at.query && items[0]!.insert.trim().replace(/^[@#]/, "").toLowerCase() === at.query.replace(/^[@#]/, "").toLowerCase()) {
+    return null;
+  }
+  const options: Completion[] = items.map((i) => ({
+    label: i.label,
+    ...(i.detail ? { detail: i.detail } : {}),
+    ...(i.description ? { info: i.description } : {}),
+    apply: i.insert.endsWith("=") || i.insert.endsWith(" ") ? i.insert : `${i.insert} `,
+    type: i.itemKind === "parameter" ? "property" : i.itemKind === "channel" ? "class" : i.itemKind === "member" ? "variable" : "enum",
+  }));
+  return { from: at.start, ...(at.end > offset ? { to: at.end } : {}), options, validFor: /^[A-Za-z0-9_.-]*$/ };
 }
 
 /** A pasted permalink to this site, as the in-text reference (spec/chat.md §7). */
@@ -160,11 +195,9 @@ export function Composer(props: {
 
   useEffect(() => {
     const source = (ctx: CompletionContext): CompletionResult | null => {
-      const line = ctx.state.doc.lineAt(ctx.pos);
-      const before = line.text.slice(0, ctx.pos - line.from);
-      const r = completeReference(before, latest.current.data);
+      const r = completeReference(ctx.state.doc.toString(), latest.current.data, { offset: ctx.pos, explicit: ctx.explicit });
       if (!r) return null;
-      return { from: line.from + r.from, options: r.options, validFor: /^[@#:][\w+-]*$/ };
+      return { from: r.from, ...(r.to !== undefined ? { to: r.to } : {}), options: r.options, ...(r.validFor ? { validFor: r.validFor } : {}) };
     };
     const v = new EditorView({
       parent: host.current!,

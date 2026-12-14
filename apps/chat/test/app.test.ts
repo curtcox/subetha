@@ -161,6 +161,40 @@ describe("composer", () => {
     expect(completeReference("/deploy pr", cmds)).toBeNull();
   });
 
+  it("completes /command arguments from schemas and built-in definitions", () => {
+    const cmds = {
+      ...data,
+      commands: [{
+        name: "deploy", usage: "<staging|prod> [force] [note]", description: "Deploy the app",
+        args: {
+          type: "object" as const,
+          properties: {
+            env: { type: "string" as const, enum: ["staging", "prod"], description: "Target environment" },
+            force: { type: "boolean" as const, description: "Skip checks" },
+            note: { type: "string" as const, description: "Release note" },
+          },
+          required: ["env"],
+        },
+      }],
+    };
+    expect(completeReference("/deploy ", cmds)!.options.map((o) => o.apply)).toEqual(["staging ", "prod ", "env=", "force=", "note="]);
+    expect(completeReference("/deploy st", cmds)).toMatchObject({ from: 8, options: [{ label: "staging", apply: "staging ", detail: "env · required", info: "Target environment" }] });
+    expect(completeReference("/deploy env=", cmds)).toMatchObject({ from: 12, options: [{ label: "staging", apply: "staging " }, { label: "prod", apply: "prod " }] });
+    expect(completeReference("/deploy env=p", cmds)).toMatchObject({ from: 12, options: [{ label: "prod", apply: "prod " }] });
+    expect(completeReference("/deploy force=true ", cmds)!.options.map((o) => o.label)).toEqual(["staging", "prod", "env=", "note="]);
+    // Once the sole matching argument is typed in full, close the list so Enter submits.
+    expect(completeReference("/deploy prod", cmds)).toBeNull();
+    expect(completeReference("/deploy prod", cmds, { explicit: true })!.options.map((o) => o.label)).toEqual(["prod"]);
+    // Built-in commands complete channels, members, times and search qualifiers.
+    expect(completeReference("/join ", cmds)!.options.map((o) => o.apply)).toEqual(["#general ", "#ops "]);
+    expect(completeReference("/invite ", cmds)!.options.map((o) => o.apply)).toEqual(["@alice ", "@bob "]);
+    expect(completeReference("/remind ", cmds)!.options.map((o) => o.apply)).toContain("in 20m ");
+    expect(completeReference("/search has:i", cmds)!.options.map((o) => o.apply)).toEqual(["has:image "]);
+    // Only line 0 is a command; line 2 mentions still work.
+    expect(completeReference("hello\n/de", cmds)).toBeNull();
+    expect(completeReference("hello\nhi @al", cmds)).toMatchObject({ from: 9, options: [{ label: "@alice" }] });
+  });
+
   it("turns pasted permalinks into references", () => {
     const o = "https://subetha.us";
     expect(permalinkReference(`${o}/chat/@acme/general`, "acme", o)).toBe("#general");

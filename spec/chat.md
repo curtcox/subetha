@@ -789,16 +789,18 @@ disabled. Each delivery is `deliver_webhook`, charged to the hook's creator; `la
 ### 9.3 Lookup and editors
 
 `GET /v1/chat/{ws}/complete?q=#gen` completes what's being typed — `@member`, `#channel`
-(`#@other/channel` in another workspace), `:emoji:` or `/command` — for the caller: channels
-they can see, members, system and custom emoji, the commands that work there. With
-`?text=…&offset=N` it finds the token at a position in a draft (none inside code). It answers
+(`#@other/channel` in another workspace), `:emoji:`, `/command` or `/command` arguments
+(`command_arg`, from a registered command's `args` schema or a built-in command's parameters) — for
+the caller: channels they can see, members, system and custom emoji, the commands that work there.
+With `?text=…&offset=N` it finds the token at a position in a draft (none inside code). It answers
 `{kind, query, start, end, items: [{label, insert, detail?, description?, url?}]}`.
 
 The reference editor support is `subetha-chat-lsp`, a language server for SubEtha Markdown
-(completion from this API; hover for members, channels and emoji; channel and message references
-as links to their permalinks; warnings for unknown members, channels and emoji and for broad
-mentions), and a VS Code extension with a TextMate grammar for `.subetha` and `*.subetha.md`
-files. `subetha chat post -e` writes a message in `$VISUAL`/`$EDITOR`.
+(completion from this API, including `/command` arguments; signature help for `/commands`; hover
+for members, channels, emoji and commands; channel and message references as links to their
+permalinks; warnings for unknown members, channels and emoji and for broad mentions), and a VS Code
+extension with a TextMate grammar for `.subetha` and `*.subetha.md` files. `subetha chat post -e`
+writes a message in `$VISUAL`/`$EDITOR`.
 
 ## 10. History, search and export
 

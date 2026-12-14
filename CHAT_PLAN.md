@@ -430,8 +430,7 @@ Tracked as parts of `^chat` in [TASKS.md](TASKS.md); the lists below are the det
 - **Encrypted rooms:** encrypted uploads, a key verification UI, and key transparency (a relay
   that lied about membership could add its own device today). Search inside them would have to
   run on the device (out of scope for the relay).
-- **Editors:** publish the VS Code extension and `subetha-chat-lsp`, and add `/command` argument
-  completion.
+- **Editors:** publish the VS Code extension and `subetha-chat-lsp`.
 - **Search:** semantic search **[C8]**, feeds across workspaces (they need their own token and
   billing design), and restoring an export into a new workspace.
 

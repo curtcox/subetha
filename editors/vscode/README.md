@@ -3,8 +3,9 @@
 Write [SubEtha Chat](https://subetha.us/docs/chat) messages in VS Code: SubEtha Markdown
 highlighting, and the `subetha-chat-lsp` language server for
 
-- completion of `@mentions`, `#channels`, `:emoji:` and `/commands` (from your workspace),
-- hover: a channel's description and member count, a member's name and role, an emoji,
+- completion of `@mentions`, `#channels`, `:emoji:`, `/commands` and `/command` arguments (from your workspace),
+- signature help for `/commands` (parameters and descriptions),
+- hover: a channel's description and member count, a member's name and role, an emoji, a `/command` and its arguments,
 - links: `#channel` and message references open their permalinks,
 - diagnostics: members, channels and emoji the workspace doesn't have, and `@channel`/`@here`.
 

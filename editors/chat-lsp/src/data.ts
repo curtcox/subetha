@@ -1,7 +1,10 @@
 // What the language server knows about a workspace: its channels, members and custom emoji, as
 // the configured account sees them. Fetched from the relay and kept for a minute.
 import { SubEtha } from "@subetha/sdk";
-import { ChatClient, type ChatChannel, type ChatEmoji, type ChatMember, type ChatCompletions } from "@subetha/sdk/chat";
+import {
+  ChatClient, SYSTEM_COMMANDS, type ChatChannel, type ChatCommand, type ChatCompletions,
+  type ChatEmoji, type ChatMember, type CommandArgsSchema,
+} from "@subetha/sdk/chat";
 
 export interface Settings {
   /** Relay URL (default https://subetha.us). */
@@ -12,10 +15,20 @@ export interface Settings {
   workspace?: string;
 }
 
+export interface CommandInfo {
+  name: string;
+  usage: string;
+  description: string;
+  args?: CommandArgsSchema | null;
+  channel?: string | null;
+  system?: boolean;
+}
+
 export interface Snapshot {
   channels: Map<string, ChatChannel>;
   members: Map<string, ChatMember>;
   emoji: Map<string, ChatEmoji>;
+  commands: Map<string, CommandInfo>;
 }
 
 const TTL_MS = 60_000;
@@ -47,11 +60,19 @@ export class WorkspaceData {
     const ws = this.workspace, chat = this.chat;
     const snap = (async () => {
       try {
-        const [c, m, e] = await Promise.all([chat.channels(ws), chat.members(ws), chat.emoji(ws)]);
+        const [c, m, e, cmds] = await Promise.all([
+          chat.channels(ws), chat.members(ws), chat.emoji(ws),
+          chat.commands(ws).catch(() => null),
+        ]);
+        const commands = new Map<string, CommandInfo>(SYSTEM_COMMANDS.map((s) => [s.name, { name: s.name, usage: s.usage, description: s.description, system: true }]));
+        for (const k of (cmds?.commands ?? []) as ChatCommand[]) {
+          commands.set(k.name, { name: k.name, usage: k.usage, description: k.description, args: k.args, channel: k.channel });
+        }
         return {
           channels: new Map(c.channels.map((x) => [x.name, x])),
           members: new Map(m.members.map((x) => [x.handle, x])),
           emoji: new Map(e.emoji.map((x) => [x.name, x])),
+          commands,
         };
       } catch (err) {
         this.log(`subetha-chat-lsp: couldn't read @${ws}: ${(err as Error).message}`);
@@ -63,8 +84,8 @@ export class WorkspaceData {
     return snap;
   }
 
-  /** The relay's completions for the token being typed (`#gen`, `@al`, `:tad`, `/dep`). */
-  async complete(q: string): Promise<ChatCompletions | null> {
+  /** The relay's completions for the token being typed (`#gen`, `@al`, `:tad`, `/dep`) or a draft + offset. */
+  async complete(q: string | { text: string; offset: number }): Promise<ChatCompletions | null> {
     if (!this.chat || !this.workspace) return null;
     try {
       return await this.chat.complete(this.workspace, q, { limit: 50 });

@@ -2,7 +2,7 @@
 // call the actions; nothing else talks to the relay.
 import { batch, computed, signal } from "@preact/signals";
 import { SubEtha, base64urlDecode, base64urlEncode, deviceKeyFromSeed, generateDeviceKey, type DeviceKey, type Envelope, type Subscription } from "@subetha/sdk";
-import { ChatClient, ChatEncryption, parseCommandLine, parseInviteLink, type ChatInvite, type ChatInvitePreview, type ChatRole, type ChatChannel, type ChatCommand, type ChatCommandResult, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchAllPage, type ChatSearchPage, type ChatSearchResult, type ChatSearchSkipReason, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
+import { ChatClient, ChatEncryption, parseCommandLine, parseInviteLink, type ChatInvite, type ChatInvitePreview, type ChatRole, type ChatChannel, type ChatCommand, type ChatCommandResult, type CommandArgsSchema, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchAllPage, type ChatSearchPage, type ChatSearchResult, type ChatSearchSkipReason, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
 import type { Attachment } from "@subetha/sdk";
 import { bumpReplies, merge, replace, upsert, viewOf as view } from "./messages.ts";
 import { parseRoute, roomKey, roomTopic, routePath, sameRoom, withoutSearch, type Route, type SearchRoute } from "./route.ts";
@@ -436,13 +436,13 @@ export async function loadCommands() {
 }
 
 /** Commands that run in a room: built-ins (channel-only ones in channels) and registered ones (channel-limited ones in their channel). */
-export function commandsFor(r: ChatRoom | null): { name: string; usage: string; description: string }[] {
+export function commandsFor(r: ChatRoom | null): { name: string; usage: string; description: string; args?: CommandArgsSchema | null }[] {
   const ch = r && "channel" in r ? r.channel : null;
   const { registered, system } = commands.value;
   return [
-    ...registered.filter((c) => !c.channel || c.channel === ch),
-    ...system.filter((c) => c.where === "any" || ch),
-  ].map((c) => ({ name: c.name, usage: c.usage, description: c.description })).sort((a, b) => a.name.localeCompare(b.name));
+    ...registered.filter((c) => !c.channel || c.channel === ch).map((c) => ({ name: c.name, usage: c.usage, description: c.description, args: c.args })),
+    ...system.filter((c) => c.where === "any" || ch).map((c) => ({ name: c.name, usage: c.usage, description: c.description })),
+  ].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // ---------- custom emoji ----------

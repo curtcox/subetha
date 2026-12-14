@@ -285,4 +285,40 @@ describe("lookup API", () => {
     expect((await call(owner.token, "GET", `/v1/chat/look1/complete?text=${encodeURIComponent(text)}&offset=15`)).body).toEqual({ kind: null, items: [] });
     expect((await call(owner.token, "GET", "/v1/chat/look1/complete?text=x&offset=9")).status).toBe(400);
   });
+
+  it("completes /command arguments for registered and built-in commands", async () => {
+    const { owner } = await workspace("look2");
+    await call(owner.token, "POST", "/v1/chat/look2/channels", { name: "ops", description: "Ops room" });
+    await call(owner.token, "PUT", "/v1/chat/look2/commands/deploy", {
+      description: "Deploy the app",
+      handler: { type: "topic" },
+      args: {
+        type: "object",
+        properties: {
+          env: { type: "string", enum: ["staging", "prod"], description: "Target environment" },
+          force: { type: "boolean", description: "Skip checks" },
+        },
+        required: ["env"],
+      },
+    });
+    const q = async (s: string) => (await call(owner.token, "GET", `/v1/chat/look2/complete?q=${encodeURIComponent(s)}`)).body;
+    expect(await q("/deploy ")).toMatchObject({
+      kind: "command_arg", query: "", start: 8, end: 8,
+      items: [
+        { label: "staging", insert: "staging", detail: "env · required", description: "Target environment" },
+        { label: "prod", insert: "prod", detail: "env · required", description: "Target environment" },
+        { label: "env=", insert: "env=", detail: "staging|prod · required" },
+        { label: "force=", insert: "force=", detail: "boolean" },
+      ],
+    });
+    expect((await q("/deploy env=st")).items.map((i: Json) => i.insert)).toEqual(["staging"]);
+    expect((await q("/deploy force=true ")).items.map((i: Json) => i.insert)).toEqual(["staging", "prod", "env="]);
+    expect((await call(owner.token, "GET", `/v1/chat/look2/complete?text=${encodeURIComponent("/deploy env=st force=true")}&offset=14`)).body).toMatchObject({
+      kind: "command_arg", query: "st", start: 12, end: 14, items: [{ insert: "staging" }],
+    });
+    expect((await q("/join ")).items.map((i: Json) => i.insert)).toEqual(["#general", "#ops"]);
+    expect((await q("/invite b")).items.map((i: Json) => i.insert)).toEqual(["@bob"]);
+    expect((await q("/remind in 2")).items.map((i: Json) => i.insert)).toEqual(["20m ", "2h "]);
+    expect((await q("/search has:i")).items.map((i: Json) => i.insert)).toEqual(["has:image"]);
+  });
 });

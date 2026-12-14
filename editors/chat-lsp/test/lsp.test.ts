@@ -6,29 +6,54 @@ import { join } from "node:path";
 import { build } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter, type MessageConnection } from "vscode-jsonrpc/node";
+import { completeCommandArgs, completionAt, SYSTEM_COMMANDS } from "@subetha/sdk/chat";
 
 const ROOT = join(import.meta.dirname, "..");
 const ULID = "01JD5A2Z3K8Q9V6X7W4T1R0S2N";
 
 /** The relay's chat API, as much of it as the server reads. */
 function relay(seen: string[]): Promise<Server> {
+  const channels = [
+    { name: "general", private: false, description: "Company-wide news", topic_line: "Be kind", member_count: 12, archived: false },
+    { name: "old", private: false, description: "", topic_line: "", member_count: 1, archived: true },
+  ];
+  const members = [
+    { handle: "alice", name: "Alice Liddell", role: "owner", kind: "human", agent: null },
+    { handle: "deploybot", name: null, role: "bot", kind: "bot", agent: "deploy/1" },
+  ];
+  const commands = [{
+    name: "deploy", description: "Deploy the app", usage: "<staging|prod> [force]", channel: null,
+    args: {
+      type: "object" as const,
+      properties: {
+        env: { type: "string" as const, enum: ["staging", "prod"], description: "Target environment" },
+        force: { type: "boolean" as const, description: "Skip checks" },
+      },
+      required: ["env"],
+    },
+  }];
   const routes: Record<string, unknown> = {
-    "/v1/chat/acme/channels": { channels: [
-      { name: "general", private: false, description: "Company-wide news", topic_line: "Be kind", member_count: 12, archived: false },
-      { name: "old", private: false, description: "", topic_line: "", member_count: 1, archived: true },
-    ] },
-    "/v1/chat/acme/members": { members: [{ handle: "alice", name: "Alice Liddell", role: "owner", kind: "human", agent: null }, { handle: "deploybot", name: null, role: "bot", kind: "bot", agent: "deploy/1" }] },
+    "/v1/chat/acme/channels": { channels },
+    "/v1/chat/acme/members": { members },
     "/v1/chat/acme/emoji": { emoji: [{ name: "partyparrot", url: "https://cdn.test/pp.gif", type: "image/gif" }] },
+    "/v1/chat/acme/commands": { commands, system: SYSTEM_COMMANDS },
   };
   const server = createServer((req, res) => {
     seen.push(`${req.method} ${req.url} ${req.headers.authorization}`);
     const u = new URL(req.url!, "http://x");
     let body = routes[u.pathname];
     if (u.pathname === "/v1/chat/acme/complete") {
-      const q = u.searchParams.get("q")!;
-      body = q.startsWith("#") ? { kind: "channel", items: [{ label: "#general", insert: "#general", detail: "12 members", description: "Company-wide news" }] }
-        : q.startsWith("/") ? { kind: "command", items: [{ label: "/deploy", insert: "/deploy ", detail: "/deploy <staging|prod>" }] }
-        : { kind: "mention", items: [{ label: "@alice", insert: "@alice", detail: "Alice Liddell" }] };
+      const text = u.searchParams.get("text") ?? u.searchParams.get("q") ?? "";
+      const offset = u.searchParams.get("offset") === null ? text.length : Number(u.searchParams.get("offset"));
+      const at = completionAt(text, offset);
+      if (at?.kind === "command_arg") {
+        const items = completeCommandArgs(at, { commands, channels, members }).map(({ label, insert, detail, description, url }) => ({ label, insert, detail, description, url }));
+        body = { kind: "command_arg", query: at.query, start: at.start, end: at.end, items };
+      } else {
+        body = text.startsWith("#") ? { kind: "channel", items: [{ label: "#general", insert: "#general", detail: "12 members", description: "Company-wide news" }] }
+          : text.startsWith("/") ? { kind: "command", items: [{ label: "/deploy", insert: "/deploy ", detail: "/deploy <staging|prod> [force]" }] }
+          : { kind: "mention", items: [{ label: "@alice", insert: "@alice", detail: "Alice Liddell" }] };
+      }
     }
     res.writeHead(body ? 200 : 404, { "content-type": "application/json" });
     res.end(JSON.stringify(body ?? { error: "not_found" }));
@@ -52,7 +77,7 @@ beforeAll(async () => {
   conn.listen();
   const init = await conn.sendRequest("initialize", { processId: process.pid, rootUri: null, capabilities: {} }) as { capabilities: Record<string, unknown>; serverInfo: { name: string } };
   expect(init.serverInfo.name).toBe("subetha-chat-lsp");
-  expect(init.capabilities).toMatchObject({ completionProvider: { triggerCharacters: ["@", "#", ":", "/"] }, hoverProvider: true, documentLinkProvider: {} });
+  expect(init.capabilities).toMatchObject({ completionProvider: { triggerCharacters: ["@", "#", ":", "/", " ", "="] }, signatureHelpProvider: { triggerCharacters: [" "] }, hoverProvider: true, documentLinkProvider: {} });
   await conn.sendNotification("initialized", {});
 }, 30_000);
 
@@ -114,5 +139,31 @@ describe("subetha-chat-lsp", () => {
     diagnostics.delete(uri);
     await conn.sendNotification("textDocument/didChange", { textDocument: { uri, version: 2 }, contentChanges: [{ text: "All fine, @alice in #general :tada:" }] });
     expect(await waitFor(() => diagnostics.get(uri))).toEqual([]);
+  });
+
+  it("completes /command arguments, gives signature help and hovers commands", async () => {
+    const cmdUri = "file:///tmp/command.subetha.md";
+    await open(cmdUri, "/deploy env=st force=true");
+    // Named argument value completion replaces only the value after `=`.
+    const vals = await conn.sendRequest("textDocument/completion", { textDocument: { uri: cmdUri }, position: { line: 0, character: 14 } }) as { label: string; textEdit: { range: { start: { character: number }; end: { character: number } }; newText: string }; documentation?: { value: string } }[];
+    expect(vals).toMatchObject([{ label: "staging", textEdit: { newText: "staging", range: { start: { character: 12 }, end: { character: 14 } } }, documentation: { value: "Target environment" } }]);
+    // Signature help highlights the active parameter (`env` at col 14, `force` at col 22).
+    const sigEnv = await conn.sendRequest("textDocument/signatureHelp", { textDocument: { uri: cmdUri }, position: { line: 0, character: 14 } }) as { signatures: { label: string; parameters: { label: [number, number] }[] }[]; activeParameter?: number };
+    expect(sigEnv.signatures[0]!.label).toBe("/deploy <staging|prod> [force]");
+    expect(sigEnv.activeParameter).toBe(0);
+    const sigForce = await conn.sendRequest("textDocument/signatureHelp", { textDocument: { uri: cmdUri }, position: { line: 0, character: 22 } }) as { activeParameter?: number };
+    expect(sigForce.activeParameter).toBe(1);
+    // Hover on `/deploy` and on `force`.
+    const hover = async (character: number) => ((await conn.sendRequest("textDocument/hover", { textDocument: { uri: cmdUri }, position: { line: 0, character } })) as { contents: { value: string } } | null)?.contents.value;
+    expect(await hover(2)).toContain("**/deploy** `<staging|prod> [force]`");
+    expect(await hover(17)).toBe("**force** · boolean\n\nSkip checks");
+    // Positional completion skips arguments already given by name.
+    await conn.sendNotification("textDocument/didChange", { textDocument: { uri: cmdUri, version: 2 }, contentChanges: [{ text: "/deploy force=true " }] });
+    const pos = await conn.sendRequest("textDocument/completion", { textDocument: { uri: cmdUri }, position: { line: 0, character: 19 } }) as { label: string; textEdit: { newText: string } }[];
+    expect(pos.map((i) => i.textEdit.newText)).toEqual(["staging", "prod", "env="]);
+    // Built-in commands complete channels/members too.
+    await conn.sendNotification("textDocument/didChange", { textDocument: { uri: cmdUri, version: 3 }, contentChanges: [{ text: "/join " }] });
+    const join = await conn.sendRequest("textDocument/completion", { textDocument: { uri: cmdUri }, position: { line: 0, character: 6 } }) as { textEdit: { newText: string } }[];
+    expect(join.map((i) => i.textEdit.newText)).toEqual(["#general"]);
   });
 });

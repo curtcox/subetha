@@ -4599,11 +4599,11 @@ paths:
     get:
       tags: [chat]
       operationId: chatComplete
-      summary: Complete a mention, channel, emoji or command
+      summary: Complete a mention, channel, emoji, command or command argument
       description: |
-        For editors and the language server (spec/chat.md §9.3). `q` is the token so far (`#gen`,
-        `@al`, `:tad`, `/dep`, `#@other/gen`); or `text` and `offset` find the token at a position in
-        a draft (nothing inside code).
+        For editors and the language server (spec/chat.md §9.3). `q` is the token or command line so
+        far (`#gen`, `@al`, `:tad`, `/dep`, `/deploy env=st`, `#@other/gen`); or `text` and `offset`
+        find the token at a position in a draft (nothing inside code).
       parameters:
         - { name: q, in: query, required: false, schema: { type: string } }
         - { name: text, in: query, required: false, schema: { type: string, maxLength: 20000 } }
@@ -4617,7 +4617,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  kind: { type: [string, "null"], enum: [mention, channel, emoji, command, null] }
+                  kind: { type: [string, "null"], enum: [mention, channel, emoji, command, command_arg, null] }
                   query: { type: string }
                   start: { type: integer }
                   end: { type: integer }
