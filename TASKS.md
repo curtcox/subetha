@@ -50,7 +50,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] App features listed in CHAT_PLAN.md §9, "App" ^chat-app
   - [ ] A screen-reader pass by a person ^chat-screen-reader needs:review who:curt
   - [ ] Server features listed in CHAT_PLAN.md §9, "Server" ^chat-server
-    - [/] Notifications for edits (newly added mentions) and reactions (to target author) ^chat-server-notify-edit-react who:claude
+    - [x] Notifications for edits (newly added mentions) and reactions (to target author) ^chat-server-notify-edit-react who:claude done:2026-12-13
+      Added inbox notifications for newly added mentions on message edits (without double-notifying existing mentions) and reaction notifications to target message authors (respecting room mute/ignore levels and ignoring self-reactions); updated spec/tools.json and verified with chat-attention.test.ts (7/7) and mcp-catalog.test.ts (3/3).
     - [ ] Natural-language reminder times and reminders to channels (reminders_to_channel) ^chat-server-reminders who:claude
     - [ ] World-readable channels (public_read) and anonymous feeds ^chat-server-public-read who:claude
     - [ ] Presigned direct uploads for large video (large_media) ^chat-server-large-media who:claude

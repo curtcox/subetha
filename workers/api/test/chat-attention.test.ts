@@ -272,4 +272,43 @@ describe("chat reminders and scheduled posts", () => {
     // The scheduled post mentioned the owner, who is notified as for any post.
     await until(async () => expect((await room(owner.token, "att6", "general")).mentions).toBe(1));
   });
+
+  it("notifies newly mentioned members on edits, and notifies target authors on reactions", async () => {
+    const { owner, bob, code } = await workspace("att7");
+    const carol = await bootstrap("att7-carol", 5);
+    expect((await call(carol.token, "POST", "/v1/chat/att7/join", { code, handle: "carol" })).status).toBe(201);
+    // Prime inboxes so polling works immediately.
+    await call(bob.token, "GET", "/v1/chat/att7/me/unreads");
+    await call(carol.token, "GET", "/v1/chat/att7/me/unreads");
+    await call(owner.token, "GET", "/v1/chat/att7/me/unreads");
+
+    // Owner posts mentioning only @bob.
+    const msg = await post(owner.token, "att7", "channels/general", "hi @bob");
+    await until(async () => expect((await poll(bob.token, "@att7/m-bob_inbox")).messages.filter((m) => m.chat?.reason === "mention")).toHaveLength(1));
+    expect((await poll(carol.token, "@att7/m-carol_inbox")).messages.filter((m) => m.chat?.reason === "mention")).toHaveLength(0);
+
+    // Owner edits the message to also mention @carol: Carol is notified, Bob is NOT double-notified.
+    expect((await call(owner.token, "PATCH", `/v1/chat/att7/channels/general/messages/${msg}`, { message: "hi @bob and @carol" })).status).toBe(200);
+    await until(async () => expect((await poll(carol.token, "@att7/m-carol_inbox")).messages.filter((m) => m.chat?.reason === "mention")).toHaveLength(1));
+    const carolNotif = (await poll(carol.token, "@att7/m-carol_inbox")).messages.find((m) => m.chat?.reason === "mention")!;
+    expect(carolNotif).toMatchObject({ title: "@att7 mentioned you in #general", chat: { target: msg, reason: "mention" } });
+    expect((await poll(bob.token, "@att7/m-bob_inbox")).messages.filter((m) => m.chat?.reason === "mention")).toHaveLength(1);
+
+    // Bob reacts to Owner's message: Owner receives a reaction notification; Owner's self-reaction does not notify.
+    expect((await call(owner.token, "PUT", `/v1/chat/att7/channels/general/messages/${msg}/reactions/${encodeURIComponent(":wave:")}`)).status).toBe(200);
+    expect((await call(bob.token, "PUT", `/v1/chat/att7/channels/general/messages/${msg}/reactions/${encodeURIComponent(":tada:")}`)).status).toBe(200);
+    await until(async () => expect((await poll(owner.token, "@att7/m-att7_inbox")).messages.filter((m) => m.chat?.reason === "reaction")).toHaveLength(1));
+    const reactNotif = (await poll(owner.token, "@att7/m-att7_inbox")).messages.find((m) => m.chat?.reason === "reaction")!;
+    expect(reactNotif).toMatchObject({
+      title: "@bob reacted :tada: to your message in #general",
+      priority: 2,
+      chat: { reason: "reaction", target: msg, by: "bob", emoji: ":tada:" },
+    });
+
+    // A muted room suppresses reaction notifications.
+    expect((await call(owner.token, "PUT", "/v1/chat/att7/channels/general/level", { level: "mute" })).status).toBe(200);
+    expect((await call(carol.token, "PUT", `/v1/chat/att7/channels/general/messages/${msg}/reactions/${encodeURIComponent(":fire:")}`)).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 50));
+    expect((await poll(owner.token, "@att7/m-att7_inbox")).messages.filter((m) => m.chat?.reason === "reaction")).toHaveLength(1);
+  });
 });

@@ -26,9 +26,9 @@ export type Level = (typeof LEVELS)[number];
 
 /** Why a member is notified, strongest first; a message notifies each member once, for the strongest. */
 export const REASONS = ["dm", "mention", "channel", "thread"] as const;
-export type Reason = (typeof REASONS)[number] | "reminder" | "scheduled";
+export type Reason = (typeof REASONS)[number] | "reminder" | "scheduled" | "reaction";
 /** Mentions, DMs and reminders are priority 4 (high), so inbox subscriptions can escalate them on their own. */
-export const REASON_PRIORITY: Record<Reason, number> = { dm: 4, mention: 4, reminder: 4, channel: 3, thread: 3, scheduled: 3 };
+export const REASON_PRIORITY: Record<Reason, number> = { dm: 4, mention: 4, reminder: 4, channel: 3, thread: 3, scheduled: 3, reaction: 2 };
 
 /** Notifications and activity older than the rooms' retention are pruned. */
 export const ATTENTION_KEEP_S = 30 * 86400;
@@ -165,7 +165,7 @@ export function markRead(sql: SqlStorage, account: string, room: string, id: str
 const ROOM_LABEL = (room: string, dmLabel: string) => (room.startsWith("c_") ? `#${room.slice(2)}` : dmLabel);
 
 /** The title of a notification, e.g. "@bob mentioned you in #general". */
-export function notificationTitle(reason: Reason, by: string | undefined, room: string, dmLabel = "a direct message"): string {
+export function notificationTitle(reason: Reason, by: string | undefined, room: string, dmLabel = "a direct message", emoji?: string): string {
   const who = by ? `@${by}` : "Someone";
   const where = ROOM_LABEL(room, dmLabel);
   switch (reason) {
@@ -173,6 +173,7 @@ export function notificationTitle(reason: Reason, by: string | undefined, room: 
     case "mention": return `${who} mentioned you in ${where}`;
     case "channel": return `${who} notified ${where}`;
     case "thread": return `${who} replied to a thread in ${where}`;
+    case "reaction": return `${who} reacted${emoji ? ` ${emoji}` : ""} to your message in ${where}`;
     case "reminder": return "Reminder";
     case "scheduled": return `Scheduled message to ${where}`;
   }

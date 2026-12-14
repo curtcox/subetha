@@ -419,7 +419,7 @@ Tracked as parts of `^chat` in [TASKS.md](TASKS.md); the lists below are the det
   - Skin tones and an image emoji set.
   - A screen-reader pass by a person.
 - **Server:**
-  - Notifications for edits and reactions.
+  - *(Done: notifications for edits and reactions.)*
   - Natural-language reminder times, and reminders to channels (`reminders_to_channel`).
   - World-readable channels (`public_read`) and their anonymous feeds.
   - Presigned direct uploads for large video (`large_media`).

@@ -1222,6 +1222,7 @@
                 "dm",
                 "channel",
                 "thread",
+                "reaction",
                 "reminder",
                 "response"
               ]

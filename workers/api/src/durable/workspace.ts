@@ -29,7 +29,7 @@ import {
   type CommandRow, type CommandView, type ResolvedCommand,
 } from "./workspace-commands.ts";
 import {
-  ATTENTION_SCHEMA, ATTENTION_TABLES, LEVELS, MAX_AHEAD_S, MAX_REMINDERS, MAX_SCHEDULED, REASON_PRIORITY, autoFollow, isFollowing, logActivity, markRead,
+  ATTENTION_SCHEMA, ATTENTION_TABLES, LEVELS, MAX_AHEAD_S, MAX_REMINDERS, MAX_SCHEDULED, REASON_PRIORITY, autoFollow, isFollowing, levelOf, logActivity, markRead,
   messageUrl, nextDue, notificationTitle, recipients, remindersIcs, setFollow, unreadFor,
   type Level, type Reason, type ReminderView, type RoomUnread, type ScheduledView,
 } from "./workspace-attention.ts";
@@ -1853,19 +1853,19 @@ export class WorkspaceDO extends DurableObject<Env> {
   }
 
   /** Publishes one notification and records it for unread counts and ack-on-read. */
-  private async notify(m: MemberRecord, n: { reason: Reason; room: string; message_id: string; thread?: string; by?: string; text: string }, paid: boolean) {
+  private async notify(m: MemberRecord, n: { reason: Reason; room: string; message_id: string; event_id?: string; thread?: string; by?: string; emoji?: string; text: string }, paid: boolean) {
     const r = this.room(n.room);
     if (!r) return;
     const ws = this.info().workspace;
     const id = await this.publishToInbox(m, {
-      title: notificationTitle(n.reason, n.by, n.room),
+      title: notificationTitle(n.reason, n.by, n.room, "a direct message", n.emoji),
       message: n.text || "(no text)",
       content_type: "text/plain",
       priority: REASON_PRIORITY[n.reason],
       tags: ["chat", n.reason],
       click: messageUrl(this.env.BASE_URL, ws, n.room, n.message_id, n.thread),
-      chat: { v: 1, kind: "notify", reason: n.reason, room: n.room, target: n.message_id, ...(n.thread ? { thread: n.thread } : {}), ...(n.by ? { by: n.by } : {}) },
-    }, `n:${n.message_id}:${m.account}`, paid);
+      chat: { v: 1, kind: "notify", reason: n.reason, room: n.room, target: n.message_id, ...(n.thread ? { thread: n.thread } : {}), ...(n.by ? { by: n.by } : {}), ...(n.emoji ? { emoji: n.emoji } : {}) },
+    }, `n:${n.event_id ?? n.message_id}:${m.account}`, paid);
     if (id) this.sql.exec("INSERT OR IGNORE INTO notifications (account, inbox_id, room, message_id, thread, reason, time) VALUES (?, ?, ?, ?, ?, ?, ?)",
       m.account, id, n.room, n.message_id, n.thread ?? null, n.reason, Math.floor(Date.now() / 1000));
   }
@@ -1888,6 +1888,73 @@ export class WorkspaceDO extends DurableObject<Env> {
     const r = this.room(a.room);
     if (!r) return;
     logActivity(this.sql, a);
+    if (a.kind === "react") {
+      if (!a.targetAuthor || a.targetAuthor === a.author) return;
+      const access = this.access(r);
+      if (!access.members[a.targetAuthor]) return;
+      if (levelOf(this.sql, a.targetAuthor, a.room) !== "follow") return;
+      const m = this.member(a.targetAuthor);
+      if (!m) return;
+      const snap = access.policy!;
+      const layers = layersOf(await this.opLayer(), snap);
+      const paid = verdict("paid_escalation", layers, snap, a.targetAuthor).ok;
+      try {
+        await this.notify(m, {
+          reason: "reaction", room: a.room, message_id: a.target ?? a.id, event_id: a.id,
+          ...(a.thread ? { thread: a.thread } : {}), ...(a.handle ? { by: a.handle } : {}), ...(a.emoji ? { emoji: a.emoji } : {}), text: a.text,
+        }, paid);
+      } catch (e) {
+        console.error("chat react notify", a.room, a.targetAuthor, e);
+      }
+      return;
+    }
+    if (a.kind === "edit") {
+      if (!a.mentions.length) return;
+      const access = this.access(r);
+      const accountOf = (h: string) => this.sql.exec<{ account: string }>("SELECT account FROM members WHERE handle = ?", h).toArray()[0]?.account ?? null;
+      const joined = this.sql.exec<{ account: string }>("SELECT account FROM room_members WHERE room = ?", a.room).toArray().map((x) => x.account);
+      const out = new Map<string, Reason>();
+      const keywords: string[] = a.mentions.filter((h) => h === "here" || h === "channel" || h === "everyone");
+      for (const h of a.mentions) {
+        if (keywords.includes(h)) continue;
+        const acct = accountOf(h);
+        if (acct && acct !== a.author && access.members[acct]) out.set(acct, "mention");
+      }
+      if (keywords.length && r.kind === "channel") {
+        for (const acct of joined) if (acct !== a.author && access.members[acct] && !out.has(acct)) out.set(acct, "channel");
+      }
+      if (a.thread) {
+        const newlyMentioned = [...out.entries()].filter(([, reason]) => reason === "mention").map(([acct]) => acct);
+        if (newlyMentioned.length) autoFollow(this.sql, a.room, a.thread, newlyMentioned);
+      }
+      const snap = access.policy!;
+      const layers = layersOf(await this.opLayer(), snap);
+      const broad = a.mentions.some((x) => x === "channel" || x === "everyone") ? "mention_channel" : "mention_here";
+      const sendTo: { account: string; reason: Reason }[] = [];
+      for (const [account, reason] of out) {
+        const level = levelOf(this.sql, account, a.room);
+        if (level === "ignore") continue;
+        if (level === "mute" && reason !== "mention") continue;
+        if (reason === "channel" && !verdict(broad, layers, snap, account).ok) continue;
+        sendTo.push({ account, reason });
+      }
+      for (let i = 0; i < sendTo.length; i += 16) {
+        await Promise.all(sendTo.slice(i, i + 16).map(async ({ account, reason }) => {
+          const m = this.member(account);
+          if (!m) return;
+          try {
+            const paid = verdict("paid_escalation", layers, snap, account).ok;
+            await this.notify(m, {
+              reason, room: a.room, message_id: a.target ?? a.id, event_id: a.id,
+              ...(a.thread ? { thread: a.thread } : {}), ...(a.handle ? { by: a.handle } : {}), text: a.text,
+            }, paid);
+          } catch (e) {
+            console.error("chat edit notify", a.room, account, e);
+          }
+        }));
+      }
+      return;
+    }
     if (a.kind !== "post" && a.kind !== "reply") return;
     await this.queueOutgoing(a, r).catch((e) => console.error("chat outgoing webhooks", a.room, e));
     const root = a.kind === "reply" && a.thread ? a.thread : a.id;

@@ -104,6 +104,9 @@ export interface ChatActivity {
   content_type?: string;
   /** Mechanisms the message turned off for itself. */
   deny?: string[];
+  /** For react events: the target message's author account and the reaction emoji. */
+  targetAuthor?: string | null;
+  emoji?: string;
 }
 
 /** A response stored on a command topic, handed to the workspace to deliver (spec/chat.md §3.5). */

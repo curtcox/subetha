@@ -536,23 +536,39 @@ export class TopicDO extends DurableObject<Env> {
     }
   }
 
-  /** Tells the room's workspace about a stored post, reply or delete; failures are only logged. */
-  private async reportActivity(meta: TopicMeta, env: Envelope, id: string, time: number) {
+  /** Tells the room's workspace about a stored post, reply, edit, reaction or delete; failures are only logged. */
+  private async reportActivity(
+    meta: TopicMeta,
+    env: Envelope,
+    id: string,
+    time: number,
+    extra: { mentions?: string[]; targetAuthor?: string | null; targetThread?: string; targetText?: string } = {},
+  ) {
     try {
       const ws = meta.policy.chat!.workspace.replace(/^@/, "");
       const c = env.chat!;
       const from = env.from as { account?: string; handle?: string } | undefined;
       let text = "";
-      if (env.enc !== undefined) text = "(encrypted message)";
-      else if (typeof env.message === "string") text = env.content_type === "text/plain" ? env.message : toPlainText(parse(env.message));
+      const emoji = c.kind === "react" ? (typeof env.message === "string" ? env.message : (typeof c.emoji === "string" ? c.emoji : "")) : "";
+      if (c.kind === "react") {
+        text = extra.targetText ? `${emoji} on "${extra.targetText}"`.trim() : emoji;
+      } else if (env.enc !== undefined) {
+        text = "(encrypted message)";
+      } else if (typeof env.message === "string") {
+        text = env.content_type === "text/plain" ? env.message : toPlainText(parse(env.message));
+      }
       if (!text && Array.isArray(env.attachments)) text = env.attachments.map((a) => `[${(a as { name?: string }).name ?? "file"}]`).join(" ");
+      const thread = c.thread ? c.thread.toUpperCase() : extra.targetThread;
       const a: ChatActivity = {
         room: meta.name.slice(meta.name.indexOf("/") + 1), id, kind: c.kind, time,
-        ...(c.thread ? { thread: c.thread.toUpperCase() } : {}), ...(c.broadcast ? { broadcast: true } : {}), ...(c.target ? { target: c.target.toUpperCase() } : {}),
+        ...(thread ? { thread } : {}), ...(c.broadcast ? { broadcast: true } : {}), ...(c.target ? { target: c.target.toUpperCase() } : {}),
         author: from?.account ?? null, ...(from?.handle ? { handle: from.handle } : {}),
-        mentions: Array.isArray(c.mentions) ? c.mentions : [], text: [...text].length > 500 ? [...text].slice(0, 499).join("") + "…" : text,
+        mentions: extra.mentions ?? (Array.isArray(c.mentions) ? c.mentions : []),
+        text: [...text].length > 500 ? [...text].slice(0, 499).join("") + "…" : text,
         ...((c.kind === "post" || c.kind === "reply") && env.enc === undefined && typeof env.message === "string" ? { message: env.message, content_type: env.content_type ?? "text/plain" } : {}),
         ...(Array.isArray(c.deny) && c.deny.length ? { deny: c.deny } : {}),
+        ...(extra.targetAuthor !== undefined ? { targetAuthor: extra.targetAuthor } : {}),
+        ...(emoji ? { emoji } : {}),
       };
       const stub = this.env.WORKSPACE.get(this.env.WORKSPACE.idFromName(ws)) as unknown as { onChatEvent(a: ChatActivity): Promise<unknown> };
       await stub.onChatEvent(a);
@@ -873,6 +889,26 @@ export class TopicDO extends DurableObject<Env> {
     // Store and fan out (store canonical uppercase id for case-insensitive dedupe/traces/since while preserving env.id verbatim in json).
     const json = JSON.stringify(env);
     let purged: string[] = [];
+    // Snapshot target message metadata before applying edit/react so we can notify newly added
+    // mentions on edits and notify target authors on reactions.
+    let activityExtra: { mentions?: string[]; targetAuthor?: string | null; targetThread?: string; targetText?: string } | undefined;
+    if (chat && !commandTopic && (env.chat?.kind === "edit" || env.chat?.kind === "react") && env.chat.target) {
+      const targetMsg = chatMessage(this.sql, meta.name, env.chat.target.toUpperCase());
+      if (targetMsg) {
+        if (env.chat.kind === "edit") {
+          const prev = new Set(targetMsg.mentions ?? []);
+          const added = (Array.isArray(env.chat.mentions) ? env.chat.mentions : []).filter((m) => !prev.has(m));
+          activityExtra = { mentions: added, ...(targetMsg.thread ? { targetThread: targetMsg.thread } : {}) };
+        } else {
+          const targetAuthor = (targetMsg.from as { account?: string } | undefined)?.account ?? null;
+          let targetText = "";
+          if (targetMsg.enc !== undefined) targetText = "(encrypted message)";
+          else if (typeof targetMsg.message === "string") targetText = targetMsg.content_type === "text/plain" ? targetMsg.message : toPlainText(parse(targetMsg.message));
+          if ([...targetText].length > 120) targetText = [...targetText].slice(0, 119).join("") + "…";
+          activityExtra = { targetAuthor, ...(targetMsg.thread ? { targetThread: targetMsg.thread } : {}), ...(targetText ? { targetText } : {}) };
+        }
+      }
+    }
     this.ctx.storage.transactionSync(() => {
       this.sql.exec("INSERT INTO messages (id, time, expires, json) VALUES (?, ?, ?, ?)", idKey, time, storeUntil, json);
       if (chat) {
@@ -887,7 +923,15 @@ export class TopicDO extends DurableObject<Env> {
     if (chat && pendingSearch(this.sql)) this.ctx.waitUntil(this.flushSearch());
     if (chat && env.chat?.kind === "delete" && purged.length && archivedRow(this.sql, purged[0])) this.ctx.waitUntil(this.archive.purgeDeleted(this.ctx.storage).catch((e) => console.error("chat archive purge", e)));
     // Unreads, thread follows and notifications are the workspace's (spec/chat.md §8).
-    if (chat && !commandTopic && env.chat && ["post", "reply", "system", "delete"].includes(env.chat.kind)) this.ctx.waitUntil(this.reportActivity(meta, env, idKey, time));
+    if (chat && !commandTopic && env.chat) {
+      const k = env.chat.kind;
+      const fromAcct = (env.from as { account?: string } | undefined)?.account ?? null;
+      const shouldReport =
+        ["post", "reply", "system", "delete"].includes(k) ||
+        (k === "edit" && (activityExtra?.mentions?.length ?? 0) > 0) ||
+        (k === "react" && !!activityExtra?.targetAuthor && activityExtra.targetAuthor !== fromAcct);
+      if (shouldReport) this.ctx.waitUntil(this.reportActivity(meta, env, idKey, time, activityExtra));
+    }
     // A response goes on to the person who ran the command, or to the room (the workspace posts it).
     if (commandTopic && env.chat?.kind === "response" && !input.dryRun) this.ctx.waitUntil(this.routeResponse(meta, env, idKey));
 

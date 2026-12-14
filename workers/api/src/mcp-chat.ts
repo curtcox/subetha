@@ -198,7 +198,7 @@ export const CHAT_TOOLS = [
     description: "Long-poll your chat inbox: wait up to timeout_s seconds for the next @mention or direct message (or the reasons given), and return it with the message itself and where to reply. Pass the last notification's id as since so none are missed.",
     inputSchema: { type: "object", required: ["workspace"], properties: {
       workspace, since: { type: "string", description: "A notification id from an earlier call (default: from now)" },
-      reasons: { type: "array", items: { enum: ["mention", "dm", "channel", "thread", "reminder", "response"] }, default: ["mention", "dm"] },
+      reasons: { type: "array", items: { enum: ["mention", "dm", "channel", "thread", "reaction", "reminder", "response"] }, default: ["mention", "dm"] },
       timeout_s: { type: "integer", minimum: 1, maximum: 3600, default: 25, description: "Up to 50, or up to 3600 for clients with the MCP tasks extension (the wait becomes a task)" },
     } },
   },
