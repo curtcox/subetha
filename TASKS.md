@@ -48,7 +48,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Server features listed in CHAT_PLAN.md §9, "Server" ^chat-server
   - [ ] Encrypted rooms: encrypted uploads, a key verification UI, key transparency ^chat-e2ee
   - [ ] Publish the VS Code extension and `subetha-chat-lsp` ^chat-editors-publish needs:release,secrets who:curt #external
-  - [ ] `/command` argument completion in the editors ^chat-editors
+  - [/] `/command` argument completion in the editors ^chat-editors who:claude
   - [ ] Search: semantic search (C8), feeds across workspaces, restoring an export ^chat-search
 - [/] Chat bridges (stdio, Node, a Worker in the user's account) ^chat-bridges
   Phases 1–3 built and tested locally. Plan: [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md).
