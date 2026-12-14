@@ -48,6 +48,8 @@ export interface PriceTable {
   generated_from: string;
   currency: string;
   min_margin: number;
+  /** Fraction of customer spend kept after platform/payment fees (PRINCIPLES.md §4.2.1; 1 until repriced). */
+  kept_factor: number;
   tiers: { id: string; min_topups_usd: number; markup_factor: number }[];
   topup: { min_usd_micros: number; max_usd_micros: number; fee_percent: number; fee_fixed_usd_micros: number };
   skus: Record<string, SkuPrice>;
@@ -68,11 +70,13 @@ export function generatePrices(costs: CostsFile, source = "pricing/costs.yaml"):
   const violations: string[] = [];
   const skus: Record<string, SkuPrice> = {};
   const { min_margin } = costs.policy;
+  const keptFactor = costs.policy.kept_factor ?? 1;
   const operator = typeof costs.operator === "string" ? costs.operator.trim() : "";
   const platform = typeof costs.platform === "string" ? costs.platform.trim() : "";
   if (!operator) violations.push("operator label must be a non-empty string");
   if (!platform) violations.push("platform label must be a non-empty string");
   if (!(min_margin > 0 && min_margin < 1)) violations.push(`policy.min_margin must be in (0,1), got ${min_margin}`);
+  if (!(keptFactor > 0 && keptFactor <= 1)) violations.push(`policy.kept_factor must be in (0,1], got ${keptFactor}`);
 
   for (const [id, sku] of Object.entries(costs.skus)) {
     const costUsd = Object.values(sku.components).reduce((a, b) => a + b, 0);
@@ -87,9 +91,10 @@ export function generatePrices(costs: CostsFile, source = "pricing/costs.yaml"):
       let p = cost * (1 + markup * tier.markup_factor) + usdToNanosCeil(sku.floor_usd);
       p = sku.charge === "action" ? Math.ceil(p / 1000) * 1000 : Math.ceil(p);
       price_nanos[tier.id] = p;
-      const m = (p - cost) / p;
+      const kept = keptFactor * p;
+      const m = kept > 0 ? (kept - cost) / kept : -1;
       margin[tier.id] = Math.round(m * 10000) / 10000;
-      if (!(p > cost)) violations.push(`${id}@${tier.id}: price ${p} ≤ cost ${cost}`);
+      if (!(kept > cost)) violations.push(`${id}@${tier.id}: kept revenue ${kept} ≤ cost ${cost}`);
       if (m < min_margin) violations.push(`${id}@${tier.id}: margin ${(m * 100).toFixed(2)}% < ${(min_margin * 100).toFixed(0)}%`);
     }
     // Tiers must be monotone: a bigger tier never pays more.
@@ -128,6 +133,7 @@ export function generatePrices(costs: CostsFile, source = "pricing/costs.yaml"):
     generated_from: source,
     currency: costs.policy.currency,
     min_margin,
+    kept_factor: keptFactor,
     tiers: costs.tiers.map(({ id, min_topups_usd, markup_factor }) => ({ id, min_topups_usd, markup_factor })),
     topup: {
       min_usd_micros: Math.round(t.min_usd * 1e6),

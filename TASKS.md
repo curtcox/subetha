@@ -117,7 +117,8 @@ its deviation from AGENTS.md in the same commit.
 
 - [ ] Apply `k` in the price generator and live international prices; reprice the SKUs and tiers under 15% ^apply-k needs:decide who:curt
   §4.2.1, §4.2.3. `pricing/src/generate.ts` measures `(p − cost)/p` without `k`; with k = 0.92, 12 SKU-tier pairs fall under 15%.
-  - [/] Apply `k` in `generate.ts` and `livePriceMicros` who:claude
+  - [x] Apply `k` in `generate.ts` and `livePriceMicros` who:claude done:2026-12-13
+    Plumbed policy.kept_factor (k) through generatePrices, PriceTable, and livePriceMicros, enforcing (k*p - cost)/(k*p) >= min_margin; defaults to 1 until pricing/costs.yaml sets kept_factor: 0.92 and reprices the 12 failing SKU-tier pairs (^apply-k). Verified with pricing/test/pricing.test.ts (20/20).
 - [ ] Warn in CI above the 50% ceiling; list the SKUs over it with reasons, or lower them ^sku-ceiling needs:decide who:curt
   §4.2.2. 100 of 147 SKU-tier pairs are above 50% on kept revenue.
   - [x] CI warning above the ceiling who:claude done:2026-12-13

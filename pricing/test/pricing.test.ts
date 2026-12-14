@@ -143,3 +143,45 @@ describe("margin ceiling warnings (PRINCIPLES.md §4.2.2)", () => {
     expect(after.length).toBe(warnings.length - committed.tiers.length);
   });
 });
+
+describe("kept revenue factor k (PRINCIPLES.md §4.2.1, §4.2.3)", () => {
+  it("rejects out-of-range policy.kept_factor", () => {
+    for (const bad of [0, -0.5, 1.01, Number.NaN]) {
+      const c = clone();
+      c.policy.kept_factor = bad;
+      expect(() => generatePrices(c)).toThrow(/kept_factor/);
+    }
+  });
+
+  it("enforces k on kept-revenue margins in generatePrices and livePriceMicros", () => {
+    const c = clone();
+    c.policy.kept_factor = 0.92;
+    try {
+      generatePrices(c);
+      expect.unreachable();
+    } catch (e) {
+      const violations = (e as PricingInvariantError).violations;
+      expect(violations.length).toBeGreaterThanOrEqual(12);
+      expect(violations.some((v) => v.startsWith("site_event@standard:"))).toBe(true);
+      expect(violations.some((v) => v.startsWith("deliver_sms_intl@volume:"))).toBe(true);
+    }
+
+    // With markups raised enough to clear 15% on kept revenue (k = 0.92), generation succeeds
+    // and livePriceMicros enforces the same kept-revenue floor.
+    const repriced = clone();
+    repriced.policy.kept_factor = 0.92;
+    for (const s of Object.values(repriced.skus)) s.markup = Math.max(s.markup ?? repriced.policy.markup, 0.6);
+    const table = generatePrices(repriced);
+    expect(table.kept_factor).toBe(0.92);
+    const intl = table.skus.deliver_sms_intl!;
+    const p = livePriceMicros(table, "deliver_sms_intl", "twilio", 0.05, "volume")!;
+    expect(p).toBeGreaterThan(0);
+    const cost = (intl.cost_nanos - intl.components_nanos.twilio! + 0.05 * 1e9) / 1000;
+    expect((0.92 * p - cost) / (0.92 * p)).toBeGreaterThanOrEqual(table.min_margin);
+
+    // A table whose live-priced SKU has thin volume markup is rejected by livePriceMicros under k = 0.92.
+    const thinTable: PriceTable = { ...committed, kept_factor: 0.92 };
+    expect(livePriceMicros(thinTable, "deliver_sms_intl", "twilio", 0.05, "volume")).toBeNull();
+    expect(livePriceMicros(thinTable, "deliver_sms_intl", "twilio", 0.05, "standard")).not.toBeNull();
+  });
+});

@@ -52,6 +52,8 @@ export function livePriceMicros(table: PriceTable, sku: SkuId, component: string
   const t = table.tiers.find((x) => x.id === tier) ?? table.tiers[0]!;
   const cost = s.cost_nanos - (s.components_nanos[component] ?? 0) + Math.ceil(Math.round(providerUsd * 1e12) / 1000);
   const p = Math.ceil((cost * (1 + s.markup * t.markup_factor) + s.floor_nanos) / 1000) * 1000;
-  if (!(p > cost) || (p - cost) / p < table.min_margin) return null;
+  const k = table.kept_factor ?? 1;
+  const kept = k * p;
+  if (!(kept > cost) || (kept - cost) / kept < table.min_margin) return null;
   return p / 1000;
 }
