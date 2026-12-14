@@ -127,7 +127,10 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
 - [/] Launch hardening ^launch
   Done: rate limits, status page, nightly backups and restore script, security review, legal drafts.
   - [ ] Load tests ^load-tests
+    - [/] Load-test runner SLO gates, WS/JSON transports, chat mode, and unit tests ^load-tests-harness who:claude
+    - [ ] Run load tests against staging and record baseline numbers ^load-tests-staging who:curt needs:ops
   - [ ] Abuse tuning ^abuse-tuning
+    - [ ] Tune RL_AUTH/RL_ANON and CHAT_* abuse limits from staging/live telemetry ^abuse-tuning-ops who:curt needs:ops,decide
   - [ ] Legal review needs:legal who:curt
   - [ ] Restore drill in staging needs:ops who:curt
 - [ ] Live acceptance in production: Google/GitHub sign-in, Clerk ↔ DBA linking, a real Stripe top-up ^live-acceptance needs:ops who:curt
