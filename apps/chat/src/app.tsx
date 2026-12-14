@@ -17,10 +17,11 @@ import { computeVirtualWindow, findNewMessagesIndex } from "./list.ts";
 import { outboxForRoom } from "./outbox.ts";
 import { routePath } from "./route.ts";
 import { addFilter, filterGroups, removeChip, searchChips } from "./search-filters.ts";
+import { t } from "./strings.ts";
 import * as S from "./store.ts";
 
 export function App() {
-  if (S.booting.value) return <div class="center muted">Loading…</div>;
+  if (S.booting.value) return <div class="center muted">{t("app.loading")}</div>;
   return (
     <>
       {S.route.value.view === "join" ? <JoinPage /> : S.me.value ? <Shell /> : <SignIn />}
@@ -35,19 +36,19 @@ export function App() {
 // ---------- sign-in ----------
 
 function SignIn() {
-  const [t, setT] = useState("");
+  const [tkn, setTkn] = useState("");
   return (
     <div class="signin">
       <div class="card">
-        <h1>SubEtha Chat</h1>
-        <p class="muted">Channels, threads and DMs on the SubEtha relay.</p>
-        <button id="consoleSignin" onClick={S.signInWithConsole}>Sign in with the console</button>
+        <h1>{t("app.name")}</h1>
+        <p class="muted">{t("signin.tagline")}</p>
+        <button id="consoleSignin" onClick={S.signInWithConsole}>{t("signin.consoleButton")}</button>
         <p class="muted small">Signs in with devicebasedauth.org or an API token there, then comes back here.</p>
-        <form onSubmit={(e) => { e.preventDefault(); void S.signIn(t); }}>
-          <label for="token">Or paste an API token</label>
+        <form onSubmit={(e) => { e.preventDefault(); void S.signIn(tkn); }}>
+          <label for="token">{t("signin.tokenLabel")}</label>
           <div class="row">
-            <input id="token" value={t} onInput={(e) => setT(e.currentTarget.value)} placeholder="se_…" autocomplete="off" />
-            <button id="tokenSignin" type="submit">Sign in</button>
+            <input id="token" value={tkn} onInput={(e) => setTkn(e.currentTarget.value)} placeholder="se_…" autocomplete="off" />
+            <button id="tokenSignin" type="submit">{t("signin.submit")}</button>
           </div>
         </form>
         <p class="muted small">Signed in to the console with Google or GitHub? Create a token under Tokens there (scopes <code>publish</code> and <code>subscribe</code>) and paste it here.</p>
@@ -64,7 +65,7 @@ function Shell() {
   const showThread = !!S.thread.value;
   return (
     <div class={`shell${showThread ? " with-thread" : ""}`}>
-      <a class="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to the conversation</a>
+      <a class="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>{t("app.skipToConversation")}</a>
       <Sidebar />
       <main class="main" id="main" tabIndex={-1}>
         {r.view === "home" && S.panel.value === "search" ? <SearchPanel /> : r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "later" ? <LaterPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.panel.value === "policy" ? <PolicyPanel /> : S.panel.value === "integrations" ? <IntegrationsPanel /> : S.panel.value === "search" ? <SearchPanel /> : S.panel.value === "invite" ? <InvitePanel /> : S.panel.value === "members" ? <ChannelMembersPanel /> : S.panel.value === "settings" ? <ChannelSettingsPanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
@@ -121,22 +122,22 @@ function Sidebar() {
             </ul>
           </Section>
           <div class="side-links">
-            <button class={`link small${S.panel.value === "later" ? " on" : ""}`} id="laterBtn" onClick={() => S.openPanel(S.panel.value === "later" ? null : "later")}>🔖 Later</button>
-            <button class={`link small${S.panel.value === "reminders" ? " on" : ""}`} id="remindersBtn" onClick={() => S.openPanel(S.panel.value === "reminders" ? null : "reminders")}>⏰ Reminders</button>
-            <button class={`link small${S.panel.value === "notifications" ? " on" : ""}`} id="notificationsBtn" onClick={() => S.openPanel(S.panel.value === "notifications" ? null : "notifications")}>🔔 Notifications</button>
-            <button class={`link small${S.panel.value === "policy" ? " on" : ""}`} id="policyBtn" onClick={() => S.openPanel(S.panel.value === "policy" ? null : "policy")}>🛡 Policy</button>
-            <button class={`link small${S.panel.value === "integrations" ? " on" : ""}`} id="integrationsBtn" onClick={() => S.openPanel(S.panel.value === "integrations" ? null : "integrations")}>🔌 Integrations</button>
+            <button class={`link small${S.panel.value === "later" ? " on" : ""}`} id="laterBtn" onClick={() => S.openPanel(S.panel.value === "later" ? null : "later")}>🔖 {t("nav.later")}</button>
+            <button class={`link small${S.panel.value === "reminders" ? " on" : ""}`} id="remindersBtn" onClick={() => S.openPanel(S.panel.value === "reminders" ? null : "reminders")}>⏰ {t("nav.reminders")}</button>
+            <button class={`link small${S.panel.value === "notifications" ? " on" : ""}`} id="notificationsBtn" onClick={() => S.openPanel(S.panel.value === "notifications" ? null : "notifications")}>🔔 {t("nav.notifications")}</button>
+            <button class={`link small${S.panel.value === "policy" ? " on" : ""}`} id="policyBtn" onClick={() => S.openPanel(S.panel.value === "policy" ? null : "policy")}>🛡 {t("nav.policy")}</button>
+            <button class={`link small${S.panel.value === "integrations" ? " on" : ""}`} id="integrationsBtn" onClick={() => S.openPanel(S.panel.value === "integrations" ? null : "integrations")}>🔌 {t("nav.integrations")}</button>
           </div>
           {S.canInvite.value && (
             <div class="side-actions">
-              <button class={`secondary small${S.panel.value === "invite" ? " on" : ""}`} id="inviteBtn" onClick={() => S.openPanel(S.panel.value === "invite" ? null : "invite")}>🔗 Invite people</button>
+              <button class={`secondary small${S.panel.value === "invite" ? " on" : ""}`} id="inviteBtn" onClick={() => S.openPanel(S.panel.value === "invite" ? null : "invite")}>🔗 {t("nav.invitePeople")}</button>
             </div>
           )}
         </>
       )}
       <div class="me">
         <span title={S.me.value?.id}>{w ? `@${w.you.handle}` : S.me.value?.handle ? `@${S.me.value.handle}` : S.me.value?.id}</span>
-        <button class="link" onClick={S.signOut}>Sign out</button>
+        <button class="link" onClick={S.signOut}>{t("app.signOut")}</button>
       </div>
     </nav>
   );
@@ -264,7 +265,7 @@ function Home() {
 const bare = (ws: string) => ws.replace(/^@/, "");
 
 function NoRoom() {
-  return <div class="center muted">Pick a channel, or create one with + in the sidebar.</div>;
+  return <div class="center muted">{t("room.noRoom")}</div>;
 }
 
 // ---------- room ----------
@@ -360,8 +361,8 @@ function RoomPane() {
               draftKey={routePath({ view: "room", ws: r.ws, room: r.room })}
               onDraftChange={S.noteDraft}
               data={data}
-              label={`Message ${title}`}
-              placeholder={`Message ${title}`}
+              label={t("room.messagePlaceholder", { title })}
+              placeholder={t("room.messagePlaceholder", { title })}
               onSend={(text, attachments) => S.send(text, { attachments })}
               onUpload={encrypted ? S.uploadEncrypted : S.upload}
               {...addEmoji()}

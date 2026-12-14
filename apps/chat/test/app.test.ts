@@ -6,6 +6,7 @@ import { firstLink } from "../src/markdown.tsx";
 import { fitWithin, formatDuration, formatSize, kindOf, prepareAttachment, relayFile } from "../src/media.ts";
 import { computeVirtualWindow, findNewMessagesIndex, firstMessageOnOrAfter, parseLocalDateMs, ulidFloorForDate, ulidFloorForTime } from "../src/list.ts";
 import { addOutboxItem, isNetworkError, loadOutbox, outboxForRoom, removeOutboxItem, saveOutbox } from "../src/outbox.ts";
+import { availableLocales, EN, registerLocale, setLocale, t } from "../src/strings.ts";
 import { bumpReplies, groupsWith, merge, replace, upsert, viewOf } from "../src/messages.ts";
 import { internalRoute, parseRoute, roomTopic, routePath, withoutSearch } from "../src/route.ts";
 import { addFilter, filterGroups, removeChip, searchChips } from "../src/search-filters.ts";
@@ -350,5 +351,23 @@ describe("offline outbox (^chat-app-offline-push)", () => {
     expect(isNetworkError(new TypeError("Failed to fetch"), true)).toBe(true);
     expect(isNetworkError(Object.assign(new Error("forbidden"), { status: 403 }), true)).toBe(false);
     expect(isNetworkError(new Error("invalid message"), true)).toBe(false);
+  });
+});
+
+describe("string catalog (^chat-app-i18n)", () => {
+  it("resolves keys, interpolates placeholders, and falls back from region to language to en", () => {
+    expect(t("app.name", undefined, "en")).toBe(EN["app.name"]);
+    expect(t("room.messagePlaceholder", { title: "#general" }, "en")).toBe("Message #general");
+
+    registerLocale("es", { "app.signOut": "Cerrar sesión", "room.messagePlaceholder": "Mensaje a {title}" });
+    registerLocale("es-MX", { "app.signOut": "Salir" });
+    expect(availableLocales()).toEqual(expect.arrayContaining(["en", "es", "es-mx"]));
+    expect(t("app.signOut", undefined, "es-MX")).toBe("Salir");
+    expect(t("room.messagePlaceholder", { title: "#ops" }, "es-MX")).toBe("Mensaje a #ops");
+    expect(t("nav.later", undefined, "es-MX")).toBe("Later");
+
+    setLocale("es");
+    expect(t("app.signOut")).toBe("Cerrar sesión");
+    setLocale("en");
   });
 });
