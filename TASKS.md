@@ -119,7 +119,7 @@ its deviation from AGENTS.md in the same commit.
   - [ ] CI warning above the ceiling
 - [ ] Reserve device and endpoint rent in advance, or bill it from usage inside a hold ^rent-ahead
   §4.1.3. Rent is billed weekly in arrears (`workers/api/src/cron.ts` `meterRent`).
-- [ ] Self-serve `GET /v1/export` for the whole account; fix the privacy draft's export and retention text ^account-export
+- [/] Self-serve `GET /v1/export` for the whole account; fix the privacy draft's export and retention text ^account-export who:claude
   §3.1.1, §10.4.
 - [ ] Loss budget, Cloudflare caps and billing alerts, reserve model, books and review log ^loss-budget needs:decide,ops who:curt
   §4.3.1, §4.3.3, §4.3.4, §4.3.5. Circuit breakers cover telephony only.
