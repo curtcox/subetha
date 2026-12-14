@@ -13,3 +13,4 @@ export * from "./complete.ts";
 export * from "./search.ts";
 export * from "./e2ee.ts";
 export * from "./bridge-pairing.ts";
+export * from "./time.ts";

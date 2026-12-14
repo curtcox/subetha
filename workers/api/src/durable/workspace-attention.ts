@@ -14,7 +14,7 @@ export const ATTENTION_SCHEMA = `
   CREATE TABLE IF NOT EXISTS notifications (account TEXT NOT NULL, inbox_id TEXT NOT NULL, room TEXT NOT NULL, message_id TEXT NOT NULL, thread TEXT, reason TEXT NOT NULL, time INTEGER NOT NULL, acked INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (account, inbox_id));
   CREATE INDEX IF NOT EXISTS notifications_room ON notifications(account, room, acked);
   CREATE TABLE IF NOT EXISTS inboxes (account TEXT PRIMARY KEY, topic TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS reminders (id TEXT PRIMARY KEY, account TEXT NOT NULL, at INTEGER NOT NULL, text TEXT NOT NULL, room TEXT, message_id TEXT, created_at INTEGER NOT NULL, state TEXT NOT NULL, fired_at INTEGER, inbox_id TEXT);
+  CREATE TABLE IF NOT EXISTS reminders (id TEXT PRIMARY KEY, account TEXT NOT NULL, at INTEGER NOT NULL, text TEXT NOT NULL, room TEXT, message_id TEXT, target TEXT NOT NULL DEFAULT 'inbox', created_at INTEGER NOT NULL, state TEXT NOT NULL, fired_at INTEGER, inbox_id TEXT);
   CREATE INDEX IF NOT EXISTS reminders_due ON reminders(state, at);
   CREATE TABLE IF NOT EXISTS scheduled (id TEXT PRIMARY KEY, account TEXT NOT NULL, room TEXT NOT NULL, at INTEGER NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL, message_id TEXT, error TEXT);
   CREATE INDEX IF NOT EXISTS scheduled_due ON scheduled(state, at);`;
@@ -187,7 +187,7 @@ export function messageUrl(base: string, ws: string, room: string, id: string, t
 
 // ---------- reminders and scheduled posts ----------
 
-export interface ReminderView { id: string; at: number; text: string; room: string | null; message_id: string | null; created_at: number; state: "pending" | "fired" | "canceled"; fired_at: number | null }
+export interface ReminderView { id: string; at: number; text: string; room: string | null; message_id: string | null; target: "inbox" | "channel"; created_at: number; state: "pending" | "fired" | "canceled"; fired_at: number | null }
 export interface ScheduledView { id: string; room: string; at: number; message: string; created_at: number; state: "pending" | "sent" | "failed" | "canceled"; message_id: string | null; error: string | null }
 
 /** The next time the workspace's alarm must run: the earliest pending reminder or scheduled post. */

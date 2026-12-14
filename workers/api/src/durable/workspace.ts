@@ -3,7 +3,7 @@
 // room's topic (owned by the workspace's account, which pays fan-out, D2) and pushes an access
 // snapshot (chat/types.ts) to it whenever who may read or post there changes.
 import { DurableObject } from "cloudflare:workers";
-import { CHANNEL_NAME_RE, dmTopic, memberTopic, MENTION_KEYWORDS, parseSearchQuery, searchIsEmpty, searchPlacesIn, WORKSPACE_RE } from "@subetha/sdk/chat";
+import { CHANNEL_NAME_RE, CHAT_MARKDOWN, dmTopic, memberTopic, MENTION_KEYWORDS, parseNaturalTime, parseSearchQuery, searchIsEmpty, searchPlacesIn, WORKSPACE_RE } from "@subetha/sdk/chat";
 import { actionPriceMicros, tierFor, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { ULID_RE, ulid, type Envelope } from "@subetha/sdk/protocol";
@@ -154,6 +154,10 @@ export class WorkspaceDO extends DurableObject<Env> {
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('rooms') WHERE name = 'encryption_changed_at'").toArray().length) {
       this.sql.exec("ALTER TABLE rooms ADD COLUMN encryption_changed_at INTEGER");
       this.sql.exec("ALTER TABLE rooms ADD COLUMN encryption_changed_by TEXT");
+    }
+    // Channel reminders (reminders_to_channel).
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('reminders') WHERE name = 'target'").toArray().length) {
+      this.sql.exec("ALTER TABLE reminders ADD COLUMN target TEXT NOT NULL DEFAULT 'inbox'");
     }
   }
 
@@ -2048,8 +2052,12 @@ export class WorkspaceDO extends DurableObject<Env> {
       if (!Number.isInteger(o.in_s) || (o.in_s as number) < 0) throw rpcError("bad_request", "in_s must be a whole number of seconds ≥ 0");
       at = now + (o.in_s as number);
     } else if (typeof o.at === "number" && Number.isInteger(o.at)) at = o.at;
-    else if (typeof o.at === "string" && !Number.isNaN(Date.parse(o.at))) at = Math.floor(Date.parse(o.at) / 1000);
-    else throw rpcError("bad_request", "at (Unix seconds or an RFC 3339 time) or in_s is required");
+    else if (typeof o.at === "string") {
+      const natural = parseNaturalTime(o.at, now * 1000);
+      if (natural !== null) at = natural;
+      else if (!Number.isNaN(Date.parse(o.at))) at = Math.floor(Date.parse(o.at) / 1000);
+      else throw rpcError("bad_request", "at must be Unix seconds, an RFC 3339 time, or a natural-language time (e.g. 'tomorrow at 9am', 'in 20m')");
+    } else throw rpcError("bad_request", "at (Unix seconds, RFC 3339, or natural-language time) or in_s is required");
     if (at < now - 60) throw rpcError("bad_request", "that time has passed");
     if (at > now + MAX_AHEAD_S) throw rpcError("bad_request", "at most a year ahead");
     return Math.max(at, now);
@@ -2069,20 +2077,27 @@ export class WorkspaceDO extends DurableObject<Env> {
   }
 
   private reminderView(r: Record<string, SqlStorageValue>): ReminderView {
-    return { id: r.id as string, at: r.at as number, text: r.text as string, room: (r.room as string | null) ?? null, message_id: (r.message_id as string | null) ?? null, created_at: r.created_at as number, state: r.state as ReminderView["state"], fired_at: (r.fired_at as number | null) ?? null };
+    return { id: r.id as string, at: r.at as number, text: r.text as string, room: (r.room as string | null) ?? null, message_id: (r.message_id as string | null) ?? null, target: (r.target === "channel" ? "channel" : "inbox"), created_at: r.created_at as number, state: r.state as ReminderView["state"], fired_at: (r.fired_at as number | null) ?? null };
   }
 
-  async addReminder(actor: string, o: { at?: unknown; in_s?: unknown; text?: unknown; room?: string | null; message_id?: string | null }): Promise<RpcResult<ReminderView>> {
+  async addReminder(actor: string, o: { at?: unknown; in_s?: unknown; text?: unknown; room?: string | null; message_id?: string | null; target?: unknown }): Promise<RpcResult<ReminderView>> {
     return asResult(async () => {
       const me = this.requireMember(actor);
       const at = this.when(o);
       if (typeof o.text !== "string" || !o.text.trim() || [...o.text].length > 1000) throw rpcError("bad_request", "text must be 1–1000 characters");
+      const target: "inbox" | "channel" = o.target === undefined || o.target === "inbox" ? "inbox" : o.target === "channel" ? "channel" : (() => { throw rpcError("bad_request", "target must be inbox or channel"); })();
       if (o.room) this.readableRoom(me, o.room);
+      if (target === "channel") {
+        if (!o.room || !o.room.startsWith("c_")) throw rpcError("bad_request", "channel reminders require a channel");
+        const ch = this.room(o.room);
+        if (!ch || ch.archived) throw rpcError("conflict", "channel is archived");
+        await this.need("reminders_to_channel", actor, o.room);
+      }
       if (o.message_id && (!o.room || !ULID_RE.test(o.message_id))) throw rpcError("bad_request", "message_id needs its room");
       if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM reminders WHERE account = ? AND state = 'pending'", actor).one().n >= MAX_REMINDERS) throw rpcError("conflict", `at most ${MAX_REMINDERS} pending reminders`);
       const id = `rem_${ulid()}`;
       const now = Math.floor(Date.now() / 1000);
-      this.sql.exec("INSERT INTO reminders (id, account, at, text, room, message_id, created_at, state) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')", id, actor, at, o.text, o.room ?? null, o.message_id?.toUpperCase() ?? null, now);
+      this.sql.exec("INSERT INTO reminders (id, account, at, text, room, message_id, target, created_at, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')", id, actor, at, o.text, o.room ?? null, o.message_id?.toUpperCase() ?? null, target, now);
       await this.rearm();
       return this.reminderView(this.sql.exec("SELECT * FROM reminders WHERE id = ?", id).one());
     });
@@ -2182,8 +2197,45 @@ export class WorkspaceDO extends DurableObject<Env> {
       const m = this.member(r.account as string);
       this.sql.exec("UPDATE reminders SET state = 'fired', fired_at = ? WHERE id = ?", now, r.id);
       if (!m) continue;
+      const room = r.room as string | null, msg = r.message_id as string | null;
+      const target = r.target === "channel" ? "channel" : "inbox";
+      if (target === "channel" && room && room.startsWith("c_")) {
+        let error: string | null = null;
+        try {
+          const ch = this.room(room);
+          if (!ch || ch.archived) throw new Error("channel is archived");
+          await this.need("reminders_to_channel", m.account, room);
+          const topic = this.topicOf(room);
+          const caller: Caller = { accountId: memberAccount(m.account), member: m.account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
+          const envelope: Envelope = {
+            topic,
+            message: `Reminder: ${r.text as string}`,
+            content_type: CHAT_MARKDOWN,
+            tags: ["chat", "reminder"],
+            chat: { v: 1, kind: "post" },
+          };
+          const pub = await topicStub(this.env, topic).publish({ envelope, caller, autoCreateOwner: null, chatWorkspace: true, scheduled: true, idempotencyKey: `crem:${r.id as string}:${r.at as number}`, bodyHash: r.id as string, dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null } });
+          if (pub.ok) {
+            if (pub.value.message.id) this.sql.exec("UPDATE reminders SET inbox_id = ? WHERE id = ?", pub.value.message.id, r.id);
+          } else {
+            error = pub.error.message ?? pub.error.code;
+          }
+        } catch (e) {
+          error = e instanceof Error ? e.message : String(e);
+        }
+        if (error !== null) {
+          await this.publishToInbox(m, {
+            title: `Your channel reminder to #${room.slice(2)} wasn't posted`,
+            message: `${r.text as string} (${error})`,
+            content_type: "text/plain",
+            priority: REASON_PRIORITY.reminder,
+            tags: ["chat", "reminder", "warning"],
+            chat: { v: 1, kind: "notify", reason: "reminder", reminder: r.id as string, room },
+          }, `r:${r.id as string}:${r.at as number}`, await this.paidFor(m.account, this.room(room) ? room : null)).catch((e) => console.error("chat channel reminder notice", r.id, e));
+        }
+        continue;
+      }
       try {
-        const room = r.room as string | null, msg = r.message_id as string | null;
         const inboxId = await this.publishToInbox(m, {
           title: notificationTitle("reminder", undefined, room ?? ""), message: r.text as string, content_type: "text/plain", priority: REASON_PRIORITY.reminder, tags: ["chat", "reminder"],
           ...(room ? { click: msg ? messageUrl(this.env.BASE_URL, ws, room, msg) : `${this.env.BASE_URL}/chat/@${ws}/${room.startsWith("c_") ? room.slice(2) : `~${room.slice(2)}`}` } : {}),

@@ -713,8 +713,9 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
         text = plain ? `${[...plain].length > 200 ? [...plain].slice(0, 199).join("") + "…" : plain}` : `A message in ${where}`;
       }
     }
+    const target = b.to_channel === true ? "channel" : b.target;
     await meter(c, id, p, "scheduled_publish");
-    return c.json(unwrap(await ws(c).addReminder(id, { at: b.at, in_s: b.in_s, text, room, message_id: messageIdOf })), 201);
+    return c.json(unwrap(await ws(c).addReminder(id, { at: b.at, in_s: b.in_s, text, room, message_id: messageIdOf, ...(target !== undefined ? { target } : {}) })), 201);
   });
 
   app.patch("/v1/chat/:ws/me/reminders/:rid", async (c) => {

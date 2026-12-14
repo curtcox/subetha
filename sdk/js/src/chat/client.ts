@@ -113,7 +113,7 @@ export interface ChatRoomUnread {
   last_read: string | null; last_id: string | null;
 }
 export interface ChatUnreads { inbox: string; rooms: ChatRoomUnread[] }
-export interface ChatReminder { id: string; at: number; text: string; room: string | null; message_id: string | null; created_at: number; state: "pending" | "fired"; fired_at: number | null }
+export interface ChatReminder { id: string; at: number; text: string; room: string | null; message_id: string | null; target?: "inbox" | "channel"; created_at: number; state: "pending" | "fired" | "canceled"; fired_at: number | null }
 export interface ChatScheduled { id: string; room: string; at: number; message: string; created_at: number; state: "pending" | "sent" | "failed" | "canceled"; message_id: string | null; error: string | null }
 /** When: `at` (Unix seconds or an RFC 3339 time) or `in_s` seconds from now. */
 /** One mechanism as a member sees it in a workspace or channel (spec/chat.md §6). */
@@ -362,10 +362,10 @@ export class ChatClient {
     return this.t.request<{ thread: string; following: boolean }>(on === undefined ? "GET" : on ? "PUT" : "DELETE", `${roomPath(ws, room)}/messages/${seg(id)}/follow`);
   }
   reminders(ws: string, o: { all?: boolean } = {}) { return this.t.request<{ reminders: ChatReminder[] }>("GET", `/v1/chat/${wsSeg(ws)}/me/reminders${o.all ? "?all=1" : ""}`); }
-  /** A reminder to your inbox; about a message with `room` + `message_id` (its text is the default). */
-  remind(ws: string, when: ChatWhen, o: { text?: string; room?: ChatRoom; message_id?: string } = {}) {
+  /** A reminder to your inbox (or a channel with `target: "channel"` when `reminders_to_channel` allows); about a message with `room` + `message_id`. */
+  remind(ws: string, when: ChatWhen, o: { text?: string; room?: ChatRoom; message_id?: string; target?: "inbox" | "channel" } = {}) {
     return this.t.request<ChatReminder>("POST", `/v1/chat/${wsSeg(ws)}/me/reminders`, {
-      ...when, ...(o.text !== undefined ? { text: o.text } : {}), ...(o.room ? ("channel" in o.room ? { channel: o.room.channel } : { dm: o.room.dm }) : {}), ...(o.message_id ? { message_id: o.message_id } : {}),
+      ...when, ...(o.text !== undefined ? { text: o.text } : {}), ...(o.room ? ("channel" in o.room ? { channel: o.room.channel } : { dm: o.room.dm }) : {}), ...(o.message_id ? { message_id: o.message_id } : {}), ...(o.target ? { target: o.target } : {}),
     });
   }
   /** Changes a reminder; a new time snoozes a fired one. */

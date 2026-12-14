@@ -311,4 +311,35 @@ describe("chat reminders and scheduled posts", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect((await poll(owner.token, "@att7/m-att7_inbox")).messages.filter((m) => m.chat?.reason === "reaction")).toHaveLength(1);
   });
+
+  it("accepts natural-language reminder times and posts channel reminders gated by reminders_to_channel", async () => {
+    const { owner, bob } = await workspace("att8");
+
+    // Natural-language time on REST endpoint.
+    const nat = await call(bob.token, "POST", "/v1/chat/att8/me/reminders", { at: "tomorrow at 9am", text: "standup prep" });
+    expect(nat.status).toBe(201);
+    expect(nat.body).toMatchObject({ target: "inbox", text: "standup prep" });
+    expect(nat.body.at).toBeGreaterThan(Math.floor(Date.now() / 1000));
+
+    // /remind command with natural-language time and channel target (#general).
+    const cmd = await call(bob.token, "POST", "/v1/chat/att8/channels/general/commands", { text: "/remind #general in 1 hour 30 minutes rotate deploy keys" });
+    expect(cmd.status).toBe(200);
+    expect(cmd.body.ephemeral).toContain("in #general");
+    const list = (await call(bob.token, "GET", "/v1/chat/att8/me/reminders")).body.reminders as Json[];
+    const chanRem = list.find((r) => r.text === "rotate deploy keys")!;
+    expect(chanRem).toMatchObject({ target: "channel", room: "c_general" });
+
+    // Fire the channel reminder: it posts directly into #general as @bob.
+    const stub = E.WORKSPACE.get(E.WORKSPACE.idFromName("att8"));
+    await runInDurableObject(stub, (_o, state) => { state.storage.sql.exec("UPDATE reminders SET at = 0 WHERE id = ?", chanRem.id); });
+    await runDurableObjectAlarm(stub);
+    const hist = (await call(owner.token, "GET", "/v1/chat/att8/channels/general/messages")).body.messages as Json[];
+    expect(hist.some((m) => m.message === "Reminder: rotate deploy keys" && m.from?.handle === "bob")).toBe(true);
+
+    // Turning off reminders_to_channel blocks new channel reminders (403).
+    expect((await call(owner.token, "PUT", "/v1/chat/att8/policy", { mechanisms: { reminders_to_channel: "forbid" } })).status).toBe(200);
+    const denied = await call(bob.token, "POST", "/v1/chat/att8/me/reminders", { in_s: 60, channel: "general", target: "channel", text: "blocked" });
+    expect(denied.status).toBe(403);
+    expect(denied.body.mechanism).toBe("reminders_to_channel");
+  });
 });

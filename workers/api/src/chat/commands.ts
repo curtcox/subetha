@@ -4,7 +4,7 @@
 // the handler there, or called over HTTP (webhook, MCP) with the answer becoming a response.
 import type { Hono } from "hono";
 import {
-  CHAT_MARKDOWN, SYSTEM_COMMANDS, SYSTEM_COMMAND_NAMES, parseCommandArgs, parseCommandLine,
+  CHANNEL_NAME_RE, CHAT_MARKDOWN, SYSTEM_COMMANDS, SYSTEM_COMMAND_NAMES, parseCommandArgs, parseCommandLine, parseNaturalTimePrefix,
   type CommandInvocation, type SystemCommand,
 } from "@subetha/sdk/chat";
 import { ULID_RE, ulid, type Envelope } from "@subetha/sdk/protocol";
@@ -179,12 +179,32 @@ interface Where { workspace: string; room: string; channel?: string; dm?: string
 
 const DURATION: Record<string, number> = { s: 1, sec: 1, m: 60, min: 60, h: 3600, hr: 3600, d: 86400, day: 86400, w: 604800, week: 604800 };
 
-/** `/remind` timing: `in 20m`, `20m`, `2h`, `1d`, `at 2026-12-05T09:00Z`, then the text. */
-export function parseRemind(text: string): { in_s?: number; at?: string; text: string } | null {
-  const m = /^(?:in\s+)?(\d+)\s*(s|sec|m|min|h|hr|d|day|w|week)s?\s+([\s\S]+)$/i.exec(text) ;
-  if (m) return { in_s: Number(m[1]) * DURATION[m[2]!.toLowerCase()]!, text: m[3]!.trim() };
-  const at = /^(?:at\s+)?(\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)?)\s+([\s\S]+)$/i.exec(text);
-  if (at && !Number.isNaN(Date.parse(at[1]!))) return { at: new Date(at[1]!).toISOString(), text: at[2]!.trim() };
+/**
+ * `/remind` timing and optional target: `[#channel|here|me] <when> <text>`.
+ * Supports durations (`in 20m`, `1h 30m`), natural times (`tomorrow at 9am`, `next monday`,
+ * `at 5pm`, `tonight`), and ISO timestamps (`at 2026-12-05T09:00Z`).
+ */
+export function parseRemind(text: string, nowMs = Date.now()): { in_s?: number; at?: number | string; text: string; channel?: string; toChannel?: boolean } | null {
+  let rest = text.trim();
+  let channel: string | undefined;
+  let toChannel = false;
+  const chMatch = /^#([a-z0-9_-]+)\s+([\s\S]+)$/i.exec(rest);
+  if (chMatch && CHANNEL_NAME_RE.test(chMatch[1]!.toLowerCase())) {
+    channel = chMatch[1]!.toLowerCase();
+    toChannel = true;
+    rest = chMatch[2]!.trim();
+  } else if (/^here\s+/i.test(rest)) {
+    toChannel = true;
+    rest = rest.replace(/^here\s+/i, "").trim();
+  } else if (/^me\s+/i.test(rest)) {
+    rest = rest.replace(/^me\s+/i, "").trim();
+  }
+  const m = /^(?:in\s+)?(\d+)\s*(s|sec|m|min|h|hr|d|day|w|week)s?\s+([\s\S]+)$/i.exec(rest);
+  if (m) return { in_s: Number(m[1]) * DURATION[m[2]!.toLowerCase()]!, text: m[3]!.trim(), ...(channel ? { channel } : {}), ...(toChannel ? { toChannel } : {}) };
+  const at = /^(?:at\s+)?(\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)?)\s+([\s\S]+)$/i.exec(rest);
+  if (at && !Number.isNaN(Date.parse(at[1]!))) return { at: new Date(at[1]!).toISOString(), text: at[2]!.trim(), ...(channel ? { channel } : {}), ...(toChannel ? { toChannel } : {}) };
+  const nat = parseNaturalTimePrefix(rest, nowMs);
+  if (nat) return { at: nat.at, text: nat.text, ...(channel ? { channel } : {}), ...(toChannel ? { toChannel } : {}) };
   return null;
 }
 
@@ -269,8 +289,16 @@ async function runSystem(c: C, call: Call, w: Where, def: SystemCommand, text: s
     case "remind": {
       const r = parseRemind(text.trim());
       if (!r) throw new ApiError("bad_request", `usage: /remind ${def.usage}`);
-      const v = await json(call, "POST", `${base}/me/reminders`, { text: r.text, ...(r.in_s !== undefined ? { in_s: r.in_s } : { at: r.at }), ...(w.channel ? { channel: w.channel } : { dm: w.dm }) });
-      out.ephemeral = `Reminder set for ${new Date(Number(v.at) * 1000).toISOString().replace(".000Z", "Z")}: ${r.text}`;
+      const targetChannel = r.channel ?? w.channel;
+      if (r.toChannel && !targetChannel) throw new ApiError("bad_request", "channel reminders must target a channel");
+      const v = await json(call, "POST", `${base}/me/reminders`, {
+        text: r.text,
+        ...(r.in_s !== undefined ? { in_s: r.in_s } : { at: r.at }),
+        ...(targetChannel ? { channel: targetChannel } : { dm: w.dm }),
+        ...(r.toChannel ? { target: "channel" } : {}),
+      });
+      const where = r.toChannel && targetChannel ? ` in #${targetChannel}` : "";
+      out.ephemeral = `Reminder set${where} for ${new Date(Number(v.at) * 1000).toISOString().replace(".000Z", "Z")}: ${r.text}`;
       return out;
     }
     case "pin": {
