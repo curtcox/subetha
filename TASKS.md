@@ -217,7 +217,7 @@ its deviation from AGENTS.md in the same commit.
   §11.4. If so, keep the deviation as permanent.
 - [x] Fail closed on cost outside telephony: reserve before thumbnails, refuse unmapped non-edge transports, and check balance before R2 attachment writes ^fail-closed-cost who:claude done:2026-12-14
   Reserved chat_thumbnail before calling Cloudflare Images (settle on cache, release on failure) in chat/media.ts + app.ts, dropped unmapped non-edge transports in routing.ts, and pre-checked payer balance before R2 storeAttachment() in app.ts; removed §4.3.2 deviation from AGENTS.md. Verified: fail-closed-cost (3/3), attachments (2/2), chat-media (13/13), ntfy (16/16), mms (6/6), destinations (5/5), relay (22/22), tsc.
-- [ ] Prompt revocation across live streams and verifier caches: close streams on token revoke and DBA unlink; fan out /v1/dba/events to connector and transform verifiers ^prompt-revocation
+- [/] Prompt revocation across live streams and verifier caches: close streams on token revoke and DBA unlink; fan out /v1/dba/events to connector and transform verifiers ^prompt-revocation who:claude
 - [ ] Runnable standalone local mode without third-party accounts or a separate tally checkout ^local-mode
 - [ ] Document §4.1.2 cost comparison for unmetered control-plane routes folded into SKU overhead and fix api_request description ^unmetered-control-plane
 - [ ] Cross-service 256t export composition manifest once the PRINCIPLES.md §14 schema is finalized ^export-bundle who:curt needs:decide
