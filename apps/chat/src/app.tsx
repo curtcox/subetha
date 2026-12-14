@@ -13,6 +13,7 @@ import { InvitePanel, JoinPage } from "./invite.tsx";
 import { AloneInChannel, ChannelMembersPanel } from "./members.tsx";
 import { ChannelSettingsPanel, DocLink, EncryptionOffNotice, PrivacyBadge } from "./privacy.tsx";
 import { authorName, dayOf, groupsWith } from "./messages.ts";
+import { computeVirtualWindow, findNewMessagesIndex } from "./list.ts";
 import { routePath } from "./route.ts";
 import { addFilter, filterGroups, removeChip, searchChips } from "./search-filters.ts";
 import * as S from "./store.ts";
@@ -317,6 +318,7 @@ function RoomPane() {
         {ch && (joined
           ? <button class="link small" id="roomMembersBtn" title={ch.private ? "See who's here and add people" : "See who's here"} aria-label={`${ch.member_count} ${ch.member_count === 1 ? "member" : "members"}: see who's here and add people`} onClick={() => S.openPanel("members")}>👥 {ch.member_count}{ch.private ? <span class="add-hint"> · Add people</span> : null}</button>
           : <span class="muted small">{ch.member_count} {ch.member_count === 1 ? "member" : "members"}</span>)}
+        {joined && <JumpToDate />}
         {joined && <LevelPicker />}
         {joined && isChannel && <button class={`link small${ch?.opt_ins?.length ? " opt" : ""}`} id="roomPolicyBtn" title={ch?.opt_ins?.length ? `Opt-ins here: ${ch.opt_ins.join(", ")}` : "What's allowed in this channel"} onClick={() => S.openPanel("policy")}>🛡{ch?.opt_ins?.length ? ` ${ch.opt_ins.length}` : ""}</button>}
         {joined && (isChannel || encrypted) && <button class={`link small${S.panel.value === "settings" ? " on" : ""}`} id="roomSettingsBtn" title={isChannel ? "Privacy, encryption and key verification" : "Encryption and key verification"} aria-label={isChannel ? "Privacy and encryption settings" : "Encryption and key verification"} onClick={() => S.openPanel("settings")}>{isChannel ? "⚙" : "🔑"}</button>}
@@ -340,7 +342,7 @@ function RoomPane() {
       ) : (
         <>
           {ch?.private && ch.member_count <= 1 && <AloneInChannel label={title} />}
-          <MessageList messages={r.messages} ctx={ctx} hasMore={r.hasMore} hasNewer={r.hasNewer} loading={r.loading} />
+          <MessageList messages={r.messages} ctx={ctx} hasMore={r.hasMore} hasNewer={r.hasNewer} loading={r.loading} unreadMarker={r.unreadMarker} />
           <Ephemerals ctx={ctx} room={S.roomName(r.room)} />
           {S.encryptionTurnedOff.value ? (
             <EncryptionOffNotice off={S.encryptionTurnedOff.value} />
@@ -361,6 +363,28 @@ function RoomPane() {
         </>
       )}
     </div>
+  );
+}
+
+/** Jump to the first message on or after a chosen date (^chat-app-list). */
+function JumpToDate() {
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const [date, setDate] = useState("");
+  return (
+    <details class="jump-date" ref={detailsRef}>
+      <summary class="link small" id="jumpDateBtn" title="Jump to a date" aria-label="Jump to date">📅</summary>
+      <form class="jump-date-form" onSubmit={async (e) => {
+        e.preventDefault();
+        if (!date) return;
+        if (await S.jumpToDate(date) && detailsRef.current) detailsRef.current.open = false;
+      }}>
+        <label for="jumpDateInput" class="small">Jump to date</label>
+        <div class="row">
+          <input id="jumpDateInput" type="date" value={date} onInput={(e) => setDate(e.currentTarget.value)} required />
+          <button type="submit" class="small">Go</button>
+        </div>
+      </form>
+    </details>
   );
 }
 
@@ -447,16 +471,27 @@ function useMessageKeys(scroller: { current: HTMLDivElement | null }) {
   return { onKeyDown, onFocusIn };
 }
 
-function MessageList(props: { messages: ChatMessage[]; ctx: RenderContext; hasMore: boolean; hasNewer: boolean; loading: boolean }) {
+function MessageList(props: { messages: ChatMessage[]; ctx: RenderContext; hasMore: boolean; hasNewer: boolean; loading: boolean; unreadMarker: string | null }) {
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const lastHighlight = useRef<string | null>(null);
+  const heights = useRef(new Map<number, number>());
+  const [scrollState, setScrollState] = useState({ top: 0, height: 600 });
   const hl = S.highlight.value;
   const keys = useMessageKeys(scroller);
+  const newMsgIdx = findNewMessagesIndex(props.messages, props.unreadMarker);
+  const pinIndex = hl ? props.messages.findIndex((m) => m.id === hl) : -1;
+  const win = computeVirtualWindow(props.messages.length, scrollState.top, scrollState.height, heights.current, { pinIndex });
 
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
+    // Record measured heights for rendered rows to keep virtualized scrolling accurate.
+    for (const row of el.querySelectorAll<HTMLElement>("[data-row-idx]")) {
+      const idx = Number(row.dataset.rowIdx);
+      const h = row.getBoundingClientRect().height;
+      if (Number.isFinite(idx) && h > 0) heights.current.set(idx, h);
+    }
     if (hl && hl !== lastHighlight.current) {
       const target = el.querySelector<HTMLElement>(`[data-id="${hl}"]`);
       if (target) {
@@ -466,28 +501,41 @@ function MessageList(props: { messages: ChatMessage[]; ctx: RenderContext; hasMo
       }
     }
     if (!hl && atBottom.current) el.scrollTop = el.scrollHeight;
-  }, [props.messages, hl]);
+  }, [props.messages, hl, win.start, win.end]);
 
   const onScroll = () => {
     const el = scroller.current!;
     atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    if (props.messages.length > 80) {
+      setScrollState({ top: el.scrollTop, height: el.clientHeight || 600 });
+    }
   };
+
+  const slice = props.messages.slice(win.start, win.end);
+  const deferCutoff = Math.max(0, props.messages.length - 20);
 
   return (
     <div class="messages" ref={scroller} onScroll={onScroll} role="log" aria-live="polite" aria-label="Messages" {...keys}>
       {props.hasMore && <div class="more"><button class="link" onClick={() => void S.loadOlder()}>Load older messages</button></div>}
       {props.loading && <div class="center muted">Loading…</div>}
       {!props.loading && !props.messages.length && <div class="center muted">No messages yet. Say hello!</div>}
-      {props.messages.map((m, i) => {
+      {win.topPad > 0 && <div class="vpad" style={{ height: `${win.topPad}px` }} aria-hidden="true" />}
+      {slice.map((m, offset) => {
+        const i = win.start + offset;
         const prev = props.messages[i - 1];
         const newDay = !prev || dayOf(prev.time) !== dayOf(m.time);
+        const isUnreadStart = i === newMsgIdx;
+        // Apply content-visibility: auto only to older items outside the initial fold viewport.
+        const deferred = i < deferCutoff && m.id !== hl;
         return (
-          <div key={m.id}>
+          <div key={m.id} data-row-idx={i} class={deferred ? "msg-deferred" : undefined}>
             {newDay && <div class="day"><span>{new Date(m.time * 1000).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</span></div>}
-            <Message m={m} ctx={props.ctx} compact={!newDay && groupsWith(prev, m)} />
+            {isUnreadStart && <div class="new-messages-line" id="newMessagesLine" role="separator" aria-label="New messages"><span>New messages</span></div>}
+            <Message m={m} ctx={props.ctx} compact={!newDay && !isUnreadStart && groupsWith(prev, m)} />
           </div>
         );
       })}
+      {win.bottomPad > 0 && <div class="vpad" style={{ height: `${win.bottomPad}px` }} aria-hidden="true" />}
       {props.hasNewer && <div class="more"><button class="link" onClick={S.jumpToLatest}>Jump to the latest messages</button></div>}
     </div>
   );

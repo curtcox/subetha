@@ -4,6 +4,7 @@ import { completeReference, permalinkReference } from "../src/composer.tsx";
 import { emojiText, emojiView, searchEmoji, unknownShortcode } from "../src/emoji.ts";
 import { firstLink } from "../src/markdown.tsx";
 import { fitWithin, formatDuration, formatSize, kindOf, prepareAttachment, relayFile } from "../src/media.ts";
+import { computeVirtualWindow, findNewMessagesIndex, firstMessageOnOrAfter, parseLocalDateMs, ulidFloorForDate, ulidFloorForTime } from "../src/list.ts";
 import { bumpReplies, groupsWith, merge, replace, upsert, viewOf } from "../src/messages.ts";
 import { internalRoute, parseRoute, roomTopic, routePath, withoutSearch } from "../src/route.ts";
 import { addFilter, filterGroups, removeChip, searchChips } from "../src/search-filters.ts";
@@ -268,5 +269,44 @@ describe("media", () => {
     }));
     expect(att.enc).toEqual(enc);
     expect(att.url).toBe("https://x.test/file/f1/encrypted.bin");
+  });
+});
+
+describe("virtualized message list, new-messages line, jump-to-date (^chat-app-list)", () => {
+  it("renders all rows under threshold and slices with spacers above threshold", () => {
+    expect(computeVirtualWindow(40, 200, 600, new Map())).toEqual({ start: 0, end: 40, topPad: 0, bottomPad: 0 });
+    const heights = new Map<number, number>([[0, 100], [1, 100]]);
+    const win = computeVirtualWindow(200, 3200, 640, heights, { defaultHeight: 64, overscan: 5, threshold: 80 });
+    expect(win.start).toBeGreaterThan(30);
+    expect(win.end).toBeLessThan(80);
+    expect(win.topPad).toBeGreaterThan(0);
+    expect(win.bottomPad).toBeGreaterThan(0);
+
+    // Pinning an index ensures permalink/jump targets are always mounted.
+    const pinned = computeVirtualWindow(200, 0, 640, new Map(), { defaultHeight: 64, overscan: 2, threshold: 80, pinIndex: 150 });
+    expect(pinned.end).toBe(151);
+  });
+
+  it("locates the new-messages divider index", () => {
+    const list = [msg("01JD5Z00000000000000000001"), msg("01JD5Z00000000000000000002"), msg("01JD5Z00000000000000000003")];
+    expect(findNewMessagesIndex(list, null)).toBe(-1);
+    expect(findNewMessagesIndex(list, "01JD5Z00000000000000000001")).toBe(1);
+    expect(findNewMessagesIndex(list, "01JD5Z00000000000000000003")).toBe(-1);
+  });
+
+  it("builds valid ULID floors and finds the first message on or after a local date", () => {
+    expect(parseLocalDateMs("2026-02-30")).toBeNull();
+    expect(ulidFloorForDate("bad")).toBeNull();
+    const u1 = ulidFloorForTime(1_700_000_000_000);
+    const u2 = ulidFloorForTime(1_700_000_001_000);
+    expect(u1).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(u1.endsWith("0000000000000000")).toBe(true);
+    expect(u2 > u1).toBe(true);
+
+    const day1 = Math.floor(parseLocalDateMs("2026-12-01")! / 1000);
+    const day2 = Math.floor(parseLocalDateMs("2026-12-02")! / 1000);
+    const list = [msg(ID, { time: day1 + 60 }), msg(ID2, { time: day2 + 60 })];
+    expect(firstMessageOnOrAfter(list, "2026-12-02")?.id).toBe(ID2);
+    expect(firstMessageOnOrAfter(list, "2026-12-03")).toBeNull();
   });
 });

@@ -6,6 +6,7 @@ import { ChatClient, ChatEncryption, decryptAttachment, deviceFingerprint, parse
 import type { Attachment } from "@subetha/sdk";
 import type { PreparedAttachment, UploadedFile } from "./media.ts";
 import { bumpReplies, merge, replace, upsert, viewOf as view } from "./messages.ts";
+import { firstMessageOnOrAfter, parseLocalDateMs, ulidFloorForDate } from "./list.ts";
 import { parseRoute, roomKey, roomTopic, routePath, sameRoom, withoutSearch, type Route, type SearchRoute } from "./route.ts";
 
 export const TOKEN_KEY = "subetha.token";
@@ -26,6 +27,8 @@ export interface RoomState {
   hasMore: boolean;
   /** Newer messages exist after the last one shown (a permalink opened a window into history). */
   hasNewer: boolean;
+  /** The last-read message ID when the room was opened, used to place the "New messages" line. */
+  unreadMarker: string | null;
   loading: boolean;
   live: boolean;
 }
@@ -879,7 +882,9 @@ async function openRoom(ws: string, r: ChatRoom, around?: string) {
   clearTimeout(keyTimer);
   roomKeyState.value = "none";
   const key = roomKey(ws, r);
-  room.value = { ws, room: r, messages: [], hasMore: false, hasNewer: false, loading: true, live: false };
+  const initialUnread = unreads.value.get(roomName(r));
+  const unreadMarker = initialUnread && initialUnread.unread > 0 && initialUnread.last_read ? initialUnread.last_read : null;
+  room.value = { ws, room: r, messages: [], hasMore: false, hasNewer: false, unreadMarker, loading: true, live: false };
   roomPolicy.value = null; webhooks.value = null;
   void loadPolicy();
   const isMember = "dm" in r || !!workspace.value?.channels.find((c) => c.name === r.channel)?.member;
@@ -941,6 +946,37 @@ export function jumpToLatest() {
   if (!r) return;
   navigate({ view: "room", ws: r.ws, room: r.room });
   void openRoom(r.ws, r.room);
+}
+
+/** Jumps the open room to the first message on or after a YYYY-MM-DD local date. */
+export async function jumpToDate(dateStr: string): Promise<boolean> {
+  const r = room.value;
+  if (!r) return false;
+  const targetMs = parseLocalDateMs(dateStr);
+  const floor = ulidFloorForDate(dateStr);
+  if (targetMs === null || !floor) { say("Enter a valid date.", true); return false; }
+  const targetSec = Math.floor(targetMs / 1000);
+  // If loaded history already spans this date, scroll right to it.
+  if (r.messages.length && (r.messages[0]!.time <= targetSec || !r.hasMore)) {
+    const found = firstMessageOnOrAfter(r.messages, dateStr);
+    if (found) {
+      highlight.value = found.id;
+      return true;
+    }
+  }
+  try {
+    const page = await api().history(r.ws, r.room, { after: floor, limit: 1 });
+    const first = page.messages[0];
+    if (!first) {
+      say(`No messages on or after ${dateStr}.`);
+      return false;
+    }
+    navigate({ view: "room", ws: r.ws, room: r.room, id: first.id });
+    return true;
+  } catch (e) {
+    fail(e);
+    return false;
+  }
 }
 
 // ---------- threads ----------

@@ -377,3 +377,12 @@ a.doc-link { font-size: 12px; }
 .device-member { margin: 8px 0; }
 .device-row { padding: 6px 0; border-top: 1px solid var(--line); }
 .check-row { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 13px; }
+/* Virtualized message list, new-messages divider, jump-to-date (^chat-app-list) */
+.msg-deferred { content-visibility: auto; contain-intrinsic-size: auto none auto 64px; }
+.vpad { flex: 0 0 auto; pointer-events: none; }
+.new-messages-line { display: flex; align-items: center; gap: 8px; margin: 10px 16px; color: var(--bad); font-size: 12px; font-weight: 600; }
+.new-messages-line::before, .new-messages-line::after { content: ""; flex: 1; height: 1px; background: var(--bad); }
+.jump-date { position: relative; }
+.jump-date > summary { list-style: none; cursor: pointer; }
+.jump-date > summary::-webkit-details-marker { display: none; }
+.jump-date-form { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16); display: flex; flex-direction: column; gap: 6px; min-width: 200px; }
