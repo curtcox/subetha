@@ -192,7 +192,7 @@ test("upload a video and react with a custom emoji", async ({ browser, request }
 
   // Alice adds a custom emoji from the picker and uses it; Bob's app learns the new name.
   await a.locator(".main").getByRole("button", { name: "Insert emoji" }).click();
-  await a.getByRole("button", { name: "Add a custom emoji…" }).click();
+  await a.getByRole("button", { name: "Add custom…", exact: true }).click();
   await a.locator("#emojiName").fill("shipit");
   await a.locator("#emojiFile").setInputFiles({ name: "shipit.png", mimeType: "image/png", buffer: await makePng(a, 64) });
   await a.getByRole("button", { name: "Add :shipit:" }).click();
