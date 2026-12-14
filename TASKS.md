@@ -41,7 +41,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Decide how refreshes with an empty DBA balance behave (MCP_PLAN.md item 1) ^mcp-refresh needs:decide who:curt
   - [ ] Live check that Claude web, Desktop and Code stay connected for two hours (item 2) ^mcp-live needs:ops who:curt
   - [ ] Nightly double-refresh check against staging DBA (item 2) ^mcp-nightly
-    - [/] Double-refresh check script, unit tests, and gated nightly.yml job ^mcp-nightly-script who:claude
+    - [x] Double-refresh check script, unit tests, and gated nightly.yml job ^mcp-nightly-script who:claude done:2026-12-14
+      Added scripts/mcp-double-refresh.mjs (RFC 9728/8414 token endpoint discovery, /mcp resource guard, concurrent double refresh_token convergence check, POST /mcp tools/list verification, secret-free output) and gated mcp-double-refresh job in .github/workflows/nightly.yml. Verified: sdk/js/test/mcp-double-refresh.test.ts (3/3), tsc.
     - [ ] Provision staging DBA refresh secrets and verify nightly double-refresh job ^mcp-nightly-enable who:curt needs:ops,secrets after:mcp-live,mcp-nightly-script
   - [ ] `insufficient_scope` step-up, once a 403 on `tools/call` is known not to drop clients (item 3) ^mcp-step-up
     - [x] Feature-flagged insufficient_scope 403 step-up on /mcp tools/call (MCP_STEP_UP_ENABLED, off by default) and tests ^mcp-step-up-code who:claude done:2026-12-14

@@ -52,3 +52,34 @@ jobs:
       - if: steps.preflight.outputs.ready == 'true'
         name: Docs samples against staging
         run: pnpm --filter @subetha/samples test:live
+
+  mcp-double-refresh:
+    # Verifies DBA's 120s refresh-token grace window against staging (MCP_PLAN.md item 2, ^mcp-nightly).
+    # Needs staging GitHub Environment secrets MCP_STAGING_CLIENT_ID and MCP_STAGING_REFRESH_TOKEN
+    # (and optional MCP_STAGING_CLIENT_SECRET). Skips cleanly until provisioned after ^mcp-live.
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      SUBETHA_URL: ${{ vars.STAGING_URL || 'https://staging.subetha.us' }}
+      MCP_STAGING_CLIENT_ID: ${{ secrets.MCP_STAGING_CLIENT_ID }}
+      MCP_STAGING_CLIENT_SECRET: ${{ secrets.MCP_STAGING_CLIENT_SECRET }}
+      MCP_STAGING_REFRESH_TOKEN: ${{ secrets.MCP_STAGING_REFRESH_TOKEN }}
+    steps:
+      - name: Preflight
+        id: preflight
+        run: |
+          if [ -z "$MCP_STAGING_CLIENT_ID" ] || [ -z "$MCP_STAGING_REFRESH_TOKEN" ]; then
+            echo "::warning title=MCP double-refresh skipped::set MCP_STAGING_CLIENT_ID and MCP_STAGING_REFRESH_TOKEN in the staging environment (see MCP_PLAN.md item 2)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.preflight.outputs.ready == 'true'
+        uses: actions/checkout@v4
+      - if: steps.preflight.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - if: steps.preflight.outputs.ready == 'true'
+        name: Run double-refresh check against staging DBA
+        run: node scripts/mcp-double-refresh.mjs
