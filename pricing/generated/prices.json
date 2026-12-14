@@ -682,7 +682,7 @@
       "floor_nanos": 5000
     },
     "api_request": {
-      "description": "Any other metered API call (poll, list, dry-run, token ops)",
+      "description": "Metered API call (poll, dry-run, download, whoami, key lookup/upload, chat API)",
       "unit": "request",
       "charge": "action",
       "transports": [],

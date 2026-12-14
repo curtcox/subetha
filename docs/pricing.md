@@ -47,6 +47,27 @@ generated from the price list at build time, so it always matches what the relay
 | Endpoint verification codes | the account adding the endpoint |
 | Inbound email and SMS | the owner of the receiving topic |
 
+### Unmetered control-plane and discovery routes
+
+Every data-plane call (publishes, dry runs, deliveries, polls, live streams, downloads, chat API
+routes, key reads/writes, `GET /v1/whoami`, `GET /v1/dba/summary`, transforms, `ask`, guarded voice,
+and state rent) is metered. Low-volume account, control-plane, acknowledgement, and discovery routes
+are folded into the `overhead` component of metered SKUs rather than charged per call
+([PRINCIPLES.md §4.1.2](https://github.com/curtcox/Tools-for-pages-with-state-in-URL-fragments/blob/main/PRINCIPLES.md#41-prepaid-metered-reserved)):
+
+| Route group | Examples | Marginal cost per call | Per-call metering cost |
+|---|---|---|---|
+| Public discovery & health | `/v1/health`, `/v1/prices`, `/v1/status`, `/v1/config`, `/.well-known/*`, `/mcp/server-card` | ~0.3 µ$ (1 Worker request) | N/A (unauthenticated) |
+| Billing, audit & self-serve export | `/v1/account`, `/v1/balance`, `/v1/ledger`, `/v1/usage`, `/v1/audit`, `/v1/payments`, `/v1/export` | ~0.5–1.3 µ$ (Worker + D1/DO read) | ~14 µ$ (`AccountDO.charge`: ~14 SQLite/journal rows + DO round-trip) |
+| Control-plane CRUD & revocations | `/v1/tokens`, `/v1/topics`, `/v1/endpoints`, `/v1/subscriptions`, `/v1/devices`, `DELETE /v1/keys`, `/v1/push/credentials`, `/v1/ingest-sources` | ~0.5–1.3 µ$ (Worker + 1 D1 op) | ~14 µ$ (10–28× the request cost) |
+| Traces & delivery acks | `GET /v1/traces/{id}`, `POST /v1/ack` | ~0.5–0.7 µ$ (Worker + TopicDO op) | ~14 µ$ (20–28× the request cost) |
+
+Metering these calls individually would cost **10–40× more than serving them** (see the same ledger
+write cost note in `workers/api/src/rent-period.ts`), and billing, export, and revocation routes
+must remain reachable even when an account balance is `$0`. Abuse is bounded by `RL_AUTH` (600/min
+per credential) and `RL_ANON` (60/min per IP), and any aggregate Worker/D1 overhead drift is caught
+and folded back into `pricing/costs.yaml` by monthly invoice reconciliation (below).
+
 ## Balance and allowance
 
 <!-- include: samples/curl/billing.sh -->

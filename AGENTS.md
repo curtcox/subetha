@@ -47,14 +47,6 @@ when it is fixed.
   links to per-workspace `/v1/chat/:ws/export`), but does not produce or reference a cross-service
   256t composition manifest. Plan: add 256t export-bundle support once the ecosystem schema in
   `PRINCIPLES.md §14` is finalized. Task: `^export-bundle`.
-- **§4.1.2** Control-plane, billing, export, and ack routes (`/v1/account`, `/v1/tokens`,
-  `/v1/topics`, `/v1/endpoints`, `/v1/subscriptions`, `/v1/devices`, `/v1/traces/:id`, `/v1/ack`,
-  `DELETE /v1/keys`, `/v1/push/credentials`, `/v1/ingest-sources`, `/v1/balance`, `/v1/ledger`,
-  `/v1/usage`, `/v1/audit`, `/v1/payments`, `/v1/export`, and unauthenticated discovery routes) are
-  unmetered without a documented cost comparison, and `pricing/costs.yaml` still mentions `token ops`
-  in `api_request`. Plan: document the cost comparison (each call costs ~0.3–1.3 µ$ vs ~14 µ$ for
-  `AccountDO.charge` metering) for folding low-volume control-plane calls into SKU `overhead` and
-  fix the `api_request` description. Task: `^unmetered-control-plane`.
 - **§5.7, §10.5** Bearer or capability tokens appear in URLs for protocol compatibility: `?auth=`
   (`workers/api/src/auth.ts`, `sdk/js/src/client.ts` WebSocket URLs, `apps/chat/src/store.ts` iCal
   feed URL), `/v1/chat/:ws/feeds/:token/:format` (also in `<link rel="self">`) and
