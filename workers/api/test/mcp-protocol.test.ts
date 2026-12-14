@@ -3,6 +3,7 @@
 // sdk/js/test/mcp-server.test.ts; this checks it end to end through the Worker.
 import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { app } from "../src/app.ts";
 import type { Env } from "../src/types.ts";
 import { dbaConnector, linkDba } from "./dba.ts";
 import { auth, BASE, bootstrap, publish } from "./helpers.ts";
@@ -365,6 +366,86 @@ describe("MCP 2026-07-28 on /mcp", () => {
     expect(events[0]).toMatchObject({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: "prog-9", progress: 0, total: 1 } });
     expect(events[1]).toMatchObject({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: "prog-9", progress: 1, total: 1 } });
     expect(events.at(-1)).toMatchObject({ jsonrpc: "2.0", id: 9, result: { resultType: "complete", isError: false, structuredContent: { message: { message: "already here" } } } });
+  });
+
+  it("gates RFC 6750 insufficient_scope 403 step-up behind MCP_STEP_UP_ENABLED=true (^mcp-step-up-code)", async () => {
+    const a = await bootstrap("mcpstep", 5);
+    const dbaAcct = await linkDba(a.account_id);
+    const subOnly = await dbaConnector(dbaAcct, { grants: [{ actions: ["subetha:subscribe"] }] });
+    const pubOnly = await dbaConnector(dbaAcct, { grants: [{ actions: ["subetha:publish"] }] });
+
+    // Default (flag off): missing grant returns HTTP 200 isError tool result so live clients never drop.
+    const off = await modern(subOnly.token, "tools/call", { name: "publish", arguments: { topic: "@mcpstep/x", message: "blocked" } });
+    expect(off.status).toBe(200);
+    expect(off.body.result?.isError).toBe(true);
+
+    const stepUpEnv: Env = { ...E, MCP_STEP_UP_ENABLED: "true" };
+    const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
+    const callEnabled = (token: string, body: Record<string, unknown>, extraHeaders: Record<string, string> = {}) =>
+      app.fetch(
+        new Request(`${BASE}/mcp`, {
+          method: "POST",
+          headers: auth(token, { "content-type": "application/json", ...extraHeaders }),
+          body: JSON.stringify(body),
+        }),
+        stepUpEnv,
+        ctx,
+      );
+
+    // Modern 2026-07-28 connector missing subetha:publish -> HTTP 403 + WWW-Authenticate insufficient_scope.
+    const rPub = await callEnabled(
+      subOnly.token,
+      { jsonrpc: "2.0", id: 11, method: "tools/call", params: { name: "publish", arguments: { topic: "@mcpstep/x", message: "needs publish" }, _meta: META } },
+      { "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "publish" },
+    );
+    expect(rPub.status).toBe(403);
+    expect(rPub.headers.get("www-authenticate")).toBe(
+      `Bearer resource_metadata="${BASE}/.well-known/oauth-protected-resource", error="insufficient_scope", scope="subetha:publish"`,
+    );
+    expect(await rPub.json()).toMatchObject({
+      jsonrpc: "2.0",
+      id: 11,
+      error: { code: -32001, data: { error: "insufficient_scope", scope: "subetha:publish" } },
+    });
+
+    // Legacy 2025-06-18 connector missing subetha:subscribe -> HTTP 403 + WWW-Authenticate insufficient_scope.
+    const rPoll = await callEnabled(
+      pubOnly.token,
+      { jsonrpc: "2.0", id: 12, method: "tools/call", params: { name: "poll", arguments: { topic: "@mcpstep/x" } } },
+    );
+    expect(rPoll.status).toBe(403);
+    expect(rPoll.headers.get("www-authenticate")).toContain('error="insufficient_scope", scope="subetha:subscribe"');
+    expect(await rPoll.json()).toMatchObject({
+      jsonrpc: "2.0",
+      id: 12,
+      error: { code: -32001, data: { error: "insufficient_scope", scope: "subetha:subscribe" } },
+    });
+
+    // Non-connector scope (topics:setup via create_topic) never emits a step-up 403.
+    const rTopic = await callEnabled(
+      pubOnly.token,
+      { jsonrpc: "2.0", id: 13, method: "tools/call", params: { name: "create_topic", arguments: { topic: "@mcpstep/new" }, _meta: META } },
+      { "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "create_topic" },
+    );
+    expect(rTopic.status).toBe(200);
+    expect(rTopic.headers.get("www-authenticate")).toBeNull();
+    expect(((await rTopic.json()) as Rpc).result?.isError).toBe(true);
+
+    // Non-OAuth API token missing publish scope never emits an OAuth step-up 403.
+    const tokRes = await SELF.fetch(`${BASE}/v1/tokens`, {
+      method: "POST",
+      headers: auth(a.token, { "content-type": "application/json" }),
+      body: JSON.stringify({ name: "sub-only", scopes: ["subscribe:*"] }),
+    });
+    const { token: subTok } = (await tokRes.json()) as { token: string };
+    const rTok = await callEnabled(
+      subTok,
+      { jsonrpc: "2.0", id: 14, method: "tools/call", params: { name: "publish", arguments: { topic: "@mcpstep/x", message: "no oauth" }, _meta: META } },
+      { "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "publish" },
+    );
+    expect(rTok.status).toBe(200);
+    expect(rTok.headers.get("www-authenticate")).toBeNull();
+    expect(((await rTok.json()) as Rpc).result?.isError).toBe(true);
   });
 });
 

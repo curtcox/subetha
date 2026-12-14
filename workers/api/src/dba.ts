@@ -301,7 +301,7 @@ export async function grantChecker(env: Env, auth: SiteAuth, r: Authenticated, a
 /** Throws unless a DBA device's grants allow this action on this topic (other principals pass). */
 export function requireDbaGrant(p: Principal, action: DbaAction, topic: string) {
   if (p.kind === "device" && p.dba && !p.dba.allows(action, topic)) {
-    throw new ApiError("forbidden", `this devicebasedauth.org credential has no grant for ${DBA_NAMESPACE}:${action} on ${topic}`);
+    throw new ApiError("forbidden", `this devicebasedauth.org credential has no grant for ${DBA_NAMESPACE}:${action} on ${topic}`, { required_scope: `${DBA_NAMESPACE}:${action}` });
   }
 }
 

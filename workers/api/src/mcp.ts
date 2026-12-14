@@ -130,9 +130,15 @@ export const DRY_RUN_META = "org.devicebasedauth/dry_run";
 type Args = Record<string, unknown>;
 export type Call = (path: string, init?: RequestInit) => Promise<Response>;
 
+function httpError(status: number, text: string): Error & { status: number; body?: Record<string, unknown>; code?: string } {
+  let parsed: Record<string, unknown> | undefined;
+  try { parsed = text ? JSON.parse(text) as Record<string, unknown> : undefined; } catch { /* plain text */ }
+  return Object.assign(new Error(text), { status, ...(parsed ? { body: parsed, code: typeof parsed.error === "string" ? parsed.error : undefined } : {}) });
+}
+
 async function asJson(r: Response): Promise<unknown> {
   const text = await r.text();
-  if (!r.ok) throw Object.assign(new Error(text), { status: r.status });
+  if (!r.ok) throw httpError(r.status, text);
   try {
     return JSON.parse(text);
   } catch {
@@ -206,7 +212,7 @@ async function runTool(name: string, a: Args, call: Call, dryRun = false, opts: 
       if (a.tags_any) q.set("tags_any", String(a.tags_any));
       const r = await call(`/${topicPath(topic)}/json?${q}`);
       const text = await r.text();
-      if (!r.ok) throw Object.assign(new Error(text), { status: r.status });
+      if (!r.ok) throw httpError(r.status, text);
       return { messages: text.split("\n").filter(Boolean).map((l) => JSON.parse(l)) };
     }
     case "wait_for_message": {
@@ -277,9 +283,15 @@ export function inProcess(app: App, c: Context<{ Bindings: Env; Variables: { pri
   };
 }
 
+/** Feature gate for RFC 6750 `insufficient_scope` HTTP 403 step-up on `tools/call` (MCP_PLAN.md item 3). */
+export const isMcpStepUpEnabled = (env: Pick<Env, "MCP_STEP_UP_ENABLED">): boolean => env.MCP_STEP_UP_ENABLED === "true";
+
+/** OAuth scopes offered by DBA for `/mcp` connectors (matches connector.ts `connectorScopes`). */
+const STEP_UP_SCOPES = new Set(["subetha:publish", "subetha:subscribe", "subetha:notify", "subetha:account:read"]);
+
 /** RFC 6750 / RFC 9728 challenge pointing MCP clients at the protected-resource metadata. */
-export function mcpChallenge(origin: string, error?: string): string {
-  return `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"${error ? `, error="${error}"` : ""}`;
+export function mcpChallenge(origin: string, error?: string, scope?: string): string {
+  return `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"${error ? `, error="${error}"` : ""}${scope ? `, scope="${scope}"` : ""}`;
 }
 
 /** What GET /mcp says: how to connect, where the docs are, and the tools on offer. */
@@ -342,7 +354,15 @@ export function registerMcp(app: App) {
     // so the person reads it in their AI client.
     const notLinked = unlinkedConnector(c.req.raw);
     const notLinkedBody = notLinked ? JSON.parse(await notLinked.toResponse().text()) as Record<string, unknown> : null;
-    const def = mcpDefinition(c.env, call, notLinked ? { message: notLinked.message, body: notLinkedBody! } : null, await mcpCaller(preAuth, authz));
+    let stepUpScope: string | null = null;
+    const stepUpEligible = preAuth?.kind === "device" && preAuth.dba?.service === "connector";
+    const def = mcpDefinition(
+      c.env,
+      call,
+      notLinked ? { message: notLinked.message, body: notLinkedBody! } : null,
+      await mcpCaller(preAuth, authz),
+      { eligible: stepUpEligible, onStepUp: (scope) => { stepUpScope = scope; } },
+    );
     // Streamable HTTP SSE with `notifications/progress` when the client asks for SSE and sends `_meta.progressToken` on a tool call.
     const wantsSse = (c.req.header("accept") ?? "").toLowerCase().includes("text/event-stream");
     const rawPt = !Array.isArray(body) && body && typeof body === "object" && (body as { method?: unknown }).method === "tools/call"
@@ -367,6 +387,9 @@ export function registerMcp(app: App) {
       return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache" } });
     }
     const answer = await handleMcp(def, body, c.req.raw.headers);
+    if (stepUpScope) {
+      return c.json(answer.body, 403, { "www-authenticate": mcpChallenge(new URL(c.req.url).origin, "insufficient_scope", stepUpScope) });
+    }
     return answer.body === null ? c.body(null, 202) : c.json(answer.body, answer.status as 200);
   });
 }
@@ -568,7 +591,13 @@ const canonicalJson = (v: unknown): string => Array.isArray(v) ? `[${v.map(canon
  * The hosted MCP server for one request (its caller's credentials in `call`), on the shared
  * protocol layer (@subetha/sdk/mcp). `blocked`: a connector that can't be served yet.
  */
-export function mcpDefinition(env: Env, call: Call, blocked: { message: string; body: Record<string, unknown> } | null, caller: McpCaller = { key: "", accountId: null }): McpServerDefinition {
+export function mcpDefinition(
+  env: Env,
+  call: Call,
+  blocked: { message: string; body: Record<string, unknown> } | null,
+  caller: McpCaller = { key: "", accountId: null },
+  stepUp?: { eligible: boolean; onStepUp: (scope: string) => void },
+): McpServerDefinition {
   const principal = caller.key;
   const serverInfo = { name: "subetha", title: "SubEtha", version: SUBETHA_MCP_VERSION, description: MCP_SERVER_DESCRIPTION, websiteUrl: env.BASE_URL || "https://subetha.us", icons: icons(env).relay };
   const base = {
@@ -723,7 +752,13 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
           }
           return toolResult(data, false, resultLinks(name, effectiveArgs, data));
         } catch (e) {
-          const err = e as { status?: number; code?: string; body?: { mechanisms?: OptInMechanism[] } };
+          const err = e as { status?: number; code?: string; body?: { mechanisms?: OptInMechanism[]; required_scope?: unknown } };
+          // RFC 6750 / MCP OAuth step-up (MCP_PLAN.md item 3): gated behind MCP_STEP_UP_ENABLED=true.
+          const requiredScope = typeof err.body?.required_scope === "string" ? err.body.required_scope : null;
+          if (err.status === 403 && requiredScope && stepUp?.eligible && isMcpStepUpEnabled(env) && STEP_UP_SCOPES.has(requiredScope)) {
+            stepUp.onStepUp(requiredScope);
+            throw new McpError(-32001, (e as Error).message, { error: "insufficient_scope", scope: requiredScope }, 403);
+          }
           // chat_join opt-ins as an elicitation form for modern clients.
           if (name === "chat_join" && !joinOptIns && el.modes.form && err.code === "consent_required" && Array.isArray(err.body?.mechanisms) && err.body.mechanisms.length) {
             const mechs = err.body.mechanisms.filter((m): m is OptInMechanism => !!m && typeof m.id === "string");
