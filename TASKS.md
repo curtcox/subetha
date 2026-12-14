@@ -54,7 +54,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Added Markdown formatting toolbar with keyboard shortcuts (Mod-b/i/e) and per-room/thread localStorage drafts with sidebar draft indicators (apps/chat/src/composer.tsx), plus server-side Later list (saved_later table, GET/POST/PATCH/DELETE /v1/chat/:ws/me/later, SDK client methods, LaterPanel + save-for-later button). Verified: chat-attention.test.ts (9/9), app.test.ts (25/25), tsc, vite build.
     - [x] Offline outbox and browser push toggle inside the app ^chat-app-offline-push who:claude done:2026-12-14
       Added persistent offline outbox (apps/chat/src/outbox.ts, auto-queuing when offline or on network error, FIFO flush on reconnect, Retry/Discard UI) and in-app Browser Push toggle inside NotificationsPanel (registers /sw.js, subscribes via VAPID key from /v1/config, creates webpush endpoint & inbox route). Verified: app.test.ts (27/27), tsc, vite build.
-    - [ ] String catalog for chat app UI copy ^chat-app-i18n
+    - [/] String catalog for chat app UI copy ^chat-app-i18n who:claude
     - [ ] Clerk sign-in inside the app and signed posts as a DBA device ^chat-app-auth
     - [ ] Bookmarks and channel files gallery ^chat-app-bookmarks-files
     - [ ] Skin tones and image emoji set ^chat-app-emoji
