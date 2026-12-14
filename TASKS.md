@@ -127,7 +127,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
 - [/] Launch hardening ^launch
   Done: rate limits, status page, nightly backups and restore script, security review, legal drafts.
   - [ ] Load tests ^load-tests
-    - [/] Load-test runner SLO gates, WS/JSON transports, chat mode, and unit tests ^load-tests-harness who:claude
+    - [x] Load-test runner SLO gates, WS/JSON transports, chat mode, and unit tests ^load-tests-harness who:claude done:2026-12-14
+      Enhanced scripts/loadtest.mjs with WebSocket + NDJSON transports, chat channel mode, delivery_pct reporting, and SLO pass/fail gates (--max-p95-ms, --max-delivery-p95-ms, --min-rps, --max-errors, --min-delivery-pct). Verified: loadtest.test.ts (2/2), tsc.
     - [ ] Run load tests against staging and record baseline numbers ^load-tests-staging who:curt needs:ops
   - [ ] Abuse tuning ^abuse-tuning
     - [ ] Tune RL_AUTH/RL_ANON and CHAT_* abuse limits from staging/live telemetry ^abuse-tuning-ops who:curt needs:ops,decide
