@@ -131,6 +131,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [x] Declare the bridge bundler executable as a direct dependency ^bridge-build-dependency needs:js who:claude done:2026-12-14
     A newer main commit introduced scripts/bridge-bundle.mjs, which invokes root node_modules/.bin/esbuild, but the root package does not declare esbuild. Fresh frozen install and pnpm build reproduce ENOENT; fix approval pending.
     Declared exact esbuild 0.28.2 at workspace root, matching the workspace toolchain, so a fresh install provides the executable used by the reproducible bridge builder. Complete build and type checks pass; workspace tests include the integrated bookmark/OpenAPI coverage.
+  - [/] Update stale chat browser checks for encrypted uploads and emoji controls ^chat-browser-checks needs:tests who:claude
+    PR 5 CI passes TS, Rust, Python and 1M-message scale checks but both browser jobs fail existing assertions: encrypted-room attachment control expected absent after encrypted uploads were added, and custom-emoji menu label mismatch. Preserve ciphertext/privacy assertions; approval pending before changing these tests.
 - [/] Launch hardening ^launch
   Done: rate limits, status page, nightly backups and restore script, security review, legal drafts.
   - [ ] Load tests ^load-tests
