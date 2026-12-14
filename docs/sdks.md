@@ -56,6 +56,19 @@ keys, Ed25519 signatures, XChaCha20-Poly1305 encryption, wrapped topic keys (`wr
 One script tag gives you a live feed and a send box. Use [publishable tokens](tokens.md#publishable-tokens):
 they're visible to anyone who views the page.
 
+For production pages, load an immutable versioned bundle with Subresource Integrity (SRI):
+`https://subetha.us/sdk/vX.Y.Z/sdk.js` (and `edge.js` for edge transports), served with
+`Cache-Control: public, max-age=31536000, immutable` and `Access-Control-Allow-Origin: *`. The
+current version and its SHA-384 `integrity` hashes are published at
+`https://subetha.us/sdk/manifest.json` (and pre-filled in the console's Web embed snippet):
+
+```html
+<script src="https://subetha.us/sdk/v0.1.0/sdk.js"
+        integrity="sha384-..." crossorigin="anonymous"></script>
+```
+
+The unversioned `https://subetha.us/sdk.js` remains available for quick demos.
+
 <!-- include: samples/web/feed.html -->
 
 `<subetha-feed>` takes `topic` (comma-separated for several), `token`, `since`, `max`,

@@ -15,6 +15,7 @@ site-build/
 .claude/worktrees/
 apps/site/public/sdk.js
 apps/site/public/edge.js
+apps/site/public/sdk/
 
 # Generated docs site (pnpm --filter @subetha/site build)
 apps/site/public/docs/

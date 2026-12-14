@@ -69,8 +69,6 @@ this repository; rules not yet checked are listed separately. Remove an entry wh
 - **§4.2.2a** Since the move to tally there is no top-up fee, and the $55.65 of monthly fixed costs
   (`pricing/fixed-costs.yaml`) are covered by SKU margins (`pricing/src/generate.ts`). Plan: recover
   them through tally's top-up fee once it exists, and take them out of the per-action margin. Task: `^fixed-costs`.
-- **§8.3.2** The browser SDK is served at the mutable, unversioned `https://subetha.us/sdk.js`
-  without SRI. Plan: publish immutable `/sdk/vX.Y.Z/sdk.js` paths with integrity hashes. Task: `^sdk-versions`.
 - **§3.3.2** Clerk (`clerk.ts`, `clerk-link.ts`) is not behind an adapter, although delivery
   senders are pluggable. Plan: add a sign-in-provider adapter. Task: `^clerk-adapter`.
 - **§11.4** Topic transforms (summarize, translate, classify) apply model output to every message

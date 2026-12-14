@@ -781,8 +781,18 @@ $("tokCreate").onclick = async () => {
     });
     const topicHint = t.scopes[0]?.includes(":") ? t.scopes[0].split(":").slice(1).join(":").replace(/\*$/, "test") : "<topic>";
     const origins = list($("tokOrigins").value);
+    let sdkScript = `<script src="${location.origin}/sdk.js"></script>`;
+    if (origins.length) {
+      try {
+        const mf = await fetch("/sdk/manifest.json").then((r) => (r.ok ? r.json() : null));
+        const cur = mf?.versions?.[mf.latest]?.sdk;
+        if (cur?.path && cur?.integrity) {
+          sdkScript = `<script src="${location.origin}${cur.path}" integrity="${cur.integrity}" crossorigin="anonymous"></script>`;
+        }
+      } catch { /* fall back to unversioned /sdk.js */ }
+    }
     const embed = origins.length
-      ? `\n\nWeb embed (publishable token for ${origins.join(", ")}):\n<script src="${location.origin}/sdk.js"></script>\n<${t.scopes[0]?.startsWith("subscribe:") ? "subetha-feed" : "subetha-send"} topic="${topicHint}" token="${t.token}"></${t.scopes[0]?.startsWith("subscribe:") ? "subetha-feed" : "subetha-send"}>`
+      ? `\n\nWeb embed (publishable token for ${origins.join(", ")}):\n${sdkScript}\n<${t.scopes[0]?.startsWith("subscribe:") ? "subetha-feed" : "subetha-send"} topic="${topicHint}" token="${t.token}"></${t.scopes[0]?.startsWith("subscribe:") ? "subetha-feed" : "subetha-send"}>`
       : "";
     const sdkJs = `\n\nJavaScript:\nimport { SubEtha } from "@subetha/sdk";\nconst se = new SubEtha({ baseUrl: ${JSON.stringify(location.origin)}, token: ${JSON.stringify(t.token)} });\nawait se.publish(${JSON.stringify(topicHint)}, "hi");`;
     out.textContent = `${t.token}\n\nShown once. Example:\ncurl -H "Authorization: Bearer ${t.token}" -d hi ${location.origin}/${topicHint}${sdkJs}${embed}`;

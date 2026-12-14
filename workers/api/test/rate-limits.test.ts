@@ -1,6 +1,6 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { isAssetRequest, isChatPage } from "../src/app.ts";
+import { isAssetRequest, isChatPage, isImmutableSdkPath } from "../src/app.ts";
 import { BASE } from "./helpers.ts";
 
 // The anonymous limiter is 60 requests a minute per IP (wrangler.jsonc). Each test uses its own
@@ -45,6 +45,18 @@ describe("rate limits", () => {
     expect(isAssetRequest("GET", "/%E0%A4%A")).toBe(false);
     // SubEtha Chat's permalinks are pages, not topics.
     expect(isAssetRequest("GET", "/chat/@acme/general/01JD5Z0000000000000000000A")).toBe(true);
+    // Immutable versioned browser SDK bundles and their manifest are static assets, never topics.
+    expect(isAssetRequest("GET", "/sdk/v0.1.0/sdk.js")).toBe(true);
+    expect(isAssetRequest("GET", "/sdk/v0.1.0/edge.js")).toBe(true);
+    expect(isAssetRequest("GET", "/sdk/manifest.json")).toBe(true);
+  });
+
+  it("recognizes immutable versioned browser SDK paths", () => {
+    expect(isImmutableSdkPath("/sdk/v0.1.0/sdk.js")).toBe(true);
+    expect(isImmutableSdkPath("/sdk/v1.2.3-rc.1/edge.js")).toBe(true);
+    expect(isImmutableSdkPath("/sdk.js")).toBe(false);
+    expect(isImmutableSdkPath("/sdk/manifest.json")).toBe(false);
+    expect(isImmutableSdkPath("/sdk/v0.1.0/other.js")).toBe(false);
   });
 
   it("serves SubEtha Chat routes from its index page", () => {

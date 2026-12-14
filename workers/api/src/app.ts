@@ -171,6 +171,9 @@ export function isChatPage(path: string): boolean {
   return path === "/chat" || (path.startsWith("/chat/") && !path.startsWith("/chat/assets/") && !/\.[A-Za-z0-9]+$/.test(path));
 }
 
+/** Immutable versioned browser SDK bundle path (`/sdk/vX.Y.Z/sdk.js` or `edge.js`; PRINCIPLES.md §8.3.2). */
+export const isImmutableSdkPath = (path: string) => /^\/sdk\/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?\/(?:sdk|edge)\.js$/.test(path);
+
 /** A GET the catch-all route hands to the static assets (site, docs, console, sdk.js). */
 export function isAssetRequest(method: string, path: string): boolean {
   if (method !== "GET") return false;
@@ -1001,7 +1004,20 @@ app.all("*", async (c) => {
     if (c.env.ASSETS && (c.req.method === "GET" || c.req.method === "HEAD")) {
       // SubEtha Chat is a single-page app: its permalinks (/chat/@acme/general/<ID>) load /chat/.
       if (isChatPage(url.pathname)) return c.env.ASSETS.fetch(new Request(new URL("/chat/", url), c.req.raw));
-      return c.env.ASSETS.fetch(c.req.raw);
+      const res = await c.env.ASSETS.fetch(c.req.raw);
+      if (res.ok && isImmutableSdkPath(url.pathname)) {
+        const h = new Headers(res.headers);
+        h.set("cache-control", "public, max-age=31536000, immutable");
+        h.set("access-control-allow-origin", "*");
+        return new Response(res.body, { status: res.status, headers: h });
+      }
+      if (res.ok && url.pathname === "/sdk/manifest.json") {
+        const h = new Headers(res.headers);
+        h.set("cache-control", "public, max-age=300");
+        h.set("access-control-allow-origin", "*");
+        return new Response(res.body, { status: res.status, headers: h });
+      }
+      return res;
     }
     throw new ApiError("not_found");
   }

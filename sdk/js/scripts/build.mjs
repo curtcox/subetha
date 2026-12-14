@@ -1,8 +1,11 @@
-// Builds dist/ (ESM library, subpaths, .d.ts declarations, CLI) and the browser bundles served at subetha.us/sdk.js & edge.js.
+// Builds dist/ (ESM library, subpaths, .d.ts declarations, CLI) and the browser bundles served at
+// immutable subetha.us/sdk/vX.Y.Z/{sdk,edge}.js (with SRI in /sdk/manifest.json) plus /sdk.js & /edge.js.
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { buildSdkManifest } from "./sri.mjs";
 
+const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 const common = { bundle: true, target: "es2022", legalComments: "none" };
 await build({ ...common, entryPoints: ["src/index.ts"], outfile: "dist/index.js", format: "esm", platform: "neutral" });
 await build({ ...common, entryPoints: ["src/protocol/index.ts"], outfile: "dist/protocol.js", format: "esm", platform: "neutral" });
@@ -15,7 +18,22 @@ await build({ ...common, entryPoints: ["src/node-cli.ts"], outfile: "dist/cli.js
 await build({ ...common, entryPoints: ["src/web.ts"], outfile: "dist/sdk.js", format: "iife", platform: "browser", minify: true });
 await build({ ...common, entryPoints: ["src/edge/browser.ts"], outfile: "dist/edge.js", format: "iife", platform: "browser", minify: true });
 execFileSync("pnpm", ["exec", "tsc", "--project", "tsconfig.build.json"], { stdio: "inherit" });
-mkdirSync("../../apps/site/public", { recursive: true });
-copyFileSync("dist/sdk.js", "../../apps/site/public/sdk.js");
-copyFileSync("dist/edge.js", "../../apps/site/public/edge.js");
-console.log("built dist/{index,protocol,edge-lib,chat,chat-bridge,mcp,edge-lan-node,cli,sdk,edge}.js + dist/types/");
+
+const sdkBytes = readFileSync("dist/sdk.js");
+const edgeBytes = readFileSync("dist/edge.js");
+const pubDir = "../../apps/site/public";
+const verDir = `${pubDir}/sdk/v${version}`;
+const manifestPath = `${pubDir}/sdk/manifest.json`;
+const existing = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, "utf8")) : null;
+const manifest = buildSdkManifest({ version, sdkBytes, edgeBytes, existing });
+const manifestJson = JSON.stringify(manifest, null, 2) + "\n";
+
+mkdirSync(verDir, { recursive: true });
+copyFileSync("dist/sdk.js", `${verDir}/sdk.js`);
+copyFileSync("dist/edge.js", `${verDir}/edge.js`);
+writeFileSync(manifestPath, manifestJson);
+writeFileSync("dist/sdk-manifest.json", manifestJson);
+// Keep legacy unversioned paths for backward compatibility; docs and console recommend /sdk/vX.Y.Z/sdk.js with SRI.
+copyFileSync("dist/sdk.js", `${pubDir}/sdk.js`);
+copyFileSync("dist/edge.js", `${pubDir}/edge.js`);
+console.log(`built dist/{index,protocol,edge-lib,chat,chat-bridge,mcp,edge-lan-node,cli,sdk,edge}.js + dist/types/ + /sdk/v${version}/{sdk,edge}.js (${manifest.versions[version].sdk.integrity})`);

@@ -273,6 +273,7 @@ if (pages) {
   }
   if (existsSync(join(publicDir, "favicon.ico"))) copyFileSync(join(publicDir, "favicon.ico"), join(out, "favicon.ico"));
   if (existsSync(join(publicDir, "static"))) cpSync(join(publicDir, "static"), join(out, "static"), { recursive: true });
+  if (existsSync(join(publicDir, "sdk"))) cpSync(join(publicDir, "sdk"), join(out, "sdk"), { recursive: true });
   write("pricing-report.html", page({ title: "Pricing invariant report", rel: "", sidebar: false, body: makeMarked().parse(readFileSync(join(repo, "pricing/generated/report.md"), "utf8")) }));
   write("build-info.html", page({ title: "Build info", rel: "", sidebar: false, body: buildInfo() }));
   write("samples/index.html", page({ title: "Sample apps", rel: "../", sidebar: false, body: samplesPage() }));
@@ -390,6 +391,12 @@ function buildInfo() {
   const changelogHtml = existsSync(changelogPath)
     ? makeMarked().parse(readFileSync(changelogPath, "utf8").replace(/^#\s+Changelog\s*\n+/i, ""))
     : `<p class="muted">No changelog found.</p>`;
+  const sdkManifestPath = join(publicDir, "sdk/manifest.json");
+  const sdkManifest = existsSync(sdkManifestPath) ? JSON.parse(readFileSync(sdkManifestPath, "utf8")) : null;
+  const latestSdk = sdkManifest?.versions?.[sdkManifest.latest]?.sdk;
+  const sdkLink = latestSdk
+    ? `<a href="${appUrl}${latestSdk.path}"><code>${escapeHtml(latestSdk.path)}</code></a> (<code>integrity="${escapeHtml(latestSdk.integrity)}"</code>, <a href="${appUrl}/sdk/manifest.json">manifest</a>)`
+    : `<a href="${appUrl}/sdk.js">sdk.js</a> drop-in web components`;
   return `<h1>Build info</h1>
 <table>
 <tr><th>Version</th><td><code>${escapeHtml(version)}</code></td></tr>
@@ -413,7 +420,7 @@ ${changelogHtml}
 <li><a href="samples/">Sample apps</a>: the live web sample, the Expo web build, Android APKs, and build instructions</li>
 <li><a href="pricing-report.html">Pricing invariant report</a>: every SKU's cost, price, and margin at every tier</li>
 <li><a href="status/">Relay status</a> (polls ${appUrl}/v1/status from this page)</li>
-<li><a href="${appUrl}/console/">Live web console</a> (runs against production) · <a href="${appUrl}/sdk.js">sdk.js</a> drop-in web components</li>
+<li><a href="${appUrl}/console/">Live web console</a> (runs against production) · ${sdkLink}</li>
 <li><a href="${REPO_URL}/blob/main/PLAN.md">Project plan</a> · <a href="${REPO_URL}/blob/main/CHANGELOG.md">Changelog</a> · <a href="docs/legal/terms.html">Legal drafts</a></li>
 </ul>`;
 }
