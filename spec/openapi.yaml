@@ -5503,7 +5503,7 @@ paths:
         - chat
       operationId: chatGetCommandGrant
       summary: Read a command grant status
-      description: Requires topics access and workspace membership. Returns public grant status, never its
+      description: Requires topics access. Returns public grant status, never its
         sealed key or credential.
       security: *a1
       responses:
@@ -5525,7 +5525,7 @@ paths:
         - chat
       operationId: chatDeleteCommandGrant
       summary: Delete a command grant
-      description: Requires topics access and the workspace grant-management permissions. Drops the stored
+      description: Requires topics access. Drops the stored
         command credential and records the action in the audit log.
       security: *a1
       responses:
@@ -6014,7 +6014,7 @@ paths:
                 text: *a4
               required:
                 - message_id
-              oneOf:
+              anyOf:
                 - required:
                     - channel
                 - required:
@@ -6144,6 +6144,100 @@ paths:
           $ref: "#/components/responses/Error"
         "401":
           $ref: "#/components/responses/Error"
+
+  /v1/chat/{ws}/channels/{c}/bookmarks:
+    parameters:
+      - &a3
+        $ref: "#/components/parameters/Workspace"
+      - &a4
+        $ref: "#/components/parameters/Channel"
+    get:
+      tags:
+        - chat
+      operationId: chatListChannelBookmarks
+      summary: List a channel’s bookmarks
+      security: &a1
+        - bearerAuth: []
+        - basicAuth: []
+        - authQuery: []
+        - dbaCredential: []
+        - deviceSignature: []
+      description: Requires workspace membership and access to this channel. Costs one API request.
+      responses:
+        "200":
+          description: Bookmark result.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  bookmarks:
+                    type: array
+                    items: &a2
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        title:
+                          type: string
+                        url:
+                          type: string
+                          format: uri
+                        created_by:
+                          type: string
+                        created_at:
+                          type: integer
+    post:
+      tags:
+        - chat
+      operationId: chatAddChannelBookmark
+      summary: Add a channel bookmark
+      security: *a1
+      description: Requires workspace membership and access to this channel. Costs one API request.
+      responses:
+        "201":
+          description: Bookmark result.
+          content:
+            application/json:
+              schema: *a2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - title
+                - url
+              properties:
+                title:
+                  type: string
+                url:
+                  type: string
+                  format: uri
+  /v1/chat/{ws}/channels/{c}/bookmarks/{bid}:
+    parameters:
+      - *a3
+      - *a4
+      - name: bid
+        in: path
+        required: true
+        schema:
+          type: string
+    delete:
+      tags:
+        - chat
+      operationId: chatDeleteChannelBookmark
+      summary: Delete a channel bookmark
+      security: *a1
+      description: Requires workspace membership and access to this channel. Costs one API request.
+      responses:
+        "200":
+          description: Bookmark result.
+          content:
+            application/json:
+              schema:
+                type: object
 
 components:
   securitySchemes:
