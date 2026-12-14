@@ -103,6 +103,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     - [ ] Publish bridge bundle to hashbin (R6) and Deploy-to-Cloudflare button (Phase 4 ops) ^bridge-phase4-publish who:curt needs:ops after:bridge-live
     - [ ] Phases 5–8: cronly schedules (after R1/R7), on-demand adapters, MCP Apps widget spike (R5) ^bridge-phases-5-8 who:curt needs:decide after:bridge-live
   - [ ] hashbin provenance; cronly ^bridge-siblings
+    - [/] Hashbin provenance fetch-and-verify deploy helper in scripts/bridge-bundle.mjs and tests ^bridge-provenance-fetch who:claude
+    - [ ] Publish test bridge bundle to hashbin (R6) and test cronly scheduled HTTP action (R7/R1) ^bridge-siblings-ops who:curt needs:ops,decide #external after:bridge-provenance-fetch
 - [/] Twilio SMS/voice ^twilio
   Code done.
   - [ ] A2P 10DLC approval ^a2p needs:ops,legal who:curt #external
