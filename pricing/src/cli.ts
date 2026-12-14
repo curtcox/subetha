@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import { generatePrices, PricingInvariantError, renderReport, type CostsFile, type FixedCostsFile } from "./generate.ts";
+import { ceilingWarnings, generatePrices, PricingInvariantError, renderReport, type CostsFile, type FixedCostsFile } from "./generate.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const costs = parse(readFileSync(join(root, "costs.yaml"), "utf8")) as CostsFile;
@@ -14,6 +14,14 @@ try {
   writeFileSync(join(root, "generated", "prices.json"), JSON.stringify(table, null, 2) + "\n");
   writeFileSync(join(root, "generated", "report.md"), renderReport(table, fixed));
   console.log(`generated ${Object.keys(table.skus).length} SKUs × ${table.tiers.length} tiers`);
+  const over = ceilingWarnings(table, costs);
+  if (over.length) {
+    const pct = Math.round(over[0]!.maxMargin * 100);
+    const sample = over.slice(0, 5).map((w) => `${w.sku}@${w.tier} (${(w.keptMargin * 100).toFixed(1)}%)`).join(", ");
+    const msg = `${over.length} SKU-tier pairs exceed the ${pct}% kept-revenue margin ceiling without a ceiling_reason in pricing/costs.yaml (e.g. ${sample})`;
+    if (process.env.GITHUB_ACTIONS === "true") console.log(`::warning title=SKU margin ceiling::${msg}`);
+    else console.warn(`warning: ${msg}`);
+  }
 } catch (e) {
   if (e instanceof PricingInvariantError) {
     console.error(e.message);

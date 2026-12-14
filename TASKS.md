@@ -116,7 +116,8 @@ its deviation from AGENTS.md in the same commit.
   - [ ] Apply `k` in `generate.ts` and `livePriceMicros`
 - [ ] Warn in CI above the 50% ceiling; list the SKUs over it with reasons, or lower them ^sku-ceiling needs:decide who:curt
   §4.2.2. 100 of 147 SKU-tier pairs are above 50% on kept revenue.
-  - [/] CI warning above the ceiling who:claude
+  - [x] CI warning above the ceiling who:claude done:2026-12-13
+    ceilingWarnings() in pricing/src/generate.ts + GitHub Actions ::warning:: annotation in pricing/src/cli.ts (run by CI pnpm pricing), supporting per-SKU ceiling_reason in costs.yaml
 - [ ] Reserve device and endpoint rent in advance, or bill it from usage inside a hold ^rent-ahead
   §4.1.3. Rent is billed weekly in arrears (`workers/api/src/cron.ts` `meterRent`).
 - [x] Self-serve `GET /v1/export` for the whole account; fix the privacy draft's export and retention text ^account-export who:claude done:2026-12-13

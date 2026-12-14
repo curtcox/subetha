@@ -4,7 +4,7 @@ export interface CostsFile {
   version: number;
   operator: string;
   platform: string;
-  policy: { markup: number; min_margin: number; currency: string };
+  policy: { markup: number; min_margin: number; max_margin?: number; kept_factor?: number; currency: string };
   tiers: { id: string; min_topups_usd: number; markup_factor: number }[];
   topup: { min_usd: number; max_usd: number; fee_percent: number; fee_fixed_usd: number; stripe_worst_percent: number; stripe_worst_fixed_usd: number };
   skus: Record<string, {
@@ -15,6 +15,8 @@ export interface CostsFile {
     markup?: number;
     components: Record<string, number>;
     floor_usd: number;
+    /** Optional documented justification when kept-revenue margin exceeds policy.max_margin (PRINCIPLES.md §4.2.2). */
+    ceiling_reason?: string;
   }>;
 }
 
@@ -135,6 +137,40 @@ export function generatePrices(costs: CostsFile, source = "pricing/costs.yaml"):
     },
     skus,
   };
+}
+
+export const DEFAULT_MAX_MARGIN = 0.5;
+export const DEFAULT_KEPT_FACTOR = 0.92;
+
+export interface CeilingWarning {
+  sku: string;
+  tier: string;
+  keptMargin: number;
+  grossMargin: number;
+  maxMargin: number;
+}
+
+/**
+ * Returns every SKU-tier pair whose kept-revenue margin `(k·p − cost)/(k·p)` exceeds `max_margin`
+ * (default 50%, k = 0.92; PRINCIPLES.md §4.2.2) without a `ceiling_reason` in `costs.yaml`.
+ */
+export function ceilingWarnings(table: PriceTable, costs?: Pick<CostsFile, "policy" | "skus">): CeilingWarning[] {
+  const maxMargin = costs?.policy.max_margin ?? DEFAULT_MAX_MARGIN;
+  const k = costs?.policy.kept_factor ?? DEFAULT_KEPT_FACTOR;
+  const out: CeilingWarning[] = [];
+  for (const [id, s] of Object.entries(table.skus)) {
+    const reason = costs?.skus[id]?.ceiling_reason?.trim();
+    if (reason) continue;
+    for (const tier of table.tiers) {
+      const p = s.price_nanos[tier.id]!;
+      const kept = k * p;
+      const keptMargin = kept > 0 ? (kept - s.cost_nanos) / kept : -1;
+      if (keptMargin > maxMargin) {
+        out.push({ sku: id, tier: tier.id, keptMargin, grossMargin: s.margin[tier.id]!, maxMargin });
+      }
+    }
+  }
+  return out;
 }
 
 const fmtUsd = (nanos: number) => {

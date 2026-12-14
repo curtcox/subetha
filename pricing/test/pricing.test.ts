@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import {
-  actionPriceMicros, generatePrices, livePriceMicros, PricingInvariantError, rentNanos, skuForTransport, tierFor, topupSplit,
+  actionPriceMicros, ceilingWarnings, generatePrices, livePriceMicros, PricingInvariantError, rentNanos, skuForTransport, tierFor, topupSplit,
   type CostsFile, type PriceTable,
 } from "../src/index.ts";
 
@@ -127,5 +127,19 @@ describe("live per-destination prices (rule 5)", () => {
     expect(livePriceMicros(committed, "deliver_sms_intl", "twilio", 0)).toBeNull();
     expect(livePriceMicros(committed, "deliver_sms_intl", "twilio", Number.NaN)).toBeNull();
     expect(livePriceMicros(committed, "nope", "twilio", 0.05)).toBeNull();
+  });
+});
+
+describe("margin ceiling warnings (PRINCIPLES.md §4.2.2)", () => {
+  it("flags SKU-tier pairs above the 50% kept-revenue ceiling unless ceiling_reason is set", () => {
+    const warnings = ceilingWarnings(committed, costs);
+    expect(warnings.some((w) => w.sku === "publish" && w.tier === "standard")).toBe(true);
+    expect(warnings.some((w) => w.sku === "deliver_mcp" && w.tier === "standard")).toBe(true);
+
+    const documented = clone();
+    documented.skus.publish!.ceiling_reason = "floor dominates micro-transaction cost";
+    const after = ceilingWarnings(committed, documented);
+    expect(after.some((w) => w.sku === "publish")).toBe(false);
+    expect(after.length).toBe(warnings.length - committed.tiers.length);
   });
 });
