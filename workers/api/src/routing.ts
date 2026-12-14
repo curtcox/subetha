@@ -80,9 +80,11 @@ export function transportAllowed(t: Transport, allowLists: PlanInput["allowLists
 export function planDeliveries(input: PlanInput): Plan {
   const deliveries: PlannedDelivery[] = [];
   const dropped: Plan["dropped"] = [];
-  const price = (t: Transport) => {
+  const price = (t: Transport): { sku: string | null; cost: number } | null => {
+    if (EDGE_TRANSPORTS.includes(t)) return { sku: null, cost: 0 };
     const sku = skuForTransport(input.prices, t);
-    return { sku, cost: sku ? actionPriceMicros(input.prices, sku, input.tier, input.units?.[t] ?? 1) : 0 };
+    if (!sku) return null;
+    return { sku, cost: actionPriceMicros(input.prices, sku, input.tier, input.units?.[t] ?? 1) };
   };
   const allowLists = [...input.allowLists, input.policy.allow_transports];
   const denyLists = [...input.denyLists, input.policy.deny_transports];
@@ -99,9 +101,13 @@ export function planDeliveries(input: PlanInput): Plan {
       dropped.push({ subscriber: id, transport: t, reason: why });
       continue;
     }
-    const { sku, cost } = price(t);
+    const priced = price(t);
+    if (!priced) {
+      dropped.push({ subscriber: id, transport: t, reason: "transport price unknown" });
+      continue;
+    }
     liveIds.add(id);
-    deliveries.push({ subscriber: id, transport: t, sku, cost_micros: cost, after_s: 0 });
+    deliveries.push({ subscriber: id, transport: t, sku: priced.sku, cost_micros: priced.cost, after_s: 0 });
   }
 
   const quiet = inQuietHours(input.policy.quiet_hours, input.nowMs);
@@ -125,7 +131,8 @@ export function planDeliveries(input: PlanInput): Plan {
       dropped.push({ subscriber: sub.id, transport: t, reason: "past deadline" });
       continue;
     }
-    let { sku, cost } = price(t);
+    let sku: string | null;
+    let cost: number;
     if (sub.country) {
       const unit = input.destPrice?.(t, sub.country) ?? null;
       if (unit === null) {
@@ -137,6 +144,14 @@ export function planDeliveries(input: PlanInput): Plan {
     } else if (t === "sms" && input.mms && input.prices.skus[MMS_SKU]) {
       sku = MMS_SKU;
       cost = actionPriceMicros(input.prices, MMS_SKU, input.tier);
+    } else {
+      const priced = price(t);
+      if (!priced) {
+        dropped.push({ subscriber: sub.id, transport: t, reason: "transport price unknown" });
+        continue;
+      }
+      sku = priced.sku;
+      cost = priced.cost;
     }
     deliveries.push({ subscriber: sub.id, transport: t, sku, cost_micros: cost, after_s: after });
   }

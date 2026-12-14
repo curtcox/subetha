@@ -62,12 +62,6 @@ when it is fixed.
   in `api_request`. Plan: document the cost comparison (each call costs ~0.3–1.3 µ$ vs ~14 µ$ for
   `AccountDO.charge` metering) for folding low-volume control-plane calls into SKU `overhead` and
   fix the `api_request` description. Task: `^unmetered-control-plane`.
-- **§4.3.2** Outside telephony, three paths can incur cost before checking balance or fail open:
-  `thumbnail()` (`workers/api/src/chat/media.ts`) invokes Cloudflare Images before calling `charge()`;
-  `planDeliveries()` (`workers/api/src/routing.ts`) treats a null SKU as `cost: 0` even for non-edge
-  transports; and `doPublish()` (`workers/api/src/app.ts`) writes `storeAttachment()` to R2 before
-  verifying publisher funding. Plan: reserve/charge before transforming, refuse unmapped non-edge
-  transports, and pre-check funding before writing R2 attachments. Task: `^fail-closed-cost`.
 - **§5.7, §10.5** Bearer or capability tokens appear in URLs for protocol compatibility: `?auth=`
   (`workers/api/src/auth.ts`, `sdk/js/src/client.ts` WebSocket URLs, `apps/chat/src/store.ts` iCal
   feed URL), `/v1/chat/:ws/feeds/:token/:format` (also in `<link rel="self">`) and

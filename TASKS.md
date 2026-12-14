@@ -215,7 +215,8 @@ its deviation from AGENTS.md in the same commit.
   pluggable SignInProvider adapter (signin-provider.ts) with Clerk registered by default; auth, clerk-link, oauth, and webhooks use it; §3.3.2 deviation removed
 - [ ] Decide whether setting up a topic transform counts as the explicit action ^transform-consent needs:decide who:curt
   §11.4. If so, keep the deviation as permanent.
-- [/] Fail closed on cost outside telephony: reserve before thumbnails, refuse unmapped non-edge transports, and check balance before R2 attachment writes ^fail-closed-cost who:claude
+- [x] Fail closed on cost outside telephony: reserve before thumbnails, refuse unmapped non-edge transports, and check balance before R2 attachment writes ^fail-closed-cost who:claude done:2026-12-14
+  Reserved chat_thumbnail before calling Cloudflare Images (settle on cache, release on failure) in chat/media.ts + app.ts, dropped unmapped non-edge transports in routing.ts, and pre-checked payer balance before R2 storeAttachment() in app.ts; removed §4.3.2 deviation from AGENTS.md. Verified: fail-closed-cost (3/3), attachments (2/2), chat-media (13/13), ntfy (16/16), mms (6/6), destinations (5/5), relay (22/22), tsc.
 - [ ] Prompt revocation across live streams and verifier caches: close streams on token revoke and DBA unlink; fan out /v1/dba/events to connector and transform verifiers ^prompt-revocation
 - [ ] Runnable standalone local mode without third-party accounts or a separate tally checkout ^local-mode
 - [ ] Document §4.1.2 cost comparison for unmetered control-plane routes folded into SKU overhead and fix api_request description ^unmetered-control-plane

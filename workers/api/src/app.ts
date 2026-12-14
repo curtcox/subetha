@@ -909,7 +909,33 @@ async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
     if (dev?.paused) throw new ApiError("topic_paused", "sender device is paused");
   }
   const caller = callerOf(p);
-  // Attachments go to R2 first; the publish (which charges for them) references the file.
+  // Pre-check payer balance BEFORE writing attachment bytes to R2 (PRINCIPLES.md §4.3.2),
+  // so unfunded or unauthorized attachment publishes never incur an unpaid R2 Class A write.
+  if (parsed.file && !parsed.dryRun) {
+    if (!c.env.FILES) throw new ApiError("unsupported", "attachments are not enabled");
+    if (caller.accountId) {
+      const acct = await getAccount(c.env, caller.accountId);
+      if (acct?.paused) throw new ApiError("topic_paused", "account is paused");
+      const tier = tierFor(PRICES, acct?.topups_12mo_micros ?? 0);
+      const minCost = actionPriceMicros(PRICES, "publish", tier) + actionPriceMicros(PRICES, "attachment_upload", tier);
+      const bal = await accountStub(c.env, caller.accountId).balance();
+      if (bal.available < minCost) {
+        throw new ApiError("insufficient_balance", undefined, { shortfall_usd_micros: minCost - bal.available, required_microdollars: minCost });
+      }
+    } else {
+      const meta = await topicStub(c.env, env.topic).getMeta();
+      if (!meta || !meta.policy.public_publish) throw new ApiError("unauthorized", "authentication required to publish to this topic");
+      const ownerAcct = await getAccount(c.env, meta.owner);
+      if (ownerAcct?.paused || meta.policy.paused) throw new ApiError("topic_paused");
+      const tier = tierFor(PRICES, ownerAcct?.topups_12mo_micros ?? 0);
+      const minCost = actionPriceMicros(PRICES, "publish", tier) + actionPriceMicros(PRICES, "attachment_upload", tier);
+      const bal = await accountStub(c.env, meta.owner).balance();
+      if (bal.available < minCost) {
+        throw new ApiError("no_funded_owner", "topic owner cannot cover this anonymous publish", { shortfall_usd_micros: minCost - bal.available, required_microdollars: minCost, payer: "topic_owner" });
+      }
+    }
+  }
+  // Attachments go to R2 once funding is verified; discarded if the publish is later refused.
   let fileId: string | null = null;
   if (parsed.file) {
     const stored = await storeAttachment(c.env, parsed.file, parsed.dryRun);
@@ -995,13 +1021,25 @@ app.get("/file/:id/:name?", async (c) => {
     "cache-control": row.topic.endsWith("/emoji") ? "public, max-age=604800, immutable" : "private, max-age=3600",
     "accept-ranges": "bytes",
   };
-  // ?w=320|640: an image thumbnail (Cloudflare Images), made once and charged to the file's payer.
+  // ?w=320|640: an image thumbnail (Cloudflare Images), reserved before transforming and settled once cached.
   const w = Number(c.req.query("w") ?? 0);
   if (w) {
     const thumb = await thumbnail(c.env, row.id, row.type, w, async () => {
       const price = actionPriceMicros(PRICES, "chat_thumbnail", dlTier);
-      const r = await accountStub(c.env, row.owner_account_id).charge(price, `thumb:${row.id}:${w}`, null, {});
-      if (!r.ok) throw new ApiError("insufficient_balance", "the topic owner's balance can't cover a thumbnail", { required_microdollars: price, payer: "topic_owner" });
+      const ref = `thumb:${row.id}:${w}:${ulid()}`;
+      const acct = accountStub(c.env, row.owner_account_id);
+      const r = await acct.reserve(price, ref, null, {}, null, "sku=chat_thumbnail");
+      if (!r.ok) {
+        if (r.code === "spend_cap_exceeded") {
+          if (r.cap === "account_paused") throw new ApiError("topic_paused", "account is paused");
+          throw new ApiError("spend_cap_exceeded", `spend cap reached: ${r.cap}`, { cap: r.cap, remaining_usd_micros: r.remaining });
+        }
+        throw new ApiError("insufficient_balance", "the topic owner's balance can't cover a thumbnail", { required_microdollars: price, payer: "topic_owner" });
+      }
+      return {
+        settle: async () => { await acct.settle(ref, price); },
+        release: async () => { await acct.release(ref); },
+      };
     });
     if (thumb) return new Response(thumb.body, { headers: { ...headers, "content-type": "image/webp", "content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(row.name.replace(/\.[^.]*$/, ""))}.webp`, "accept-ranges": "none" } });
   }
