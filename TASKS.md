@@ -55,6 +55,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [x] `/command` argument completion in the editors ^chat-editors who:claude done:2026-12-13
     command_arg completion in SDK, /v1/chat/:ws/complete, subetha-chat-lsp (+ signature help & hover), VS Code bundle, and apps/chat composer; vitest + tsc pass across all 5 packages
   - [ ] Search: semantic search (C8), feeds across workspaces, restoring an export ^chat-search
+    - [/] Restore a chat export into a workspace (POST /v1/chat/:ws/import, SDK helper, CLI) ^chat-export-restore who:claude
+    - [ ] Semantic search (C8) ^chat-semantic-search needs:decide who:curt
+    - [ ] Feeds across workspaces (token and billing design) ^chat-cross-feeds needs:decide who:curt
 - [/] Chat bridges (stdio, Node, a Worker in the user's account) ^chat-bridges
   Phases 1–3 built and tested locally. Plan: [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md).
   - [ ] Live acceptance with ChatGPT and Claude.ai, a fresh Cloudflare account and each local MCP client (§5) ^bridge-live needs:ops who:curt
