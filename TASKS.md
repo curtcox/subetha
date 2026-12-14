@@ -53,7 +53,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
 - [/] SubEtha Chat ^chat
   Done: workspaces, threads, media, attention, policies, commands, feeds, search, encrypted rooms ([docs/chat.md](docs/chat.md)). Details: [CHAT_PLAN.md §9](CHAT_PLAN.md#9-status-and-remaining-work).
   - [ ] Launch checklist in docs/chat-operations.md, a chat section in the legal drafts, and no holder of the reserved handle `search` (S5) ^chat-launch needs:ops,legal who:curt
-    - [/] Chat legal draft sections (terms, privacy, aup) and staging chat smoke-test runner with tests ^chat-launch-prep who:claude
+    - [x] Chat legal draft sections (terms, privacy, aup) and staging chat smoke-test runner with tests ^chat-launch-prep who:claude done:2026-12-14
+      Drafted SubEtha Chat sections in docs/legal/{terms,privacy,aup}.md (user content, uploads, reporting/takedown, encrypted rooms), documented S5 D1 check in docs/chat-operations.md, and added scripts/chat-smoke.mjs staging smoke runner. Verified: sdk/js/test/chat-smoke.test.ts (3/3), tsc, apps/site tests (35/35).
   - [x] App features listed in CHAT_PLAN.md §9, "App" ^chat-app done:2026-12-14
     - [x] Virtualized message lists, new-messages line, and jump-to-date ^chat-app-list who:claude done:2026-12-14
       Added variable-height windowed virtualization + content-visibility: auto deferral for off-screen rows (apps/chat/src/list.ts, MessageList), New messages separator from initial last_read cursor, and Jump-to-date control with ULID timestamp floor history queries. Verified: apps/chat/test/app.test.ts (24/24), tsc, vite build.

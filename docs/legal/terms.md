@@ -40,6 +40,29 @@ rights needed to store, route, and deliver Content through the transports your p
 (including third-party providers such as push services, email, Slack, and SMS/voice carriers).
 End-to-end encrypted Content is never readable by us.
 
+### SubEtha Chat
+- **Workspaces and user content.** SubEtha Chat workspaces are created and governed by a workspace
+  owner (and any admins they designate). Members keep their rights to messages, replies, uploads,
+  custom emoji, and bookmarks they post, and grant us the limited rights needed to store, index
+  (where search is enabled), archive (where `history_archive` is enabled), and deliver them to
+  other workspace members, configured webhooks, and feeds. Workspace owners and admins may set
+  workspace and channel policies, invite or remove members, export non-encrypted history, and
+  delete channels or the entire workspace.
+- **Uploads and media.** You must have the right to upload and share any files, images, video,
+  audio, or custom emoji you submit. Files posted in a world-readable (`public_read`) channel or
+  exposed through a feed or webhook may be accessed by anyone with the link. Storage and delivery
+  of uploads are billed under §2.
+- **Reporting and takedown.** We may remove or disable access to reported Content or uploads,
+  disable specific chat mechanisms relay-wide via the operator policy kill switch, or suspend
+  accounts or workspaces that violate these Terms, the [Acceptable Use Policy](aup.md), or
+  applicable law. [DMCA / copyright notice-and-takedown agent and counter-notice procedure to be
+  completed by counsel.]
+- **Encrypted rooms.** In end-to-end encrypted channels and direct messages, message text and
+  encrypted attachments are encrypted on members' devices before reaching the Service. We cannot
+  read, search, or moderate plaintext content in encrypted rooms and cannot recover lost device
+  keys. If abuse in an encrypted room is reported to us, we may still act on unencrypted metadata
+  or suspend or remove the offending account or workspace.
+
 ## 4. Acceptable use
 You must follow the [Acceptable Use Policy](aup.md). In particular, you may send SMS, voice, or
 email only to recipients who have consented, and we require recipients to verify paid endpoints.

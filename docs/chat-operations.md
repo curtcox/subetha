@@ -111,11 +111,15 @@ The relay-side work is done and tested in CI; these are the steps for a deployme
 - [ ] Pricing reviewed: `pnpm pricing` leaves no diff, and the chat SKUs cover their cost
       (archive storage and R2 reads included).
 - [ ] The legal drafts (`docs/legal/`) gain a chat section: user content, uploads, reporting and
-      takedown, encrypted rooms (what the operator can and can't see).
+      takedown, encrypted rooms (what the operator can and can't see). *(Drafted in `terms.md`,
+      `privacy.md`, and `aup.md`; awaits legal review and filling in `[ABUSE EMAIL]` / DMCA
+      language.)*
+- [ ] Verify no existing account holds the reserved handle `search` (S5):
+      `wrangler d1 execute DB --env production --remote --command "SELECT id, handle FROM accounts WHERE handle = 'search'"` returns 0 rows.
 - [ ] A reporting address for abuse is published, and someone is on the hook to act on it.
 - [ ] Staging smoke test: make a workspace, invite a second account, post with a file, reply,
       react, search, make an encrypted channel and read it from a second browser, run `/remind`,
-      fire an incoming webhook, read a feed.
+      fire an incoming webhook, read a feed. Run `SUBETHA_URL=https://staging.subetha.us SUBETHA_TOKEN=se_… node scripts/chat-smoke.mjs` (pass `SUBETHA_SECOND_TOKEN` to include the invite and second-account checks, and verify E2EE decryption in a second browser).
 - [ ] Web Push checked on a real device (it can't run under `wrangler dev`); SMS escalation
       checked against Twilio with a verified number.
 - [ ] Backups: the nightly D1 backup covers the operator policy; R2 (`FILES`) has its own
