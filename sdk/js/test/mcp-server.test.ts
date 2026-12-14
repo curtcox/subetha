@@ -1,7 +1,7 @@
 // The shared MCP protocol layer (src/mcp/server.ts): both protocol eras, the 2026-07-28 header
 // rules, result wrapping and errors.
 import { describe, expect, it } from "vitest";
-import { decodeMcpName, elicitationModes, handleMcp, inputRequired, inputResponse, McpError, MCP_ERRORS, openRequestState, resourceNotFound, sealRequestState, type McpContext, type McpServerDefinition } from "../src/mcp/server.ts";
+import { decodeMcpName, elicitationModes, handleMcp, inputRequired, inputResponse, isLocalhostRequest, McpError, MCP_ERRORS, openRequestState, resourceNotFound, sealRequestState, type McpContext, type McpServerDefinition } from "../src/mcp/server.ts";
 
 const serverInfo = { name: "test", version: "1.2.3" };
 const def: McpServerDefinition = {
@@ -138,5 +138,37 @@ describe("MCP protocol layer", () => {
     );
     expect(without.body).toMatchObject({ result: { content: [{ text: "none" }] } });
     expect(notes).toEqual([]);
+  });
+
+  it("enforces 2026-07-28 _meta, header mismatch priority, removed legacy methods, and localhost DNS rebinding checks", async () => {
+    // Missing _meta or required _meta fields when MCP-Protocol-Version: 2026-07-28 header is sent -> 400 -32602.
+    const noMeta = await handleMcp(def, req("tools/list", {}), headers("tools/list"));
+    expect([noMeta.status, (noMeta.body as { error: { code: number } }).error.code]).toEqual([400, MCP_ERRORS.invalidParams]);
+    const noPv = await handleMcp(def, req("tools/list", { _meta: { "io.modelcontextprotocol/clientCapabilities": {} } }), headers("tools/list"));
+    expect([noPv.status, (noPv.body as { error: { code: number } }).error.code]).toEqual([400, MCP_ERRORS.invalidParams]);
+    const noCaps = await handleMcp(def, req("tools/list", { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } }), headers("tools/list"));
+    expect([noCaps.status, (noCaps.body as { error: { code: number } }).error.code]).toEqual([400, MCP_ERRORS.invalidParams]);
+
+    // Header/body protocolVersion mismatch returns -32020 even when body has a legacy/unsupported version.
+    const pvMismatch = await handleMcp(
+      def,
+      req("tools/list", { _meta: { "io.modelcontextprotocol/protocolVersion": "2025-11-25", "io.modelcontextprotocol/clientCapabilities": {} } }),
+      headers("tools/list"),
+    );
+    expect([pvMismatch.status, (pvMismatch.body as { error: { code: number } }).error.code]).toEqual([400, MCP_ERRORS.headerMismatch]);
+
+    // Removed legacy methods (initialize, ping) return 404 -32601 in modern 2026-07-28 era.
+    const modInit = await handleMcp(def, req("initialize", { _meta: modernMeta() }), headers("initialize"));
+    expect([modInit.status, (modInit.body as { error: { code: number } }).error.code]).toEqual([404, MCP_ERRORS.methodNotFound]);
+    const modPing = await handleMcp(def, req("ping", { _meta: modernMeta() }), headers("ping"));
+    expect([modPing.status, (modPing.body as { error: { code: number } }).error.code]).toEqual([404, MCP_ERRORS.methodNotFound]);
+
+    // Localhost DNS rebinding check helper.
+    expect(isLocalhostRequest(new Headers({ host: "127.0.0.1:8787" }))).toBe(true);
+    expect(isLocalhostRequest(new Headers({ host: "localhost:3000", origin: "http://localhost:3000" }))).toBe(true);
+    expect(isLocalhostRequest(new Headers({ host: "[::1]:8080", origin: "http://[::1]:8080" }))).toBe(true);
+    expect(isLocalhostRequest(new Headers({ host: "evil.example.com" }))).toBe(false);
+    expect(isLocalhostRequest(new Headers({ host: "127.0.0.1:8787", origin: "https://evil.example.com" }))).toBe(false);
+    expect(isLocalhostRequest(new Headers({}))).toBe(false);
   });
 });

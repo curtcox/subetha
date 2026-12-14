@@ -41,7 +41,10 @@ Tracked as parts of `^mcp` in [TASKS.md](TASKS.md); the items below are the deta
    `isError`). Enabling it in staging/production is deferred until live checks confirm a 403 on
    `tools/call` doesn't make clients drop the connection.
 4. **Smaller gaps:**
-   - The official conformance suite in CI, once one is published for 2026-07-28.
+   - The official conformance suite in CI, once the stable 2026-07-28 release is published.
+     *(Pre-release wired in CI: `scripts/mcp-conformance.mjs` runs 28 official 2026-07-28 server
+     scenarios from `@modelcontextprotocol/conformance@0.2.0-alpha.12` against `@subetha/sdk/mcp`
+     in `.github/workflows/ci.yml`.)*
    - Output schemas in DBA's copy of the tool catalog.
    - *(Done: OpenTelemetry `traceparent`/`tracestate` from `_meta` into message traces; `chat_join` opt-ins as an elicitation form; capping a confirmed publish at the confirmed price; `notifications/progress` on streamed SSE responses.)*
 

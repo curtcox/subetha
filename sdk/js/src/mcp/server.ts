@@ -123,6 +123,27 @@ export function decodeMcpName(value: string): string {
   }
 }
 
+const LOCALHOST_HOST_RE = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+
+/**
+ * Checks Host and Origin headers for DNS rebinding on localhost HTTP MCP servers (GHSA-w48q-cv73-mx4w).
+ * Returns false when Host is missing/non-localhost or Origin is present and non-localhost.
+ */
+export function isLocalhostRequest(headers: Headers): boolean {
+  const host = headers.get("host")?.trim();
+  if (!host || !LOCALHOST_HOST_RE.test(host)) return false;
+  const origin = headers.get("origin")?.trim();
+  if (origin) {
+    try {
+      const u = new URL(origin);
+      if (!LOCALHOST_HOST_RE.test(u.host)) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** The modern era's header checks; throws HeaderMismatch. */
 function checkHeaders(headers: Headers, method: string, params: Obj, version: string) {
   const mismatch = (what: string) => new McpError(MCP_ERRORS.headerMismatch, `Header mismatch: ${what}`, undefined, 400);
@@ -158,23 +179,35 @@ async function one(def: McpServerDefinition, msg: unknown, headers: Headers | nu
   if (!("id" in msg) || method.startsWith("notifications/")) return { status: 202, body: null };
   const id = (msg.id ?? null) as JsonRpcId;
   const params = isObj(msg.params) ? msg.params : {};
-  const meta = isObj(params._meta) ? params._meta : {};
+  const hasMeta = isObj(params._meta);
+  const meta = hasMeta ? (params._meta as Obj) : {};
   const modernVersion = typeof meta[META_PROTOCOL_VERSION] === "string" ? (meta[META_PROTOCOL_VERSION] as string) : null;
-  const era: McpContext["era"] = modernVersion !== null && method !== "initialize" ? "modern" : "legacy";
+  const headerVersion = headers?.get("mcp-protocol-version")?.trim() ?? null;
+  const headerIsModern = headerVersion !== null && (MODERN_VERSIONS as readonly string[]).includes(headerVersion);
+  const era: McpContext["era"] = modernVersion !== null || headerIsModern ? "modern" : "legacy";
   try {
     let protocolVersion: string;
     let clientCapabilities: Obj = {};
     let clientInfo: Obj | undefined;
     if (era === "modern") {
-      if (!(MODERN_VERSIONS as readonly string[]).includes(modernVersion!)) {
+      if (!hasMeta || modernVersion === null) {
+        throw new McpError(MCP_ERRORS.invalidParams, "Missing required _meta.io.modelcontextprotocol/protocolVersion", undefined, 400);
+      }
+      if (headerVersion !== null && headerVersion !== modernVersion) {
+        throw new McpError(MCP_ERRORS.headerMismatch, `Header mismatch: MCP-Protocol-Version header value '${headerVersion}' does not match body value '${modernVersion}'`, undefined, 400);
+      }
+      if (!(MODERN_VERSIONS as readonly string[]).includes(modernVersion)) {
         throw new McpError(MCP_ERRORS.unsupportedProtocolVersion, `Unsupported protocol version: ${modernVersion}`, { supported: [...PROTOCOL_VERSIONS], requested: modernVersion }, 400);
       }
-      protocolVersion = modernVersion!;
+      if (!isObj(meta[META_CLIENT_CAPABILITIES])) {
+        throw new McpError(MCP_ERRORS.invalidParams, "Missing required _meta.io.modelcontextprotocol/clientCapabilities", undefined, 400);
+      }
+      protocolVersion = modernVersion;
       if (headers) checkHeaders(headers, method, params, protocolVersion);
-      clientCapabilities = isObj(meta[META_CLIENT_CAPABILITIES]) ? (meta[META_CLIENT_CAPABILITIES] as Obj) : {};
+      clientCapabilities = meta[META_CLIENT_CAPABILITIES] as Obj;
       clientInfo = isObj(meta[META_CLIENT_INFO]) ? (meta[META_CLIENT_INFO] as Obj) : undefined;
     } else {
-      const header = headers?.get("mcp-protocol-version");
+      const header = headerVersion;
       protocolVersion = header && (LEGACY_VERSIONS as readonly string[]).includes(header) ? header : "2025-03-26";
       if (method === "initialize") {
         clientCapabilities = isObj(params.capabilities) ? params.capabilities : {};
@@ -200,7 +233,7 @@ async function one(def: McpServerDefinition, msg: unknown, headers: Headers | nu
       ...(notifyProgress ? { notifyProgress } : {}),
     };
     let result: Obj;
-    if (method === "initialize") {
+    if (era === "legacy" && method === "initialize") {
       const asked = String(params.protocolVersion ?? "");
       const { extensions: _modernOnly, ...capabilities } = def.capabilities;
       result = {
@@ -209,7 +242,7 @@ async function one(def: McpServerDefinition, msg: unknown, headers: Headers | nu
       };
     } else if (method === "server/discover") {
       result = { supportedVersions: [...PROTOCOL_VERSIONS], capabilities: def.capabilities, ...(def.instructions ? { instructions: def.instructions } : {}) };
-    } else if (method === "ping") {
+    } else if (era === "legacy" && method === "ping") {
       result = {};
     } else {
       const fn = Object.hasOwn(def.methods, method) ? def.methods[method] : undefined;

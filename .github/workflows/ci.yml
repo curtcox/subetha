@@ -27,6 +27,18 @@ jobs:
           pnpm pricing
           git diff --exit-code -- spec/vectors pricing/generated
 
+  # Official MCP 2026-07-28 server conformance suite against @subetha/sdk/mcp (MCP_PLAN.md item 4,
+  # ^mcp-conformance). Pinned to 0.2.0-alpha.12 until the 2026-07-28 stable release lands.
+  mcp-conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run MCP 2026-07-28 server conformance scenarios
+        run: node --experimental-strip-types scripts/mcp-conformance.mjs
+
   # CHAT_PLAN.md Phase 8 exit: a 1M-message channel loads and searches within the targets; Phase 9:
   # a busy channel (100 members, 50 watching) delivers every post in order within the latency and
   # throughput targets (workers/api/test-scale/; local workerd, so it guards against regressions,
