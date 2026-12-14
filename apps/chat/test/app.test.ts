@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseInviteLink, type ChatChannel, type ChatMember, type ChatMessage } from "@subetha/sdk/chat";
 import { applyFormat, completeReference, permalinkReference } from "../src/composer.tsx";
-import { emojiText, emojiView, searchEmoji, unknownShortcode } from "../src/emoji.ts";
+import { applySkinTone, emojiCodepoints, emojiImageUrl, emojiText, emojiView, searchEmoji, supportsSkinTone, unknownShortcode, withSkinTone } from "../src/emoji.ts";
 import { firstLink } from "../src/markdown.tsx";
 import { fitWithin, formatDuration, formatSize, kindOf, prepareAttachment, relayFile } from "../src/media.ts";
 import { computeVirtualWindow, findNewMessagesIndex, firstMessageOnOrAfter, parseLocalDateMs, ulidFloorForDate, ulidFloorForTime } from "../src/list.ts";
@@ -229,6 +229,23 @@ describe("emoji", () => {
     expect(unknownShortcode("shipit", custom)).toBe(false);
     expect(unknownShortcode("smile", custom)).toBe(false);
     expect(unknownShortcode("brand_new", custom)).toBe(true);
+  });
+
+  it("applies Fitzpatrick skin tones, resolves _toneN shortcodes, and builds Twemoji image URLs (^chat-app-emoji)", () => {
+    expect(supportsSkinTone("👍")).toBe(true);
+    expect(supportsSkinTone("🚀")).toBe(false);
+    expect(applySkinTone("👍", 3)).toBe("👍🏽");
+    expect(applySkinTone("👍🏽", 0)).toBe("👍");
+    expect(applySkinTone("🚀", 4)).toBe("🚀");
+    expect(emojiView(":+1_tone3:")).toEqual({ kind: "text", text: "👍🏽", name: "+1_tone3" });
+    expect(unknownShortcode("+1_tone3", new Map())).toBe(false);
+    expect(withSkinTone({ name: "+1", emoji: "👍" }, 2)).toEqual({ name: "+1_tone2", emoji: "👍🏼" });
+    expect(withSkinTone({ name: "rocket", emoji: "🚀" }, 2)).toEqual({ name: "rocket", emoji: "🚀" });
+
+    expect(emojiCodepoints("👍")).toBe("1f44d");
+    expect(emojiCodepoints("👍🏽")).toBe("1f44d-1f3fd");
+    expect(emojiCodepoints("❤️")).toBe("2764");
+    expect(emojiImageUrl("👍🏽", "https://cdn.example/svg")).toBe("https://cdn.example/svg/1f44d-1f3fd.svg");
   });
 });
 

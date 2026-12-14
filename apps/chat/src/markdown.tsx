@@ -1,8 +1,9 @@
 // Renders SubEtha Markdown (spec/chat.md §4) with the SDK's reference parser. Text is always
 // rendered as text nodes, so nothing in a message becomes HTML (§4.3).
 import type { ComponentChildren } from "preact";
+import { useState } from "preact/hooks";
 import { parse, type Block, type Inline } from "@subetha/sdk/chat";
-import { emojiView, unknownShortcode, type CustomEmoji } from "./emoji.ts";
+import { emojiImageUrl, emojiStyle, emojiView, unknownShortcode, type CustomEmoji } from "./emoji.ts";
 import { internalRoute, routePath } from "./route.ts";
 
 export interface RenderContext {
@@ -71,10 +72,16 @@ function inlines(ctx: RenderContext, nodes: Inline[]): ComponentChildren[] {
   });
 }
 
-/** An emoji: a custom emoji's image, a system emoji, or the `:shortcode:` as written. */
+/** An emoji: a custom emoji's image, a system emoji (native or Twemoji image set), or the `:shortcode:` as written. */
 export function Emoji({ code, custom }: { code: string; custom: CustomEmoji }) {
+  const [imgFailed, setImgFailed] = useState(false);
   const v = emojiView(code, custom);
   if (v.kind === "custom") return <img class="emoji custom" src={v.url} alt={`:${v.name}:`} title={`:${v.name}:`} draggable={false} />;
+  const isNativeEmoji = v.name !== undefined || /\p{Extended_Pictographic}/u.test(v.text);
+  if (emojiStyle.value === "twemoji" && isNativeEmoji && !imgFailed) {
+    const title = v.name ? `:${v.name}:` : v.text;
+    return <img class="emoji img-emoji" src={emojiImageUrl(v.text)} alt={v.text} title={title} loading="lazy" draggable={false} onError={() => setImgFailed(true)} />;
+  }
   return v.name ? <span class="emoji" title={`:${v.name}:`}>{v.text}</span> : <>{v.text}</>;
 }
 

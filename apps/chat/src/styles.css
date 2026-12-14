@@ -410,3 +410,9 @@ a.doc-link { font-size: 12px; }
 .file-gallery-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
 .file-gallery-card img, .file-gallery-card video { max-width: 100%; border-radius: 4px; }
 .file-meta { margin-top: auto; }
+/* Skin tone selector & image emoji set (^chat-app-emoji) */
+.picker-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.skin-tones { display: inline-flex; gap: 2px; }
+.tone-btn { padding: 2px 4px; border-radius: 4px; }
+.tone-btn.on { outline: 2px solid var(--accent); background: var(--soft); }
+img.img-emoji { width: 1.2em; height: 1.2em; vertical-align: -0.2em; }

@@ -47,7 +47,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
 - [/] SubEtha Chat ^chat
   Done: workspaces, threads, media, attention, policies, commands, feeds, search, encrypted rooms ([docs/chat.md](docs/chat.md)). Details: [CHAT_PLAN.md §9](CHAT_PLAN.md#9-status-and-remaining-work).
   - [ ] Launch checklist in docs/chat-operations.md, a chat section in the legal drafts, and no holder of the reserved handle `search` (S5) ^chat-launch needs:ops,legal who:curt
-  - [ ] App features listed in CHAT_PLAN.md §9, "App" ^chat-app
+  - [x] App features listed in CHAT_PLAN.md §9, "App" ^chat-app done:2026-12-14
     - [x] Virtualized message lists, new-messages line, and jump-to-date ^chat-app-list who:claude done:2026-12-14
       Added variable-height windowed virtualization + content-visibility: auto deferral for off-screen rows (apps/chat/src/list.ts, MessageList), New messages separator from initial last_read cursor, and Jump-to-date control with ULID timestamp floor history queries. Verified: apps/chat/test/app.test.ts (24/24), tsc, vite build.
     - [x] Formatting toolbar, drafts, and server-side Later list ^chat-app-compose who:claude done:2026-12-14
@@ -60,7 +60,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Added Clerk sign-in inside SubEtha Chat (apps/chat/src/auth.ts, dynamic JWT refresh via SubEtha token provider, embedded Clerk SignIn widget, signOut cleanup) and Ed25519 signed posts as a DBA/browser device (shared subetha.browserDeviceSeed, enrollment via POST /v1/devices, buildSignedChatEnvelope + postEnvelope toggle). Verified: app.test.ts (30/30), tsc, vite build.
     - [x] Bookmarks and channel files gallery ^chat-app-bookmarks-files who:claude done:2026-12-14
       Added channel bookmarks (bookmarks table in WorkspaceDO, GET/POST/DELETE /v1/chat/:ws/channels/:c/bookmarks with URL validation & auth, SDK methods, BookmarksBar strip) and channel files gallery (apps/chat/src/gallery.ts, FilesPanel with All/Images/Video/Audio/Documents filter tabs and E2EE attachment support). Verified: chat.test.ts (12/12), app.test.ts (32/32), tsc, vite build.
-    - [/] Skin tones and image emoji set ^chat-app-emoji who:claude
+    - [x] Skin tones and image emoji set ^chat-app-emoji who:claude done:2026-12-14
+      Added Fitzpatrick skin-tone modifiers (picker swatch bar, _tone1.._tone5 shortcode resolution, UTS #51 Emoji_Modifier_Base handling) and optional Twemoji SVG image emoji set with automatic native fallback (apps/chat/src/emoji.ts, picker.tsx, markdown.tsx). Verified: app.test.ts (33/33), tsc, vite build.
+    All 7 app feature groups in CHAT_PLAN.md §9 completed and verified (screen-reader pass by a person tracked separately under ^chat-screen-reader).
   - [ ] A screen-reader pass by a person ^chat-screen-reader needs:review who:curt
   - [x] Server features listed in CHAT_PLAN.md §9, "Server" ^chat-server done:2026-12-13
     - [x] Notifications for edits (newly added mentions) and reactions (to target author) ^chat-server-notify-edit-react who:claude done:2026-12-13

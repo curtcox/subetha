@@ -409,14 +409,7 @@ Tracked as parts of `^chat` in [TASKS.md](TASKS.md); the lists below are the det
   the legal drafts and checking that no account or workspace in staging or production holds the
   now-reserved handle `search` (S5).
 - **App:**
-  - Virtualized message lists, a "new messages" line and jump-to-date.
-  - A formatting toolbar, drafts, and a server-side "Later" list.
-  - An offline outbox (the app already installs from its web app manifest), and turning on
-    browser push from inside the app rather than the console.
-  - A string catalog.
-  - Clerk sign-in inside the app, and signed posts as a DBA device.
-  - Bookmarks and a channel files gallery.
-  - Skin tones and an image emoji set.
+  - *(Done: virtualized message lists with "new messages" line & jump-to-date; Markdown formatting toolbar, per-room/thread drafts, and server-side Later list; offline outbox and in-app browser push toggle; typed string catalog; Clerk sign-in inside the app and Ed25519 signed posts as a DBA device; channel bookmarks and room files gallery; Fitzpatrick skin tones and Twemoji SVG image emoji set.)*
   - A screen-reader pass by a person.
 - **Server:**
   - *(Done: notifications for edits and reactions; natural-language reminder times and reminders to channels (`reminders_to_channel`); world-readable channels (`public_read`) and their anonymous feeds; per-bot rate limits and bots as DBA devices; presigned direct uploads for large video (`large_media`); DBA-brokered grants for MCP command handlers.)*
