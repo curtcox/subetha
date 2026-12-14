@@ -124,8 +124,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Answer the open questions in ROUTING_PLAN.md §7 ^routing-questions needs:decide who:curt
 - [/] Docs and tools ^docs-tools
   - [ ] `SAMPLES_TOKEN` for nightly samples against staging needs:secrets who:curt
-  - [/] Document existing routes missing from OpenAPI ^openapi-existing-routes needs:docs who:claude
+  - [x] Document existing routes missing from OpenAPI ^openapi-existing-routes needs:docs who:claude done:2026-12-14
     Found while validating tally-funded-sharing: current main fails sixteen OpenAPI coverage checks for existing operator-metering and chat routes. The funded-sharing diff adds no routes. Await owner authorization before fixing this discovered work.
+    Documented the sixteen existing metering and chat operations with request fields, access requirements, status codes and response schemas. All 459 specification tests pass; no runtime routes were changed.
 - [/] Launch hardening ^launch
   Done: rate limits, status page, nightly backups and restore script, security review, legal drafts.
   - [ ] Load tests ^load-tests

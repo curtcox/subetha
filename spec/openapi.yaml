@@ -5433,6 +5433,718 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
 
+  /v1/chat/{ws}/commands/{name}/grant:
+    parameters:
+      - &a3
+        $ref: "#/components/parameters/Workspace"
+      - name: name
+        in: path
+        required: true
+        schema: &a4
+          type: string
+    post:
+      tags:
+        - chat
+      operationId: chatStartCommandGrant
+      summary: Start a DBA grant for an MCP command handler
+      description: Workspace owners, admins or the command creator with topics access and a linked DBA
+        account can start enrollment. Returns a DBA approval URL; no credential secret is returned.
+        Creating a grant replaces the previous one. Costs an API request.
+      security: &a1
+        - bearerAuth: []
+        - basicAuth: []
+        - authQuery: []
+        - dbaCredential: []
+        - deviceSignature: []
+      responses:
+        "201":
+          description: Pending enrollment and approval link.
+          content:
+            application/json:
+              schema: &a2
+                $ref: "#/components/schemas/ChatCommandGrant"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "402":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action:
+                  type: string
+                  default: mcp:tools:call
+                resource:
+                  type: string
+                  description: Defaults to tool:<handler tool>.
+                budget_usd_per_month:
+                  type: number
+                  exclusiveMinimum: 0
+                  maximum: 100
+                  default: 1
+                lifetime_days:
+                  type: integer
+                  minimum: 1
+                  maximum: 30
+                  default: 30
+    get:
+      tags:
+        - chat
+      operationId: chatGetCommandGrant
+      summary: Read a command grant status
+      description: Requires topics access and workspace membership. Returns public grant status, never its
+        sealed key or credential.
+      security: *a1
+      responses:
+        "200":
+          description: Grant status.
+          content:
+            application/json:
+              schema: *a2
+        "401":
+          $ref: "#/components/responses/Error"
+        "402":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+    delete:
+      tags:
+        - chat
+      operationId: chatDeleteCommandGrant
+      summary: Delete a command grant
+      description: Requires topics access and the workspace grant-management permissions. Drops the stored
+        command credential and records the action in the audit log.
+      security: *a1
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: &a5
+                    type: boolean
+        "401":
+          $ref: "#/components/responses/Error"
+        "402":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /v1/chat/{ws}/commands/{name}/grant/finish:
+    parameters:
+      - *a3
+      - name: name
+        in: path
+        required: true
+        schema: *a4
+    post:
+      tags:
+        - chat
+      operationId: chatFinishCommandGrant
+      summary: Finish an approved DBA command enrollment
+      description: Only the account that started enrollment can finish it. Pending enrollment returns 202;
+        approval verifies and stores the credential sealed on the server. An already active grant
+        replays its status.
+      security: *a1
+      responses:
+        "200":
+          description: Active grant.
+          content:
+            application/json:
+              schema: *a2
+        "202":
+          description: Still awaiting approval.
+          content:
+            application/json:
+              schema: *a2
+        "401":
+          $ref: "#/components/responses/Error"
+        "402":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /v1/chat/{ws}/e2ee/log:
+    parameters:
+      - *a3
+    get:
+      tags:
+        - chat
+      operationId: chatKeyTransparencyLog
+      summary: Read the workspace key transparency log
+      description: Workspace members can page the append-only hash-chained log of device registrations,
+        removals and key rotations. The response contains entries and the current head for client
+        verification.
+      security: *a1
+      responses:
+        "200":
+          description: Entries after the requested sequence and current head.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entries:
+                    type: array
+                    items:
+                      type: object
+                  head:
+                    type: object
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+      parameters:
+        - name: after
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 200
+  /v1/chat/{ws}/import:
+    parameters:
+      - *a3
+    post:
+      tags:
+        - chat
+      operationId: chatImportHistory
+      summary: Restore an exported chat history
+      description: Workspace owners and admins can restore JSON or NDJSON exports, at most 5 MiB and 5000
+        records. The importer remaps thread roots and preserves source attribution without
+        impersonating the original sender. Costs an API request; dry_run validates without posting
+        restored messages.
+      security: *a1
+      responses:
+        "200":
+          description: Import counts, channel results and message ID mappings.
+          content:
+            application/json:
+              schema:
+                type: object
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "402":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+      parameters:
+        - name: channel
+          in: query
+          required: false
+          schema: *a4
+        - name: create_channels
+          in: query
+          required: false
+          schema: *a5
+        - name: preserve_attribution
+          in: query
+          required: false
+          schema: *a5
+        - name: dry_run
+          in: query
+          required: false
+          schema: *a5
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: array
+                  items:
+                    type: object
+                - type: object
+                  properties:
+                    messages:
+                      type: array
+                      items:
+                        type: object
+                    ndjson: *a4
+                    default_channel: *a4
+                    channel: *a4
+                    create_channels: *a5
+                    preserve_attribution: *a5
+                    dry_run: *a5
+          application/x-ndjson:
+            schema: *a4
+  /v1/chat/{ws}/channels/{c}/feed/{format}:
+    parameters:
+      - *a3
+      - $ref: "#/components/parameters/Channel"
+      - name: format
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+            - rss
+            - atom
+            - json
+            - rss.xml
+            - atom.xml
+            - feed.json
+    get:
+      tags:
+        - chat
+      operationId: chatPublicChannelFeed
+      summary: Read an anonymous feed of a world-readable channel
+      description: Requires a public_read, nonprivate, unencrypted channel. Returns recent messages as
+        RSS, Atom or JSON Feed. ETag supports conditional reads; public cache lifetime is 60
+        seconds.
+      security: []
+      responses:
+        "200":
+          description: Channel feed.
+          content:
+            application/rss+xml:
+              schema: *a4
+            application/atom+xml:
+              schema: *a4
+            application/feed+json:
+              schema:
+                type: object
+        "304":
+          description: Unchanged since the supplied ETag.
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+      parameters:
+        - name: If-None-Match
+          in: header
+          required: false
+          schema: *a4
+  /v1/chat/{ws}/bots:
+    parameters:
+      - *a3
+    post:
+      tags:
+        - chat
+      operationId: chatAddDeviceBot
+      summary: Register a bot backed by a device
+      description: "Requires topics access and workspace administration rights. An enrolled device must be
+        active and owned by the caller; pass dba_device_id or prefix device_id with dba: for
+        DBA-backed devices. Costs an API request."
+      security: *a1
+      responses:
+        "201":
+          description: Created bot member.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatMember"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "402":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                handle: *a4
+                name: *a4
+                device_id: *a4
+                dba_device_id: *a4
+                rate_per_min: &a6
+                  type: integer
+                burst: *a6
+  /v1/chat/{ws}/uploads/presign:
+    parameters:
+      - *a3
+    post:
+      tags:
+        - chat
+      operationId: chatPresignUpload
+      summary: Prepare a direct large upload
+      description: Workspace members can prepare an upload of at most 100 MiB. large_media and
+        video_upload mechanisms are checked before preparation and again after upload. Returns the
+        signed PUT URL and required headers. Costs an API request.
+      security: *a1
+      responses:
+        "201":
+          description: Prepared upload, PUT URL and headers.
+          content:
+            application/json:
+              schema:
+                type: object
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "402":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: *a4
+                content_type: *a4
+                size:
+                  type: integer
+                  minimum: 1
+                  maximum: 104857600
+                channel: *a4
+              required:
+                - size
+  /v1/chat/{ws}/uploads/direct/{uid}:
+    parameters:
+      - *a3
+      - name: uid
+        in: path
+        required: true
+        schema: *a4
+    put:
+      tags:
+        - chat
+      operationId: chatPutDirectUpload
+      summary: Stream bytes to the signed upload target
+      description: Used when R2 S3 credentials are unavailable. Authentication is the signed URL returned
+        by presign, not a member bearer. The expiry, maximum byte count and signature must match;
+        excess or empty uploads are refused. Finish through the member-authenticated complete route.
+      security: []
+      responses:
+        "200":
+          description: Uploaded bytes.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  uploaded: *a5
+                  id: *a4
+                  size: *a6
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+        "501":
+          $ref: "#/components/responses/Error"
+      parameters:
+        - name: exp
+          in: query
+          required: true
+          schema: *a6
+        - name: max
+          in: query
+          required: true
+          schema: *a6
+        - name: sig
+          in: query
+          required: true
+          schema: *a4
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+  /v1/chat/{ws}/uploads/{uid}/complete:
+    parameters:
+      - *a3
+      - name: uid
+        in: path
+        required: true
+        schema: *a4
+    post:
+      tags:
+        - chat
+      operationId: chatCompleteDirectUpload
+      summary: Finalize a direct upload
+      description: The uploading workspace member finalizes bytes already in R2. The server sniffs the
+        real file type and checks channel mechanisms again. Returns the attachment descriptor used
+        by message posts. Costs an API request.
+      security: *a1
+      responses:
+        "201":
+          description: Verified upload descriptor.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatUpload"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "402":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "413":
+          $ref: "#/components/responses/Error"
+      parameters:
+        - name: channel
+          in: query
+          required: false
+          schema: *a4
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                channel: *a4
+  /v1/chat/{ws}/me/later:
+    parameters:
+      - *a3
+    get:
+      tags:
+        - chat
+      operationId: chatListSavedLater
+      summary: List your saved messages
+      description: Lists the current workspace member’s open Later items; all=1 also returns completed
+        items. Costs an API request.
+      security: *a1
+      responses:
+        "200":
+          description: Saved messages.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: &a7
+                      $ref: "#/components/schemas/ChatSavedLater"
+        "401":
+          $ref: "#/components/responses/Error"
+        "402":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+      parameters:
+        - name: all
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - "1"
+    post:
+      tags:
+        - chat
+      operationId: chatSaveLater
+      summary: Save a message for later
+      description: Workspace members save a message from an accessible channel or DM. Supply channel or dm
+        and message_id. Text defaults to a bounded plaintext excerpt or an encrypted-message
+        location label. Costs an API request.
+      security: *a1
+      responses:
+        "201":
+          description: Saved message.
+          content:
+            application/json:
+              schema: *a7
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "402":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                channel: *a4
+                dm: *a4
+                message_id: *a4
+                text: *a4
+              required:
+                - message_id
+              oneOf:
+                - required:
+                    - channel
+                - required:
+                    - dm
+  /v1/chat/{ws}/me/later/{lid}:
+    parameters:
+      - *a3
+      - name: lid
+        in: path
+        required: true
+        schema: *a4
+    patch:
+      tags:
+        - chat
+      operationId: chatUpdateSavedLater
+      summary: Edit or complete one of your saved messages
+      description: Only the workspace member who saved the item can edit its status or text. Costs an API
+        request.
+      security: *a1
+      responses:
+        "200":
+          description: Updated saved message.
+          content:
+            application/json:
+              schema: *a7
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "402":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum:
+                    - open
+                    - done
+                text:
+                  type:
+                    - string
+                    - "null"
+    delete:
+      tags:
+        - chat
+      operationId: chatDeleteSavedLater
+      summary: Delete one of your saved messages
+      description: Only the workspace member who saved the item can delete it. This does not delete the
+        original message. Costs an API request.
+      security: *a1
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: *a5
+        "401":
+          $ref: "#/components/responses/Error"
+        "402":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+  /v1/operator/metering:
+    get:
+      tags:
+        - billing
+      operationId: operatorMetering
+      summary: Export aggregate metering for provider invoice reconciliation
+      description: Requires X-Operator-Token matching CHAT_OPERATOR_TOKEN. The window defaults to the last
+        30 days and must be increasing and no longer than 400 days. Exports SKU event counts and net
+        revenue; see docs/pricing.md for invoice comparison.
+      security: []
+      parameters:
+        - name: X-Operator-Token
+          in: header
+          required: true
+          schema: *a4
+        - name: from
+          in: query
+          required: false
+          schema: *a4
+          description: ISO timestamp or epoch milliseconds.
+        - name: to
+          in: query
+          required: false
+          schema: *a4
+          description: ISO timestamp or epoch milliseconds.
+      responses:
+        "200":
+          description: Window totals by SKU.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  from:
+                    type: string
+                    format: date-time
+                  to:
+                    type: string
+                    format: date-time
+                  total_revenue_micros: *a6
+                  total_revenue_usd:
+                    type: number
+                  skus:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        events: *a6
+                        revenue_micros: *a6
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -5852,6 +6564,53 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    ChatCommandGrant:
+      type: object
+      properties:
+        workspace: &a1
+          type: string
+        command: *a1
+        state: *a1
+        audience: *a1
+        action: *a1
+        resource: *a1
+        approval_url:
+          type:
+            - string
+            - "null"
+        approval_expires_at:
+          type:
+            - integer
+            - "null"
+        credential:
+          type: object
+          properties:
+            id: *a1
+            expires_at:
+              type:
+                - integer
+                - "null"
+        last_error: *a1
+        created_at: &a2
+          type: integer
+        updated_at: *a2
+    ChatSavedLater:
+      type: object
+      properties:
+        id: *a1
+        room: *a1
+        message_id: *a1
+        text:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+          enum:
+            - open
+            - done
+        created_at: *a2
+        updated_at: *a2
     ChatCommandArgs:
       type: object
       description: A flat JSON Schema of at most 16 string, integer, number or boolean properties.
