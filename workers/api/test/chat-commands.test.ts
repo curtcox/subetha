@@ -6,6 +6,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Envelope } from "@subetha/sdk/protocol";
 import type { Env } from "../src/types.ts";
 import { hmacSha256Hex } from "../src/crypto.ts";
+import { decodeJws } from "../src/vendor/devicebasedauth/jose.js";
+import { linkDba } from "./dba.ts";
+import { fakeDba } from "./fake-broker.ts";
 import { auth, BASE, bootstrap } from "./helpers.ts";
 
 const E = env as unknown as Env;
@@ -223,6 +226,60 @@ describe("webhook and MCP handlers", () => {
       const inbox = await poll(bob.token, "@cmd5/m-bob_inbox");
       expect(inbox.messages.find((m) => m.chat?.reason === "response")?.message).toBe("Ticket 42: open");
     });
+  });
+
+  it("enrolls and uses a DBA-brokered grant (DBA + DPoP) for an MCP command handler", async () => {
+    const { owner, bob } = await workspace("cmd5dba");
+    await operator({ mcp_commands: "allow" });
+    await linkDba(owner.account_id);
+    const reg = await call(owner.token, "PUT", "/v1/chat/cmd5dba/commands/status", {
+      description: "Check deploy status",
+      handler: { type: "mcp", url: "https://mcp-dba.example.com/mcp", tool: "deploy_status" },
+    });
+    expect(reg.status).toBe(200);
+
+    // Start and finish DBA grant enrollment via the mock DBA issuer.
+    const broker = fakeDba();
+    const dbaFetch = globalThis.fetch;
+    const mcpCalls: { method: string; auth: string | null; dpop: string | null }[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.startsWith("https://mcp-dba.example.com/")) {
+        const h = new Headers(init?.headers);
+        const msg = JSON.parse(String(init?.body)) as Json;
+        mcpCalls.push({ method: msg.method, auth: h.get("authorization"), dpop: h.get("dpop") });
+        if (msg.method === "initialize") return Response.json({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "t", version: "1" } } });
+        if (msg.method === "notifications/initialized") return new Response(null, { status: 202 });
+        return Response.json({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: "All green" }] } });
+      }
+      return dbaFetch(input, init);
+    });
+
+    const started = await call(owner.token, "POST", "/v1/chat/cmd5dba/commands/status/grant", { budget_usd_per_month: 2 });
+    expect(started.status).toBe(201);
+    expect(started.body).toMatchObject({ state: "pending", audience: "mcp-dba.example.com", action: "mcp:tools:call", resource: "tool:deploy_status", approval_url: expect.stringContaining("/approve.html") });
+
+    const finished = await call(owner.token, "POST", "/v1/chat/cmd5dba/commands/status/grant/finish", {});
+    expect(finished.status).toBe(200);
+    expect(finished.body).toMatchObject({ state: "active", credential: { id: expect.any(String) } });
+
+    // Running /status signs every MCP request with DBA + DPoP instead of a static bearer token.
+    const ran = await call(bob.token, "POST", "/v1/chat/cmd5dba/channels/general/commands", { text: "/status prod" });
+    expect(ran.status).toBe(200);
+    expect(ran.body).toMatchObject({ handler: "mcp", response: { message: "All green", visibility: "ephemeral" } });
+    expect(mcpCalls).toHaveLength(3);
+    for (const c of mcpCalls) {
+      expect(c.auth).toMatch(/^DBA /);
+      expect(c.dpop).toBeTruthy();
+      const proof = decodeJws(c.dpop!).payload as { htm: string; htu: string };
+      expect(proof.htm).toBe("POST");
+      expect(proof.htu).toBe("https://mcp-dba.example.com/mcp");
+    }
+
+    // Revoking the grant calls DBA revocation and removes it.
+    expect((await call(owner.token, "DELETE", "/v1/chat/cmd5dba/commands/status/grant")).status).toBe(200);
+    expect(broker.revoked.length).toBe(1);
+    expect((await call(owner.token, "GET", "/v1/chat/cmd5dba/commands/status/grant")).status).toBe(404);
   });
 });
 

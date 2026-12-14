@@ -49,7 +49,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Launch checklist in docs/chat-operations.md, a chat section in the legal drafts, and no holder of the reserved handle `search` (S5) ^chat-launch needs:ops,legal who:curt
   - [ ] App features listed in CHAT_PLAN.md §9, "App" ^chat-app
   - [ ] A screen-reader pass by a person ^chat-screen-reader needs:review who:curt
-  - [ ] Server features listed in CHAT_PLAN.md §9, "Server" ^chat-server
+  - [x] Server features listed in CHAT_PLAN.md §9, "Server" ^chat-server done:2026-12-13
     - [x] Notifications for edits (newly added mentions) and reactions (to target author) ^chat-server-notify-edit-react who:claude done:2026-12-13
       Added inbox notifications for newly added mentions on message edits (without double-notifying existing mentions) and reaction notifications to target message authors (respecting room mute/ignore levels and ignoring self-reactions); updated spec/tools.json and verified with chat-attention.test.ts (7/7) and mcp-catalog.test.ts (3/3).
     - [x] Natural-language reminder times and reminders to channels (reminders_to_channel) ^chat-server-reminders who:claude done:2026-12-13
@@ -60,7 +60,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Added presigned direct uploads up to 100 MB (POST /v1/chat/:ws/uploads/presign with SigV4 R2 PUT URLs or signed streaming PUT /uploads/direct/:uid, POST /uploads/:uid/complete with magic-byte sniffing & mechanism re-check for large_media/video_upload, and SDK presignUpload/completeUpload); verified with chat-media.test.ts (13/13) and tsc.
     - [x] Per-bot rate limits and bots as DBA devices ^chat-server-bots who:claude done:2026-12-13
       Added per-member/bot rate_per_min and burst overrides (members table, PATCH /v1/chat/:ws/members/:handle, ChatAccess, TopicDO.chatLimit) and bots backed by DBA or enrolled devices (POST /v1/chat/:ws/bots, auth.ts attachDeviceBots + chatLinks, SDK createBot); verified with chat-limits.test.ts (6/6) and tsc.
-    - [/] DBA-brokered grants for MCP command handlers ^chat-server-mcp-grants who:claude
+    - [x] DBA-brokered grants for MCP command handlers ^chat-server-mcp-grants who:claude done:2026-12-13
+      Added DBA-brokered grants for MCP command handlers (migration 0035_command_credentials.sql, POST/GET/DELETE /v1/chat/:ws/commands/:name/grant + /grant/finish, signedAudienceFetch with DPoP + audience binding, SDK grant methods); verified with chat-commands.test.ts (7/7) and tsc.
+    All six actionable server items in CHAT_PLAN.md §9 completed and verified (external_shared_channel enforcement awaits shared channels).
   - [ ] Encrypted rooms: encrypted uploads, a key verification UI, key transparency ^chat-e2ee
   - [ ] Publish the VS Code extension and `subetha-chat-lsp` ^chat-editors-publish needs:release,secrets who:curt #external
   - [x] `/command` argument completion in the editors ^chat-editors who:claude done:2026-12-13

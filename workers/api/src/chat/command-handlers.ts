@@ -81,13 +81,20 @@ async function rpcResult(r: Response, id: number): Promise<Record<string, unknow
 /**
  * Calls the command's tool on its MCP server (initialize, then tools/call). The tool gets the
  * command's arguments, or `{text}` when the command has no argument schema.
+ * When `fetcher` is provided (e.g. DBA-brokered DPoP credential), it performs the signed HTTP calls.
  */
-export async function callMcp(url: string, token: string | null, tool: string, args: Record<string, unknown>): Promise<HandlerAnswer | null> {
+export async function callMcp(
+  url: string,
+  token: string | null,
+  tool: string,
+  args: Record<string, unknown>,
+  fetcher: (url: string, init: RequestInit) => Promise<Response> = fetch,
+): Promise<HandlerAnswer | null> {
   const deadline = AbortSignal.timeout(MCP_TIMEOUT_MS);
   let session: string | null = null;
   const post = async (msg: Record<string, unknown>) => {
     try {
-      return await fetch(url, {
+      return await fetcher(url, {
         method: "POST", body: JSON.stringify({ jsonrpc: "2.0", ...msg }), redirect: "manual", signal: deadline,
         headers: {
           "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "SubEtha-Command/1", "mcp-protocol-version": MCP_VERSION,

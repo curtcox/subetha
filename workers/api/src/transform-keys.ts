@@ -214,6 +214,37 @@ export async function signedFetch(env: Env, secret: TransformSecret, method: str
   }
 }
 
+/**
+ * One request to an approved DBA-accepting audience (e.g. an MCP command handler) signed with the
+ * command's DBA credential and a DPoP proof. Refuses to sign for any host other than `expectedAudience`.
+ */
+export async function signedAudienceFetch(
+  secret: TransformSecret,
+  expectedAudience: string,
+  url: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  if (!secret.credential) throw new ApiError("forbidden", "no approved DBA credential");
+  if (new URL(url).host !== expectedAudience) throw new ApiError("forbidden", "credential audience does not match target host");
+  const method = (init.method ?? "GET").toUpperCase();
+  const { privateKey, publicJwk: jwk } = await keys(secret);
+  let nonce: string | undefined;
+  for (let attempt = 1; ; attempt++) {
+    const proof = await createProof({ privateKey, publicJwk: jwk, method, url, credential: secret.credential, ...(nonce ? { nonce } : {}) });
+    const headers = new Headers(init.headers);
+    headers.set("authorization", `DBA ${secret.credential}`);
+    headers.set("dpop", proof);
+    const response = await fetch(url, { ...init, method, headers });
+    const challenge = response.headers.get("dpop-nonce");
+    if (response.status === 401 && challenge && challenge.length <= 2048 && attempt === 1) {
+      await response.body?.cancel();
+      nonce = challenge;
+      continue;
+    }
+    return response;
+  }
+}
+
 /** Renew the credential once (cron); a refusal means the owner must approve it again. */
 export async function renewCredential(env: Env, secret: TransformSecret, cid: string): Promise<{ status: "renewed"; credential: string } | { status: "refused" | "failed" }> {
   try {

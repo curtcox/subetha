@@ -144,6 +144,11 @@ export interface ChatCommand {
   /** Signs webhook calls and response URLs (`whsec_…`): returned on create and rotate only. */
   secret?: string;
 }
+export interface ChatCommandGrant {
+  workspace: string; command: string; state: string; audience?: string; action?: string; resource?: string;
+  approval_url?: string; approval_expires_at?: number; credential?: { id: string; expires_at: number | null };
+  last_error?: string; created_at: number; updated_at: number;
+}
 export interface ChatCommandDef {
   description?: string; usage?: string; args?: CommandArgsSchema | null;
   handler?: { type: "topic" } | { type: "webhook"; url: string } | { type: "mcp"; url: string; tool: string; token?: string | null };
@@ -432,6 +437,20 @@ export class ChatClient {
   /** Registers or updates a command (admins; a channel's creator for its channel). */
   setCommand(ws: string, name: string, def: ChatCommandDef) { return this.t.request<ChatCommand>("PUT", `/v1/chat/${wsSeg(ws)}/commands/${seg(name.replace(/^\//, ""))}`, def); }
   deleteCommand(ws: string, name: string) { return this.t.request<{ deleted: boolean }>("DELETE", `/v1/chat/${wsSeg(ws)}/commands/${seg(name.replace(/^\//, ""))}`); }
+  /** Starts a DBA-brokered grant enrollment for an MCP command handler. */
+  startCommandGrant(ws: string, name: string, o: { action?: string; resource?: string; budget_usd_per_month?: number; lifetime_days?: number } = {}) {
+    return this.t.request<ChatCommandGrant>("POST", `/v1/chat/${wsSeg(ws)}/commands/${seg(name.replace(/^\//, ""))}/grant`, o);
+  }
+  /** Polls and activates a pending DBA grant for an MCP command handler. */
+  finishCommandGrant(ws: string, name: string) {
+    return this.t.request<ChatCommandGrant>("POST", `/v1/chat/${wsSeg(ws)}/commands/${seg(name.replace(/^\//, ""))}/grant/finish`, {});
+  }
+  commandGrant(ws: string, name: string) {
+    return this.t.request<ChatCommandGrant>("GET", `/v1/chat/${wsSeg(ws)}/commands/${seg(name.replace(/^\//, ""))}/grant`);
+  }
+  revokeCommandGrant(ws: string, name: string) {
+    return this.t.request<{ deleted: true }>("DELETE", `/v1/chat/${wsSeg(ws)}/commands/${seg(name.replace(/^\//, ""))}/grant`);
+  }
   /** Runs a command line, e.g. `/deploy prod`, in a channel or DM (or a thread). */
   run(ws: string, room: ChatRoom, line: string, o: { thread?: string } = {}) {
     return this.t.request<ChatCommandResult>("POST", `${roomPath(ws, room)}/commands`, { text: line, ...(o.thread ? { thread: o.thread } : {}) });

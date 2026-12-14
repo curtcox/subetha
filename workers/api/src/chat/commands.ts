@@ -17,7 +17,11 @@ import { workspaceStub } from "../durable/workspace.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
 import { inProcess, type Call } from "../mcp.ts";
-import type { Caller } from "../types.ts";
+import {
+  enrollmentRequest, newIdentity, pollEnrollment, requireTransformKeys, revokeCredential, seal, signedAudienceFetch, startEnrollment, unseal, verifyCredential,
+  type Access,
+} from "../transform-keys.ts";
+import type { Caller, Env } from "../types.ts";
 import { callMcp, callWebhook, type HandlerAnswer } from "./command-handlers.ts";
 import { body, requireReader, roomTopic, ROUTE, wsParam, type C, type PrincipalFn, type Vars } from "./routes.ts";
 
@@ -45,6 +49,37 @@ const systemCaller = (account: string): Caller => ({ accountId: account, tokenId
 async function publishResponse(env: Vars["Bindings"], topic: string, caller: Caller, target: string, a: HandlerAnswer, idem: string | null) {
   const envelope: Envelope = { topic, message: a.message, content_type: a.content_type, chat: { v: 1, kind: "response", target, ...(a.visibility === "in_channel" ? { visibility: "in_channel" } : {}) } };
   return unwrap(await topicStub(env, topic).publish({ envelope, caller, autoCreateOwner: null, chatWorkspace: true, idempotencyKey: idem, bodyHash: idem ?? "", dryRun: false, route: ROUTE }));
+}
+
+interface CommandCredRow {
+  workspace: string; command: string; account_id: string; dba_account: string; state: string; access: string; jkt: string; sealed: string;
+  enrollment_id: string | null; approval_url: string | null; enrollment_expires: number | null; cid: string | null; exp: number | null;
+  last_error: string | null; created_at: number; updated_at: number;
+}
+const cmdSealedFor = (ws: string, name: string) => `command:${ws}:${name}`;
+const getCmdCred = (env: Env, ws: string, name: string) =>
+  env.DB.prepare("SELECT * FROM command_credentials WHERE workspace = ? AND command = ?").bind(ws, name).first<CommandCredRow>();
+function cmdCredView(row: CommandCredRow) {
+  const access = JSON.parse(row.access) as Access;
+  return {
+    workspace: row.workspace,
+    command: row.command,
+    state: row.state,
+    audience: access.audience,
+    action: access.action,
+    resource: access.resource,
+    ...(row.state === "pending" ? { approval_url: row.approval_url, approval_expires_at: row.enrollment_expires } : {}),
+    ...(row.cid ? { credential: { id: row.cid, expires_at: row.exp ? row.exp * 1000 : null } } : {}),
+    ...(row.last_error ? { last_error: row.last_error } : {}),
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+async function dropCommandCred(env: Env, ws: string, name: string) {
+  const row = await getCmdCred(env, ws, name);
+  if (!row) return;
+  await env.DB.prepare("DELETE FROM command_credentials WHERE workspace = ? AND command = ?").bind(ws, name).run();
+  if (row.cid) await unseal(env, cmdSealedFor(ws, name), row.sealed).then((s) => revokeCredential(env, s)).catch(() => false);
 }
 
 export function registerCommandRoutes(app: Hono<Vars>, principal: PrincipalFn) {
@@ -75,10 +110,111 @@ export function registerCommandRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const p = await principal(c);
     const id = requireTopics(p);
     await meter(c, id, p);
+    const workspace = wsParam(c);
     const name = c.req.param("name");
     const r = unwrap(await ws(c).deleteCommand(id, name));
-    await audit(c.env, id, actorOf(p), "chat.command.delete", { workspace: wsParam(c), command: name });
+    await dropCommandCred(c.env, workspace, name);
+    await audit(c.env, id, actorOf(p), "chat.command.delete", { workspace, command: name });
     return c.json(r);
+  });
+
+  // ---------- DBA-brokered grants for MCP command handlers ----------
+  app.post("/v1/chat/:ws/commands/:name/grant", async (c) => {
+    const p = await principal(c);
+    const id = requireTopics(p);
+    const workspace = wsParam(c);
+    const name = c.req.param("name");
+    requireTransformKeys(c.env);
+    await meter(c, id, p);
+    const cmds = unwrap(await ws(c).listCommands(id, null));
+    const cmd = cmds.find((x) => x.name === name);
+    if (!cmd) throw new ApiError("not_found", `no command /${name}`);
+    if (cmd.handler.type !== "mcp" || !cmd.handler.url || !cmd.handler.tool) {
+      throw new ApiError("bad_request", "DBA grants apply only to mcp command handlers");
+    }
+    const members = unwrap(await ws(c).members(id));
+    const self = members.find((m) => m.account === id);
+    if (!self || (self.role !== "owner" && self.role !== "admin" && cmd.created_by !== self.handle)) {
+      throw new ApiError("forbidden", "only workspace admins or the command creator can manage its DBA grant");
+    }
+    const link = await c.env.DB.prepare("SELECT dba_account FROM dba_links WHERE account_id = ?").bind(id).first<{ dba_account: string }>();
+    if (!link) throw new ApiError("conflict", "link your devicebasedauth.org account first");
+    const b = await body(c).catch(() => ({} as Record<string, unknown>));
+    const host = new URL(cmd.handler.url).host;
+    const action = typeof b.action === "string" && b.action.trim() ? b.action.trim() : "mcp:tools:call";
+    const resource = typeof b.resource === "string" && b.resource.trim() ? b.resource.trim() : `tool:${cmd.handler.tool}`;
+    const budget = b.budget_usd_per_month === undefined ? 1 : Number(b.budget_usd_per_month);
+    if (!Number.isFinite(budget) || !(budget > 0) || budget > 100) throw new ApiError("bad_request", "budget_usd_per_month must be in (0, 100]");
+    const days = b.lifetime_days === undefined ? 30 : Number(b.lifetime_days);
+    if (!Number.isInteger(days) || days < 1 || days > 30) throw new ApiError("bad_request", "lifetime_days must be 1–30");
+    const access: Access = { audience: host, action, resource, budget_usd_per_month: budget, lifetime_seconds: days * 86400 };
+
+    await dropCommandCred(c.env, workspace, name);
+    const { jkt, secret } = await newIdentity();
+    const requestJwt = await enrollmentRequest(secret, access, link.dba_account, `/${name}`, `subetha.us chat @${workspace} /${name}`);
+    const enrolled = await startEnrollment(c.env, requestJwt);
+    const sealed = await seal(c.env, cmdSealedFor(workspace, name), { ...secret, poll_url: enrolled.poll_url });
+    const now = Date.now();
+    await c.env.DB.prepare(
+      "INSERT INTO command_credentials (workspace, command, account_id, dba_account, state, access, jkt, sealed, enrollment_id, approval_url, enrollment_expires, created_at, updated_at) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).bind(workspace, name, id, link.dba_account, JSON.stringify(access), jkt, sealed, enrolled.id, enrolled.approval_url, enrolled.expires_at, now, now).run();
+    const row = (await getCmdCred(c.env, workspace, name))!;
+    await audit(c.env, id, actorOf(p), "chat.command.grant.start", { workspace, command: name, audience: host, action, resource });
+    return c.json(cmdCredView(row), 201);
+  });
+
+  app.post("/v1/chat/:ws/commands/:name/grant/finish", async (c) => {
+    const p = await principal(c);
+    const id = requireTopics(p);
+    const workspace = wsParam(c);
+    const name = c.req.param("name");
+    await meter(c, id, p);
+    const row = await getCmdCred(c.env, workspace, name);
+    if (!row || row.account_id !== id) throw new ApiError("not_found", "no DBA grant for this command");
+    if (row.state === "active") return c.json(cmdCredView(row));
+    if (row.state !== "pending") throw new ApiError("conflict", `grant is ${row.state}; start a new one`);
+    const secret = await unseal(c.env, cmdSealedFor(workspace, name), row.sealed);
+    if (!secret.poll_url) throw new ApiError("conflict", "missing enrollment poll URL");
+    const polled = await pollEnrollment(c.env, secret.poll_url);
+    if (polled.status === "pending") return c.json(cmdCredView(row), 202);
+    if (polled.status !== "approved" || !polled.credential) {
+      const st = polled.status === "approved" ? "denied" : polled.status;
+      await c.env.DB.prepare("UPDATE command_credentials SET state = ?, last_error = ?, updated_at = ? WHERE workspace = ? AND command = ?")
+        .bind(st, `enrollment ${st}`, Date.now(), workspace, name).run();
+      throw new ApiError("forbidden", `enrollment ${st}`);
+    }
+    const access = JSON.parse(row.access) as Access;
+    const payload = await verifyCredential(c.env, polled.credential, { dbaAccount: row.dba_account, jkt: row.jkt, access });
+    const sealed = await seal(c.env, cmdSealedFor(workspace, name), { private_jwk: secret.private_jwk, credential: polled.credential });
+    await c.env.DB.prepare("UPDATE command_credentials SET state = 'active', sealed = ?, enrollment_id = NULL, approval_url = NULL, enrollment_expires = NULL, cid = ?, exp = ?, last_error = NULL, updated_at = ? WHERE workspace = ? AND command = ?")
+      .bind(sealed, payload.cid, payload.exp, Date.now(), workspace, name).run();
+    const updated = (await getCmdCred(c.env, workspace, name))!;
+    await audit(c.env, id, actorOf(p), "chat.command.grant.active", { workspace, command: name, cid: payload.cid });
+    return c.json(cmdCredView(updated));
+  });
+
+  app.get("/v1/chat/:ws/commands/:name/grant", async (c) => {
+    const p = await principal(c);
+    const id = requireTopics(p);
+    const workspace = wsParam(c);
+    const name = c.req.param("name");
+    await meter(c, id, p);
+    const row = await getCmdCred(c.env, workspace, name);
+    if (!row) throw new ApiError("not_found", "no DBA grant for this command");
+    return c.json(cmdCredView(row));
+  });
+
+  app.delete("/v1/chat/:ws/commands/:name/grant", async (c) => {
+    const p = await principal(c);
+    const id = requireTopics(p);
+    const workspace = wsParam(c);
+    const name = c.req.param("name");
+    await meter(c, id, p);
+    const row = await getCmdCred(c.env, workspace, name);
+    if (!row) throw new ApiError("not_found", "no DBA grant for this command");
+    await dropCommandCred(c.env, workspace, name);
+    await audit(c.env, id, actorOf(p), "chat.command.grant.delete", { workspace, command: name });
+    return c.json({ deleted: true });
   });
 
   // ---------- running a command ----------
@@ -128,9 +264,25 @@ export function registerCommandRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const result: CommandResult = { command: cmd.name, id: commandId, handler: rc.handler };
     if (rc.handler === "topic") return c.json(result);
     try {
-      const answer = rc.handler === "webhook"
-        ? await callWebhook(rc.url!, rc.secret, inv, commandId, id)
-        : await callMcp(rc.url!, rc.token, rc.tool!, rc.args ? parsed.args : { text: cmd.text });
+      let answer: HandlerAnswer | null;
+      if (rc.handler === "webhook") {
+        answer = await callWebhook(rc.url!, rc.secret, inv, commandId, id);
+      } else {
+        const cred = await getCmdCred(c.env, workspace, cmd.name);
+        let fetcher: ((url: string, init: RequestInit) => Promise<Response>) | undefined;
+        let token = rc.token;
+        if (cred && cred.state === "active") {
+          const access = JSON.parse(cred.access) as Access;
+          if (cred.exp && cred.exp <= Math.floor(Date.now() / 1000)) {
+            throw new ApiError("forbidden", "this command's DBA grant has expired");
+          }
+          const secret = await unseal(c.env, cmdSealedFor(workspace, cmd.name), cred.sealed);
+          const audience = access.audience ?? new URL(rc.url!).host;
+          fetcher = (url, init) => signedAudienceFetch(secret, audience, url, init);
+          token = null;
+        }
+        answer = await callMcp(rc.url!, token, rc.tool!, rc.args ? parsed.args : { text: cmd.text }, fetcher);
+      }
       if (answer) {
         await publishResponse(c.env, rc.topic, systemCaller(rc.bot.account), commandId, answer, `answer:${commandId}`);
         result.response = answer;
