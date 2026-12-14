@@ -125,7 +125,7 @@ its deviation from AGENTS.md in the same commit.
   §4.1.7.
 - [ ] Recover fixed costs through tally's top-up fee, and take them out of the per-action margin (tally task topup-fee) ^fixed-costs needs:decide who:curt
   §4.2.2a. $55.65 a month (`pricing/fixed-costs.yaml`).
-- [ ] Operator and platform labels on `GET /v1/prices`; say in docs/self-hosting.md to regenerate prices from the instance's costs ^price-labels
+- [/] Operator and platform labels on `GET /v1/prices`; say in docs/self-hosting.md to regenerate prices from the instance's costs ^price-labels who:claude
   §4.1.6.
 - [ ] Publish the browser SDK at immutable `/sdk/vX.Y.Z/sdk.js` paths with integrity hashes ^sdk-versions
   §8.3.2. Today it is the mutable `https://subetha.us/sdk.js`, without SRI.
