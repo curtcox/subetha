@@ -39,9 +39,51 @@ it here once approved (PRINCIPLES.md §13).
 
 ### Deviations
 
-From the first audit against the default branch on 2026-12-09. Each entry is backed by evidence in
-this repository; rules not yet checked are listed separately. Remove an entry when it is fixed.
+From the first audit against the default branch on 2026-12-09 and the follow-up audit of the
+remaining rules on 2026-12-14. Each entry is backed by evidence in this repository. Remove an entry
+when it is fixed.
 
+- **§3.1.1a** `GET /v1/export` (`workers/api/src/export.ts`) provides a standalone JSON export (plus
+  links to per-workspace `/v1/chat/:ws/export`), but does not produce or reference a cross-service
+  256t composition manifest. Plan: add 256t export-bundle support once the ecosystem schema in
+  `PRINCIPLES.md §14` is finalized. Task: `^export-bundle`.
+- **§3.3.3** `wrangler dev` runs locally with no Cloudflare login (verified by CI `e2e` via
+  `e2e/serve.mjs`), but the documented local mode (`docs/self-hosting.md`,
+  `docs/samples/curl/local-dev.sh`, `pnpm --filter @subetha/api dev`) points `TALLY_ORIGIN` at
+  `http://localhost:8790` without a running tally instance or `TALLY_KEY`, so `POST /v1/dev/bootstrap`
+  with `credit_usd` returns `503 provider_unavailable` and paid calls fail closed with
+  `ledger_unavailable`. Plan: add a standalone local dev launcher with an in-repo mock tally and
+  update `docs/self-hosting.md` and `docs/samples/curl/local-dev.sh`. Task: `^local-mode`.
+- **§4.1.2** Control-plane, billing, export, and ack routes (`/v1/account`, `/v1/tokens`,
+  `/v1/topics`, `/v1/endpoints`, `/v1/subscriptions`, `/v1/devices`, `/v1/traces/:id`, `/v1/ack`,
+  `DELETE /v1/keys`, `/v1/push/credentials`, `/v1/ingest-sources`, `/v1/balance`, `/v1/ledger`,
+  `/v1/usage`, `/v1/audit`, `/v1/payments`, `/v1/export`, and unauthenticated discovery routes) are
+  unmetered without a documented cost comparison, and `pricing/costs.yaml` still mentions `token ops`
+  in `api_request`. Plan: document the cost comparison (each call costs ~0.3–1.3 µ$ vs ~14 µ$ for
+  `AccountDO.charge` metering) for folding low-volume control-plane calls into SKU `overhead` and
+  fix the `api_request` description. Task: `^unmetered-control-plane`.
+- **§4.3.2** Outside telephony, three paths can incur cost before checking balance or fail open:
+  `thumbnail()` (`workers/api/src/chat/media.ts`) invokes Cloudflare Images before calling `charge()`;
+  `planDeliveries()` (`workers/api/src/routing.ts`) treats a null SKU as `cost: 0` even for non-edge
+  transports; and `doPublish()` (`workers/api/src/app.ts`) writes `storeAttachment()` to R2 before
+  verifying publisher funding. Plan: reserve/charge before transforming, refuse unmapped non-edge
+  transports, and pre-check funding before writing R2 attachments. Task: `^fail-closed-cost`.
+- **§5.7, §10.5** Bearer or capability tokens appear in URLs for protocol compatibility: `?auth=`
+  (`workers/api/src/auth.ts`, `sdk/js/src/client.ts` WebSocket URLs, `apps/chat/src/store.ts` iCal
+  feed URL), `/v1/chat/:ws/feeds/:token/:format` (also in `<link rel="self">`) and
+  `/v1/chat/:ws/hooks/:token` (`workers/api/src/chat/integrations.ts`), and Azure `?code=`
+  (`workers/api/src/ingest-azure.ts`); in addition, `samples/web/index.html` stores an API token in
+  `sessionStorage` on the sample app origin instead of using the DBA frame. Plan: owner to decide
+  which compatibility URL-token surfaces stay as permanent deviations vs migrate to header/frame
+  auth. Task: `^url-secrets`.
+- **§10.2** Three revocation paths do not take effect immediately: `DELETE /v1/tokens/:id`
+  (`workers/api/src/app.ts`) invalidates KV cache but leaves open WebSocket/SSE streams connected;
+  `POST /v1/dba/events` (`workers/api/src/site-event-producer.ts`) updates only `siteAuth`'s
+  verifier cache (`dba.ts`), not `connectorAuth` (`connector.ts`) or `transform-keys.ts`'s broker
+  verifiers (cached up to `statusTtl`, default 300 s); and `DELETE /v1/dba/link` (`dba.ts`) does not
+  close open DBA device streams or stop active transforms/endpoint credentials for the unlinked DBA
+  account. Plan: close streams on token revoke and DBA unlink, and fan out `/v1/dba/events` to all
+  verifier caches. Task: `^prompt-revocation`.
 - **§4.2.1, §4.2.3** The generator measures margin as `(p − cost)/p` without `k`
   (`pricing/src/generate.ts`), so the CI floor passes prices that fail on kept revenue. With
   k = 0.92, 12 SKU-tier pairs fall under 15%: `site_event` is 9.1% at every tier, and US/international
@@ -67,5 +109,6 @@ this repository; rules not yet checked are listed separately. Remove an entry wh
   owner to decide whether setup counts as the explicit action; if so, keep this entry as a
   permanent deviation. Task: `^transform-consent`.
 
-Not yet audited: §3.1.1a, §3.3.3 (local mode without a Cloudflare login), §4.1.2, §4.3.2 outside
-telephony, §5.7, §10.2, §10.5, §11.2, §11.3.
+All rules in `PRINCIPLES.md` have been audited as of 2026-12-14 (§11.2 and §11.3 verified
+conforming: zero AI provider keys stored; DBA broker credentials sealed with AES-256-GCM; all model
+calls set explicit `maxTokens` and charge SubEtha's SKU before invoking the broker).
