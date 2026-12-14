@@ -120,6 +120,7 @@ export interface ChatRoomUnread {
 export interface ChatUnreads { inbox: string; rooms: ChatRoomUnread[] }
 export interface ChatReminder { id: string; at: number; text: string; room: string | null; message_id: string | null; target?: "inbox" | "channel"; created_at: number; state: "pending" | "fired" | "canceled"; fired_at: number | null }
 export interface ChatScheduled { id: string; room: string; at: number; message: string; created_at: number; state: "pending" | "sent" | "failed" | "canceled"; message_id: string | null; error: string | null }
+export interface ChatLaterItem { id: string; room: string; message_id: string; text: string | null; status: "open" | "done"; created_at: number; updated_at: number }
 /** When: `at` (Unix seconds or an RFC 3339 time) or `in_s` seconds from now. */
 /** One mechanism as a member sees it in a workspace or channel (spec/chat.md §6). */
 export interface ChatMechanismView extends MechanismDef {
@@ -416,6 +417,15 @@ export class ChatClient {
   }
   scheduled(ws: string, o: { all?: boolean } = {}) { return this.t.request<{ scheduled: ChatScheduled[] }>("GET", `/v1/chat/${wsSeg(ws)}/me/scheduled${o.all ? "?all=1" : ""}`); }
   cancelScheduled(ws: string, id: string) { return this.t.request<ChatScheduled>("DELETE", `/v1/chat/${wsSeg(ws)}/me/scheduled/${seg(id)}`); }
+  /** Server-side "Later" list: saved messages for follow-up (^chat-app-compose). */
+  later(ws: string, o: { all?: boolean } = {}) { return this.t.request<{ items: ChatLaterItem[] }>("GET", `/v1/chat/${wsSeg(ws)}/me/later${o.all ? "?all=1" : ""}`); }
+  saveLater(ws: string, room: ChatRoom, messageId: string, text?: string) {
+    return this.t.request<ChatLaterItem>("POST", `/v1/chat/${wsSeg(ws)}/me/later`, { ...room, message_id: messageId, ...(text !== undefined ? { text } : {}) });
+  }
+  updateLater(ws: string, id: string, patch: { status?: "open" | "done"; text?: string | null }) {
+    return this.t.request<ChatLaterItem>("PATCH", `/v1/chat/${wsSeg(ws)}/me/later/${seg(id)}`, patch);
+  }
+  deleteLater(ws: string, id: string) { return this.t.request<{ deleted: true }>("DELETE", `/v1/chat/${wsSeg(ws)}/me/later/${seg(id)}`); }
 
   // policies (spec/chat.md §6)
   /** The registry with the operator's states (public). */

@@ -832,6 +832,47 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     return c.body(unwrap(await ws(c).remindersCalendar(id)), 200, { "content-type": "text/calendar; charset=utf-8", "cache-control": "private, max-age=300" });
   });
 
+  // Server-side "Later" list (saved messages, ^chat-app-compose).
+  app.get("/v1/chat/:ws/me/later", async (c) => {
+    const { p, id } = await member(c);
+    await meter(c, id, p);
+    return c.json({ items: unwrap(await ws(c).listLater(id, c.req.query("all") === "1")) });
+  });
+
+  app.post("/v1/chat/:ws/me/later", async (c) => {
+    const { p, id } = await member(c);
+    const workspace = wsParam(c);
+    const b = await body(c);
+    let room: string | null = null;
+    if (typeof b.channel === "string") room = `c_${b.channel.replace(/^#/, "")}`;
+    else if (typeof b.dm === "string") room = `d_${b.dm.replace(/^~/, "")}`;
+    if (!room || typeof b.message_id !== "string" || !ULID_RE.test(b.message_id)) {
+      throw new ApiError("bad_request", "channel or dm and a valid message_id are required");
+    }
+    const m = unwrap(await topicStub(c.env, `@${workspace}/${room}`).chatMessage(callerOf(p), b.message_id.toUpperCase()));
+    let text: string | null | undefined = typeof b.text === "string" ? b.text : undefined;
+    if (text === undefined) {
+      const plain = m.enc !== undefined ? "" : m.content_type === "text/plain" ? (m.message ?? "") : toPlainText(parse(m.message ?? ""));
+      const where = room.startsWith("c_") ? `#${room.slice(2)}` : "a direct message";
+      text = plain ? ([...plain].length > 200 ? [...plain].slice(0, 199).join("") + "…" : plain) : `A message in ${where}`;
+    }
+    await meter(c, id, p);
+    return c.json(unwrap(await ws(c).saveLater(id, { room, message_id: m.id, text })), 201);
+  });
+
+  app.patch("/v1/chat/:ws/me/later/:lid", async (c) => {
+    const { p, id } = await member(c);
+    const b = await body(c);
+    await meter(c, id, p);
+    return c.json(unwrap(await ws(c).updateLater(id, c.req.param("lid"), { status: b.status, text: b.text })));
+  });
+
+  app.delete("/v1/chat/:ws/me/later/:lid", async (c) => {
+    const { p, id } = await member(c);
+    await meter(c, id, p);
+    return c.json(unwrap(await ws(c).deleteLater(id, c.req.param("lid"))));
+  });
+
   app.get("/v1/chat/:ws/me/scheduled", async (c) => {
     const { p, id } = await member(c);
     await meter(c, id, p);

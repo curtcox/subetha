@@ -386,3 +386,10 @@ a.doc-link { font-size: 12px; }
 .jump-date > summary { list-style: none; cursor: pointer; }
 .jump-date > summary::-webkit-details-marker { display: none; }
 .jump-date-form { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16); display: flex; flex-direction: column; gap: 6px; min-width: 200px; }
+/* Formatting toolbar & draft indicator (^chat-app-compose) */
+.fmt-toolbar { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.fmt-btn { font-size: 12px; min-width: 26px; padding: 2px 6px; }
+.fmt-bold { font-weight: 700; }
+.fmt-italic { font-style: italic; }
+.fmt-strike { text-decoration: line-through; }
+.draft-dot { margin-left: 4px; font-size: 11px; color: var(--muted); }

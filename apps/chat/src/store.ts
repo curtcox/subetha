@@ -2,7 +2,7 @@
 // call the actions; nothing else talks to the relay.
 import { batch, computed, signal } from "@preact/signals";
 import { SubEtha, base64urlDecode, base64urlEncode, deviceKeyFromSeed, generateDeviceKey, type DeviceKey, type Envelope, type Subscription } from "@subetha/sdk";
-import { ChatClient, ChatEncryption, decryptAttachment, deviceFingerprint, parseCommandLine, parseInviteLink, roomFingerprint, verifyKeyLog, type ChatInvite, type ChatInvitePreview, type ChatRole, type ChatChannel, type ChatCommand, type ChatCommandResult, type CommandArgsSchema, type EncryptedAttachmentMeta, type KeyLogEntry, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchAllPage, type ChatSearchPage, type ChatSearchResult, type ChatSearchSkipReason, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
+import { ChatClient, ChatEncryption, decryptAttachment, deviceFingerprint, parseCommandLine, parseInviteLink, roomFingerprint, verifyKeyLog, type ChatInvite, type ChatInvitePreview, type ChatLaterItem, type ChatRole, type ChatChannel, type ChatCommand, type ChatCommandResult, type CommandArgsSchema, type EncryptedAttachmentMeta, type KeyLogEntry, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchAllPage, type ChatSearchPage, type ChatSearchResult, type ChatSearchSkipReason, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
 import type { Attachment } from "@subetha/sdk";
 import type { PreparedAttachment, UploadedFile } from "./media.ts";
 import { bumpReplies, merge, replace, upsert, viewOf as view } from "./messages.ts";
@@ -58,8 +58,30 @@ export const inboxTopic = signal<string | null>(null);
 /** Whether the viewer follows the open thread (null: not known yet). */
 export const threadFollowing = signal<boolean | null>(null);
 export const reminders = signal<ChatReminder[]>([]);
-/** A side panel in place of the room: the viewer's reminders, or where their notifications go. */
-export type Panel = null | "reminders" | "notifications" | "policy" | "integrations" | "search" | "invite" | "members" | "settings";
+export const laterItems = signal<ChatLaterItem[]>([]);
+/** Room/thread draft keys currently holding unsent text in localStorage. */
+function scanDraftKeys(): Set<string> {
+  const out = new Set<string>();
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k?.startsWith("subetha.chat.draft:") && localStorage.getItem(k)?.trim()) {
+        out.add(k.slice("subetha.chat.draft:".length));
+      }
+    }
+  } catch { /* ignore */ }
+  return out;
+}
+export const draftKeys = signal<ReadonlySet<string>>(scanDraftKeys());
+export function noteDraft(key: string, hasDraft: boolean) {
+  const cur = draftKeys.value;
+  if (cur.has(key) === hasDraft) return;
+  const next = new Set(cur);
+  if (hasDraft) next.add(key); else next.delete(key);
+  draftKeys.value = next;
+}
+/** A side panel in place of the room: the viewer's reminders, later list, or where their notifications go. */
+export type Panel = null | "reminders" | "later" | "notifications" | "policy" | "integrations" | "search" | "invite" | "members" | "settings";
 export const panel = signal<Panel>(null);
 /** Who is in the open channel (the members panel); null while loading. */
 export interface ChannelMember { handle: string; role: ChatRole; kind: string; joined_at: number }
@@ -1402,11 +1424,43 @@ export function calendarUrl(): string | null {
 }
 
 /** The link a reminder opens: its message, or its room. */
-export function reminderLink(r: ChatReminder): string | null {
+export function reminderLink(r: Pick<ChatReminder, "room" | "message_id">): string | null {
   const w = workspace.value;
   if (!w || !r.room) return null;
   const roomRef: ChatRoom = r.room.startsWith("c_") ? { channel: r.room.slice(2) } : { dm: r.room.slice(2) };
   return routePath({ view: "room", ws: w.ws, room: roomRef, ...(r.message_id ? { id: r.message_id } : {}) });
+}
+
+export async function loadLater() {
+  const w = workspace.value;
+  if (!w || !chat) return;
+  try {
+    const { items } = await chat.later(w.ws, { all: true });
+    if (workspace.value?.ws === w.ws) laterItems.value = items;
+  } catch (e) { fail(e); }
+}
+
+export async function saveForLater(m: ChatMessage) {
+  const r = room.value, w = workspace.value;
+  if (!r || !w) return;
+  try {
+    const preview = m.enc ? undefined : m.message?.trim().slice(0, 200);
+    await api().saveLater(w.ws, r.room, m.id, preview);
+    say("Saved for later");
+    void loadLater();
+  } catch (e) { fail(e); }
+}
+
+export async function setLaterStatus(id: string, status: "open" | "done") {
+  const w = workspace.value;
+  if (!w) return;
+  try { await api().updateLater(w.ws, id, { status }); await loadLater(); } catch (e) { fail(e); }
+}
+
+export async function deleteLaterItem(id: string) {
+  const w = workspace.value;
+  if (!w) return;
+  try { await api().deleteLater(w.ws, id); await loadLater(); } catch (e) { fail(e); }
 }
 
 export function openPanel(p: Panel) {
@@ -1415,6 +1469,7 @@ export function openPanel(p: Panel) {
   panelOpens++;
   panel.value = p;
   if (p === "reminders") void loadReminders();
+  if (p === "later") void loadLater();
   if (p === "policy" || p === "notifications") void loadPolicy();
   if (p === "policy") void loadPolicyAudit();
   if (p === "integrations") void loadIntegrations();

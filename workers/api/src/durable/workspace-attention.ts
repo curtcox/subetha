@@ -17,8 +17,10 @@ export const ATTENTION_SCHEMA = `
   CREATE TABLE IF NOT EXISTS reminders (id TEXT PRIMARY KEY, account TEXT NOT NULL, at INTEGER NOT NULL, text TEXT NOT NULL, room TEXT, message_id TEXT, target TEXT NOT NULL DEFAULT 'inbox', created_at INTEGER NOT NULL, state TEXT NOT NULL, fired_at INTEGER, inbox_id TEXT);
   CREATE INDEX IF NOT EXISTS reminders_due ON reminders(state, at);
   CREATE TABLE IF NOT EXISTS scheduled (id TEXT PRIMARY KEY, account TEXT NOT NULL, room TEXT NOT NULL, at INTEGER NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, state TEXT NOT NULL, message_id TEXT, error TEXT);
-  CREATE INDEX IF NOT EXISTS scheduled_due ON scheduled(state, at);`;
-export const ATTENTION_TABLES = ["room_prefs", "read_cursors", "room_log", "thread_follows", "notifications", "inboxes", "reminders", "scheduled"];
+  CREATE INDEX IF NOT EXISTS scheduled_due ON scheduled(state, at);
+  CREATE TABLE IF NOT EXISTS saved_later (id TEXT PRIMARY KEY, account TEXT NOT NULL, room TEXT NOT NULL, message_id TEXT NOT NULL, text TEXT, status TEXT NOT NULL DEFAULT 'open', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(account, room, message_id));
+  CREATE INDEX IF NOT EXISTS saved_later_acct ON saved_later(account, status, created_at);`;
+export const ATTENTION_TABLES = ["room_prefs", "read_cursors", "room_log", "thread_follows", "notifications", "inboxes", "reminders", "scheduled", "saved_later"];
 
 /** follow: unreads and notifications; mute: unreads, notified only when mentioned by name; ignore: neither. */
 export const LEVELS = ["follow", "mute", "ignore"] as const;
@@ -34,6 +36,7 @@ export const REASON_PRIORITY: Record<Reason, number> = { dm: 4, mention: 4, remi
 export const ATTENTION_KEEP_S = 30 * 86400;
 export const MAX_REMINDERS = 200;
 export const MAX_SCHEDULED = 100;
+export const MAX_SAVED_LATER = 500;
 /** Reminders and scheduled posts are at most a year ahead. */
 export const MAX_AHEAD_S = 366 * 86400;
 
@@ -189,6 +192,7 @@ export function messageUrl(base: string, ws: string, room: string, id: string, t
 
 export interface ReminderView { id: string; at: number; text: string; room: string | null; message_id: string | null; target: "inbox" | "channel"; created_at: number; state: "pending" | "fired" | "canceled"; fired_at: number | null }
 export interface ScheduledView { id: string; room: string; at: number; message: string; created_at: number; state: "pending" | "sent" | "failed" | "canceled"; message_id: string | null; error: string | null }
+export interface SavedLaterView { id: string; room: string; message_id: string; text: string | null; status: "open" | "done"; created_at: number; updated_at: number }
 
 /** The next time the workspace's alarm must run: the earliest pending reminder or scheduled post. */
 export function nextDue(sql: SqlStorage): number | null {

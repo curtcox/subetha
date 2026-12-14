@@ -115,8 +115,77 @@ const refs = ViewPlugin.fromClass(class {
   update(u: ViewUpdate) { this.decorations = refHighlighter.updateDeco(u, this.decorations); }
 }, { decorations: (v) => v.decorations });
 
+export type FormatKind = "bold" | "italic" | "strike" | "code" | "codeblock" | "quote" | "list" | "link";
+
+/** Applies a Markdown formatting action to `[from, to]` in `text`, returning the replacement and new selection. */
+export function applyFormat(text: string, from: number, to: number, kind: FormatKind): { insert: string; selectFrom: number; selectTo: number } {
+  const sel = text.slice(from, to);
+  const wrap = (open: string, close = open) => {
+    const insert = `${open}${sel}${close}`;
+    return {
+      insert,
+      selectFrom: from + open.length,
+      selectTo: from + open.length + sel.length,
+    };
+  };
+  switch (kind) {
+    case "bold": return wrap("**");
+    case "italic": return wrap("_");
+    case "strike": return wrap("~~");
+    case "code": return wrap("`");
+    case "codeblock": {
+      const inner = sel || "";
+      const insert = `\`\`\`\n${inner}\n\`\`\``;
+      return { insert, selectFrom: from + 4, selectTo: from + 4 + inner.length };
+    }
+    case "quote": {
+      const insert = (sel || "").split("\n").map((l) => `> ${l}`).join("\n");
+      return { insert, selectFrom: from + 2, selectTo: from + insert.length };
+    }
+    case "list": {
+      const insert = (sel || "").split("\n").map((l) => `- ${l}`).join("\n");
+      return { insert, selectFrom: from + 2, selectTo: from + insert.length };
+    }
+    case "link": {
+      if (sel) {
+        const insert = `[${sel}](https://)`;
+        const urlStart = from + sel.length + 3;
+        return { insert, selectFrom: urlStart, selectTo: urlStart + 8 };
+      }
+      const insert = "[text](https://)";
+      return { insert, selectFrom: from + 1, selectTo: from + 5 };
+    }
+  }
+}
+
+const DRAFT_PREFIX = "subetha.chat.draft:";
+export function loadDraft(key: string | undefined): string {
+  if (!key) return "";
+  try { return localStorage.getItem(DRAFT_PREFIX + key) ?? ""; } catch { return ""; }
+}
+export function saveDraft(key: string | undefined, text: string): void {
+  if (!key) return;
+  try {
+    if (text.trim()) localStorage.setItem(DRAFT_PREFIX + key, text);
+    else localStorage.removeItem(DRAFT_PREFIX + key);
+  } catch { /* private mode */ }
+}
+
+const FORMAT_BUTTONS: { kind: FormatKind; label: string; glyph: string; title: string }[] = [
+  { kind: "bold", label: "Bold", glyph: "B", title: "Bold (Ctrl/Cmd+B)" },
+  { kind: "italic", label: "Italic", glyph: "I", title: "Italic (Ctrl/Cmd+I)" },
+  { kind: "strike", label: "Strikethrough", glyph: "S", title: "Strikethrough" },
+  { kind: "code", label: "Inline code", glyph: "</>", title: "Inline code (Ctrl/Cmd+E)" },
+  { kind: "codeblock", label: "Code block", glyph: "{ }", title: "Code block" },
+  { kind: "quote", label: "Quote", glyph: "❝", title: "Blockquote" },
+  { kind: "list", label: "Bulleted list", glyph: "•", title: "Bulleted list" },
+  { kind: "link", label: "Link", glyph: "🔗", title: "Insert link" },
+];
+
 export function Composer(props: {
   data: ComposerData; placeholder: string; label: string;
+  draftKey?: string;
+  onDraftChange?: (key: string, hasDraft: boolean) => void;
   onSend: (text: string, attachments: PreparedAttachment[]) => Promise<boolean>;
   /** Uploads one file (omit to hide attaching). */
   onUpload?: (f: { name: string; bytes: Uint8Array; type?: string }) => Promise<UploadedFile>;
@@ -173,7 +242,11 @@ export function Composer(props: {
       setBusy(false);
       if (ok) {
         // Clear only what was sent, in case the person kept typing or attaching.
-        if (view.current?.state.doc.toString() === text) view.current.dispatch({ changes: { from: 0, to: view.current.state.doc.length, insert: "" } });
+        if (view.current?.state.doc.toString() === text) {
+          view.current.dispatch({ changes: { from: 0, to: view.current.state.doc.length, insert: "" } });
+          saveDraft(latest.current.draftKey, "");
+          if (latest.current.draftKey) latest.current.onDraftChange?.(latest.current.draftKey, false);
+        }
         const sent = new Set(ready.map((f) => f.key));
         for (const f of ready) if (f.preview) URL.revokeObjectURL(f.preview);
         setFiles((fs) => fs.filter((f) => !sent.has(f.key) && f.status !== "error"));
@@ -190,6 +263,20 @@ export function Composer(props: {
     v.dispatch(v.state.replaceSelection(`${before && !/\s/.test(before) ? " " : ""}${s} `));
     v.focus();
   };
+  const format = (kind: FormatKind) => {
+    const v = view.current;
+    if (!v) return true;
+    const { from, to } = v.state.selection.main;
+    const res = applyFormat(v.state.doc.toString(), from, to, kind);
+    v.dispatch({
+      changes: { from, to, insert: res.insert },
+      selection: { anchor: res.selectFrom, head: res.selectTo },
+    });
+    v.focus();
+    return true;
+  };
+  const formatRef = useRef(format);
+  formatRef.current = format;
   const submitRef = useRef(submit);
   submitRef.current = submit;
 
@@ -199,9 +286,11 @@ export function Composer(props: {
       if (!r) return null;
       return { from: r.from, ...(r.to !== undefined ? { to: r.to } : {}), options: r.options, ...(r.validFor ? { validFor: r.validFor } : {}) };
     };
+    const initialDoc = loadDraft(props.draftKey);
     const v = new EditorView({
       parent: host.current!,
       state: EditorState.create({
+        doc: initialDoc,
         extensions: [
           history(),
           EditorView.lineWrapping,
@@ -213,9 +302,20 @@ export function Composer(props: {
             // While the completion list is open, Enter picks from it and never sends.
             { key: "Enter", run: (v) => (completionStatus(v.state) === "active" ? (acceptCompletion(v), true) : submitRef.current()) },
             { key: "Shift-Enter", run: insertNewline },
+            { key: "Mod-b", run: () => formatRef.current("bold") },
+            { key: "Mod-i", run: () => formatRef.current("italic") },
+            { key: "Mod-e", run: () => formatRef.current("code") },
           ])),
           keymap.of([...defaultKeymap, ...historyKeymap]),
           refs,
+          EditorView.updateListener.of((u) => {
+            if (!u.docChanged) return;
+            const key = latest.current.draftKey;
+            if (!key) return;
+            const doc = u.state.doc.toString();
+            saveDraft(key, doc);
+            latest.current.onDraftChange?.(key, !!doc.trim());
+          }),
           EditorView.domEventHandlers({
             paste: (e, view) => {
               const pasted = [...(e.clipboardData?.files ?? [])];
@@ -259,6 +359,11 @@ export function Composer(props: {
           ))}
         </ul>
       )}
+      <div class="fmt-toolbar" role="toolbar" aria-label="Formatting">
+        {FORMAT_BUTTONS.map((b) => (
+          <button key={b.kind} type="button" class={`icon fmt-btn fmt-${b.kind}`} aria-label={b.label} title={b.title} onClick={() => format(b.kind)}>{b.glyph}</button>
+        ))}
+      </div>
       <div class="editor" ref={host} />
       <div class="composer-bar">
         {canAttach && (

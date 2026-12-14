@@ -342,4 +342,34 @@ describe("chat reminders and scheduled posts", () => {
     expect(denied.status).toBe(403);
     expect(denied.body.mechanism).toBe("reminders_to_channel");
   });
+
+  it("manages the server-side Later list (save, list, mark done, reopen, delete) (^chat-app-compose)", async () => {
+    const { owner, bob } = await workspace("att9");
+    const msgId = await post(owner.token, "att9", "channels/general", "Read the Q4 architecture RFC");
+
+    // Save message for later; default text is derived from the message body.
+    const saved = await call(bob.token, "POST", "/v1/chat/att9/me/later", { channel: "general", message_id: msgId });
+    expect(saved.status, saved.text).toBe(201);
+    expect(saved.body).toMatchObject({ room: "c_general", message_id: msgId, text: "Read the Q4 architecture RFC", status: "open" });
+
+    // Only Bob sees his saved items; Owner's list is empty.
+    expect((await call(owner.token, "GET", "/v1/chat/att9/me/later")).body.items).toEqual([]);
+    expect((await call(bob.token, "GET", "/v1/chat/att9/me/later")).body.items).toHaveLength(1);
+
+    // Mark done: hidden from default list, present with ?all=1.
+    const done = await call(bob.token, "PATCH", `/v1/chat/att9/me/later/${saved.body.id}`, { status: "done" });
+    expect(done.status).toBe(200);
+    expect(done.body.status).toBe("done");
+    expect((await call(bob.token, "GET", "/v1/chat/att9/me/later")).body.items).toHaveLength(0);
+    expect((await call(bob.token, "GET", "/v1/chat/att9/me/later?all=1")).body.items).toHaveLength(1);
+
+    // Re-saving the same message reopens it idempotently.
+    const reopened = await call(bob.token, "POST", "/v1/chat/att9/me/later", { channel: "general", message_id: msgId });
+    expect(reopened.body.id).toBe(saved.body.id);
+    expect(reopened.body.status).toBe("open");
+
+    // Delete removes it cleanly.
+    expect((await call(bob.token, "DELETE", `/v1/chat/att9/me/later/${saved.body.id}`)).body).toEqual({ deleted: true });
+    expect((await call(bob.token, "GET", "/v1/chat/att9/me/later?all=1")).body.items).toEqual([]);
+  });
 });

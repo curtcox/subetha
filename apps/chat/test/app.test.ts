@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseInviteLink, type ChatChannel, type ChatMember, type ChatMessage } from "@subetha/sdk/chat";
-import { completeReference, permalinkReference } from "../src/composer.tsx";
+import { applyFormat, completeReference, permalinkReference } from "../src/composer.tsx";
 import { emojiText, emojiView, searchEmoji, unknownShortcode } from "../src/emoji.ts";
 import { firstLink } from "../src/markdown.tsx";
 import { fitWithin, formatDuration, formatSize, kindOf, prepareAttachment, relayFile } from "../src/media.ts";
@@ -308,5 +308,19 @@ describe("virtualized message list, new-messages line, jump-to-date (^chat-app-l
     const list = [msg(ID, { time: day1 + 60 }), msg(ID2, { time: day2 + 60 })];
     expect(firstMessageOnOrAfter(list, "2026-12-02")?.id).toBe(ID2);
     expect(firstMessageOnOrAfter(list, "2026-12-03")).toBeNull();
+  });
+});
+
+describe("formatting toolbar (^chat-app-compose)", () => {
+  it("wraps selections and positions cursor cleanly for all formatting actions", () => {
+    expect(applyFormat("hello world", 6, 11, "bold")).toEqual({ insert: "**world**", selectFrom: 8, selectTo: 13 });
+    expect(applyFormat("hello", 0, 5, "italic")).toEqual({ insert: "_hello_", selectFrom: 1, selectTo: 6 });
+    expect(applyFormat("old", 0, 3, "strike")).toEqual({ insert: "~~old~~", selectFrom: 2, selectTo: 5 });
+    expect(applyFormat("fn()", 0, 4, "code")).toEqual({ insert: "`fn()`", selectFrom: 1, selectTo: 5 });
+    expect(applyFormat("x = 1", 0, 5, "codeblock")).toEqual({ insert: "```\nx = 1\n```", selectFrom: 4, selectTo: 9 });
+    expect(applyFormat("a\nb", 0, 3, "quote")).toEqual({ insert: "> a\n> b", selectFrom: 2, selectTo: 7 });
+    expect(applyFormat("one\ntwo", 0, 7, "list")).toEqual({ insert: "- one\n- two", selectFrom: 2, selectTo: 11 });
+    expect(applyFormat("docs", 0, 4, "link")).toEqual({ insert: "[docs](https://)", selectFrom: 7, selectTo: 15 });
+    expect(applyFormat("", 0, 0, "link")).toEqual({ insert: "[text](https://)", selectFrom: 1, selectTo: 5 });
   });
 });

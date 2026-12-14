@@ -29,9 +29,9 @@ import {
   type CommandRow, type CommandView, type ResolvedCommand,
 } from "./workspace-commands.ts";
 import {
-  ATTENTION_SCHEMA, ATTENTION_TABLES, LEVELS, MAX_AHEAD_S, MAX_REMINDERS, MAX_SCHEDULED, REASON_PRIORITY, autoFollow, isFollowing, levelOf, logActivity, markRead,
+  ATTENTION_SCHEMA, ATTENTION_TABLES, LEVELS, MAX_AHEAD_S, MAX_REMINDERS, MAX_SAVED_LATER, MAX_SCHEDULED, REASON_PRIORITY, autoFollow, isFollowing, levelOf, logActivity, markRead,
   messageUrl, nextDue, notificationTitle, recipients, remindersIcs, setFollow, unreadFor,
-  type Level, type Reason, type ReminderView, type RoomUnread, type ScheduledView,
+  type Level, type Reason, type ReminderView, type RoomUnread, type SavedLaterView, type ScheduledView,
 } from "./workspace-attention.ts";
 import { effectiveOf, layersOf, mechanismDef, operatorPolicy, REGISTRY, requireMechanism, verdict, type ChatPolicySnapshot, type ConsentScope } from "../chat/policy.ts";
 import type { Effective, LayerPolicy, MechanismState } from "@subetha/sdk/chat";
@@ -735,7 +735,7 @@ export class WorkspaceDO extends DurableObject<Env> {
         this.sql.exec("DELETE FROM room_members WHERE account = ?", m.account);
         this.sql.exec("DELETE FROM room_keys WHERE account = ?", m.account);
         this.sql.exec("DELETE FROM chat_devices WHERE account = ?", m.account);
-        for (const t of ["room_prefs", "read_cursors", "thread_follows", "notifications", "inboxes", "reminders", "scheduled", "consents"]) this.sql.exec(`DELETE FROM ${t} WHERE account = ?`, m.account);
+        for (const t of ["room_prefs", "read_cursors", "thread_follows", "notifications", "inboxes", "reminders", "scheduled", "saved_later", "consents"]) this.sql.exec(`DELETE FROM ${t} WHERE account = ?`, m.account);
       });
       await this.env.DB.prepare("DELETE FROM chat_members WHERE workspace = ? AND account_id = ?").bind(this.info().workspace, m.account).run();
       // Their inbox, and the endpoints they routed it to, go with them.
@@ -2252,6 +2252,82 @@ export class WorkspaceDO extends DurableObject<Env> {
     });
   }
 
+  // ---------- server-side "Later" list (^chat-app-compose) ----------
+
+  private laterView(r: Record<string, SqlStorageValue>): SavedLaterView {
+    return {
+      id: r.id as string,
+      room: r.room as string,
+      message_id: r.message_id as string,
+      text: (r.text as string | null) ?? null,
+      status: (r.status === "done" ? "done" : "open"),
+      created_at: r.created_at as number,
+      updated_at: r.updated_at as number,
+    };
+  }
+
+  async listLater(actor: string, all = false): Promise<RpcResult<SavedLaterView[]>> {
+    return asResult(async () => {
+      this.requireMember(actor);
+      return this.sql.exec(
+        `SELECT * FROM saved_later WHERE account = ? ${all ? "" : "AND status = 'open'"} ORDER BY created_at DESC`,
+        actor,
+      ).toArray().map((r) => this.laterView(r));
+    });
+  }
+
+  async saveLater(actor: string, o: { room: string; message_id: string; text?: string | null }): Promise<RpcResult<SavedLaterView>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      this.readableRoom(me, o.room);
+      const mid = o.message_id.toUpperCase();
+      const text = typeof o.text === "string" && o.text.trim() ? [...o.text.trim()].slice(0, 500).join("") : null;
+      const now = Math.floor(Date.now() / 1000);
+      const existing = this.sql.exec("SELECT * FROM saved_later WHERE account = ? AND room = ? AND message_id = ?", actor, o.room, mid).toArray()[0];
+      if (existing) {
+        this.sql.exec("UPDATE saved_later SET status = 'open', text = COALESCE(?, text), updated_at = ? WHERE id = ?", text, now, existing.id);
+        return this.laterView(this.sql.exec("SELECT * FROM saved_later WHERE id = ?", existing.id).one());
+      }
+      if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM saved_later WHERE account = ?", actor).one().n >= MAX_SAVED_LATER) {
+        throw rpcError("conflict", `at most ${MAX_SAVED_LATER} saved items`);
+      }
+      const id = `lat_${ulid().toLowerCase()}`;
+      this.sql.exec("INSERT INTO saved_later (id, account, room, message_id, text, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?)", id, actor, o.room, mid, text, now, now);
+      return this.laterView(this.sql.exec("SELECT * FROM saved_later WHERE id = ?", id).one());
+    });
+  }
+
+  async updateLater(actor: string, id: string, patch: { status?: unknown; text?: unknown }): Promise<RpcResult<SavedLaterView>> {
+    return asResult(async () => {
+      this.requireMember(actor);
+      const r = this.sql.exec("SELECT * FROM saved_later WHERE id = ? AND account = ?", id, actor).toArray()[0];
+      if (!r) throw rpcError("not_found", "no such saved item");
+      let status = r.status as string;
+      if (patch.status !== undefined) {
+        if (patch.status !== "open" && patch.status !== "done") throw rpcError("bad_request", "status must be open or done");
+        status = patch.status;
+      }
+      let text = (r.text as string | null) ?? null;
+      if (patch.text !== undefined) {
+        if (patch.text === null) text = null;
+        else if (typeof patch.text === "string") text = [...patch.text.trim()].slice(0, 500).join("") || null;
+        else throw rpcError("bad_request", "text must be a string or null");
+      }
+      const now = Math.floor(Date.now() / 1000);
+      this.sql.exec("UPDATE saved_later SET status = ?, text = ?, updated_at = ? WHERE id = ?", status, text, now, id);
+      return this.laterView(this.sql.exec("SELECT * FROM saved_later WHERE id = ?", id).one());
+    });
+  }
+
+  async deleteLater(actor: string, id: string): Promise<RpcResult<{ deleted: true }>> {
+    return asResult(async () => {
+      this.requireMember(actor);
+      if (!this.sql.exec("SELECT 1 FROM saved_later WHERE id = ? AND account = ?", id, actor).toArray().length) throw rpcError("not_found", "no such saved item");
+      this.sql.exec("DELETE FROM saved_later WHERE id = ?", id);
+      return { deleted: true as const };
+    });
+  }
+
   private scheduledView(r: Record<string, SqlStorageValue>): ScheduledView {
     const body = JSON.parse(r.body as string) as Envelope;
     return { id: r.id as string, room: r.room as string, at: r.at as number, message: body.message ?? "", created_at: r.created_at as number, state: r.state as ScheduledView["state"], message_id: (r.message_id as string | null) ?? null, error: (r.error as string | null) ?? null };
@@ -2389,6 +2465,7 @@ class HookRefused extends Error {}
 
 export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "previewInvite" | "join" | "joinAsAgent" | "members" | "updateMember" | "addBotDevice" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "publicChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "isEncrypted" | "addChatDevice" | "listChatDevices" | "removeChatDevice" | "addBridgeDevice" | "removeBridgeDevice" | "roomKeys" | "putRoomKeys" | "keyLog" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
   | "onChatEvent" | "unreads" | "markRead" | "setLevel" | "followThread" | "addReminder" | "listReminders" | "updateReminder" | "deleteReminder" | "remindersCalendar"
+  | "listLater" | "saveLater" | "updateLater" | "deleteLater"
   | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms" | "searchScope"
   | "setCommand" | "deleteCommand" | "listCommands" | "resolveCommand" | "commandHandler" | "onCommandResponse"
   | "createFeed" | "listFeeds" | "revokeFeed" | "resolveFeed" | "createWebhook" | "listWebhooks" | "updateWebhook" | "deleteWebhook" | "resolveIncoming">;

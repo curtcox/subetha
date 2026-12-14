@@ -66,7 +66,7 @@ function Shell() {
       <a class="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to the conversation</a>
       <Sidebar />
       <main class="main" id="main" tabIndex={-1}>
-        {r.view === "home" && S.panel.value === "search" ? <SearchPanel /> : r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.panel.value === "policy" ? <PolicyPanel /> : S.panel.value === "integrations" ? <IntegrationsPanel /> : S.panel.value === "search" ? <SearchPanel /> : S.panel.value === "invite" ? <InvitePanel /> : S.panel.value === "members" ? <ChannelMembersPanel /> : S.panel.value === "settings" ? <ChannelSettingsPanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
+        {r.view === "home" && S.panel.value === "search" ? <SearchPanel /> : r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "later" ? <LaterPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.panel.value === "policy" ? <PolicyPanel /> : S.panel.value === "integrations" ? <IntegrationsPanel /> : S.panel.value === "search" ? <SearchPanel /> : S.panel.value === "invite" ? <InvitePanel /> : S.panel.value === "members" ? <ChannelMembersPanel /> : S.panel.value === "settings" ? <ChannelSettingsPanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
       </main>
       {showThread && <ThreadPane />}
     </div>
@@ -96,10 +96,11 @@ function Sidebar() {
               {w.channels.filter((c) => !c.archived).map((c) => {
                 const href = routePath({ view: "room", ws: w.ws, room: { channel: c.name } });
                 const u = S.unreads.value.get(`c_${c.name}`);
+                const hasDraft = S.draftKeys.value.has(href);
                 return (
                   <li key={c.name}>
-                    <a href={href} class={`${href === current ? "active" : ""}${c.member ? "" : " unjoined"}${unreadClass(u)}`} aria-label={roomAria(`#${c.name}`, u)}>
-                      <span class="sigil" title={c.encrypted ? "End-to-end encrypted" : c.private ? "Private" : undefined}>{c.encrypted ? "🔐" : c.private ? "🔒" : "#"}</span><span class="room-name">{c.name}</span><Badge u={u} />
+                    <a href={href} class={`${href === current ? "active" : ""}${c.member ? "" : " unjoined"}${unreadClass(u)}`} aria-label={roomAria(`#${c.name}${hasDraft ? " (draft)" : ""}`, u)}>
+                      <span class="sigil" title={c.encrypted ? "End-to-end encrypted" : c.private ? "Private" : undefined}>{c.encrypted ? "🔐" : c.private ? "🔒" : "#"}</span><span class="room-name">{c.name}</span>{hasDraft && <span class="draft-dot" title="Unsent draft" aria-hidden="true">✎</span>}<Badge u={u} />
                     </a>
                   </li>
                 );
@@ -113,11 +114,13 @@ function Sidebar() {
                 const href = routePath({ view: "room", ws: w.ws, room: { dm: d.id } });
                 const u = S.unreads.value.get(`d_${d.id}`);
                 const label = dmLabel(d.members, w.you.handle);
-                return <li key={d.id}><a href={href} class={`${href === current ? "active" : ""}${unreadClass(u)}`} aria-label={roomAria(`${label}${d.encrypted ? " (encrypted)" : ""}`, u)}><span class="sigil" title={d.encrypted ? "End-to-end encrypted" : undefined}>{d.encrypted ? "🔐" : "@"}</span><span class="room-name">{label}</span><Badge u={u} /></a></li>;
+                const hasDraft = S.draftKeys.value.has(href);
+                return <li key={d.id}><a href={href} class={`${href === current ? "active" : ""}${unreadClass(u)}`} aria-label={roomAria(`${label}${d.encrypted ? " (encrypted)" : ""}${hasDraft ? " (draft)" : ""}`, u)}><span class="sigil" title={d.encrypted ? "End-to-end encrypted" : undefined}>{d.encrypted ? "🔐" : "@"}</span><span class="room-name">{label}</span>{hasDraft && <span class="draft-dot" title="Unsent draft" aria-hidden="true">✎</span>}<Badge u={u} /></a></li>;
               })}
             </ul>
           </Section>
           <div class="side-links">
+            <button class={`link small${S.panel.value === "later" ? " on" : ""}`} id="laterBtn" onClick={() => S.openPanel(S.panel.value === "later" ? null : "later")}>🔖 Later</button>
             <button class={`link small${S.panel.value === "reminders" ? " on" : ""}`} id="remindersBtn" onClick={() => S.openPanel(S.panel.value === "reminders" ? null : "reminders")}>⏰ Reminders</button>
             <button class={`link small${S.panel.value === "notifications" ? " on" : ""}`} id="notificationsBtn" onClick={() => S.openPanel(S.panel.value === "notifications" ? null : "notifications")}>🔔 Notifications</button>
             <button class={`link small${S.panel.value === "policy" ? " on" : ""}`} id="policyBtn" onClick={() => S.openPanel(S.panel.value === "policy" ? null : "policy")}>🛡 Policy</button>
@@ -351,6 +354,8 @@ function RoomPane() {
           ) : (
             <Composer
               key={routePath({ view: "room", ws: r.ws, room: r.room })}
+              draftKey={routePath({ view: "room", ws: r.ws, room: r.room })}
+              onDraftChange={S.noteDraft}
               data={data}
               label={`Message ${title}`}
               placeholder={`Message ${title}`}
@@ -636,6 +641,7 @@ function Message({ m, ctx, compact, inThread }: { m: ChatMessage; ctx: RenderCon
             {picking && <EmojiPicker label="Add reaction" custom={ctx.emoji} onPick={(c) => void S.toggleReaction(m, `:${c.name}:`)} onClose={() => setPicking(false)} {...(adder ? { onAdd: adder } : {})} />}
           </span>}
           {isRoot && !inThread && <button class="icon" title="Reply in thread" aria-label="Reply in thread" onClick={() => S.showThread(m.id)}>💬</button>}
+          <button class="icon" title="Save for later" aria-label="Save for later" onClick={() => void S.saveForLater(m)}>🔖</button>
           <RemindMenu m={m} />
           <button class="icon" title="Copy link" aria-label="Copy link" onClick={() => void S.copyLink(m)}>🔗</button>
           {!m.archived && <button class="icon" title={m.pinned_at ? "Unpin" : "Pin"} aria-label={m.pinned_at ? "Unpin" : "Pin"} onClick={() => void S.togglePin(m)}>📌</button>}
@@ -773,6 +779,8 @@ function ThreadPane() {
       {root && !root.deleted_at && (
         <Composer
           key={t.root}
+          draftKey={S.room.value ? `${routePath({ view: "room", ws: S.room.value.ws, room: S.room.value.room })}#${t.root}` : t.root}
+          onDraftChange={S.noteDraft}
           data={data}
           label="Reply in thread"
           placeholder="Reply…"
@@ -790,6 +798,40 @@ function ThreadPane() {
 // ---------- reminders and notification settings ----------
 
 const when = (t: number) => new Date(t * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+function LaterPanel() {
+  const list = S.laterItems.value;
+  const open = list.filter((x) => x.status === "open");
+  const done = list.filter((x) => x.status === "done");
+  const row = (item: (typeof list)[number]) => {
+    const link = S.reminderLink(item);
+    return (
+      <li key={item.id} class="reminder">
+        <div>
+          {link ? <a href={link}>{item.text || `Message in ${item.room.startsWith("c_") ? `#${item.room.slice(2)}` : "DM"}`}</a> : <span>{item.text || item.message_id}</span>}
+          <div class="muted small">Saved {when(item.created_at)}</div>
+        </div>
+        <div class="row-actions">
+          <button class="secondary small" onClick={() => void S.setLaterStatus(item.id, item.status === "open" ? "done" : "open")}>
+            {item.status === "open" ? "Mark done" : "Reopen"}
+          </button>
+          <button class="secondary small" aria-label={`Remove saved item: ${item.text || item.message_id}`} onClick={() => void S.deleteLaterItem(item.id)}>Remove</button>
+        </div>
+      </li>
+    );
+  };
+  return (
+    <div class="panel" role="region" aria-label="Saved for later">
+      <header class="room-head"><h2>Later</h2><span class="spacer" /><button class="icon" aria-label="Close" onClick={() => S.openPanel(null)}>✕</button></header>
+      <div class="panel-body">
+        <p class="muted small">Use 🔖 on any message to save it here across devices.</p>
+        <h3>In progress</h3>
+        {open.length ? <ul class="reminders" id="laterOpen">{open.map(row)}</ul> : <p class="muted">Nothing saved.</p>}
+        {done.length > 0 && (<><h3>Completed</h3><ul class="reminders" id="laterDone">{done.map(row)}</ul></>)}
+      </div>
+    </div>
+  );
+}
 
 function RemindersPanel() {
   const list = S.reminders.value;
