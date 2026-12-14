@@ -277,4 +277,20 @@ describe("chat channels and DMs", () => {
     // The handle can host a workspace again.
     expect((await call(owner.token, "POST", "/v1/chat/workspaces")).status).toBe(201);
   });
+
+  it("manages channel bookmarks with URL validation and authorization (^chat-app-bookmarks-files)", async () => {
+    const { owner, bob } = await workspace("acme12");
+    expect((await call(bob.token, "POST", "/v1/chat/acme12/channels/general/bookmarks", { title: "Bad", url: "javascript:alert(1)" })).status).toBe(400);
+    const created = await call(bob.token, "POST", "/v1/chat/acme12/channels/general/bookmarks", { title: "Runbook", url: "https://subetha.us/docs/chat" });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    expect(created.body).toMatchObject({ title: "Runbook", url: "https://subetha.us/docs/chat", added_by: "bob" });
+
+    const list = await call(owner.token, "GET", "/v1/chat/acme12/channels/general/bookmarks");
+    expect(list.status).toBe(200);
+    expect(list.body.bookmarks).toHaveLength(1);
+
+    // Owner/admin can remove another member's bookmark; author can too.
+    expect((await call(owner.token, "DELETE", `/v1/chat/acme12/channels/general/bookmarks/${created.body.id}`)).body).toEqual({ deleted: true });
+    expect((await call(owner.token, "GET", "/v1/chat/acme12/channels/general/bookmarks")).body.bookmarks).toEqual([]);
+  });
 });

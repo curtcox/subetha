@@ -121,6 +121,7 @@ export interface ChatUnreads { inbox: string; rooms: ChatRoomUnread[] }
 export interface ChatReminder { id: string; at: number; text: string; room: string | null; message_id: string | null; target?: "inbox" | "channel"; created_at: number; state: "pending" | "fired" | "canceled"; fired_at: number | null }
 export interface ChatScheduled { id: string; room: string; at: number; message: string; created_at: number; state: "pending" | "sent" | "failed" | "canceled"; message_id: string | null; error: string | null }
 export interface ChatLaterItem { id: string; room: string; message_id: string; text: string | null; status: "open" | "done"; created_at: number; updated_at: number }
+export interface ChatBookmark { id: string; room: string; title: string; url: string; added_by: string | null; created_at: number }
 /** When: `at` (Unix seconds or an RFC 3339 time) or `in_s` seconds from now. */
 /** One mechanism as a member sees it in a workspace or channel (spec/chat.md §6). */
 export interface ChatMechanismView extends MechanismDef {
@@ -426,6 +427,10 @@ export class ChatClient {
     return this.t.request<ChatLaterItem>("PATCH", `/v1/chat/${wsSeg(ws)}/me/later/${seg(id)}`, patch);
   }
   deleteLater(ws: string, id: string) { return this.t.request<{ deleted: true }>("DELETE", `/v1/chat/${wsSeg(ws)}/me/later/${seg(id)}`); }
+  /** Channel bookmarks (^chat-app-bookmarks-files). */
+  bookmarks(ws: string, channel: string) { return this.t.request<{ bookmarks: ChatBookmark[] }>("GET", `${roomPath(ws, { channel })}/bookmarks`); }
+  addBookmark(ws: string, channel: string, o: { title: string; url: string }) { return this.t.request<ChatBookmark>("POST", `${roomPath(ws, { channel })}/bookmarks`, o); }
+  deleteBookmark(ws: string, channel: string, id: string) { return this.t.request<{ deleted: true }>("DELETE", `${roomPath(ws, { channel })}/bookmarks/${seg(id)}`); }
 
   // policies (spec/chat.md §6)
   /** The registry with the operator's states (public). */

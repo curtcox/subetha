@@ -873,6 +873,26 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     return c.json(unwrap(await ws(c).deleteLater(id, c.req.param("lid"))));
   });
 
+  // Channel bookmarks (^chat-app-bookmarks-files).
+  app.get("/v1/chat/:ws/channels/:c/bookmarks", async (c) => {
+    const { p, id } = await member(c);
+    await meter(c, id, p);
+    return c.json({ bookmarks: unwrap(await ws(c).listBookmarks(id, `c_${c.req.param("c")}`)) });
+  });
+
+  app.post("/v1/chat/:ws/channels/:c/bookmarks", async (c) => {
+    const { p, id } = await member(c);
+    const b = await body(c);
+    await meter(c, id, p);
+    return c.json(unwrap(await ws(c).addBookmark(id, `c_${c.req.param("c")}`, { title: b.title, url: b.url })), 201);
+  });
+
+  app.delete("/v1/chat/:ws/channels/:c/bookmarks/:bid", async (c) => {
+    const { p, id } = await member(c);
+    await meter(c, id, p);
+    return c.json(unwrap(await ws(c).deleteBookmark(id, `c_${c.req.param("c")}`, c.req.param("bid"))));
+  });
+
   app.get("/v1/chat/:ws/me/scheduled", async (c) => {
     const { p, id } = await member(c);
     await meter(c, id, p);

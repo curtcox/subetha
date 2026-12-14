@@ -136,7 +136,9 @@ export class WorkspaceDO extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS room_members (room TEXT NOT NULL, account TEXT NOT NULL, added_by TEXT, joined_at INTEGER NOT NULL, PRIMARY KEY (room, account));
       CREATE INDEX IF NOT EXISTS room_members_account ON room_members(account);
       CREATE TABLE IF NOT EXISTS invites (id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL, role TEXT NOT NULL, kind TEXT NOT NULL, max_uses INTEGER, uses INTEGER NOT NULL DEFAULT 0, expires INTEGER, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);
-      CREATE TABLE IF NOT EXISTS emoji (name TEXT PRIMARY KEY, file_id TEXT NOT NULL, file_name TEXT NOT NULL, type TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS emoji (name TEXT PRIMARY KEY, file_id TEXT NOT NULL, file_name TEXT NOT NULL, type TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS bookmarks (id TEXT PRIMARY KEY, room TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, added_by TEXT, created_at INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS bookmarks_room ON bookmarks(room, created_at);`);
     this.sql.exec(ATTENTION_SCHEMA);
     this.sql.exec(POLICY_SCHEMA);
     this.sql.exec(COMMANDS_SCHEMA);
@@ -356,7 +358,7 @@ export class WorkspaceDO extends DurableObject<Env> {
         this.env.DB.prepare("DELETE FROM chat_workspaces WHERE handle = ?").bind(info.workspace),
       ]);
       this.ctx.storage.transactionSync(() => {
-        for (const t of ["kv", "members", "rooms", "room_members", "invites", "invite_gifts", "emoji", "commands", "chat_devices", "room_keys", "key_log", ...ATTENTION_TABLES, ...POLICY_TABLES]) this.sql.exec(`DELETE FROM ${t}`);
+        for (const t of ["kv", "members", "rooms", "room_members", "invites", "invite_gifts", "emoji", "bookmarks", "commands", "chat_devices", "room_keys", "key_log", ...ATTENTION_TABLES, ...POLICY_TABLES]) this.sql.exec(`DELETE FROM ${t}`);
       });
       await this.ctx.storage.deleteAlarm();
       return { deleted: true as const, topics: rooms.length };
@@ -905,7 +907,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       this.ctx.storage.transactionSync(() => {
         this.sql.exec("DELETE FROM room_members WHERE room = ?", r.room);
         this.sql.exec("DELETE FROM rooms WHERE room = ?", r.room);
-        for (const t of ["room_prefs", "read_cursors", "room_log", "thread_follows", "notifications", "scheduled", "room_keys"]) this.sql.exec(`DELETE FROM ${t} WHERE room = ?`, r.room);
+        for (const t of ["room_prefs", "read_cursors", "room_log", "thread_follows", "notifications", "scheduled", "saved_later", "bookmarks", "room_keys"]) this.sql.exec(`DELETE FROM ${t} WHERE room = ?`, r.room);
         for (const t of ["policy", "consents"]) this.sql.exec(`DELETE FROM ${t} WHERE scope = ?`, r.room);
       });
       return { deleted: true as const };
@@ -2328,6 +2330,65 @@ export class WorkspaceDO extends DurableObject<Env> {
     });
   }
 
+  // ---------- channel bookmarks (^chat-app-bookmarks-files) ----------
+
+  private bookmarkView(r: Record<string, SqlStorageValue>) {
+    const adder = r.added_by ? this.member(r.added_by as string)?.handle ?? null : null;
+    return {
+      id: r.id as string,
+      room: r.room as string,
+      title: r.title as string,
+      url: r.url as string,
+      added_by: adder,
+      created_at: r.created_at as number,
+    };
+  }
+
+  async listBookmarks(actor: string, room: string): Promise<RpcResult<{ id: string; room: string; title: string; url: string; added_by: string | null; created_at: number }[]>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      this.readableRoom(me, room);
+      return this.sql.exec("SELECT * FROM bookmarks WHERE room = ? ORDER BY created_at ASC", room).toArray().map((r) => this.bookmarkView(r));
+    });
+  }
+
+  async addBookmark(actor: string, room: string, o: { title?: unknown; url?: unknown }): Promise<RpcResult<{ id: string; room: string; title: string; url: string; added_by: string | null; created_at: number }>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const r = this.readableRoom(me, room);
+      if (r.archived) throw rpcError("conflict", "channel is archived");
+      if (me.role === "guest" || me.role === "bot") throw rpcError("forbidden", "members and admins can add bookmarks");
+      const title = typeof o.title === "string" ? o.title.trim() : "";
+      if (!title || [...title].length > 120) throw rpcError("bad_request", "title must be 1–120 characters");
+      const rawUrl = typeof o.url === "string" ? o.url.trim() : "";
+      const safe = rawUrl.startsWith("/chat/")
+        ? rawUrl
+        : (() => { try { const u = new URL(rawUrl); return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : null; } catch { return null; } })();
+      if (!safe || safe.length > 2048) throw rpcError("bad_request", "url must be http(s) or a /chat/ path");
+      if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM bookmarks WHERE room = ?", room).one().n >= 50) {
+        throw rpcError("conflict", "at most 50 bookmarks per channel");
+      }
+      const id = `bmk_${ulid().toLowerCase()}`;
+      const now = Math.floor(Date.now() / 1000);
+      this.sql.exec("INSERT INTO bookmarks (id, room, title, url, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?)", id, room, title, safe, actor, now);
+      return this.bookmarkView(this.sql.exec("SELECT * FROM bookmarks WHERE id = ?", id).one());
+    });
+  }
+
+  async deleteBookmark(actor: string, room: string, id: string): Promise<RpcResult<{ deleted: true }>> {
+    return asResult(async () => {
+      const me = this.requireMember(actor);
+      const r = this.readableRoom(me, room);
+      const row = this.sql.exec("SELECT * FROM bookmarks WHERE id = ? AND room = ?", id, room).toArray()[0];
+      if (!row) throw rpcError("not_found", "no such bookmark");
+      if (row.added_by !== actor && !ADMIN.has(me.role) && r.created_by !== actor) {
+        throw rpcError("forbidden", "only the author, channel creator or a workspace admin can remove this bookmark");
+      }
+      this.sql.exec("DELETE FROM bookmarks WHERE id = ?", id);
+      return { deleted: true as const };
+    });
+  }
+
   private scheduledView(r: Record<string, SqlStorageValue>): ScheduledView {
     const body = JSON.parse(r.body as string) as Envelope;
     return { id: r.id as string, room: r.room as string, at: r.at as number, message: body.message ?? "", created_at: r.created_at as number, state: r.state as ScheduledView["state"], message_id: (r.message_id as string | null) ?? null, error: (r.error as string | null) ?? null };
@@ -2465,7 +2526,7 @@ class HookRefused extends Error {}
 
 export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "previewInvite" | "join" | "joinAsAgent" | "members" | "updateMember" | "addBotDevice" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "publicChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "isEncrypted" | "addChatDevice" | "listChatDevices" | "removeChatDevice" | "addBridgeDevice" | "removeBridgeDevice" | "roomKeys" | "putRoomKeys" | "keyLog" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
   | "onChatEvent" | "unreads" | "markRead" | "setLevel" | "followThread" | "addReminder" | "listReminders" | "updateReminder" | "deleteReminder" | "remindersCalendar"
-  | "listLater" | "saveLater" | "updateLater" | "deleteLater"
+  | "listLater" | "saveLater" | "updateLater" | "deleteLater" | "listBookmarks" | "addBookmark" | "deleteBookmark"
   | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms" | "searchScope"
   | "setCommand" | "deleteCommand" | "listCommands" | "resolveCommand" | "commandHandler" | "onCommandResponse"
   | "createFeed" | "listFeeds" | "revokeFeed" | "resolveFeed" | "createWebhook" | "listWebhooks" | "updateWebhook" | "deleteWebhook" | "resolveIncoming">;

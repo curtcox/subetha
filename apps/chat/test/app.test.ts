@@ -9,6 +9,7 @@ import { addOutboxItem, isNetworkError, loadOutbox, outboxForRoom, removeOutboxI
 import { availableLocales, EN, registerLocale, setLocale, t } from "../src/strings.ts";
 import { base64urlEncode, generateDeviceKey, verifyEnvelope } from "@subetha/sdk";
 import { BROWSER_SEED_KEY, buildSignedChatEnvelope, loadBrowserDeviceKey, parseClerkHost } from "../src/auth.ts";
+import { collectRoomFiles, filterRoomFiles, safeBookmarkUrl } from "../src/gallery.ts";
 import { bumpReplies, groupsWith, merge, replace, upsert, viewOf } from "../src/messages.ts";
 import { internalRoute, parseRoute, roomTopic, routePath, withoutSearch } from "../src/route.ts";
 import { addFilter, filterGroups, removeChip, searchChips } from "../src/search-filters.ts";
@@ -400,5 +401,26 @@ describe("Clerk host parsing and signed posts (^chat-app-auth)", () => {
     expect(env.sender).toBe(dev.deviceId);
     expect(typeof env.sig).toBe("string");
     expect(await verifyEnvelope(env)).toBe(true);
+  });
+});
+
+describe("bookmarks and channel files gallery (^chat-app-bookmarks-files)", () => {
+  it("validates safe bookmark URLs", () => {
+    expect(safeBookmarkUrl("https://subetha.us/docs")).toBe("https://subetha.us/docs");
+    expect(safeBookmarkUrl("/chat/@acme/ops")).toBe("/chat/@acme/ops");
+    expect(safeBookmarkUrl("javascript:alert(1)")).toBeNull();
+    expect(safeBookmarkUrl("data:text/html,hi")).toBeNull();
+  });
+
+  it("collects and filters non-deleted attachments newest-first", () => {
+    const list = [
+      msg(ID, { from: { account: "a", handle: "alice", kind: "human" }, attachments: [{ name: "a.png", url: "https://x.test/file/1/a.png", type: "image/png" }] }),
+      msg(ID2, { deleted_at: 99, attachments: [{ name: "gone.pdf", url: "https://x.test/file/2/gone.pdf", type: "application/pdf" }] }),
+      msg("01JD5Z0000000000000000000C", { from: { account: "b", handle: "bob", kind: "human" }, attachments: [{ name: "spec.pdf", url: "https://x.test/file/3/spec.pdf", type: "application/pdf" }] }),
+    ];
+    const files = collectRoomFiles(list);
+    expect(files.map((f) => f.attachment.name)).toEqual(["spec.pdf", "a.png"]);
+    expect(filterRoomFiles(files, "image").map((f) => f.attachment.name)).toEqual(["a.png"]);
+    expect(filterRoomFiles(files, "file").map((f) => f.attachment.name)).toEqual(["spec.pdf"]);
   });
 });

@@ -2,7 +2,7 @@
 // call the actions; nothing else talks to the relay.
 import { batch, computed, signal } from "@preact/signals";
 import { SubEtha, base64urlDecode, base64urlEncode, deviceKeyFromSeed, generateDeviceKey, signEnvelope, subscribeWebPush, type DeviceKey, type Envelope, type Subscription } from "@subetha/sdk";
-import { ChatClient, ChatEncryption, decryptAttachment, deviceFingerprint, parseCommandLine, parseInviteLink, roomFingerprint, verifyKeyLog, type ChatInvite, type ChatInvitePreview, type ChatLaterItem, type ChatRole, type ChatChannel, type ChatCommand, type ChatCommandResult, type CommandArgsSchema, type EncryptedAttachmentMeta, type KeyLogEntry, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchAllPage, type ChatSearchPage, type ChatSearchResult, type ChatSearchSkipReason, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
+import { ChatClient, ChatEncryption, decryptAttachment, deviceFingerprint, parseCommandLine, parseInviteLink, roomFingerprint, verifyKeyLog, type ChatBookmark, type ChatInvite, type ChatInvitePreview, type ChatLaterItem, type ChatRole, type ChatChannel, type ChatCommand, type ChatCommandResult, type CommandArgsSchema, type EncryptedAttachmentMeta, type KeyLogEntry, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchAllPage, type ChatSearchPage, type ChatSearchResult, type ChatSearchSkipReason, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
 import type { Attachment } from "@subetha/sdk";
 import type { PreparedAttachment, UploadedFile } from "./media.ts";
 import { bumpReplies, merge, replace, upsert, viewOf as view } from "./messages.ts";
@@ -86,6 +86,7 @@ export const inboxTopic = signal<string | null>(null);
 export const threadFollowing = signal<boolean | null>(null);
 export const reminders = signal<ChatReminder[]>([]);
 export const laterItems = signal<ChatLaterItem[]>([]);
+export const bookmarks = signal<ChatBookmark[]>([]);
 export const online = signal(typeof navigator === "undefined" ? true : navigator.onLine);
 export const outbox = signal<OutboxItem[]>(loadOutbox());
 export const flushingOutbox = signal(false);
@@ -119,8 +120,8 @@ export function noteDraft(key: string, hasDraft: boolean) {
   if (hasDraft) next.add(key); else next.delete(key);
   draftKeys.value = next;
 }
-/** A side panel in place of the room: the viewer's reminders, later list, or where their notifications go. */
-export type Panel = null | "reminders" | "later" | "notifications" | "policy" | "integrations" | "search" | "invite" | "members" | "settings";
+/** A side panel in place of the room: the viewer's reminders, later list, files gallery, or where their notifications go. */
+export type Panel = null | "reminders" | "later" | "files" | "notifications" | "policy" | "integrations" | "search" | "invite" | "members" | "settings";
 export const panel = signal<Panel>(null);
 /** Who is in the open channel (the members panel); null while loading. */
 export interface ChannelMember { handle: string; role: ChatRole; kind: string; joined_at: number }
@@ -966,8 +967,9 @@ async function openRoom(ws: string, r: ChatRoom, around?: string) {
   const initialUnread = unreads.value.get(roomName(r));
   const unreadMarker = initialUnread && initialUnread.unread > 0 && initialUnread.last_read ? initialUnread.last_read : null;
   room.value = { ws, room: r, messages: [], hasMore: false, hasNewer: false, unreadMarker, loading: true, live: false };
-  roomPolicy.value = null; webhooks.value = null;
+  roomPolicy.value = null; webhooks.value = null; bookmarks.value = [];
   void loadPolicy();
+  if ("channel" in r) void loadBookmarks(ws, r.channel);
   const isMember = "dm" in r || !!workspace.value?.channels.find((c) => c.name === r.channel)?.member;
   if (!isMember) {
     // A public channel the viewer hasn't joined: they can read it once they join.
@@ -1575,6 +1577,37 @@ export async function deleteLaterItem(id: string) {
   const w = workspace.value;
   if (!w) return;
   try { await api().deleteLater(w.ws, id); await loadLater(); } catch (e) { fail(e); }
+}
+
+// ---------- channel bookmarks (^chat-app-bookmarks-files) ----------
+
+export async function loadBookmarks(wsName = workspace.value?.ws, chName = openChannel()) {
+  if (!wsName || !chName || !chat) { bookmarks.value = []; return; }
+  try {
+    const res = await chat.bookmarks(wsName, chName);
+    if (workspace.value?.ws === wsName && openChannel() === chName) bookmarks.value = res.bookmarks;
+  } catch { /* non-members or older relays */ }
+}
+
+export async function addBookmark(title: string, url: string): Promise<boolean> {
+  const w = workspace.value, ch = openChannel();
+  if (!w || !ch) return false;
+  try {
+    await api().addBookmark(w.ws, ch, { title, url });
+    await loadBookmarks(w.ws, ch);
+    say("Bookmark added");
+    return true;
+  } catch (e) { fail(e); return false; }
+}
+
+export async function deleteBookmark(id: string) {
+  const w = workspace.value, ch = openChannel();
+  if (!w || !ch) return;
+  try {
+    await api().deleteBookmark(w.ws, ch, id);
+    await loadBookmarks(w.ws, ch);
+    say("Bookmark removed");
+  } catch (e) { fail(e); }
 }
 
 export function openPanel(p: Panel) {

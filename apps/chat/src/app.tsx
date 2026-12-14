@@ -15,6 +15,7 @@ import { ChannelSettingsPanel, DocLink, EncryptionOffNotice, PrivacyBadge } from
 import { authorName, dayOf, groupsWith } from "./messages.ts";
 import { computeVirtualWindow, findNewMessagesIndex } from "./list.ts";
 import { outboxForRoom } from "./outbox.ts";
+import { collectRoomFiles, filterRoomFiles, type FileFilter } from "./gallery.ts";
 import { routePath } from "./route.ts";
 import { addFilter, filterGroups, removeChip, searchChips } from "./search-filters.ts";
 import { t } from "./strings.ts";
@@ -79,7 +80,7 @@ function Shell() {
       <a class="skip-link" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>{t("app.skipToConversation")}</a>
       <Sidebar />
       <main class="main" id="main" tabIndex={-1}>
-        {r.view === "home" && S.panel.value === "search" ? <SearchPanel /> : r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "later" ? <LaterPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.panel.value === "policy" ? <PolicyPanel /> : S.panel.value === "integrations" ? <IntegrationsPanel /> : S.panel.value === "search" ? <SearchPanel /> : S.panel.value === "invite" ? <InvitePanel /> : S.panel.value === "members" ? <ChannelMembersPanel /> : S.panel.value === "settings" ? <ChannelSettingsPanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
+        {r.view === "home" && S.panel.value === "search" ? <SearchPanel /> : r.view === "home" || !ws ? <Home /> : S.panel.value === "reminders" ? <RemindersPanel /> : S.panel.value === "later" ? <LaterPanel /> : S.panel.value === "files" ? <FilesPanel /> : S.panel.value === "notifications" ? <NotificationsPanel /> : S.panel.value === "policy" ? <PolicyPanel /> : S.panel.value === "integrations" ? <IntegrationsPanel /> : S.panel.value === "search" ? <SearchPanel /> : S.panel.value === "invite" ? <InvitePanel /> : S.panel.value === "members" ? <ChannelMembersPanel /> : S.panel.value === "settings" ? <ChannelSettingsPanel /> : S.room.value ? <RoomPane /> : <NoRoom />}
       </main>
       {showThread && <ThreadPane />}
     </div>
@@ -334,6 +335,7 @@ function RoomPane() {
         {ch && (joined
           ? <button class="link small" id="roomMembersBtn" title={ch.private ? "See who's here and add people" : "See who's here"} aria-label={`${ch.member_count} ${ch.member_count === 1 ? "member" : "members"}: see who's here and add people`} onClick={() => S.openPanel("members")}>👥 {ch.member_count}{ch.private ? <span class="add-hint"> · Add people</span> : null}</button>
           : <span class="muted small">{ch.member_count} {ch.member_count === 1 ? "member" : "members"}</span>)}
+        {joined && <button class={`link small${S.panel.value === "files" ? " on" : ""}`} id="roomFilesBtn" title="Files shared in this room" aria-label="Files shared in this room" onClick={() => S.openPanel("files")}>📁</button>}
         {joined && <JumpToDate />}
         {joined && <LevelPicker />}
         {joined && isChannel && <button class={`link small${ch?.opt_ins?.length ? " opt" : ""}`} id="roomPolicyBtn" title={ch?.opt_ins?.length ? `Opt-ins here: ${ch.opt_ins.join(", ")}` : "What's allowed in this channel"} onClick={() => S.openPanel("policy")}>🛡{ch?.opt_ins?.length ? ` ${ch.opt_ins.length}` : ""}</button>}
@@ -357,6 +359,7 @@ function RoomPane() {
         </div>
       ) : (
         <>
+          {isChannel && ch && !ch.archived && <BookmarksBar />}
           {ch?.private && ch.member_count <= 1 && <AloneInChannel label={title} />}
           {!S.online.value && <div class="offline-banner" id="offlineBanner" role="status">Offline — messages you send are queued and will be sent automatically when you reconnect.</div>}
           <MessageList messages={r.messages} ctx={ctx} hasMore={r.hasMore} hasNewer={r.hasNewer} loading={r.loading} unreadMarker={r.unreadMarker} />
@@ -389,6 +392,102 @@ function RoomPane() {
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/** Channel bookmarks strip below the room header (^chat-app-bookmarks-files). */
+function BookmarksBar() {
+  const list = S.bookmarks.value;
+  const w = S.workspace.value;
+  const ch = S.currentChannel.value;
+  const [title, setTitle] = useState("");
+  const [url, setUrl] = useState("");
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const canAdd = w && w.you.role !== "guest" && w.you.role !== "bot";
+  const canRemove = (addedBy: string | null) =>
+    !!w && (S.canAdmin.value || ch?.created_by === w.you.handle || addedBy === w.you.handle);
+  if (!list.length && !canAdd) return null;
+  return (
+    <div class="bookmarks-bar" role="region" aria-label="Channel bookmarks">
+      <ul class="bookmarks-list">
+        {list.map((b) => {
+          const internal = b.url.startsWith("/chat/");
+          return (
+            <li key={b.id} class="bookmark-chip">
+              <a href={b.url} {...(internal ? {} : { target: "_blank", rel: "noopener noreferrer" })}>🔗 {b.title}</a>
+              {canRemove(b.added_by) && (
+                <button type="button" class="icon small" aria-label={`Remove bookmark ${b.title}`} title="Remove bookmark" onClick={() => void S.deleteBookmark(b.id)}>✕</button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {canAdd && (
+        <details class="add-bookmark" ref={detailsRef}>
+          <summary class="link small" id="addBookmarkBtn">+ Add bookmark</summary>
+          <form class="jump-date-form" onSubmit={async (e) => {
+            e.preventDefault();
+            if (await S.addBookmark(title, url)) {
+              setTitle("");
+              setUrl("");
+              if (detailsRef.current) detailsRef.current.open = false;
+            }
+          }}>
+            <label for="bookmarkTitle" class="small">Title</label>
+            <input id="bookmarkTitle" value={title} onInput={(e) => setTitle(e.currentTarget.value)} placeholder="Runbook" required maxLength={120} />
+            <label for="bookmarkUrl" class="small">URL</label>
+            <input id="bookmarkUrl" value={url} onInput={(e) => setUrl(e.currentTarget.value)} placeholder="https://…" required />
+            <button type="submit" class="small">Add</button>
+          </form>
+        </details>
+      )}
+    </div>
+  );
+}
+
+/** Files gallery for the open room (^chat-app-bookmarks-files). */
+function FilesPanel() {
+  const r = S.room.value;
+  const [filter, setFilter] = useState<FileFilter>("all");
+  if (!r) return null;
+  const all = collectRoomFiles(r.messages);
+  const shown = filterRoomFiles(all, filter);
+  const tabs: [FileFilter, string][] = [["all", `All (${all.length})`], ["image", "Images"], ["video", "Video"], ["audio", "Audio"], ["file", "Documents"]];
+  return (
+    <div class="panel" role="region" aria-label="Channel files">
+      <header class="room-head">
+        <h2>Files</h2>
+        <span class="spacer" />
+        <button class="icon" aria-label="Close" onClick={() => S.openPanel(null)}>✕</button>
+      </header>
+      <div class="panel-body">
+        <div class="seg" role="tablist" aria-label="Filter files by type">
+          {tabs.map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={filter === k} class={filter === k ? "on" : ""} onClick={() => setFilter(k)}>{label}</button>
+          ))}
+        </div>
+        {r.hasMore && (
+          <p class="muted small">Showing files from loaded history. <button type="button" class="link small" onClick={() => void S.loadOlder()}>Load older messages</button> to scan further back.</p>
+        )}
+        {shown.length === 0 ? (
+          <p class="muted">No matching files in loaded messages.</p>
+        ) : (
+          <ul class="files-grid" id="roomFilesGrid">
+            {shown.map((entry) => {
+              const href = routePath({ view: "room", ws: r.ws, room: r.room, id: entry.messageId });
+              return (
+                <li key={entry.key} class="file-gallery-card">
+                  <AttachmentView a={entry.attachment} />
+                  <div class="muted small file-meta">
+                    <span>{entry.author}</span> · <a href={href} onClick={() => S.openPanel(null)}>{when(entry.time)}</a>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }
