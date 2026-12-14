@@ -81,6 +81,7 @@ export function localMeter({ storage, now = () => Date.now(), policy = {} }) {
       checkAmount(price, 'price');
       const s = await rules.load(storage, acct);
       if (!fresh(s) || rules.available(s) < price) return short(s, price);
+      if (price === 0) return { ok: true, settle_due: rules.due(s), flush_at: rules.flushAt(s) };
       const next = { ...s, consumed: s.consumed + price, count: s.count + 1, since: s.since || now() };
       await rules.save(storage, acct, next);
       return { ok: true, settle_due: rules.due(next), flush_at: rules.flushAt(next) };

@@ -8,10 +8,11 @@
   },
   "scripts": {
     "build": "pnpm -r --if-present build",
-    "test": "pnpm -r --if-present test",
+    "test": "node scripts/check-tally-client.mjs && pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck",
     "pricing": "pnpm --filter @subetha/pricing generate",
-    "vectors": "pnpm --filter @subetha/spec vectors"
+    "vectors": "pnpm --filter @subetha/spec vectors",
+    "check:tally-client": "node scripts/check-tally-client.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
