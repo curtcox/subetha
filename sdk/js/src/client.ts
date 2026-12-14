@@ -546,6 +546,8 @@ export class SubEtha {
   ledger(after = 0, limit = 100) { return this.request<{ entries: unknown[] }>("GET", `/v1/ledger?after=${after}&limit=${limit}`); }
   usage(days = 30) { return this.request<Record<string, unknown>>("GET", `/v1/usage?days=${days}`); }
   audit(limit = 50, before?: number) { return this.request<{ entries: Record<string, unknown>[]; next_before?: number | null }>("GET", `/v1/audit?limit=${limit}${before ? `&before=${before}` : ""}`); }
+  /** Free self-serve JSON export of the whole account (requires an admin credential). */
+  exportAccount() { return this.request<Record<string, unknown>>("GET", "/v1/export"); }
   /**
    * Wraps a topic key for each device (spec §5.1) and uploads the wrapped keys (PUT /v1/keys).
    * The relay stores them but can't read them. Needs an admin token for a topic you own.

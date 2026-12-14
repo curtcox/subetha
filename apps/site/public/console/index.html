@@ -397,6 +397,11 @@ subetha login                                                # or: give the sube
 
     <section data-panel="audit" hidden>
       <div class="card">
+        <h3>Export account data</h3>
+        <p class="muted">Download a free JSON copy of your account, topics, retained messages, devices, endpoints, subscriptions, token metadata, ledger, and audit log (secrets and hashes are omitted). For full SubEtha Chat workspace archives, use each workspace's export route.</p>
+        <p><button id="exportBtn" class="secondary">Export my data</button> <span id="exportMsg" class="muted"></span></p>
+      </div>
+      <div class="card">
         <h3>Audit log</h3>
         <p class="muted">Changes to tokens, devices, endpoints, subscriptions, topics, and billing, and who made them.</p>
         <div class="scroll"><table><thead><tr><th>Time</th><th>Action</th><th>Actor</th><th>Detail</th></tr></thead><tbody id="auditRows"></tbody></table></div>

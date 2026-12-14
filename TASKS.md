@@ -119,8 +119,9 @@ its deviation from AGENTS.md in the same commit.
   - [ ] CI warning above the ceiling
 - [ ] Reserve device and endpoint rent in advance, or bill it from usage inside a hold ^rent-ahead
   §4.1.3. Rent is billed weekly in arrears (`workers/api/src/cron.ts` `meterRent`).
-- [/] Self-serve `GET /v1/export` for the whole account; fix the privacy draft's export and retention text ^account-export who:claude
+- [x] Self-serve `GET /v1/export` for the whole account; fix the privacy draft's export and retention text ^account-export who:claude done:2026-12-13
   §3.1.1, §10.4.
+  free self-serve GET /v1/export (redacting secrets) + TopicDO.exportMessages + console Export my data button + SDK exportAccount() + OpenAPI + fixed docs/legal/privacy.md; §3.1.1, §10.4 deviation removed
 - [ ] Loss budget, Cloudflare caps and billing alerts, reserve model, books and review log ^loss-budget needs:decide,ops who:curt
   §4.3.1, §4.3.3, §4.3.4, §4.3.5. Circuit breakers cover telephony only.
 - [ ] Reconcile meters against the Cloudflare and Twilio invoices; feed gaps into costs.yaml ^invoice-reconcile

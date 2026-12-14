@@ -829,6 +829,33 @@ paths:
                         time: { type: integer, description: Unix milliseconds. }
                   next_before: { type: [integer, "null"] }
         "403": { $ref: "#/components/responses/Error" }
+  /v1/export:
+    get:
+      tags: [account]
+      operationId: exportAccount
+      summary: Export all account data
+      description: |
+        Self-serve whole-account export as JSON (always free, admin-only, `Cache-Control: no-store`).
+        Includes the account profile, linked DBA identity, balance, ledger, card payment history,
+        topics and unexpired retained messages, devices, endpoints, subscriptions, token metadata,
+        wrapped E2EE topic keys, transforms, ingest sources, push/endpoint credential metadata,
+        attachment metadata, SubEtha Chat workspace memberships (with `/v1/chat/{ws}/export` links),
+        and the audit log. Write-only secrets and token/verification hashes are redacted.
+      responses:
+        "200":
+          description: "Account export JSON document (Content-Disposition: attachment)."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, exported_at, account]
+                properties:
+                  version: { type: integer, const: 1 }
+                  exported_at: { type: string, format: date-time }
+                  account: { type: object, additionalProperties: true }
+                additionalProperties: true
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
 
   # ------------------------------------------------------------------ billing
   /v1/billing/checkout:

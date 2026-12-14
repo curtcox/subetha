@@ -55,10 +55,6 @@ this repository; rules not yet checked are listed separately. Remove an entry wh
 - **§4.1.3** Device and endpoint rent is "billed weekly in arrears", with no reservation
   (`workers/api/src/cron.ts` `meterRent`). Plan: reserve rent per period in advance, or bill it
   from usage inside a hold (§4.1.7). Task: `^rent-ahead`.
-- **§3.1.1, §10.4** No documented export covers the whole account; only chat has export routes.
-  docs/legal/privacy.md promises export "from the console", but the console has none, and its
-  retention values are still placeholders. Plan: add a self-serve `GET /v1/export` and fix the
-  privacy draft. Task: `^account-export`.
 - **§4.3.1, §4.3.3, §4.3.4, §4.3.5** There is no loss budget and no Cloudflare spending cap or
   billing alert; circuit breakers cover telephony only. There is also no reserve target, no
   published books and no review log. Plan: state the budget, document caps and alerts, and add a

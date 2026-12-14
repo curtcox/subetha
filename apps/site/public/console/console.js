@@ -1357,6 +1357,24 @@ async function loadAudit(reset) {
   $("auditMore").hidden = !auditBefore;
 }
 $("auditMore").onclick = () => loadAudit(false);
+$("exportBtn").onclick = async () => {
+  const msg = $("exportMsg");
+  msg.textContent = "Exporting…";
+  try {
+    const data = await client.request("GET", "/v1/export");
+    const slug = (data.account?.handle || data.account?.id || "account").replace(/[^A-Za-z0-9_-]/g, "_");
+    const blob = new Blob([JSON.stringify(data, null, 2) + "\n"], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `subetha-export-${slug}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    msg.textContent = `Downloaded subetha-export-${slug}.json`;
+  } catch (e) {
+    msg.textContent = `${e.code || "error"}: ${e.message}`;
+  }
+};
 
 // ---------- API explorer ----------
 let exOps = null;

@@ -47,6 +47,7 @@ import { runTransform } from "./transform-run.ts";
 import { registerAskRoute } from "./topic-ask.ts";
 import { registerDbaSigninRoutes } from "./dba-signin.ts";
 import { registerClerkLinkRoutes } from "./clerk-link.ts";
+import { registerExportRoutes } from "./export.ts";
 import { USAGE_LABELS } from "./usage.ts";
 import { checkTelephonyCircuit, tripAccountTelephonyCircuit } from "./cron.ts";
 import { emitMetric } from "./telemetry.ts";
@@ -747,6 +748,7 @@ registerSiteEventRoutes(app as never);
 registerLeakedKeyRoutes(app as never);
 registerDbaSigninRoutes(app, principal);
 registerClerkLinkRoutes(app, principal);
+registerExportRoutes(app, principal);
 registerMcp(app);
 registerConnectorRoutes(app);
 

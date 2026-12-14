@@ -12,11 +12,11 @@ written to match how the system actually works (see PLAN.md and the source code)
 | Account: linked devicebasedauth.org account id (or Clerk user/org id), email, handle | sign-in, billing receipts, notices | while the account exists |
 | Billing: the paying devicebasedauth.org account, amounts drawn from and settled with tally, ledger entries; Stripe ids of card payments made here before money moved to tally | prepaid balance, reconciliation, tax | as required by law (typically 7 years) |
 | API tokens (hashed), devicebasedauth.org device and credential ids, attached device public keys and names, last-seen times | authentication | until revoked or deleted |
-| Endpoints you add: email addresses, phone numbers, webhook URLs, push tokens, Slack channel ids, LXMF addresses | delivering messages you route there | until you delete them, or [30] days after a frozen account's grace period |
-| Messages and attachments | store-and-forward delivery | until the message expires (topic retention, default 12 hours, max 30 days) |
-| Message traces (route, costs, delivery results, acks) | showing the topic owner what happened | until the message expires |
-| Audit log of account changes | security | [1 year] |
-| Request logs and metrics (IP address, user agent, timing) | abuse prevention, rate limiting, debugging | [30 days] |
+| Endpoints you add: email addresses, phone numbers, webhook URLs, push tokens, Slack channel ids, LXMF addresses | delivering messages you route there | until you delete them, or 30 days after a frozen account's grace period (notice sent first) |
+| Messages and attachments | store-and-forward delivery | until the message expires (topic retention, default 12 hours, max 30 days); SubEtha Chat rooms with `history_archive` keep archived messages until deleted or the workspace is deleted |
+| Message traces (route, costs, delivery results, acks) | showing the topic owner what happened | until the message expires (or 1 hour after its last escalation step, if later) |
+| Audit log of account changes | security | while the account exists (nightly D1 backups in R2 are pruned after 35 days) |
+| Request logs and metrics (IP address, user agent, timing) | abuse prevention, rate limiting, debugging | 30 days (Cloudflare Workers observability and Analytics Engine retention); D1 Time Travel keeps 30 days and nightly R2 backups keep 35 days |
 
 We don't sell personal data and don't use Content for advertising or model training.
 
@@ -36,8 +36,11 @@ Devices never learn which other devices subscribe to a topic or how they're reac
 see traces of their own topics, including masked destination addresses.
 
 ## Your rights
-You can export or delete your data from the console or by contacting [CONTACT EMAIL]. [GDPR/CCPA
-rights, legal bases, and international transfer language to be completed by counsel.]
+You can export your account data at any time for free using **Export my data** in the console
+(under the **Audit log** tab) or by calling `GET /v1/export` with an admin credential (SubEtha
+Chat workspaces also provide `GET /v1/chat/{ws}/export` for full archived room history). To request
+account deletion, contact [CONTACT EMAIL]. [GDPR/CCPA rights, legal bases, and international
+transfer language to be completed by counsel.]
 
 ## Children
 The Service is not directed to children under 13 (or the age required by local law).

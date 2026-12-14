@@ -1218,6 +1218,15 @@ export class TopicDO extends DurableObject<Env> {
     });
   }
 
+  /** Free owner-only export of unexpired retained messages (GET /v1/export; PRINCIPLES.md §3.1.1). */
+  async exportMessages(ownerAccountId: string, limit = 500): Promise<Envelope[]> {
+    if (!this.meta || this.meta.owner !== ownerAccountId) return [];
+    const cap = Math.min(Math.max(Math.floor(limit) || 500, 1), 2000);
+    return this.sql.exec<{ json: string }>("SELECT json FROM messages WHERE expires >= ? ORDER BY id ASC LIMIT ?", Math.floor(Date.now() / 1000), cap)
+      .toArray()
+      .map((r) => JSON.parse(r.json) as Envelope);
+  }
+
   /** Poll: cached messages since `since`. Charged to the topic owner (D2). */
   async poll(params: SubscribeParams): Promise<RpcResult<Envelope[]>> {
     return asResult(() => this.pollInner(params));
@@ -1577,7 +1586,7 @@ export class TopicDO extends DurableObject<Env> {
 }
 
 /** Typed RPC surface (Envelope's index signature defeats the generated Rpc types). */
-export type TopicRpc = Pick<TopicDO, "configure" | "setTransform" | "destroy" | "setAccountTransports" | "setAccountPaused" | "setTier" | "getMeta" | "subscriberCounts" | "setSubscriptions" | "publish" | "checkAuth" | "poll" | "fetch" | "recordDelivery" | "deadLetter" | "redeliver" | "getTrace" | "ack" | "ackAs" | "isAcked" | "markSent" | "wasSent" | "flushLeases" | "closeDevice" | "setChatAccess" | "chatHistory" | "chatMessage" | "chatExport">;
+export type TopicRpc = Pick<TopicDO, "configure" | "setTransform" | "destroy" | "setAccountTransports" | "setAccountPaused" | "setTier" | "getMeta" | "subscriberCounts" | "setSubscriptions" | "publish" | "checkAuth" | "poll" | "exportMessages" | "fetch" | "recordDelivery" | "deadLetter" | "redeliver" | "getTrace" | "ack" | "ackAs" | "isAcked" | "markSent" | "wasSent" | "flushLeases" | "closeDevice" | "setChatAccess" | "chatHistory" | "chatMessage" | "chatExport">;
 
 export function topicStub(env: Env, topic: string): TopicRpc {
   return env.TOPIC.get(env.TOPIC.idFromName(topic)) as unknown as TopicRpc;
