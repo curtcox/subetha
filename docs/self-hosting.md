@@ -6,15 +6,19 @@ or write your own gateway with an SDK.
 
 ## Run the relay locally
 
-The relay is one Cloudflare Worker with Durable Objects, D1, KV, R2, and a Queue. `wrangler dev`
-simulates all of them on your machine.
+The relay is one Cloudflare Worker with Durable Objects, D1, KV, R2, and a Queue. `pnpm dev:local`
+runs `wrangler dev --local` alongside a built-in local tally stand-in (`scripts/dev-local.mjs`),
+applying local D1 migrations automatically — no Cloudflare login, no third-party accounts, and no
+separate `tally` checkout are needed.
 
 <!-- include: samples/curl/local-dev.sh -->
 
 `POST /v1/dev/bootstrap` exists only when `ENVIRONMENT=local` and `DEV_BOOTSTRAP_SECRET` is set
-(both are, in the default local config in `workers/api/wrangler.jsonc`). Provider integrations
-(tally, Twilio, Slack, push, email) stay disabled until you set their secrets in
-`workers/api/.dev.vars`; see [`infra/secrets.md`](https://github.com/curtcox/subetha/blob/main/infra/secrets.md).
+(both are, in the default local config in `workers/api/wrangler.jsonc`). To point local dev at a
+real local `tally` instance instead of the stand-in, pass `--no-mock-tally` and set `TALLY_KEY` in
+`workers/api/.dev.vars`. Other provider integrations (Twilio, Slack, push, email) stay disabled
+until you set their secrets in `workers/api/.dev.vars`; see
+[`infra/secrets.md`](https://github.com/curtcox/subetha/blob/main/infra/secrets.md).
 
 ## Deploy your own
 

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
+    "dev:local": "node ../../scripts/dev-local.mjs",
     "deploy": "wrangler deploy",
     "test": "vitest run",
     "test:scale": "vitest run --config vitest.scale.config.ts",

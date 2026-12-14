@@ -47,13 +47,6 @@ when it is fixed.
   links to per-workspace `/v1/chat/:ws/export`), but does not produce or reference a cross-service
   256t composition manifest. Plan: add 256t export-bundle support once the ecosystem schema in
   `PRINCIPLES.md §14` is finalized. Task: `^export-bundle`.
-- **§3.3.3** `wrangler dev` runs locally with no Cloudflare login (verified by CI `e2e` via
-  `e2e/serve.mjs`), but the documented local mode (`docs/self-hosting.md`,
-  `docs/samples/curl/local-dev.sh`, `pnpm --filter @subetha/api dev`) points `TALLY_ORIGIN` at
-  `http://localhost:8790` without a running tally instance or `TALLY_KEY`, so `POST /v1/dev/bootstrap`
-  with `credit_usd` returns `503 provider_unavailable` and paid calls fail closed with
-  `ledger_unavailable`. Plan: add a standalone local dev launcher with an in-repo mock tally and
-  update `docs/self-hosting.md` and `docs/samples/curl/local-dev.sh`. Task: `^local-mode`.
 - **§4.1.2** Control-plane, billing, export, and ack routes (`/v1/account`, `/v1/tokens`,
   `/v1/topics`, `/v1/endpoints`, `/v1/subscriptions`, `/v1/devices`, `/v1/traces/:id`, `/v1/ack`,
   `DELETE /v1/keys`, `/v1/push/credentials`, `/v1/ingest-sources`, `/v1/balance`, `/v1/ledger`,
