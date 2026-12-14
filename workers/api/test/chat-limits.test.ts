@@ -5,6 +5,7 @@ import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { Buckets, chatLimits, DEFAULT_CHAT_LIMITS } from "../src/chat/limits.ts";
 import type { Env } from "../src/types.ts";
+import { dbaDevice, linkDba } from "./dba.ts";
 import { auth, BASE, bootstrap } from "./helpers.ts";
 
 type Json = Record<string, any>;
@@ -82,5 +83,51 @@ describe("limits", () => {
     const r = await call(owner.token, "POST", "/v1/chat/lim3/invites", {});
     expect(r.status).toBe(429);
     expect(r.body.message).toContain(`${DEFAULT_CHAT_LIMITS.invitesPerDay} invites a day`);
+  });
+
+  it("enforces per-bot rate limits and supports bots backed by DBA devices", async () => {
+    const owner = await workspace("lim4");
+    const dbaAccount = await linkDba(owner.account_id);
+    const dev = await dbaDevice(dbaAccount);
+
+    // Register the DBA device as a chat bot with a tight per-bot rate limit (2/min, burst 2).
+    const created = await call(owner.token, "POST", "/v1/chat/lim4/bots", {
+      handle: "deploybot",
+      dba_device_id: dev.deviceId,
+      name: "Deploy Bot",
+      rate_per_min: 2,
+      burst: 2,
+    });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ handle: "deploybot", role: "bot", kind: "bot", rate_per_min: 2, burst: 2 });
+
+    // The DBA device authenticates and posts as @deploybot (kind: "bot"), NOT as the owner.
+    const postAsBot = async (msg: string) => {
+      const url = `${BASE}/v1/chat/lim4/channels/general/messages`;
+      const r = await SELF.fetch(url, {
+        method: "POST",
+        headers: { ...(await dev.headers("POST", url)), "content-type": "application/json" },
+        body: JSON.stringify({ message: msg }),
+      });
+      return { status: r.status, body: (await r.json()) as Json };
+    };
+
+    const p1 = await postAsBot("deploy 1");
+    expect(p1.status).toBe(200);
+    expect(p1.body).toMatchObject({ from: { handle: "deploybot", kind: "bot", name: "Deploy Bot" } });
+    expect((await postAsBot("deploy 2")).status).toBe(200);
+    // Third message hits the per-bot burst limit of 2 (much tighter than default botBurst = 10).
+    const p3 = await postAsBot("deploy 3");
+    expect(p3.status).toBe(429);
+    expect(p3.body.message).toContain("2 events a minute");
+
+    // Admin can adjust per-bot limits via PATCH /members/:handle.
+    const bumped = await call(owner.token, "PATCH", "/v1/chat/lim4/members/deploybot", { rate_per_min: 60, burst: 20 });
+    expect(bumped.status).toBe(200);
+    expect(bumped.body).toMatchObject({ rate_per_min: 60, burst: 20 });
+
+    // Revoking the DBA device immediately stops the bot.
+    await dev.revoke();
+    expect((await postAsBot("after revoke")).status).toBe(401);
   });
 });

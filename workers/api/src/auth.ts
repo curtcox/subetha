@@ -77,11 +77,21 @@ export async function invalidateToken(env: Env, id: string) {
   await env.CACHE.delete(`tok:${id}`);
 }
 
+async function attachDeviceBots(p: Principal, env: Env): Promise<Principal> {
+  if (p.kind !== "device" || isConnector(p)) return p;
+  const botKey = `${p.accountId}:dev:${p.deviceId}`;
+  const { results } = await env.DB.prepare("SELECT workspace FROM chat_members WHERE account_id = ?").bind(botKey).all<{ workspace: string }>();
+  if (!results.length) return p;
+  const botWorkspaces: Record<string, string> = {};
+  for (const r of results) botWorkspaces[r.workspace] = botKey;
+  return { ...p, botWorkspaces };
+}
+
 export async function authenticate(req: Request, env: Env): Promise<Principal> {
   const device = await authenticateDevice(req, env);
-  if (device) return device;
+  if (device) return attachDeviceBots(device, env);
   const dba = await authenticateDba(req, env);
-  if (dba) return dba;
+  if (dba) return attachDeviceBots(dba, env);
   // An MCP client connected through devicebasedauth.org (connector.ts): on /mcp only.
   const connector = await authenticateConnector(req, env);
   if (connector) return connector;
@@ -198,6 +208,9 @@ export function isConnector(p: Principal): p is Extract<Principal, { kind: "devi
  * that member's account. Charges still go to the principal's account (keys.ts meterApiRequest).
  */
 export function chatMember(p: Principal, accountId: string, workspace?: string): string {
+  if (p.kind === "device" && !isConnector(p) && workspace && p.botWorkspaces?.[workspace]) {
+    return p.botWorkspaces[workspace]!;
+  }
   if (!isConnector(p)) return accountId;
   const linked = workspace ? p.dba.chatLinks?.[workspace] : undefined;
   return linked ?? `${accountId}:${p.dba.credentialId}`;
@@ -221,7 +234,11 @@ export function callerOf(p: Principal): Caller {
     case "device": return { accountId: p.accountId,
       tokenId: dbaBudget ? `dba:${dbaBudget.credentialId}:${new Date().toISOString().slice(0, 7)}` : null,
       deviceId: p.deviceId, caps: { daily: p.dba?.dailySpendMicros ?? null, total: dbaBudget?.monthlySpendMicros ?? null }, transports: p.transports, denyTransports: p.denyTransports,
-      ...(isConnector(p) ? { member: chatMember(p, p.accountId), ...(p.dba.chatLinks && Object.keys(p.dba.chatLinks).length ? { chatLinks: p.dba.chatLinks } : {}) } : {}) };
+      ...(isConnector(p)
+        ? { member: chatMember(p, p.accountId), ...(p.dba.chatLinks && Object.keys(p.dba.chatLinks).length ? { chatLinks: p.dba.chatLinks } : {}) }
+        : p.botWorkspaces && Object.keys(p.botWorkspaces).length
+          ? { chatLinks: p.botWorkspaces }
+          : {}) };
   }
 }
 

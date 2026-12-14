@@ -20,6 +20,9 @@ export interface ChatMember {
   account: string; handle: string; name: string | null; role: ChatRole; kind: "human" | "bot" | "agent"; agent: string | null; joined_at: number;
   /** Who vouched for this member, as a handle (in the workspace's member list): null for the owner, or once they left. */
   invited_by?: string | null;
+  /** Optional admin-configured rate limit overrides (events/min and burst). */
+  rate_per_min?: number | null;
+  burst?: number | null;
 }
 export interface ChatChannel {
   name: string; topic: string; private: boolean; public_read?: boolean; description: string; topic_line: string; guidelines: string;
@@ -272,8 +275,12 @@ export class ChatClient {
   /** `accept` lists the workspace's opt-in mechanisms; without them joining is refused (`consent_required`). */
   join(ws: string, code: string, o: { handle?: string; name?: string; agent?: string; accept?: string[] } = {}) { return this.t.request<ChatMember & { credit_usd_micros?: number }>("POST", `/v1/chat/${wsSeg(ws)}/join`, { code, ...o }); }
   members(ws: string) { return this.t.request<{ members: ChatMember[] }>("GET", `/v1/chat/${wsSeg(ws)}/members`); }
-  updateMember(ws: string, handle: string, patch: { role?: ChatRole; kind?: string; name?: string | null; agent?: string | null }) {
+  updateMember(ws: string, handle: string, patch: { role?: ChatRole; kind?: string; name?: string | null; agent?: string | null; rate_per_min?: number | null; burst?: number | null }) {
     return this.t.request<ChatMember>("PATCH", `/v1/chat/${wsSeg(ws)}/members/${seg(handle)}`, patch);
+  }
+  /** Registers a bot member backed by one of your DBA or enrolled devices (admins). */
+  createBot(ws: string, o: { handle: string; device_id?: string; dba_device_id?: string; name?: string; rate_per_min?: number; burst?: number }) {
+    return this.t.request<ChatMember>("POST", `/v1/chat/${wsSeg(ws)}/bots`, o);
   }
   removeMember(ws: string, handle: string) { return this.t.request<{ removed: true }>("DELETE", `/v1/chat/${wsSeg(ws)}/members/${seg(handle)}`); }
 

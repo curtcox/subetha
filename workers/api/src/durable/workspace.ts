@@ -55,7 +55,7 @@ const MAX_TEXT = { name: 128, description: 1024, topic_line: 256, guidelines: 81
 const ADMIN: ReadonlySet<string> = new Set(["owner", "admin"]);
 
 export interface WorkspaceInfo { workspace: string; owner: string; name: string; description: string; created_at: number }
-export interface MemberRecord { account: string; handle: string; name: string | null; role: ChatRole; kind: MemberKind; agent: string | null; joined_at: number }
+export interface MemberRecord { account: string; handle: string; name: string | null; role: ChatRole; kind: MemberKind; agent: string | null; joined_at: number; rate_per_min?: number | null; burst?: number | null }
 export interface RoomRecord {
   room: string; kind: "channel" | "dm"; name: string | null; private: boolean; description: string; topic_line: string; guidelines: string;
   created_by: string; created_at: number; archived: boolean; encrypted: boolean;
@@ -110,7 +110,7 @@ export const MAX_EMOJI = 500;
 export interface InviteView { id: string; role: ChatRole; kind: MemberKind; max_uses: number | null; uses: number; expires: number | null; created_by: string | null; created_at: number; revoked: boolean; state: InviteState; credit_usd_micros: number }
 
 type RoomRow = { room: string; kind: "channel" | "dm"; name: string | null; private: number; public_read: number; description: string; topic_line: string; guidelines: string; created_by: string; created_at: number; archived: number; encrypted: number; key_reset_at: number | null; encryption_changed_at: number | null; encryption_changed_by: string | null };
-type MemberRow = { account: string; handle: string; name: string | null; role: ChatRole; kind: MemberKind; agent: string | null; joined_at: number };
+type MemberRow = { account: string; handle: string; name: string | null; role: ChatRole; kind: MemberKind; agent: string | null; joined_at: number; rate_per_min?: number | null; burst?: number | null };
 type InviteRow = { id: string; hash: string; role: ChatRole; kind: MemberKind; max_uses: number | null; uses: number; expires: number | null; created_by: string; created_at: number; revoked: number; fund_micros: number; settled: number };
 
 const text = (field: keyof typeof MAX_TEXT, v: unknown): string => {
@@ -165,6 +165,11 @@ export class WorkspaceDO extends DurableObject<Env> {
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('reminders') WHERE name = 'target'").toArray().length) {
       this.sql.exec("ALTER TABLE reminders ADD COLUMN target TEXT NOT NULL DEFAULT 'inbox'");
     }
+    // Per-member (bot) rate limit overrides.
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('members') WHERE name = 'rate_per_min'").toArray().length) {
+      this.sql.exec("ALTER TABLE members ADD COLUMN rate_per_min INTEGER");
+      this.sql.exec("ALTER TABLE members ADD COLUMN burst INTEGER");
+    }
   }
 
   // ---------- helpers ----------
@@ -177,10 +182,10 @@ export class WorkspaceDO extends DurableObject<Env> {
     this.sql.exec("INSERT INTO kv (k, v) VALUES ('info', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", JSON.stringify(i));
   }
   private member(account: string): MemberRecord | null {
-    return this.sql.exec<MemberRow>("SELECT account, handle, name, role, kind, agent, joined_at FROM members WHERE account = ?", account).toArray()[0] ?? null;
+    return this.sql.exec<MemberRow>("SELECT account, handle, name, role, kind, agent, joined_at, rate_per_min, burst FROM members WHERE account = ?", account).toArray()[0] ?? null;
   }
   private memberByHandle(handle: string): MemberRecord {
-    const m = this.sql.exec<MemberRow>("SELECT account, handle, name, role, kind, agent, joined_at FROM members WHERE handle = ?", handle.replace(/^@/, "")).toArray()[0];
+    const m = this.sql.exec<MemberRow>("SELECT account, handle, name, role, kind, agent, joined_at, rate_per_min, burst FROM members WHERE handle = ?", handle.replace(/^@/, "")).toArray()[0];
     if (!m) throw rpcError("not_found", `no member @${handle.replace(/^@/, "")} in this workspace`);
     return m;
   }
@@ -229,7 +234,11 @@ export class WorkspaceDO extends DurableObject<Env> {
       ? this.sql.exec<MemberRow>("SELECT m.* FROM members m JOIN room_members rm ON rm.account = m.account WHERE rm.room = ?", r.room).toArray()
       : this.sql.exec<MemberRow>("SELECT * FROM members m WHERE m.role != 'guest' OR EXISTS (SELECT 1 FROM room_members rm WHERE rm.room = ? AND rm.account = m.account)", r.room).toArray();
     const members: Record<string, ChatMemberInfo> = {};
-    for (const m of rows) members[m.account] = { handle: m.handle, ...(m.name ? { name: m.name } : {}), role: m.role, kind: m.kind, ...(m.agent ? { agent: m.agent } : {}) };
+    for (const m of rows) members[m.account] = {
+      handle: m.handle, ...(m.name ? { name: m.name } : {}), role: m.role, kind: m.kind, ...(m.agent ? { agent: m.agent } : {}),
+      ...(typeof m.rate_per_min === "number" ? { rate_per_min: m.rate_per_min } : {}),
+      ...(typeof m.burst === "number" ? { burst: m.burst } : {}),
+    };
     return { workspace: ws, room: r.room, kind: r.kind, private: !!r.private, ...(r.public_read && !r.private && !r.encrypted ? { public_read: true } : {}), archived: !!r.archived, ...(r.encrypted ? { encrypted: true } : {}), members, policy: this.policySnap(r.room) };
   }
 
@@ -622,12 +631,12 @@ export class WorkspaceDO extends DurableObject<Env> {
   async members(actor: string): Promise<RpcResult<(MemberRecord & { invited_by: string | null })[]>> {
     return asResult(async () => {
       this.requireMember(actor);
-      return this.sql.exec<MemberRow & { invited_by: string | null }>("SELECT m.account, m.handle, m.name, m.role, m.kind, m.agent, m.joined_at, i.handle AS invited_by FROM members m LEFT JOIN members i ON i.account = m.invited_by AND i.account != m.account ORDER BY m.handle").toArray();
+      return this.sql.exec<MemberRow & { invited_by: string | null }>("SELECT m.account, m.handle, m.name, m.role, m.kind, m.agent, m.joined_at, m.rate_per_min, m.burst, i.handle AS invited_by FROM members m LEFT JOIN members i ON i.account = m.invited_by AND i.account != m.account ORDER BY m.handle").toArray();
     });
   }
 
-  /** Members change their own name and agent label; admins change roles and kinds. */
-  async updateMember(actor: string, handle: string, patch: { role?: unknown; kind?: unknown; name?: unknown; agent?: unknown }): Promise<RpcResult<MemberRecord>> {
+  /** Members change their own name and agent label; admins change roles, kinds, and per-member rate limits. */
+  async updateMember(actor: string, handle: string, patch: { role?: unknown; kind?: unknown; name?: unknown; agent?: unknown; rate_per_min?: unknown; burst?: unknown }): Promise<RpcResult<MemberRecord>> {
     return asResult(async () => {
       const me = this.requireMember(actor);
       const m = this.memberByHandle(handle);
@@ -648,10 +657,55 @@ export class WorkspaceDO extends DurableObject<Env> {
         if (!MEMBER_KINDS.includes(patch.kind as MemberKind)) throw rpcError("bad_request", "kind must be human, bot or agent");
         next.kind = patch.kind as MemberKind;
       }
-      this.sql.exec("UPDATE members SET name = ?, agent = ?, role = ?, kind = ? WHERE account = ?", next.name, next.agent, next.role, next.kind, m.account);
+      if (patch.rate_per_min !== undefined) {
+        if (!ADMIN.has(me.role)) throw rpcError("forbidden", "only admins set per-member rate limits");
+        if (patch.rate_per_min === null) next.rate_per_min = null;
+        else if (typeof patch.rate_per_min === "number" && Number.isInteger(patch.rate_per_min) && patch.rate_per_min >= 1 && patch.rate_per_min <= 600) next.rate_per_min = patch.rate_per_min;
+        else throw rpcError("bad_request", "rate_per_min must be an integer 1–600 or null");
+      }
+      if (patch.burst !== undefined) {
+        if (!ADMIN.has(me.role)) throw rpcError("forbidden", "only admins set per-member rate limits");
+        if (patch.burst === null) next.burst = null;
+        else if (typeof patch.burst === "number" && Number.isInteger(patch.burst) && patch.burst >= 1 && patch.burst <= 120) next.burst = patch.burst;
+        else throw rpcError("bad_request", "burst must be an integer 1–120 or null");
+      }
+      this.sql.exec("UPDATE members SET name = ?, agent = ?, role = ?, kind = ?, rate_per_min = ?, burst = ? WHERE account = ?", next.name, next.agent, next.role, next.kind, next.rate_per_min ?? null, next.burst ?? null, m.account);
       await this.d1Member(next);
       await this.syncRoomsFor(m.role === "guest" || next.role === "guest" ? null : m.account);
       return next;
+    });
+  }
+
+  /** Registers a bot member backed by a DBA or enrolled device (admins only). Charges go to the admin's account. */
+  async addBotDevice(actor: string, o: { handle?: unknown; device_id?: unknown; name?: unknown; rate_per_min?: unknown; burst?: unknown }): Promise<RpcResult<MemberRecord>> {
+    return asResult(async () => {
+      const me = this.requireAdmin(actor);
+      if (typeof o.handle !== "string" || !WORKSPACE_RE.test(o.handle) || (MENTION_KEYWORDS as readonly string[]).includes(o.handle) || o.handle === "chat") {
+        throw rpcError("bad_request", "invalid bot handle");
+      }
+      if (typeof o.device_id !== "string" || !o.device_id.trim() || o.device_id.length > 128) {
+        throw rpcError("bad_request", "device_id is required");
+      }
+      const ratePerMin = o.rate_per_min === undefined || o.rate_per_min === null ? null
+        : typeof o.rate_per_min === "number" && Number.isInteger(o.rate_per_min) && o.rate_per_min >= 1 && o.rate_per_min <= 600 ? o.rate_per_min
+        : (() => { throw rpcError("bad_request", "rate_per_min must be an integer 1–600"); })();
+      const burst = o.burst === undefined || o.burst === null ? null
+        : typeof o.burst === "number" && Number.isInteger(o.burst) && o.burst >= 1 && o.burst <= 120 ? o.burst
+        : (() => { throw rpcError("bad_request", "burst must be an integer 1–120"); })();
+      const name = o.name === undefined || o.name === null ? null : text("name", o.name);
+      const botAccount = `${memberAccount(me.account)}:dev:${o.device_id.trim()}`;
+      if (this.member(botAccount)) throw rpcError("conflict", "this device is already registered as a bot in this workspace");
+      if (this.sql.exec("SELECT 1 FROM members WHERE handle = ?", o.handle).toArray().length) throw rpcError("conflict", `@${o.handle} is already taken in this workspace`);
+      if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM members").one().n >= MAX_MEMBERS) throw rpcError("conflict", `this workspace has reached ${MAX_MEMBERS} members`);
+      const now = Date.now();
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("INSERT INTO members (account, handle, name, role, kind, agent, joined_at, invited_by, rate_per_min, burst) VALUES (?, ?, ?, 'bot', 'bot', NULL, ?, ?, ?, ?)", botAccount, o.handle, name, now, me.account, ratePerMin, burst);
+        this.sql.exec("INSERT OR IGNORE INTO room_members (room, account, added_by, joined_at) VALUES ('c_general', ?, ?, ?)", botAccount, me.account, now);
+      });
+      const rec = this.member(botAccount)!;
+      await this.d1Member(rec);
+      await this.syncRoomsFor(botAccount);
+      return rec;
     });
   }
 
@@ -2316,7 +2370,7 @@ export class WorkspaceDO extends DurableObject<Env> {
 /** A delivery that retrying won't fix (policy, balance, a 4xx). */
 class HookRefused extends Error {}
 
-export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "previewInvite" | "join" | "joinAsAgent" | "members" | "updateMember" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "publicChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "isEncrypted" | "addChatDevice" | "listChatDevices" | "removeChatDevice" | "addBridgeDevice" | "removeBridgeDevice" | "roomKeys" | "putRoomKeys" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
+export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "previewInvite" | "join" | "joinAsAgent" | "members" | "updateMember" | "addBotDevice" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "publicChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "isEncrypted" | "addChatDevice" | "listChatDevices" | "removeChatDevice" | "addBridgeDevice" | "removeBridgeDevice" | "roomKeys" | "putRoomKeys" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
   | "onChatEvent" | "unreads" | "markRead" | "setLevel" | "followThread" | "addReminder" | "listReminders" | "updateReminder" | "deleteReminder" | "remindersCalendar"
   | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms" | "searchScope"
   | "setCommand" | "deleteCommand" | "listCommands" | "resolveCommand" | "commandHandler" | "onCommandResponse"

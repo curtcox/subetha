@@ -1002,8 +1002,10 @@ export class TopicDO extends DurableObject<Env> {
     if (mentions.length > L.maxMentions) throw rpcError("invalid_message", `a message can mention at most ${L.maxMentions} people`);
     if (dryRun || !from?.account) return;
     const bot = from.kind === "bot" || from.kind === "agent";
-    const perMin = bot ? L.botPerMin : L.humanPerMin;
-    const r = this.chatBuckets.take(`m:${from.account}`, perMin / 60_000, bot ? L.botBurst : L.humanBurst);
+    const mem = this.chatAccess?.members[from.account];
+    const perMin = mem?.rate_per_min ?? (bot ? L.botPerMin : L.humanPerMin);
+    const burst = mem?.burst ?? (bot ? L.botBurst : L.humanBurst);
+    const r = this.chatBuckets.take(`m:${from.account}`, perMin / 60_000, burst);
     if (!r.ok) throw rpcError("rate_limited", `slow down: ${bot ? "bots and agents" : "members"} can send ${perMin} events a minute in a room`, { retry_after_s: r.retryAfterS });
     if ((c.kind === "post" || c.kind === "reply" || c.kind === "edit") && mentions.some((m) => m === "channel" || m === "here" || m === "everyone")) {
       const b = this.chatBuckets.take(`b:${from.account}`, L.broadPerHour / 3_600_000, L.broadPerHour);

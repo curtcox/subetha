@@ -21,6 +21,9 @@ export interface ChatMemberInfo {
   role: ChatRole;
   kind: MemberKind;
   agent?: string;
+  /** Optional per-member rate limit overrides (events/min and burst), configured by admins (primarily for bots). */
+  rate_per_min?: number;
+  burst?: number;
 }
 
 /**

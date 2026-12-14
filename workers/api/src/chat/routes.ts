@@ -98,10 +98,23 @@ async function workspacesOf(env: Env, member: string): Promise<MemberWorkspace[]
  */
 export async function memberWorkspaces(env: Env, p: Principal): Promise<MemberWorkspace[]> {
   const workspaces = await workspacesOf(env, chatMember(p, requireAccount(p)));
-  const links = isConnector(p) ? Object.entries(p.dba.chatLinks ?? {}) : [];
+  const links = isConnector(p)
+    ? Object.entries(p.dba.chatLinks ?? {})
+    : p.kind === "device" && p.botWorkspaces
+      ? Object.entries(p.botWorkspaces)
+      : [];
+  const seen = new Set(workspaces.map((w) => w.workspace));
   for (const [w, member] of links) {
     const r = await env.DB.prepare("SELECT workspace, handle, role, joined_at FROM chat_members WHERE workspace = ? AND account_id = ?").bind(w, member).first<MemberWorkspace>();
-    if (r) workspaces.push({ workspace: r.workspace, handle: r.handle, role: r.role, joined_at: r.joined_at, linked: true });
+    if (r) {
+      if (seen.has(w)) {
+        const idx = workspaces.findIndex((x) => x.workspace === w);
+        if (idx >= 0) workspaces[idx] = { workspace: r.workspace, handle: r.handle, role: r.role, joined_at: r.joined_at, ...(isConnector(p) ? { linked: true } : {}) };
+      } else {
+        workspaces.push({ workspace: r.workspace, handle: r.handle, role: r.role, joined_at: r.joined_at, ...(isConnector(p) ? { linked: true } : {}) });
+        seen.add(w);
+      }
+    }
   }
   return workspaces.sort((a, b) => a.workspace.localeCompare(b.workspace));
 }
@@ -292,12 +305,27 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
       // A linked one acts as someone else's member, whose profile is theirs to change.
       if (linkedMember(p, wsParam(c))) throw new ApiError("forbidden", "this connection acts as an existing member through a link: that member changes its profile from its own session", { code: "linked_profile" });
       id = requireReader(p, wsParam(c));
-      if (b.role !== undefined || b.kind !== undefined) throw new ApiError("forbidden", "an AI client changes only its own name and agent label");
+      if (b.role !== undefined || b.kind !== undefined || b.rate_per_min !== undefined || b.burst !== undefined) throw new ApiError("forbidden", "an AI client changes only its own name and agent label");
       const you = unwrap(await ws(c).get(id)).you;
       if (c.req.param("handle").replace(/^@/, "") !== you.handle) throw new ApiError("forbidden", "an AI client changes only its own profile");
     } else id = requireTopics(p);
     await meter(c, id, p);
-    return c.json(unwrap(await ws(c).updateMember(id, c.req.param("handle"), { name: b.name, agent: b.agent, role: b.role, kind: b.kind })));
+    return c.json(unwrap(await ws(c).updateMember(id, c.req.param("handle"), { name: b.name, agent: b.agent, role: b.role, kind: b.kind, rate_per_min: b.rate_per_min, burst: b.burst })));
+  });
+
+  /** Registers a bot member backed by one of the admin's DBA or enrolled devices. */
+  app.post("/v1/chat/:ws/bots", async (c) => {
+    const p = await principal(c);
+    const id = requireTopics(p);
+    const b = await body(c);
+    const rawId = typeof b.device_id === "string" ? b.device_id.trim() : typeof b.dba_device_id === "string" ? `dba:${b.dba_device_id.trim()}` : "";
+    if (!rawId) throw new ApiError("bad_request", "device_id (or dba_device_id) is required");
+    if (!rawId.startsWith("dba:")) {
+      const dev = await c.env.DB.prepare("SELECT id FROM devices WHERE id = ? AND account_id = ? AND revoked_at IS NULL").bind(rawId, id).first<{ id: string }>();
+      if (!dev) throw new ApiError("not_found", "no such active enrolled device on your account (prefix DBA device ids with 'dba:' or pass dba_device_id)");
+    }
+    await meter(c, id, p);
+    return c.json(unwrap(await ws(c).addBotDevice(id, { handle: b.handle, device_id: rawId, name: b.name, rate_per_min: b.rate_per_min, burst: b.burst })), 201);
   });
 
   app.delete("/v1/chat/:ws/members/:handle", async (c) => {

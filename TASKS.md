@@ -57,7 +57,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     - [x] World-readable channels (public_read) and anonymous feeds ^chat-server-public-read who:claude done:2026-12-13
       Added world-readable channels (public_read flag on rooms/ChatAccess/ChannelView, incompatible with private/encrypted and auto-cleared on privatization), anonymous reads in TopicDO.canRead + GET /v1/chat/:ws/channels/:c, anonymous RSS/Atom/JSON feeds at GET /v1/chat/:ws/channels/:c/feed/:format, and SDK support; verified with chat-integrations (9/9) and chat (11/11).
     - [ ] Presigned direct uploads for large video (large_media) ^chat-server-large-media who:claude
-    - [/] Per-bot rate limits and bots as DBA devices ^chat-server-bots who:claude
+    - [x] Per-bot rate limits and bots as DBA devices ^chat-server-bots who:claude done:2026-12-13
+      Added per-member/bot rate_per_min and burst overrides (members table, PATCH /v1/chat/:ws/members/:handle, ChatAccess, TopicDO.chatLimit) and bots backed by DBA or enrolled devices (POST /v1/chat/:ws/bots, auth.ts attachDeviceBots + chatLinks, SDK createBot); verified with chat-limits.test.ts (6/6) and tsc.
     - [ ] DBA-brokered grants for MCP command handlers ^chat-server-mcp-grants who:claude
   - [ ] Encrypted rooms: encrypted uploads, a key verification UI, key transparency ^chat-e2ee
   - [ ] Publish the VS Code extension and `subetha-chat-lsp` ^chat-editors-publish needs:release,secrets who:curt #external

@@ -419,9 +419,8 @@ Tracked as parts of `^chat` in [TASKS.md](TASKS.md); the lists below are the det
   - Skin tones and an image emoji set.
   - A screen-reader pass by a person.
 - **Server:**
-  - *(Done: notifications for edits and reactions; natural-language reminder times and reminders to channels (`reminders_to_channel`); world-readable channels (`public_read`) and their anonymous feeds.)*
+  - *(Done: notifications for edits and reactions; natural-language reminder times and reminders to channels (`reminders_to_channel`); world-readable channels (`public_read`) and their anonymous feeds; per-bot rate limits and bots as DBA devices.)*
   - Presigned direct uploads for large video (`large_media`).
-  - Per-bot rate limits, and bots as DBA devices.
   - DBA-brokered grants for MCP command handlers.
   - Enforcing `external_shared_channel` once shared channels exist. `nsfw_content` stays an
     opt-in flag with no classifier.
