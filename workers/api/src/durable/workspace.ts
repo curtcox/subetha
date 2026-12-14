@@ -41,8 +41,8 @@ import {
 } from "./workspace-policy.ts";
 import { chatLimits } from "../chat/limits.ts";
 import {
-  E2EE_SCHEMA, MAX_CHAT_DEVICES, checkDeviceProof, checkWrappedKeys, forgetRoomKeys, pruneRoomKids,
-  type ChatDeviceView, type RoomKeysView, type RoomKeyView,
+  E2EE_SCHEMA, MAX_CHAT_DEVICES, appendKeyLog, checkDeviceProof, checkWrappedKeys, forgetRoomKeys, pruneRoomKids, readKeyLog,
+  type ChatDeviceView, type KeyLogHead, type RoomKeysView, type RoomKeyView,
 } from "./workspace-e2ee.ts";
 
 const PRICES = prices as unknown as PriceTable;
@@ -356,7 +356,7 @@ export class WorkspaceDO extends DurableObject<Env> {
         this.env.DB.prepare("DELETE FROM chat_workspaces WHERE handle = ?").bind(info.workspace),
       ]);
       this.ctx.storage.transactionSync(() => {
-        for (const t of ["kv", "members", "rooms", "room_members", "invites", "invite_gifts", "emoji", "commands", "chat_devices", "room_keys", ...ATTENTION_TABLES, ...POLICY_TABLES]) this.sql.exec(`DELETE FROM ${t}`);
+        for (const t of ["kv", "members", "rooms", "room_members", "invites", "invite_gifts", "emoji", "commands", "chat_devices", "room_keys", "key_log", ...ATTENTION_TABLES, ...POLICY_TABLES]) this.sql.exec(`DELETE FROM ${t}`);
       });
       await this.ctx.storage.deleteAlarm();
       return { deleted: true as const, topics: rooms.length };
@@ -1027,7 +1027,9 @@ export class WorkspaceDO extends DurableObject<Env> {
       if (!known && this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM chat_devices WHERE account = ?", actor).one().n >= MAX_CHAT_DEVICES) {
         throw rpcError("conflict", `at most ${MAX_CHAT_DEVICES} devices each: remove one first`);
       }
-      this.sql.exec("INSERT INTO chat_devices (account, device, name, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(account, device) DO UPDATE SET name = excluded.name", actor, device, name, Date.now());
+      const now = Date.now();
+      this.sql.exec("INSERT INTO chat_devices (account, device, name, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(account, device) DO UPDATE SET name = excluded.name", actor, device, name, now);
+      if (!known) await appendKeyLog(this.sql, { action: "device.add", actor, account: actor, device, detail: name || null, time: now });
       return this.sql.exec<ChatDeviceView>("SELECT device, name, created_at FROM chat_devices WHERE account = ? AND device = ?", actor, device).one();
     });
   }
@@ -1048,6 +1050,7 @@ export class WorkspaceDO extends DurableObject<Env> {
         this.sql.exec("DELETE FROM chat_devices WHERE account = ? AND device = ?", actor, device);
         this.sql.exec("DELETE FROM room_keys WHERE account = ? AND device = ?", actor, device);
       });
+      await appendKeyLog(this.sql, { action: "device.remove", actor, account: actor, device });
       return { removed: true as const };
     });
   }
@@ -1063,7 +1066,9 @@ export class WorkspaceDO extends DurableObject<Env> {
       if (!known && this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM chat_devices WHERE account = ?", actor).one().n >= MAX_CHAT_DEVICES) {
         throw rpcError("conflict", `at most ${MAX_CHAT_DEVICES} devices each: remove one first`);
       }
-      this.sql.exec("INSERT INTO chat_devices (account, device, name, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(account, device) DO UPDATE SET name = excluded.name", actor, device, name.slice(0, 80), Date.now());
+      const now = Date.now();
+      this.sql.exec("INSERT INTO chat_devices (account, device, name, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(account, device) DO UPDATE SET name = excluded.name", actor, device, name.slice(0, 80), now);
+      if (!known) await appendKeyLog(this.sql, { action: "bridge.add", actor, account: actor, device, detail: name.slice(0, 80) || null, time: now });
       return this.sql.exec<ChatDeviceView>("SELECT device, name, created_at FROM chat_devices WHERE account = ? AND device = ?", actor, device).one();
     });
   }
@@ -1083,6 +1088,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       this.sql.exec("DELETE FROM room_keys WHERE account = ? AND device = ?", account, device);
       for (const room of rooms) this.sql.exec("UPDATE rooms SET key_reset_at = ? WHERE room = ? AND encrypted = 1", now, room);
     });
+    await appendKeyLog(this.sql, { action: "bridge.remove", actor: account, account, device, detail: rooms.length ? `rotated:${rooms.join(",")}` : null, time: now });
     return { rotated: rooms };
   }
 
@@ -1138,7 +1144,18 @@ export class WorkspaceDO extends DurableObject<Env> {
         }
         pruneRoomKids(this.sql, r.room);
       });
+      const kids = [...new Set(list.map((k) => k.kid))].sort();
+      const targets = [...new Set(list.map((k) => k.to))].sort();
+      await appendKeyLog(this.sql, { action: "room.keys", actor, account: actor, room: r.room, detail: `kids=${kids.join(",")};devices=${targets.length}`, time: now });
       return { stored: list.length };
+    });
+  }
+
+  /** Returns hash-chained key transparency log entries after `after` plus the current head. */
+  async keyLog(actor: string, after = 0, limit = 200): Promise<RpcResult<{ entries: import("@subetha/sdk/chat").KeyLogEntry[]; head: KeyLogHead }>> {
+    return asResult(async () => {
+      this.requireMember(actor);
+      return readKeyLog(this.sql, Math.max(0, Math.floor(after)), limit);
     });
   }
 
@@ -2370,7 +2387,7 @@ export class WorkspaceDO extends DurableObject<Env> {
 /** A delivery that retrying won't fix (policy, balance, a 4xx). */
 class HookRefused extends Error {}
 
-export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "previewInvite" | "join" | "joinAsAgent" | "members" | "updateMember" | "addBotDevice" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "publicChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "isEncrypted" | "addChatDevice" | "listChatDevices" | "removeChatDevice" | "addBridgeDevice" | "removeBridgeDevice" | "roomKeys" | "putRoomKeys" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
+export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "previewInvite" | "join" | "joinAsAgent" | "members" | "updateMember" | "addBotDevice" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "publicChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "isEncrypted" | "addChatDevice" | "listChatDevices" | "removeChatDevice" | "addBridgeDevice" | "removeBridgeDevice" | "roomKeys" | "putRoomKeys" | "keyLog" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
   | "onChatEvent" | "unreads" | "markRead" | "setLevel" | "followThread" | "addReminder" | "listReminders" | "updateReminder" | "deleteReminder" | "remindersCalendar"
   | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms" | "searchScope"
   | "setCommand" | "deleteCommand" | "listCommands" | "resolveCommand" | "commandHandler" | "onCommandResponse"

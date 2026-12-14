@@ -319,7 +319,7 @@ function RoomPane() {
           : <span class="muted small">{ch.member_count} {ch.member_count === 1 ? "member" : "members"}</span>)}
         {joined && <LevelPicker />}
         {joined && isChannel && <button class={`link small${ch?.opt_ins?.length ? " opt" : ""}`} id="roomPolicyBtn" title={ch?.opt_ins?.length ? `Opt-ins here: ${ch.opt_ins.join(", ")}` : "What's allowed in this channel"} onClick={() => S.openPanel("policy")}>🛡{ch?.opt_ins?.length ? ` ${ch.opt_ins.length}` : ""}</button>}
-        {joined && isChannel && <button class={`link small${S.panel.value === "settings" ? " on" : ""}`} id="roomSettingsBtn" title="Privacy and encryption: who can see and read this channel" aria-label="Privacy and encryption settings" onClick={() => S.openPanel("settings")}>⚙</button>}
+        {joined && (isChannel || encrypted) && <button class={`link small${S.panel.value === "settings" ? " on" : ""}`} id="roomSettingsBtn" title={isChannel ? "Privacy, encryption and key verification" : "Encryption and key verification"} aria-label={isChannel ? "Privacy and encryption settings" : "Encryption and key verification"} onClick={() => S.openPanel("settings")}>{isChannel ? "⚙" : "🔑"}</button>}
         {joined && !encrypted && <button class="link small" id="roomIntegrationsBtn" title="Feeds and webhooks" aria-label="Feeds and webhooks" onClick={() => S.openPanel("integrations")}>🔌</button>}
         <span role="img" class={`live-dot${r.live ? " on" : ""}`} title={r.live ? "Live" : "Connecting…"} aria-label={r.live ? "Live" : "Connecting"} />
         {isChannel && joined && name !== "general" && <button class="link small" onClick={() => void S.leaveChannel(name!)}>Leave</button>}
@@ -353,7 +353,7 @@ function RoomPane() {
               label={`Message ${title}`}
               placeholder={`Message ${title}`}
               onSend={(text, attachments) => S.send(text, { attachments })}
-              {...(encrypted ? {} : { onUpload: S.upload })}
+              onUpload={encrypted ? S.uploadEncrypted : S.upload}
               {...addEmoji()}
               autoFocus
             />
@@ -614,32 +614,48 @@ function Attachments({ list }: { list: PreparedAttachment[] }) {
 }
 
 function AttachmentView({ a }: { a: PreparedAttachment }) {
-  const name = a.name ?? "attachment";
+  const [decryptedUrl, setDecryptedUrl] = useState<string | null | undefined>(a.enc ? undefined : null);
+  useEffect(() => {
+    if (!a.enc) { setDecryptedUrl(null); return; }
+    let live = true;
+    setDecryptedUrl(undefined);
+    void S.decryptAttachmentUrl(a).then((url) => { if (live) setDecryptedUrl(url); });
+    return () => { live = false; };
+  }, [a.url, a.enc?.sha256]);
+
+  const name = a.enc?.name ?? a.name ?? "attachment";
+  const type = a.enc?.type ?? a.type;
+  const size = a.enc?.size ?? a.size;
   if (!a.url) return <span>📎 {name}</span>;
-  const local = relayFile(a.url, location.origin);
-  const kind = local ? kindOf(a.type) : "file";
+  if (a.enc) {
+    if (decryptedUrl === undefined) return <span class="muted small">🔐 Decrypting {name}…</span>;
+    if (decryptedUrl === null) return <span class="muted small">🔐 {name} (could not decrypt or verify file)</span>;
+  }
+  const src = a.enc ? decryptedUrl! : a.url;
+  const local = !!a.enc || relayFile(a.url, location.origin);
+  const kind = local ? kindOf(type) : "file";
   const dims = a.width && a.height ? { width: a.width, height: a.height } : {};
-  const meta = [formatSize(a.size), a.duration !== undefined ? formatDuration(a.duration) : ""].filter(Boolean).join(" · ");
-  const caption = <div class="att-caption small"><a href={a.url} target="_blank" rel="noopener noreferrer" download={name}>{name}</a>{meta && <span class="muted"> · {meta}</span>}</div>;
+  const meta = [formatSize(size), a.duration !== undefined ? formatDuration(a.duration) : ""].filter(Boolean).join(" · ");
+  const caption = <div class="att-caption small"><a href={src} target="_blank" rel="noopener noreferrer" download={name}>{name}</a>{meta && <span class="muted"> · {meta}</span>}</div>;
   if (kind === "image") {
     return (
-      <a href={a.url} target="_blank" rel="noopener noreferrer" title={name}>
-        <img src={thumbUrl(a.url, 640)} alt={name} loading="lazy" {...dims} style={a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}` } : undefined} />
+      <a href={src} target="_blank" rel="noopener noreferrer" download={a.enc ? name : undefined} title={name}>
+        <img src={a.enc ? src : thumbUrl(a.url, 640)} alt={name} loading="lazy" {...dims} style={a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}` } : undefined} />
       </a>
     );
   }
   if (kind === "video") {
-    const poster = a.poster && relayFile(a.poster, location.origin) ? thumbUrl(a.poster, 640) : undefined;
+    const poster = !a.enc && a.poster && relayFile(a.poster, location.origin) ? thumbUrl(a.poster, 640) : undefined;
     return (
       <figure>
-        <video controls preload="metadata" playsInline src={a.url} {...(poster ? { poster } : {})} {...dims} aria-label={name}
+        <video controls preload="metadata" playsInline src={src} {...(poster ? { poster } : {})} {...dims} aria-label={name}
           style={a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}` } : undefined} />
         {caption}
       </figure>
     );
   }
-  if (kind === "audio") return <figure><audio controls preload="metadata" src={a.url} aria-label={name} />{caption}</figure>;
-  return <a class="file-card" href={a.url} target="_blank" rel="noopener noreferrer" download={local ? name : undefined}>📎 <span>{name}</span>{a.size !== undefined && <span class="muted small"> {formatSize(a.size)}</span>}</a>;
+  if (kind === "audio") return <figure><audio controls preload="metadata" src={src} aria-label={name} />{caption}</figure>;
+  return <a class="file-card" href={src} target="_blank" rel="noopener noreferrer" download={local ? name : undefined}>{a.enc ? "🔐" : "📎"} <span>{name}</span>{size !== undefined && <span class="muted small"> {formatSize(size)}</span>}</a>;
 }
 
 /** A link preview, when the relay offers them (no external images: title and text only). */
@@ -714,7 +730,7 @@ function ThreadPane() {
           placeholder="Reply…"
           autoFocus
           onSend={async (text, attachments) => S.send(text, { thread: t.root, broadcast, attachments })}
-          {...(S.room.value && S.isEncrypted(S.room.value.room) ? {} : { onUpload: S.upload })}
+          onUpload={S.room.value && S.isEncrypted(S.room.value.room) ? S.uploadEncrypted : S.upload}
           {...addEmoji()}
           extra={channel ? <label class="check small"><input type="checkbox" checked={broadcast} onChange={(e) => setBroadcast(e.currentTarget.checked)} /> Also send to #{channel}</label> : null}
         />

@@ -422,9 +422,7 @@ Tracked as parts of `^chat` in [TASKS.md](TASKS.md); the lists below are the det
   - *(Done: notifications for edits and reactions; natural-language reminder times and reminders to channels (`reminders_to_channel`); world-readable channels (`public_read`) and their anonymous feeds; per-bot rate limits and bots as DBA devices; presigned direct uploads for large video (`large_media`); DBA-brokered grants for MCP command handlers.)*
   - Enforcing `external_shared_channel` once shared channels exist. `nsfw_content` stays an
     opt-in flag with no classifier.
-- **Encrypted rooms:** encrypted uploads, a key verification UI, and key transparency (a relay
-  that lied about membership could add its own device today). Search inside them would have to
-  run on the device (out of scope for the relay).
+- **Encrypted rooms:** *(Done: client-side AES-256-GCM encrypted uploads (`uploadEncrypted` / `downloadEncrypted`) wired in SDK and web app; room & per-device safety number verification UI (`privacy.tsx`); append-only hash-chained key transparency log (`GET /v1/chat/:ws/e2ee/log`) with client head pinning and tamper/fork detection (`verifyKeyLog`).)* Search inside them would have to run on the device (out of scope for the relay).
 - **Editors:** publish the VS Code extension and `subetha-chat-lsp`.
 - **Search:** semantic search **[C8]** and feeds across workspaces (they need their own token and
   billing design). *(Done: restoring an export into a new workspace via `POST /v1/chat/:ws/import`.)*

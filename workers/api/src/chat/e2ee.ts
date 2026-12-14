@@ -44,4 +44,14 @@ export function registerE2eeRoutes(app: Hono<Vars>, principal: PrincipalFn) {
   app.get("/v1/chat/:ws/dms/:dm/keys", getKeys);
   app.put("/v1/chat/:ws/channels/:c/keys", putKeys);
   app.put("/v1/chat/:ws/dms/:dm/keys", putKeys);
+
+  /** Hash-chained key transparency log for the workspace (device registrations, removals, key rotations). */
+  app.get("/v1/chat/:ws/e2ee/log", async (c) => {
+    const id = await member(c);
+    const after = Number(c.req.query("after") ?? "0");
+    const limit = Number(c.req.query("limit") ?? "200");
+    if (!Number.isInteger(after) || after < 0) throw new ApiError("bad_request", "after must be a non-negative integer");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new ApiError("bad_request", "limit must be 1–500");
+    return c.json(unwrap(await ws(c).keyLog(id, after, limit)));
+  });
 }

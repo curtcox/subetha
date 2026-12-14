@@ -3,7 +3,7 @@
 // other's devices without being able to open them, and turns off what would read content.
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { ChatClient, ChatEncryption, chatDeviceProof } from "@subetha/sdk/chat";
+import { ChatClient, ChatEncryption, chatDeviceProof, verifyKeyLog, type EncryptedAttachmentMeta } from "@subetha/sdk/chat";
 import { SubEtha } from "@subetha/sdk";
 import { generateDeviceKey, ulid } from "@subetha/sdk/protocol";
 import { auth, BASE, bootstrap } from "./helpers.ts";
@@ -159,5 +159,58 @@ describe("encrypted rooms", () => {
     expect(m!.message).toBe("psst");
     expect((await call(owner.token, "POST", `/v1/chat/e2e3/dms/${secret.id}/messages`, { message: "clear" })).body.error).toBe("encryption_required");
     expect((await call(owner.token, "POST", `/v1/chat/e2e3/dms/${plain.id}/messages`, { message: "clear" })).status).toBe(200);
+  });
+
+  it("supports encrypted uploads and an append-only hash-chained key transparency log (^chat-e2ee)", async () => {
+    const { owner, bob } = await workspace("e2e4");
+    const alice = chatFor(owner.token), bobChat = chatFor(bob.token);
+    await alice.createChannel("e2e4", { name: "vault", encrypted: true });
+    await alice.addToChannel("e2e4", "vault", "bob");
+    const room = { channel: "vault" } as const;
+
+    const aKey = await generateDeviceKey(), bKey = await generateDeviceKey();
+    const a = new ChatEncryption(alice, "e2e4", aKey);
+    const b = new ChatEncryption(bobChat, "e2e4", bKey);
+    await a.register("alice-laptop");
+    await b.register("bob-phone");
+    await a.ready(room);
+    await b.ready(room);
+
+    // Encrypted upload: relay receives opaque ciphertext named encrypted.bin, never plaintext or real filename.
+    const secretBytes = new TextEncoder().encode("classified-launch-codes-42");
+    const encAtt = await a.uploadEncrypted({ name: "launch-codes.txt", bytes: secretBytes, type: "text/plain" });
+    expect(encAtt.url).toContain("encrypted.bin");
+    expect(encAtt.url).not.toContain("launch-codes");
+    const rawResp = await SELF.fetch(encAtt.url!);
+    expect(rawResp.status).toBe(200);
+    const rawBytes = new Uint8Array(await rawResp.arrayBuffer());
+    expect(new TextDecoder().decode(rawBytes)).not.toContain("classified-launch-codes-42");
+
+    const posted = await a.post(room, "see attached", { attachments: [encAtt] });
+    const stored = (await bobChat.history("e2e4", room)).messages.find((m) => m.id === posted.id!)!;
+    // Attachment metadata (key, iv, real name) stays inside the encrypted envelope, never leaked on stored row.
+    expect(stored.attachments).toBeUndefined();
+    const [opened] = await b.decrypt(room, [stored]);
+    expect(opened!.message).toBe("see attached");
+    expect(opened!.attachments).toHaveLength(1);
+    const gotAtt = opened!.attachments![0]! as { url?: string; enc?: EncryptedAttachmentMeta };
+    expect(gotAtt.enc?.name).toBe("launch-codes.txt");
+    const decrypted = await b.downloadEncrypted(gotAtt, SELF.fetch.bind(SELF) as typeof fetch);
+    expect(decrypted).not.toBeNull();
+    expect(new TextDecoder().decode(decrypted!)).toBe("classified-launch-codes-42");
+
+    // Key transparency log records device registrations, room key distributions, and device removal with a valid hash chain.
+    await bobChat.removeDevice("e2e4", bKey.deviceId);
+    const log1 = await alice.keyLog("e2e4");
+    expect(log1.entries.map((e) => e.action)).toEqual(["device.add", "device.add", "room.keys", "device.remove"]);
+    const v1 = await verifyKeyLog(log1.entries);
+    expect(v1.ok).toBe(true);
+    expect(log1.head).toEqual(v1.ok ? v1.head : null);
+
+    // Incremental fetch (?after=2) verifies cleanly against pinned seq 2.
+    const logInc = await alice.keyLog("e2e4", { after: 2 });
+    expect(logInc.entries.map((e) => e.seq)).toEqual([3, 4]);
+    const vInc = await verifyKeyLog(logInc.entries, { seq: 2, hash: log1.entries[1]!.entry_hash });
+    expect(vInc).toEqual({ ok: true, head: log1.head });
   });
 });

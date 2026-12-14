@@ -3,7 +3,7 @@ import { parseInviteLink, type ChatChannel, type ChatMember, type ChatMessage } 
 import { completeReference, permalinkReference } from "../src/composer.tsx";
 import { emojiText, emojiView, searchEmoji, unknownShortcode } from "../src/emoji.ts";
 import { firstLink } from "../src/markdown.tsx";
-import { fitWithin, formatDuration, formatSize, kindOf, relayFile } from "../src/media.ts";
+import { fitWithin, formatDuration, formatSize, kindOf, prepareAttachment, relayFile } from "../src/media.ts";
 import { bumpReplies, groupsWith, merge, replace, upsert, viewOf } from "../src/messages.ts";
 import { internalRoute, parseRoute, roomTopic, routePath, withoutSearch } from "../src/route.ts";
 import { addFilter, filterGroups, removeChip, searchChips } from "../src/search-filters.ts";
@@ -254,5 +254,19 @@ describe("media", () => {
     expect(firstLink("internal https://x.test/chat/@acme/general only", o)).toBeNull();
     expect(firstLink("> quoted https://q.example.com", o)).toBe("https://q.example.com");
     expect(firstLink("`https://code.example.com`", o)).toBeNull();
+  });
+
+  it("propagates E2EE metadata through prepareAttachment (^chat-e2ee)", async () => {
+    const file = new File([new Uint8Array([1, 2, 3])], "secret.pdf", { type: "application/pdf" });
+    const enc = { alg: "aes-256-gcm" as const, key: "k", iv: "i", sha256: "0".repeat(64), name: "secret.pdf", type: "application/pdf", size: 3 };
+    const att = await prepareAttachment(file, async () => ({
+      name: "secret.pdf",
+      url: "https://x.test/file/f1/encrypted.bin",
+      type: "application/pdf",
+      size: 3,
+      enc,
+    }));
+    expect(att.enc).toEqual(enc);
+    expect(att.url).toBe("https://x.test/file/f1/encrypted.bin");
   });
 });

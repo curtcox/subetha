@@ -2,6 +2,7 @@
 // so it authenticates however that client does (token, device signature, DBA).
 import type { Envelope } from "../protocol/envelope.ts";
 import type { WrappedKey } from "../protocol/keywrap.ts";
+import type { KeyLogEntry } from "./e2ee.ts";
 import { CHAT_MARKDOWN } from "./events.ts";
 import type { Effective, MechanismDef, MechanismState } from "./mechanisms.ts";
 import type { CommandArgsSchema, SystemCommand } from "./commands.ts";
@@ -331,6 +332,14 @@ export class ChatClient {
   removeDevice(ws: string, device: string) { return this.t.request<{ removed: true }>("DELETE", `/v1/chat/${wsSeg(ws)}/me/devices/${seg(device)}`); }
   roomKeys(ws: string, room: ChatRoom) { return this.t.request<ChatRoomKeys>("GET", `${roomPath(ws, room)}/keys`); }
   putRoomKeys(ws: string, room: ChatRoom, keys: WrappedKey[]) { return this.t.request<{ stored: number }>("PUT", `${roomPath(ws, room)}/keys`, { keys }); }
+  /** Append-only hash-chained key transparency log for this workspace (device registrations, removals, room key rotations). */
+  keyLog(ws: string, o: { after?: number; limit?: number } = {}) {
+    const q = new URLSearchParams();
+    if (o.after !== undefined) q.set("after", String(o.after));
+    if (o.limit !== undefined) q.set("limit", String(o.limit));
+    const qs = q.toString();
+    return this.t.request<{ entries: KeyLogEntry[]; head: { seq: number; hash: string } | null }>("GET", `/v1/chat/${wsSeg(ws)}/e2ee/log${qs ? `?${qs}` : ""}`);
+  }
   /** Publishes an envelope you built (encrypted or signed): a post or reply, or with `edit` an edit of that message. */
   postEnvelope(ws: string, room: ChatRoom, envelope: Envelope, o: { edit?: string; idempotencyKey?: string } = {}) {
     return o.edit

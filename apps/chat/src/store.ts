@@ -2,8 +2,9 @@
 // call the actions; nothing else talks to the relay.
 import { batch, computed, signal } from "@preact/signals";
 import { SubEtha, base64urlDecode, base64urlEncode, deviceKeyFromSeed, generateDeviceKey, type DeviceKey, type Envelope, type Subscription } from "@subetha/sdk";
-import { ChatClient, ChatEncryption, parseCommandLine, parseInviteLink, type ChatInvite, type ChatInvitePreview, type ChatRole, type ChatChannel, type ChatCommand, type ChatCommandResult, type CommandArgsSchema, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchAllPage, type ChatSearchPage, type ChatSearchResult, type ChatSearchSkipReason, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
+import { ChatClient, ChatEncryption, decryptAttachment, deviceFingerprint, parseCommandLine, parseInviteLink, roomFingerprint, verifyKeyLog, type ChatInvite, type ChatInvitePreview, type ChatRole, type ChatChannel, type ChatCommand, type ChatCommandResult, type CommandArgsSchema, type EncryptedAttachmentMeta, type KeyLogEntry, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchAllPage, type ChatSearchPage, type ChatSearchResult, type ChatSearchSkipReason, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
 import type { Attachment } from "@subetha/sdk";
+import type { PreparedAttachment, UploadedFile } from "./media.ts";
 import { bumpReplies, merge, replace, upsert, viewOf as view } from "./messages.ts";
 import { parseRoute, roomKey, roomTopic, routePath, sameRoom, withoutSearch, type Route, type SearchRoute } from "./route.ts";
 
@@ -117,10 +118,103 @@ function api(): ChatClient {
 // workspace whose encrypted rooms it opens. Members' clients seal each room's key to it.
 
 export const DEVICE_KEY = "subetha.chatDevice";
+const VERIFIED_DEVICES_KEY = "subetha.chat.verifiedDevices";
+const KEY_LOG_HEAD_PREFIX = "subetha.chat.keyLogHead.";
 /** A message shown decrypted (it came encrypted), or one this device holds no key for. */
 export type Shown = ChatMessage & { e2ee?: boolean; undecryptable?: boolean };
 /** The open room's key: none (not encrypted), waiting (not given one yet) or ready. */
 export const roomKeyState = signal<"none" | "waiting" | "ready">("none");
+
+export interface VerifiedDeviceInfo {
+  device: string;
+  name: string | null;
+  safetyNumber: string;
+  hex: string;
+  self: boolean;
+}
+export interface RoomVerification {
+  ws: string;
+  room: ChatRoom;
+  roomSafetyNumber: string;
+  roomHex: string;
+  selfDeviceId: string;
+  members: { handle: string; devices: VerifiedDeviceInfo[] }[];
+  log: { ok: boolean; reason?: string; head: { seq: number; hash: string } | null; entries: KeyLogEntry[] };
+}
+
+function readVerifiedDevices(): Set<string> {
+  try { return new Set(JSON.parse(load(VERIFIED_DEVICES_KEY) ?? "[]") as string[]); } catch { return new Set(); }
+}
+export const verifiedDevices = signal<ReadonlySet<string>>(readVerifiedDevices());
+export const roomVerification = signal<RoomVerification | null>(null);
+export const roomVerificationBusy = signal(false);
+
+export function toggleVerifiedDevice(deviceId: string, verified: boolean) {
+  const next = new Set(verifiedDevices.value);
+  if (verified) next.add(deviceId); else next.delete(deviceId);
+  verifiedDevices.value = next;
+  store(VERIFIED_DEVICES_KEY, JSON.stringify([...next].slice(-500)));
+}
+
+function readPinnedKeyLog(ws: string): { seq: number; hash: string } | null {
+  try {
+    const raw = load(`${KEY_LOG_HEAD_PREFIX}${ws}`);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as { seq?: unknown; hash?: unknown };
+    return typeof v.seq === "number" && typeof v.hash === "string" ? { seq: v.seq, hash: v.hash } : null;
+  } catch { return null; }
+}
+
+function writePinnedKeyLog(ws: string, head: { seq: number; hash: string }) {
+  store(`${KEY_LOG_HEAD_PREFIX}${ws}`, JSON.stringify(head));
+}
+
+/** Loads room member devices, safety numbers, and verifies the workspace key transparency log. */
+export async function loadRoomVerification() {
+  const r = room.value;
+  if (!r || !isEncrypted(r.room)) { roomVerification.value = null; return; }
+  const ws = r.ws, target = r.room, key = roomKey(ws, target);
+  roomVerificationBusy.value = true;
+  try {
+    const e = await e2eeFor(ws);
+    const [dir, logRes] = await Promise.all([
+      e.refresh(target),
+      api().keyLog(ws, { limit: 500 }).catch(() => ({ entries: [] as KeyLogEntry[], head: null })),
+    ]);
+    const allDeviceIds = dir.members.flatMap((m) => m.devices.map((d) => d.device));
+    const [roomFp, members] = await Promise.all([
+      roomFingerprint(allDeviceIds),
+      Promise.all(dir.members.map(async (m) => ({
+        handle: m.handle,
+        devices: await Promise.all(m.devices.map(async (d) => {
+          const fp = await deviceFingerprint(d.device);
+          return { device: d.device, name: d.name, safetyNumber: fp.safetyNumber, hex: fp.hex, self: d.device === e.device.deviceId };
+        })),
+      }))),
+    ]);
+    const pinned = readPinnedKeyLog(ws);
+    const verified = await verifyKeyLog(logRes.entries, pinned);
+    if (verified.ok && verified.head && (!pinned || verified.head.seq >= pinned.seq)) {
+      writePinnedKeyLog(ws, verified.head);
+    }
+    if (!room.value || roomKey(room.value.ws, room.value.room) !== key) return;
+    roomVerification.value = {
+      ws,
+      room: target,
+      roomSafetyNumber: roomFp.safetyNumber,
+      roomHex: roomFp.hex,
+      selfDeviceId: e.device.deviceId,
+      members,
+      log: verified.ok
+        ? { ok: true, head: verified.head, entries: logRes.entries }
+        : { ok: false, reason: verified.reason, head: logRes.head, entries: logRes.entries },
+    };
+  } catch (err) {
+    fail(err);
+  } finally {
+    roomVerificationBusy.value = false;
+  }
+}
 
 let device: Promise<DeviceKey> | null = null;
 const crypts = new Map<string, Promise<ChatEncryption>>();
@@ -497,6 +591,38 @@ export async function upload(file: { name: string; bytes: Uint8Array; type?: str
   const w = workspace.value;
   if (!w) throw new Error("open a workspace first");
   return api().upload(w.ws, file);
+}
+
+/** Encrypts a file locally (AES-256-GCM) and uploads opaque ciphertext for an encrypted room. */
+export async function uploadEncrypted(file: { name: string; bytes: Uint8Array; type?: string }): Promise<UploadedFile> {
+  const w = workspace.value;
+  if (!w) throw new Error("open a workspace first");
+  const att = await (await e2eeFor(w.ws)).uploadEncrypted(file);
+  return { name: att.enc.name, url: att.url!, type: att.enc.type, size: att.enc.size, enc: att.enc };
+}
+
+const decryptedUrls = new Map<string, Promise<string | null>>();
+/** Downloads and decrypts an E2EE attachment into a local blob URL (cached per URL + digest). */
+export function decryptAttachmentUrl(a: Pick<PreparedAttachment, "url" | "type" | "enc">): Promise<string | null> {
+  if (!a.url || !a.enc) return Promise.resolve(null);
+  const enc: EncryptedAttachmentMeta = a.enc;
+  const cacheKey = `${a.url}#${enc.sha256}`;
+  let p = decryptedUrls.get(cacheKey);
+  if (!p) {
+    p = (async () => {
+      try {
+        const res = await fetch(a.url);
+        if (!res.ok) return null;
+        const plain = await decryptAttachment(new Uint8Array(await res.arrayBuffer()), enc);
+        if (!plain) return null;
+        return URL.createObjectURL(new Blob([plain.slice().buffer as ArrayBuffer], { type: a.type || enc.type || "application/octet-stream" }));
+      } catch {
+        return null;
+      }
+    })();
+    decryptedUrls.set(cacheKey, p);
+  }
+  return p;
 }
 
 let unfurlOff = false;
@@ -950,9 +1076,8 @@ export async function send(text: string, o: { thread?: string; broadcast?: boole
   }
   if (text.startsWith("//")) text = text.slice(1);
   if (encrypted) {
-    if (files) { say("Files can't be sent to encrypted rooms from the web app yet.", true); return false; }
     try {
-      const env = await (await e2eeFor(r.ws)).post(r.room, text, { ...(o.thread ? { thread: o.thread } : {}), ...(o.broadcast ? { broadcast: true } : {}) });
+      const env = await (await e2eeFor(r.ws)).post(r.room, text, { ...(o.thread ? { thread: o.thread } : {}), ...(o.broadcast ? { broadcast: true } : {}), ...(files ? { attachments: files } : {}) });
       void onLive(roomKey(r.ws, r.room), env);
       return true;
     } catch (e) {
@@ -1259,6 +1384,7 @@ export function openPanel(p: Panel) {
   if (p === "integrations") void loadIntegrations();
   if (p === "invite") void loadInvites();
   if (p === "members") { channelMembers.value = null; void loadChannelMembers(); }
+  if (p === "settings") { roomVerification.value = null; void loadRoomVerification(); }
 }
 
 // ---------- policies (spec/chat.md §6): the relay decides; the app explains ----------

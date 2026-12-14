@@ -2,7 +2,7 @@
 // Ed25519 key) with the workspace; the room's key is a 32-byte topic key sealed to every member
 // device (README §5.1), and messages are encrypted with it (README §5). The relay keeps the
 // sealed keys and the ciphertext; it can read neither.
-import { base64urlEncode, utf8 } from "../protocol/encoding.ts";
+import { base64urlDecode, base64urlEncode, hexEncode, utf8 } from "../protocol/encoding.ts";
 import { decryptEnvelope, encryptEnvelope, type Envelope } from "../protocol/envelope.ts";
 import { unwrapTopicKey, wrapTopicKey, type WrappedKey } from "../protocol/keywrap.ts";
 import type { DeviceKey } from "../protocol/sign.ts";
@@ -10,6 +10,146 @@ import { ulid } from "../protocol/ulid.ts";
 import type { ChatClient, ChatMessage, ChatRoom, ChatRoomKeys } from "./client.ts";
 import { CHAT_MARKDOWN } from "./events.ts";
 import { mentionsOf } from "./markdown.ts";
+
+/** Encryption metadata stored inside an E2EE message's encrypted attachment object (never seen by the relay). */
+export interface EncryptedAttachmentMeta {
+  alg: "aes-256-gcm";
+  key: string;
+  iv: string;
+  sha256: string;
+  name: string;
+  type: string;
+  size: number;
+}
+
+/** An append-only, hash-chained key transparency log entry (GET /v1/chat/:ws/e2ee/log). */
+export interface KeyLogEntry {
+  seq: number;
+  prev_hash: string;
+  entry_hash: string;
+  time: number;
+  action: string;
+  actor: string;
+  account: string;
+  device: string | null;
+  room: string | null;
+  detail: string | null;
+}
+
+export const KEY_LOG_GENESIS = "0".repeat(64);
+
+async function sha256Hex(data: Uint8Array): Promise<string> {
+  return hexEncode(new Uint8Array(await crypto.subtle.digest("SHA-256", data.slice().buffer as ArrayBuffer)));
+}
+
+/** Deterministic 30-digit safety number (6 groups of 5 digits) from a SHA-256 digest. */
+function formatSafetyNumber(digest: Uint8Array): string {
+  const groups: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const o = i * 4;
+    const n = (((digest[o]! << 24) | (digest[o + 1]! << 16) | (digest[o + 2]! << 8) | digest[o + 3]!) >>> 0) % 100000;
+    groups.push(String(n).padStart(5, "0"));
+  }
+  return groups.join(" ");
+}
+
+/** Deterministic safety number and short hex fingerprint for an E2EE device id. */
+export async function deviceFingerprint(deviceId: string): Promise<{ safetyNumber: string; hex: string }> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", utf8.encode(`subetha-device-fp-v1\n${deviceId}`).slice().buffer as ArrayBuffer));
+  return { safetyNumber: formatSafetyNumber(digest), hex: hexEncode(digest.subarray(0, 4)) };
+}
+
+/** Combined safety number across all active device ids in an encrypted room (order-independent). */
+export async function roomFingerprint(deviceIds: string[]): Promise<{ safetyNumber: string; hex: string }> {
+  const sorted = [...new Set(deviceIds)].sort().join("\n");
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", utf8.encode(`subetha-room-fp-v1\n${sorted}`).slice().buffer as ArrayBuffer));
+  return { safetyNumber: formatSafetyNumber(digest), hex: hexEncode(digest.subarray(0, 4)) };
+}
+
+/** Canonical SHA-256 hash of a key transparency log entry (shared between server and clients). */
+export async function computeKeyLogHash(e: Omit<KeyLogEntry, "entry_hash">): Promise<string> {
+  const canonical = [e.prev_hash, String(e.seq), String(e.time), e.action, e.actor, e.account, e.device ?? "", e.room ?? "", e.detail ?? ""].join("\n");
+  return sha256Hex(utf8.encode(canonical));
+}
+
+/**
+ * Verifies the hash chain of a key transparency log and checks consistency against a client's
+ * pinned head `{ seq, hash }` (if any). Detects tampering, rollback, or forked history.
+ */
+export async function verifyKeyLog(
+  entries: KeyLogEntry[],
+  pinned?: { seq: number; hash: string } | null,
+): Promise<{ ok: true; head: { seq: number; hash: string } | null } | { ok: false; reason: string }> {
+  if (!entries.length) {
+    if (pinned && pinned.seq > 0) return { ok: false, reason: `log shrank: expected at least seq ${pinned.seq}, got empty log` };
+    return { ok: true, head: null };
+  }
+  let expectedPrev = entries[0]!.seq === 1 ? KEY_LOG_GENESIS : entries[0]!.prev_hash;
+  let expectedSeq = entries[0]!.seq;
+  let matchedPinned = !pinned || pinned.seq === 0;
+  for (const e of entries) {
+    if (e.seq !== expectedSeq) return { ok: false, reason: `non-contiguous seq: expected ${expectedSeq}, got ${e.seq}` };
+    if (e.prev_hash !== expectedPrev) return { ok: false, reason: `broken hash chain at seq ${e.seq}` };
+    const want = await computeKeyLogHash(e);
+    if (e.entry_hash !== want) return { ok: false, reason: `invalid entry_hash at seq ${e.seq}` };
+    if (pinned && e.seq === pinned.seq) {
+      if (e.entry_hash !== pinned.hash) return { ok: false, reason: `history fork at seq ${e.seq}: pinned ${pinned.hash.slice(0, 12)} != ${e.entry_hash.slice(0, 12)}` };
+      matchedPinned = true;
+    }
+    expectedPrev = e.entry_hash;
+    expectedSeq++;
+  }
+  const last = entries[entries.length - 1]!;
+  if (pinned && pinned.seq > last.seq) return { ok: false, reason: `log rollback: pinned seq ${pinned.seq} > head seq ${last.seq}` };
+  if (pinned && entries[0]!.seq > pinned.seq) {
+    // Incremental fetch starting right after pinned.seq: prev_hash of first new entry must link to pinned.hash.
+    if (entries[0]!.seq !== pinned.seq + 1 || entries[0]!.prev_hash !== pinned.hash) {
+      return { ok: false, reason: `incremental log does not chain from pinned seq ${pinned.seq}` };
+    }
+    matchedPinned = true;
+  }
+  if (!matchedPinned) return { ok: false, reason: `pinned seq ${pinned?.seq} not found in log` };
+  return { ok: true, head: { seq: last.seq, hash: last.entry_hash } };
+}
+
+/** Encrypts raw file bytes with a fresh AES-256-GCM key before uploading to the relay as opaque ciphertext. */
+export async function encryptAttachment(
+  bytes: Uint8Array,
+  meta: { name: string; type?: string },
+): Promise<{ ciphertext: Uint8Array; enc: EncryptedAttachmentMeta }> {
+  const keyBytes = crypto.getRandomValues(new Uint8Array(32));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await crypto.subtle.importKey("raw", keyBytes.slice().buffer as ArrayBuffer, { name: "AES-GCM" }, false, ["encrypt"]);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv.slice().buffer as ArrayBuffer }, key, bytes.slice().buffer as ArrayBuffer));
+  const digest = await sha256Hex(bytes);
+  return {
+    ciphertext: ct,
+    enc: {
+      alg: "aes-256-gcm",
+      key: base64urlEncode(keyBytes),
+      iv: base64urlEncode(iv),
+      sha256: digest,
+      name: meta.name,
+      type: meta.type || "application/octet-stream",
+      size: bytes.length,
+    },
+  };
+}
+
+/** Decrypts ciphertext uploaded for an encrypted room and verifies its SHA-256 digest; returns null if invalid. */
+export async function decryptAttachment(ciphertext: Uint8Array, enc: EncryptedAttachmentMeta): Promise<Uint8Array | null> {
+  if (enc.alg !== "aes-256-gcm") return null;
+  try {
+    const keyBytes = base64urlDecode(enc.key);
+    const iv = base64urlDecode(enc.iv);
+    const key = await crypto.subtle.importKey("raw", keyBytes.slice().buffer as ArrayBuffer, { name: "AES-GCM" }, false, ["decrypt"]);
+    const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv.slice().buffer as ArrayBuffer }, key, ciphertext.slice().buffer as ArrayBuffer));
+    if ((await sha256Hex(plain)) !== enc.sha256) return null;
+    return plain;
+  } catch {
+    return null;
+  }
+}
 
 export const CHAT_DEVICE_PROOF_DOMAIN = "subetha-chat-device-v1\n";
 /** Protected fields an encrypted message carries (README §5). */
@@ -144,13 +284,14 @@ export class ChatEncryption {
   }
 
   /** Builds an encrypted chat event. Mentions stay in the clear so the relay can notify (spec/chat.md §5). */
-  async encryptEvent(room: ChatRoom, o: { message: string; kind?: "post" | "reply" | "edit"; thread?: string; target?: string; broadcast?: boolean; contentType?: string }): Promise<Envelope> {
+  async encryptEvent(room: ChatRoom, o: { message: string; kind?: "post" | "reply" | "edit"; thread?: string; target?: string; broadcast?: boolean; contentType?: string; attachments?: Envelope["attachments"] }): Promise<Envelope> {
     const { topic, key } = await this.current(room);
     const kind = o.kind ?? (o.thread ? "reply" : "post");
     const ct = o.contentType ?? CHAT_MARKDOWN;
     const mentions = ct === CHAT_MARKDOWN ? mentionsOf(o.message) : [];
     const env = {
       id: ulid(), time: Math.floor(Date.now() / 1000), topic, message: o.message, content_type: ct,
+      ...(o.attachments?.length ? { attachments: o.attachments } : {}),
       chat: {
         v: 1, kind,
         ...(kind === "reply" ? { thread: o.thread!.toUpperCase(), ...(o.broadcast ? { broadcast: true } : {}) } : {}),
@@ -161,8 +302,26 @@ export class ChatEncryption {
     return encryptEnvelope(env, key.key, key.kid);
   }
 
-  /** Posts (or, with `thread`, replies) encrypted. */
-  async post(room: ChatRoom, message: string, o: { thread?: string; broadcast?: boolean } = {}) {
+  /**
+   * Encrypts a file locally with a random AES-256-GCM key and uploads opaque ciphertext (`encrypted.bin`),
+   * returning an attachment descriptor whose `enc` key stays inside the encrypted message envelope.
+   */
+  async uploadEncrypted(file: { name: string; bytes: Uint8Array; type?: string }): Promise<NonNullable<Envelope["attachments"]>[number] & { enc: EncryptedAttachmentMeta }> {
+    const { ciphertext, enc } = await encryptAttachment(file.bytes, { name: file.name, type: file.type });
+    const uploaded = await this.chat.upload(this.workspace, { name: "encrypted.bin", bytes: ciphertext, type: "application/octet-stream" });
+    return { name: enc.name, type: enc.type, size: enc.size, url: uploaded.url, enc } as NonNullable<Envelope["attachments"]>[number] & { enc: EncryptedAttachmentMeta };
+  }
+
+  /** Downloads and decrypts an encrypted attachment descriptor returned in a decrypted message. */
+  async downloadEncrypted(att: { url?: string; enc?: EncryptedAttachmentMeta }, fetcher: typeof fetch = fetch): Promise<Uint8Array | null> {
+    if (!att.url || !att.enc) return null;
+    const r = await fetcher(att.url);
+    if (!r.ok) return null;
+    return decryptAttachment(new Uint8Array(await r.arrayBuffer()), att.enc);
+  }
+
+  /** Posts (or, with `thread`, replies) encrypted, optionally with encrypted attachments. */
+  async post(room: ChatRoom, message: string, o: { thread?: string; broadcast?: boolean; attachments?: Envelope["attachments"] } = {}) {
     return this.chat.postEnvelope(this.workspace, room, await this.encryptEvent(room, { message, ...o }));
   }
 

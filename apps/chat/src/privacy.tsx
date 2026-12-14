@@ -47,19 +47,132 @@ function consequences(from: Plan, to: Plan, ws: string): { text: string; section
   return out;
 }
 
+/** Key verification (safety numbers) and hash-chained key transparency log for encrypted rooms. */
+export function KeyVerificationSection({ verification, busy, verifiedSet, onToggle, onReload }: {
+  verification: S.RoomVerification | null;
+  busy: boolean;
+  verifiedSet: ReadonlySet<string>;
+  onToggle: (deviceId: string, verified: boolean) => void;
+  onReload: () => void;
+}) {
+  if (busy && !verification) return <p class="muted small" role="status">Checking room keys and transparency log…</p>;
+  if (!verification) return <p class="muted small"><button type="button" class="secondary small" onClick={onReload}>Check room keys and safety numbers</button></p>;
+  const { roomSafetyNumber, members, log } = verification;
+  const totalDevices = members.reduce((n, m) => n + m.devices.length, 0);
+  const verifiedCount = members.reduce((n, m) => n + m.devices.filter((d) => d.self || verifiedSet.has(d.device)).length, 0);
+
+  return (
+    <section class="e2ee-verify" aria-label="Key verification and transparency">
+      <h3>Key verification</h3>
+      <p class="small">Compare this room safety number with another member over a separate channel (such as voice or in person) to confirm no extra devices were added:</p>
+      <p class="safety-number" id="roomSafetyNumber"><code>{roomSafetyNumber}</code></p>
+      <p class="muted small" role="status" id="verifiedSummary">
+        {verifiedCount} of {totalDevices} {totalDevices === 1 ? "device" : "devices"} verified.{" "}
+        <button type="button" class="link small" onClick={onReload} disabled={busy}>Refresh</button>
+      </p>
+
+      <details open>
+        <summary>Member devices ({totalDevices})</summary>
+        <ul class="device-verify-list" id="deviceVerifyList">
+          {members.map((m) => (
+            <li key={m.handle} class="device-member">
+              <div class="device-member-head"><b>@{m.handle}</b></div>
+              {m.devices.length === 0 ? (
+                <p class="muted small">No E2EE devices registered yet.</p>
+              ) : (
+                <ul>
+                  {m.devices.map((d) => {
+                    const id = `verify-dev-${d.device.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+                    const isVerified = d.self || verifiedSet.has(d.device);
+                    return (
+                      <li key={d.device} class="device-row">
+                        <div>
+                          <span>{d.name || "Unnamed device"}</span>{" "}
+                          <span class="muted small">({d.self ? "This device · Verified" : isVerified ? "Verified" : "Unverified"})</span>
+                        </div>
+                        <div class="small">Safety number: <code>{d.safetyNumber}</code></div>
+                        {!d.self && (
+                          <div class="check-row">
+                            <input type="checkbox" id={id} checked={isVerified} onChange={(e) => onToggle(d.device, e.currentTarget.checked)} />
+                            <label for={id}>Mark @{m.handle}'s device ({d.hex}) as verified</label>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      </details>
+
+      <h3>Key transparency log</h3>
+      {log.ok ? (
+        <p class="small" role="status" id="keyLogStatus">
+          {log.head
+            ? <>Verified append-only hash chain through entry #{log.head.seq} (<code>{log.head.hash.slice(0, 12)}…</code>).</>
+            : "No key events recorded yet."}
+        </p>
+      ) : (
+        <div class="card encryption-off" role="alert" id="keyLogAlert">
+          <p><b>Key transparency check failed:</b> {log.reason ?? "log mismatch"}.</p>
+          <p class="small">The relay's key history does not match what this browser previously pinned. Verify member safety numbers out-of-band before sending sensitive messages.</p>
+        </div>
+      )}
+      {log.entries.length > 0 && (
+        <details>
+          <summary>Recent key events ({log.entries.length})</summary>
+          <ul class="small" id="keyLogEntries">
+            {[...log.entries].reverse().slice(0, 20).map((e) => (
+              <li key={e.seq}>
+                #{e.seq} · <b>{e.action}</b> · {new Date(e.time).toLocaleString()} · <code>{e.entry_hash.slice(0, 10)}</code>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
 /** The ⚙ panel: the channel's privacy and encryption, explained; editable by its owner or an admin. */
 export function ChannelSettingsPanel() {
   const w = S.workspace.value!;
   const ch = S.currentChannel.value;
+  const dm = S.currentDm.value;
   const [plan, setPlan] = useState<Plan | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
-  if (!ch) return null;
-  const now: Plan = { private: ch.private, encrypted: !!ch.encrypted };
+  if (!ch && !dm?.encrypted) return null;
+  if (!ch && dm?.encrypted) {
+    const others = dm.members.filter((m) => m !== w.you.handle).join(", ") || `${w.you.handle} (you)`;
+    return (
+      <div class="panel" role="region" aria-label={`Encryption verification for ${others}`}>
+        <header class="room-head">
+          <h2 id="settingsTitle">Encryption of 🔐 {others}</h2>
+          <span class="spacer" />
+          <button class="icon" aria-label="Close" onClick={() => S.openPanel(null)}>✕</button>
+        </header>
+        <div class="panel-body">
+          <p class="small">This direct message is end-to-end encrypted: only members' devices can read its messages and files. <DocLink section="encrypted-direct-messages">How encrypted DMs work</DocLink></p>
+          <KeyVerificationSection
+            verification={S.roomVerification.value}
+            busy={S.roomVerificationBusy.value}
+            verifiedSet={S.verifiedDevices.value}
+            onToggle={S.toggleVerifiedDevice}
+            onReload={() => void S.loadRoomVerification()}
+          />
+        </div>
+      </div>
+    );
+  }
+  const channel = ch!;
+  const now: Plan = { private: channel.private, encrypted: !!channel.encrypted };
   const draft = plan ?? now;
-  const label = `${ch.encrypted ? "🔐 " : ch.private ? "🔒 " : "#"}${ch.name}`;
-  const can = S.canChangeChannel(ch);
-  const d = describe(ch, w.ws);
+  const label = `${channel.encrypted ? "🔐 " : channel.private ? "🔒 " : "#"}${channel.name}`;
+  const can = S.canChangeChannel(channel);
+  const d = describe(channel, w.ws);
   const changes = consequences(now, draft, w.ws);
   // Weakening changes (exposing history or future messages) need an explicit "I understand".
   const risky = (!draft.private && now.private) || (!draft.encrypted && now.encrypted);
@@ -68,30 +181,40 @@ export function ChannelSettingsPanel() {
     setBusy(true);
     try {
       const patch = { ...(draft.private !== now.private ? { private: draft.private } : {}), ...(draft.encrypted !== now.encrypted ? { encrypted: draft.encrypted } : {}) };
-      if (await S.changeChannelPrivacy(ch.name, patch)) { setPlan(null); setConfirmed(false); }
+      if (await S.changeChannelPrivacy(channel.name, patch)) { setPlan(null); setConfirmed(false); }
     } finally { setBusy(false); }
   };
 
   return (
-    <div class="panel" role="region" aria-label={`Settings of ${ch.name}`}>
+    <div class="panel" role="region" aria-label={`Settings of ${channel.name}`}>
       <header class="room-head">
         <h2 id="settingsTitle">Privacy and encryption of {label}</h2>
         <span class="spacer" />
         <button class="icon" aria-label="Close" onClick={() => S.openPanel(null)}>✕</button>
       </header>
       <div class="panel-body">
-        <h3>Who can see it: {ch.private ? "🔒 Private" : "# Public"}</h3>
-        <p id="seeNow">{d.see} <DocLink section={ch.private ? "private-channels" : "public-channels"}>More about {ch.private ? "private" : "public"} channels</DocLink></p>
-        <h3>Who can read it: {ch.encrypted ? "🔐 End-to-end encrypted" : "Not end-to-end encrypted"}</h3>
-        <p id="readNow">{d.read} <DocLink section={ch.encrypted ? "end-to-end-encrypted-channels" : "what-the-relay-can-always-see"}>{ch.encrypted ? "How encryption works here" : "What the relay can see"}</DocLink></p>
-        {ch.encryption_changed_at ? (
-          <p class="muted small" id="encryptionChanged">Encryption was turned {ch.encrypted ? "on" : "off"} {ch.encryption_changed_by ? `by @${ch.encryption_changed_by} ` : ""}on {new Date(ch.encryption_changed_at).toLocaleString()}.{!ch.encrypted && " Messages from while it was encrypted stay encrypted."}</p>
+        <h3>Who can see it: {channel.private ? "🔒 Private" : "# Public"}</h3>
+        <p id="seeNow">{d.see} <DocLink section={channel.private ? "private-channels" : "public-channels"}>More about {channel.private ? "private" : "public"} channels</DocLink></p>
+        <h3>Who can read it: {channel.encrypted ? "🔐 End-to-end encrypted" : "Not end-to-end encrypted"}</h3>
+        <p id="readNow">{d.read} <DocLink section={channel.encrypted ? "end-to-end-encrypted-channels" : "what-the-relay-can-always-see"}>{channel.encrypted ? "How encryption works here" : "What the relay can see"}</DocLink></p>
+        {channel.encryption_changed_at ? (
+          <p class="muted small" id="encryptionChanged">Encryption was turned {channel.encrypted ? "on" : "off"} {channel.encryption_changed_by ? `by @${channel.encryption_changed_by} ` : ""}on {new Date(channel.encryption_changed_at).toLocaleString()}.{!channel.encrypted && " Messages from while it was encrypted stay encrypted."}</p>
         ) : null}
         <p class="small"><DocLink section="at-a-glance" id="privacyDocsLink">Compare public, private and encrypted channels: visible to whom, encrypted to whom</DocLink></p>
 
+        {channel.encrypted && (
+          <KeyVerificationSection
+            verification={S.roomVerification.value}
+            busy={S.roomVerificationBusy.value}
+            verifiedSet={S.verifiedDevices.value}
+            onToggle={S.toggleVerifiedDevice}
+            onReload={() => void S.loadRoomVerification()}
+          />
+        )}
+
         <h3>Change</h3>
         {!can ? (
-          <p class="muted small" id="settingsReadOnly">{ch.name === "general" ? "#general is everyone's channel: it stays public and isn't encrypted." : `Only ${ch.created_by ? `@${ch.created_by}, who created it,` : "its creator"} or a workspace admin can change these.`}</p>
+          <p class="muted small" id="settingsReadOnly">{channel.name === "general" ? "#general is everyone's channel: it stays public and isn't encrypted." : `Only ${channel.created_by ? `@${channel.created_by}, who created it,` : "its creator"} or a workspace admin can change these.`}</p>
         ) : (
           <form class="privacy-form" onSubmit={(e) => { e.preventDefault(); if (plan && (!risky || confirmed) && !busy) void apply(); }}>
             <fieldset>

@@ -128,8 +128,10 @@ export function thumbUrl(url: string, width: number): string {
   return u.toString();
 }
 
-export interface UploadedFile { name: string; url: string; type: string; size: number; width?: number; height?: number }
-export interface PreparedAttachment { name: string; url: string; type?: string; size?: number; width?: number; height?: number; duration?: number; poster?: string }
+import type { EncryptedAttachmentMeta } from "@subetha/sdk/chat";
+
+export interface UploadedFile { name: string; url: string; type: string; size: number; width?: number; height?: number; enc?: EncryptedAttachmentMeta }
+export interface PreparedAttachment { name: string; url: string; type?: string; size?: number; width?: number; height?: number; duration?: number; poster?: string; enc?: EncryptedAttachmentMeta }
 
 /**
  * Uploads a picked, dropped or pasted file and returns the attachment to post: media hints
@@ -139,12 +141,13 @@ export async function prepareAttachment(file: File, upload: (f: { name: string; 
   if (file.size > MAX_UPLOAD_BYTES) throw new Error(`${file.name} is over ${formatSize(MAX_UPLOAD_BYTES)}`);
   const info = await probe(file);
   const u = await upload({ name: file.name || "file", bytes: new Uint8Array(await file.arrayBuffer()), ...(file.type ? { type: file.type } : {}) });
-  const a: PreparedAttachment = { name: u.name, url: u.url, type: u.type, size: u.size };
+  const a: PreparedAttachment = { name: u.name, url: u.url, type: u.type, size: u.size, ...(u.enc ? { enc: u.enc } : {}) };
   const kind = kindOf(u.type);
   const width = info.width ?? u.width, height = info.height ?? u.height;
   if (width && height && kind !== "audio" && kind !== "file") { a.width = width; a.height = height; }
   if ((kind === "video" || kind === "audio") && info.duration !== undefined) a.duration = info.duration;
-  if (kind === "video" && info.poster) {
+  // Never upload an unencrypted video poster frame when the attachment itself is end-to-end encrypted.
+  if (kind === "video" && info.poster && !u.enc) {
     try {
       const base = (file.name || "video").replace(/\.[^.]*$/, "");
       const p = await upload({ name: `${base}-poster.${info.poster.type === "image/webp" ? "webp" : "jpg"}`, bytes: new Uint8Array(await info.poster.arrayBuffer()), type: info.poster.type });

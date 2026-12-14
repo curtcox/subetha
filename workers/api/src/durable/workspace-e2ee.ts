@@ -2,13 +2,15 @@
 // Members register chat devices (Ed25519 keys, README §1.3 ids) with the workspace; members of an
 // encrypted room seal the room's topic key to each other's devices (README §5.1) and the relay
 // keeps the sealed copies. It never sees a key: it only checks who may hand a copy to whom.
+import { computeKeyLogHash, KEY_LOG_GENESIS, type KeyLogEntry } from "@subetha/sdk/chat";
 import { DEVICE_ID_RE, base64urlDecode, isWrappedKey, publicKeyFromDeviceId, utf8, type WrappedKey } from "@subetha/sdk/protocol";
 import { rpcError } from "../errors.ts";
 
 export const E2EE_SCHEMA = `CREATE TABLE IF NOT EXISTS chat_devices (account TEXT NOT NULL, device TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, PRIMARY KEY (account, device));
   CREATE INDEX IF NOT EXISTS chat_devices_device ON chat_devices(device);
   CREATE TABLE IF NOT EXISTS room_keys (room TEXT NOT NULL, kid TEXT NOT NULL, device TEXT NOT NULL, account TEXT NOT NULL, wrapped TEXT NOT NULL, by TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (room, kid, device));
-  CREATE INDEX IF NOT EXISTS room_keys_account ON room_keys(account, room);`;
+  CREATE INDEX IF NOT EXISTS room_keys_account ON room_keys(account, room);
+  CREATE TABLE IF NOT EXISTS key_log (seq INTEGER PRIMARY KEY, prev_hash TEXT NOT NULL, entry_hash TEXT NOT NULL, time INTEGER NOT NULL, action TEXT NOT NULL, actor TEXT NOT NULL, account TEXT NOT NULL, device TEXT, room TEXT, detail TEXT);`;
 
 /** Chat devices per member (a phone, a laptop, a browser profile). */
 export const MAX_CHAT_DEVICES = 10;
@@ -68,4 +70,45 @@ export function forgetRoomKeys(sql: SqlStorage, room: string, account: string): 
 export function pruneRoomKids(sql: SqlStorage, room: string): void {
   const kids = sql.exec<{ kid: string }>("SELECT kid, MAX(created_at) AS at FROM room_keys WHERE room = ? GROUP BY kid ORDER BY at DESC", room).toArray();
   for (const { kid } of kids.slice(MAX_ROOM_KIDS)) sql.exec("DELETE FROM room_keys WHERE room = ? AND kid = ?", room, kid);
+}
+
+export type KeyLogHead = { seq: number; hash: string } | null;
+
+/** Appends one hash-chained entry to the workspace's key transparency log. */
+export async function appendKeyLog(
+  sql: SqlStorage,
+  e: { action: string; actor: string; account: string; device?: string | null; room?: string | null; detail?: string | null; time?: number },
+): Promise<KeyLogEntry> {
+  const last = sql.exec<{ seq: number; entry_hash: string }>("SELECT seq, entry_hash FROM key_log ORDER BY seq DESC LIMIT 1").toArray()[0];
+  const seq = (last?.seq ?? 0) + 1;
+  const prev_hash = last?.entry_hash ?? KEY_LOG_GENESIS;
+  const time = e.time ?? Date.now();
+  const base = {
+    seq,
+    prev_hash,
+    time,
+    action: e.action,
+    actor: e.actor,
+    account: e.account,
+    device: e.device ?? null,
+    room: e.room ?? null,
+    detail: e.detail ?? null,
+  };
+  const entry_hash = await computeKeyLogHash(base);
+  sql.exec(
+    "INSERT INTO key_log (seq, prev_hash, entry_hash, time, action, actor, account, device, room, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    seq, prev_hash, entry_hash, time, base.action, base.actor, base.account, base.device, base.room, base.detail,
+  );
+  return { ...base, entry_hash };
+}
+
+/** Reads entries after `after` (oldest first, capped at `limit`) plus the current log head. */
+export function readKeyLog(sql: SqlStorage, after = 0, limit = 200): { entries: KeyLogEntry[]; head: KeyLogHead } {
+  const lim = Math.max(1, Math.min(limit, 500));
+  const entries = sql.exec(
+    "SELECT seq, prev_hash, entry_hash, time, action, actor, account, device, room, detail FROM key_log WHERE seq > ? ORDER BY seq ASC LIMIT ?",
+    after, lim,
+  ).toArray() as unknown as KeyLogEntry[];
+  const last = sql.exec<{ seq: number; entry_hash: string }>("SELECT seq, entry_hash FROM key_log ORDER BY seq DESC LIMIT 1").toArray()[0];
+  return { entries, head: last ? { seq: last.seq, hash: last.entry_hash } : null };
 }
