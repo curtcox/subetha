@@ -48,6 +48,13 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   Done: workspaces, threads, media, attention, policies, commands, feeds, search, encrypted rooms ([docs/chat.md](docs/chat.md)). Details: [CHAT_PLAN.md §9](CHAT_PLAN.md#9-status-and-remaining-work).
   - [ ] Launch checklist in docs/chat-operations.md, a chat section in the legal drafts, and no holder of the reserved handle `search` (S5) ^chat-launch needs:ops,legal who:curt
   - [ ] App features listed in CHAT_PLAN.md §9, "App" ^chat-app
+    - [/] Virtualized message lists, new-messages line, and jump-to-date ^chat-app-list who:claude
+    - [ ] Formatting toolbar, drafts, and server-side Later list ^chat-app-compose
+    - [ ] Offline outbox and browser push toggle inside the app ^chat-app-offline-push
+    - [ ] String catalog for chat app UI copy ^chat-app-i18n
+    - [ ] Clerk sign-in inside the app and signed posts as a DBA device ^chat-app-auth
+    - [ ] Bookmarks and channel files gallery ^chat-app-bookmarks-files
+    - [ ] Skin tones and image emoji set ^chat-app-emoji
   - [ ] A screen-reader pass by a person ^chat-screen-reader needs:review who:curt
   - [x] Server features listed in CHAT_PLAN.md §9, "Server" ^chat-server done:2026-12-13
     - [x] Notifications for edits (newly added mentions) and reactions (to target author) ^chat-server-notify-edit-react who:claude done:2026-12-13
