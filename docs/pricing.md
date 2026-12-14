@@ -84,6 +84,29 @@ still hold are reported as `pending_micros`, so counted plus pending equals what
 balance. The console's Billing tab charts it. To estimate future spend, use the
 [pricing calculator](/tools/pricing.html).
 
+### Invoice reconciliation (operators)
+
+To reconcile metered usage against monthly Cloudflare and Twilio invoices and feed cost drift
+back into `pricing/costs.yaml`:
+
+1. Export the billing window from the operator metering endpoint (authenticated with `X-Operator-Token`):
+   ```bash
+   curl -H "X-Operator-Token: $CHAT_OPERATOR_TOKEN" \
+     "https://subetha.us/v1/operator/metering?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z" \
+     > metering.json
+   ```
+2. Run the reconciliation CLI against exported Cloudflare / Twilio CSV or JSON invoices:
+   ```bash
+   pnpm --filter @subetha/pricing reconcile \
+     --metering metering.json \
+     --invoice cloudflare:cloudflare-2026-11.csv \
+     --invoice twilio:twilio-2026-11.json
+   ```
+3. Review the component gap table and suggested `pricing/costs.yaml` adjustments. Pass `--apply`
+   to apply upward cost adjustments (validated against pricing invariants), then run `pnpm pricing`
+   to regenerate `pricing/generated/prices.json` and `pricing/generated/report.md`. Fixed monthly
+   fees are broken out separately to cross-check against `pricing/fixed-costs.yaml`.
+
 ## 402 Payment Required
 
 ```json

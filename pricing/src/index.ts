@@ -2,6 +2,7 @@
 // rent SKUs, which accrue in nano-dollars and are settled to µ$ by the metering cron.
 import type { PriceTable } from "./generate.ts";
 export * from "./generate.ts";
+export * from "./reconcile.ts";
 
 export type SkuId = string;
 

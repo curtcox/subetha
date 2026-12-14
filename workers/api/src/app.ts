@@ -19,7 +19,7 @@ import prices from "@subetha/pricing/prices.json";
 import { accountTier, accountTransportsOf, audit, autoCreateOwnerFor, createAccount, flushAccountTopicLeases, getAccount, invalidateAccount, recomputeAccountTopups12mo, recordTopic, syncAccountPaused, syncAccountTier, syncAccountTopics, validateHandle, validatePolicy } from "./accounts.ts";
 import { actorOf, authenticate, callerOf, invalidateToken, isPublishableScope, newTokenSecret, requireAccount, requireAdmin, requireTopics, scopeAllows, validateScopes, validateTransports } from "./auth.ts";
 import { EMAIL_RE } from "./delivery/email.ts";
-import { sha256Hex } from "./crypto.ts";
+import { sha256Hex, timingSafeEqual } from "./crypto.ts";
 import { parseCidr } from "./ip.ts";
 import { accountStub } from "./durable/account.ts";
 import { topicStub, type SubscribeParams } from "./durable/topic.ts";
@@ -421,6 +421,71 @@ app.get("/v1/usage", async (c) => {
   const id = requireAdmin(await principal(c));
   const days = Math.min(Math.max(Math.floor(Number(c.req.query("days") ?? 30)) || 30, 1), 90);
   return c.json({ categories: USAGE_LABELS, ...(await accountStub(c.env, id).usage(days)) });
+});
+
+/** Operator metering export for provider invoice reconciliation (PRINCIPLES.md §4.1.7). */
+app.get("/v1/operator/metering", async (c) => {
+  const want = c.env.CHAT_OPERATOR_TOKEN;
+  const got = c.req.header("x-operator-token") ?? "";
+  if (!want || !got || !timingSafeEqual(got, want)) throw new ApiError("unauthorized", "operator metering requires the operator token");
+  const parseTs = (raw: string | undefined, fallback: number, name: string): number => {
+    if (!raw) return fallback;
+    const num = /^\d+$/.test(raw) ? Number(raw) : Date.parse(raw);
+    if (!Number.isFinite(num)) throw new ApiError("bad_request", `${name} must be an ISO timestamp or epoch ms`);
+    return Math.floor(num);
+  };
+  const now = Date.now();
+  const to = parseTs(c.req.query("to"), now, "to");
+  const from = parseTs(c.req.query("from"), to - 30 * 86_400_000, "from");
+  if (from >= to) throw new ApiError("bad_request", "from must be earlier than to");
+  if (to - from > 400 * 86_400_000) throw new ApiError("bad_request", "range cannot exceed 400 days");
+
+  const { results } = await c.env.DB.prepare(
+    `SELECT j.kind, j.amount, j.ref,
+            COALESCE(
+              CASE WHEN j.meta LIKE 'sku=%' THEN j.meta ELSE NULL END,
+              (SELECT r.meta FROM ledger_journal r WHERE r.account_id = j.account_id AND r.ref = j.ref AND r.kind = 'reserve' LIMIT 1),
+              j.meta
+            ) AS sku_meta
+       FROM ledger_journal j
+      WHERE j.time >= ? AND j.time < ? AND j.kind IN ('reserve', 'settle', 'release')`,
+  ).bind(from, to).all<{ kind: string; amount: number; ref: string; sku_meta: string | null }>();
+
+  const inferSku = (ref: string, meta: string | null): string => {
+    if (meta) {
+      const m = /(?:^|[,;\s])sku=([a-z0-9_]+)/i.exec(meta);
+      if (m) return m[1]!;
+    }
+    if (ref.startsWith("pub:")) return "publish";
+    if (ref.startsWith("dry:") || ref.startsWith("api:")) return "api_request";
+    if (ref.startsWith("ask:")) return "ask";
+    if (ref.startsWith("rent:dev:") || ref.startsWith("devrent:")) return "device_rent_day";
+    if (ref.startsWith("rent:ep:") || ref.startsWith("eprent:")) return "endpoint_rent_day";
+    if (ref.startsWith("up:")) return "attachment_upload";
+    if (ref.startsWith("ret:")) return "retention_message_day";
+    return "unattributed";
+  };
+
+  const skus: Record<string, { events: number; revenue_micros: number }> = {};
+  let totalRevenueMicros = 0;
+  for (const row of results) {
+    const sku = inferSku(row.ref, row.sku_meta);
+    const entry = (skus[sku] ??= { events: 0, revenue_micros: 0 });
+    if (row.kind === "reserve") entry.events++;
+    else if (row.kind === "release") entry.events = Math.max(0, entry.events - 1);
+    entry.revenue_micros += -row.amount;
+    totalRevenueMicros += -row.amount;
+  }
+  for (const entry of Object.values(skus)) entry.revenue_micros = Math.max(0, entry.revenue_micros);
+  totalRevenueMicros = Math.max(0, totalRevenueMicros);
+
+  return c.json({
+    from: new Date(from).toISOString(),
+    to: new Date(to).toISOString(),
+    total_revenue_micros: totalRevenueMicros,
+    total_revenue_usd: Math.round(totalRevenueMicros) / 1e6,
+    skus,
+  });
 });
 
 app.get("/v1/audit", async (c) => {

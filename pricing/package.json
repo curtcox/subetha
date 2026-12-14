@@ -9,6 +9,7 @@
   },
   "scripts": {
     "generate": "node --experimental-strip-types src/cli.ts",
+    "reconcile": "node --experimental-strip-types src/reconcile-cli.ts",
     "test": "vitest run",
     "typecheck": "tsc -p ."
   },
