@@ -63,7 +63,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     - [x] DBA-brokered grants for MCP command handlers ^chat-server-mcp-grants who:claude done:2026-12-13
       Added DBA-brokered grants for MCP command handlers (migration 0035_command_credentials.sql, POST/GET/DELETE /v1/chat/:ws/commands/:name/grant + /grant/finish, signedAudienceFetch with DPoP + audience binding, SDK grant methods); verified with chat-commands.test.ts (7/7) and tsc.
     All six actionable server items in CHAT_PLAN.md §9 completed and verified (external_shared_channel enforcement awaits shared channels).
-  - [ ] Encrypted rooms: encrypted uploads, a key verification UI, key transparency ^chat-e2ee
+  - [/] Encrypted rooms: encrypted uploads, a key verification UI, key transparency ^chat-e2ee who:claude
   - [ ] Publish the VS Code extension and `subetha-chat-lsp` ^chat-editors-publish needs:release,secrets who:curt #external
   - [x] `/command` argument completion in the editors ^chat-editors who:claude done:2026-12-13
     command_arg completion in SDK, /v1/chat/:ws/complete, subetha-chat-lsp (+ signature help & hover), VS Code bundle, and apps/chat composer; vitest + tsc pass across all 5 packages
