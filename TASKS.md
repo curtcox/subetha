@@ -50,6 +50,12 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] App features listed in CHAT_PLAN.md §9, "App" ^chat-app
   - [ ] A screen-reader pass by a person ^chat-screen-reader needs:review who:curt
   - [ ] Server features listed in CHAT_PLAN.md §9, "Server" ^chat-server
+    - [/] Notifications for edits (newly added mentions) and reactions (to target author) ^chat-server-notify-edit-react who:claude
+    - [ ] Natural-language reminder times and reminders to channels (reminders_to_channel) ^chat-server-reminders who:claude
+    - [ ] World-readable channels (public_read) and anonymous feeds ^chat-server-public-read who:claude
+    - [ ] Presigned direct uploads for large video (large_media) ^chat-server-large-media who:claude
+    - [ ] Per-bot rate limits and bots as DBA devices ^chat-server-bots who:claude
+    - [ ] DBA-brokered grants for MCP command handlers ^chat-server-mcp-grants who:claude
   - [ ] Encrypted rooms: encrypted uploads, a key verification UI, key transparency ^chat-e2ee
   - [ ] Publish the VS Code extension and `subetha-chat-lsp` ^chat-editors-publish needs:release,secrets who:curt #external
   - [x] `/command` argument completion in the editors ^chat-editors who:claude done:2026-12-13
