@@ -89,6 +89,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Legal review needs:legal who:curt
   - [ ] Restore drill in staging needs:ops who:curt
 - [ ] Live acceptance in production: Google/GitHub sign-in, Clerk ↔ DBA linking, a real Stripe top-up ^live-acceptance needs:ops who:curt
+- [/] Update vendored tally client to client-v0.1.1 ^tally-client-0-1-1 needs:js who:claude
 
 ## Open questions
 
