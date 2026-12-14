@@ -128,7 +128,7 @@ its deviation from AGENTS.md in the same commit.
 - [x] Operator and platform labels on `GET /v1/prices`; say in docs/self-hosting.md to regenerate prices from the instance's costs ^price-labels who:claude done:2026-12-13
   §4.1.6.
   operator/platform labels in costs.yaml, generated/prices.json, GET /v1/prices (env-overridable), OpenAPI, and docs/self-hosting.md; §4.1.6 deviation removed
-- [ ] Publish the browser SDK at immutable `/sdk/vX.Y.Z/sdk.js` paths with integrity hashes ^sdk-versions
+- [/] Publish the browser SDK at immutable `/sdk/vX.Y.Z/sdk.js` paths with integrity hashes ^sdk-versions who:claude
   §8.3.2. Today it is the mutable `https://subetha.us/sdk.js`, without SRI.
 - [ ] Put Clerk behind a sign-in-provider adapter ^clerk-adapter
   §3.3.2. `clerk.ts`, `clerk-link.ts`.
