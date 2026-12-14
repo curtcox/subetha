@@ -134,9 +134,10 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [x] Update stale chat browser checks for encrypted uploads and emoji controls ^chat-browser-checks needs:tests who:claude done:2026-12-14
     PR 5 CI passes TS, Rust, Python and 1M-message scale checks but both browser jobs fail existing assertions: encrypted-room attachment control expected absent after encrypted uploads were added, and custom-emoji menu label mismatch. Preserve ciphertext/privacy assertions; approval pending before changing these tests.
     Replaced stale attachment-absence assertion with an encrypted attachment round trip: relay bytes and history omit plaintext/name, recipient browser decrypts a local blob. Updated the custom-emoji selector. Both previously failing browser scenarios pass locally against workerd; original message, search and integration privacy checks remain.
-  - [/] Investigate funded-account refusals during concurrent chat flood ^funded-flood-refusals needs:js who:claude
+  - [x] Investigate funded-account refusals during concurrent chat flood ^funded-flood-refusals needs:js who:claude done:2026-12-14
     PR 5 scale job and its isolated retry both rejected synthetic funded flood requests with 402 (required 19 microdollars), while duplicate scale, latency, delivery and million-message checks passed. Do not weaken prepaid enforcement or acceptance assertions. Owner approval is required before investigating/fixing this newly discovered blocker.
     Owner explicitly approved investigation, repair, deployment and verification on 2026-12-14; preserve prepaid enforcement and open production top-ups.
+    Reproduced funding/refund race with a focused regression that failed before the repair. Serialize each account's funding, spending, credits, payer changes and alarm settlement across async gaps; prepaid limits and idempotency remain enforced. All 1,424 workspace tests, type checks, build and funded 100-member flood/delivery/latency check pass locally. Final CI and deployment verification follow in PR 5.
 - [/] Launch hardening ^launch
   Done: rate limits, status page, nightly backups and restore script, security review, legal drafts.
   - [ ] Load tests ^load-tests

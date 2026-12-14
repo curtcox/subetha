@@ -143,6 +143,14 @@ export class AccountDO extends DurableObject<Env> {
   }
   private payerCache: { at: number; account: string | null } | null = null;
 
+  private moneyTail: Promise<void> = Promise.resolve();
+  /** A tally round trip yields to other RPCs. Keep funding, local spending and refunds together. */
+  private money<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.moneyTail.then(fn);
+    this.moneyTail = run.then(() => {}, () => {});
+    return run;
+  }
+
   /** The tally account paying for this one (its linked DBA account), or null. */
   private async payer(): Promise<string | null> {
     if (this.payerCache && Date.now() - this.payerCache.at < PAYER_TTL_MS) return this.payerCache.account;
@@ -157,8 +165,10 @@ export class AccountDO extends DurableObject<Env> {
    * what the pool holds goes back to the paying identity; after, the cached payer is forgotten.
    */
   async payerChanged(before = false): Promise<void> {
-    if (before) await this.drain();
-    this.payerCache = null;
+    return this.money(async () => {
+      if (before) await this.drain();
+      this.payerCache = null;
+    });
   }
 
   /** Brings the local pool up to `need` µ$ from tally. False when tally refuses or no one pays. */
@@ -286,6 +296,10 @@ export class AccountDO extends DurableObject<Env> {
   private static PAUSED: ReserveResult = { ok: false, code: "spend_cap_exceeded", cap: "account_paused", remaining: 0 };
 
   async charge(amount: number, ref: string, tokenId: string | null, caps: Caps, once = false, meta?: string, bypassControls = false): Promise<ReserveResult> {
+    return this.money(() => this.chargeUnlocked(amount, ref, tokenId, caps, once, meta, bypassControls));
+  }
+
+  private async chargeUnlocked(amount: number, ref: string, tokenId: string | null, caps: Caps, once = false, meta?: string, bypassControls = false): Promise<ReserveResult> {
     const c = bypassControls ? caps : await this.withControls(caps);
     if (!c) return AccountDO.PAUSED;
     if (once && this.store.hasRef(`charge:${ref}`)) return { ok: true, available: this.ledger.available, duplicate: true };
@@ -303,31 +317,33 @@ export class AccountDO extends DurableObject<Env> {
    * until the first top-up is HOLD_DAYS old, total telephony spend is capped (PLAN §8).
    */
   async reserve(amount: number, ref: string, tokenId: string | null, caps: Caps, category: "telephony" | null = null, meta?: string): Promise<ReserveResult> {
-    const withCtl = await this.withControls(caps);
-    if (!withCtl) return AccountDO.PAUSED;
-    caps = withCtl;
-    if (!(await this.fund(amount))) return this.insufficient(amount);
-    const r = this.tx(() => {
-      if (category === "telephony") {
-        const first = this.store.getSpend("first_topup_at", "ms");
-        const young = first === 0 || Date.now() - first < HOLD_DAYS * 86_400_000;
-        const spent = this.store.getSpend("telephony", "total");
-        if (young && spent + amount > TELEPHONY_HOLD_CAP_MICROS) {
-          return { ok: false, code: "spend_cap_exceeded", cap: "account_daily", remaining: Math.max(0, TELEPHONY_HOLD_CAP_MICROS - spent) } as ReserveResult;
+    return this.money(async () => {
+      const withCtl = await this.withControls(caps);
+      if (!withCtl) return AccountDO.PAUSED;
+      caps = withCtl;
+      if (!(await this.fund(amount))) return this.insufficient(amount);
+      const r = this.tx(() => {
+        if (category === "telephony") {
+          const first = this.store.getSpend("first_topup_at", "ms");
+          const young = first === 0 || Date.now() - first < HOLD_DAYS * 86_400_000;
+          const spent = this.store.getSpend("telephony", "total");
+          if (young && spent + amount > TELEPHONY_HOLD_CAP_MICROS) {
+            return { ok: false, code: "spend_cap_exceeded", cap: "account_daily", remaining: Math.max(0, TELEPHONY_HOLD_CAP_MICROS - spent) } as ReserveResult;
+          }
         }
-      }
-      const r = this.ledger.reserve(amount, ref, { tokenId, caps, meta });
-      if (r.ok && category === "telephony") {
-        this.store.putTelephonyRef(ref, amount);
-        this.store.addSpend("telephony", "total", amount);
-      }
-      return r;
+        const r = this.ledger.reserve(amount, ref, { tokenId, caps, meta });
+        if (r.ok && category === "telephony") {
+          this.store.putTelephonyRef(ref, amount);
+          this.store.addSpend("telephony", "total", amount);
+        }
+        return r;
+      });
+      if (!r.ok) await this.drain();
+      if (!r.ok) return r;
+      const available = await this.spendable();
+      await this.watchLow(available);
+      return { ...r, available };
     });
-    if (!r.ok) await this.drain();
-    if (!r.ok) return r;
-    const available = await this.spendable();
-    await this.watchLow(available);
-    return { ...r, available };
   }
 
   async trackTokenSpend(tokenId: string, amount: number, caps: Caps): Promise<ReserveResult> {
@@ -339,31 +355,35 @@ export class AccountDO extends DurableObject<Env> {
   }
 
   async settle(ref: string, actual: number) {
-    const out = this.tx(() => {
-      const res = this.ledger.settle(ref, actual);
-      const tel = this.store.takeTelephonyRef(ref);
-      if (tel !== null && res.released > 0) {
-        const back = Math.min(res.released, this.store.getSpend("telephony", "total"));
-        if (back > 0) this.store.addSpend("telephony", "total", -back);
-      }
-      return res;
+    return this.money(async () => {
+      const out = this.tx(() => {
+        const res = this.ledger.settle(ref, actual);
+        const tel = this.store.takeTelephonyRef(ref);
+        if (tel !== null && res.released > 0) {
+          const back = Math.min(res.released, this.store.getSpend("telephony", "total"));
+          if (back > 0) this.store.addSpend("telephony", "total", -back);
+        }
+        return res;
+      });
+      if (out.released > 0) await this.drain();
+      return out;
     });
-    if (out.released > 0) await this.drain();
-    return out;
   }
 
   async release(ref: string) {
-    const out = this.tx(() => {
-      const released = this.ledger.release(ref);
-      const tel = this.store.takeTelephonyRef(ref);
-      if (tel !== null && released > 0) {
-        const back = Math.min(released, this.store.getSpend("telephony", "total"));
-        if (back > 0) this.store.addSpend("telephony", "total", -back);
-      }
-      return released;
+    return this.money(async () => {
+      const out = this.tx(() => {
+        const released = this.ledger.release(ref);
+        const tel = this.store.takeTelephonyRef(ref);
+        if (tel !== null && released > 0) {
+          const back = Math.min(released, this.store.getSpend("telephony", "total"));
+          if (back > 0) this.store.addSpend("telephony", "total", -back);
+        }
+        return released;
+      });
+      if (out > 0) await this.drain();
+      return out;
     });
-    if (out > 0) await this.drain();
-    return out;
   }
 
   /**
@@ -371,6 +391,10 @@ export class AccountDO extends DurableObject<Env> {
    * Bypasses account pause/caps like rent charges so funded paused accounts are never frozen.
    */
   async ensureRentHold(amount: number, holdRef: string, tokenId: string | null, caps: Caps, meta?: string): Promise<ReserveResult> {
+    return this.money(() => this.ensureRentHoldUnlocked(amount, holdRef, tokenId, caps, meta));
+  }
+
+  private async ensureRentHoldUnlocked(amount: number, holdRef: string, tokenId: string | null, caps: Caps, meta?: string): Promise<ReserveResult> {
     if (amount <= 0) return { ok: true, available: await this.spendable() };
     const cur = this.store.getReservation(holdRef);
     const delta = Math.max(0, amount - (cur?.amount ?? 0));
@@ -391,22 +415,24 @@ export class AccountDO extends DurableObject<Env> {
    * available), or charges directly when no prior hold exists. Idempotent by `chargeRef`.
    */
   async settleRentHold(holdRef: string, actual: number, chargeRef: string, tokenId: string | null, caps: Caps, meta?: string): Promise<ReserveResult> {
-    if (this.store.hasRef(`charge:${chargeRef}`)) return { ok: true, available: await this.spendable(), duplicate: true };
-    const cur = this.store.getReservation(holdRef);
-    if (!cur) return actual ? this.charge(actual, chargeRef, tokenId, caps, true, meta, true) : { ok: true, available: await this.spendable() };
-    if (actual > cur.amount) {
-      const topped = await this.ensureRentHold(actual, holdRef, tokenId, caps, meta);
-      if (!topped.ok) return topped;
-    }
-    const out = this.tx(() => {
-      const res = this.ledger.settle(holdRef, actual);
-      this.store.addRef(`charge:${chargeRef}`);
-      return res;
+    return this.money(async () => {
+      if (this.store.hasRef(`charge:${chargeRef}`)) return { ok: true, available: await this.spendable(), duplicate: true };
+      const cur = this.store.getReservation(holdRef);
+      if (!cur) return actual ? this.chargeUnlocked(actual, chargeRef, tokenId, caps, true, meta, true) : { ok: true, available: await this.spendable() };
+      if (actual > cur.amount) {
+        const topped = await this.ensureRentHoldUnlocked(actual, holdRef, tokenId, caps, meta);
+        if (!topped.ok) return topped;
+      }
+      const out = this.tx(() => {
+        const res = this.ledger.settle(holdRef, actual);
+        this.store.addRef(`charge:${chargeRef}`);
+        return res;
+      });
+      if (out.released > 0) await this.drain();
+      const available = await this.spendable();
+      await this.watchLow(available);
+      return { ok: true, available };
     });
-    if (out.released > 0) await this.drain();
-    const available = await this.spendable();
-    await this.watchLow(available);
-    return { ok: true, available };
   }
 
   async releaseRentHold(holdRef: string): Promise<number> {
@@ -414,29 +440,33 @@ export class AccountDO extends DurableObject<Env> {
   }
 
   async lease(min: number, max: number, ref: string): Promise<{ granted: number; shortfall?: number; reason?: "paused" | "account_daily" | "account_monthly" | "insufficient_balance" }> {
-    const c = await this.getControls();
-    if (c.paused) return { granted: 0, shortfall: min, reason: "paused" };
-    const nowIso = new Date().toISOString();
-    if (c.dailyCapMicros != null) {
-      const left = c.dailyCapMicros - this.store.getSpend("a", nowIso.slice(0, 10));
-      if (left < min) return { granted: 0, shortfall: min - Math.max(0, left), reason: "account_daily" };
-      max = Math.min(max, left);
-    }
-    if (c.monthlyCapMicros != null) {
-      const left = c.monthlyCapMicros - this.store.getSpend("a", nowIso.slice(0, 7));
-      if (left < min) return { granted: 0, shortfall: min - Math.max(0, left), reason: "account_monthly" };
-      max = Math.min(max, left);
-    }
-    // As much of `max` as tally covers, and at least `min`.
-    if (!(await this.fund(max)) && !(await this.fund(min))) return { granted: 0, shortfall: Math.max(0, min - this.ledger.available), reason: "insufficient_balance" };
-    const r = this.tx(() => this.ledger.lease(min, max, ref));
-    return r.granted === 0 ? { ...r, reason: "insufficient_balance" } : r;
+    return this.money(async () => {
+      const c = await this.getControls();
+      if (c.paused) return { granted: 0, shortfall: min, reason: "paused" };
+      const nowIso = new Date().toISOString();
+      if (c.dailyCapMicros != null) {
+        const left = c.dailyCapMicros - this.store.getSpend("a", nowIso.slice(0, 10));
+        if (left < min) return { granted: 0, shortfall: min - Math.max(0, left), reason: "account_daily" };
+        max = Math.min(max, left);
+      }
+      if (c.monthlyCapMicros != null) {
+        const left = c.monthlyCapMicros - this.store.getSpend("a", nowIso.slice(0, 7));
+        if (left < min) return { granted: 0, shortfall: min - Math.max(0, left), reason: "account_monthly" };
+        max = Math.min(max, left);
+      }
+      // As much of `max` as tally covers, and at least `min`.
+      if (!(await this.fund(max)) && !(await this.fund(min))) return { granted: 0, shortfall: Math.max(0, min - this.ledger.available), reason: "insufficient_balance" };
+      const r = this.tx(() => this.ledger.lease(min, max, ref));
+      return r.granted === 0 ? { ...r, reason: "insufficient_balance" } : r;
+    });
   }
 
   async returnLease(ref: string, unused: number, meta?: string) {
-    const out = this.tx(() => this.ledger.returnLease(ref, unused, meta));
-    await this.drain();
-    return out;
+    return this.money(async () => {
+      const out = this.tx(() => this.ledger.returnLease(ref, unused, meta));
+      await this.drain();
+      return out;
+    });
   }
 
   /**
@@ -445,10 +475,12 @@ export class AccountDO extends DurableObject<Env> {
    * what the account has.
    */
   async adjust(amount: number, ref: string, reason: string) {
-    if (amount < 0) await this.fund(Math.min(-amount, await this.spendable()));
-    const out = this.tx(() => this.ledger.adjust(amount, ref, reason));
-    if (amount > 0) await this.drain();
-    return out;
+    return this.money(async () => {
+      if (amount < 0) await this.fund(Math.min(-amount, await this.spendable()));
+      const out = this.tx(() => this.ledger.adjust(amount, ref, reason));
+      if (amount > 0) await this.drain();
+      return out;
+    });
   }
 
   async entries(afterSeq = 0, limit = 100): Promise<Entry[]> {
@@ -474,17 +506,19 @@ export class AccountDO extends DurableObject<Env> {
 
   /** Journals new ledger entries to D1 (nightly reconciliation compares this to Stripe). */
   override async alarm() {
-    this.sweepStaleReservations(Date.now());
-    // Settle what this account spent here with tally once a batch is due, and give back what an
-    // earlier service credit could not.
-    try {
-      await this.drain();
-      const { next_at } = await this.meter.flush();
-      if (next_at != null) await this.scheduleAlarmAt(Math.max(next_at, Date.now() + 1_000));
-    } catch (e) {
-      console.error("tally settlement retry", e);
-      await this.scheduleAlarmAt(Date.now() + 60_000);
-    }
+    await this.money(async () => {
+      this.sweepStaleReservations(Date.now());
+      // Settle what this account spent here with tally once a batch is due, and give back what an
+      // earlier service credit could not.
+      try {
+        await this.drain();
+        const { next_at } = await this.meter.flush();
+        if (next_at != null) await this.scheduleAlarmAt(Math.max(next_at, Date.now() + 1_000));
+      } catch (e) {
+        console.error("tally settlement retry", e);
+        await this.scheduleAlarmAt(Date.now() + 60_000);
+      }
+    });
     const accountId = (await this.ctx.storage.get<string>("account_id")) ?? this.ctx.id.toString();
     const journaled = (await this.ctx.storage.get<number>("journaled_seq")) ?? 0;
     const batch = await this.entries(journaled, 500);

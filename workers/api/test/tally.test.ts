@@ -61,6 +61,62 @@ describe("spending", () => {
     expect(await balance(a.token)).toBe(1_500_000);
   });
 
+  it("keeps funded credit until its reservation commits while another hold is released", async () => {
+    const a = await bootstrap("fund-release-race", 1);
+    const raw = E.ACCOUNT.get(E.ACCOUNT.idFromName(a.account_id));
+    await runInDurableObject(raw, async (object) => {
+      const account = object as unknown as ReturnType<typeof accountStub> & { fund(n: number): Promise<boolean> };
+      expect((await account.reserve(19, "test:old-hold", null, {})).ok).toBe(true);
+      const fund = account.fund.bind(account);
+      let funded!: () => void, resume!: () => void;
+      const ready = new Promise<void>(resolve => { funded = resolve; });
+      const gate = new Promise<void>(resolve => { resume = resolve; });
+      account.fund = async n => { const ok = await fund(n); funded(); await gate; return ok; };
+      try {
+        const reservation = account.reserve(19, "test:new-hold", null, {});
+        await ready;
+        const released = account.release("test:old-hold");
+        // Force an async overlap: the old hold's refund must not drain the new action's funding.
+        await new Promise(resolve => setTimeout(resolve, 20));
+        resume();
+        expect((await reservation).ok).toBe(true);
+        await released;
+        expect(await account.balance()).toEqual({ available: 999_981, reserved: 19 });
+        await account.settle("test:new-hold", 19);
+        expect(await account.balance()).toEqual({ available: 999_981, reserved: 0 });
+      } finally { resume(); account.fund = fund; }
+    });
+  });
+
+  it("preserves prepaid limits and recovers its queue after a failed operation", async () => {
+    const a = await bootstrap("queued-prepaid", 0);
+    const payer = `local_${a.account_id}`;
+    testTally.fund(payer, 100);
+    const revenue = testTally.revenue;
+    const stub = accountStub(E, a.account_id);
+    await runInDurableObject(E.ACCOUNT.get(E.ACCOUNT.idFromName(a.account_id)), async object => {
+      const account = object as unknown as ReturnType<typeof accountStub>;
+      await expect(account.reserve(-1, "test:invalid", null, {})).rejects.toThrow();
+    });
+    const charges = await Promise.all(Array.from({ length: 20 }, (_, i) => stub.charge(19, `test:limited:${i}`, null, {})));
+    expect(charges.filter(r => r.ok)).toHaveLength(5);
+    expect(charges.filter(r => !r.ok)).toHaveLength(15);
+    expect(await stub.balance()).toEqual({ available: 5, reserved: 0 });
+    await runDurableObjectAlarm(E.ACCOUNT.get(E.ACCOUNT.idFromName(a.account_id)));
+    // Revenue plus the remaining allowance accounts for every funded microdollar.
+    expect(testTally.hold(payer)).toBe(5);
+    expect(testTally.revenue - revenue).toBe(95);
+  });
+
+  it("charges a concurrent idempotent request once", async () => {
+    const a = await bootstrap("queued-once", 1);
+    const stub = accountStub(E, a.account_id);
+    const charges = await Promise.all(Array.from({ length: 20 }, () => stub.charge(19, "test:once", null, {}, true)));
+    expect(charges.every(r => r.ok)).toBe(true);
+    expect(charges.filter(r => r.ok && r.duplicate)).toHaveLength(19);
+    expect(await stub.balance()).toEqual({ available: 999_981, reserved: 0 });
+  });
+
   it("gives back what a reservation didn't use, unsettled or settled", async () => {
     const a = await bootstrap("returner", 2);
     const payer = `local_${a.account_id}`;
