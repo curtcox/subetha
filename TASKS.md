@@ -52,6 +52,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     - [x] In-repo MCP gaps: traceparent from _meta, chat_join elicitation, confirmed publish price cap, notifications/progress ^mcp-gaps-inrepo who:claude done:2026-12-13
       Added _meta traceparent/tracestate propagation to message traces, confirmed publish price capping via sealed maxCostMicros, chat_join workspace opt-in form elicitation, and SSE notifications/progress streaming; verified with sdk/js (7/7) and workers/api MCP tests (25/25).
     - [ ] Official MCP 2026-07-28 conformance suite in CI (once published) ^mcp-conformance #external
+      - [/] MCP 2026-07-28 conformance harness, protocol fixes, and CI job (@modelcontextprotocol/conformance) ^mcp-conformance-harness who:claude
     - [ ] Output schemas in DBA's copy of the tool catalog ^mcp-dba-schemas who:dba #external
 - [/] SubEtha Chat ^chat
   Done: workspaces, threads, media, attention, policies, commands, feeds, search, encrypted rooms ([docs/chat.md](docs/chat.md)). Details: [CHAT_PLAN.md §9](CHAT_PLAN.md#9-status-and-remaining-work).
