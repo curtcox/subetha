@@ -19,6 +19,7 @@ import { ME_PREFIX, resolveMeResource } from "@subetha/sdk/protocol";
 import { audit, getAccount } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
+import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
 import { deleteDeviceEndpoints } from "./notify.ts";
 import { dropAccountVoiceCredentials } from "./guarded-voice-creds.ts";
@@ -345,6 +346,34 @@ export async function dropLinkCache(env: Env, dbaAccount: string) {
   await env.CACHE.delete(`dba-link:${dbaAccount}`);
 }
 
+/**
+ * Immediately revoke active DBA-backed authority when a DBA account is unlinked or replaced
+ * (PRINCIPLES.md §10.2): close open DBA device streams (including enrolled DBA-attached keys)
+ * and stop active transforms and as-me endpoint credentials belonging to the old DBA account.
+ */
+async function revokeUnlinkedDbaAuthority(env: Env, accountId: string, oldDbaAccount: string): Promise<void> {
+  const [topics, dbaDevices, transforms, asMeRows] = await Promise.all([
+    env.DB.prepare("SELECT name FROM topics WHERE owner_account_id = ?").bind(accountId).all<{ name: string }>(),
+    env.DB.prepare("SELECT id FROM devices WHERE account_id = ? AND dba_device IS NOT NULL AND revoked_at IS NULL").bind(accountId).all<{ id: string }>(),
+    env.DB.prepare("SELECT topic FROM topic_transforms WHERE account_id = ? AND dba_account = ? AND state = 'active'").bind(accountId, oldDbaAccount).all<{ topic: string }>(),
+    env.DB.prepare("SELECT endpoint_id FROM endpoint_credentials WHERE account_id = ? AND dba_account = ? AND state = 'active'").bind(accountId, oldDbaAccount).all<{ endpoint_id: string }>(),
+  ]);
+  for (const t of topics.results) {
+    const stub = topicStub(env, t.name);
+    await stub.closeDbaDevices(4403, "devicebasedauth.org account unlinked");
+    for (const d of dbaDevices.results) await stub.closeDevice(d.id, 4403, "devicebasedauth.org account unlinked");
+  }
+  const now = Date.now();
+  for (const tr of transforms.results) {
+    await env.DB.prepare("UPDATE topic_transforms SET state = 'revoked', last_error = 'devicebasedauth.org account unlinked', updated_at = ? WHERE topic = ? AND dba_account = ?").bind(now, tr.topic, oldDbaAccount).run();
+    await topicStub(env, tr.topic).setTransform(null);
+  }
+  for (const ep of asMeRows.results) {
+    await env.DB.prepare("UPDATE endpoint_credentials SET state = 'revoked', last_error = 'devicebasedauth.org account unlinked', updated_at = ? WHERE endpoint_id = ? AND dba_account = ?").bind(now, ep.endpoint_id, oldDbaAccount).run();
+    await env.DB.prepare("UPDATE endpoints SET verified_at = NULL WHERE id = ? AND account_id = ?").bind(ep.endpoint_id, accountId).run();
+  }
+}
+
 export function registerDbaRoutes(app: Hono<Vars>, principal: PrincipalFn) {
   // devicebasedauth.org redirects here after the owner approves; the code moves into the fragment
   // (never sent to a server again) and the signed-in console finishes the link.
@@ -415,10 +444,11 @@ export function registerDbaRoutes(app: Hono<Vars>, principal: PrincipalFn) {
       c.env.DB.prepare("INSERT INTO dba_links (dba_account, account_id, linked_at) VALUES (?, ?, ?)").bind(dbaAccount, accountId, Date.now()),
     ]);
     if (previous) await dropLinkCache(c.env, previous.dba_account);
-    // Another DBA account's devices no longer act for this account: their push endpoints go.
-    if (replacing) {
+    // Another DBA account's devices no longer act for this account: their push endpoints, streams and credentials go.
+    if (replacing && previous) {
       await deleteDeviceEndpoints(c.env, accountId, null, "devicebasedauth.org account unlinked");
       await dropAccountVoiceCredentials(c.env, accountId, "credential_revoked");
+      await revokeUnlinkedDbaAuthority(c.env, accountId, previous.dba_account);
     }
     await accountStub(c.env, accountId).payerChanged();
     await dropLinkCache(c.env, dbaAccount);
@@ -440,6 +470,7 @@ export function registerDbaRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     await dropLinkCache(c.env, row.dba_account);
     await deleteDeviceEndpoints(c.env, accountId, null, "devicebasedauth.org account unlinked");
     await dropAccountVoiceCredentials(c.env, accountId, "credential_revoked");
+    await revokeUnlinkedDbaAuthority(c.env, accountId, row.dba_account);
     await audit(c.env, accountId, actorOf(p), "dba.unlink", { dba_account: row.dba_account });
     return c.json({ linked: false });
   });

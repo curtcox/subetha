@@ -143,6 +143,21 @@ export async function pollEnrollment(env: Env, pollUrl: string): Promise<{ statu
 }
 
 const verifiers = new Map<string, CredentialVerifier>();
+// Revocations pushed via POST /v1/dba/events (PRINCIPLES.md §10.2): checked before cached status lists
+// so broker/as_me/voice/command credentials stop immediately when DBA pushes a revocation webhook.
+const pushedRevocations = new Map<string, number>();
+
+/** Records credential revocations from a verified DBA webhook for immediate local enforcement. */
+export function recordPushedRevocations(credentials: ReadonlyArray<{ status?: { uri?: string; idx?: number }; exp?: number }>): void {
+  const now = Math.floor(Date.now() / 1000);
+  for (const [k, exp] of pushedRevocations) if (exp + 60 < now) pushedRevocations.delete(k);
+  for (const c of credentials) {
+    if (typeof c.status?.uri === "string" && Number.isInteger(c.status.idx) && typeof c.exp === "number") {
+      pushedRevocations.set(`${c.status.uri}#${c.status.idx}`, c.exp);
+    }
+  }
+}
+
 function verifier(env: Env, audience = BROKER_AUDIENCE): CredentialVerifier {
   const ttl = env.DBA_STATUS_TTL !== undefined ? Number(env.DBA_STATUS_TTL) : undefined;
   const key = `${dbaIssuer(env)}|${ttl ?? ""}|${env.ENVIRONMENT}|${audience}`;
@@ -184,8 +199,13 @@ export async function verifyCredential(env: Env, credential: string, expected: {
   return payload;
 }
 
-/** True when devicebasedauth.org lists the credential as revoked (status lists are cached). */
+/** True when devicebasedauth.org lists the credential as revoked (pushed webhooks checked first, then status lists). */
 export async function credentialRevoked(env: Env, uri: string, idx: number): Promise<boolean> {
+  const exp = pushedRevocations.get(`${uri}#${idx}`);
+  if (exp !== undefined) {
+    if (exp + 60 >= Math.floor(Date.now() / 1000)) return true;
+    pushedRevocations.delete(`${uri}#${idx}`);
+  }
   return verifier(env).isRevoked({ status: { status_list: { uri, idx } } });
 }
 

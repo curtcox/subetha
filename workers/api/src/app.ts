@@ -681,10 +681,14 @@ app.post("/v1/tokens", async (c) => {
 app.delete("/v1/tokens/:id", async (c) => {
   const p = await principal(c);
   const id = requireAdmin(p);
-  const r = await c.env.DB.prepare("UPDATE tokens SET revoked_at = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL").bind(Date.now(), c.req.param("id"), id).run();
+  const tokenId = c.req.param("id");
+  const r = await c.env.DB.prepare("UPDATE tokens SET revoked_at = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL").bind(Date.now(), tokenId, id).run();
   if (!r.meta.changes) throw new ApiError("not_found");
-  await invalidateToken(c.env, c.req.param("id"));
-  await audit(c.env, id, actorOf(p), "token.revoke", { id: c.req.param("id") });
+  await invalidateToken(c.env, tokenId);
+  // Promptly close any live WebSocket/SSE streams opened with this token (PRINCIPLES.md §10.2).
+  const topics = await c.env.DB.prepare("SELECT name FROM topics WHERE owner_account_id = ?").bind(id).all<{ name: string }>();
+  for (const t of topics.results) await topicStub(c.env, t.name).closeToken(tokenId, 4403, "token revoked");
+  await audit(c.env, id, actorOf(p), "token.revoke", { id: tokenId });
   return c.json({ revoked: true });
 });
 

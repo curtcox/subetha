@@ -70,14 +70,6 @@ when it is fixed.
   `sessionStorage` on the sample app origin instead of using the DBA frame. Plan: owner to decide
   which compatibility URL-token surfaces stay as permanent deviations vs migrate to header/frame
   auth. Task: `^url-secrets`.
-- **§10.2** Three revocation paths do not take effect immediately: `DELETE /v1/tokens/:id`
-  (`workers/api/src/app.ts`) invalidates KV cache but leaves open WebSocket/SSE streams connected;
-  `POST /v1/dba/events` (`workers/api/src/site-event-producer.ts`) updates only `siteAuth`'s
-  verifier cache (`dba.ts`), not `connectorAuth` (`connector.ts`) or `transform-keys.ts`'s broker
-  verifiers (cached up to `statusTtl`, default 300 s); and `DELETE /v1/dba/link` (`dba.ts`) does not
-  close open DBA device streams or stop active transforms/endpoint credentials for the unlinked DBA
-  account. Plan: close streams on token revoke and DBA unlink, and fan out `/v1/dba/events` to all
-  verifier caches. Task: `^prompt-revocation`.
 - **§4.2.1, §4.2.3** The generator measures margin as `(p − cost)/p` without `k`
   (`pricing/src/generate.ts`), so the CI floor passes prices that fail on kept revenue. With
   k = 0.92, 12 SKU-tier pairs fall under 15%: `site_event` is 9.1% at every tier, and US/international

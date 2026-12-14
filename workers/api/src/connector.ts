@@ -58,6 +58,11 @@ function connectorAuth(env: Env): SiteAuth {
   return site.auth;
 }
 
+/** Apply a devicebasedauth.org revocation webhook to the connector verifier cache (PRINCIPLES.md §10.2). */
+export async function connectorEvent(env: Env, body: string) {
+  return connectorAuth(env).verifier.handleEvent(body);
+}
+
 /** The principal for a DBA connector token, or null when the request carries none. */
 export async function authenticateConnector(req: Request, env: Env): Promise<Principal | null> {
   if (!hasConnectorToken(req)) return null;
