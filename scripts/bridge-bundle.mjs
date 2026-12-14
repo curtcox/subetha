@@ -8,7 +8,8 @@
 //
 // Usage:
 //   node scripts/bridge-bundle.mjs build [--out <dir>]
-//   node scripts/bridge-bundle.mjs verify --bundle <path> (--sha256 <hex> | --manifest <path>)
+//   node scripts/bridge-bundle.mjs verify --bundle <path> (--sha256 <hex> | --integrity <sri> | --manifest <path>)
+//   node scripts/bridge-bundle.mjs fetch (--url <https-url> | --hash <cid> [--hashbin-origin https://hashbin.org]) (--sha256 <hex> | --integrity <sri> | --manifest <path>) [--out <file>]
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -89,6 +90,73 @@ export function verifyBundleBytes(bytes, expected) {
   return { ok: true, actual };
 }
 
+export const DEFAULT_HASHBIN_ORIGIN = "https://hashbin.org";
+export const DEFAULT_MAX_BUNDLE_BYTES = 2 * 1024 * 1024;
+
+function assertSafeBundleUrl(raw) {
+  let u;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw new Error(`invalid bundle URL: ${raw}`);
+  }
+  const loopback = u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]";
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && loopback)) {
+    throw new Error(`refusing insecure bundle URL (https required): ${raw}`);
+  }
+  if (u.username || u.password) throw new Error("bundle URL must not contain credentials");
+  return u.toString();
+}
+
+/** Resolves a bundle URL directly or from a hashbin origin + content hash. */
+export function resolveBundleUrl({ url, hashbinOrigin = DEFAULT_HASHBIN_ORIGIN, hash }) {
+  if (url) return assertSafeBundleUrl(url);
+  if (!hash || typeof hash !== "string" || !/^[A-Za-z0-9._-]{8,128}$/.test(hash)) {
+    throw new Error("valid --url or --hash (content hash) is required");
+  }
+  const origin = assertSafeBundleUrl(hashbinOrigin).replace(/\/+$/, "");
+  return `${origin}/${encodeURIComponent(hash)}`;
+}
+
+/**
+ * Fetches a published bridge Worker bundle (e.g. from hashbin by content hash) and verifies its
+ * SHA-256 / SRI digest before writing anything to disk. Refuses oversized or tampered responses.
+ */
+export async function fetchAndVerifyBundle({
+  url,
+  hashbinOrigin = DEFAULT_HASHBIN_ORIGIN,
+  hash,
+  expected,
+  maxBytes = DEFAULT_MAX_BUNDLE_BYTES,
+  outPath,
+  fetchImpl = globalThis.fetch,
+}) {
+  const targetUrl = resolveBundleUrl({ url, hashbinOrigin, hash });
+  const res = await fetchImpl(targetUrl, { redirect: "follow" });
+  if (!res.ok) {
+    throw new Error(`bundle fetch failed (HTTP ${res.status}) from ${targetUrl}`);
+  }
+  const declaredLen = res.headers?.get?.("content-length");
+  if (declaredLen && Number(declaredLen) > maxBytes) {
+    throw new Error(`bundle exceeds max size (${declaredLen} > ${maxBytes} bytes)`);
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > maxBytes) {
+    throw new Error(`bundle exceeds max size (${buf.length} > ${maxBytes} bytes)`);
+  }
+  const verified = verifyBundleBytes(buf, expected ?? {});
+  if (!verified.ok) {
+    throw new Error(`bundle verification failed for ${targetUrl}: ${verified.reason}`);
+  }
+  if (outPath) {
+    const abs = resolve(outPath);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, buf);
+    return { verified: true, url: targetUrl, outPath: abs, ...verified.actual };
+  }
+  return { verified: true, url: targetUrl, content: buf, ...verified.actual };
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const cmd = process.argv[2];
   const flags = {};
@@ -111,8 +179,27 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       process.exit(1);
     }
     console.log(JSON.stringify({ verified: true, ...res.actual }, null, 2));
+  } else if (cmd === "fetch") {
+    const expected = flags.manifest
+      ? JSON.parse(readFileSync(resolve(flags.manifest), "utf8"))
+      : { sha256: flags.sha256, integrity: flags.integrity };
+    fetchAndVerifyBundle({
+      url: flags.url,
+      hashbinOrigin: flags["hashbin-origin"],
+      hash: flags.hash,
+      expected,
+      outPath: flags.out,
+    })
+      .then((res) => {
+        const { content: _content, ...meta } = res;
+        console.log(JSON.stringify(meta, null, 2));
+      })
+      .catch((err) => {
+        console.error(`ERROR: ${err instanceof Error ? err.message : String(err)}`);
+        process.exit(1);
+      });
   } else {
-    console.error("Usage: node scripts/bridge-bundle.mjs <build|verify> [options]");
+    console.error("Usage: node scripts/bridge-bundle.mjs <build|verify|fetch> [options]");
     process.exit(2);
   }
 }
