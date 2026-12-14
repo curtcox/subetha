@@ -68,11 +68,11 @@ export function createMeter({ service, ledger, storage, policy = {}, now = () =>
    * Turns unsettled consumption into a pending settlement, stored before any attempt so a retry
    * reuses its id. Returns the pending record or null.
    */
-  async function stage(acct, s) {
+  async function stage(acct, s, leaseWant = 0) {
     // Acknowledge a withdrawal only with no action still running on a reservation.
     const ack = s.withdrawal_pending && s.reserved === 0;
     if (s.consumed === 0 && !ack) return { s, pending: null };
-    const pending = { id: `${service}-${randomId()}`, account: acct, amount: s.consumed, ack, attempts: 0, next_at: 0 };
+    const pending = { id: `${service}-${randomId()}`, account: acct, amount: s.consumed, ack, lease_want: ack ? 0 : leaseWant, attempts: 0, next_at: 0 };
     const next = { ...s, consumed: 0, count: 0, since: 0, inflight: s.inflight + pending.amount };
     await storage.put(PENDING + pending.id, pending);
     await save(acct, next);
@@ -83,9 +83,11 @@ export function createMeter({ service, ledger, storage, policy = {}, now = () =>
    * Sends pending settlements (one batch), updating each account from its result. `held` is the
    * account whose lock the caller already holds (sync), so it is not taken again.
    */
-  async function send(pendings, leaseWant = 0, held = null) {
+  async function send(pendings, held = null) {
     if (!pendings.length) return { sent: 0, failed: 0 };
-    const items = pendings.map(p => ({ settlement_id: p.id, account: p.account, amount_microdollars: p.amount, ack_withdrawal: p.ack, lease_want_microdollars: p.ack ? 0 : leaseWant }));
+    // Renewal intent is part of the idempotent item, so a retry after restart must preserve it.
+    // Records from older clients did not store it; their ordinary flushes requested no renewal.
+    const items = pendings.map(p => ({ settlement_id: p.id, account: p.account, amount_microdollars: p.amount, ack_withdrawal: p.ack, lease_want_microdollars: p.lease_want ?? 0 }));
     const r = await call('/v1/service/settlements', { items });
     const results = new Map((r.ok && Array.isArray(r.body?.results) ? r.body.results : []).map((x, i) => [items[i].settlement_id, x]));
     let failed = 0;
@@ -126,9 +128,9 @@ export function createMeter({ service, ledger, storage, policy = {}, now = () =>
     // At most two settlements: what was consumed, then (if that revealed a waiting withdrawal)
     // the acknowledgement, so the withdrawal runs in this same sync.
     for (let round = 0; round < 2; round++) {
-      const staged = await stage(acct, await load(acct));
+      const staged = await stage(acct, await load(acct), want);
       if (!staged.pending) break;
-      await send([staged.pending], want, acct);
+      await send([staged.pending], acct);
       const s = await load(acct);
       if (s.inflight > 0) break; // tally unreachable: the lease call below decides
       if (!s.withdrawal_pending && available(s) >= need) return s;
@@ -174,6 +176,9 @@ export function createMeter({ service, ledger, storage, policy = {}, now = () =>
     async reserve(acct, max, options) {
       checkAmount(max, 'max');
       return locked(acct, async () => {
+        // A replay is an existing hold, not new spending: it also works offline or after expiry.
+        const s = await load(acct);
+        if (options?.id !== undefined && s.reservations[options.id] !== undefined) return local.reserve(acct, max, options);
         const got = await ensure(acct, max);
         return got.ok ? local.reserve(acct, max, options) : got;
       });

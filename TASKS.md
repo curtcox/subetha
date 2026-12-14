@@ -90,6 +90,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Legal review needs:legal who:curt
   - [ ] Restore drill in staging needs:ops who:curt
 - [ ] Live acceptance in production: Google/GitHub sign-in, Clerk ↔ DBA linking, a real Stripe top-up ^live-acceptance needs:ops who:curt
+- [x] Update vendored tally client to client-v0.1.1 ^tally-client-0-1-1 needs:js who:claude done:2026-12-13
+  Synced all five exact client-v0.1.1 files; the normal test command verifies their hashes. Build, all workspace type checks, 1345 tests and 24 portable client vectors pass. Deployment tracked by tally client-0-1-1-rollout.
 
 ## Open questions
 
