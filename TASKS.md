@@ -40,7 +40,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   Done: MCP 2026-07-28, elicitation, tasks, prompts, MCP Registry entry. Details: [MCP_PLAN.md](MCP_PLAN.md), "Remaining work".
   - [ ] Decide how refreshes with an empty DBA balance behave (MCP_PLAN.md item 1) ^mcp-refresh needs:decide who:curt
   - [ ] Live check that Claude web, Desktop and Code stay connected for two hours (item 2) ^mcp-live needs:ops who:curt
-  - [ ] Nightly double-refresh check against staging DBA (item 2) ^mcp-nightly after:mcp-live
+  - [ ] Nightly double-refresh check against staging DBA (item 2) ^mcp-nightly
+    - [/] Double-refresh check script, unit tests, and gated nightly.yml job ^mcp-nightly-script who:claude
+    - [ ] Provision staging DBA refresh secrets and verify nightly double-refresh job ^mcp-nightly-enable who:curt needs:ops,secrets after:mcp-live,mcp-nightly-script
   - [ ] `insufficient_scope` step-up, once a 403 on `tools/call` is known not to drop clients (item 3) ^mcp-step-up
     - [x] Feature-flagged insufficient_scope 403 step-up on /mcp tools/call (MCP_STEP_UP_ENABLED, off by default) and tests ^mcp-step-up-code who:claude done:2026-12-14
       Added MCP_STEP_UP_ENABLED feature gate (off by default), required_scope on requireDbaGrant 403s, and RFC 6750 WWW-Authenticate insufficient_scope 403 step-up on /mcp tools/call for DBA connector scopes (excluding non-connector scopes and API tokens). Verified: mcp-protocol.test.ts (13/13), connector.test.ts (7/7), mcp-catalog.test.ts (3/3), tsc.
