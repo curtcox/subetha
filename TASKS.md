@@ -60,7 +60,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Added presigned direct uploads up to 100 MB (POST /v1/chat/:ws/uploads/presign with SigV4 R2 PUT URLs or signed streaming PUT /uploads/direct/:uid, POST /uploads/:uid/complete with magic-byte sniffing & mechanism re-check for large_media/video_upload, and SDK presignUpload/completeUpload); verified with chat-media.test.ts (13/13) and tsc.
     - [x] Per-bot rate limits and bots as DBA devices ^chat-server-bots who:claude done:2026-12-13
       Added per-member/bot rate_per_min and burst overrides (members table, PATCH /v1/chat/:ws/members/:handle, ChatAccess, TopicDO.chatLimit) and bots backed by DBA or enrolled devices (POST /v1/chat/:ws/bots, auth.ts attachDeviceBots + chatLinks, SDK createBot); verified with chat-limits.test.ts (6/6) and tsc.
-    - [ ] DBA-brokered grants for MCP command handlers ^chat-server-mcp-grants who:claude
+    - [/] DBA-brokered grants for MCP command handlers ^chat-server-mcp-grants who:claude
   - [ ] Encrypted rooms: encrypted uploads, a key verification UI, key transparency ^chat-e2ee
   - [ ] Publish the VS Code extension and `subetha-chat-lsp` ^chat-editors-publish needs:release,secrets who:curt #external
   - [x] `/command` argument completion in the editors ^chat-editors who:claude done:2026-12-13
