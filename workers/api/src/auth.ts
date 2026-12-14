@@ -1,8 +1,9 @@
 // Request authentication: device signatures, devicebasedauth.org credentials (dba.ts) and MCP
 // connector tokens (connector.ts), API tokens, Clerk session JWTs, anonymous (PLAN §9).
 import { isTopic, isTopicPattern, TOPIC_WILDCARD_RE, topicPatternMatches, TRANSPORTS, type Transport } from "@subetha/sdk/protocol";
-import { isOrgAdminRole, orgContext, verifyClerkJwt } from "./clerk.ts";
-import { fromJwt, introspect, introspectionConfigured, oauthPrincipal } from "./oauth.ts";
+import "./clerk.ts";
+import { getSignInProvider } from "./signin-provider.ts";
+import { fromSession, introspect, introspectionConfigured, oauthPrincipal } from "./oauth.ts";
 import { authenticateDevice } from "./devices.ts";
 import { authenticateDba } from "./dba.ts";
 import { authenticateConnector } from "./connector.ts";
@@ -119,14 +120,19 @@ export async function authenticate(req: Request, env: Env): Promise<Principal> {
     };
   }
   if (cred.startsWith("eyJ")) {
-    const claims = await verifyClerkJwt(cred, env);
-    if (!claims) throw new ApiError("unauthorized", "invalid session");
-    const oauth = fromJwt(claims);
+    const provider = getSignInProvider(env);
+    const session = await provider.verifySession(cred, env);
+    if (!session) throw new ApiError("unauthorized", "invalid session");
+    const oauth = fromSession(session);
     if (oauth) return await oauthPrincipal(env, oauth, new URL(req.url).origin);
-    const { orgId, orgRole } = orgContext(claims);
-    const clerkId = orgId ?? claims.sub;
+    const clerkId = session.orgId ?? session.subject;
     const row = await env.DB.prepare("SELECT id FROM accounts WHERE clerk_id = ?").bind(clerkId).first<{ id: string }>();
-    return { kind: "user", accountId: row?.id ?? null, clerkId, ...(orgId ? { orgId, orgRole } : {}) };
+    return {
+      kind: "user",
+      accountId: row?.id ?? null,
+      clerkId,
+      ...(session.orgId ? { orgId: session.orgId, orgRole: session.orgRole, orgAdmin: provider.isOrgAdminRole(session.orgRole) } : {}),
+    };
   }
   // Anything else may be an opaque OAuth access token from the authorization server.
   if (introspectionConfigured(env) && /^[\x21-\x7e]{16,4096}$/.test(cred)) {
@@ -229,7 +235,7 @@ export function requireAdmin(p: Principal): string {
   const id = requireAccount(p);
   if (p.kind === "device") throw new ApiError("forbidden", "devices can publish and subscribe but not manage the account");
   if (p.kind === "token" && !scopeAllows(p.scopes, "admin")) throw new ApiError("forbidden", "token lacks admin scope");
-  if (p.kind === "user" && p.orgId && !isOrgAdminRole(p.orgRole)) throw new ApiError("forbidden", "organization admin role required");
+  if (p.kind === "user" && p.orgId && !p.orgAdmin) throw new ApiError("forbidden", "organization admin role required");
   return id;
 }
 
@@ -238,7 +244,7 @@ export function requireTopics(p: Principal): string {
   const id = requireAccount(p);
   if (p.kind === "device") throw new ApiError("forbidden", "devices can publish and subscribe but not manage topics");
   if (p.kind === "token" && !scopeAllows(p.scopes, "admin") && !scopeAllows(p.scopes, "topics")) throw new ApiError("forbidden", "token lacks topics or admin scope");
-  if (p.kind === "user" && p.orgId && !isOrgAdminRole(p.orgRole)) throw new ApiError("forbidden", "organization admin role required");
+  if (p.kind === "user" && p.orgId && !p.orgAdmin) throw new ApiError("forbidden", "organization admin role required");
   return id;
 }
 

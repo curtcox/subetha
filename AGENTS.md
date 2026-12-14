@@ -69,8 +69,6 @@ this repository; rules not yet checked are listed separately. Remove an entry wh
 - **§4.2.2a** Since the move to tally there is no top-up fee, and the $55.65 of monthly fixed costs
   (`pricing/fixed-costs.yaml`) are covered by SKU margins (`pricing/src/generate.ts`). Plan: recover
   them through tally's top-up fee once it exists, and take them out of the per-action margin. Task: `^fixed-costs`.
-- **§3.3.2** Clerk (`clerk.ts`, `clerk-link.ts`) is not behind an adapter, although delivery
-  senders are pluggable. Plan: add a sign-in-provider adapter. Task: `^clerk-adapter`.
 - **§11.4** Topic transforms (summarize, translate, classify) apply model output to every message
   once they are set up, and `classify` can raise priority, which can trigger paid escalation. Plan:
   owner to decide whether setup counts as the explicit action; if so, keep this entry as a

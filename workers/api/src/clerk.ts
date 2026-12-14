@@ -1,6 +1,9 @@
-// Clerk session JWT verification (RS256 via JWKS) and Svix webhook verification using WebCrypto.
+// Clerk sign-in provider adapter (signin-provider.ts): RS256 session JWT verification via JWKS
+// and Svix lifecycle webhook verification using WebCrypto.
 import { base64urlDecode, utf8 } from "@subetha/sdk/protocol";
 import { b64urlJson, timingSafeEqual } from "./crypto.ts";
+import { ApiError } from "./errors.ts";
+import { registerSignInProvider, type SignInProvider, type SignInWebhookEvent, type VerifiedSession } from "./signin-provider.ts";
 import type { Env } from "./types.ts";
 
 interface Jwk { kid: string; kty: string; n: string; e: string; alg?: string }
@@ -115,3 +118,54 @@ export async function verifyClerkWebhook(
   const sigs = signature.split(/\s+/).filter((s) => s.startsWith("v1,")).map((s) => s.slice(3));
   return sigs.some((s) => timingSafeEqual(s, expected));
 }
+
+export const clerkSignInProvider: SignInProvider = {
+  name: "clerk",
+  isConfigured: (env) => !!env.CLERK_ISSUER,
+  async verifySession(token, env, nowSec): Promise<VerifiedSession | null> {
+    const claims = await verifyClerkJwt(token, env, nowSec);
+    if (!claims) return null;
+    const { orgId, orgRole } = orgContext(claims);
+    return {
+      subject: claims.sub,
+      ...(orgId ? { orgId } : {}),
+      ...(orgRole ? { orgRole } : {}),
+      ...(claims.email ? { email: claims.email } : {}),
+      ...(isOAuthAccessToken(claims) ? { oauth: { clientId: claims.client_id ?? claims.azp ?? "unknown", aud: claims.aud, exp: claims.exp } } : {}),
+    };
+  },
+  isOrgAdminRole,
+  async parseWebhook(req, env, nowSec): Promise<SignInWebhookEvent> {
+    if (!env.CLERK_WEBHOOK_SECRET) throw new ApiError("provider_unavailable");
+    const payload = await req.text();
+    const svixId = req.headers.get("svix-id") ?? null;
+    const ok = await verifyClerkWebhook(
+      payload,
+      { id: svixId, timestamp: req.headers.get("svix-timestamp") ?? null, signature: req.headers.get("svix-signature") ?? null },
+      env.CLERK_WEBHOOK_SECRET,
+      nowSec,
+    );
+    if (!ok || !svixId) throw new ApiError("unauthorized", "bad Clerk signature");
+    let evt: { type?: string; data?: Record<string, unknown> };
+    try {
+      evt = JSON.parse(payload) as { type?: string; data?: Record<string, unknown> };
+    } catch {
+      throw new ApiError("bad_request", "invalid Clerk webhook JSON");
+    }
+    const data = evt.data ?? {};
+    const subject = typeof data.id === "string" ? data.id : null;
+    if (!subject) return { kind: "ignored", eventId: svixId };
+    if (evt.type === "user.updated") {
+      const emails = Array.isArray(data.email_addresses) ? (data.email_addresses as { id?: string; email_address?: string }[]) : [];
+      const primaryId = typeof data.primary_email_address_id === "string" ? data.primary_email_address_id : null;
+      const primary = (primaryId ? emails.find((e) => e.id === primaryId) : emails[0])?.email_address ?? null;
+      return primary ? { kind: "email_updated", eventId: svixId, subject, email: primary } : { kind: "ignored", eventId: svixId };
+    }
+    if (evt.type === "user.deleted" || evt.type === "organization.deleted") {
+      return { kind: "deleted", eventId: svixId, subject, rawType: evt.type };
+    }
+    return { kind: "ignored", eventId: svixId };
+  },
+};
+
+registerSignInProvider(clerkSignInProvider);

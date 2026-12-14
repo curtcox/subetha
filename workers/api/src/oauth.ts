@@ -11,7 +11,7 @@
 // more than publish + subscribe on the user's account, under a per-client daily spend cap
 // (accounts.oauth_daily_cap_micros; default $1, 0 turns OAuth access off). Managing the account
 // (tokens, endpoints, billing) still needs a session or an admin API token.
-import { isOAuthAccessToken, orgContext, type ClerkClaims } from "./clerk.ts";
+import type { VerifiedSession } from "./signin-provider.ts";
 import { sha256Hex } from "./crypto.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, Principal } from "./types.ts";
@@ -44,10 +44,9 @@ export function audienceOk(env: Env, aud: string | string[] | undefined, request
   return list.some((a) => ours.includes(a));
 }
 
-export function fromJwt(claims: ClerkClaims): OAuthToken | null {
-  if (!isOAuthAccessToken(claims)) return null;
-  const { orgId } = orgContext(claims);
-  return { sub: claims.sub, client_id: claims.client_id ?? claims.azp ?? "unknown", ...(orgId ? { org_id: orgId } : {}), aud: claims.aud, exp: claims.exp };
+export function fromSession(s: VerifiedSession): OAuthToken | null {
+  if (!s.oauth) return null;
+  return { sub: s.subject, client_id: s.oauth.clientId, ...(s.orgId ? { org_id: s.orgId } : {}), aud: s.oauth.aud, exp: s.oauth.exp };
 }
 
 export function introspectionConfigured(env: Env): boolean {

@@ -131,7 +131,8 @@ its deviation from AGENTS.md in the same commit.
 - [x] Publish the browser SDK at immutable `/sdk/vX.Y.Z/sdk.js` paths with integrity hashes ^sdk-versions who:claude done:2026-12-13
   §8.3.2. Today it is the mutable `https://subetha.us/sdk.js`, without SRI.
   immutable /sdk/vX.Y.Z/{sdk,edge}.js + /sdk/manifest.json with SHA-384 SRI, immutable/CORS Worker headers, console embed & docs; §8.3.2 deviation removed
-- [/] Put Clerk behind a sign-in-provider adapter ^clerk-adapter who:claude
+- [x] Put Clerk behind a sign-in-provider adapter ^clerk-adapter who:claude done:2026-12-13
   §3.3.2. `clerk.ts`, `clerk-link.ts`.
+  pluggable SignInProvider adapter (signin-provider.ts) with Clerk registered by default; auth, clerk-link, oauth, and webhooks use it; §3.3.2 deviation removed
 - [ ] Decide whether setting up a topic transform counts as the explicit action ^transform-consent needs:decide who:curt
   §11.4. If so, keep the deviation as permanent.
