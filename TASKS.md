@@ -118,8 +118,9 @@ its deviation from AGENTS.md in the same commit.
   §4.2.2. 100 of 147 SKU-tier pairs are above 50% on kept revenue.
   - [x] CI warning above the ceiling who:claude done:2026-12-13
     ceilingWarnings() in pricing/src/generate.ts + GitHub Actions ::warning:: annotation in pricing/src/cli.ts (run by CI pnpm pricing), supporting per-SKU ceiling_reason in costs.yaml
-- [/] Reserve device and endpoint rent in advance, or bill it from usage inside a hold ^rent-ahead who:claude
+- [x] Reserve device and endpoint rent in advance, or bill it from usage inside a hold ^rent-ahead who:claude done:2026-12-13
   §4.1.3. Rent is billed weekly in arrears (`workers/api/src/cron.ts` `meterRent`).
+  per-period advance rent holds via Ledger.ensureReservation + AccountDO.{ensureRentHold,settleRentHold,releaseRentHold} in cron.ts and dba-rent.ts; settles exact days and releases unused holds, freezes unfunded accounts immediately; 59/59 rent/freeze tests pass; §4.1.3 deviation removed
 - [x] Self-serve `GET /v1/export` for the whole account; fix the privacy draft's export and retention text ^account-export who:claude done:2026-12-13
   §3.1.1, §10.4.
   free self-serve GET /v1/export (redacting secrets) + TopicDO.exportMessages + console Export my data button + SDK exportAccount() + OpenAPI + fixed docs/legal/privacy.md; §3.1.1, §10.4 deviation removed

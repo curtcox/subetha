@@ -74,22 +74,25 @@ export async function refreshVolumeTiers(env: Env, now: number) {
 }
 
 /**
- * Rent for enrolled devices and verified endpoints, billed in arrears once a rent period (weekly by
- * default, rent-period.ts) for the days each existed since the account's last bill. A
- * devicebasedauth.org device and the signing key it attached are one device. Freeze grace checks
- * still run daily.
+ * Rent for enrolled devices and verified endpoints, reserved in advance for each rent period
+ * (weekly by default, rent-period.ts; PRINCIPLES.md §4.1.3) and settled at period end for the
+ * exact days each existed, releasing unused holds back to available. A devicebasedauth.org device
+ * and the signing key it attached are one device. Freeze grace checks still run daily.
  */
 export async function meterRent(env: Env, now: number) {
   const day = new Date(now).toISOString().slice(0, 10);
   const period = rentPeriodDays(env);
   const delegated = await meterDbaRent(env, now);
+  const HOLD_REF = "rent_hold:acct";
   const { results } = await env.DB.prepare(
     `SELECT a.id, a.email, a.frozen_since, a.topups_12mo_micros, a.rent_billed_through,
       EXISTS (SELECT 1 FROM devices d WHERE d.account_id = a.id AND d.revoked_at IS NULL AND d.dba_device IS NULL AND d.dba_credential IS NULL) AS devices,
       EXISTS (SELECT 1 FROM endpoints e WHERE e.account_id = a.id AND e.verified_at IS NOT NULL AND e.owner_device IS NULL) AS endpoints
      FROM accounts a`).all<{ id: string; email: string | null; frozen_since: number | null; topups_12mo_micros: number; rent_billed_through: number | null; devices: number; endpoints: number }>();
   for (const a of results) {
-    if (!a.devices && !a.endpoints && !delegated.has(a.id)) {
+    const hasOwn = !!(a.devices || a.endpoints);
+    if (!hasOwn && !delegated.has(a.id)) {
+      await accountStub(env, a.id).releaseRentHold(HOLD_REF);
       if (a.frozen_since) {
         await env.DB.prepare("UPDATE accounts SET frozen_since = NULL WHERE id = ?").bind(a.id).run();
         await invalidateAccount(env, a.id);
@@ -101,24 +104,44 @@ export async function meterRent(env: Env, now: number) {
     if (a.rent_billed_through === null) await env.DB.prepare("UPDATE accounts SET rent_billed_through = ? WHERE id = ? AND rent_billed_through IS NULL").bind(since, a.id).run();
     const due = daysDue(since, now);
     const failure = delegated.get(a.id)?.failure;
-    // Between bills nothing is charged; a frozen account still runs its grace checks below.
-    if (!failure && due < period && !a.frozen_since) continue;
-    let r: { ok: boolean } | NonNullable<typeof failure> = failure ?? { ok: false };
+    let r: { ok: boolean } | NonNullable<typeof failure> = failure ?? { ok: true };
     let devices = 0, endpoints = 0, devNanos = 0, epNanos = 0, micros = 0;
-    if (!failure && due >= period) {
-      const units = await env.DB.prepare(`SELECT
-        (SELECT COALESCE(SUM(${unitDaysSql("d.created_at")}), 0) FROM devices d WHERE d.account_id = ?4 AND d.revoked_at IS NULL AND d.dba_device IS NULL AND d.dba_credential IS NULL) AS devices,
-        (SELECT COALESCE(SUM(${unitDaysSql("e.verified_at")}), 0) FROM endpoints e WHERE e.account_id = ?4 AND e.verified_at IS NOT NULL AND e.owner_device IS NULL) AS endpoints`).bind(due, now, since, a.id).first<{ devices: number; endpoints: number }>();
-      devices = units?.devices ?? 0; endpoints = units?.endpoints ?? 0;
-      devNanos = rentNanos(PRICES, "device_day", devices, tier);
-      epNanos = rentNanos(PRICES, "endpoint_day", endpoints, tier);
-      micros = Math.ceil((devNanos + epNanos) / 1000);
-      // Rent bypasses user pause and spend caps (checking balance only) so funded paused accounts aren't frozen/deleted.
-      r = micros ? await accountStub(env, a.id).charge(micros, `rent:${day}`, null, {}, true, "sku=rent", true) : { ok: true };
-      if (r.ok) await env.DB.prepare("UPDATE accounts SET rent_billed_through = ? WHERE id = ?").bind(now, a.id).run();
-    } else if (!failure) {
-      // Frozen between bills: unpaid rent keeps accruing until the next bill; continue the grace policy.
-      r = { ok: false };
+    if (!failure && hasOwn) {
+      if (period === 1 && due < 1) {
+        if (!a.frozen_since) continue;
+        r = { ok: false };
+      } else {
+        const units = await env.DB.prepare(`SELECT
+          (SELECT COALESCE(SUM(${unitDaysSql("d.created_at")}), 0) FROM devices d WHERE d.account_id = ?4 AND d.revoked_at IS NULL AND d.dba_device IS NULL AND d.dba_credential IS NULL) AS devices,
+          (SELECT COUNT(*) FROM devices d WHERE d.account_id = ?4 AND d.revoked_at IS NULL AND d.dba_device IS NULL AND d.dba_credential IS NULL) AS active_devices,
+          (SELECT COALESCE(SUM(${unitDaysSql("e.verified_at")}), 0) FROM endpoints e WHERE e.account_id = ?4 AND e.verified_at IS NOT NULL AND e.owner_device IS NULL) AS endpoints,
+          (SELECT COUNT(*) FROM endpoints e WHERE e.account_id = ?4 AND e.verified_at IS NOT NULL AND e.owner_device IS NULL) AS active_endpoints`).bind(Math.max(1, due), now, since, a.id).first<{ devices: number; active_devices: number; endpoints: number; active_endpoints: number }>();
+        const activeDevs = units?.active_devices ?? 0;
+        const activeEps = units?.active_endpoints ?? 0;
+        if (due < period) {
+          const remaining = period - due;
+          const holdDevDays = (due > 0 ? (units?.devices ?? 0) : 0) + activeDevs * remaining;
+          const holdEpDays = (due > 0 ? (units?.endpoints ?? 0) : 0) + activeEps * remaining;
+          micros = Math.ceil((rentNanos(PRICES, "device_day", holdDevDays, tier) + rentNanos(PRICES, "endpoint_day", holdEpDays, tier)) / 1000);
+          r = micros ? await accountStub(env, a.id).ensureRentHold(micros, HOLD_REF, null, {}, "sku=rent") : { ok: true };
+        } else {
+          devices = units?.devices ?? 0; endpoints = units?.endpoints ?? 0;
+          devNanos = rentNanos(PRICES, "device_day", devices, tier);
+          epNanos = rentNanos(PRICES, "endpoint_day", endpoints, tier);
+          micros = Math.ceil((devNanos + epNanos) / 1000);
+          // Rent bypasses user pause and spend caps (checking balance only) so funded paused accounts aren't frozen/deleted.
+          r = micros ? await accountStub(env, a.id).settleRentHold(HOLD_REF, micros, `rent:${day}`, null, {}, "sku=rent") : { ok: true };
+          if (r.ok) {
+            await env.DB.prepare("UPDATE accounts SET rent_billed_through = ? WHERE id = ?").bind(now, a.id).run();
+            if (period > 1) {
+              const nextMicros = Math.ceil((rentNanos(PRICES, "device_day", activeDevs * period, tier) + rentNanos(PRICES, "endpoint_day", activeEps * period, tier)) / 1000);
+              if (nextMicros) r = await accountStub(env, a.id).ensureRentHold(nextMicros, HOLD_REF, null, {}, "sku=rent");
+            }
+          }
+        }
+      }
+    } else if (!failure && !hasOwn) {
+      await accountStub(env, a.id).releaseRentHold(HOLD_REF);
     }
     if (r.ok) {
       if (devices) emitMetric(env, { accountId: a.id, event: "rent", sku: "device_day", revenueMicros: Math.ceil(devNanos / 1000), units: devices });
@@ -140,6 +163,7 @@ export async function meterRent(env: Env, now: number) {
       await sendAccountNotice(env, a, "frozen", now, GRACE_DAYS);
       await stageSiteEvent(env, a.id, { type: "account.frozen", id: String(now), data: { reason: "rent_unpaid", grace_days: GRACE_DAYS } });
     } else if (now - a.frozen_since > GRACE_DAYS * 86_400_000) {
+      await accountStub(env, a.id).releaseRentHold(HOLD_REF);
       await deleteAccountAttachments(env, a.id);
       await dropAccountCredentials(env, a.id);
       await dropAccountVoiceCredentials(env, a.id, "cancelled");

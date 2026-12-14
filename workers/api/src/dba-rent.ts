@@ -16,8 +16,8 @@ type Device = { id: string; account_id: string; logical_id: string; created_at: 
 type Result = { failure?: Extract<ReserveResult, { ok: false }> };
 
 /**
- * Charge one logical device (an attached signing key is not another device) once a rent period, in
- * arrears, for the days it and its owned endpoints existed since its last bill (rent-period.ts).
+ * Reserves each logical delegated device's rent in advance per period (PRINCIPLES.md §4.1.3) and
+ * settles at period end for the exact days it and its owned endpoints existed (rent-period.ts).
  */
 export async function meterDbaRent(env: Env, now: number): Promise<Map<string, Result>> {
   const period = rentPeriodDays(env);
@@ -32,32 +32,62 @@ export async function meterDbaRent(env: Env, now: number): Promise<Map<string, R
   const out = new Map<string, Result>();
   const day = new Date(now).toISOString().slice(0, 10);
   for (const d of results) {
+    const holdRef = `rent_hold:dba:${d.logical_id}`;
     let stopped = !d.dba_credential || !d.dba_expires_at || d.dba_expires_at <= now || !d.dba_status_uri || d.dba_status_idx === null;
     const since = billedThrough(d.rent_billed_through, now);
     if (d.rent_billed_through === null) await env.DB.prepare("UPDATE devices SET rent_billed_through = ? WHERE account_id = ? AND COALESCE(dba_device, id) = ? AND rent_billed_through IS NULL").bind(since, d.account_id, d.logical_id).run();
     const due = daysDue(since, now);
-    // Not billing yet: the local expiry check above still stops lapsed approvals daily.
-    if (!stopped && due < period) { out.set(d.account_id, out.get(d.account_id) ?? {}); continue; }
+    if (!stopped && period === 1 && due < 1) { out.set(d.account_id, out.get(d.account_id) ?? {}); continue; }
     if (!stopped) {
-      // Do not charge a revoked approval. Provider outages leave records for the next daily
-      // attempt; they never authorize delivery or a new API operation here.
+      // Do not charge or reserve on a revoked approval. Provider outages leave records for the next
+      // daily attempt; they never authorize delivery or a new API operation here.
       try { stopped = await attachedCredentialRevoked(env, d.dba_status_uri!, d.dba_status_idx!); }
       catch { out.set(d.account_id, out.get(d.account_id) ?? {}); continue; }
     }
     if (!stopped) {
       const tier = tierFor(PRICES, d.topups_12mo_micros ?? 0);
-      const deviceDays = Math.min(due, Math.max(1, Math.ceil((now - Math.max(d.created_at, since)) / DAY_MS)));
-      const endpointDays = (await env.DB.prepare(`SELECT COALESCE(SUM(${unitDaysSql("e.verified_at")}), 0) AS n FROM endpoints e WHERE e.account_id = ?4 AND e.owner_device = ?5 AND e.verified_at IS NOT NULL`).bind(due, now, since, d.account_id, d.logical_id).first<{ n: number }>())?.n ?? 0;
-      const amount = Math.ceil((rentNanos(PRICES, "device_day", deviceDays, tier) + rentNanos(PRICES, "endpoint_day", endpointDays, tier)) / 1000);
-      const r = await accountStub(env, d.account_id).charge(amount, `rent:${day}:dba:${d.logical_id}`, `dba:${d.dba_credential}:${day.slice(0, 7)}`, { tokenTotal: d.dba_monthly_cap_micros }, true, "sku=rent;authority=dba", true);
-      if (r.ok) {
-        await env.DB.prepare("UPDATE devices SET rent_billed_through = ? WHERE account_id = ? AND COALESCE(dba_device, id) = ?").bind(now, d.account_id, d.logical_id).run();
-        out.set(d.account_id, out.get(d.account_id) ?? {}); continue;
+      const tokenId = `dba:${d.dba_credential}:${day.slice(0, 7)}`;
+      const caps = { tokenTotal: d.dba_monthly_cap_micros };
+      const meta = "sku=rent;authority=dba";
+      const epUnits = await env.DB.prepare(
+        `SELECT COALESCE(SUM(${unitDaysSql("e.verified_at")}), 0) AS accrued, COUNT(*) AS active
+         FROM endpoints e WHERE e.account_id = ?4 AND e.owner_device = ?5 AND e.verified_at IS NOT NULL`,
+      ).bind(Math.max(1, due), now, since, d.account_id, d.logical_id).first<{ accrued: number; active: number }>();
+      const epAccrued = epUnits?.accrued ?? 0;
+      const epActive = epUnits?.active ?? 0;
+
+      if (due < period) {
+        const remaining = period - due;
+        const devAccrued = due > 0 ? Math.min(due, Math.max(1, Math.ceil((now - Math.max(d.created_at, since)) / DAY_MS))) : 0;
+        const holdAmount = Math.ceil((rentNanos(PRICES, "device_day", devAccrued + remaining, tier) + rentNanos(PRICES, "endpoint_day", (due > 0 ? epAccrued : 0) + epActive * remaining, tier)) / 1000);
+        const r = await accountStub(env, d.account_id).ensureRentHold(holdAmount, holdRef, tokenId, caps, meta);
+        if (r.ok) { out.set(d.account_id, out.get(d.account_id) ?? {}); continue; }
+        if (r.code === "insufficient_balance") { out.set(d.account_id, { failure: r }); continue; }
+        stopped = true;
+      } else {
+        const deviceDays = Math.min(due, Math.max(1, Math.ceil((now - Math.max(d.created_at, since)) / DAY_MS)));
+        const amount = Math.ceil((rentNanos(PRICES, "device_day", deviceDays, tier) + rentNanos(PRICES, "endpoint_day", epAccrued, tier)) / 1000);
+        const r = await accountStub(env, d.account_id).settleRentHold(holdRef, amount, `rent:${day}:dba:${d.logical_id}`, tokenId, caps, meta);
+        if (r.ok) {
+          await env.DB.prepare("UPDATE devices SET rent_billed_through = ? WHERE account_id = ? AND COALESCE(dba_device, id) = ?").bind(now, d.account_id, d.logical_id).run();
+          if (period > 1) {
+            const nextHold = Math.ceil((rentNanos(PRICES, "device_day", period, tier) + rentNanos(PRICES, "endpoint_day", epActive * period, tier)) / 1000);
+            const next = await accountStub(env, d.account_id).ensureRentHold(nextHold, holdRef, tokenId, caps, meta);
+            if (!next.ok) {
+              if (next.code === "insufficient_balance") { out.set(d.account_id, { failure: next }); continue; }
+              stopped = true;
+            }
+          }
+          if (!stopped) { out.set(d.account_id, out.get(d.account_id) ?? {}); continue; }
+        } else if (r.code === "insufficient_balance") {
+          out.set(d.account_id, { failure: r }); continue;
+        } else {
+          stopped = true;
+        }
       }
-      if (r.code === "insufficient_balance") { out.set(d.account_id, { failure: r }); continue; }
-      stopped = true;
     }
     if (stopped) {
+      await accountStub(env, d.account_id).releaseRentHold(holdRef);
       // A grant's exhausted cap must not freeze unrelated owner resources. Revoking these local
       // rows stops their storage rent and requires a newly issued approval before they return.
       const keys = await env.DB.prepare("SELECT id FROM devices WHERE account_id = ? AND COALESCE(dba_device, id) = ? AND revoked_at IS NULL").bind(d.account_id, d.logical_id).all<{ id: string }>();

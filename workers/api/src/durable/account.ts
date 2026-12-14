@@ -366,6 +366,53 @@ export class AccountDO extends DurableObject<Env> {
     return out;
   }
 
+  /**
+   * Reserves (or tops up) an advance rent hold for the current billing period (PRINCIPLES.md §4.1.3).
+   * Bypasses account pause/caps like rent charges so funded paused accounts are never frozen.
+   */
+  async ensureRentHold(amount: number, holdRef: string, tokenId: string | null, caps: Caps, meta?: string): Promise<ReserveResult> {
+    if (amount <= 0) return { ok: true, available: await this.spendable() };
+    const cur = this.store.getReservation(holdRef);
+    const delta = Math.max(0, amount - (cur?.amount ?? 0));
+    if (delta === 0) return { ok: true, available: await this.spendable(), duplicate: true };
+    if (!(await this.fund(delta))) return this.insufficient(delta);
+    const r = this.tx(() => this.ledger.ensureReservation(amount, holdRef, { tokenId, caps, meta }));
+    if (!r.ok) {
+      await this.drain();
+      return r;
+    }
+    const available = await this.spendable();
+    await this.watchLow(available);
+    return { ...r, available };
+  }
+
+  /**
+   * Settles a period's rent out of its advance hold (releasing any unused remainder back to
+   * available), or charges directly when no prior hold exists. Idempotent by `chargeRef`.
+   */
+  async settleRentHold(holdRef: string, actual: number, chargeRef: string, tokenId: string | null, caps: Caps, meta?: string): Promise<ReserveResult> {
+    if (this.store.hasRef(`charge:${chargeRef}`)) return { ok: true, available: await this.spendable(), duplicate: true };
+    const cur = this.store.getReservation(holdRef);
+    if (!cur) return actual ? this.charge(actual, chargeRef, tokenId, caps, true, meta, true) : { ok: true, available: await this.spendable() };
+    if (actual > cur.amount) {
+      const topped = await this.ensureRentHold(actual, holdRef, tokenId, caps, meta);
+      if (!topped.ok) return topped;
+    }
+    const out = this.tx(() => {
+      const res = this.ledger.settle(holdRef, actual);
+      this.store.addRef(`charge:${chargeRef}`);
+      return res;
+    });
+    if (out.released > 0) await this.drain();
+    const available = await this.spendable();
+    await this.watchLow(available);
+    return { ok: true, available };
+  }
+
+  async releaseRentHold(holdRef: string): Promise<number> {
+    return this.release(holdRef);
+  }
+
   async lease(min: number, max: number, ref: string): Promise<{ granted: number; shortfall?: number; reason?: "paused" | "account_daily" | "account_monthly" | "insufficient_balance" }> {
     const c = await this.getControls();
     if (c.paused) return { granted: 0, shortfall: min, reason: "paused" };
@@ -487,7 +534,7 @@ export class AccountDO extends DurableObject<Env> {
   }
 }
 
-export type AccountRpc = Pick<AccountDO, "summary" | "usage" | "balance" | "preTally" | "payerChanged" | "charge" | "reserve" | "settle" | "release" | "lease" | "returnLease" | "adjust" | "entries" | "setAccountId" | "trackTokenSpend" | "refundTokenSpend" | "setControls" | "claimNonce">;
+export type AccountRpc = Pick<AccountDO, "summary" | "usage" | "balance" | "preTally" | "payerChanged" | "charge" | "reserve" | "settle" | "release" | "ensureRentHold" | "settleRentHold" | "releaseRentHold" | "lease" | "returnLease" | "adjust" | "entries" | "setAccountId" | "trackTokenSpend" | "refundTokenSpend" | "setControls" | "claimNonce">;
 
 export function accountStub(env: Env, accountId: string): AccountRpc {
   return env.ACCOUNT.get(env.ACCOUNT.idFromName(accountId)) as unknown as AccountRpc;

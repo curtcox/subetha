@@ -1,6 +1,7 @@
-// Rent billing period (device-based-auth B11 J5 pricing audit). A ledger charge writes ~14 rows
-// (~14 µ$), more than a device-day's rent, so rent is billed in arrears once a period (default 7
-// days, RENT_PERIOD_DAYS) for exactly the days each device or endpoint existed since the last bill.
+// Rent billing period (device-based-auth B11 J5 pricing audit; PRINCIPLES.md §4.1.3).
+// A ledger charge writes ~14 rows (~14 µ$), more than a device-day's rent, so rent is reserved in
+// advance for each period (default 7 days, RENT_PERIOD_DAYS) and settled at period end for the
+// exact days each device or endpoint existed, releasing any unused hold back to available.
 import type { Env } from "./types.ts";
 
 export const DAY_MS = 86_400_000;

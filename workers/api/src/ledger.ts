@@ -118,6 +118,46 @@ export class Ledger {
     return { ok: true, available: this.available };
   }
 
+  /**
+   * Ensures at least `amount` is reserved under `ref`, topping up an existing reservation if
+   * needed (used for per-period advance rent holds; PRINCIPLES.md §4.1.3).
+   */
+  ensureReservation(amount: number, ref: string, opts: { tokenId?: string | null; caps?: Caps; meta?: string } = {}): ReserveResult {
+    assertAmount(amount);
+    const cur = this.s.getReservation(ref);
+    if (!cur) return amount === 0 ? { ok: true, available: this.available } : this.reserve(amount, ref, opts);
+    if (cur.amount >= amount) return { ok: true, available: this.available, duplicate: true };
+    const delta = amount - cur.amount;
+    const { tokenId = cur.tokenId, caps = {}, meta } = opts;
+    const today = day(this.now());
+    if (tokenId) {
+      if (caps.tokenDaily != null) {
+        const spent = this.s.getSpend(`t:${tokenId}`, today);
+        if (spent + delta > caps.tokenDaily) return { ok: false, code: "spend_cap_exceeded", cap: "token_daily", remaining: Math.max(0, caps.tokenDaily - spent) };
+      }
+      if (caps.tokenTotal != null) {
+        const spent = this.s.getSpend(`t:${tokenId}`, "total");
+        if (spent + delta > caps.tokenTotal) return { ok: false, code: "spend_cap_exceeded", cap: "token_total", remaining: Math.max(0, caps.tokenTotal - spent) };
+      }
+    }
+    if (caps.accountDaily != null) {
+      const spent = this.s.getSpend("a", today);
+      if (spent + delta > caps.accountDaily) return { ok: false, code: "spend_cap_exceeded", cap: "account_daily", remaining: Math.max(0, caps.accountDaily - spent) };
+    }
+    if (caps.accountMonthly != null) {
+      const spent = this.s.getSpend("a", month(this.now()));
+      if (spent + delta > caps.accountMonthly) return { ok: false, code: "spend_cap_exceeded", cap: "account_monthly", remaining: Math.max(0, caps.accountMonthly - spent) };
+    }
+    const avail = this.available;
+    if (delta > avail) return { ok: false, code: "insufficient_balance", shortfall: delta - avail, available: avail };
+    this.s.setAvailable(avail - delta);
+    this.s.setReserved(this.reserved + delta);
+    this.s.putReservation({ ref, amount, tokenId, time: cur.time });
+    this.addSpend(tokenId, delta);
+    this.entry("reserve", -delta, ref, meta);
+    return { ok: true, available: this.available };
+  }
+
   private addSpend(tokenId: string | null, delta: number) {
     const now = this.now();
     const today = day(now);

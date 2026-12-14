@@ -52,9 +52,6 @@ this repository; rules not yet checked are listed separately. Remove an entry wh
   about 87% and `publish` at about 73%). None is listed with a reason, and CI does not warn above the
   ceiling. Plan: add a CI warning and a list of SKUs over the ceiling with reasons, and lower markups
   or `floor_usd` additions. Task: `^sku-ceiling`.
-- **§4.1.3** Device and endpoint rent is "billed weekly in arrears", with no reservation
-  (`workers/api/src/cron.ts` `meterRent`). Plan: reserve rent per period in advance, or bill it
-  from usage inside a hold (§4.1.7). Task: `^rent-ahead`.
 - **§4.3.1, §4.3.3, §4.3.4, §4.3.5** There is no loss budget and no Cloudflare spending cap or
   billing alert; circuit breakers cover telephony only. There is also no reserve target, no
   published books and no review log. Plan: state the budget, document caps and alerts, and add a
