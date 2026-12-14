@@ -15,7 +15,16 @@ fixed to `BASE_URL` (so staging signs as https://staging.subetha.us) and a fresh
 The optional Worker secret `SITE_EVENT_KEYS` is a JSON array of at most four entries
 `{ "kid": "subetha-events-1", "jwk": <P-256 private JWK> }`, uploaded by the deploy workflow from
 the GitHub secret of the same name when present (absent leaves the installed secret unchanged).
-Generate an independent key per environment. Never reuse DBA's issuer key, VAPID or APNs keys,
+Generate an independent key per environment, for example straight into the GitHub environment
+secret, so the private key never reaches disk or a terminal:
+
+```bash
+node workers/api/scripts/generate-site-event-keys.mjs | gh secret set SITE_EVENT_KEYS --env production --repo curtcox/subetha
+```
+
+(`--env staging --kid subetha-staging-events-1` for staging.) GitHub secrets can't be read back,
+so a rotation that keeps the old key as retired needs a copy saved elsewhere; running the command
+again instead replaces the key, and events signed with the old one stop verifying. Never reuse DBA's issuer key, VAPID or APNs keys,
 or another site's key; never commit or log it.
 
 The first entry that is neither `retired` nor `withdrawn` signs. Retired entries stay in the JWKS

@@ -27,6 +27,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     - [x] Staging escalation E2E runner script and tests ^escalation-e2e-harness who:claude done:2026-12-14
       Added scripts/escalation-e2e.mjs exercising dry-run + X-Deadline pruning, idempotent early-ack cancellation, unacknowledged exhaustion + dead-lettering, and X-Expires cancellation via self-contained topic-forwarding endpoints with automatic cleanup. Verified: sdk/js/test/escalation-e2e.test.ts (4/4) and tsc.
     - [ ] Run escalation E2E script against staging and record results ^escalation-e2e-staging who:curt needs:ops after:escalation-e2e-harness
+  - [ ] Turn on subetha's site events in production (DBA joined accounts J7) ^site-events-live who:curt needs:secrets,ops #external
+    node workers/api/scripts/generate-site-event-keys.mjs | gh secret set SITE_EVENT_KEYS --env production --repo curtcox/subetha; set DBA_EVENTS_KEY (DBA key, scope events:issue, subetha.us audience); deploy with a v* tag; DBA operator sets the subetha.us audience revocation_webhook; check https://subetha.us/.well-known/jwks.json has a key, then one consented event end to end. workers/api/docs/site-events.md
 - [/] Web Push, FCM, APNs (operator and BYO credentials) ^push
   Code done; Web Push keys live in staging and production. Steps: [PUSH_PLAN.md](PUSH_PLAN.md).
   - [ ] Web Push checks on real devices (PUSH_PLAN.md step 1, items 5–6) ^push-devices needs:ops who:curt

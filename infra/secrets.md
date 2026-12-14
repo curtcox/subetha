@@ -203,6 +203,13 @@ Chat's variables (`CHAT_LINK_UNFURL`, `CHAT_POLICY_TTL_S` and the abuse limits `
 `CHAT_BROAD_MENTIONS_PER_HOUR`, `CHAT_DMS_PER_DAY`, `CHAT_INVITES_PER_DAY`, `CHAT_OPEN_INVITES`) are
 described in [docs/chat-operations.md](../docs/chat-operations.md#configuration); all are optional.
 
+### Site events (devicebasedauth.org joined accounts)
+
+| Name | Where to get it |
+|---|---|
+| `SITE_EVENT_KEYS` | `node workers/api/scripts/generate-site-event-keys.mjs \| gh secret set SITE_EVENT_KEYS --env production --repo curtcox/subetha`, one keyring per environment ([site events](../workers/api/docs/site-events.md)). |
+| `DBA_EVENTS_KEY` | A devicebasedauth.org API key of the subetha.us audience owner with scope `events:issue`. |
+
 ## GitHub Actions secrets (not Worker secrets)
 
 | Name | Where | Notes |
