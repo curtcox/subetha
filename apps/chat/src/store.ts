@@ -1,12 +1,13 @@
 // App state (Preact signals) and the actions that change it. Components read the signals and
 // call the actions; nothing else talks to the relay.
 import { batch, computed, signal } from "@preact/signals";
-import { SubEtha, base64urlDecode, base64urlEncode, deviceKeyFromSeed, generateDeviceKey, type DeviceKey, type Envelope, type Subscription } from "@subetha/sdk";
+import { SubEtha, base64urlDecode, base64urlEncode, deviceKeyFromSeed, generateDeviceKey, subscribeWebPush, type DeviceKey, type Envelope, type Subscription } from "@subetha/sdk";
 import { ChatClient, ChatEncryption, decryptAttachment, deviceFingerprint, parseCommandLine, parseInviteLink, roomFingerprint, verifyKeyLog, type ChatInvite, type ChatInvitePreview, type ChatLaterItem, type ChatRole, type ChatChannel, type ChatCommand, type ChatCommandResult, type CommandArgsSchema, type EncryptedAttachmentMeta, type KeyLogEntry, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchAllPage, type ChatSearchPage, type ChatSearchResult, type ChatSearchSkipReason, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
 import type { Attachment } from "@subetha/sdk";
 import type { PreparedAttachment, UploadedFile } from "./media.ts";
 import { bumpReplies, merge, replace, upsert, viewOf as view } from "./messages.ts";
 import { firstMessageOnOrAfter, parseLocalDateMs, ulidFloorForDate } from "./list.ts";
+import { addOutboxItem, isNetworkError, loadOutbox, removeOutboxItem, saveOutbox, type OutboxItem } from "./outbox.ts";
 import { parseRoute, roomKey, roomTopic, routePath, sameRoom, withoutSearch, type Route, type SearchRoute } from "./route.ts";
 
 export const TOKEN_KEY = "subetha.token";
@@ -59,6 +60,18 @@ export const inboxTopic = signal<string | null>(null);
 export const threadFollowing = signal<boolean | null>(null);
 export const reminders = signal<ChatReminder[]>([]);
 export const laterItems = signal<ChatLaterItem[]>([]);
+export const online = signal(typeof navigator === "undefined" ? true : navigator.onLine);
+export const outbox = signal<OutboxItem[]>(loadOutbox());
+export const flushingOutbox = signal(false);
+
+function setOutbox(next: OutboxItem[]) {
+  outbox.value = next;
+  saveOutbox(next);
+}
+
+export function discardOutboxItem(id: string) {
+  setOutbox(removeOutboxItem(outbox.value, id));
+}
 /** Room/thread draft keys currently holding unsent text in localStorage. */
 function scanDraftKeys(): Set<string> {
   const out = new Set<string>();
@@ -387,12 +400,15 @@ async function settingsChanged(ws: string, r: ChatRoom) {
 
 export async function start() {
   addEventListener("popstate", () => void applyRoute(parseRoute(location.pathname, location.search)));
+  addEventListener("online", () => { online.value = true; void flushOutbox(); });
+  addEventListener("offline", () => { online.value = false; });
   try {
     if (token.value) await connect(token.value);
   } finally {
     booting.value = false;
   }
   await applyRoute(parseRoute(location.pathname, location.search));
+  if (online.value && outbox.value.length && chat) void flushOutbox();
 }
 
 async function connect(t: string): Promise<boolean> {
@@ -1133,12 +1149,27 @@ export async function send(text: string, o: { thread?: string; broadcast?: boole
     return runCommand(text.trim(), o.thread);
   }
   if (text.startsWith("//")) text = text.slice(1);
+  const queueOffline = () => {
+    setOutbox(addOutboxItem(outbox.value, {
+      ws: r.ws,
+      room: r.room,
+      text,
+      encrypted,
+      ...(o.thread ? { thread: o.thread } : {}),
+      ...(o.broadcast ? { broadcast: true } : {}),
+      ...(files ? { attachments: files as PreparedAttachment[] } : {}),
+    }));
+    say("Offline: message queued and will send when you reconnect.");
+    return true;
+  };
+  if (!online.value) return queueOffline();
   if (encrypted) {
     try {
       const env = await (await e2eeFor(r.ws)).post(r.room, text, { ...(o.thread ? { thread: o.thread } : {}), ...(o.broadcast ? { broadcast: true } : {}), ...(files ? { attachments: files } : {}) });
       void onLive(roomKey(r.ws, r.room), env);
       return true;
     } catch (e) {
+      if (isNetworkError(e, online.value)) return queueOffline();
       // Encryption was turned off while this room was open: nothing was sent; show the notice first.
       if (/isn't end-to-end encrypted/.test(e instanceof Error ? e.message : "")) {
         await settingsChanged(r.ws, r.room);
@@ -1157,6 +1188,7 @@ export async function send(text: string, o: { thread?: string; broadcast?: boole
     void onLive(roomKey(r.ws, r.room), env);
     return true;
   } catch (e) {
+    if (isNetworkError(e, online.value)) return queueOffline();
     // Encryption was turned on while this room was open: nothing was sent in the clear.
     if ((e as { code?: string }).code === "encryption_required") {
       await settingsChanged(r.ws, r.room);
@@ -1165,6 +1197,35 @@ export async function send(text: string, o: { thread?: string; broadcast?: boole
     }
     fail(e); return false;
   }
+}
+
+/** Replays queued offline messages in FIFO order once back online. */
+export async function flushOutbox(): Promise<number> {
+  if (flushingOutbox.value || !chat || !outbox.value.length || !online.value) return 0;
+  flushingOutbox.value = true;
+  let sent = 0;
+  try {
+    for (const item of [...outbox.value]) {
+      if (!online.value) break;
+      try {
+        const files = item.attachments?.length ? item.attachments : undefined;
+        const env = item.encrypted
+          ? await (await e2eeFor(item.ws)).post(item.room, item.text, { ...(item.thread ? { thread: item.thread } : {}), ...(item.broadcast ? { broadcast: true } : {}), ...(files ? { attachments: files } : {}) })
+          : await api().post(item.ws, item.room, item.text, { ...(item.thread ? { thread: item.thread } : {}), ...(item.broadcast ? { broadcast: true } : {}), ...(files ? { attachments: files } : {}) });
+        setOutbox(removeOutboxItem(outbox.value, item.id));
+        void onLive(roomKey(item.ws, item.room), env);
+        sent++;
+      } catch (e) {
+        if (isNetworkError(e, online.value)) break;
+        const msg = e instanceof Error ? e.message : String(e);
+        setOutbox(outbox.value.map((x) => (x.id === item.id ? { ...x, lastError: msg } : x)));
+      }
+    }
+    if (sent > 0) say(`Sent ${sent} queued ${sent === 1 ? "message" : "messages"}`);
+  } finally {
+    flushingOutbox.value = false;
+  }
+  return sent;
 }
 
 let ephemeralSeq = 0;
@@ -1579,6 +1640,68 @@ export async function routeInbox(endpointId: string, afterS: number, minPriority
 export async function unrouteInbox(id: string): Promise<boolean> {
   if (!se) return false;
   try { await se.deleteSubscription(id); return true; } catch (e) { fail(e); return false; }
+}
+
+/**
+ * Enables Web Push on this browser directly from inside SubEtha Chat: registers `/sw.js`,
+ * subscribes with the relay's VAPID key, creates the `webpush` endpoint, and routes the viewer's
+ * chat inbox topic to it.
+ */
+export async function enableBrowserPush(): Promise<{ ok: boolean; message: string }> {
+  const topic = inboxTopic.value;
+  if (!se || !topic) return { ok: false, message: "Open a workspace first." };
+  try {
+    const cfg = await fetch("/v1/config").then((r) => r.json()) as { vapid_public_key?: string };
+    if (!cfg.vapid_public_key) return { ok: false, message: "Web Push isn't configured on this server." };
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+      const ios = typeof navigator !== "undefined" && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+      const standalone = typeof navigator !== "undefined" && Boolean((navigator as { standalone?: boolean }).standalone);
+      return {
+        ok: false,
+        message: ios && !standalone
+          ? "On iPhone and iPad, add SubEtha Chat to the Home Screen (Share → Add to Home Screen), open it from there, and try again."
+          : "This browser doesn't support Web Push.",
+      };
+    }
+    if ((await Notification.requestPermission()) !== "granted") {
+      return { ok: false, message: "Notification permission was not granted." };
+    }
+    const reg = await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.ready;
+    const address = await subscribeWebPush(reg, cfg.vapid_public_key);
+    const existing = await se.listEndpoints();
+    const match = existing.endpoints.find((e) => e.kind === "webpush" && e.address === address);
+    const ep = match ?? await se.request<{ id: string }>("POST", "/v1/endpoints", {
+      kind: "webpush",
+      address,
+      name: `Chat (${navigator.userAgent.slice(0, 50)})`,
+    });
+    const epId = String(ep.id);
+    const subs = await se.listSubscriptions();
+    if (!subs.subscriptions.some((s) => s.topic === topic && String(s.endpoint_id) === epId)) {
+      await se.createSubscription({ topic, endpoint_id: epId, after_s: 0, min_priority: 4 });
+    }
+    say("Browser push enabled for this device");
+    return { ok: true, message: "Browser push is on for this device." };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    say(msg, true);
+    return { ok: false, message: msg };
+  }
+}
+
+/** Disables browser push routing for this workspace inbox (and unsubscribes PushManager if present). */
+export async function disableBrowserPush(routeId: string): Promise<boolean> {
+  const ok = await unrouteInbox(routeId);
+  if (ok) {
+    try {
+      const reg = typeof navigator !== "undefined" && "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration("/sw.js") : undefined;
+      const sub = await reg?.pushManager.getSubscription();
+      await sub?.unsubscribe();
+    } catch { /* best-effort browser unsubscribe */ }
+    say("Browser push turned off for this device");
+  }
+  return ok;
 }
 
 // ---------- integrations (spec/chat.md §9): feeds and webhooks ----------

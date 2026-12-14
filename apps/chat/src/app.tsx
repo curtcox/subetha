@@ -14,6 +14,7 @@ import { AloneInChannel, ChannelMembersPanel } from "./members.tsx";
 import { ChannelSettingsPanel, DocLink, EncryptionOffNotice, PrivacyBadge } from "./privacy.tsx";
 import { authorName, dayOf, groupsWith } from "./messages.ts";
 import { computeVirtualWindow, findNewMessagesIndex } from "./list.ts";
+import { outboxForRoom } from "./outbox.ts";
 import { routePath } from "./route.ts";
 import { addFilter, filterGroups, removeChip, searchChips } from "./search-filters.ts";
 import * as S from "./store.ts";
@@ -345,7 +346,9 @@ function RoomPane() {
       ) : (
         <>
           {ch?.private && ch.member_count <= 1 && <AloneInChannel label={title} />}
+          {!S.online.value && <div class="offline-banner" id="offlineBanner" role="status">Offline — messages you send are queued and will be sent automatically when you reconnect.</div>}
           <MessageList messages={r.messages} ctx={ctx} hasMore={r.hasMore} hasNewer={r.hasNewer} loading={r.loading} unreadMarker={r.unreadMarker} />
+          <OutboxQueue ws={r.ws} room={r.room} />
           <Ephemerals ctx={ctx} room={S.roomName(r.room)} />
           {S.encryptionTurnedOff.value ? (
             <EncryptionOffNotice off={S.encryptionTurnedOff.value} />
@@ -542,6 +545,28 @@ function MessageList(props: { messages: ChatMessage[]; ctx: RenderContext; hasMo
       })}
       {win.bottomPad > 0 && <div class="vpad" style={{ height: `${win.bottomPad}px` }} aria-hidden="true" />}
       {props.hasNewer && <div class="more"><button class="link" onClick={S.jumpToLatest}>Jump to the latest messages</button></div>}
+    </div>
+  );
+}
+
+/** Offline outbox entries waiting to be sent for the current room or thread (^chat-app-offline-push). */
+function OutboxQueue({ ws, room, thread }: { ws: string; room: Parameters<typeof outboxForRoom>[2]; thread?: string }) {
+  const list = outboxForRoom(S.outbox.value, ws, room, thread);
+  if (!list.length) return null;
+  return (
+    <div class="outbox-queue" role="region" aria-label="Queued offline messages">
+      {list.map((item) => (
+        <div key={item.id} class="outbox-item">
+          <div class="outbox-body">
+            <span class="small muted">{item.lastError ? `Failed to send (${item.lastError})` : S.online.value ? "Queued to send…" : "Queued offline"}</span>
+            <div>{item.text || "(attachment)"}</div>
+          </div>
+          <div class="row-actions">
+            <button type="button" class="secondary small" disabled={S.flushingOutbox.value || !S.online.value} onClick={() => void S.flushOutbox()}>Retry</button>
+            <button type="button" class="secondary small" aria-label="Discard queued message" onClick={() => S.discardOutboxItem(item.id)}>Discard</button>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -775,6 +800,7 @@ function ThreadPane() {
         <div class="replies-count muted small">{replies.length} {replies.length === 1 ? "reply" : "replies"}</div>
         {replies.map((m, i) => <Message key={m.id} m={m} ctx={ctx} compact={groupsWith(replies[i - 1], m)} inThread />)}
       </div>
+      {S.room.value && <OutboxQueue ws={S.room.value.ws} room={S.room.value.room} thread={t.root} />}
       {S.room.value && <Ephemerals ctx={ctx} room={S.roomName(S.room.value.room)} thread={t.root} />}
       {root && !root.deleted_at && (
         <Composer
@@ -879,6 +905,8 @@ const PRIORITIES: [number | "", string][] = [["", "everything"], [4, "mentions, 
 function NotificationsPanel() {
   const [data, setData] = useState<Awaited<ReturnType<typeof S.loadRouting>> | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushStatus, setPushStatus] = useState<string | null>(null);
   const [ep, setEp] = useState("");
   const [delay, setDelay] = useState(300);
   const [minp, setMinp] = useState<number | "">(4);
@@ -887,9 +915,28 @@ function NotificationsPanel() {
   const kindLabel = (k: string) => ({ sms: "SMS", voice: "Voice call", webpush: "Browser push", email: "Email", whatsapp: "WhatsApp", topic: "Forward to topic" } as Record<string, string>)[k] ?? k;
   const routed = new Set(data?.routes.map((r) => r.endpoint_id));
   const usable = data?.endpoints.filter((e) => e.verified && !routed.has(e.id)) ?? [];
+  const webpushRoute = data?.routes.find((r) => data.endpoints.find((e) => e.id === r.endpoint_id)?.kind === "webpush") ?? null;
   // SMS, calls and WhatsApp from chat need mechanism paid_escalation (workspace-wide here).
   const paid = S.wsPolicy.value?.mechanisms.find((m) => m.id === "paid_escalation");
   const phone = (k: string) => k === "sms" || k === "voice" || k === "whatsapp";
+  const togglePush = async () => {
+    setPushBusy(true);
+    setPushStatus(null);
+    try {
+      if (webpushRoute) {
+        if (await S.disableBrowserPush(webpushRoute.id)) {
+          setPushStatus("Browser push turned off for this device.");
+          void reload();
+        }
+      } else {
+        const res = await S.enableBrowserPush();
+        setPushStatus(res.message);
+        if (res.ok) void reload();
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  };
   return (
     <div class="panel" role="region" aria-label="Notification settings">
       <header class="room-head"><h2>Notifications</h2><span class="spacer" /><button class="icon" aria-label="Close" onClick={() => S.openPanel(null)}>✕</button></header>
@@ -899,6 +946,16 @@ function NotificationsPanel() {
           Send them on to your phone or browser: reading a message here stops anything still waiting.
           SMS and calls are paid from your own balance.
         </p>
+        <div class="card push-card">
+          <h3>Browser push on this device</h3>
+          <p class="small">Status: <b>{webpushRoute ? "Enabled" : "Off"}</b> — get desktop or mobile notifications for mentions, DMs, and reminders without leaving the app.</p>
+          <p>
+            <button type="button" class={webpushRoute ? "secondary small" : "small"} id="browserPushToggle" disabled={pushBusy} onClick={() => void togglePush()}>
+              {pushBusy ? "Working…" : webpushRoute ? "Turn off browser push" : "Turn on browser push"}
+            </button>
+          </p>
+          {pushStatus && <p class="small muted" role="status">{pushStatus}</p>}
+        </div>
         {paid && <PaidEscalation m={paid} />}
         {error ? <p class="error small">{error}. Endpoints are managed with a console session or an admin token: <a href="/console/">open the console</a>.</p> : data === undefined ? <p class="muted">Loading…</p> : (
           <>

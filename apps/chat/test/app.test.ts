@@ -5,6 +5,7 @@ import { emojiText, emojiView, searchEmoji, unknownShortcode } from "../src/emoj
 import { firstLink } from "../src/markdown.tsx";
 import { fitWithin, formatDuration, formatSize, kindOf, prepareAttachment, relayFile } from "../src/media.ts";
 import { computeVirtualWindow, findNewMessagesIndex, firstMessageOnOrAfter, parseLocalDateMs, ulidFloorForDate, ulidFloorForTime } from "../src/list.ts";
+import { addOutboxItem, isNetworkError, loadOutbox, outboxForRoom, removeOutboxItem, saveOutbox } from "../src/outbox.ts";
 import { bumpReplies, groupsWith, merge, replace, upsert, viewOf } from "../src/messages.ts";
 import { internalRoute, parseRoute, roomTopic, routePath, withoutSearch } from "../src/route.ts";
 import { addFilter, filterGroups, removeChip, searchChips } from "../src/search-filters.ts";
@@ -322,5 +323,32 @@ describe("formatting toolbar (^chat-app-compose)", () => {
     expect(applyFormat("one\ntwo", 0, 7, "list")).toEqual({ insert: "- one\n- two", selectFrom: 2, selectTo: 11 });
     expect(applyFormat("docs", 0, 4, "link")).toEqual({ insert: "[docs](https://)", selectFrom: 7, selectTo: 15 });
     expect(applyFormat("", 0, 0, "link")).toEqual({ insert: "[text](https://)", selectFrom: 1, selectTo: 5 });
+  });
+});
+
+describe("offline outbox (^chat-app-offline-push)", () => {
+  it("queues, filters by room/thread, persists, and removes items", () => {
+    const store = new Map<string, string>();
+    const mem = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+    };
+    let q = addOutboxItem([], { id: "o1", ws: "acme", room: { channel: "general" }, text: "hello offline", createdAt: 1 });
+    q = addOutboxItem(q, { id: "o2", ws: "acme", room: { channel: "general" }, thread: ID, text: "thread reply", createdAt: 2 });
+    q = addOutboxItem(q, { id: "o3", ws: "acme", room: { channel: "random" }, text: "other room", createdAt: 3 });
+    saveOutbox(q, mem);
+    const loaded = loadOutbox(mem);
+    expect(loaded.map((x) => x.id)).toEqual(["o1", "o2", "o3"]);
+    expect(outboxForRoom(loaded, "acme", { channel: "general" }).map((x) => x.id)).toEqual(["o1"]);
+    expect(outboxForRoom(loaded, "acme", { channel: "general" }, ID).map((x) => x.id)).toEqual(["o2"]);
+    expect(removeOutboxItem(loaded, "o1").map((x) => x.id)).toEqual(["o2", "o3"]);
+  });
+
+  it("distinguishes network/offline failures from HTTP API errors", () => {
+    expect(isNetworkError(new Error("anything"), false)).toBe(true);
+    expect(isNetworkError(new TypeError("Failed to fetch"), true)).toBe(true);
+    expect(isNetworkError(Object.assign(new Error("forbidden"), { status: 403 }), true)).toBe(false);
+    expect(isNetworkError(new Error("invalid message"), true)).toBe(false);
   });
 });

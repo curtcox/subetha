@@ -393,3 +393,9 @@ a.doc-link { font-size: 12px; }
 .fmt-italic { font-style: italic; }
 .fmt-strike { text-decoration: line-through; }
 .draft-dot { margin-left: 4px; font-size: 11px; color: var(--muted); }
+/* Offline outbox & browser push (^chat-app-offline-push) */
+.offline-banner { margin: 8px 16px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; background: var(--soft); }
+.outbox-queue { margin: 4px 16px 8px; display: flex; flex-direction: column; gap: 6px; }
+.outbox-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 8px; font-size: 13px; }
+.outbox-body { min-width: 0; overflow-wrap: anywhere; }
+.push-card { margin: 10px 0 14px; }
