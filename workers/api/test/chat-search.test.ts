@@ -582,4 +582,84 @@ describe("search everywhere, and export", () => {
     const eve = await bootstrap("exp1-eve", 5);
     expect((await call(eve.token, "GET", "/v1/chat/exp1/channels/general/export")).status).toBe(403);
   });
+
+  it("restores a workspace NDJSON export into a new workspace with channels, threads, attribution, and search", async () => {
+    const { owner, bob } = await workspace("exp2");
+    const root = await post(bob.token, "exp2", "channels/general", { message: "launch checklist" });
+    await post(owner.token, "exp2", "channels/general", { message: "step one done", thread: root.id });
+    expect((await call(owner.token, "POST", "/v1/chat/exp2/channels", { name: "ops" })).status).toBe(201);
+    await post(owner.token, "exp2", "channels/ops", { message: "alerts configured" });
+    const dm = (await call(owner.token, "POST", "/v1/chat/exp2/dms", { members: ["bob"] })).body;
+    await post(owner.token, "exp2", `dms/${dm.id}`, { message: "private dm" });
+
+    // Export the whole source workspace as NDJSON.
+    const exported = await SELF.fetch(`${BASE}/v1/chat/exp2/export`, { headers: auth(owner.token) });
+    expect(exported.status).toBe(200);
+    const ndjson = new TextDecoder().decode(await exported.arrayBuffer());
+
+    // Create a fresh target workspace (only has #general initially).
+    const destOwner = await bootstrap("exp2dest", 10);
+    expect((await call(destOwner.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);
+    const inv = await call(destOwner.token, "POST", "/v1/chat/exp2dest/invites", { max_uses: 2 });
+    const regularMember = await bootstrap("exp2dest-m", 2);
+    expect((await call(regularMember.token, "POST", "/v1/chat/exp2dest/join", { code: inv.body.code, handle: "member" })).status).toBe(201);
+
+    // Non-admins cannot restore an export.
+    const denied = await SELF.fetch(`${BASE}/v1/chat/exp2dest/import`, {
+      method: "POST",
+      headers: auth(regularMember.token, { "content-type": "application/x-ndjson" }),
+      body: ndjson,
+    });
+    expect(denied.status).toBe(403);
+
+    // Dry run reports channels and counts without mutating the workspace.
+    const dry = await SELF.fetch(`${BASE}/v1/chat/exp2dest/import?dry_run=1`, {
+      method: "POST",
+      headers: auth(destOwner.token, { "content-type": "application/x-ndjson" }),
+      body: ndjson,
+    });
+    expect(dry.status).toBe(200);
+    expect(await dry.json()).toMatchObject({
+      workspace: "exp2dest",
+      dry_run: true,
+      created_channels: ["ops"],
+      imported: 3,
+      threads_restored: 1,
+      skipped: { dms: 1 },
+    });
+    expect(((await call(destOwner.token, "GET", "/v1/chat/exp2dest/channels")).body.channels as Json[]).map((c) => c.name)).toEqual(["general"]);
+
+    // Actual restore creates #ops, restores posts & threads, preserves attribution, and skips DMs.
+    const restored = await SELF.fetch(`${BASE}/v1/chat/exp2dest/import`, {
+      method: "POST",
+      headers: auth(destOwner.token, { "content-type": "application/x-ndjson" }),
+      body: ndjson,
+    });
+    expect(restored.status).toBe(200);
+    expect(await restored.json()).toMatchObject({
+      workspace: "exp2dest",
+      dry_run: false,
+      created_channels: ["ops"],
+      imported: 3,
+      threads_restored: 1,
+      skipped: { dms: 1 },
+    });
+
+    const gen = ((await call(destOwner.token, "GET", "/v1/chat/exp2dest/channels/general/messages")).body.messages as Json[]).filter((m) => m.kind !== "system");
+    expect(gen).toHaveLength(1);
+    expect(gen[0]!.message).toContain("Imported from @bob");
+    expect(gen[0]!.message).toContain("launch checklist");
+    expect(gen[0]!.reply_count).toBe(1);
+    const threadReplies = (await call(destOwner.token, "GET", `/v1/chat/exp2dest/channels/general/messages?thread=${gen[0]!.id}`)).body.messages as Json[];
+    expect(threadReplies.some((m) => m.kind === "reply" && String(m.message).includes("step one done"))).toBe(true);
+
+    const opsMsgs = ((await call(destOwner.token, "GET", "/v1/chat/exp2dest/channels/ops/messages")).body.messages as Json[]).filter((m) => m.kind !== "system");
+    expect(opsMsgs).toHaveLength(1);
+    expect(opsMsgs[0]!.message).toContain("alerts configured");
+
+    // Restored messages are immediately indexed and searchable in the new workspace.
+    const found = await call(destOwner.token, "GET", "/v1/chat/exp2dest/search?q=checklist");
+    expect(found.status).toBe(200);
+    expect(found.body.results).toEqual([expect.objectContaining({ channel: "general" })]);
+  });
 });

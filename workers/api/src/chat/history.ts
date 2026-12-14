@@ -5,7 +5,8 @@
 // and merges the pages. Export pages through a room's hot and archived messages, oldest first, as
 // JSON pages or one NDJSON stream.
 import type { Hono } from "hono";
-import { parseSearchQuery, searchIsEmpty, searchMatch, searchPlacesIn, WORKSPACE_RE, type ChatSearchQuery } from "@subetha/sdk/chat";
+import { CHANNEL_NAME_RE, CHAT_MARKDOWN, channelTopic, parseSearchQuery, searchIsEmpty, searchMatch, searchPlacesIn, WORKSPACE_RE, type ChatSearchQuery } from "@subetha/sdk/chat";
+import type { Envelope } from "@subetha/sdk/protocol";
 import { callerOf, chatMember, requireAccount, scopeAllows } from "../auth.ts";
 import { requireDbaGrant } from "../dba.ts";
 import { MAX_RELEVANT_OFFSET, MAX_SEARCH_LIMIT, searchStub, type SearchHit } from "../durable/search.ts";
@@ -15,7 +16,7 @@ import { messageUrl } from "../durable/workspace-attention.ts";
 import { ApiError, unwrap, type RpcResult } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
 import type { Env, Principal } from "../types.ts";
-import { memberWorkspaces, requireReader, roomTopic, wsParam, type C, type PrincipalFn, type Vars } from "./routes.ts";
+import { memberWorkspaces, requireReader, roomTopic, ROUTE, wsParam, type C, type PrincipalFn, type Vars } from "./routes.ts";
 
 export interface SearchResultView {
   workspace?: string; id: string; channel?: string; dm?: string; thread?: string; kind: string; time: number;
@@ -362,4 +363,181 @@ export function registerHistoryRoutes(app: Hono<Vars>, principal: PrincipalFn) {
 
   app.get("/v1/chat/:ws/channels/:c/export", exportRoom);
   app.get("/v1/chat/:ws/dms/:dm/export", exportRoom);
+
+  /**
+   * Restores a workspace or room export (NDJSON from GET /v1/chat/:ws/export, or JSON `{ messages }`)
+   * into an existing workspace (admins/owners). Creates missing channels by default, remaps thread
+   * roots to restored message IDs, and preserves original author/time attribution without forging `from`.
+   */
+  const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+  const MAX_IMPORT_LINES = 5000;
+  app.post("/v1/chat/:ws/import", async (c) => {
+    const p = await principal(c);
+    const id = requireAccount(p);
+    const me = chatMember(p, id);
+    const ws = wsParam(c);
+    await meterApiRequest(c.env, id, p, "chat");
+
+    const w = workspaceStub(c.env, ws);
+    const members = unwrap(await w.members(me));
+    const self = members.find((m) => m.account === me);
+    if (!self || (self.role !== "owner" && self.role !== "admin")) {
+      throw new ApiError("forbidden", "only workspace owners and admins can restore an export");
+    }
+
+    const declared = Number(c.req.header("content-length") ?? "0");
+    if (declared > MAX_IMPORT_BYTES) throw new ApiError("message_too_large", "import body exceeds 5 MB");
+    const raw = await c.req.text();
+    if (raw.length > MAX_IMPORT_BYTES) throw new ApiError("message_too_large", "import body exceeds 5 MB");
+
+    const ct = (c.req.header("content-type") ?? "").toLowerCase();
+    const boolQ = (name: string, def: boolean) => {
+      const v = c.req.query(name);
+      if (v === undefined) return def;
+      return v !== "0" && v.toLowerCase() !== "false";
+    };
+    let defaultChannel = c.req.query("channel")?.replace(/^#/, "");
+    let createChannels = boolQ("create_channels", true);
+    let preserveAttribution = boolQ("preserve_attribution", true);
+    let dryRun = boolQ("dry_run", false) || c.req.header("x-dry-run") === "1";
+
+    type ExportLine = Record<string, unknown>;
+    let items: ExportLine[] = [];
+    if (ct.includes("application/json")) {
+      let body: unknown;
+      try { body = raw ? JSON.parse(raw) : {}; } catch { throw new ApiError("bad_request", "invalid JSON body"); }
+      if (Array.isArray(body)) {
+        items = body as ExportLine[];
+      } else if (body && typeof body === "object") {
+        const o = body as Record<string, unknown>;
+        if (typeof o.default_channel === "string") defaultChannel = o.default_channel.replace(/^#/, "");
+        if (typeof o.channel === "string") defaultChannel = o.channel.replace(/^#/, "");
+        if (typeof o.create_channels === "boolean") createChannels = o.create_channels;
+        if (typeof o.preserve_attribution === "boolean") preserveAttribution = o.preserve_attribution;
+        if (typeof o.dry_run === "boolean") dryRun = o.dry_run;
+        if (Array.isArray(o.messages)) items = o.messages as ExportLine[];
+        else if (typeof o.ndjson === "string") {
+          for (const line of o.ndjson.split(/\r?\n/)) {
+            const s = line.trim();
+            if (!s) continue;
+            try { items.push(JSON.parse(s) as ExportLine); } catch { throw new ApiError("bad_request", "invalid NDJSON line in ndjson field"); }
+          }
+        } else {
+          throw new ApiError("bad_request", "JSON import body must include messages array or ndjson string");
+        }
+      } else {
+        throw new ApiError("bad_request", "invalid JSON import body");
+      }
+    } else {
+      for (const line of raw.split(/\r?\n/)) {
+        const s = line.trim();
+        if (!s) continue;
+        try { items.push(JSON.parse(s) as ExportLine); } catch { throw new ApiError("bad_request", "invalid NDJSON line"); }
+      }
+    }
+    if (items.length > MAX_IMPORT_LINES) throw new ApiError("bad_request", `at most ${MAX_IMPORT_LINES} messages per import request`);
+    if (defaultChannel !== undefined && !CHANNEL_NAME_RE.test(defaultChannel)) {
+      throw new ApiError("bad_request", `invalid default channel name: ${defaultChannel}`);
+    }
+
+    const existing = new Set(unwrap(await w.listChannels(me)).map((ch) => ch.name));
+    const createdChannels: string[] = [];
+    const wouldCreate = new Set<string>();
+    const idMapByChannel = new Map<string, Map<string, string>>();
+    const caller = callerOf(p);
+    let imported = 0;
+    let threadsRestored = 0;
+    const skipped = { deleted: 0, dms: 0, system: 0, errors: 0, invalid: 0, missing_channel: 0 };
+
+    const formatAttribution = (item: ExportLine): string => {
+      const from = item.from && typeof item.from === "object" ? (item.from as { handle?: unknown; name?: unknown }) : null;
+      const handle = typeof from?.handle === "string" && from.handle ? `@${from.handle}` : (typeof from?.name === "string" && from.name ? from.name : null);
+      const t = typeof item.time === "number" && Number.isFinite(item.time) ? new Date(item.time > 1e11 ? item.time : item.time * 1000).toISOString().replace(/\.\d{3}Z$/, "Z") : null;
+      if (!handle && !t) return "";
+      const parts = [handle, t].filter(Boolean).join(", ");
+      return `> *[Imported from ${parts}]*\n`;
+    };
+
+    for (const item of items) {
+      if (!item || typeof item !== "object") { skipped.invalid++; continue; }
+      if (item.error) { skipped.errors++; continue; }
+      if (item.deleted) { skipped.deleted++; continue; }
+      const kind = typeof item.kind === "string" ? item.kind : (item.chat && typeof item.chat === "object" ? String((item.chat as { kind?: unknown }).kind ?? "post") : "post");
+      if (kind === "system") { skipped.system++; continue; }
+      if (kind !== "post" && kind !== "reply") { skipped.invalid++; continue; }
+      if (item.dm && !item.channel && !defaultChannel) { skipped.dms++; continue; }
+      const chRaw = typeof item.channel === "string" ? item.channel.replace(/^#/, "") : defaultChannel;
+      if (!chRaw || !CHANNEL_NAME_RE.test(chRaw)) { skipped.invalid++; continue; }
+      const msgText = typeof item.message === "string" ? item.message : "";
+      if (!msgText.trim()) { skipped.invalid++; continue; }
+
+      if (!existing.has(chRaw) && !wouldCreate.has(chRaw)) {
+        if (!createChannels) { skipped.missing_channel++; continue; }
+        if (dryRun) {
+          wouldCreate.add(chRaw);
+          createdChannels.push(chRaw);
+        } else {
+          unwrap(await w.createChannel(me, { name: chRaw }));
+          existing.add(chRaw);
+          createdChannels.push(chRaw);
+        }
+      }
+
+      const topic = channelTopic(ws, chRaw);
+      if (p.kind === "token" && !scopeAllows(p.scopes, "publish", topic)) {
+        throw new ApiError("forbidden", `token lacks publish scope for ${topic}`);
+      }
+      requireDbaGrant(p, "publish", topic);
+
+      let idMap = idMapByChannel.get(chRaw);
+      if (!idMap) { idMap = new Map(); idMapByChannel.set(chRaw, idMap); }
+      const oldId = typeof item.id === "string" ? item.id : null;
+      const oldThread = typeof item.thread === "string"
+        ? item.thread
+        : (item.chat && typeof item.chat === "object" && typeof (item.chat as { thread?: unknown }).thread === "string"
+          ? (item.chat as { thread: string }).thread
+          : null);
+      const mappedThread = kind === "reply" && oldThread ? idMap.get(oldThread) : undefined;
+      if (mappedThread) threadsRestored++;
+
+      if (dryRun) {
+        if (oldId) idMap.set(oldId, oldId);
+        imported++;
+        continue;
+      }
+
+      const prefix = preserveAttribution ? formatAttribution(item) : "";
+      const bodyText = `${prefix}${msgText}`;
+      const contentType = item.content_type === "text/plain" && !prefix ? "text/plain" : CHAT_MARKDOWN;
+      const envelope: Envelope = {
+        topic,
+        message: bodyText,
+        content_type: contentType,
+        tags: ["imported"],
+        chat: mappedThread
+          ? { v: 1, kind: "reply", thread: mappedThread, ...(item.broadcast ? { broadcast: true } : {}) }
+          : { v: 1, kind: "post" },
+      };
+      const published = unwrap(await topicStub(c.env, topic).publish({
+        envelope,
+        caller,
+        autoCreateOwner: null,
+        idempotencyKey: null,
+        bodyHash: "",
+        dryRun: false,
+        route: ROUTE,
+      }));
+      if (oldId && published.message.id) idMap.set(oldId, published.message.id);
+      imported++;
+    }
+
+    return c.json({
+      workspace: ws,
+      dry_run: dryRun,
+      created_channels: createdChannels,
+      imported,
+      threads_restored: threadsRestored,
+      skipped,
+    });
+  });
 }

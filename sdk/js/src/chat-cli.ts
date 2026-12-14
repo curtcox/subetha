@@ -610,6 +610,21 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
       for await (const m of chat.exportRoom(ws, room)) io.out(JSON.stringify(m));
       return 0;
     }
+    case "import": {
+      const ws = need(pos.shift(), "import WS [FILE] [--channel C] [--no-create] [--no-attribution] [--dry-run] [--json]");
+      const filePath = pos.shift();
+      const ndjson = filePath ? new TextDecoder().decode((await readFile(filePath)).bytes) : await readStdin();
+      const r = await chat.importExport(ws, ndjson, {
+        ...(str("channel") ? { channel: str("channel") } : {}),
+        ...(flags["no-create"] ? { createChannels: false } : {}),
+        ...(flags["no-attribution"] ? { preserveAttribution: false } : {}),
+        ...(flags["dry-run"] ? { dryRun: true } : {}),
+      });
+      if (flags.json) { json(r); return 0; }
+      const ch = r.created_channels.length ? ` (created #${r.created_channels.join(", #")})` : "";
+      io.out(`${r.dry_run ? "[dry-run] would import" : "imported"} ${r.imported} message(s) into @${r.workspace}${ch}; ${r.threads_restored} thread reply/replies restored`);
+      return 0;
+    }
     case "feed": {
       if (pos[0] === "revoke") {
         pos.shift();

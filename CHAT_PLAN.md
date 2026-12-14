@@ -431,8 +431,8 @@ Tracked as parts of `^chat` in [TASKS.md](TASKS.md); the lists below are the det
   that lied about membership could add its own device today). Search inside them would have to
   run on the device (out of scope for the relay).
 - **Editors:** publish the VS Code extension and `subetha-chat-lsp`.
-- **Search:** semantic search **[C8]**, feeds across workspaces (they need their own token and
-  billing design), and restoring an export into a new workspace.
+- **Search:** semantic search **[C8]** and feeds across workspaces (they need their own token and
+  billing design). *(Done: restoring an export into a new workspace via `POST /v1/chat/:ws/import`.)*
 
 ## 10. Risks
 

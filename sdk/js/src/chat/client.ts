@@ -194,6 +194,14 @@ export type ChatSearchSkipReason = "search_off" | "insufficient_balance" | "spen
 /** A page of a search across workspaces: also which workspaces it covers and which it skipped. */
 export interface ChatSearchAllPage extends ChatSearchPage { searched: string[]; skipped: { workspace: string; reason: ChatSearchSkipReason }[] }
 export interface ChatExportPage { messages: (ChatMessage & { seq: number })[]; cursor?: string }
+export interface ChatImportResult {
+  workspace: string;
+  dry_run: boolean;
+  created_channels: string[];
+  imported: number;
+  threads_restored: number;
+  skipped: { deleted: number; dms: number; system: number; errors: number; invalid: number; missing_channel: number };
+}
 export interface ChatCompletionItem { label: string; insert: string; detail?: string; description?: string; url?: string }
 export interface ChatCompletions { kind: CompletionKind | null; query?: string; start?: number; end?: number; items: ChatCompletionItem[] }
 
@@ -447,6 +455,19 @@ export class ChatClient {
       yield* page.messages;
       cursor = page.cursor;
     } while (cursor);
+  }
+  /** Restores an NDJSON export (or array of exported messages) into a workspace (admins/owners). */
+  importExport(
+    ws: string,
+    input: string | Record<string, unknown>[],
+    o: { channel?: string; createChannels?: boolean; preserveAttribution?: boolean; dryRun?: boolean } = {},
+  ) {
+    const body: Record<string, unknown> = typeof input === "string" ? { ndjson: input } : { messages: input };
+    if (o.channel !== undefined) body.default_channel = o.channel;
+    if (o.createChannels !== undefined) body.create_channels = o.createChannels;
+    if (o.preserveAttribution !== undefined) body.preserve_attribution = o.preserveAttribution;
+    if (o.dryRun !== undefined) body.dry_run = o.dryRun;
+    return this.t.request<ChatImportResult>("POST", `/v1/chat/${wsSeg(ws)}/import`, body);
   }
 
   /**
