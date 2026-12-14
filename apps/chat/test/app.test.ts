@@ -7,6 +7,8 @@ import { fitWithin, formatDuration, formatSize, kindOf, prepareAttachment, relay
 import { computeVirtualWindow, findNewMessagesIndex, firstMessageOnOrAfter, parseLocalDateMs, ulidFloorForDate, ulidFloorForTime } from "../src/list.ts";
 import { addOutboxItem, isNetworkError, loadOutbox, outboxForRoom, removeOutboxItem, saveOutbox } from "../src/outbox.ts";
 import { availableLocales, EN, registerLocale, setLocale, t } from "../src/strings.ts";
+import { base64urlEncode, generateDeviceKey, verifyEnvelope } from "@subetha/sdk";
+import { BROWSER_SEED_KEY, buildSignedChatEnvelope, loadBrowserDeviceKey, parseClerkHost } from "../src/auth.ts";
 import { bumpReplies, groupsWith, merge, replace, upsert, viewOf } from "../src/messages.ts";
 import { internalRoute, parseRoute, roomTopic, routePath, withoutSearch } from "../src/route.ts";
 import { addFilter, filterGroups, removeChip, searchChips } from "../src/search-filters.ts";
@@ -369,5 +371,34 @@ describe("string catalog (^chat-app-i18n)", () => {
     setLocale("es");
     expect(t("app.signOut")).toBe("Cerrar sesión");
     setLocale("en");
+  });
+});
+
+describe("Clerk host parsing and signed posts (^chat-app-auth)", () => {
+  it("extracts and validates Clerk Frontend API hosts from publishable keys", () => {
+    const valid = `pk_test_${btoa("clerk.subetha.us$")}`;
+    expect(parseClerkHost(valid)).toBe("clerk.subetha.us");
+    expect(parseClerkHost(`pk_live_${btoa("evil.com/path$")}`)).toBeNull();
+    expect(parseClerkHost("not-a-key")).toBeNull();
+    expect(parseClerkHost(null)).toBeNull();
+  });
+
+  it("loads browser device keys and signs chat envelopes verifiable with verifyEnvelope", async () => {
+    const dev = await generateDeviceKey();
+    const map = new Map<string, string>([[BROWSER_SEED_KEY, base64urlEncode(dev.seed!)]]);
+    const loaded = await loadBrowserDeviceKey({ getItem: (k) => map.get(k) ?? null });
+    expect(loaded?.deviceId).toBe(dev.deviceId);
+
+    const env = await buildSignedChatEnvelope({
+      ws: "acme",
+      room: { channel: "general" },
+      text: "hello @bob",
+      device: loaded!,
+    });
+    expect(env.topic).toBe("@acme/c_general");
+    expect(env.chat).toEqual({ v: 1, kind: "post", mentions: ["bob"] });
+    expect(env.sender).toBe(dev.deviceId);
+    expect(typeof env.sig).toBe("string");
+    expect(await verifyEnvelope(env)).toBe(true);
   });
 });

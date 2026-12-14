@@ -37,11 +37,22 @@ export function App() {
 
 function SignIn() {
   const [tkn, setTkn] = useState("");
+  const clerkHost = useRef<HTMLDivElement>(null);
+  const clerk = S.clerkInstance.value;
+  useEffect(() => {
+    const el = clerkHost.current;
+    if (!clerk || clerk.session || !el) return;
+    clerk.mountSignIn(el, { routing: "hash", forceRedirectUrl: "/chat/", signUpForceRedirectUrl: "/chat/" });
+    return () => { clerk.unmountSignIn?.(el); };
+  }, [clerk]);
   return (
     <div class="signin">
       <div class="card">
         <h1>{t("app.name")}</h1>
         <p class="muted">{t("signin.tagline")}</p>
+        {S.clerkRestricted.value && <p class="muted small">Sign-ups are invite-only; existing accounts can sign in below.</p>}
+        {clerk && !clerk.session && <div id="clerk-signin" ref={clerkHost} />}
+        {S.clerkError.value && <p class="muted small" role="status">{S.clerkError.value}</p>}
         <button id="consoleSignin" onClick={S.signInWithConsole}>{t("signin.consoleButton")}</button>
         <p class="muted small">Signs in with devicebasedauth.org or an API token there, then comes back here.</p>
         <form onSubmit={(e) => { e.preventDefault(); void S.signIn(tkn); }}>
@@ -366,6 +377,13 @@ function RoomPane() {
               onSend={(text, attachments) => S.send(text, { attachments })}
               onUpload={encrypted ? S.uploadEncrypted : S.upload}
               {...addEmoji()}
+              extra={S.browserDevice.value ? (
+                <label class="check small" title={`Sign messages with DBA device ${S.browserDevice.value.deviceId}`}>
+                  <input type="checkbox" id="signPostsToggle" checked={S.signPosts.value} onChange={(e) => S.setSignPosts(e.currentTarget.checked)} /> Sign as device
+                </label>
+              ) : (
+                <button type="button" class="link small" id="enableDeviceSigningBtn" onClick={() => void S.enableDeviceSigning()} title="Enroll this browser as an Ed25519 signing device">Enable signing</button>
+              )}
               autoFocus
             />
           )}

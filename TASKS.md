@@ -56,7 +56,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Added persistent offline outbox (apps/chat/src/outbox.ts, auto-queuing when offline or on network error, FIFO flush on reconnect, Retry/Discard UI) and in-app Browser Push toggle inside NotificationsPanel (registers /sw.js, subscribes via VAPID key from /v1/config, creates webpush endpoint & inbox route). Verified: app.test.ts (27/27), tsc, vite build.
     - [x] String catalog for chat app UI copy ^chat-app-i18n who:claude done:2026-12-14
       Added typed string catalog with placeholder interpolation, BCP-47 locale fallback (region -> language -> en), runtime locale registration, and reactive locale signal (apps/chat/src/strings.ts), wired into apps/chat/src/app.tsx. Verified: app.test.ts (28/28), tsc, vite build.
-    - [/] Clerk sign-in inside the app and signed posts as a DBA device ^chat-app-auth who:claude
+    - [x] Clerk sign-in inside the app and signed posts as a DBA device ^chat-app-auth who:claude done:2026-12-14
+      Added Clerk sign-in inside SubEtha Chat (apps/chat/src/auth.ts, dynamic JWT refresh via SubEtha token provider, embedded Clerk SignIn widget, signOut cleanup) and Ed25519 signed posts as a DBA/browser device (shared subetha.browserDeviceSeed, enrollment via POST /v1/devices, buildSignedChatEnvelope + postEnvelope toggle). Verified: app.test.ts (30/30), tsc, vite build.
     - [ ] Bookmarks and channel files gallery ^chat-app-bookmarks-files
     - [ ] Skin tones and image emoji set ^chat-app-emoji
   - [ ] A screen-reader pass by a person ^chat-screen-reader needs:review who:curt

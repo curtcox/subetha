@@ -1,13 +1,14 @@
 // App state (Preact signals) and the actions that change it. Components read the signals and
 // call the actions; nothing else talks to the relay.
 import { batch, computed, signal } from "@preact/signals";
-import { SubEtha, base64urlDecode, base64urlEncode, deviceKeyFromSeed, generateDeviceKey, subscribeWebPush, type DeviceKey, type Envelope, type Subscription } from "@subetha/sdk";
+import { SubEtha, base64urlDecode, base64urlEncode, deviceKeyFromSeed, generateDeviceKey, signEnvelope, subscribeWebPush, type DeviceKey, type Envelope, type Subscription } from "@subetha/sdk";
 import { ChatClient, ChatEncryption, decryptAttachment, deviceFingerprint, parseCommandLine, parseInviteLink, roomFingerprint, verifyKeyLog, type ChatInvite, type ChatInvitePreview, type ChatLaterItem, type ChatRole, type ChatChannel, type ChatCommand, type ChatCommandResult, type CommandArgsSchema, type EncryptedAttachmentMeta, type KeyLogEntry, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchAllPage, type ChatSearchPage, type ChatSearchResult, type ChatSearchSkipReason, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
 import type { Attachment } from "@subetha/sdk";
 import type { PreparedAttachment, UploadedFile } from "./media.ts";
 import { bumpReplies, merge, replace, upsert, viewOf as view } from "./messages.ts";
 import { firstMessageOnOrAfter, parseLocalDateMs, ulidFloorForDate } from "./list.ts";
 import { addOutboxItem, isNetworkError, loadOutbox, removeOutboxItem, saveOutbox, type OutboxItem } from "./outbox.ts";
+import { buildSignedChatEnvelope, enrollBrowserSigningDevice, initClerk, loadBrowserDeviceKey, SIGN_POSTS_KEY, type ClerkLike } from "./auth.ts";
 import { parseRoute, roomKey, roomTopic, routePath, sameRoom, withoutSearch, type Route, type SearchRoute } from "./route.ts";
 
 export const TOKEN_KEY = "subetha.token";
@@ -39,7 +40,32 @@ let se: SubEtha | null = null;
 let chat: ChatClient | null = null;
 
 export const token = signal<string | null>(load(TOKEN_KEY));
+export const clerkInstance = signal<ClerkLike | null>(null);
+export const clerkRestricted = signal(false);
+export const clerkError = signal<string | null>(null);
+export const browserDevice = signal<DeviceKey | null>(null);
+export const signPosts = signal<boolean>(load(SIGN_POSTS_KEY) === "1");
 export const me = signal<Me | null>(null);
+
+export function setSignPosts(on: boolean) {
+  signPosts.value = on;
+  store(SIGN_POSTS_KEY, on ? "1" : null);
+}
+
+/** Enrolls this browser's Ed25519 DBA device key on the signed-in account and turns on signed posts. */
+export async function enableDeviceSigning(): Promise<boolean> {
+  if (!se) return false;
+  try {
+    const key = await enrollBrowserSigningDevice(se);
+    browserDevice.value = key;
+    setSignPosts(true);
+    say(`Device signing enabled (${key.deviceId.slice(0, 12)}…)`);
+    return true;
+  } catch (e) {
+    fail(e);
+    return false;
+  }
+}
 // Known from the address at once, so an invite link shows its page rather than the sign-in screen.
 export const route = signal<Route>(typeof location === "undefined" ? { view: "home" } : parseRoute(location.pathname, location.search));
 export const workspaces = signal<WorkspaceEntry[]>([]);
@@ -402,8 +428,20 @@ export async function start() {
   addEventListener("popstate", () => void applyRoute(parseRoute(location.pathname, location.search)));
   addEventListener("online", () => { online.value = true; void flushOutbox(); });
   addEventListener("offline", () => { online.value = false; });
+  browserDevice.value = await loadBrowserDeviceKey();
   try {
-    if (token.value) await connect(token.value);
+    if (token.value) {
+      await connect(token.value);
+    } else {
+      const ck = await initClerk(() => { if (!token.value) location.reload(); });
+      clerkInstance.value = ck.clerk;
+      clerkRestricted.value = ck.restricted;
+      clerkError.value = ck.error ?? null;
+      if (ck.clerk?.session) {
+        const jwt = await ck.clerk.session.getToken();
+        if (jwt) await connect(() => ck.clerk?.session?.getToken() ?? Promise.resolve(null));
+      }
+    }
   } finally {
     booting.value = false;
   }
@@ -411,8 +449,8 @@ export async function start() {
   if (online.value && outbox.value.length && chat) void flushOutbox();
 }
 
-async function connect(t: string): Promise<boolean> {
-  se = new SubEtha({ baseUrl: location.origin, token: t });
+async function connect(t: string | (() => Promise<string | null>)): Promise<boolean> {
+  se = new SubEtha({ baseUrl: location.origin, token: t, ...(browserDevice.value ? { deviceKey: browserDevice.value } : {}) });
   chat = new ChatClient(se);
   crypts.clear();
   try {
@@ -435,9 +473,11 @@ async function connect(t: string): Promise<boolean> {
     se = chat = null;
     me.value = null;
     if ((e as { status?: number }).status === 401) {
-      store(TOKEN_KEY, null);
-      token.value = null;
-      say("That token wasn't accepted. Sign in again.", true);
+      if (typeof t === "string") {
+        store(TOKEN_KEY, null);
+        token.value = null;
+        say("That token wasn't accepted. Sign in again.", true);
+      }
     } else fail(e);
     return false;
   }
@@ -456,6 +496,8 @@ export function signOut() {
   clearTimeout(keyTimer);
   crypts.clear();
   store(TOKEN_KEY, null);
+  const ck = clerkInstance.value;
+  if (ck?.session) void ck.signOut().catch(() => {});
   batch(() => {
     token.value = null;
     me.value = null;
@@ -468,6 +510,7 @@ export function signOut() {
     unreads.value = new Map();
     inboxTopic.value = null;
     reminders.value = [];
+    laterItems.value = [];
     panel.value = null;
   });
   se = chat = null;
@@ -1163,9 +1206,17 @@ export async function send(text: string, o: { thread?: string; broadcast?: boole
     return true;
   };
   if (!online.value) return queueOffline();
+  const signingKey = signPosts.value ? browserDevice.value : null;
   if (encrypted) {
     try {
-      const env = await (await e2eeFor(r.ws)).post(r.room, text, { ...(o.thread ? { thread: o.thread } : {}), ...(o.broadcast ? { broadcast: true } : {}), ...(files ? { attachments: files } : {}) });
+      const e2ee = await e2eeFor(r.ws);
+      let env: Envelope;
+      if (signingKey) {
+        const encEnv = await e2ee.encryptEvent(r.room, { message: text, ...(o.thread ? { thread: o.thread } : {}), ...(o.broadcast ? { broadcast: true } : {}), ...(files ? { attachments: files } : {}) });
+        env = await api().postEnvelope(r.ws, r.room, await signEnvelope(encEnv, signingKey));
+      } else {
+        env = await e2ee.post(r.room, text, { ...(o.thread ? { thread: o.thread } : {}), ...(o.broadcast ? { broadcast: true } : {}), ...(files ? { attachments: files } : {}) });
+      }
       void onLive(roomKey(r.ws, r.room), env);
       return true;
     } catch (e) {
@@ -1183,7 +1234,9 @@ export async function send(text: string, o: { thread?: string; broadcast?: boole
   const blocked = broadMentions(text).map((id) => mechanism(id)).find((m) => m && !m.applies);
   if (blocked) { say(blocked.reason ?? `${blocked.title} is off here`, true); return false; }
   try {
-    const env = await api().post(r.ws, r.room, text, { ...(o.thread ? { thread: o.thread } : {}), ...(o.broadcast ? { broadcast: true } : {}), ...(files ? { attachments: files } : {}) });
+    const env = signingKey
+      ? await api().postEnvelope(r.ws, r.room, await buildSignedChatEnvelope({ ws: r.ws, room: r.room, text, device: signingKey, ...(o.thread ? { thread: o.thread } : {}), ...(o.broadcast ? { broadcast: true } : {}), ...(files ? { attachments: files } : {}) }))
+      : await api().post(r.ws, r.room, text, { ...(o.thread ? { thread: o.thread } : {}), ...(o.broadcast ? { broadcast: true } : {}), ...(files ? { attachments: files } : {}) });
     // The live stream brings it too; show it now in case the stream is reconnecting.
     void onLive(roomKey(r.ws, r.room), env);
     return true;
