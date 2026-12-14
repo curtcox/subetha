@@ -133,6 +133,8 @@ its deviation from AGENTS.md in the same commit.
   §4.3.1, §4.3.3, §4.3.4, §4.3.5. Circuit breakers cover telephony only.
 - [ ] Reconcile meters against the Cloudflare and Twilio invoices; feed gaps into costs.yaml ^invoice-reconcile
   §4.1.7.
+  - [/] Operator metering export (GET /v1/operator/metering) and invoice reconciliation CLI (pricing/src/reconcile.ts) ^invoice-reconcile-tool who:claude
+  - [ ] Run monthly reconciliation against live Cloudflare and Twilio invoices and feed gaps into costs.yaml ^invoice-reconcile-live needs:ops,secrets who:curt after:invoice-reconcile-tool
 - [ ] Recover fixed costs through tally's top-up fee, and take them out of the per-action margin (tally task topup-fee) ^fixed-costs needs:decide who:curt
   §4.2.2a. $55.65 a month (`pricing/fixed-costs.yaml`).
 - [x] Operator and platform labels on `GET /v1/prices`; say in docs/self-hosting.md to regenerate prices from the instance's costs ^price-labels who:claude done:2026-12-13
