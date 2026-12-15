@@ -26,14 +26,23 @@ import * as ids from "./public/docs-kit/ids.js";
 import * as manifest from "./public/docs-kit/manifest.js";
 import * as markdown from "./public/docs-kit/markdown.js";
 import * as publish from "./public/docs-kit/publish.js";
+import { llmsDocs } from "./public/docs-kit/node/llms.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../..");
 /** Where the manifest and search index are committed (DBA's manifest sync reads them here). */
 export const INDEX_DIR = join(here, "docs-index");
+/**
+ * The other three sites' dba-docs/1 manifests, so docs can link to their ids and the build checks
+ * them without the network. Refresh with `node ../device-based-auth/scripts/sync-docs-manifests.mjs
+ * --site subetha --out apps/site/site-manifests --root ..` (or without --root, from production).
+ */
+export const SITE_MANIFESTS_DIR = join(here, "site-manifests");
+/** A Markdown link whose target is a docs id: `[Grant](dba:concept/grant)`. */
+const ID_LINK = /\]\(((?:dba|hashbin|cronly|subetha|x):[a-z]+\/[^)\s]+)\)/g;
 
 const SITE = "subetha";
-const ORIGIN = "https://subetha.us";
+export const ORIGIN = "https://subetha.us";
 const SIBLINGS = ["https://devicebasedauth.org", "https://hashbin.org", "https://cronly.org"];
 const SYNONYMS = {
   "api key": ["token"],
@@ -162,7 +171,7 @@ function guideEntries() {
     const links = Object.fromEntries(Object.entries(GUIDE_LINKS[slug] ?? {}).map(([type, slugs]) => [type, slugs.map(concept)]));
     return {
       id: `${SITE}:guide/${slug}`, kind: "guide", site: SITE, title: navTitle, summary: publish.firstSentence(firstParagraph(md) || title),
-      url: `/docs/${slug}.html`, status: "stable", links, _render: { page },
+      url: `/docs/${slug}.html`, status: "stable", links, _render: { page, md },
     };
   });
 }
@@ -181,6 +190,22 @@ function conceptEntries() {
       url: `/docs/concepts/${slug}.html`, status: data.status || "stable", links, _render: { body },
     };
   });
+}
+
+/** The sibling manifests in SITE_MANIFESTS_DIR (one file per manifest part). */
+function siteManifests() {
+  if (!existsSync(SITE_MANIFESTS_DIR)) return [];
+  return readdirSync(SITE_MANIFESTS_DIR).filter((name) => name.endsWith(".json")).sort().map((name) => JSON.parse(readFileSync(join(SITE_MANIFESTS_DIR, name), "utf8")));
+}
+
+/**
+ * Replace ID links in Markdown with their URLs (guides: docs/*.md). Unknown ids are left as they
+ * are; buildDocsIndex() reports them, and the build fails on its problems.
+ * @param {string} md
+ * @param {(id: string) => string | null} resolveUrl
+ */
+export function linkIds(md, resolveUrl) {
+  return md.replace(ID_LINK, (whole, id) => { const url = resolveUrl(id); return url ? `](${url})` : whole; });
 }
 
 /** One entry's section on a reference page. */
@@ -214,7 +239,10 @@ export function buildDocsIndex() {
   const entries = [...operationEntries(), ...errorEntries(), ...priceEntries(), ...toolEntries(), ...guides, ...concepts];
   manifest.addReverseLinks(entries);
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
-  const link = (id) => `<a href="${esc(safeHref(byId.get(id)?.url ?? "#"))}" data-ref="${esc(id)}">${esc(byId.get(id)?.title ?? id)}</a>`;
+  const siblings = manifest.createResolver(siteManifests());
+  /** An id's URL: this site's entries root-relative, the other sites' absolute; null when unknown. */
+  const resolveUrl = (id) => byId.get(id)?.url ?? siblings.url(id, ORIGIN);
+  const link = (id) => `<a href="${esc(safeHref(resolveUrl(id) ?? "#"))}" data-ref="${esc(id)}">${esc(byId.get(id)?.title ?? siblings.get(id)?.title ?? id)}</a>`;
   const pages = new Map();
 
   // Reference pages, one per kind.
@@ -233,7 +261,7 @@ export function buildDocsIndex() {
   // Concept pages.
   const conceptHeadings = new Map();
   for (const entry of concepts) {
-    const rendered = markdown.renderMarkdown(entry._render.body, { resolve: (id) => byId.get(id)?.url ?? null, headingOffset: 1 });
+    const rendered = markdown.renderMarkdown(entry._render.body, { resolve: resolveUrl, headingOffset: 1 });
     conceptHeadings.set(entry.id, rendered.headings.map((heading) => heading.text));
     const related = [...(entry.links.uses ?? []), ...(entry.links.see_also ?? [])];
     const used = entry.links.used_by ?? [];
@@ -248,12 +276,25 @@ export function buildDocsIndex() {
   const records = entries.flatMap((entry) => publish.entryRecords(entry, entry.kind === "guide" ? { page: entry._render.page } : entry.kind === "concept" ? { headings: conceptHeadings.get(entry.id), body: entry._render.body.replace(/[#`*_>|-]+/g, " ").replace(/\s+/g, " ") } : {}));
   for (const [name, content] of publish.searchIndexFiles({ site: SITE, origin: ORIGIN, siblings: SIBLINGS, synonyms: SYNONYMS }, records)) files.set(name, content);
 
-  // Every typed link and every ID link in a concept body must resolve to one of this site's
-  // entries (no other site's ids until docs/sibling-manifests/ exists here).
-  const check = (id, where) => { if (!ids.parseId(id)) problems.push(`${where}: malformed id ${id}`); else if (!byId.has(id)) problems.push(`${where}: link to ${id} does not resolve`); };
+  // Every typed link and every ID link in a concept body or a guide must resolve to one of this
+  // site's entries or, through site-manifests/, another site's (as DBA's builder checks).
+  const check = (id, where) => { if (!ids.parseId(id)) problems.push(`${where}: malformed id ${id}`); else if (!resolveUrl(id)) problems.push(`${where}: link to ${id} does not resolve`); };
   for (const entry of entries) for (const [type, targets] of Object.entries(entry.links ?? {})) if (type !== "used_by") for (const id of targets) check(id, `${entry.id} links.${type}`);
-  for (const entry of concepts) for (const match of entry._render.body.matchAll(/\]\(((?:dba|hashbin|cronly|subetha|x):[a-z]+\/[^)\s]+)\)/g)) check(match[1], `${entry.id} body`);
-  return { entries, pages, files, problems };
+  for (const entry of concepts) for (const match of entry._render.body.matchAll(ID_LINK)) check(match[1], `${entry.id} body`);
+  for (const entry of guides) for (const match of entry._render.md.matchAll(ID_LINK)) check(match[1], `docs/${ids.slugOf(entry.id)}.md`);
+  return { entries, pages, files, problems, resolveUrl };
+}
+
+/**
+ * llms-docs.txt (devicebasedauth.org DX10): every concept in full and an index of every entry, from
+ * the kit's node/llms.mjs. subetha has no runnable examples yet, so that section says only how they run.
+ * @param {object[]} entries buildDocsIndex().entries
+ */
+export function llmsDocsText(entries) {
+  return llmsDocs({
+    name: "subetha.us", origin: ORIGIN, entries,
+    intro: "SubEtha is a hosted, ntfy-compatible pub/sub relay with prepaid per-message pricing. The narrative guides are in https://subetha.us/llms-full.txt; the HTTP API is https://subetha.us/openapi.yaml; the MCP server is https://subetha.us/mcp.",
+  });
 }
 
 /** The kit's dba-docs/1 validator, for the drift test. */

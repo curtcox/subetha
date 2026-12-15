@@ -34,6 +34,10 @@ export const OUTPUT_SCHEMAS: Record<string, Schema> = {
   }, ["message_ids"]),
   list_topics: obj("Topics the account owns", { topics: arr("Topics", obj("A topic", { name: S("Topic name"), policy: D("Its policy"), created_at: D("Creation time") })) }, ["topics"]),
   create_topic: relayAnswer("The topic and its policy"),
+  docs_search: obj("Docs entries matching the query, best first", {
+    query: S("The query"),
+    results: arr("Matches", obj("A docs entry", { id: S("Entry id, e.g. subetha:op/publish"), kind: S("Entry kind"), title: S("Title"), summary: S("One sentence"), url: S("Absolute URL") })),
+  }, ["results"]),
   estimate_cost: obj("The delivery plan and price, without sending", {
     dry_run: { type: "boolean", const: true }, operation: D("What was quoted"), price_microdollars: I("Price in micro-dollars"),
     plan: { description: "Which transports would deliver it, and their costs" },

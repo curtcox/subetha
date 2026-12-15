@@ -4,7 +4,8 @@ A static web app (HTML and JavaScript on any origin, no server of its own) can p
 live, and get Web Push notifications through SubEtha without ever holding a credential. It reaches
 subetha.us through the **[devicebasedauth.org](https://devicebasedauth.org) (DBA) frame**: an iframe on `https://devicebasedauth.org`
 that keeps a device credential for the app's origin and signs each request the app asks it to make.
-The app's page and its service worker never see a token, a key, or a DBA credential.
+The app's page and its service worker never see a token, a key, or a DBA credential (DBA's side:
+[static web apps](dba:guide/static-web-apps)).
 
 ## How it fits together
 

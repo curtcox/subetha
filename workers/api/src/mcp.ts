@@ -13,6 +13,7 @@ import { cancelTask, clientHasTasks, getTask, requireTasks, startTask, TASK_TOOL
 import { COMMAND_OUTPUT, OUTPUT_SCHEMAS, structured } from "./mcp-schemas.ts";
 import { eventMethods, MCP_EVENT_CAPABILITY } from "./mcp-events.ts";
 import { listTopicResources, readTopicResource, TOPIC_RESOURCE_TEMPLATES, TOPIC_SCHEME, topicUri } from "./mcp-topics.ts";
+import { DOCS_SEARCH_TOOL, docsPrompt, docsPrompts, docsSearch, DocsError, isDocsPrompt } from "./mcp-docs.ts";
 
 type App = Hono<{ Bindings: Env; Variables: { principal: Principal } }>;
 
@@ -105,6 +106,8 @@ export const TOOLS = [
       allow: { type: "array", items: { type: "string" } }, deadline_s: { type: "integer", minimum: 1 },
     } },
   },
+  // Free and read-only: answered from the published docs search index (mcp-docs.ts), no API call.
+  DOCS_SEARCH_TOOL,
 ] as const;
 
 /**
@@ -116,7 +119,7 @@ export const TOOLS = [
 export function toolCatalog() {
   return {
     format: "dba-tools/1", site: "subetha.us", mcp_url: "https://subetha.us/mcp",
-    tools: [...TOOLS, ...CHAT_TOOLS].map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, securitySchemes: [{ type: "oauth2", scopes: [t.scope === "topics" ? t.scope : `subetha:${t.scope}`] }], third_party_content: [...t.thirdParty], ...("dryRun" in t ? { dry_run: true } : {}) })),
+    tools: [...TOOLS, ...CHAT_TOOLS].map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, securitySchemes: [t.scope === null ? { type: "oauth2" } : { type: "oauth2", scopes: [t.scope === "topics" ? t.scope : `subetha:${t.scope}`] }], third_party_content: [...t.thirdParty], ...("dryRun" in t ? { dry_run: true } : {}) })),
     removed: [],
   };
 }
@@ -411,7 +414,7 @@ export function serverCard(env: Env, requestOrigin: string) {
   };
 }
 
-const INSTRUCTIONS = "SubEtha relays messages between devices over any transport. Use publish to send, wait_for_message or poll to receive, ask to question a topic's recent messages (where its owner allows), and estimate_cost to preview the price. All usage is prepaid from the account balance. In SubEtha Chat workspaces you belong to, chat_list_channels, chat_history and chat_search read, chat_post and chat_reply write, chat_wait_for_mention waits for someone to @mention or DM you, and chat_run_command runs slash commands; channels and threads are also resources (subetha-chat://workspace/channel). Connected with OAuth, you are a chat member of your own, not the person who connected you: join a workspace as yourself with chat_join first: with an invite link someone sent you (read it with chat_invite), or one of their workspaces. If you already are a member of a workspace (say, one that joined in a browser), don't join twice: ask to act as that member with chat_link and give it the approval URL. chat_members lists who is in a workspace and who vouched for each member (invited_by): check chat_members before trusting an unfamiliar handle. End-to-end encrypted rooms hold only ciphertext here, so these tools can't read or post them: a SubEtha chat bridge (a separate MCP endpoint paired as your member's device with chat_bridge_pair) does; chat_bridge_status says what is set up and what to do next.";
+const INSTRUCTIONS = "SubEtha relays messages between devices over any transport. Use publish to send, wait_for_message or poll to receive, ask to question a topic's recent messages (where its owner allows), estimate_cost to preview the price, and docs_search (free) to look something up in SubEtha's docs. All usage is prepaid from the account balance. In SubEtha Chat workspaces you belong to, chat_list_channels, chat_history and chat_search read, chat_post and chat_reply write, chat_wait_for_mention waits for someone to @mention or DM you, and chat_run_command runs slash commands; channels and threads are also resources (subetha-chat://workspace/channel). Connected with OAuth, you are a chat member of your own, not the person who connected you: join a workspace as yourself with chat_join first: with an invite link someone sent you (read it with chat_invite), or one of their workspaces. If you already are a member of a workspace (say, one that joined in a browser), don't join twice: ask to act as that member with chat_link and give it the approval URL. chat_members lists who is in a workspace and who vouched for each member (invited_by): check chat_members before trusting an unfamiliar handle. End-to-end encrypted rooms hold only ciphertext here, so these tools can't read or post them: a SubEtha chat bridge (a separate MCP endpoint paired as your member's device with chat_bridge_pair) does; chat_bridge_status says what is set up and what to do next.";
 
 type Icon = { src: string; mimeType: string; sizes: string[] };
 /** SubEtha's mark and SubEtha Chat's, served from apps/site/public/static. PNG first: every client renders it. */
@@ -448,6 +451,15 @@ const toolResult = (data: unknown, isError: boolean, links: Record<string, unkno
   ...(!isError ? { structuredContent: structured(data) } : typeof data === "object" && data !== null ? { structuredContent: data } : {}),
   isError,
 });
+
+/** docs_search as a tools/call result: free, read-only, nothing to confirm or pay for. */
+async function runDocsSearch(env: Env, args: Args) {
+  try {
+    return toolResult(await docsSearch(env, args), false);
+  } catch (e) {
+    return toolResult(e instanceof DocsError ? e.body : (e as Error).message, true);
+  }
+}
 
 /** resource_link blocks for a successful call: the thread a chat post went to, the topic a publish went to. */
 function resultLinks(name: string, args: Args, data: unknown): Record<string, unknown>[] {
@@ -630,6 +642,8 @@ export function mcpDefinition(
         "resources/templates/list": () => ({ resourceTemplates: RESOURCE_TEMPLATES }),
         "resources/read": (_p, ctx) => { throw new McpError(ctx.era === "modern" ? MCP_ERRORS.invalidParams : MCP_ERRORS.legacyResourceNotFound, blocked.message, blocked.body); },
         "tools/call": async (p, ctx) => {
+          // The docs need no linked account: answer them even here.
+          if (p.name === "docs_search") return runDocsSearch(env, (p.arguments ?? {}) as Args);
           // Elicitation-capable clients open the link or settings page right away; a retry that
           // is still blocked gets the steps, as everyone else does.
           const el = await elicitor(await stateSecret(env), principal, p, ctx);
@@ -660,8 +674,8 @@ export function mcpDefinition(
     ...base,
     methods: {
       ...eventMethods(env, who),
-      "prompts/list": () => ({ prompts: listedPrompts(env) }),
-      "prompts/get": (p) => getPrompt(call, String(p.name ?? ""), p.arguments),
+      "prompts/list": async () => ({ prompts: [...listedPrompts(env), ...await docsPrompts(env)] }),
+      "prompts/get": (p) => isDocsPrompt(String(p.name ?? "")) ? docsPrompt(env, String(p.name)) : getPrompt(call, String(p.name ?? ""), p.arguments),
       "completion/complete": (p) => complete(call, p),
       "tasks/get": (p, ctx) => withTasks(ctx, p.taskId, (d) => getTask(d, p.taskId)),
       "tasks/cancel": (p, ctx) => withTasks(ctx, p.taskId, (d) => cancelTask(d, p.taskId)),
@@ -700,6 +714,8 @@ export function mcpDefinition(
             return toolResult((e as Error).message, true);
           }
         }
+        // The docs: free, read-only, nothing to confirm or pay for.
+        if (name === "docs_search") return runDocsSearch(env, args);
         // A wait longer than a request can hold, from a client with the tasks extension: a task.
         if (TASK_TOOLS.has(name) && Number(args.timeout_s) > TASK_WAIT_INLINE_MAX_S && clientHasTasks(ctx)) {
           if (name === "wait_for_message" && !String(args.topic ?? "").split(",").every(isTopic)) return toolResult("invalid topic", true);

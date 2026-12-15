@@ -59,16 +59,17 @@ All session control routes require an admin credential. Sensitive actions (`POST
 `/finish`, `POST /v1/voice/sessions`, `/connect`, `/join`) are refused to agent browsers
 (`403 agent_not_allowed`); `hold`, `end`, and `DELETE` stay open for safety.
 
-| Method & path | Purpose |
-|---|---|
-| `POST /v1/voice/sessions` | Create session & reserve max-duration hold (`Idempotency-Key` supported; optional `auto_connect: true`) |
-| `GET /v1/voice/sessions` | List sessions (`?state=active` for live calls); lazily enforces timeouts, budget, and revocation |
-| `GET /v1/voice/sessions/:id` | Inspect session state, consent/screening status, billing, and event timeline |
-| `POST /v1/voice/sessions/:id/connect` | Idempotently dial caller and protected legs with announcement TwiML |
-| `POST /v1/voice/sessions/:id/screen` | Run fail-closed screening (`{ verdict, categories }` or ephemeral `{ text_snippet }` via DBA moderation) |
-| `POST /v1/voice/sessions/:id/hold` | Idempotently place legs on neutral hold with bounded `hold_timeout_s` |
-| `POST /v1/voice/sessions/:id/join` | Idempotently join both legs into `<Conference record="do-not-record">` (requires announcement + consent + `passed`) |
-| `POST /v1/voice/sessions/:id/end` | Idempotently end call, hang up legs, and settle/release reservation (allowed even if feature flag is turned off) |
+A session is [created](subetha:op/createVoiceSession) with an `Idempotency-Key` (and optionally
+`auto_connect: true`), which reserves the max-duration hold. Then it is
+[connected](subetha:op/connectVoiceSession) (both legs dialed with the announcement),
+[screened](subetha:op/screenVoiceSession) (fail-closed: `{ verdict, categories }`, or an ephemeral
+`{ text_snippet }` checked through DBA moderation), [held](subetha:op/holdVoiceSession) with a
+bounded `hold_timeout_s`, [joined](subetha:op/joinVoiceSession) into
+`<Conference record="do-not-record">` (only after the announcement, both consents and `passed`) and
+[ended](subetha:op/endVoiceSession) (allowed even with the feature flag off). Every step is
+idempotent. [Listing](subetha:op/listVoiceSessions) (`?state=active` for live calls) and
+[reading one](subetha:op/getVoiceSession) also enforce timeouts, budget and revocation lazily. Each
+route's access and parameters are in the [operations reference](/docs/api/operations.html).
 
 ## Webhook authentication and replay protection
 

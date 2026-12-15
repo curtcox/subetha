@@ -8,7 +8,7 @@ and are free.
 ## The rules
 
 1. **Prepaid only.** Your money is kept by [tally](https://tally.devicebasedauth.org/?service=subetha),
-   the ledger subetha.us shares with devicebasedauth.org, hashbin.org and cronly.org. Add money there
+   the ledger subetha.us shares with devicebasedauth.org, [hashbin.org](hashbin:concept/balance) and [cronly.org](cronly:guide/getting-started). Add money there
    with a card (from $5) and give subetha.us an allowance. Card processing is a separate line tally
    adds at cost, so subetha.us keeps no top-up fee and the whole credit is spendable. The payer is
    the devicebasedauth.org identity linked to the account (an organisation's account is paid by the
@@ -61,6 +61,7 @@ are folded into the `overhead` component of metered SKUs rather than charged per
 | Billing, audit & self-serve export | `/v1/account`, `/v1/balance`, `/v1/ledger`, `/v1/usage`, `/v1/audit`, `/v1/payments`, `/v1/export` | ~0.5–1.3 µ$ (Worker + D1/DO read) | ~14 µ$ (`AccountDO.charge`: ~14 SQLite/journal rows + DO round-trip) |
 | Control-plane CRUD & revocations | `/v1/tokens`, `/v1/topics`, `/v1/endpoints`, `/v1/subscriptions`, `/v1/devices`, `DELETE /v1/keys`, `/v1/push/credentials`, `/v1/ingest-sources` | ~0.5–1.3 µ$ (Worker + 1 D1 op) | ~14 µ$ (10–28× the request cost) |
 | Traces & delivery acks | `GET /v1/traces/{id}`, `POST /v1/ack` | ~0.5–0.7 µ$ (Worker + TopicDO op) | ~14 µ$ (20–28× the request cost) |
+| Docs | `/docs/*`, `/llms*.txt`, the MCP tool `docs_search` (answered from the published search index, read once per isolate) | ~0.3–1 µ$ (Worker request + static asset reads) | ~14 µ$ |
 
 Metering these calls individually would cost **10–40× more than serving them** (see the same ledger
 write cost note in `workers/api/src/rent-period.ts`), and billing, export, and revocation routes

@@ -16,6 +16,11 @@ export function buildDocsIndex(): {
   pages: Map<string, { title: string; description: string; body: string }>;
   files: Map<string, string>;
   problems: string[];
+  resolveUrl: (id: string) => string | null;
 };
 export function driftProblems(files: Map<string, string>): string[];
 export function manifestProblems(manifest: unknown): string[];
+export const ORIGIN: string;
+export const SITE_MANIFESTS_DIR: string;
+export function linkIds(md: string, resolveUrl: (id: string) => string | null): string;
+export function llmsDocsText(entries: DocsEntry[]): string;

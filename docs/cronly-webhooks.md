@@ -1,7 +1,7 @@
 # Deliver a topic to a Cronly job
 
-A `webhook` endpoint with `"format": "cronly"` runs a [Cronly](https://cronly.org) job for each
-message.
+A `webhook` endpoint with `"format": "cronly"` runs a [Cronly](https://cronly.org) [job](cronly:concept/job) for each
+message (it arrives as one of the job's [triggers](cronly:concept/trigger)).
 
 1. On Cronly, create a job-only trigger with `verify:{subetha:true}` (the job editor's SubEtha
    signed webhook option). Cronly returns the hook URL and a `subetha_secret`.

@@ -1,7 +1,7 @@
 # Devices
 
 A **device** is a phone app, a browser, a Raspberry Pi, a CLI, an ESP32 bridge, an agent: anything
-that holds its own key. Devices enroll at **[devicebasedauth.org](https://devicebasedauth.org)**
+that holds its own key. Devices [enroll](dba:concept/enrollment) at **[devicebasedauth.org](https://devicebasedauth.org)**
 (DBA): the key is made on the device and never leaves it, you approve the device there and choose
 what it may do, and you can revoke it there or here. SubEtha checks each request's DBA credential
 itself (offline: the issuer's signature, its revocation list, and a fresh proof of the device's key).

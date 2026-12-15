@@ -15,29 +15,45 @@ devicebasedauth.org, hashbin.org and cronly.org can link to and search them.
 Base URLs: `https://subetha.us` (production), `https://staging.subetha.us` (staging, providers
 in test mode), `http://localhost:8787` (`wrangler dev`).
 
-## Routes at a glance
+## Routes by area
 
-| Area | Routes |
-|---|---|
-| Publish (ntfy) | `PUT`/`POST /{topic}`, `POST /` (JSON), `GET /file/{id}/{name}` (attachments) |
-| Subscribe (ntfy) | `GET /{topics}/json`, `/sse`, `/raw`, `/ws`, `/auth`; `?poll=1`, `since`, `priority`, `tags` |
-| Meta | `GET /v1/health`, `/v1/status`, `/v1/prices`, `/v1/prices/destinations`, `/v1/config` |
-| Sign-in | `POST /v1/dba/signin/start`, `/v1/dba/signin/finish`, `GET /auth/dba/callback` (devicebasedauth.org); `GET`/`POST /v1/clerk/link` (link a Clerk sign-in: admin credential plus the Clerk session) |
-| Account & billing | `GET /v1/whoami` (just the handle; tokens of any scope and DBA devices), `GET`/`POST`/`PATCH /v1/account`, `GET /v1/export` (free self-serve JSON export of the whole account), `GET /v1/balance`, `/v1/ledger`, `/v1/usage`, `/v1/audit`, `/v1/payments`, `/v1/payments/{id}/receipt` (card payments from before tally), `POST /v1/billing/checkout` (answers `money_moved`: money is added in tally) |
-| Tokens | `GET`/`POST /v1/tokens`, `DELETE /v1/tokens/{id}` |
-| Topics | `GET /v1/topics`, `GET`/`PUT`/`DELETE /v1/topics/{topic}` |
-| Traces & acks | `GET /v1/traces/{id}?topic=`, `POST /v1/ack`, `POST /v1/redeliver` ([dead-letter replay](alerts.md#dead-letters)) |
-| Endpoints | `GET`/`POST /v1/endpoints`, `PATCH`/`DELETE /v1/endpoints/{id}`, `POST /v1/endpoints/{id}/verify`, `/v1/endpoints/{id}/test`; [`as_me`](transports.md#posting-as-you-as_me): `POST /v1/endpoints/as-me`, `GET /v1/endpoints/{id}/as-me`, `POST /v1/endpoints/{id}/as-me/finish` |
-| Subscriptions | `GET`/`POST /v1/subscriptions`, `PATCH`/`DELETE /v1/subscriptions/{id}` |
-| Push credentials | `GET`/`POST /v1/push/credentials`, `PATCH`/`DELETE /v1/push/credentials/{id}` (your own APNs/FCM keys) |
-| Topic keys (E2EE) | `GET`/`PUT`/`DELETE /v1/keys` (wrapped topic keys) |
-| Transforms | `GET`/`PUT`/`DELETE /v1/transforms`, `POST /v1/transforms/finish`, `POST /v1/ask` ([Topic transforms](transforms.md)) |
-| Slack | `GET /v1/slack/install`, `/v1/slack/oauth`, `/v1/slack/teams`, `GET`/`POST`/`DELETE /v1/slack/bindings` |
-| Devices | `GET /v1/devices`, `PATCH`/`DELETE /v1/devices/{id}`, `POST /v1/devices/dba` (attach a signing key), `GET`/`DELETE /v1/dba/link`, `POST /v1/dba/link/start`, `/v1/dba/link/finish` |
-| Agents | `GET`/`POST /mcp`, `GET /.well-known/oauth-protected-resource` (and `…/mcp`) |
-| Ingest | `GET`/`POST /v1/ingest-sources`, `POST /v1/ingest-sources/{id}/secret`, `DELETE /v1/ingest-sources/{id}`, `POST /v1/ingest/{provider}/{id}` (Standard Webhooks, Anthropic, OpenAI, GitHub, Azure Event Grid, Google Pub/Sub push → thin events on your topic, tagged `ingest`, the provider and the vendor's event type for subscription tag filters) |
-| Provider hooks | `POST /v1/hooks/clerk`, `/v1/hooks/slack/events`, `/v1/hooks/twilio/sms`, `/whatsapp`, `/voice-ack`, `/voice-status`, `/v1/hooks/webpush/ack`; from devicebasedauth.org: `POST /v1/dba/events`, `/v1/dba/leaked-keys`, `GET /v1/dba/summary`, `/v1/dba/link-status`, `/.well-known/dba-site.json`, `/.well-known/jwks.json` |
-| Local only | `POST /v1/dev/bootstrap` |
+Every route, with its access, price and parameters, is in the generated
+[operations reference](/docs/api/operations.html), built from `spec/openapi.yaml` so it can't
+list a route that doesn't exist. Where to start in it, by area:
+
+- **Publish and subscribe** (ntfy-compatible): [publish](subetha:op/publish) with
+  [`PUT`](subetha:op/publishPut) or `POST /{topic}`, or [`POST /` with JSON](subetha:op/publishJson);
+  [subscribe](subetha:op/subscribeJson) with `GET /{topics}/json`, `/sse`, `/raw` or `/ws`;
+  [attachments](subetha:op/downloadAttachment). Guides: [Publishing](publishing.md),
+  [Subscribing](subscribing.md).
+- **Meta:** [health](subetha:op/health), [status](subetha:op/status), [prices](subetha:op/prices)
+  and [destination prices](subetha:op/destinationPrices).
+- **Sign-in:** [sign in with devicebasedauth.org](dba:concept/sign-in)
+  ([start](subetha:op/startDbaSignin), [finish](subetha:op/finishDbaSignin)), or
+  [link a Clerk sign-in](subetha:op/linkClerk).
+- **Account and billing:** [whoami](subetha:op/whoami), [the account](subetha:op/getAccount),
+  [the free self-serve export](subetha:op/exportAccount), [balance](subetha:op/getBalance) and
+  [ledger](subetha:op/getLedger). Money is added in tally ([Pricing](pricing.md)).
+- **Tokens, topics, endpoints, subscriptions:** [tokens](subetha:op/createToken),
+  [topics](subetha:op/putTopic), [endpoints](subetha:op/createEndpoint) (and
+  [`as_me`](transports.md#posting-as-you-as_me) endpoints), [subscriptions](subetha:op/createSubscription),
+  [push credentials](subetha:op/createPushCredential) (your own APNs/FCM keys).
+- **Delivery:** [traces](subetha:op/getTrace), [acks](subetha:op/ack) and
+  [dead-letter replay](subetha:op/redeliver) ([Alerts](alerts.md#dead-letters)).
+- **Encryption and transforms:** [wrapped topic keys](subetha:op/putWrappedKeys),
+  [transforms](subetha:op/putTransform) and [asking a topic](subetha:op/askTopic)
+  ([Topic transforms](transforms.md)).
+- **Devices:** [devices](subetha:op/listDevices) and [attaching a signing key](subetha:op/attachDeviceKey)
+  ([Devices](devices.md)).
+- **Agents:** [the MCP server](subetha:op/mcp) and its [protected-resource metadata](subetha:op/oauthProtectedResource)
+  ([Agents](agents.md)).
+- **Ingest:** [ingest sources](subetha:op/createIngestSource) and [deliveries](subetha:op/ingestDelivery)
+  (Standard Webhooks, Anthropic, OpenAI, GitHub, Azure Event Grid, Google Pub/Sub push → thin
+  events on your topic, tagged `ingest`, the provider and the vendor's event type).
+- **Slack, voice and chat:** [Slack](subetha:op/slackInstall), [guarded-line voice sessions](subetha:op/createVoiceSession)
+  ([Guarded-line voice](guarded-voice.md)), and the `/v1/chat/` routes ([SubEtha Chat](chat.md)).
+- **Provider hooks** (Clerk, Slack, Twilio, Web Push) and the routes devicebasedauth.org calls are
+  listed there too; `POST /v1/dev/bootstrap` exists only locally.
 
 ## Conventions
 

@@ -22,7 +22,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
 import { parse as parseYaml } from "yaml";
-import { buildDocsIndex } from "./docs-index.mjs";
+import { buildDocsIndex, linkIds, llmsDocsText } from "./docs-index.mjs";
 import { docsDir, escapeHtml, expand, firstParagraph, LEGAL, makeMarked as makeMarkedFor, NAV } from "./docs-lib.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -72,7 +72,7 @@ const SEARCH_BOX = `<div id="docs-search" data-docs-search></div>\n<script type=
 
 function page({ title, body, slug, rel, sidebar = true, description = "" }) {
   const nav = (items) => items.map(([s, t]) => `<li><a href="${rel}docs/${s}.html"${s === slug ? ' aria-current="page"' : ""}>${escapeHtml(t)}</a></li>`).join("");
-  const side = sidebar ? `<nav class="sidebar" aria-label="Docs"><ul>${nav(NAV)}</ul><p class="muted">Legal</p><ul>${nav(LEGAL)}</ul><p class="muted">Machine-readable</p><ul><li><a href="${rel}openapi.yaml">openapi.yaml</a></li><li><a href="${rel}llms.txt">llms.txt</a></li><li><a href="${rel}llms-full.txt">llms-full.txt</a></li><li><a href="${rel}docs/api/">Generated reference</a></li><li><a href="${rel}docs/concepts/">Concepts, one per page</a></li><li><a href="${rel}docs/manifest.json">Docs manifest</a></li></ul></nav>` : "";
+  const side = sidebar ? `<nav class="sidebar" aria-label="Docs"><ul>${nav(NAV)}</ul><p class="muted">Legal</p><ul>${nav(LEGAL)}</ul><p class="muted">Machine-readable</p><ul><li><a href="${rel}openapi.yaml">openapi.yaml</a></li><li><a href="${rel}llms.txt">llms.txt</a></li><li><a href="${rel}llms-full.txt">llms-full.txt</a></li><li><a href="${rel}llms-docs.txt">llms-docs.txt</a></li><li><a href="${rel}docs/api/">Generated reference</a></li><li><a href="${rel}docs/concepts/">Concepts, one per page</a></li><li><a href="${rel}docs/manifest.json">Docs manifest</a></li></ul></nav>` : "";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -83,7 +83,7 @@ ${description ? `<meta name="description" content="${escapeHtml(description)}">\
 <link rel="icon" href="${rel}static/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="${rel}static/icon-180.png">
 ${slug ? `<link rel="alternate" type="text/markdown" href="${rel}docs/${slug}.md">\n` : ""}</head>
-<body>
+<body${base !== "/" ? ` data-docs-base="${escapeHtml(base)}"` : ""}>
 ${header(rel)}
 <div class="${sidebar ? "docs" : "docs single"}">${side}<main class="doc">
 ${body}
@@ -103,10 +103,17 @@ const write = (rel, content) => {
 
 rmSync(join(out, "docs"), { recursive: true, force: true }); // only generated files live here
 
+// Federated docs (devicebasedauth.org DX6): the dba-docs/1 manifest and search index (the same
+// files committed in apps/site/docs-index/, which test/docs-index.test.ts keeps in step), and the
+// generated reference and concept pages their entries point at. Built first: guides link to ids
+// (`[Publish](subetha:op/publish)`, `[Sign in](dba:concept/sign-in)`), which it resolves and checks.
+const docsIndex = buildDocsIndex();
+if (docsIndex.problems.length) throw new Error(`docs index:\n${docsIndex.problems.join("\n")}`);
+
 const docs = [];
 for (const [slug, navTitle] of [...NAV, ...LEGAL]) {
   const raw = readFileSync(join(docsDir, `${slug}.md`), "utf8");
-  const md = expand(raw, `docs/${slug}.md`);
+  const md = linkIds(expand(raw, `docs/${slug}.md`), docsIndex.resolveUrl);
   const title = /^#\s+(.+)$/m.exec(md)?.[1]?.trim() ?? navTitle;
   const rel = "../".repeat(slug.split("/").length);
   let body = makeMarked().parse(md);
@@ -119,11 +126,6 @@ for (const [slug, navTitle] of [...NAV, ...LEGAL]) {
 }
 // /docs/ → index.html already; nothing else to do.
 
-// Federated docs (devicebasedauth.org DX6): the dba-docs/1 manifest and search index (the same
-// files committed in apps/site/docs-index/, which test/docs-index.test.ts keeps in step), and the
-// generated reference and concept pages their entries point at.
-const docsIndex = buildDocsIndex();
-if (docsIndex.problems.length) throw new Error(`docs index:\n${docsIndex.problems.join("\n")}`);
 for (const [path, { title, description, body }] of docsIndex.pages) {
   const rel = "../".repeat(path.split("/").length - 2);
   write(path.slice(1), page({ title, description, rel, body: fixLinks(`<div class="docs-kit">${body}</div>`) }));
@@ -159,9 +161,12 @@ ${main.map((d) => link(d.slug, d.navTitle, d.description)).join("\n")}
 ## Optional
 
 - [llms-full.txt](${siteUrl}/llms-full.txt): all docs in one file
+- [llms-docs.txt](${siteUrl}/llms-docs.txt): every concept in full and an index of every docs entry (operations, error codes, prices, MCP tools, guides), generated from the docs manifest; the \`docs_search\` MCP tool searches the same entries
 ${legal.map((d) => link(d.slug, d.navTitle, "")).join("\n")}
 `);
 write("llms-full.txt", `# SubEtha documentation (all pages)\n\nSource: ${siteUrl}/docs/\n\n${docs.map((d) => `<!-- ${siteUrl}/docs/${d.slug}.md -->\n\n${d.md.trim()}\n`).join("\n---\n\n")}`);
+// llms-docs.txt (devicebasedauth.org DX10): the docs kit's agent file, from the same entries as the manifest.
+write("llms-docs.txt", llmsDocsText(docsIndex.entries));
 copyFileSync(join(repo, "spec/openapi.yaml"), join(out, "openapi.yaml"));
 // JSON copy for the console's API explorer (browsers have no YAML parser).
 write("openapi.json", JSON.stringify(parseYaml(readFileSync(join(repo, "spec/openapi.yaml"), "utf8"), { merge: true })));
@@ -176,7 +181,7 @@ await esbuild({ stdin: { contents: 'import jsQR from "jsqr"; globalThis.jsQR = j
 // ---------------------------------------------------------------- GitHub Pages extras
 if (pages) {
   // Static files from the production site, with root-absolute links moved under the base path.
-  for (const f of ["index.html", "style.css", "sdk.js", "edge.js", "tools/index.html", "tools/pricing.html", "tools/simulator.html", "tools/edge.html", "status/index.html", "docs-search.js"]) {
+  for (const f of ["index.html", "style.css", "sdk.js", "edge.js", "tools/index.html", "tools/pricing.html", "tools/simulator.html", "tools/edge.html", "status/index.html", "docs-search.js", "docs-base.js"]) {
     const src = join(publicDir, f);
     if (!existsSync(src)) continue;
     let text = readFileSync(src, "utf8");
@@ -340,4 +345,4 @@ ${changelogHtml}
 </ul>`;
 }
 
-console.log(`built ${docs.length} docs pages, llms.txt, llms-full.txt, openapi.yaml, openapi.json, tools/tools.js, tools/jsqr.js${pages ? ", build-info.html, pricing-report.html, samples/" : ""}, ${docsIndex.pages.size} reference and concept pages, ${docsIndex.files.size} manifest and search index files → ${relative(process.cwd(), out) || "."} (base ${base})`);
+console.log(`built ${docs.length} docs pages, llms.txt, llms-full.txt, llms-docs.txt, openapi.yaml, openapi.json, tools/tools.js, tools/jsqr.js${pages ? ", build-info.html, pricing-report.html, samples/" : ""}, ${docsIndex.pages.size} reference and concept pages, ${docsIndex.files.size} manifest and search index files → ${relative(process.cwd(), out) || "."} (base ${base})`);

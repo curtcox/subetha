@@ -3,8 +3,8 @@
 A topic can have a model **summarize**, **translate** or **classify** every message before it is
 delivered, can [**moderate**](#moderating-a-topic) what is published, and can
 [answer questions](#asking-a-topic) from its recent messages. The model runs on your own account at
-[devicebasedauth.org](https://devicebasedauth.org) (DBA): its model broker calls Claude, OpenAI or
-Gemini models through a provider link you created there (your Anthropic, OpenAI, Google Cloud or
+[devicebasedauth.org](https://devicebasedauth.org) (DBA): its [model broker](dba:concept/broker) calls Claude, OpenAI or
+Gemini models through a [provider link](dba:concept/provider-link) you created there (your Anthropic, OpenAI, Google Cloud or
 Azure account), so the provider bills you for model usage. DBA charges its broker fee to your DBA
 balance, and SubEtha charges the topic owner its `transform` price per message and `ask` price per
 answer ([Pricing](pricing.md)).
