@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error ESM script without .d.ts
@@ -104,7 +105,7 @@ describe("scripts/restore-d1.mjs (^restore-drill-prep)", () => {
     const stdout = execFileSync(
       process.execPath,
       ["--experimental-strip-types", "scripts/restore-d1.mjs", "--dir", dir, "--verify", "--json", "--out", outPath],
-      { cwd: process.cwd(), encoding: "utf8" },
+      { cwd: resolve(fileURLToPath(import.meta.url), "../../../.."), encoding: "utf8" },
     );
     const summary = JSON.parse(stdout) as { totalRows: number; verification: { ok: boolean; ledgerAccounts: number } };
     expect(summary.totalRows).toBe(5);

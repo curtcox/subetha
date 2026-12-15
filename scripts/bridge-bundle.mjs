@@ -12,14 +12,18 @@
 //   node scripts/bridge-bundle.mjs fetch (--url <https-url> | --hash <cid> [--hashbin-origin https://hashbin.org]) (--sha256 <hex> | --integrity <sri> | --manifest <path>) [--out <file>]
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(HERE, "..");
 export const BRIDGE_ENTRY = resolve(REPO_ROOT, "workers/chat-bridge/src/index.ts");
-const ESBUILD = resolve(REPO_ROOT, "node_modules/.bin/esbuild");
+// pnpm links esbuild's binary only into the packages that depend on it (sdk/js), so the repo
+// root's node_modules/.bin has it only in some installs; take the first that exists.
+const ESBUILD = ["node_modules/.bin/esbuild", "sdk/js/node_modules/.bin/esbuild", "workers/chat-bridge/node_modules/.bin/esbuild"]
+  .map((p) => resolve(REPO_ROOT, p))
+  .find((p) => existsSync(p)) ?? resolve(REPO_ROOT, "sdk/js/node_modules/.bin/esbuild");
 
 /** Computes deterministic SHA-256 hex and SRI hashes for raw bundle bytes. */
 export function hashBundleBytes(bytes) {
