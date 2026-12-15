@@ -63,3 +63,28 @@ describe("search under a base path", () => {
     expect(asked.at(-1)).toBe("https://cronly.org/docs/search-index.json");
   });
 });
+
+describe("runnable examples (docs/examples/)", () => {
+  const example = built.entries.find((e) => e.id === "subetha:example/whoami-and-topic");
+
+  it("publishes each example as an entry, a page, a bundle and search records", () => {
+    expect(example).toMatchObject({ kind: "example", url: "/docs/examples/whoami-and-topic.html", links: { uses: ["subetha:op/whoami", "subetha:op/putTopic"] } });
+    const page = built.pages.get("/docs/examples/whoami-and-topic.html")!;
+    expect(page.body).toContain('data-bundle="/docs/examples/whoami-and-topic.json"');
+    expect(page.body).toContain("What you should see");
+    expect(built.pages.get("/docs/examples/index.html")?.body).toContain("/docs/examples/whoami-and-topic.html");
+    const bundle = JSON.parse(built.files.get("examples/whoami-and-topic.json")!);
+    expect(bundle).toMatchObject({ format: "dba-docs-example/1", id: "subetha:example/whoami-and-topic", cost: 1000 });
+    expect(bundle.steps.map((s: { file: string }) => s.file)).toEqual(["01-whoami.http", "02-topic.http", "03-summary.js"]);
+    const index = JSON.parse(built.files.get("search-index.json")!);
+    const records = (index.shards ?? []).flatMap((p: string) => JSON.parse(built.files.get(p.replace(/^\/docs\//, ""))!).records);
+    expect(records.some((r: { id: string }) => r.id === "subetha:example/whoami-and-topic")).toBe(true);
+    expect(built.entries.find((e) => e.id === "subetha:op/whoami")?.links.used_by).toContain("subetha:example/whoami-and-topic");
+  });
+
+  it("puts the example and its steps in llms-docs.txt", () => {
+    const text = llmsDocsText(built.entries);
+    expect(text).toContain("### Who am I on subetha, then create a topic (subetha:example/whoami-and-topic)");
+    expect(text).toContain("Step 2: topic (http)");
+  });
+});

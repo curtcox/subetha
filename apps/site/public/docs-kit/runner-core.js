@@ -76,7 +76,8 @@ export function parseHttp(source) {
 }
 
 const header = (response, name) => response.headers.get(name);
-const costOf = response => Number(header(response, 'X-DBA-Cost-Microdollars') ?? header(response, 'X-Cost-Microdollars') ?? 0) || 0;
+// subetha names its cost header X-Cost-Micros; the others X-Cost-Microdollars (DBA: X-DBA-Cost-Microdollars).
+const costOf = response => Number(header(response, 'X-DBA-Cost-Microdollars') ?? header(response, 'X-Cost-Microdollars') ?? header(response, 'X-Cost-Micros') ?? 0) || 0;
 
 /**
  * The priced fetch: the only network path a run has.

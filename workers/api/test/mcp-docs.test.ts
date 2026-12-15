@@ -8,7 +8,7 @@ import { auth, balance, BASE, bootstrap, expectConforms } from "./helpers.ts";
 
 // Vite's import.meta.glob (vitest transforms it at build time); declared here, not via vite/client types.
 declare global { interface ImportMeta { glob(pattern: string, options: { eager: true; import: "default" }): Record<string, unknown> } }
-const files = import.meta.glob("../../../apps/site/docs-index/*.json", { eager: true, import: "default" });
+const files = import.meta.glob("../../../apps/site/docs-index/**/*.json", { eager: true, import: "default" });
 const load = async (path: string) => {
   const file = files[`../../../apps/site/docs-index/${path.replace(/^\/docs\//, "")}`];
   if (!file) throw new Error(`${path} missing`);
@@ -55,11 +55,18 @@ describe("docs_search on /mcp", () => {
     expect(down.structuredContent).toMatchObject({ code: "docs_unavailable", http: 503 });
   });
 
-  it("lists no example prompts while the docs have no examples, and refuses an unknown one", async () => {
+  it("offers each docs example as a prompt: its steps, cost and how to run it", async () => {
     const a = await bootstrap("docsmcp4", 1);
-    const prompts = (await rpc(a.token, "prompts/list")).result.prompts as { name: string }[];
-    expect(prompts.some((p) => p.name.startsWith("example_"))).toBe(false);
+    const prompts = (await rpc(a.token, "prompts/list")).result.prompts as { name: string; description: string }[];
     expect(prompts.some((p) => p.name === "catch_up")).toBe(true);
+    const example = prompts.find((p) => p.name === "example_whoami_and_topic")!;
+    expect(example.description).toContain("subetha:example/whoami-and-topic");
+    const got = (await rpc(a.token, "prompts/get", { name: "example_whoami_and_topic" })).result;
+    const text = got.messages[0].content.text as string;
+    expect(text).toContain("subetha:op/whoami");
+    expect(text).toContain("at most 1000 µ$");
+    expect(text).toContain("https://subetha.us/docs/examples/whoami-and-topic.html");
+    expect(text).toContain("Step 2: topic (http)");
     const unknown = await rpc(a.token, "prompts/get", { name: "example_nope" });
     expect(unknown.error?.code).toBe(-32602);
   });

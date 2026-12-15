@@ -8,7 +8,8 @@
 //
 // Sources: spec/openapi.yaml (operations), spec/errors.json, pricing/generated/prices.json,
 // spec/tools.json (the MCP catalog), docs/*.md in NAV order (guides, with their sections) and
-// docs/concepts/*.md (concepts, front matter per spec/docs-manifest.md §4.2).
+// docs/concepts/*.md (concepts, front matter per spec/docs-manifest.md §4.2) and docs/examples/<slug>/
+// (runnable examples, recorded on devicebasedauth.org's joined stack; kit node/examples.mjs).
 //
 //   node docs-index.mjs           → rewrites the committed apps/site/docs-index/*.json
 //   node docs-index.mjs --check   → only reports drift (test/docs-index.test.ts fails on it)
@@ -16,7 +17,7 @@
 // build.mjs calls buildDocsIndex() and writes the same files, plus the pages, into public/docs/.
 // devicebasedauth.org's scripts/sync-docs-manifests.mjs reads the committed copies.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { docsDir, expand, firstParagraph, makeMarked, NAV } from "./docs-lib.mjs";
@@ -27,6 +28,7 @@ import * as manifest from "./public/docs-kit/manifest.js";
 import * as markdown from "./public/docs-kit/markdown.js";
 import * as publish from "./public/docs-kit/publish.js";
 import { llmsDocs } from "./public/docs-kit/node/llms.mjs";
+import { exampleBundle, exampleEntries, examplePage } from "./public/docs-kit/node/examples.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../..");
@@ -236,7 +238,8 @@ export function buildDocsIndex() {
   const problems = [];
   const concepts = conceptEntries();
   const guides = guideEntries();
-  const entries = [...operationEntries(), ...errorEntries(), ...priceEntries(), ...toolEntries(), ...guides, ...concepts];
+  const examples = exampleEntries(join(docsDir, "examples"), { site: SITE });
+  const entries = [...operationEntries(), ...errorEntries(), ...priceEntries(), ...toolEntries(), ...guides, ...concepts, ...examples];
   manifest.addReverseLinks(entries);
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const siblings = manifest.createResolver(siteManifests());
@@ -255,7 +258,7 @@ export function buildDocsIndex() {
   const cards = (items) => `<ul>${items.join("")}</ul>`;
   pages.set("/docs/api/index.html", {
     title: "API reference (generated)", description: "Every operation, error code, price and MCP tool, generated from the source.",
-    body: `<h1>API reference (generated)</h1>\n<p>Generated from <code>spec/openapi.yaml</code>, <code>spec/errors.json</code>, the price table and the MCP tool catalog, so it cannot list something that does not exist. The search below also covers the docs of devicebasedauth.org, hashbin.org and cronly.org.</p>\n<div id="docs-search" data-docs-search></div>\n<script type="module" src="/docs-search.js"></script>\n${cards([...groups.map((g) => `<li><a href="/docs/api/${g.name}.html">${esc(g.title)}</a> (${g.count}): ${esc(g.lead)}</li>`), `<li><a href="/docs/concepts/">Concepts</a> (${concepts.length}): each idea, explained once.</li>`])}`,
+    body: `<h1>API reference (generated)</h1>\n<p>Generated from <code>spec/openapi.yaml</code>, <code>spec/errors.json</code>, the price table and the MCP tool catalog, so it cannot list something that does not exist. The search below also covers the docs of devicebasedauth.org, hashbin.org and cronly.org.</p>\n<div id="docs-search" data-docs-search></div>\n<script type="module" src="/docs-search.js"></script>\n${cards([...groups.map((g) => `<li><a href="/docs/api/${g.name}.html">${esc(g.title)}</a> (${g.count}): ${esc(g.lead)}</li>`), `<li><a href="/docs/concepts/">Concepts</a> (${concepts.length}): each idea, explained once.</li>`, ...(examples.length ? [`<li><a href="/docs/examples/">Examples</a> (${examples.length}): runnable, with their recorded runs.</li>`] : [])])}`,
   });
 
   // Concept pages.
@@ -267,12 +270,21 @@ export function buildDocsIndex() {
     const used = entry.links.used_by ?? [];
     pages.set(entry.url, { title: entry.title, description: entry.summary, body: `<h1>${esc(entry.title)}</h1>\n<p><strong>${esc(entry.summary)}</strong></p>\n${rendered.html}\n${related.length ? `<h2 id="related">Related</h2>${cards(related.map((id) => `<li>${link(id)}</li>`))}` : ""}${used.length ? `<h2 id="used-by">Used by</h2>${cards(used.map((id) => `<li>${link(id)}</li>`))}` : ""}` });
   }
+  // Example pages (the cells and the recorded run; the runner is off here) and the bundles the
+  // runner and the MCP prompts read, committed beside the index as examples/<slug>.json.
+  const context = { resolve: (id) => byId.get(id) ?? siblings.get(id), url: resolveUrl, sourceUrl: (file) => `https://github.com/curtcox/subetha/blob/main/${file}` };
+  const bundles = [];
+  for (const entry of examples) {
+    pages.set(entry.url, { title: entry.title, description: entry.summary, body: examplePage(entry, context) });
+    bundles.push([`examples/${ids.slugOf(entry.id)}.json`, `${JSON.stringify(exampleBundle(entry))}\n`]);
+  }
+  if (examples.length) pages.set("/docs/examples/index.html", { title: "Examples", description: "Runnable examples.", body: `<h1>Examples</h1>\n<p>Each example was run on devicebasedauth.org's four-site test stack before it was published: read its steps and what it should show, and run it with your own account where the docs runner is on.</p>\n${cards(examples.map((entry) => `<li><a href="${esc(entry.url)}">${esc(entry.title)}</a>: ${esc(entry.summary)}</li>`))}` });
   pages.set("/docs/concepts/index.html", { title: "Concepts", description: "Each idea, explained once.", body: `<h1>Concepts</h1>\n<p>Each idea, explained once, with the operations, prices and tools that use it. The <a href="/docs/concepts.html">concepts guide</a> walks through them in order.</p>\n${cards([...concepts].sort((a, b) => a.title.localeCompare(b.title)).map((entry) => `<li><a href="${esc(entry.url)}">${esc(entry.title)}</a>: ${esc(entry.summary)}</li>`))}` });
 
   // Manifest and search index, from the kit.
   const built = publish.manifestFiles({ site: SITE, origin: ORIGIN, generatedBy: `docs-kit ${KIT_VERSION}` }, entries);
   problems.push(...built.problems);
-  const files = new Map(built.files);
+  const files = new Map([...built.files, ...bundles]);
   const records = entries.flatMap((entry) => publish.entryRecords(entry, entry.kind === "guide" ? { page: entry._render.page } : entry.kind === "concept" ? { headings: conceptHeadings.get(entry.id), body: entry._render.body.replace(/[#`*_>|-]+/g, " ").replace(/\s+/g, " ") } : {}));
   for (const [name, content] of publish.searchIndexFiles({ site: SITE, origin: ORIGIN, siblings: SIBLINGS, synonyms: SYNONYMS }, records)) files.set(name, content);
 
@@ -287,7 +299,7 @@ export function buildDocsIndex() {
 
 /**
  * llms-docs.txt (devicebasedauth.org DX10): every concept in full and an index of every entry, from
- * the kit's node/llms.mjs. subetha has no runnable examples yet, so that section says only how they run.
+ * the kit's node/llms.mjs, with every runnable example (docs/examples/) and its steps.
  * @param {object[]} entries buildDocsIndex().entries
  */
 export function llmsDocsText(entries) {
@@ -307,7 +319,8 @@ export function driftProblems(files) {
     const path = join(INDEX_DIR, name);
     if (!existsSync(path) || readFileSync(path, "utf8") !== content) problems.push(`apps/site/docs-index/${name} is out of date`);
   }
-  for (const name of existsSync(INDEX_DIR) ? readdirSync(INDEX_DIR) : []) if (!files.has(name)) problems.push(`apps/site/docs-index/${name} is no longer generated`);
+  const committed = existsSync(INDEX_DIR) ? readdirSync(INDEX_DIR, { recursive: true, withFileTypes: true }).filter((d) => d.isFile()).map((d) => relative(INDEX_DIR, join(d.parentPath, d.name))) : [];
+  for (const name of committed) if (!files.has(name)) problems.push(`apps/site/docs-index/${name} is no longer generated`);
   return problems;
 }
 
@@ -321,7 +334,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   } else {
     rmSync(INDEX_DIR, { recursive: true, force: true });
     mkdirSync(INDEX_DIR, { recursive: true });
-    for (const [name, content] of files) writeFileSync(join(INDEX_DIR, name), content);
+    for (const [name, content] of files) { mkdirSync(dirname(join(INDEX_DIR, name)), { recursive: true }); writeFileSync(join(INDEX_DIR, name), content); }
     console.log(`wrote ${files.size} files to apps/site/docs-index/`);
   }
 }

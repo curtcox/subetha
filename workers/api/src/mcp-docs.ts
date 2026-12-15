@@ -1,6 +1,6 @@
 // The docs for agents on /mcp (devicebasedauth.org todo/interactive_docs.md DX10): the free,
-// read-only `docs_search` tool, and one prompt per runnable docs example (subetha has none yet, so
-// prompts/list adds nothing until it does). Answered by the docs kit's docs-mcp.js (vendored in
+// read-only `docs_search` tool, and one prompt per runnable docs example
+// (docs/examples/; prompts/get gives its steps, cost and how to run it). Answered by the docs kit's docs-mcp.js (vendored in
 // apps/site/public/docs-kit/, the same module DBA, hashbin and cronly use) from the files the site
 // build publishes: /docs/search-index*.json and /docs/manifest*.json, read through the ASSETS
 // binding (the API Worker serves the site), so search ranks exactly like the docs' search box.

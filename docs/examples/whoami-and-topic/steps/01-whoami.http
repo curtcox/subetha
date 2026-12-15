@@ -1,0 +1,2 @@
+# why: The account and principal subetha sees for this credential.
+GET {{sites.subetha}}/v1/whoami
