@@ -1740,6 +1740,14 @@ paths:
         Private keys are validated with WebCrypto on upload, stored write-only, and never returned
         in responses. The first credential of a kind becomes the account default for that kind;
         endpoints can also pin a specific `credential_id`.
+
+        **Keyless FCM:** send `kind: fcm` with `dba_link` (a devicebasedauth.org provider link of
+        kind `fcm` on the account linked with `POST /v1/dba/link`) and `project_id` instead of a
+        key. subetha asks devicebasedauth.org for a credential allowing only `dba:links:token` on
+        that link, within `budget_usd_per_month`; approve it there, then call
+        `POST /v1/push/credentials/{id}/finish`. Sends then use a short-lived token from the link
+        (one link fee per batch). Answers 202 and charges `transform_setup`. Uploaded
+        service-account keys stay supported and are listed as `legacy`.
       requestBody:
         required: true
         content:
@@ -1761,13 +1769,35 @@ paths:
                 client_email: { type: string, description: "FCM: service-account email." }
                 private_key: { type: string, description: "FCM: PEM-encoded PKCS#8 RSA private key." }
                 private_key_id: { type: string, description: "FCM: optional key id." }
+                dba_link: { type: string, pattern: "^lnk_[0-9A-Z]{16}$", description: "Keyless FCM: the devicebasedauth.org link id (kind fcm). Give project_id with it, and no key." }
+                budget_usd_per_month: { type: number, exclusiveMinimum: 0, maximum: 100, default: 1, description: "Keyless FCM: devicebasedauth.org link fees these pushes may spend each month." }
+                lifetime_days: { type: integer, minimum: 1, maximum: 30, default: 30, description: "Keyless FCM: the DBA credential's lifetime; it renews itself before it ends." }
       responses:
         "201":
           description: Created (private key omitted).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/PushCredential" }
+        "202":
+          description: Keyless FCM credential created; approve it on devicebasedauth.org (`dba.approval_url`), then finish.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PushCredential" }
         "400": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/push/credentials/{id}/finish:
+    post:
+      tags: [endpoints]
+      operationId: finishPushCredential
+      summary: Finish a keyless FCM credential after approving it on devicebasedauth.org
+      description: Polls the enrollment once. When approved, checks the credential allows only `dba:links:token` on the named link within the budget, and stores it sealed. Charged `transform_setup` while pending.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "The push credential with its DBA credential's state.", content: { application/json: { schema: { $ref: "#/components/schemas/PushCredential" } } } }
+        "402": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/push/credentials/{id}:
     patch:
       tags: [endpoints]
@@ -7306,7 +7336,11 @@ components:
         topic: { type: string, description: "APNs only (bundle id)." }
         sandbox: { type: boolean, description: "APNs only." }
         project_id: { type: string, description: "FCM only." }
-        client_email: { type: string, description: "FCM only." }
+        client_email: { type: string, description: "FCM with an uploaded service-account key only." }
+        source: { enum: [service_account, dba_link], description: "FCM only: an uploaded key (legacy) or a devicebasedauth.org link." }
+        legacy: { type: boolean, description: "FCM: true for uploaded service-account keys." }
+        dba_link: { type: string, description: "Keyless FCM: the devicebasedauth.org link id." }
+        dba: { type: object, description: "Keyless FCM: the DBA credential's state (pending with approval_url, active with credential, denied, expired or needs_approval)." }
 
     SubscriptionFilter:
       type: object

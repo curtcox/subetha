@@ -126,6 +126,16 @@ when creating or updating an `apns` or `fcm` endpoint (including `sandbox: true`
 development builds). BYO credentials work wherever `GET /v1/status` lists `apns` or `fcm` in
 `byo_transports`, even when `transports` (the operator's own credentials) says `false`.
 
+**Keyless FCM (devicebasedauth.org link):** instead of uploading a service-account key, let your
+Firebase project trust devicebasedauth.org through Workload Identity Federation (a DBA provider
+link of kind `fcm`), then `POST /v1/push/credentials` with `kind: "fcm"`, `dba_link` (the link
+id), `project_id` and an optional `budget_usd_per_month` (default 1). subetha asks your linked
+devicebasedauth.org account for a credential that allows only `dba:links:token` on that one link;
+approve it at the `dba.approval_url` and call `POST /v1/push/credentials/{id}/finish`. Each send
+batch then uses a short-lived FCM token from the link (one DBA `link_token` fee, about an hour of
+sends), and no Google key is stored anywhere. Deleting the push credential revokes the DBA
+credential. Uploaded service-account keys keep working and are listed with `legacy: true`.
+
 > **HTTP/2.** APNs only accepts HTTP/2, and a Worker's outbound `fetch()` isn't guaranteed to
 > negotiate it with `api.push.apple.com`. Run the APNs relay in
 > [`gateways/apns-relay`](https://github.com/curtcox/subetha/tree/main/gateways/apns-relay) (a

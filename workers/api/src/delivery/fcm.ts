@@ -3,7 +3,9 @@
 // cached in module scope until shortly before it expires. The endpoint address is the FCM
 // registration token. FCM also delivers to iOS (via APNs), which avoids the HTTP/2 issue in apns.ts.
 import type { Env } from "../types.ts";
-import { resolvePushCredential, type FcmCredentialConfig } from "../push-credentials.ts";
+import { resolvePushCredential, type FcmCredentialConfig, type FcmLinkConfig } from "../push-credentials.ts";
+import { credentialFetch, getCred } from "../as-me.ts";
+import { dbaIssuer } from "../dba.ts";
 import { alertText, pemToDer, requireOwnerDevice, retireEndpoint, signJwt, trimEnvelope } from "./push.ts";
 import { httpFailure, loadEndpoint, PermanentError, registerSender } from "./senders.ts";
 
@@ -57,6 +59,32 @@ export async function fcmAccessToken(sa: ServiceAccount, now = Math.floor(Date.n
   return j.access_token;
 }
 
+/**
+ * Keyless FCM: a token from the owner's devicebasedauth.org `fcm` link, asked for with this push
+ * credential's own link-scoped DBA credential and cached until shortly before it ends (one DBA
+ * link_token fee per batch, not per message). DBA refusals (no approval, monthly limit reached,
+ * link not live) are permanent for the message; outages are retried.
+ */
+export async function linkAccessToken(env: Env, id: string, cfg: FcmLinkConfig, now = Math.floor(Date.now() / 1000)): Promise<string> {
+  const cacheKey = `dba:${id}:${cfg.dba_link}`;
+  const hit = tokenCache.get(cacheKey);
+  if (hit && hit.exp - 300 > now) return hit.token;
+  const row = await getCred(env, id);
+  if (!row || row.state !== "active") throw new PermanentError(`push credential ${id} has no approved devicebasedauth.org credential (POST /v1/push/credentials/${id}/finish after approving)`);
+  const { response } = await credentialFetch(env, row, "POST", `${dbaIssuer(env)}/api/v1/links/${cfg.dba_link}/token`, JSON.stringify({ operation: "fcm" }));
+  const text = await response.text().catch(() => "");
+  if (!response.ok) {
+    let code = "";
+    try { code = String((JSON.parse(text) as { code?: unknown }).code ?? ""); } catch { /* not JSON */ }
+    throw httpFailure(response.status, `devicebasedauth.org link token${code ? ` (${code})` : ""}: ${text}`);
+  }
+  const j = JSON.parse(text) as { access_token?: unknown; expires_in?: unknown };
+  if (typeof j.access_token !== "string" || !j.access_token) throw new Error("devicebasedauth.org returned no link token");
+  const expiresIn = typeof j.expires_in === "number" && j.expires_in > 0 ? Math.min(j.expires_in, 3600) : 600;
+  tokenCache.set(cacheKey, { token: j.access_token, exp: now + expiresIn });
+  return j.access_token;
+}
+
 interface FcmError { error?: { code?: number; status?: string; message?: string; details?: { "@type"?: string; errorCode?: string; fieldViolations?: { field?: string }[] }[] } }
 
 /** True when FCM says the registration token itself is dead or invalid. */
@@ -91,11 +119,14 @@ export function fcmMessage(token: string, m: Parameters<typeof alertText>[0]) {
 registerSender("fcm", async (job, env) => {
   const ep = await loadEndpoint(env, job.sub.endpoint);
   await requireOwnerDevice(env, ep);
-  const byo = await resolvePushCredential<FcmCredentialConfig>(env, ep.account_id, "fcm", typeof ep.cfg.credential_id === "string" ? ep.cfg.credential_id : undefined);
-  const sa: ServiceAccount = byo ? byo.config : parseServiceAccount(env);
+  const byo = await resolvePushCredential<FcmCredentialConfig | FcmLinkConfig>(env, ep.account_id, "fcm", typeof ep.cfg.credential_id === "string" ? ep.cfg.credential_id : undefined);
+  const linked = byo && "dba_link" in byo.config ? { id: byo.id, config: byo.config } : null;
+  const sa: ServiceAccount | null = linked ? null : byo ? byo.config as FcmCredentialConfig : parseServiceAccount(env);
   const cacheScope = byo ? byo.id : "env";
-  const token = await fcmAccessToken(sa, Math.floor(Date.now() / 1000), cacheScope);
-  const r = await fetch(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(sa.project_id)}/messages:send`, {
+  const projectId = linked ? linked.config.project_id : sa!.project_id;
+  const cacheKey = linked ? `dba:${linked.id}:${linked.config.dba_link}` : `${cacheScope}:${sa!.project_id}:${sa!.client_email}:${sa!.private_key_id ?? ""}`;
+  const token = linked ? await linkAccessToken(env, linked.id, linked.config) : await fcmAccessToken(sa!, Math.floor(Date.now() / 1000), cacheScope);
+  const r = await fetch(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json; charset=utf-8" },
     body: JSON.stringify(fcmMessage(ep.address, job.message)),
@@ -110,7 +141,7 @@ registerSender("fcm", async (job, env) => {
     throw new PermanentError(`FCM token rejected (HTTP ${r.status}): ${body.error?.message ?? text.slice(0, 200)}`);
   }
   if (r.status === 401) {
-    tokenCache.delete(`${cacheScope}:${sa.project_id}:${sa.client_email}:${sa.private_key_id ?? ""}`); // stale access token: mint a new one on retry
+    tokenCache.delete(cacheKey); // stale access token: mint a new one on retry
     throw new Error(`FCM HTTP 401: ${text.slice(0, 200)}`);
   }
   throw httpFailure(r.status, text);

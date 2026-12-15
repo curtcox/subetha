@@ -82,16 +82,17 @@ export function validateAsMe(value: unknown): { mode: string; target: Target; na
   return { mode: v.mode as string, target, name: (v.name as string | undefined) ?? "", budget_usd_per_month: budget, lifetime_days: days as number };
 }
 
-interface CredRow {
+export interface CredRow {
   endpoint_id: string; account_id: string; dba_account: string; state: string; access: string; jkt: string; sealed: string;
   enrollment_id: string | null; approval_url: string | null; enrollment_expires: number | null; cid: string | null; exp: number | null;
   last_error: string | null; created_at: number; updated_at: number;
 }
 
 const sealedFor = (id: string) => `endpoint:${id}`;
-const getCred = (env: Env, id: string) => env.DB.prepare("SELECT * FROM endpoint_credentials WHERE endpoint_id = ?").bind(id).first<CredRow>();
+/** The DBA credential row of an `as_me` endpoint, or of a keyless FCM push credential (push-credentials.ts). */
+export const getCred = (env: Env, id: string) => env.DB.prepare("SELECT * FROM endpoint_credentials WHERE endpoint_id = ?").bind(id).first<CredRow>();
 
-function credView(row: CredRow) {
+export function credView(row: CredRow) {
   return {
     endpoint_id: row.endpoint_id, state: row.state,
     ...(row.state === "pending" ? { approval_url: row.approval_url, approval_expires_at: row.enrollment_expires } : {}),
@@ -132,6 +133,37 @@ export async function dropAccountCredentials(env: Env, accountId: string): Promi
   for (const r of results) await dropEndpointCredential(env, r.endpoint_id);
 }
 
+/** A new pending credential row: its key, the enrollment poll URL and the approval link, sealed. */
+export async function pendingCredential(env: Env, id: string, accountId: string, dbaAccount: string, access: Access, deviceName: string) {
+  const { jkt, secret } = await newIdentity();
+  const enrollment = await startEnrollment(env, await enrollmentRequest(secret, access, dbaAccount, id, deviceName));
+  const now = Date.now();
+  return env.DB.prepare(`INSERT INTO endpoint_credentials (endpoint_id, account_id, dba_account, state, access, jkt, sealed, enrollment_id, approval_url, enrollment_expires, created_at, updated_at)
+    VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, accountId, dbaAccount, JSON.stringify(access), jkt, await seal(env, sealedFor(id), { ...secret, poll_url: enrollment.poll_url }), enrollment.id, enrollment.approval_url, enrollment.expires_at, now, now);
+}
+
+/**
+ * Poll a pending credential's enrollment once: approved → checked against the access asked for
+ * and activated (its payload returned); refused or expired → that state; still waiting → null.
+ */
+export async function completeEnrollment(env: Env, row: CredRow): Promise<CredentialPayload | null> {
+  const secret = await unseal(env, sealedFor(row.endpoint_id), row.sealed);
+  const polled = await pollEnrollment(env, secret.poll_url!);
+  if (polled.status === "pending") return null;
+  if (polled.status !== "approved") {
+    await env.DB.prepare("UPDATE endpoint_credentials SET state = ?, updated_at = ? WHERE endpoint_id = ?").bind(polled.status, Date.now(), row.endpoint_id).run();
+    return null;
+  }
+  const payload = await verifyCredential(env, polled.credential!, { jkt: row.jkt, dbaAccount: row.dba_account, access: JSON.parse(row.access) as Access });
+  await activate(env, row, polled.credential!, payload);
+  return payload;
+}
+
+/** Sign one request to devicebasedauth.org with an active row's credential. */
+export async function credentialFetch(env: Env, row: CredRow, method: string, url: string, body?: string, timeoutMs = 15_000) {
+  return signedFetch(env, await unseal(env, sealedFor(row.endpoint_id), row.sealed), method, url, body, timeoutMs);
+}
+
 export function registerAsMeRoutes(app: Hono<Vars>, principal: PrincipalFn) {
   app.post("/v1/endpoints/as-me", async (c) => {
     const p = await principal(c);
@@ -166,15 +198,8 @@ export function registerAsMeRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     if (!row || row.account_id !== accountId) throw new ApiError("not_found", "no such as_me endpoint");
     if (row.state !== "pending") return c.json({ ...credView(row), cost_microdollars: 0 });
     const cost = await chargeSetup(c.env, p, accountId, `asmf:${row.endpoint_id}:${Date.now()}`);
-    const secret = await unseal(c.env, sealedFor(row.endpoint_id), row.sealed);
-    const polled = await pollEnrollment(c.env, secret.poll_url!);
-    if (polled.status === "pending") return c.json({ ...credView(row), cost_microdollars: cost });
-    if (polled.status !== "approved") {
-      await c.env.DB.prepare("UPDATE endpoint_credentials SET state = ?, updated_at = ? WHERE endpoint_id = ?").bind(polled.status, Date.now(), row.endpoint_id).run();
-      return c.json({ ...credView((await getCred(c.env, row.endpoint_id))!), cost_microdollars: cost });
-    }
-    const payload = await verifyCredential(c.env, polled.credential!, { jkt: row.jkt, dbaAccount: row.dba_account, access: JSON.parse(row.access) as Access });
-    await activate(c.env, row, polled.credential!, payload);
+    const payload = await completeEnrollment(c.env, row);
+    if (!payload) return c.json({ ...credView((await getCred(c.env, row.endpoint_id))!), cost_microdollars: cost });
     await setVerified(c.env, row.endpoint_id, Date.now());
     await audit(c.env, accountId, actorOf(p), "endpoint.verify", { id: row.endpoint_id, format: "as_me", credential: payload.cid });
     return c.json({ ...credView((await getCred(c.env, row.endpoint_id))!), verified: true, cost_microdollars: cost });

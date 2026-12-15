@@ -2,6 +2,14 @@
 // Private keys are validated with WebCrypto on upload, stored write-only in D1, and never
 // returned by GET. Precedence during delivery: endpoint's credential_id → account default for
 // that kind → operator's global environment credentials.
+//
+// Keyless FCM (devicebasedauth.org B16 GO11, its google_integration §15.4): an `fcm` credential
+// may name a DBA provider link of kind `fcm` (`dba_link`) instead of holding a service-account
+// key. subetha then holds its own DBA credential for `dba:links:token` on that one link, with a
+// monthly limit the owner approves on devicebasedauth.org, and asks DBA for a short-lived FCM
+// token per send batch (delivery/fcm.ts). Its sealed key and credential live in
+// endpoint_credentials under the push credential's id, so the daily renewal covers it. Uploaded
+// service-account keys stay supported and are marked legacy.
 import type { Context, Hono } from "hono";
 import { ulid } from "@subetha/sdk/protocol";
 import { audit } from "./accounts.ts";
@@ -9,6 +17,9 @@ import { actorOf, requireAdmin } from "./auth.ts";
 import { pemToDer } from "./delivery/push.ts";
 import { PermanentError } from "./delivery/senders.ts";
 import { ApiError } from "./errors.ts";
+import { completeEnrollment, credView, dropEndpointCredential, getCred, pendingCredential } from "./as-me.ts";
+import { requireTransformKeys, type Access } from "./transform-keys.ts";
+import { chargeSetup } from "./transforms.ts";
 import type { Env, Principal } from "./types.ts";
 
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
@@ -32,6 +43,32 @@ export interface FcmCredentialConfig {
   private_key_id?: string;
 }
 
+/** An FCM credential through a devicebasedauth.org link: no key here. */
+export interface FcmLinkConfig {
+  project_id: string;
+  dba_link: string;
+}
+
+const LINK_ID = /^lnk_[0-9A-Z]{16}$/;
+
+/** The DBA access a keyless FCM credential asks for: one link's tokens, within a monthly limit. */
+export function linkAccess(link: string, budget: number, days: number): Access {
+  return { audience: "devicebasedauth.org", action: "dba:links:token", resource: link, budget_usd_per_month: budget, lifetime_seconds: days * 86400 };
+}
+
+function validateFcmLink(body: Record<string, unknown>): { config: FcmLinkConfig; budget: number; days: number } {
+  const unknown = Object.keys(body).filter((k) => !["kind", "name", "is_default", "dba_link", "project_id", "budget_usd_per_month", "lifetime_days"].includes(k));
+  if (unknown.length) throw new ApiError("bad_request", `unknown settings for a keyless FCM credential: ${unknown.join(", ")}`);
+  if (typeof body.dba_link !== "string" || !LINK_ID.test(body.dba_link)) throw new ApiError("bad_request", "dba_link must be a devicebasedauth.org link id (lnk_…) of kind fcm");
+  const project_id = typeof body.project_id === "string" ? body.project_id.trim() : "";
+  if (!/^[a-z0-9][a-z0-9-]{3,63}$/i.test(project_id)) throw new ApiError("bad_request", "project_id must be the Firebase project id the link's project sends for");
+  const budget = body.budget_usd_per_month ?? 1;
+  if (typeof budget !== "number" || !(budget > 0) || budget > 100 || Number(budget.toFixed(6)) !== budget) throw new ApiError("bad_request", "budget_usd_per_month (devicebasedauth.org link fees these pushes may spend each month) must be more than 0 and at most 100");
+  const days = body.lifetime_days ?? 30;
+  if (!Number.isInteger(days) || (days as number) < 1 || (days as number) > 30) throw new ApiError("bad_request", "lifetime_days must be 1–30 (the credential renews itself before it ends)");
+  return { config: { project_id, dba_link: body.dba_link }, budget, days: days as number };
+}
+
 interface PushCredentialRow {
   id: string;
   account_id: string;
@@ -42,11 +79,15 @@ interface PushCredentialRow {
   created_at: number;
 }
 
-function publicCredential(row: PushCredentialRow) {
+async function publicCredential(env: Env, row: PushCredentialRow) {
   const cfg = JSON.parse(row.config) as Record<string, unknown>;
+  const linked = row.kind === "fcm" && typeof cfg.dba_link === "string";
+  const cred = linked ? await getCred(env, row.id) : null;
   const summary = row.kind === "apns"
     ? { key_id: cfg.key_id, team_id: cfg.team_id, topic: cfg.topic, sandbox: !!cfg.sandbox }
-    : { project_id: cfg.project_id, client_email: cfg.client_email };
+    : linked
+      ? { project_id: cfg.project_id, source: "dba_link", dba_link: cfg.dba_link, ...(cred ? { dba: (({ endpoint_id: _, ...rest }) => rest)(credView(cred)) } : {}) }
+      : { project_id: cfg.project_id, client_email: cfg.client_email, source: "service_account", legacy: true };
   return {
     id: row.id,
     kind: row.kind,
@@ -136,7 +177,7 @@ export function registerPushCredentialRoutes(app: App, principal: PrincipalFn) {
     const { results } = await c.env.DB.prepare(
       "SELECT id, account_id, kind, name, config, is_default, created_at FROM push_credentials WHERE account_id = ? ORDER BY created_at DESC",
     ).bind(accountId).all<PushCredentialRow>();
-    return c.json({ credentials: results.map(publicCredential) });
+    return c.json({ credentials: await Promise.all(results.map((r) => publicCredential(c.env, r))) });
   });
 
   app.post("/v1/push/credentials", async (c) => {
@@ -146,12 +187,22 @@ export function registerPushCredentialRoutes(app: App, principal: PrincipalFn) {
     const kind = body.kind;
     if (kind !== "apns" && kind !== "fcm") throw new ApiError("bad_request", "kind must be apns or fcm");
     const name = body.name === undefined ? "" : typeof body.name === "string" && body.name.length <= 100 ? body.name : (() => { throw new ApiError("bad_request", "name must be a string of up to 100 characters"); })();
-    const config = kind === "apns" ? await validateApnsConfig(body) : await validateFcmConfig(body);
+    const keyless = kind === "fcm" && body.dba_link !== undefined;
+    const linked = keyless ? validateFcmLink(body) : null;
+    let dbaAccount = "";
+    if (linked) {
+      requireTransformKeys(c.env);
+      const link = await c.env.DB.prepare("SELECT dba_account FROM dba_links WHERE account_id = ?").bind(accountId).first<{ dba_account: string }>();
+      if (!link) throw new ApiError("forbidden", "link this account to devicebasedauth.org first (POST /v1/dba/link): keyless FCM uses a provider link of your own devicebasedauth.org account");
+      dbaAccount = link.dba_account;
+    }
+    const config = linked ? linked.config : kind === "apns" ? await validateApnsConfig(body) : await validateFcmConfig(body);
     const existing = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM push_credentials WHERE account_id = ? AND kind = ?")
       .bind(accountId, kind).first<{ n: number }>();
     const isDefault = body.is_default === undefined ? (existing?.n ?? 0) === 0 : Boolean(body.is_default);
     const id = `pcred_${ulid()}`;
     const now = Date.now();
+    const cost = linked ? await chargeSetup(c.env, p, accountId, `pcrs:${id}`) : 0;
     const row: PushCredentialRow = { id, account_id: accountId, kind, name, config: JSON.stringify(config), is_default: isDefault ? 1 : 0, created_at: now };
     const stmts: D1PreparedStatement[] = [];
     if (isDefault) {
@@ -161,9 +212,27 @@ export function registerPushCredentialRoutes(app: App, principal: PrincipalFn) {
       c.env.DB.prepare("INSERT INTO push_credentials (id, account_id, kind, name, config, is_default, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
         .bind(row.id, row.account_id, row.kind, row.name, row.config, row.is_default, row.created_at),
     );
+    if (linked) stmts.push(await pendingCredential(c.env, id, accountId, dbaAccount, linkAccess(linked.config.dba_link, linked.budget, linked.days), `subetha.us FCM pushes ${name || id}`));
     await c.env.DB.batch(stmts);
-    await audit(c.env, accountId, actorOf(p), "push_credential.create", { id, kind, name, is_default: isDefault });
-    return c.json(publicCredential(row), 201);
+    await audit(c.env, accountId, actorOf(p), "push_credential.create", { id, kind, name, is_default: isDefault, ...(linked ? { dba_link: linked.config.dba_link } : {}) });
+    const view = await publicCredential(c.env, row);
+    if (!linked) return c.json(view, 201);
+    return c.json({ ...view, cost_microdollars: cost, next: `Approve on devicebasedauth.org (dba.approval_url), then POST /v1/push/credentials/${id}/finish` }, 202);
+  });
+
+  app.post("/v1/push/credentials/:id/finish", async (c) => {
+    const p = await principal(c);
+    const accountId = requireAdmin(p);
+    const id = c.req.param("id");
+    const existing = await c.env.DB.prepare("SELECT id, account_id, kind, name, config, is_default, created_at FROM push_credentials WHERE id = ? AND account_id = ?")
+      .bind(id, accountId).first<PushCredentialRow>();
+    const cred = existing ? await getCred(c.env, id) : null;
+    if (!existing || !cred) throw new ApiError("not_found", "no such keyless FCM credential");
+    if (cred.state !== "pending") return c.json({ ...(await publicCredential(c.env, existing)), cost_microdollars: 0 });
+    const cost = await chargeSetup(c.env, p, accountId, `pcrf:${id}:${Date.now()}`);
+    const payload = await completeEnrollment(c.env, cred);
+    if (payload) await audit(c.env, accountId, actorOf(p), "push_credential.verify", { id, credential: payload.cid });
+    return c.json({ ...(await publicCredential(c.env, existing)), cost_microdollars: cost });
   });
 
   app.patch("/v1/push/credentials/:id", async (c) => {
@@ -190,7 +259,7 @@ export function registerPushCredentialRoutes(app: App, principal: PrincipalFn) {
     }
     if (stmts.length) await c.env.DB.batch(stmts);
     await audit(c.env, accountId, actorOf(p), "push_credential.update", { id, name: body.name, is_default: body.is_default });
-    return c.json(publicCredential(existing));
+    return c.json(await publicCredential(c.env, existing));
   });
 
   app.delete("/v1/push/credentials/:id", async (c) => {
@@ -199,6 +268,7 @@ export function registerPushCredentialRoutes(app: App, principal: PrincipalFn) {
     const id = c.req.param("id");
     const r = await c.env.DB.prepare("DELETE FROM push_credentials WHERE id = ? AND account_id = ?").bind(id, accountId).run();
     if (!r.meta.changes) throw new ApiError("not_found");
+    await dropEndpointCredential(c.env, id);
     await audit(c.env, accountId, actorOf(p), "push_credential.delete", { id });
     return c.json({ deleted: true });
   });
