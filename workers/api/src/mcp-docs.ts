@@ -39,7 +39,8 @@ export const DOCS_SEARCH_TOOL = {
 /** Whether a prompt name belongs to a docs example (the kit names them example_<slug>). */
 export const isDocsPrompt = (name: string) => name.startsWith("example_");
 
-const ISOLATE_KEY = crypto.randomUUID();
+// Made on first use: Workers refuse random values in global scope (the deploy fails validation).
+let isolateKey: string | null = null;
 let latestEnv: Env | null = null;
 let testLoad: Load | null = null;
 let docs: DocsMcp | null = null;
@@ -54,7 +55,7 @@ function docsFor(env: Env): DocsMcp {
   latestEnv = env;
   docs ??= createDocsMcp({
     siteName: SITE_NAME,
-    cacheKey: () => (testLoad ? "test" : ISOLATE_KEY),
+    cacheKey: () => (testLoad ? "test" : (isolateKey ??= crypto.randomUUID())),
     load: async (path) => {
       if (testLoad) return await testLoad(path);
       const assets = latestEnv?.ASSETS;
