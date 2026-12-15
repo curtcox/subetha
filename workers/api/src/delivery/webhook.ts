@@ -48,7 +48,8 @@ registerSender("webhook", async (job, env) => {
   const ep = await loadEndpoint(env, job.sub.endpoint);
   const format = ep.cfg.format;
   // Posts as the owner through devicebasedauth.org's vendor proxy (as-me.ts, DBA B17 VX11).
-  if (format === "as_me") return sendAsMe(job, env, ep);
+  // `app` mode posts as devicebasedauth.org's own Chat app, the same way (DBA B16 GO6).
+  if (format === "as_me" || format === "app") return sendAsMe(job, env, ep);
   // An MCP Events subscription (mcp-events.ts): Standard Webhooks, until it ends.
   if (format === "mcp_events") {
     if (Number(ep.cfg.expires_at) <= Date.now()) {

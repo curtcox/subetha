@@ -1693,11 +1693,43 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "402": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /v1/endpoints/app:
+    post:
+      tags: [endpoints]
+      operationId: createAppEndpoint
+      summary: Make an endpoint that posts as the devicebasedauth.org Google Chat app
+      description: |
+        `app` mode (DBA B16 GO6): a webhook endpoint that posts each message into a Google Chat space
+        as devicebasedauth.org's own Chat app. First add the app to the space and run
+        `/subetha subscribe <topic>` there as your linked account, which binds the space to your DBA
+        account. The endpoint gets its own devicebasedauth.org credential allowing only
+        `dba:chat:send` on that space, with a monthly spend limit; approve it at `approval_url`, then
+        POST /v1/endpoints/{id}/as-me/finish. Charged `transform_setup`; each delivery costs the
+        webhook price plus `as_me_send`, and DBA charges `provider_proxy` to your DBA account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode, space]
+              additionalProperties: false
+              properties:
+                mode: { enum: [google_chat_app] }
+                space: { type: string, description: "The Google Chat space id (spaces/AAAA… or AAAA…), bound with /subetha subscribe." }
+                name: { type: string, maxLength: 100 }
+                budget_usd_per_month: { type: number, exclusiveMinimum: 0, maximum: 100, default: 1 }
+                lifetime_days: { type: integer, minimum: 1, maximum: 30, default: 30 }
+      responses:
+        "202": { description: "Waiting for approval on devicebasedauth.org.", content: { application/json: { schema: { $ref: "#/components/schemas/AsMeCredential" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /v1/endpoints/{id}/as-me/finish:
     post:
       tags: [endpoints]
       operationId: finishAsMeEndpoint
-      summary: Finish an as_me endpoint after approving it on devicebasedauth.org
+      summary: Finish an as_me or app endpoint after approving it on devicebasedauth.org
       description: Polls the enrollment once. When approved, checks the credential asks for no more than was set up, stores it sealed, and verifies the endpoint. Charged `transform_setup` while pending.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }

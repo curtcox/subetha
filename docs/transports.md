@@ -207,6 +207,19 @@ plus the `as_me_send` surcharge, and DBA charges its own proxy fee to your DBA a
 A refusal (no approval, missing scope, app not installed) fails the delivery; rate limits and
 outages are retried.
 
+### Posting as the devicebasedauth.org Chat app (`app`)
+
+An `app` endpoint posts into a Google Chat space as **devicebasedauth.org's own Chat app**, not as
+you, so it works in personal and Workspace spaces without an incoming webhook or your Google grant.
+Add the devicebasedauth.org app to the space and run `/subetha subscribe <topic>` there with your
+linked account: that binds the space to your devicebasedauth.org account, and the card shows its
+id. Then `POST /v1/endpoints/app` with `mode: "google_chat_app"` and `space`, approve the
+credential at `approval_url` (it allows only `dba:chat:send` on that space, within
+`budget_usd_per_month`), and `POST /v1/endpoints/{id}/as-me/finish`. Messages go out as Chat text
+with mentions neutralised. If the app is removed from the space, deliveries fail and the binding is
+forgotten; add the app and subscribe again. Costs are as for `as_me` (DBA charges `provider_proxy`).
+Teams bot delivery waits for the Teams app listing.
+
 ### Testing an endpoint
 
 `POST /v1/endpoints/{id}/test` sends one sample message to a verified endpoint right away. For a

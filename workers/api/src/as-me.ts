@@ -8,9 +8,16 @@
 //
 //   POST /v1/endpoints/as-me                 set one up (returns the approval link)
 //   POST /v1/endpoints/:id/as-me/finish      after approving; the endpoint is then verified
+//
+// `app` mode (DBA B16 GO6, its google_integration §10.1) uses the same machinery: a
+// `google_chat_app` endpoint posts into a Google Chat space as devicebasedauth.org's own Chat app.
+// The space must be bound to the owner's DBA account by `/subetha subscribe <topic>` run in it;
+// the credential allows only dba:chat:send on that space id.
+//
+//   POST /v1/endpoints/app                   set one up; finish with …/as-me/finish as above
 //   GET  /v1/endpoints/:id/as-me             its credential's state
 //   DELETE /v1/endpoints/:id                 (control.ts) removes it and revokes the credential
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { ulid, type Envelope } from "@subetha/sdk/protocol";
@@ -34,7 +41,11 @@ const RENEW_WITHIN_S = 7 * 86400;
 const ID = /^[A-Za-z0-9._:@=-]{1,200}$/;
 
 type Target = Record<string, string | string[] | number>;
-interface Mode { vendor: "microsoft" | "google" | "github"; audience: string; action: string; fields: string[]; resource: (t: Target) => string; path: (t: Target) => string }
+interface Mode {
+  vendor: "microsoft" | "google" | "github"; audience: string; action: string; fields: string[]; resource: (t: Target) => string; path: (t: Target) => string;
+  /** `app` modes post as devicebasedauth.org's own app, at `url` (under the DBA issuer) instead of the vendor proxy. */
+  format?: "app"; url?: (t: Target) => string;
+}
 
 /** Each mode: its vendor, the one action and resource the credential is for, and the proxied path. */
 export const AS_ME_MODES: Record<string, Mode> = {
@@ -46,16 +57,21 @@ export const AS_ME_MODES: Record<string, Mode> = {
   github_dispatch: { vendor: "github", audience: "github.com", action: "github:contents:write", fields: ["repository_id", "event_type"], resource: (t) => `repo:${t.repository_id}`, path: (t) => `repositories/${t.repository_id}/dispatches` },
   outlook: { vendor: "microsoft", audience: "graph.microsoft.com", action: "ms:mail:send", fields: ["to"], resource: () => "mailbox:me", path: () => "me/sendMail" },
   gmail: { vendor: "google", audience: "googleapis.com", action: "google:gmail:send", fields: ["to"], resource: () => "mailbox:me", path: () => "gmail/v1/users/me/messages/send" },
+  google_chat_app: { vendor: "google", audience: "devicebasedauth.org", action: "dba:chat:send", fields: ["space"], resource: (t) => String(t.space), path: (t) => `chat-app/spaces/${t.space}/messages`,
+    format: "app", url: (t) => `/api/v1/google/chat-app/spaces/${t.space}/messages` },
 };
+
+const SPACE_ID = /^[A-Za-z0-9_-]{4,64}$/;
 
 const bad = (message: string) => new ApiError("bad_request", message);
 
 /** Check a setup request; unknown members are refused. */
-export function validateAsMe(value: unknown): { mode: string; target: Target; name: string; budget_usd_per_month: number; lifetime_days: number } {
+export function validateAsMe(value: unknown, format: "as_me" | "app" = "as_me"): { mode: string; target: Target; name: string; budget_usd_per_month: number; lifetime_days: number } {
   const v = value as Record<string, unknown>;
   if (!v || typeof v !== "object" || Array.isArray(v)) throw bad("expected an object");
+  const modes = Object.keys(AS_ME_MODES).filter((k) => (AS_ME_MODES[k]!.format ?? "as_me") === format);
   const mode = AS_ME_MODES[v.mode as string];
-  if (!mode || !Object.hasOwn(AS_ME_MODES, v.mode as string)) throw bad(`mode must be one of ${Object.keys(AS_ME_MODES).join(", ")}`);
+  if (!mode || !modes.includes(v.mode as string)) throw bad(`mode must be one of ${modes.join(", ")}`);
   const unknown = Object.keys(v).filter((k) => !["mode", "name", "budget_usd_per_month", "lifetime_days", ...mode.fields].includes(k));
   if (unknown.length) throw bad(`unknown settings for ${v.mode as string}: ${unknown.join(", ")}`);
   const target: Target = {};
@@ -71,6 +87,11 @@ export function validateAsMe(value: unknown): { mode: string; target: Target; na
       // The check run's name and the dispatch's event type are fixed by the owner, not by messages.
       if (typeof x !== "string" || !/^[A-Za-z0-9._ -]{1,100}$/.test(x) || !x.trim()) throw bad(`${f} must be 1–100 letters, digits, spaces and . _ -`);
       target[f] = x;
+    } else if (f === "space" && v.mode === "google_chat_app") {
+      // The id after spaces/ (as /subetha subscribe shows it); either form is accepted.
+      const id = typeof x === "string" ? x.replace(/^spaces\//, "") : "";
+      if (!SPACE_ID.test(id)) throw bad("space must be a Google Chat space id (spaces/AAAA… or AAAA…), bound with /subetha subscribe in that space");
+      target.space = id;
     } else if (typeof x !== "string" || !ID.test(x)) throw bad(`${f} must be an id of letters, digits and . _ : @ = -`);
     else target[f] = x;
   }
@@ -165,31 +186,33 @@ export async function credentialFetch(env: Env, row: CredRow, method: string, ur
 }
 
 export function registerAsMeRoutes(app: Hono<Vars>, principal: PrincipalFn) {
-  app.post("/v1/endpoints/as-me", async (c) => {
+  const create = (format: "as_me" | "app") => async (c: Context<Vars>) => {
     const p = await principal(c);
     const accountId = requireAdmin(p);
     requireTransformKeys(c.env);
-    const v = validateAsMe(await c.req.json().catch(() => null));
+    const v = validateAsMe(await c.req.json().catch(() => null), format);
     const mode = AS_ME_MODES[v.mode]!;
     const link = await c.env.DB.prepare("SELECT dba_account FROM dba_links WHERE account_id = ?").bind(accountId).first<{ dba_account: string }>();
-    if (!link) throw new ApiError("forbidden", "link this account to devicebasedauth.org first (POST /v1/dba/link): as_me endpoints post with your own devicebasedauth.org account");
+    if (!link) throw new ApiError("forbidden", `link this account to devicebasedauth.org first (POST /v1/dba/link): ${format} endpoints post with your own devicebasedauth.org account`);
     const now = Date.now();
     const id = `ep_${ulid()}`;
     const cost = await chargeSetup(c.env, p, accountId, `asms:${id}`);
     const access: Access = { audience: mode.audience, action: mode.action, resource: mode.resource(v.target), budget_usd_per_month: v.budget_usd_per_month, lifetime_seconds: v.lifetime_days * 86400 };
     const { jkt, secret } = await newIdentity();
     const enrollment = await startEnrollment(c.env, await enrollmentRequest(secret, access, link.dba_account, id, `subetha.us endpoint ${v.name || id} (${v.mode})`));
-    const address = `${dbaIssuer(c.env)}/api/v1/${mode.vendor}/proxy/${mode.path(v.target)}`;
-    const config = { name: v.name, format: "as_me", mode: v.mode, target: v.target };
+    const address = mode.url ? `${dbaIssuer(c.env)}${mode.url(v.target)}` : `${dbaIssuer(c.env)}/api/v1/${mode.vendor}/proxy/${mode.path(v.target)}`;
+    const config = { name: v.name, format, mode: v.mode, target: v.target };
     await c.env.DB.batch([
       c.env.DB.prepare("INSERT INTO endpoints (id, account_id, kind, address, config, verified_at, created_at) VALUES (?, ?, 'webhook', ?, ?, NULL, ?)").bind(id, accountId, address, JSON.stringify(config), now),
       c.env.DB.prepare(`INSERT INTO endpoint_credentials (endpoint_id, account_id, dba_account, state, access, jkt, sealed, enrollment_id, approval_url, enrollment_expires, created_at, updated_at)
         VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, accountId, link.dba_account, JSON.stringify(access), jkt, await seal(c.env, sealedFor(id), { ...secret, poll_url: enrollment.poll_url }), enrollment.id, enrollment.approval_url, enrollment.expires_at, now, now),
     ]);
-    await audit(c.env, accountId, actorOf(p), "endpoint.create", { id, kind: "webhook", format: "as_me", mode: v.mode });
-    return c.json({ id, kind: "webhook", format: "as_me", mode: v.mode, target: v.target, ...(v.name ? { name: v.name } : {}), verified: false, ...credView((await getCred(c.env, id))!), cost_microdollars: cost,
+    await audit(c.env, accountId, actorOf(p), "endpoint.create", { id, kind: "webhook", format, mode: v.mode });
+    return c.json({ id, kind: "webhook", format, mode: v.mode, target: v.target, ...(v.name ? { name: v.name } : {}), verified: false, ...credView((await getCred(c.env, id))!), cost_microdollars: cost,
       next: `Approve on devicebasedauth.org (approval_url), then POST /v1/endpoints/${id}/as-me/finish` }, 202);
-  });
+  };
+  app.post("/v1/endpoints/as-me", create("as_me"));
+  app.post("/v1/endpoints/app", create("app"));
 
   app.post("/v1/endpoints/:id/as-me/finish", async (c) => {
     const p = await principal(c);
@@ -226,7 +249,7 @@ export function asMeBody(mode: string, target: Target, topic: string, m: Envelop
   const click = typeof m.click === "string" && /^https:\/\/[^\s<>"]+$/.test(m.click) ? m.click : null;
   const text = renderText({ message: m.message, enc: m.enc }, 3500);
   const subject = oneLine(m.title || `subetha.us ${topic}`);
-  if (mode === "google_chat") return chatPayload("google_chat", topic, m);
+  if (mode === "google_chat" || mode === "google_chat_app") return chatPayload("google_chat", topic, m);
   if (mode === "teams") {
     const content = `${m.title ? `<b>${htmlEscape(oneLine(m.title))}</b><br>` : ""}${htmlEscape(text).replace(/\n/g, "<br>")}<br><i>${htmlEscape(topic)}</i>${click ? `<br><a href="${htmlEscape(click)}">Open</a>` : ""}`;
     return { body: { contentType: "html", content } };
