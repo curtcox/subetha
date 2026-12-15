@@ -39,9 +39,23 @@ test("an encrypted channel: messages are readable in members' browsers, not on t
   await expect(a.locator("#roomTitle")).toHaveText("🔐 vault");
   await expect(a.locator("#e2eeBadge")).toBeVisible();
   await expect(a.locator(".main .live-dot.on")).toBeVisible();
-  // No attaching, no integrations: the relay would see them.
-  await expect(a.locator(".main [data-testid=composer-files]")).toHaveCount(0);
+  // Attachments are encrypted on the device; integrations still cannot read this room.
+  const files = a.locator(".main [data-testid=composer-files]");
+  await expect(files).toHaveCount(1);
   await expect(a.locator("#roomIntegrationsBtn")).toHaveCount(0);
+  const attachmentText = "PRIVATE-ATTACHMENT-4711: only member devices may read this";
+  const upload = a.waitForResponse(r => r.url().includes(`/v1/chat/${ws}/uploads`) && r.request().method() === "POST");
+  await files.setInputFiles({ name: "private-notes.txt", mimeType: "text/plain", buffer: Buffer.from(attachmentText) });
+  const uploadResponse = await upload;
+  expect(uploadResponse.status()).toBe(201);
+  const stored = await uploadResponse.json() as { url: string; name: string };
+  expect(stored.name).toBe("encrypted.bin");
+  const relayBytes = await request.get(stored.url);
+  expect(relayBytes.ok()).toBe(true);
+  const ciphertext = await relayBytes.body();
+  expect(ciphertext.length).toBeGreaterThan(Buffer.byteLength(attachmentText));
+  expect(ciphertext.includes(Buffer.from(attachmentText))).toBe(false);
+  await expect(a.locator(".main .pending.ready", { hasText: "private-notes.txt" })).toBeVisible();
   await send(a, "the code is **4711** https://example.com/vault");
   await expect(a.locator(".main .msg", { hasText: "the code is 4711" }).locator("strong")).toHaveText("4711");
   // Commands would be read by the relay.
@@ -53,6 +67,8 @@ test("an encrypted channel: messages are readable in members' browsers, not on t
   expect(hist.messages).toHaveLength(1);
   expect(hist.messages[0]!.enc).toBeTruthy();
   expect(hist.messages[0]!.message).not.toContain("4711");
+  expect(JSON.stringify(hist)).not.toContain("private-notes.txt");
+  expect(JSON.stringify(hist)).not.toContain(attachmentText);
 
   // Bob is added; his browser has no key yet and says so.
   expect((await request.post(`/v1/chat/${ws}/channels/vault/members`, { headers: auth(alice.token), data: { handle: "bob" } })).status()).toBe(201);
@@ -67,6 +83,10 @@ test("an encrypted channel: messages are readable in members' browsers, not on t
   await expect(a.locator(".main .live-dot.on")).toBeVisible();
   await expect(b.locator(".main .msg", { hasText: "the code is 4711" })).toBeVisible({ timeout: 15_000 });
   await expect(b.locator("#keyWaiting")).toHaveCount(0);
+  // Bob decrypts and verifies the attachment locally; the relay still serves only ciphertext.
+  const openedAttachment = b.locator('.main a[download="private-notes.txt"]').first();
+  await expect(openedAttachment).toHaveAttribute("href", /^blob:/);
+  expect(await openedAttachment.evaluate(async (link: HTMLAnchorElement) => (await fetch(link.href)).text())).toBe(attachmentText);
   // No link preview for an encrypted message.
   await expect(b.locator(".main .preview")).toHaveCount(0);
 

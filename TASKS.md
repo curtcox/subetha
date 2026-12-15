@@ -145,6 +145,22 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Answer the open questions in ROUTING_PLAN.md §7 ^routing-questions needs:decide who:curt
 - [/] Docs and tools ^docs-tools
   - [ ] `SAMPLES_TOKEN` for nightly samples against staging needs:secrets who:curt
+  - [x] Document existing routes missing from OpenAPI ^openapi-existing-routes needs:docs who:claude done:2026-12-14
+    Found while validating tally-funded-sharing: current main fails sixteen OpenAPI coverage checks for existing operator-metering and chat routes. The funded-sharing diff adds no routes. Await owner authorization before fixing this discovered work.
+    Documented the sixteen existing metering and chat operations with request fields, access requirements, status codes and response schemas. All 459 specification tests pass; no runtime routes were changed.
+    Extended the approved coverage repair after integrating concurrent main: also documented three bookmark operations; all 462 specification checks pass.
+    Current main independently documents every operation repaired by this PR; integrated its canonical OpenAPI descriptions to avoid duplicate paths and preserve its new docs manifest. The approved runtime privacy and funding fixes remain.
+  - [x] Declare the bridge bundler executable as a direct dependency ^bridge-build-dependency needs:js who:claude done:2026-12-14
+    A newer main commit introduced scripts/bridge-bundle.mjs, which invokes root node_modules/.bin/esbuild, but the root package does not declare esbuild. Fresh frozen install and pnpm build reproduce ENOENT; fix approval pending.
+    Declared exact esbuild 0.28.2 at workspace root, matching the workspace toolchain, so a fresh install provides the executable used by the reproducible bridge builder. Complete build and type checks pass; workspace tests include the integrated bookmark/OpenAPI coverage.
+  - [x] Update stale chat browser checks for encrypted uploads and emoji controls ^chat-browser-checks needs:tests who:claude done:2026-12-14
+    PR 5 CI passes TS, Rust, Python and 1M-message scale checks but both browser jobs fail existing assertions: encrypted-room attachment control expected absent after encrypted uploads were added, and custom-emoji menu label mismatch. Preserve ciphertext/privacy assertions; approval pending before changing these tests.
+    Replaced stale attachment-absence assertion with an encrypted attachment round trip: relay bytes and history omit plaintext/name, recipient browser decrypts a local blob. Updated the custom-emoji selector. Both previously failing browser scenarios pass locally against workerd; original message, search and integration privacy checks remain.
+  - [x] Investigate funded-account refusals during concurrent chat flood ^funded-flood-refusals needs:js who:claude done:2026-12-14
+    PR 5 scale job and its isolated retry both rejected synthetic funded flood requests with 402 (required 19 microdollars), while duplicate scale, latency, delivery and million-message checks passed. Do not weaken prepaid enforcement or acceptance assertions. Owner approval is required before investigating/fixing this newly discovered blocker.
+    Owner explicitly approved investigation, repair, deployment and verification on 2026-12-14; preserve prepaid enforcement and open production top-ups.
+    Reproduced funding/refund race with a focused regression that failed before the repair. Serialize each account's funding, spending, credits, payer changes and alarm settlement across async gaps; prepaid limits and idempotency remain enforced. All 1,424 workspace tests, type checks, build and funded 100-member flood/delivery/latency check pass locally. Final CI and deployment verification follow in PR 5.
+    Both pre-integration GitHub scale runs, browser suites and all mobile/language checks passed. Integrated current main on 2026-12-15, preserving its completed work and canonical OpenAPI/docs index; full build, type checks and 1,490 workspace tests pass on the merged checkout.
 - [/] Launch hardening ^launch
   Done: rate limits, status page, nightly backups and restore script, security review, legal drafts.
   - [ ] Load tests ^load-tests
@@ -225,6 +241,8 @@ its deviation from AGENTS.md in the same commit.
   pluggable SignInProvider adapter (signin-provider.ts) with Clerk registered by default; auth, clerk-link, oauth, and webhooks use it; §3.3.2 deviation removed
 - [ ] Decide whether setting up a topic transform counts as the explicit action ^transform-consent needs:decide who:curt
   §11.4. If so, keep the deviation as permanent.
+- [x] Clear cached volume totals when tally revokes top-up sharing ^tally-funded-sharing needs:ts who:claude done:2026-12-14
+  Owner-approved recipient cache revocation implemented: successful omitted total clears cached volume and topic tier; outages retain prior tier and refunding restores sharing. Updated fake tally and pricing/privacy disclosures. Full workspace tests, including 630 API and 459 spec checks, and all type checks pass.
 - [x] Fail closed on cost outside telephony: reserve before thumbnails, refuse unmapped non-edge transports, and check balance before R2 attachment writes ^fail-closed-cost who:claude done:2026-12-14
   Reserved chat_thumbnail before calling Cloudflare Images (settle on cache, release on failure) in chat/media.ts + app.ts, dropped unmapped non-edge transports in routing.ts, and pre-checked payer balance before R2 storeAttachment() in app.ts; removed §4.3.2 deviation from AGENTS.md. Verified: fail-closed-cost (3/3), attachments (2/2), chat-media (13/13), ntfy (16/16), mms (6/6), destinations (5/5), relay (22/22), tsc.
 - [x] Prompt revocation across live streams and verifier caches: close streams on token revoke and DBA unlink; fan out /v1/dba/events to connector and transform verifiers ^prompt-revocation who:claude done:2026-12-14

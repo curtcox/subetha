@@ -75,6 +75,19 @@ describe("rolling 12-month volume discount tiers", () => {
     testTally.setTopups(payer, 600_000_000);
     expect(((await (await SELF.fetch(`${BASE}/v1/account`, { headers: auth(a.token) })).json()) as { tier: string }).tier).toBe("bulk");
 
+    // A transient outage keeps the cached tier, but a successful omitted total revokes it.
+    testTally.down = true;
+    expect(((await (await SELF.fetch(`${BASE}/v1/account`, { headers: auth(a.token) })).json()) as { tier: string }).tier).toBe("bulk");
+    testTally.down = false;
+    testTally.setHold(payer, 0);
+    await refreshVolumeTiers(E, Date.now());
+    const cleared = await E.DB.prepare("SELECT topups_12mo_micros FROM accounts WHERE id = ?").bind(a.account_id).first<{ topups_12mo_micros: number }>();
+    expect(cleared?.topups_12mo_micros).toBe(0);
+    const dryRevoked = (await (await publish("@tieracct/existing", "hi", auth(a.token, { "x-dry-run": "1" }))).json()) as { plan: { cost_micros: number }[] };
+    expect(dryRevoked.plan[0]!.cost_micros).toBe(stdLxmf);
+    testTally.fund(payer, 10_000_000);
+    expect(((await (await SELF.fetch(`${BASE}/v1/account`, { headers: auth(a.token) })).json()) as { tier: string }).tier).toBe("bulk");
+
     // A year on, tally's rolling sum drops them; the daily cron downgrades back to `standard`.
     testTally.setTopups(payer, 0);
     await refreshVolumeTiers(E, Date.now() + 366 * 86_400_000);
