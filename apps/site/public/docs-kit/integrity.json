@@ -1,8 +1,9 @@
 {
  "format": "dba-docs-kit-integrity/1",
- "version": "1.0.7",
+ "version": "1.0.8",
  "files": {
   "diff.js": "sha384-JanHfXrOG2kVVrpVdlXrI6DLDo+2pVXub3bm5wGfRledrG0fwhr6rDvHTSYk9DFH",
+  "docs-mcp.js": "sha384-ce582WsaqqysxziEz8a+d3pu13Now+53XuSuOoW6ANZp+IfFWxNUxwZiKM90fEI1",
   "editor.js": "sha384-ssguF8FabPGS9Ew0Dn/7zDQobhITjlQrs4dXe9JWz6XUthDiOzp+8zRiWqXl6QPG",
   "enhance.js": "sha384-ZGWC2BMtnkBR/n393LM1e2Ze5kQaZz2phdoZdoBEE20ZVy/z7C7VT/GKfAaFio9P",
   "escape.js": "sha384-nlLON5JjuyssBO2q+dl9GyDjvv7s6ICA49JkjvgDFm4zlqNcOZcbLEkcuBibTmeW",
@@ -19,6 +20,11 @@
   "search-ui.js": "sha384-HLPPD3wEqVMvWuTydwf1kAVAkUK3nyj3YNVvLtd5/HcQCV7XvBi3Ec68EzBxRGMv",
   "search.js": "sha384-TQFoSTAe6ibQ3RBrNbkQC3D+GUqwXSzD9q3nYcwdPyvRSpZXNzv9/N82lqCgXW8H",
   "share.js": "sha384-H1DnLBDnNooeqOw3RxV6ein/4s7o1bN7GfNQzYlEklbNqJX0ciCbUpnEJUA9mkZc",
-  "transcript.js": "sha384-WuXSQYliSHNrgMTk3Q0pwaYOLXr+HD5+++oij3KuBPYh5Hjx8UAt9bpGxynmh8PB"
+  "transcript.js": "sha384-WuXSQYliSHNrgMTk3Q0pwaYOLXr+HD5+++oij3KuBPYh5Hjx8UAt9bpGxynmh8PB",
+  "node/examples.mjs": "sha384-UUqKeIBUOYO6qWxwL4nOA1uVoMuBKpFScaW8kw9f5KfJ9BwwkOp84NlSdzcX/sI7",
+  "node/harness.mjs": "sha384-rqXD35hc8FbrVwhTPrzliIZgC/7T2S+qIUUtYj50nuwXyMO6tgGj9XmQcCaiVL+x",
+  "node/llms.mjs": "sha384-R1bd8FyyGvit29tC2kAyXxvCayoyx25skGNOmCyg+cvzkUgOqF+Y/aYG9IgmTQ48",
+  "node/pages.mjs": "sha384-D/dp16KKpZ6LFCuFQUbmBSmgmOqy3eJJcBnVIN8vZhz4OsD6MeiVRVhTmZ8BZSmE",
+  "node/reference.mjs": "sha384-MRclna+XWA8FcqQSL+oP3LgNorPCjcSacRZuZzehKHU/kHI7byIuqzJ4Sy4gzHD0"
  }
 }
