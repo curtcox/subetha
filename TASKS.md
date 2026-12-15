@@ -160,7 +160,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     PR 5 scale job and its isolated retry both rejected synthetic funded flood requests with 402 (required 19 microdollars), while duplicate scale, latency, delivery and million-message checks passed. Do not weaken prepaid enforcement or acceptance assertions. Owner approval is required before investigating/fixing this newly discovered blocker.
     Owner explicitly approved investigation, repair, deployment and verification on 2026-12-14; preserve prepaid enforcement and open production top-ups.
     Reproduced funding/refund race with a focused regression that failed before the repair. Serialize each account's funding, spending, credits, payer changes and alarm settlement across async gaps; prepaid limits and idempotency remain enforced. All 1,424 workspace tests, type checks, build and funded 100-member flood/delivery/latency check pass locally. Final CI and deployment verification follow in PR 5.
-    Both pre-integration GitHub scale runs, browser suites and all mobile/language checks passed. Integrated current main on 2026-12-15, preserving its completed work and canonical OpenAPI/docs index; full build, type checks and 1,508 workspace tests pass on the merged checkout.
+    Both pre-integration GitHub scale runs, browser suites and all mobile/language checks passed. Integrated current main on 2026-12-15, preserving its completed work and canonical OpenAPI/docs index; full build, type checks and 1,490 workspace tests pass on the merged checkout.
 - [/] Launch hardening ^launch
   Done: rate limits, status page, nightly backups and restore script, security review, legal drafts.
   - [ ] Load tests ^load-tests
