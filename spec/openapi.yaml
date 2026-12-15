@@ -795,6 +795,90 @@ paths:
                     description: Spend grouped by pricing SKU (sorted descending).
                     items: { type: object, properties: { sku: { type: string }, micros: { type: integer } } }
         "403": { $ref: "#/components/responses/Error" }
+  /v1/operator/metering:
+    get:
+      tags: [billing]
+      operationId: operatorMetering
+      summary: Operator metering totals by SKU for invoice reconciliation
+      description: |
+        Aggregates net ledger charges and event counts per pricing SKU across all accounts for
+        provider invoice reconciliation (PRINCIPLES.md §4.1.7). Requires `X-Operator-Token`.
+      security: []
+      parameters:
+        - { name: X-Operator-Token, in: header, required: true, schema: { type: string } }
+        - { name: from, in: query, required: false, description: "Window start (ISO 8601 timestamp or Unix ms; defaults to 30 days before `to`).", schema: { type: string } }
+        - { name: to, in: query, required: false, description: "Window end (ISO 8601 timestamp or Unix ms; defaults to now; max span 400 days).", schema: { type: string } }
+      responses:
+        "200":
+          description: Metering totals by SKU.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  from: { type: string, format: date-time }
+                  to: { type: string, format: date-time }
+                  total_revenue_micros: { type: integer }
+                  total_revenue_usd: { type: number }
+                  skus:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        events: { type: integer }
+                        revenue_micros: { type: integer }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/operator/circuits:
+    parameters:
+      - { name: X-Operator-Token, in: header, required: true, schema: { type: string } }
+    get:
+      tags: [meta]
+      operationId: operatorGetCircuits
+      summary: Inspect relay and telephony circuit breaker states
+      description: Returns the current trip reason (or `null` when closed) for the `telephony` and `relay` circuit breakers (PRINCIPLES.md §4.3.1). Requires `X-Operator-Token`.
+      security: []
+      responses:
+        "200":
+          description: Circuit breaker states.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  telephony: { type: [string, "null"] }
+                  relay: { type: [string, "null"] }
+        "401": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [meta]
+      operationId: operatorSetCircuit
+      summary: Trip or clear a circuit breaker
+      description: "Manually opens (`open: true`) or clears (`open: false`) the `relay` or `telephony` circuit breaker. Requires `X-Operator-Token`."
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [circuit, open]
+              properties:
+                circuit: { type: string, enum: [relay, telephony] }
+                open: { type: boolean }
+                reason: { type: string, maxLength: 240 }
+                ttl_s: { type: integer, minimum: 60, maximum: 2592000, default: 172800 }
+      responses:
+        "200":
+          description: Updated circuit breaker states.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  telephony: { type: [string, "null"] }
+                  relay: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
   /v1/audit:
     get:
       tags: [account]
@@ -3735,6 +3819,41 @@ paths:
               schema: { type: object, properties: { removed: { type: boolean } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/bots:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    post:
+      tags: [chat]
+      operationId: chatAddBotDevice
+      summary: Register a bot backed by a DBA or enrolled device
+      description: |
+        Workspace admins only. Registers a bot member backed by an active enrolled device on the
+        admin's account (`device_id`) or a devicebasedauth.org device (`dba_device_id`, or `device_id`
+        prefixed with `dba:`). Usage charges go to the admin's account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [handle]
+              properties:
+                handle: { type: string }
+                device_id: { type: string, description: "Enrolled device id, or `dba:<id>` for a DBA device." }
+                dba_device_id: { type: string, description: "Shorthand for `device_id: \"dba:<id>\"`." }
+                name: { type: [string, "null"] }
+                rate_per_min: { type: [integer, "null"], minimum: 1, maximum: 600 }
+                burst: { type: [integer, "null"], minimum: 1, maximum: 120 }
+      responses:
+        "201":
+          description: The registered bot member.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatMember" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/channels:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -4000,6 +4119,105 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/uploads/presign:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    post:
+      tags: [chat]
+      operationId: chatPresignUpload
+      summary: Initiate a presigned direct upload
+      description: |
+        Reserves a pending upload slot up to 100 MB (gated by `large_media` and `video_upload`
+        mechanisms) and returns a presigned R2 PUT URL (or a signed streaming PUT URL at
+        `/v1/chat/{ws}/uploads/direct/{uid}`). Call `POST /v1/chat/{ws}/uploads/{uid}/complete`
+        after uploading the bytes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [size]
+              properties:
+                name: { type: string }
+                content_type: { type: string }
+                size: { type: integer, minimum: 1, maximum: 104857600 }
+                channel: { type: string, description: Optional target channel for mechanism policy checks. }
+      responses:
+        "201":
+          description: Presigned upload instructions.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatPresignedUpload" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/uploads/direct/{uid}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - { name: uid, in: path, required: true, schema: { type: string, pattern: "^[0-9a-z]{26}$" } }
+      - { name: exp, in: query, required: true, description: Expiry Unix seconds., schema: { type: integer } }
+      - { name: max, in: query, required: true, description: Maximum allowed byte size., schema: { type: integer } }
+      - { name: sig, in: query, required: true, description: HMAC signature issued by `uploads/presign`., schema: { type: string } }
+    put:
+      tags: [chat]
+      operationId: chatDirectUpload
+      summary: Stream bytes to a signed direct-upload URL
+      description: |
+        Signed streaming PUT target used when direct R2 S3 presigning credentials are not
+        configured. Streams the body straight to R2 without RAM buffering.
+      security: [{}]
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Bytes stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  uploaded: { type: boolean }
+                  id: { type: string }
+                  size: { type: integer }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/uploads/{uid}/complete:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - { name: uid, in: path, required: true, schema: { type: string, pattern: "^[0-9a-z]{26}$" } }
+      - { name: channel, in: query, required: false, schema: { type: string } }
+    post:
+      tags: [chat]
+      operationId: chatCompleteUpload
+      summary: Finalize a presigned upload
+      description: |
+        Verifies the uploaded object in R2, sniffs its real media type from its leading bytes,
+        re-checks `large_media`/`video_upload` mechanisms, and marks the upload ready to attach
+        to a message.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                channel: { type: string }
+      responses:
+        "201":
+          description: The finalized upload.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatUpload" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/me/unreads:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -4121,6 +4339,142 @@ paths:
           content:
             text/calendar:
               schema: { type: string }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/me/later:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+    get:
+      tags: [chat]
+      operationId: chatListLater
+      summary: List your saved-for-later items
+      parameters:
+        - { name: all, in: query, required: false, description: "`1` includes items marked `done`.", schema: { type: string, enum: ["1"] } }
+      responses:
+        "200":
+          description: Saved items, newest first.
+          content:
+            application/json:
+              schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/ChatLaterItem" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [chat]
+      operationId: chatSaveLater
+      summary: Save a message for later
+      description: Saves a channel or DM message to your personal Later list (or re-opens it if already saved).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message_id]
+              properties:
+                channel: { type: string }
+                dm: { type: string }
+                message_id: { type: string }
+                text: { type: string, maxLength: 500 }
+      responses:
+        "201":
+          description: The saved item.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatLaterItem" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/me/later/{lid}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - { name: lid, in: path, required: true, schema: { type: string } }
+    patch:
+      tags: [chat]
+      operationId: chatUpdateLater
+      summary: Update a saved-for-later item
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [open, done] }
+                text: { type: [string, "null"], maxLength: 500 }
+      responses:
+        "200":
+          description: The updated item.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatLaterItem" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatDeleteLater
+      summary: Delete a saved-for-later item
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema: { type: object, properties: { deleted: { type: boolean } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}/bookmarks:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+    get:
+      tags: [chat]
+      operationId: chatListBookmarks
+      summary: List a channel's bookmarks
+      responses:
+        "200":
+          description: Channel bookmarks, oldest first.
+          content:
+            application/json:
+              schema: { type: object, properties: { bookmarks: { type: array, items: { $ref: "#/components/schemas/ChatBookmark" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [chat]
+      operationId: chatAddBookmark
+      summary: Add a bookmark to a channel
+      description: Members and admins may add up to 50 `http(s)` or `/chat/` bookmarks to an unarchived channel.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, url]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 120 }
+                url: { type: string, maxLength: 2048 }
+      responses:
+        "201":
+          description: The created bookmark.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatBookmark" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}/bookmarks/{bid}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+      - { name: bid, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [chat]
+      operationId: chatDeleteBookmark
+      summary: Remove a channel bookmark
+      description: Permitted for the bookmark's author, the channel creator, or a workspace admin.
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema: { type: object, properties: { deleted: { type: boolean } } }
+        "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/policy:
     parameters:
@@ -4296,6 +4650,84 @@ paths:
               schema: { type: object, properties: { deleted: { type: boolean } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/commands/{name}/grant:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - { name: name, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [chat]
+      operationId: chatStartCommandGrant
+      summary: Start a DBA-brokered grant for an MCP command handler
+      description: |
+        Starts a devicebasedauth.org enrollment so SubEtha can call the command's MCP handler URL
+        with an audience-bound DPoP credential. Permitted for workspace admins or the command's
+        creator after linking their DBA account.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action: { type: string, default: "mcp:tools:call" }
+                resource: { type: string, description: "Defaults to `tool:<handler.tool>`." }
+                budget_usd_per_month: { type: number, exclusiveMinimum: 0, maximum: 100, default: 1 }
+                lifetime_days: { type: integer, minimum: 1, maximum: 30, default: 30 }
+      responses:
+        "201":
+          description: Pending DBA grant with approval URL.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatCommandGrant" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    get:
+      tags: [chat]
+      operationId: chatGetCommandGrant
+      summary: Inspect a command's DBA grant
+      responses:
+        "200":
+          description: The command grant.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatCommandGrant" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [chat]
+      operationId: chatDeleteCommandGrant
+      summary: Revoke and delete a command's DBA grant
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema: { type: object, properties: { deleted: { type: boolean } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/commands/{name}/grant/finish:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - { name: name, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [chat]
+      operationId: chatFinishCommandGrant
+      summary: Finish a pending DBA grant for an MCP command handler
+      description: Polls devicebasedauth.org for enrollment approval, verifies the issued credential, and activates the grant. Returns 202 while still pending approval.
+      responses:
+        "200":
+          description: Active DBA grant.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatCommandGrant" }
+        "202":
+          description: Enrollment still awaiting approval.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChatCommandGrant" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/channels/{c}/commands:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -4453,6 +4885,29 @@ paths:
       responses:
         "200":
           description: The feed document.
+          content:
+            application/rss+xml: { schema: { type: string } }
+            application/atom+xml: { schema: { type: string } }
+            application/feed+json: { schema: { type: object } }
+        "304": { description: Not modified. }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/channels/{c}/feed/{format}:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - $ref: "#/components/parameters/Channel"
+      - { name: format, in: path, required: true, schema: { type: string, enum: [rss, atom, json, rss.xml, atom.xml, feed.json] } }
+    get:
+      tags: [chat]
+      operationId: chatReadPublicChannelFeed
+      summary: Read an anonymous public channel feed
+      description: |
+        Anonymous RSS 2.0, Atom 1.0, or JSON Feed 1.1 for a world-readable (`public_read`) channel.
+        Returns 404 for private, encrypted, or non-world-readable channels. Supports `ETag` and
+        `If-None-Match`; `Cache-Control: public, max-age=60`.
+      security: [{}]
+      responses:
+        "200":
+          description: The public feed document.
           content:
             application/rss+xml: { schema: { type: string } }
             application/atom+xml: { schema: { type: string } }
@@ -4658,6 +5113,67 @@ paths:
             application/x-ndjson:
               schema: { type: string }
         "403": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/import:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - { name: channel, in: query, required: false, description: Default channel name for lines without `channel`., schema: { type: string } }
+      - { name: create_channels, in: query, required: false, description: Create missing channels automatically (default `true`)., schema: { type: boolean, default: true } }
+      - { name: preserve_attribution, in: query, required: false, description: Prefix messages with original author and timestamp attribution (default `true`)., schema: { type: boolean, default: true } }
+      - { name: dry_run, in: query, required: false, description: Validate and count without creating channels or publishing messages., schema: { type: boolean, default: false } }
+      - $ref: "#/components/parameters/XDryRun"
+    post:
+      tags: [chat]
+      operationId: chatImportWorkspace
+      summary: Restore a chat export into a workspace
+      description: |
+        Workspace owners and admins only. Imports up to 5,000 messages (5 MB max) from NDJSON
+        produced by `GET /v1/chat/{ws}/export` or a JSON payload (`{ messages }`, `{ ndjson }`, or
+        an array). Remaps thread roots to newly published message IDs and preserves original
+        author/time attribution without forging `from`.
+      requestBody:
+        required: true
+        content:
+          application/x-ndjson:
+            schema: { type: string }
+          application/json:
+            schema:
+              oneOf:
+                - type: array
+                  items: { type: object, additionalProperties: true }
+                - type: object
+                  properties:
+                    messages: { type: array, items: { type: object, additionalProperties: true } }
+                    ndjson: { type: string }
+                    channel: { type: string }
+                    default_channel: { type: string }
+                    create_channels: { type: boolean }
+                    preserve_attribution: { type: boolean }
+                    dry_run: { type: boolean }
+      responses:
+        "200":
+          description: Import summary.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workspace: { type: string }
+                  dry_run: { type: boolean }
+                  created_channels: { type: array, items: { type: string } }
+                  imported: { type: integer }
+                  threads_restored: { type: integer }
+                  skipped:
+                    type: object
+                    properties:
+                      deleted: { type: integer }
+                      dms: { type: integer }
+                      system: { type: integer }
+                      errors: { type: integer }
+                      invalid: { type: integer }
+                      missing_channel: { type: integer }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/complete:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -5011,6 +5527,34 @@ paths:
               schema: { type: object, properties: { stored: { type: integer } } }
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/{ws}/e2ee/log:
+    parameters:
+      - $ref: "#/components/parameters/Workspace"
+      - { name: after, in: query, required: false, description: Return entries with `seq > after`., schema: { type: integer, minimum: 0, default: 0 } }
+      - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+    get:
+      tags: [chat]
+      operationId: chatGetE2eeKeyLog
+      summary: Read the workspace's hash-chained key transparency log
+      description: |
+        Returns append-only, SHA-256 hash-chained key transparency entries (device registrations,
+        removals, and room key rotations) plus the current log head for client-side verification.
+      responses:
+        "200":
+          description: Key transparency log entries and head.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entries: { type: array, items: { $ref: "#/components/schemas/ChatKeyLogEntry" } }
+                  head:
+                    type: [object, "null"]
+                    properties:
+                      seq: { type: integer }
+                      hash: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/channels/{c}/export:
     parameters:
@@ -6439,6 +6983,78 @@ components:
         expires: { type: integer, description: Unix seconds; deleted then unless posted. }
         width: { type: integer }
         height: { type: integer }
+
+    ChatPresignedUpload:
+      type: object
+      required: [id, name, upload_url, method, headers, expires_at, finalize_url, mode]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        upload_url: { type: string }
+        method: { type: string, enum: [PUT] }
+        headers: { type: object, additionalProperties: { type: string } }
+        expires_at: { type: integer, description: Unix seconds. }
+        finalize_url: { type: string }
+        mode: { type: string, enum: [r2, direct] }
+
+    ChatLaterItem:
+      type: object
+      required: [id, room, message_id, status, created_at, updated_at]
+      properties:
+        id: { type: string }
+        room: { type: string }
+        message_id: { type: string }
+        text: { type: [string, "null"] }
+        status: { type: string, enum: [open, done] }
+        created_at: { type: integer }
+        updated_at: { type: integer }
+
+    ChatBookmark:
+      type: object
+      required: [id, room, title, url, created_at]
+      properties:
+        id: { type: string }
+        room: { type: string }
+        title: { type: string }
+        url: { type: string }
+        added_by: { type: [string, "null"] }
+        created_at: { type: integer }
+
+    ChatCommandGrant:
+      type: object
+      required: [workspace, command, state, audience, action, resource, created_at, updated_at]
+      properties:
+        workspace: { type: string }
+        command: { type: string }
+        state: { type: string, enum: [pending, active, denied, expired] }
+        audience: { type: string }
+        action: { type: string }
+        resource: { type: string }
+        approval_url: { type: [string, "null"] }
+        approval_expires_at: { type: [integer, "null"] }
+        credential:
+          type: object
+          properties:
+            id: { type: string }
+            expires_at: { type: [integer, "null"] }
+        last_error: { type: string }
+        created_at: { type: integer }
+        updated_at: { type: integer }
+
+    ChatKeyLogEntry:
+      type: object
+      required: [seq, prev_hash, entry_hash, time, action, actor, account]
+      properties:
+        seq: { type: integer }
+        prev_hash: { type: string }
+        entry_hash: { type: string }
+        time: { type: integer }
+        action: { type: string }
+        actor: { type: string }
+        account: { type: string }
+        device: { type: [string, "null"] }
+        room: { type: [string, "null"] }
+        detail: { type: [string, "null"] }
 
     ChatEmoji:
       type: object

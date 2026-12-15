@@ -162,7 +162,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   Synced all five exact client-v0.1.1 files; the normal test command verifies their hashes. Build, all workspace type checks, 1345 tests and 24 portable client vectors pass. Deployment tracked by tally client-0-1-1-rollout.
 - [x] GitHub as_me deliveries: new issue, check run and repository_dispatch (DBA B12 GH6) ^github-as-me-deliveries done:2026-12-14
   as_me modes github_issue, github_check_run (head_sha from the message's github field; no surcharge without it), github_dispatch; docs/transports.md, openapi; workers/api tests 644/644
-- [/] Document the 21 routes spec/openapi.yaml is missing (spec tests fail on main: operator metering/circuits, chat command grants, e2ee log, import, channel feeds) ^openapi-missing-routes who:claude
+- [x] Document the 21 routes spec/openapi.yaml is missing (spec tests fail on main: operator metering/circuits, chat command grants, e2ee log, import, channel feeds) ^openapi-missing-routes who:claude done:2026-12-14
+  Documented all 21 missing routes (operator metering/circuits, chat command DBA grants, E2EE key transparency log, chat import, public channel feeds, bot device registration, presigned/direct uploads, Later list, and channel bookmarks) and 5 component schemas in spec/openapi.yaml. Verified: spec tests (465/465), apps/site tests (35/35).
 - [x] MCP Events on /mcp: events/subscribe for a topic's messages, Standard Webhooks deliveries (DBA B14 OA4) ^mcp-events done:2026-12-14
   mcp-events.ts: connector-owned mcp_events webhook endpoints, challenge/echo, refresh/unsubscribe, expiry and revocation sweeps; docs/agents.md Events; mcp-events tests 3/3, API 647/647, tsc clean (2026-12-14)
 - [x] Google Pub/Sub push ingest: /v1/ingest/google/<id> verifies Google's OIDC token for the source's service account (DBA B16 GO4) ^google-ingest done:2026-12-14
