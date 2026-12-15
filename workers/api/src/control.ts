@@ -121,6 +121,7 @@ export function publicEndpoint(e: EndpointRecord) {
     id: e.id, kind: e.kind, address: cfg.format === "cronly" ? "https://cronly.org/hook/…" : isChatFormat(cfg.format) ? maskChatUrl(e.address) : maskAddress(e.kind, e.address), verified: !!e.verified_at, created_at: e.created_at,
     ...(isChatFormat(cfg.format) || cfg.format === "cronly" ? { format: cfg.format } : {}),
     ...(cfg.format === "as_me" ? { format: cfg.format, mode: cfg.mode, target: cfg.target } : {}),
+    ...(cfg.format === "mcp_events" ? { format: cfg.format } : {}),
     ...(cfg.name ? { name: cfg.name } : {}),
     ...(cfg.inbound_topic ? { inbound_topic: cfg.inbound_topic } : {}),
     ...(cfg.credential_id ? { credential_id: cfg.credential_id } : {}),

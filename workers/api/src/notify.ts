@@ -194,7 +194,7 @@ export async function deleteOwnSubscription(c: C, p: DbaDevicePrincipal, id: str
 export async function deleteDeviceEndpoints(env: Env, accountId: string, device: string | null, reason: string): Promise<number> {
   const { results } = device
     ? await env.DB.prepare("SELECT id FROM endpoints WHERE account_id = ? AND owner_device = ?").bind(accountId, device).all<{ id: string }>()
-    : await env.DB.prepare("SELECT id FROM endpoints WHERE account_id = ? AND owner_device LIKE 'dba:%'").bind(accountId).all<{ id: string }>();
+    : await env.DB.prepare("SELECT id FROM endpoints WHERE account_id = ? AND (owner_device LIKE 'dba:%' OR owner_device LIKE 'connector:%')").bind(accountId).all<{ id: string }>();
   for (const r of results) {
     await removeEndpoint(env, accountId, r.id);
     await audit(env, accountId, "system", "endpoint.delete", { id: r.id, via: "subetha:notify", reason });
@@ -222,7 +222,7 @@ export async function ownerDeviceGone(env: Env, accountId: string, device: strin
 
 /** Daily: deletes push endpoints whose owning device is gone (see ownerDeviceGone). */
 export async function sweepDeviceEndpoints(env: Env): Promise<number> {
-  const { results } = await env.DB.prepare("SELECT DISTINCT account_id, owner_device FROM endpoints WHERE owner_device IS NOT NULL").all<{ account_id: string; owner_device: string }>();
+  const { results } = await env.DB.prepare("SELECT DISTINCT account_id, owner_device FROM endpoints WHERE owner_device IS NOT NULL AND owner_device NOT LIKE 'connector:%'").all<{ account_id: string; owner_device: string }>();
   let n = 0;
   for (const r of results) {
     if (await ownerDeviceGone(env, r.account_id, r.owner_device)) n += await deleteDeviceEndpoints(env, r.account_id, r.owner_device, "device revoked");

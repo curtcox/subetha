@@ -32,8 +32,10 @@ export interface Env {
   IMAGES?: ImagesBinding;
   /** "on" lets the relay fetch link previews; otherwise the operator layer forbids link_unfurl. */
   CHAT_LINK_UNFURL?: string;
-  /** X-Operator-Token secret for the operator's chat policy (PUT /v1/chat/operator/policy, the kill switch). */
+  /** X-Operator-Token secret for operator endpoints (chat policy, metering, circuit breakers). */
   CHAT_OPERATOR_TOKEN?: string;
+  /** Optional daily relay metered spend cap (µ$, PRINCIPLES.md §4.3.1); daily cron trips circuit:relay when exceeded. */
+  RELAY_DAILY_COST_CAP_MICROS?: string;
   /** Seconds each isolate caches the operator's chat policy (default 10). */
   CHAT_POLICY_TTL_S?: string;
   /** Chat abuse limits (src/chat/limits.ts); unset keeps the defaults. */
@@ -131,6 +133,8 @@ export interface Env {
   TRANSFORM_KEYS_SECRET?: string;
   /** Seals MCP requestState for elicitation retries (mcp.ts); else derived from TRANSFORM_KEYS_SECRET. */
   MCP_STATE_SECRET?: string;
+  /** Feature gate for RFC 6750 / MCP `insufficient_scope` HTTP 403 step-up on `tools/call` (MCP_PLAN.md item 3). Off by default until live clients are verified not to drop connections on 403. */
+  MCP_STEP_UP_ENABLED?: string;
   // Feature gate for the P2PMFA guarded-line two-way voice bridge (guarded-voice.ts).
   // Off by default until the consent/legal policy (docs/legal/guarded-voice-consent.md) is reviewed.
   GUARDED_VOICE_ENABLED?: string;

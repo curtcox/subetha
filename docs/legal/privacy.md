@@ -26,6 +26,27 @@ If a topic uses E2EE, message bodies, titles, and attachments are encrypted on y
 only see metadata needed for routing (topic, id, time, priority, tags, sender device id if
 signed).
 
+## SubEtha Chat
+When you use SubEtha Chat, we additionally store:
+- **Workspace records:** workspace settings, membership, roles, handles, display names, invite
+  codes/credits, channel lists, policy settings, and the workspace policy audit log.
+- **Room content and uploads:** messages, threads, reactions, pins, bookmarks, reminders,
+  scheduled posts, saved-later items, uploaded files and thumbnails, custom emoji, and — when
+  enabled — the per-workspace full-text search index and R2 history archive (`history_archive`),
+  plus incoming/outgoing webhook definitions and feed tokens.
+- **Encrypted rooms (what we can and can't see):**
+  - *We cannot see:* plaintext message bodies, titles, edits, or the plaintext bytes of encrypted
+    attachments in encrypted channels or encrypted DMs. Encrypted rooms are excluded from
+    server-side full-text search, link previews, incoming/outgoing webhooks, and feeds.
+  - *We can see:* workspace and room membership, registered device public keys, wrapped room-key
+    envelopes, the append-only key transparency log (device registrations, removals, and key
+    rotations), message ids and timestamps, sender account/handle/device ids, ciphertext sizes,
+    and attachment ids/sizes.
+- **Deletion and retention:** deleting a message purges its text, edit history, reactions, pin,
+  search index entry, and uploaded files (including from the archive). Deleting a workspace removes
+  its Durable Objects, search index, and archive. Copies already delivered to external endpoints
+  (such as email, SMS, webhooks, or feeds) cannot be recalled.
+
 ## Who processes data for us
 Cloudflare (hosting, storage, email routing), tally (keeps your money and takes card payments through Stripe), devicebasedauth.org (sign-in and device credentials), Clerk (sign-in, where offered), and — only for
 transports you enable — Apple/Google push services, Slack, Twilio (SMS/voice), email providers

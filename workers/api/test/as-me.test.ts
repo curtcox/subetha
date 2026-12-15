@@ -103,7 +103,9 @@ describe("as_me endpoints (DBA B17 VX11)", () => {
     fakeDba();
     const a = await owner("asmebad");
     for (const body of [{ mode: "slack" }, { mode: "teams", team: "t1", channel: "../x" }, { mode: "gmail", to: "a@example.com" }, { mode: "outlook", to: ["a@example.com"], cc: ["b@example.com"] },
-      { mode: "github_comment", repository_id: "acme/api", issue: 1 }, { mode: "google_chat", space: "AAA", budget_usd_per_month: 0 }]) {
+      { mode: "github_comment", repository_id: "acme/api", issue: 1 }, { mode: "google_chat", space: "AAA", budget_usd_per_month: 0 },
+      { mode: "github_issue", repository_id: 1, issue: 2 }, { mode: "github_check_run", repository_id: 1 }, { mode: "github_check_run", repository_id: 1, check_name: "a\nb" },
+      { mode: "github_dispatch", repository_id: 1, event_type: "" }, { mode: "github_dispatch", repository_id: 1, event_type: "x".repeat(101) }]) {
       expect((await setup(a.token, body)).status).toBe(400);
     }
     const lone = await bootstrap("asmelone", 1);
@@ -126,5 +128,35 @@ describe("as_me endpoints (DBA B17 VX11)", () => {
     expect(gh.body).not.toContain("@octocat");
     expect(gh.body).toContain("\\[x\\]\\(https://evil.example\\)");
     expect((asMeBody("google_chat", { space: "AAA" }, "@t/x", m) as { text: string }).text).toContain("ping @octocat");
+  });
+
+  it("opens issues, completes check runs and sends repository_dispatch with targets fixed by the owner", async () => {
+    const m = { topic: "@t/x", id: "m1", title: "Deploy @team\nfailed", message: "ping @octocat", click: "https://ci.example/1", priority: 4, tags: ["ci"] } as DeliveryJob["message"];
+    const issue = asMeBody("github_issue", { repository_id: "1" }, "@t/x", m) as { title: string; body: string };
+    expect(issue.title).toBe("Deploy @\u200dteam failed");
+    expect(issue.body).not.toContain("@octocat");
+    expect(issue.body).toContain("https://ci.example/1");
+    expect(() => asMeBody("github_check_run", { repository_id: "1", check_name: "subetha" }, "@t/x", m)).toThrow(/head_sha/);
+    const sha = "a".repeat(40);
+    const check = asMeBody("github_check_run", { repository_id: "1", check_name: "subetha" }, "@t/x", { ...m, github: { head_sha: sha, conclusion: "failure", name: "other" } }) as Record<string, unknown>;
+    expect(check).toMatchObject({ name: "subetha", head_sha: sha, status: "completed", conclusion: "failure", details_url: "https://ci.example/1", output: { title: "Deploy @team failed" } });
+    expect((check.output as { summary: string }).summary).not.toContain("@octocat");
+    expect(asMeBody("github_check_run", { repository_id: "1", check_name: "subetha" }, "@t/x", { ...m, github: { head_sha: sha, conclusion: "stale" } })).toMatchObject({ conclusion: "neutral" });
+    const dispatch = asMeBody("github_dispatch", { repository_id: "1", event_type: "subetha" }, "@t/x", { ...m, event_type: "other" }) as { event_type: string; client_payload: Record<string, unknown> };
+    expect(dispatch).toEqual({ event_type: "subetha", client_payload: { topic: "@t/x", id: "m1", title: "Deploy @team\nfailed", message: "ping @octocat", click: "https://ci.example/1", priority: 4, tags: ["ci"] } });
+
+    const broker = fakeDba({ answer: () => Response.json({ id: 9 }, { status: 201, headers: { "DBA-Cost-Microdollars": "30" } }) });
+    const a = await owner("asmecheck");
+    const started = (await (await setup(a.token, { mode: "github_check_run", repository_id: 42, check_name: "subetha notify" })).json()) as Record<string, unknown>;
+    expect(broker.enrollments[0]!.payload).toMatchObject({ aud: ["github.com"], grants: [{ actions: ["github:checks:write"], resources: ["repo:42"] }] });
+    const id = String(started.id);
+    await finish(a.token, id);
+    const before = await balance(a.token);
+    expect(await processJob(job(a.topic, a.account_id, id, { message: "no commit" }), E)).toBe("failed");
+    expect(broker.calls).toHaveLength(0);
+    expect(await balance(a.token)).toBe(before);
+    expect(await processJob(job(a.topic, a.account_id, id, { message: "built", github: { head_sha: sha, conclusion: "success" } }), E)).toBe("delivered");
+    expect(broker.calls[0]!.path).toBe("/api/v1/github/proxy/repositories/42/check-runs");
+    expect(broker.calls[0]!.body).toMatchObject({ name: "subetha notify", head_sha: sha, conclusion: "success" });
   });
 });

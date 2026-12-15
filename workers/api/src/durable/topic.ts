@@ -105,8 +105,8 @@ interface Lease { ref: string; granted: number; remaining: number; at: number }
 type StreamFormat = "json" | "sse" | "raw";
 /** The capped token or DBA credential/month identity a connection's hourly rent also counts against. */
 interface RentToken { id: string; account: string; daily: number | null; total: number | null }
-interface Stream { id: string; format: StreamFormat; filter: SubscriptionFilter; deviceId?: string | null; account?: string | null; rentToken?: RentToken | null; send: (b: Uint8Array) => void; close: () => void }
-interface WsAttachment { id: string; filter: SubscriptionFilter; deviceId?: string | null; account?: string | null; rentToken?: RentToken | null }
+interface Stream { id: string; format: StreamFormat; filter: SubscriptionFilter; tokenId?: string | null; deviceId?: string | null; account?: string | null; rentToken?: RentToken | null; send: (b: Uint8Array) => void; close: () => void }
+interface WsAttachment { id: string; filter: SubscriptionFilter; tokenId?: string | null; deviceId?: string | null; account?: string | null; rentToken?: RentToken | null }
 /** As capTokenRead: capped tokens and every DBA credential identity carry what their connections cost. */
 const rentTokenOf = (c: Caller): RentToken | null =>
   c.tokenId && c.accountId && (c.caps.daily != null || c.caps.total != null || c.tokenId.startsWith("dba:")) ? { id: c.tokenId, account: c.accountId, daily: c.caps.daily, total: c.caps.total } : null;
@@ -1330,7 +1330,7 @@ export class TopicDO extends DurableObject<Env> {
       const pair = new WebSocketPair();
       const [client, server] = [pair[0], pair[1]];
       this.ctx.acceptWebSocket(server);
-      server.serializeAttachment({ id, filter: params.filter, deviceId: params.caller.deviceId, account: chatWho(params.caller, this.meta?.policy.chat?.workspace), rentToken: rentTokenOf(params.caller) } satisfies WsAttachment);
+      server.serializeAttachment({ id, filter: params.filter, tokenId: params.caller.tokenId, deviceId: params.caller.deviceId, account: chatWho(params.caller, this.meta?.policy.chat?.workspace), rentToken: rentTokenOf(params.caller) } satisfies WsAttachment);
       server.send(JSON.stringify(openEvt));
       for (const m of backlog) server.send(JSON.stringify(m));
       return new Response(null, { status: 101, webSocket: client });
@@ -1342,7 +1342,7 @@ export class TopicDO extends DurableObject<Env> {
       cancel: () => { this.streams.delete(id); },
     });
     const stream: Stream = {
-      id, format: params.format, filter: params.filter, deviceId: params.caller.deviceId, account: chatWho(params.caller, this.meta?.policy.chat?.workspace), rentToken: rentTokenOf(params.caller),
+      id, format: params.format, filter: params.filter, tokenId: params.caller.tokenId, deviceId: params.caller.deviceId, account: chatWho(params.caller, this.meta?.policy.chat?.workspace), rentToken: rentTokenOf(params.caller),
       send: (b) => { try { controller.enqueue(b); } catch { this.streams.delete(id); } },
       close: () => { try { controller.close(); } catch { /* already closed */ } },
     };
@@ -1630,10 +1630,44 @@ export class TopicDO extends DurableObject<Env> {
       }
     }
   }
+
+  /** Close live connections opened with a revoked API token (PRINCIPLES.md §10.2). */
+  async closeToken(tokenId: string, code = 4403, reason = "token revoked"): Promise<void> {
+    for (const [id, s] of this.streams) {
+      if (s.tokenId === tokenId) {
+        s.close();
+        this.streams.delete(id);
+      }
+    }
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment() as WsAttachment | null;
+      if (a?.tokenId === tokenId) {
+        try { ws.close(code, reason); } catch { /* already closed */ }
+      }
+    }
+  }
+
+  /** Close live connections authenticated through devicebasedauth.org (on unlink/replace, PRINCIPLES.md §10.2). */
+  async closeDbaDevices(code = 4403, reason = "devicebasedauth.org account unlinked"): Promise<void> {
+    const isDba = (d?: string | null, t?: string | null) =>
+      Boolean(d?.startsWith("dba:") || t?.startsWith("dba:"));
+    for (const [id, s] of this.streams) {
+      if (isDba(s.deviceId, s.tokenId)) {
+        s.close();
+        this.streams.delete(id);
+      }
+    }
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = ws.deserializeAttachment() as WsAttachment | null;
+      if (a && isDba(a.deviceId, a.tokenId)) {
+        try { ws.close(code, reason); } catch { /* already closed */ }
+      }
+    }
+  }
 }
 
 /** Typed RPC surface (Envelope's index signature defeats the generated Rpc types). */
-export type TopicRpc = Pick<TopicDO, "configure" | "setTransform" | "destroy" | "setAccountTransports" | "setAccountPaused" | "setTier" | "getMeta" | "subscriberCounts" | "setSubscriptions" | "publish" | "checkAuth" | "poll" | "exportMessages" | "fetch" | "recordDelivery" | "deadLetter" | "redeliver" | "getTrace" | "ack" | "ackAs" | "isAcked" | "markSent" | "wasSent" | "flushLeases" | "closeDevice" | "setChatAccess" | "chatHistory" | "chatMessage" | "chatExport">;
+export type TopicRpc = Pick<TopicDO, "configure" | "setTransform" | "destroy" | "setAccountTransports" | "setAccountPaused" | "setTier" | "getMeta" | "subscriberCounts" | "setSubscriptions" | "publish" | "checkAuth" | "poll" | "exportMessages" | "fetch" | "recordDelivery" | "deadLetter" | "redeliver" | "getTrace" | "ack" | "ackAs" | "isAcked" | "markSent" | "wasSent" | "flushLeases" | "closeDevice" | "closeToken" | "closeDbaDevices" | "setChatAccess" | "chatHistory" | "chatMessage" | "chatExport">;
 
 export function topicStub(env: Env, topic: string): TopicRpc {
   return env.TOPIC.get(env.TOPIC.idFromName(topic)) as unknown as TopicRpc;

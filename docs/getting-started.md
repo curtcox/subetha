@@ -5,7 +5,7 @@ You need an account with a little credit, and a token. Then publishing is one HT
 ## 1. Get a token
 
 1. Sign in at [subetha.us/console](https://subetha.us/console/) with
-   [devicebasedauth.org](https://devicebasedauth.org) (DBA), or with Google or GitHub through Clerk
+   devicebasedauth.org (DBA) ([how signing in with DBA works](dba:concept/sign-in)), or with Google or GitHub through Clerk
    (invitation only), and pick a **handle**. Your topics live under `@handle/…`.
 2. Top up your balance (minimum $5). See [Pricing & billing](pricing.md).
 3. Create a token under **Tokens**. For scripts, scope it narrowly and give it a daily cap (see

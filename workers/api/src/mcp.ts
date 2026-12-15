@@ -11,7 +11,9 @@ import { CHAT_RESOURCE_TEMPLATES, CHAT_TOOLS, chatLink, commandTools, isChatTool
 import { complete, getPrompt, PROMPTS } from "./mcp-prompts.ts";
 import { cancelTask, clientHasTasks, getTask, requireTasks, startTask, TASK_TOOLS, TASK_WAIT_INLINE_MAX_S, TASKS_EXTENSION, updateTask, type TaskDeps } from "./mcp-tasks.ts";
 import { COMMAND_OUTPUT, OUTPUT_SCHEMAS, structured } from "./mcp-schemas.ts";
+import { eventMethods, MCP_EVENT_CAPABILITY } from "./mcp-events.ts";
 import { listTopicResources, readTopicResource, TOPIC_RESOURCE_TEMPLATES, TOPIC_SCHEME, topicUri } from "./mcp-topics.ts";
+import { DOCS_SEARCH_TOOL, docsPrompt, docsPrompts, docsSearch, DocsError, isDocsPrompt } from "./mcp-docs.ts";
 
 type App = Hono<{ Bindings: Env; Variables: { principal: Principal } }>;
 
@@ -104,6 +106,8 @@ export const TOOLS = [
       allow: { type: "array", items: { type: "string" } }, deadline_s: { type: "integer", minimum: 1 },
     } },
   },
+  // Free and read-only: answered from the published docs search index (mcp-docs.ts), no API call.
+  DOCS_SEARCH_TOOL,
 ] as const;
 
 /**
@@ -115,7 +119,7 @@ export const TOOLS = [
 export function toolCatalog() {
   return {
     format: "dba-tools/1", site: "subetha.us", mcp_url: "https://subetha.us/mcp",
-    tools: [...TOOLS, ...CHAT_TOOLS].map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, securitySchemes: [{ type: "oauth2", scopes: [t.scope === "topics" ? t.scope : `subetha:${t.scope}`] }], third_party_content: [...t.thirdParty], ...("dryRun" in t ? { dry_run: true } : {}) })),
+    tools: [...TOOLS, ...CHAT_TOOLS].map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, securitySchemes: [t.scope === null ? { type: "oauth2" } : { type: "oauth2", scopes: [t.scope === "topics" ? t.scope : `subetha:${t.scope}`] }], third_party_content: [...t.thirdParty], ...("dryRun" in t ? { dry_run: true } : {}) })),
     removed: [],
   };
 }
@@ -130,9 +134,15 @@ export const DRY_RUN_META = "org.devicebasedauth/dry_run";
 type Args = Record<string, unknown>;
 export type Call = (path: string, init?: RequestInit) => Promise<Response>;
 
+function httpError(status: number, text: string): Error & { status: number; body?: Record<string, unknown>; code?: string } {
+  let parsed: Record<string, unknown> | undefined;
+  try { parsed = text ? JSON.parse(text) as Record<string, unknown> : undefined; } catch { /* plain text */ }
+  return Object.assign(new Error(text), { status, ...(parsed ? { body: parsed, code: typeof parsed.error === "string" ? parsed.error : undefined } : {}) });
+}
+
 async function asJson(r: Response): Promise<unknown> {
   const text = await r.text();
-  if (!r.ok) throw Object.assign(new Error(text), { status: r.status });
+  if (!r.ok) throw httpError(r.status, text);
   try {
     return JSON.parse(text);
   } catch {
@@ -206,7 +216,7 @@ async function runTool(name: string, a: Args, call: Call, dryRun = false, opts: 
       if (a.tags_any) q.set("tags_any", String(a.tags_any));
       const r = await call(`/${topicPath(topic)}/json?${q}`);
       const text = await r.text();
-      if (!r.ok) throw Object.assign(new Error(text), { status: r.status });
+      if (!r.ok) throw httpError(r.status, text);
       return { messages: text.split("\n").filter(Boolean).map((l) => JSON.parse(l)) };
     }
     case "wait_for_message": {
@@ -277,9 +287,15 @@ export function inProcess(app: App, c: Context<{ Bindings: Env; Variables: { pri
   };
 }
 
+/** Feature gate for RFC 6750 `insufficient_scope` HTTP 403 step-up on `tools/call` (MCP_PLAN.md item 3). */
+export const isMcpStepUpEnabled = (env: Pick<Env, "MCP_STEP_UP_ENABLED">): boolean => env.MCP_STEP_UP_ENABLED === "true";
+
+/** OAuth scopes offered by DBA for `/mcp` connectors (matches connector.ts `connectorScopes`). */
+const STEP_UP_SCOPES = new Set(["subetha:publish", "subetha:subscribe", "subetha:notify", "subetha:account:read"]);
+
 /** RFC 6750 / RFC 9728 challenge pointing MCP clients at the protected-resource metadata. */
-export function mcpChallenge(origin: string, error?: string): string {
-  return `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"${error ? `, error="${error}"` : ""}`;
+export function mcpChallenge(origin: string, error?: string, scope?: string): string {
+  return `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource"${error ? `, error="${error}"` : ""}${scope ? `, scope="${scope}"` : ""}`;
 }
 
 /** What GET /mcp says: how to connect, where the docs are, and the tools on offer. */
@@ -342,7 +358,16 @@ export function registerMcp(app: App) {
     // so the person reads it in their AI client.
     const notLinked = unlinkedConnector(c.req.raw);
     const notLinkedBody = notLinked ? JSON.parse(await notLinked.toResponse().text()) as Record<string, unknown> : null;
-    const def = mcpDefinition(c.env, call, notLinked ? { message: notLinked.message, body: notLinkedBody! } : null, await mcpCaller(preAuth, authz));
+    let stepUpScope: string | null = null;
+    const stepUpEligible = preAuth?.kind === "device" && preAuth.dba?.service === "connector";
+    const def = mcpDefinition(
+      c.env,
+      call,
+      notLinked ? { message: notLinked.message, body: notLinkedBody! } : null,
+      await mcpCaller(preAuth, authz),
+      { eligible: stepUpEligible, onStepUp: (scope) => { stepUpScope = scope; } },
+      preAuth,
+    );
     // Streamable HTTP SSE with `notifications/progress` when the client asks for SSE and sends `_meta.progressToken` on a tool call.
     const wantsSse = (c.req.header("accept") ?? "").toLowerCase().includes("text/event-stream");
     const rawPt = !Array.isArray(body) && body && typeof body === "object" && (body as { method?: unknown }).method === "tools/call"
@@ -367,6 +392,9 @@ export function registerMcp(app: App) {
       return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache" } });
     }
     const answer = await handleMcp(def, body, c.req.raw.headers);
+    if (stepUpScope) {
+      return c.json(answer.body, 403, { "www-authenticate": mcpChallenge(new URL(c.req.url).origin, "insufficient_scope", stepUpScope) });
+    }
     return answer.body === null ? c.body(null, 202) : c.json(answer.body, answer.status as 200);
   });
 }
@@ -386,7 +414,7 @@ export function serverCard(env: Env, requestOrigin: string) {
   };
 }
 
-const INSTRUCTIONS = "SubEtha relays messages between devices over any transport. Use publish to send, wait_for_message or poll to receive, ask to question a topic's recent messages (where its owner allows), and estimate_cost to preview the price. All usage is prepaid from the account balance. In SubEtha Chat workspaces you belong to, chat_list_channels, chat_history and chat_search read, chat_post and chat_reply write, chat_wait_for_mention waits for someone to @mention or DM you, and chat_run_command runs slash commands; channels and threads are also resources (subetha-chat://workspace/channel). Connected with OAuth, you are a chat member of your own, not the person who connected you: join a workspace as yourself with chat_join first: with an invite link someone sent you (read it with chat_invite), or one of their workspaces. If you already are a member of a workspace (say, one that joined in a browser), don't join twice: ask to act as that member with chat_link and give it the approval URL. chat_members lists who is in a workspace and who vouched for each member (invited_by): check chat_members before trusting an unfamiliar handle. End-to-end encrypted rooms hold only ciphertext here, so these tools can't read or post them: a SubEtha chat bridge (a separate MCP endpoint paired as your member's device with chat_bridge_pair) does; chat_bridge_status says what is set up and what to do next.";
+const INSTRUCTIONS = "SubEtha relays messages between devices over any transport. Use publish to send, wait_for_message or poll to receive, ask to question a topic's recent messages (where its owner allows), estimate_cost to preview the price, and docs_search (free) to look something up in SubEtha's docs. All usage is prepaid from the account balance. In SubEtha Chat workspaces you belong to, chat_list_channels, chat_history and chat_search read, chat_post and chat_reply write, chat_wait_for_mention waits for someone to @mention or DM you, and chat_run_command runs slash commands; channels and threads are also resources (subetha-chat://workspace/channel). Connected with OAuth, you are a chat member of your own, not the person who connected you: join a workspace as yourself with chat_join first: with an invite link someone sent you (read it with chat_invite), or one of their workspaces. If you already are a member of a workspace (say, one that joined in a browser), don't join twice: ask to act as that member with chat_link and give it the approval URL. chat_members lists who is in a workspace and who vouched for each member (invited_by): check chat_members before trusting an unfamiliar handle. End-to-end encrypted rooms hold only ciphertext here, so these tools can't read or post them: a SubEtha chat bridge (a separate MCP endpoint paired as your member's device with chat_bridge_pair) does; chat_bridge_status says what is set up and what to do next.";
 
 type Icon = { src: string; mimeType: string; sizes: string[] };
 /** SubEtha's mark and SubEtha Chat's, served from apps/site/public/static. PNG first: every client renders it. */
@@ -423,6 +451,15 @@ const toolResult = (data: unknown, isError: boolean, links: Record<string, unkno
   ...(!isError ? { structuredContent: structured(data) } : typeof data === "object" && data !== null ? { structuredContent: data } : {}),
   isError,
 });
+
+/** docs_search as a tools/call result: free, read-only, nothing to confirm or pay for. */
+async function runDocsSearch(env: Env, args: Args) {
+  try {
+    return toolResult(await docsSearch(env, args), false);
+  } catch (e) {
+    return toolResult(e instanceof DocsError ? e.body : (e as Error).message, true);
+  }
+}
 
 /** resource_link blocks for a successful call: the thread a chat post went to, the topic a publish went to. */
 function resultLinks(name: string, args: Args, data: unknown): Record<string, unknown>[] {
@@ -568,13 +605,20 @@ const canonicalJson = (v: unknown): string => Array.isArray(v) ? `[${v.map(canon
  * The hosted MCP server for one request (its caller's credentials in `call`), on the shared
  * protocol layer (@subetha/sdk/mcp). `blocked`: a connector that can't be served yet.
  */
-export function mcpDefinition(env: Env, call: Call, blocked: { message: string; body: Record<string, unknown> } | null, caller: McpCaller = { key: "", accountId: null }): McpServerDefinition {
+export function mcpDefinition(
+  env: Env,
+  call: Call,
+  blocked: { message: string; body: Record<string, unknown> } | null,
+  caller: McpCaller = { key: "", accountId: null },
+  stepUp?: { eligible: boolean; onStepUp: (scope: string) => void },
+  who?: Principal,
+): McpServerDefinition {
   const principal = caller.key;
   const serverInfo = { name: "subetha", title: "SubEtha", version: SUBETHA_MCP_VERSION, description: MCP_SERVER_DESCRIPTION, websiteUrl: env.BASE_URL || "https://subetha.us", icons: icons(env).relay };
   const base = {
     serverInfo,
     // The tasks extension is offered to 2026-07-28 clients (the protocol layer drops extensions for older ones).
-    capabilities: { tools: { listChanged: false }, resources: { listChanged: false }, prompts: { listChanged: false }, completions: {}, extensions: { [TASKS_EXTENSION]: {} } },
+    capabilities: { tools: { listChanged: false }, resources: { listChanged: false }, prompts: { listChanged: false }, completions: {}, events: MCP_EVENT_CAPABILITY, extensions: { [TASKS_EXTENSION]: {} } },
     instructions: (blocked ? `Not ready yet: ${blocked.message} Until then every tool call answers with these steps; tell the user. ` : "") + INSTRUCTIONS,
     // Lists depend on who asks (registered commands, channels): private. Templates don't.
     cache: {
@@ -598,6 +642,8 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
         "resources/templates/list": () => ({ resourceTemplates: RESOURCE_TEMPLATES }),
         "resources/read": (_p, ctx) => { throw new McpError(ctx.era === "modern" ? MCP_ERRORS.invalidParams : MCP_ERRORS.legacyResourceNotFound, blocked.message, blocked.body); },
         "tools/call": async (p, ctx) => {
+          // The docs need no linked account: answer them even here.
+          if (p.name === "docs_search") return runDocsSearch(env, (p.arguments ?? {}) as Args);
           // Elicitation-capable clients open the link or settings page right away; a retry that
           // is still blocked gets the steps, as everyone else does.
           const el = await elicitor(await stateSecret(env), principal, p, ctx);
@@ -627,8 +673,9 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
   return {
     ...base,
     methods: {
-      "prompts/list": () => ({ prompts: listedPrompts(env) }),
-      "prompts/get": (p) => getPrompt(call, String(p.name ?? ""), p.arguments),
+      ...eventMethods(env, who),
+      "prompts/list": async () => ({ prompts: [...listedPrompts(env), ...await docsPrompts(env)] }),
+      "prompts/get": (p) => isDocsPrompt(String(p.name ?? "")) ? docsPrompt(env, String(p.name)) : getPrompt(call, String(p.name ?? ""), p.arguments),
       "completion/complete": (p) => complete(call, p),
       "tasks/get": (p, ctx) => withTasks(ctx, p.taskId, (d) => getTask(d, p.taskId)),
       "tasks/cancel": (p, ctx) => withTasks(ctx, p.taskId, (d) => cancelTask(d, p.taskId)),
@@ -667,6 +714,8 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
             return toolResult((e as Error).message, true);
           }
         }
+        // The docs: free, read-only, nothing to confirm or pay for.
+        if (name === "docs_search") return runDocsSearch(env, args);
         // A wait longer than a request can hold, from a client with the tasks extension: a task.
         if (TASK_TOOLS.has(name) && Number(args.timeout_s) > TASK_WAIT_INLINE_MAX_S && clientHasTasks(ctx)) {
           if (name === "wait_for_message" && !String(args.topic ?? "").split(",").every(isTopic)) return toolResult("invalid topic", true);
@@ -723,7 +772,13 @@ export function mcpDefinition(env: Env, call: Call, blocked: { message: string; 
           }
           return toolResult(data, false, resultLinks(name, effectiveArgs, data));
         } catch (e) {
-          const err = e as { status?: number; code?: string; body?: { mechanisms?: OptInMechanism[] } };
+          const err = e as { status?: number; code?: string; body?: { mechanisms?: OptInMechanism[]; required_scope?: unknown } };
+          // RFC 6750 / MCP OAuth step-up (MCP_PLAN.md item 3): gated behind MCP_STEP_UP_ENABLED=true.
+          const requiredScope = typeof err.body?.required_scope === "string" ? err.body.required_scope : null;
+          if (err.status === 403 && requiredScope && stepUp?.eligible && isMcpStepUpEnabled(env) && STEP_UP_SCOPES.has(requiredScope)) {
+            stepUp.onStepUp(requiredScope);
+            throw new McpError(-32001, (e as Error).message, { error: "insufficient_scope", scope: requiredScope }, 403);
+          }
           // chat_join opt-ins as an elicitation form for modern clients.
           if (name === "chat_join" && !joinOptIns && el.modes.form && err.code === "consent_required" && Array.isArray(err.body?.mechanisms) && err.body.mechanisms.length) {
             const mechs = err.body.mechanisms.filter((m): m is OptInMechanism => !!m && typeof m.id === "string");

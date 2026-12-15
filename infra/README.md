@@ -136,17 +136,31 @@ Balances live in each account's Durable Object, but every ledger entry is journa
 restores its balance. The backup bucket contains personal data (emails, phone numbers): keep it
 private, and limit the API tokens that can read it.
 
-To restore a nightly backup into a new, empty database:
+To restore a nightly backup into a new, empty database (with `--verify` to test the SQL in a fresh
+in-memory SQLite database first):
 
 ```bash
-node --experimental-strip-types scripts/restore-d1.mjs --bucket subetha-backups-production --day YYYY-MM-DD --out restore.sql
+node --experimental-strip-types scripts/restore-d1.mjs --bucket subetha-backups-production --day YYYY-MM-DD --verify --out restore.sql
 npx wrangler d1 create subetha-production-restore
 npx wrangler d1 execute subetha-production-restore --remote --file restore.sql
 ```
 
-The script checks every file's hash before writing SQL. Point `wrangler.jsonc` at the new
-`database_id` and deploy, then rehydrate the account Durable Objects from `ledger_journal` if
-they were lost too. Run a restore drill against staging once a quarter.
+The script checks every file's SHA-256 before writing SQL, and `--verify` replays the generated SQL
+into a fresh SQLite database to confirm `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, and
+every table's row count match `manifest.json`. Point `wrangler.jsonc` at the new `database_id` and
+deploy, then rehydrate the account Durable Objects from `ledger_journal` if they were lost too.
+
+### Quarterly staging restore drill
+
+```bash
+DAY=$(date -u +%Y-%m-%d)
+node --experimental-strip-types scripts/restore-d1.mjs --bucket subetha-backups-staging --day "$DAY" --verify --json --out /tmp/staging-restore.sql
+npx wrangler d1 create subetha-staging-drill
+npx wrangler d1 execute subetha-staging-drill --remote --file /tmp/staging-restore.sql
+npx wrangler d1 execute subetha-staging-drill --remote --command "SELECT COUNT(*) AS accounts FROM accounts; SELECT COUNT(DISTINCT account_id) AS ledger_accounts FROM ledger_journal;"
+npx wrangler d1 delete subetha-staging-drill --skip-confirmation
+rm -f /tmp/staging-restore.sql
+```
 
 ## Local development
 

@@ -1,0 +1,30 @@
+{
+ "format": "dba-docs-kit-integrity/1",
+ "version": "1.0.11",
+ "files": {
+  "diff.js": "sha384-JanHfXrOG2kVVrpVdlXrI6DLDo+2pVXub3bm5wGfRledrG0fwhr6rDvHTSYk9DFH",
+  "docs-mcp.js": "sha384-esK0LcULPZsOuXkMMy5HjbFvreq4Y/8/S8NbnUvAz4gsxkDTUHb+odH0JOzDd6bu",
+  "editor.js": "sha384-ssguF8FabPGS9Ew0Dn/7zDQobhITjlQrs4dXe9JWz6XUthDiOzp+8zRiWqXl6QPG",
+  "enhance.js": "sha384-ZGWC2BMtnkBR/n393LM1e2Ze5kQaZz2phdoZdoBEE20ZVy/z7C7VT/GKfAaFio9P",
+  "escape.js": "sha384-nlLON5JjuyssBO2q+dl9GyDjvv7s6ICA49JkjvgDFm4zlqNcOZcbLEkcuBibTmeW",
+  "example-ui.js": "sha384-+oihf2FzJTw04GtH7yMbocnvBj42ZJjvNvFO6pbIzX8hwja0uCkRGtImOvbO/NC3",
+  "front-matter.js": "sha384-LXjfhfws42+G7rWqOrlQcsi4KkYpddTUztgXYXtz86QXXfKi8hFQJ0SCPAFrUjWc",
+  "highlight.js": "sha384-EIaCTaP5yahfe5noToSMeCz8mExXJKD0OrgyLyCkmEGfH/uA1DxAILlKxCt/1S9O",
+  "ids.js": "sha384-7lBsmRIqzulT8kG1uaEkYUk3gABAuxcVwdJ0my18qS43kGLjjozoXvW8eP0d5anS",
+  "index.js": "sha384-NtkmnTQUqYEyXHzQqL9zTcG/geVi8eItvK2pIujlqOr48u1OOvFpyELhBVz3xHe3",
+  "kit.css": "sha384-0QyuNDY8Sksb8M6eZM1ov0GW/yU8nhs3uZxf7AJAlKXqW3aG+7cfl0cI3b+QB2oT",
+  "manifest.js": "sha384-r8nApfBDInc39LCq7V1Z7DX1lSrJ+FJzWjkAw6E6jMwe0uVKNPwKmhSv8S6pZ9qL",
+  "markdown.js": "sha384-P3h3rEx8XVN15UuDztYl3qfcOnq0amBiGSzwruRaRzmR7CWIsoNxTkEjSHQH8pQH",
+  "publish.js": "sha384-1yYCqlsf4nW+nJP0h52GTno0rc4j6ckdyhP5jf3SioCHgEtaGi31B1DwlwWZ/tDc",
+  "runner-core.js": "sha384-rq4s4zmOa4Z0suYpPN2XnwCqtkco3FVWjLJ64Ugs1y4kyV8bVyfGn8iM118gnNbX",
+  "search-ui.js": "sha384-HLPPD3wEqVMvWuTydwf1kAVAkUK3nyj3YNVvLtd5/HcQCV7XvBi3Ec68EzBxRGMv",
+  "search.js": "sha384-TQFoSTAe6ibQ3RBrNbkQC3D+GUqwXSzD9q3nYcwdPyvRSpZXNzv9/N82lqCgXW8H",
+  "share.js": "sha384-H1DnLBDnNooeqOw3RxV6ein/4s7o1bN7GfNQzYlEklbNqJX0ciCbUpnEJUA9mkZc",
+  "transcript.js": "sha384-WuXSQYliSHNrgMTk3Q0pwaYOLXr+HD5+++oij3KuBPYh5Hjx8UAt9bpGxynmh8PB",
+  "node/examples.mjs": "sha384-UUqKeIBUOYO6qWxwL4nOA1uVoMuBKpFScaW8kw9f5KfJ9BwwkOp84NlSdzcX/sI7",
+  "node/harness.mjs": "sha384-rqXD35hc8FbrVwhTPrzliIZgC/7T2S+qIUUtYj50nuwXyMO6tgGj9XmQcCaiVL+x",
+  "node/llms.mjs": "sha384-8bBkoIZkjzi2dzS53ngA5NU5LjtVLl/qZKeVZ4uT2Wk7Y1Lf9xT9iui596CSP3nC",
+  "node/pages.mjs": "sha384-D/dp16KKpZ6LFCuFQUbmBSmgmOqy3eJJcBnVIN8vZhz4OsD6MeiVRVhTmZ8BZSmE",
+  "node/reference.mjs": "sha384-MRclna+XWA8FcqQSL+oP3LgNorPCjcSacRZuZzehKHU/kHI7byIuqzJ4Sy4gzHD0"
+ }
+}

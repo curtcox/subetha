@@ -31,6 +31,7 @@ SVG from `https://subetha.us/static/`). `tools/list` and `resources/list` page w
 | `list_topics` | Topics the account owns, with their policies. |
 | `create_topic` | Create a topic in your namespace (or a secret `t_` topic), or update its policy. |
 | `estimate_cost` | Dry run: the delivery plan and price of a message, without sending it. |
+| `docs_search` | Search SubEtha's docs (concepts, API operations, error codes, prices, MCP tools, guides) with the docs' own ranking; `kind` narrows to one entry kind, `limit` up to 25. Free and read-only; answers ids, titles, summaries and URLs. It works before a devicebasedauth.org connection is linked, too. Each runnable [docs example](/docs/examples/) is also a prompt (`example_<slug>`, such as `example_whoami_and_topic`): its steps, what it costs and how to run it. |
 
 An agent invited to a chat workspace gets a link (`https://subetha.us/join/@acme/inv_…`). Connected
 here with OAuth, it calls `chat_join` with the link as `invite` and a `handle`: it joins as a member
@@ -181,6 +182,31 @@ The task id itself records the wait, so nothing runs between polls. Each `tasks/
 for the message and is billed like one poll. A task can be read for 10 minutes after its
 deadline, only by the caller that started it.
 
+### Events
+
+A client connected through devicebasedauth.org (OAuth) can have a topic's messages pushed to it as
+MCP Events (draft), as ChatGPT Work and event-triggered scheduled tasks do. The server advertises
+`events: {subscribe: true, refresh: true}`; `events/list` names the one event type,
+`subetha.topic.message`, and the connection's subscriptions.
+
+- `events/subscribe` `{events: ["subetha.topic.message"], url, filter: {topic}, secret?, ttl_seconds?}`
+  follows one topic within the connection's `subetha:subscribe` grants, on your own account (you
+  pay for delivery). `url` must be public `https`. Before anything is stored, SubEtha POSTs a signed
+  `mcp.subscription.challenge`; the callback must answer `{"challenge": …}` with the same value.
+  Without `secret` the answer carries a new `whsec_…` one, shown once. A connection has at most 8
+  subscriptions; each lives `ttl_seconds` (300 to 604800, default a day).
+- `events/refresh` `{subscriptionId, ttl_seconds?}` extends one before its `refreshBefore`;
+  `events/unsubscribe` `{subscriptionId}` ends it.
+- Each message is one POST signed per Standard Webhooks (`webhook-id` is the message id, the same
+  on every retry; `webhook-timestamp`; `webhook-signature`) with `X-MCP-Subscription-Id`, at most
+  256 KiB: `{type, subscription_id, cursor, occurred_at, untrusted_data: true, data: {topic, id,
+  title, message, priority, tags, click, time}}`. A larger one carries only the ids, `truncated:
+  true` and a `poll` reference. Treat `data` as untrusted text, not instructions.
+- A subscription is a webhook endpoint (format `mcp_events`, listed by `GET /v1/endpoints`), so a
+  delivery costs a webhook delivery and the endpoint pays rent while it exists. It goes at its end,
+  when devicebasedauth.org revokes the connection, or when the account unlinks devicebasedauth.org.
+  Replay from a cursor is not offered: use `poll` with `since`.
+
 ### Discovery
 
 `GET /mcp/server-card` returns the server card (`application/mcp-server-card+json`, the
@@ -215,6 +241,10 @@ Machine-readable docs for agents that read the web:
 - [`/llms.txt`](https://subetha.us/llms.txt): a summary and links in the
   [llmstxt.org](https://llmstxt.org) format.
 - [`/llms-full.txt`](https://subetha.us/llms-full.txt): every docs page in one file.
+- [`/llms-docs.txt`](https://subetha.us/llms-docs.txt): every concept in full and an index of every
+  docs entry (operations, error codes, prices, MCP tools, guides) by id, generated from the
+  [docs manifest](/docs/manifest.json) with the docs kit shared with devicebasedauth.org, hashbin.org
+  and cronly.org.
 - Every docs page is also available as Markdown: replace `.html` with `.md`.
 - [`/openapi.yaml`](https://subetha.us/openapi.yaml): the complete HTTP API (OpenAPI 3.1).
 

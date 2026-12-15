@@ -1,12 +1,15 @@
 // Site events from subetha (devicebasedauth.org B11 J7, its spec/site-events.md): consent DBA pushes
 // by signed webhook, a prepaid event staged on the delivery queue by the operation that caused it,
 // and delivery that publishes in-process through a short-lived DBA publish token.
+import { dropRevokedMcpSubscriptions } from "./mcp-events.ts";
 import type { Hono } from "hono";
 import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { accountStub } from "./durable/account.ts";
+import { connectorEvent } from "./connector.ts";
 import { dbaEvent, dbaIssuer } from "./dba.ts";
 import { signSubethaEvent, siteEventSigningReady } from "./site-events.ts";
+import { recordPushedRevocations } from "./transform-keys.ts";
 import type { Env } from "./types.ts";
 
 const PRICES = prices as unknown as PriceTable;
@@ -22,13 +25,22 @@ export interface SiteEventJob { kind: "site-event"; account: string; dba_account
 export const isSiteEventJob = (body: unknown): body is SiteEventJob => (body as { kind?: string })?.kind === "site-event";
 export const siteEventPrice = () => actionPriceMicros(PRICES, "site_event" as never);
 
-/** Receive devicebasedauth.org webhooks: revocations take effect at once; consent is stored. */
+/** Receive devicebasedauth.org webhooks: revocations take effect at once across all verifier caches; consent is stored. */
 export function registerSiteEventRoutes(app: Hono<{ Bindings: Env }>) {
   app.post("/v1/dba/events", async (c) => {
     const body = await c.req.text();
     if (body.length > 16384) return c.json({ error: "event too large", code: "bad_request" }, 413);
     const r = await dbaEvent(c.env, body);
     if (!r.ok) return c.json({ error: r.message, code: r.code }, r.status as 400);
+    // Fan out verified revocations to the MCP connector verifier and broker/transform revocation cache (PRINCIPLES.md §10.2).
+    if (r.type === "credentials.revoked") {
+      await connectorEvent(c.env, body).catch(() => {});
+      const creds = (r.payload as { credentials?: ReadonlyArray<{ status?: { uri?: string; idx?: number }; exp?: number }> })?.credentials;
+      if (Array.isArray(creds)) {
+        recordPushedRevocations(creds);
+        await dropRevokedMcpSubscriptions(c.env, creds).catch(() => 0);
+      }
+    }
     if (r.type === "events.consent") await recordConsent(c.env, r.payload as { account: string; types: string[]; version: number });
     return c.body(null, 204);
   });

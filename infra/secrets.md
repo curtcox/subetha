@@ -111,6 +111,36 @@ Production setup for the three push transports, including the Apple and Firebase
 | `APNS_SANDBOX_ENDPOINT` | Optional. Default `https://api.sandbox.push.apple.com`. Used when a BYO APNs credential has `sandbox: true`. With the relay, its `/sandbox` path (e.g. `https://apns-relay.subetha.us/sandbox`). |
 | `APNS_RELAY_SECRET` | With the relay: the same random value as its `RELAY_SECRET` (at least 16 characters), sent as `x-relay-secret`. |
 
+### Push key rotation
+
+- **Never rotate VAPID (`VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`).** Every browser's push
+  subscription is cryptographically bound to the VAPID public key that created it; rotating the pair
+  breaks every existing Web Push subscription until each user unsubscribes and re-subscribes. Keep
+  offline backups of the staging and production pairs (GitHub Environment secrets cannot be read
+  back).
+- **APNs (`APNS_KEY_P8` + `APNS_KEY_ID`):**
+  1. In Apple Developer → Certificates, Identifiers & Profiles → Keys, create a new key with APNs
+     enabled and download the `.p8` (a team may hold at most two APNs keys at once, allowing
+     zero-downtime overlap). Record the new 10-character Key ID.
+  2. Update `APNS_KEY_P8` and `APNS_KEY_ID` in the target GitHub Environment (`staging` first, then
+     `production`) — or directly with `wrangler secret put` — and deploy so the Worker signs new
+     APNs JWTs with the new key (cached JWTs expire within 50 minutes; a deploy clears isolate
+     memory immediately).
+  3. Send a test push (`POST /v1/endpoints/{id}/test`) and confirm the trace shows an accepted
+     delivery (`apns_id` in detail).
+  4. Only after staging and production succeed, revoke the old key in Apple Developer. A revoked
+     key appears in message traces as permanent failure `403 InvalidProviderToken`.
+- **FCM (`FCM_SERVICE_ACCOUNT`):**
+  1. In Firebase Console → Project settings → Service accounts (or Google Cloud IAM for that
+     service account), generate a new JSON private key.
+  2. Replace `FCM_SERVICE_ACCOUNT` in the target GitHub Environment (`staging` first, then
+     `production`) with the full JSON and deploy (clearing cached OAuth access tokens).
+  3. Send a test push (`POST /v1/endpoints/{id}/test`) and confirm delivery in traces.
+  4. Delete the old private key in Google Cloud IAM. A revoked key appears in traces as permanent
+     failure `401`/`403`.
+- **APNs relay (`APNS_RELAY_SECRET`):** if hosting `gateways/apns-relay`, update `RELAY_SECRET` on
+  the relay and `APNS_RELAY_SECRET` in GitHub Environment secrets together, then redeploy.
+
 ### Slack
 
 | Name | Where to get it |
@@ -172,6 +202,13 @@ Chat's variables (`CHAT_LINK_UNFURL`, `CHAT_POLICY_TTL_S` and the abuse limits `
 `CHAT_RATE_BURST`, `CHAT_BOT_RATE_PER_MIN`, `CHAT_BOT_RATE_BURST`, `CHAT_MAX_MENTIONS`,
 `CHAT_BROAD_MENTIONS_PER_HOUR`, `CHAT_DMS_PER_DAY`, `CHAT_INVITES_PER_DAY`, `CHAT_OPEN_INVITES`) are
 described in [docs/chat-operations.md](../docs/chat-operations.md#configuration); all are optional.
+
+### Site events (devicebasedauth.org joined accounts)
+
+| Name | Where to get it |
+|---|---|
+| `SITE_EVENT_KEYS` | `node workers/api/scripts/generate-site-event-keys.mjs \| gh secret set SITE_EVENT_KEYS --env production --repo curtcox/subetha`, one keyring per environment ([site events](../workers/api/docs/site-events.md)). |
+| `DBA_EVENTS_KEY` | A devicebasedauth.org API key of the subetha.us audience owner with scope `events:issue`. |
 
 ## GitHub Actions secrets (not Worker secrets)
 

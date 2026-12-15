@@ -1,0 +1,28 @@
+# Reserve target and loss budget policy (PRINCIPLES.md §4.3.1, §4.3.3, §4.3.4, §4.3.5).
+# DRAFT for owner approval (^loss-budget): adjust target figures and thresholds below before
+# publishing the first live books entry in docs/books.md and removing the §4.3 deviation in AGENTS.md.
+status: draft
+owner_review_required: true
+
+loss_budget:
+  # Maximum acceptable unrecovered operating loss (bugs, disputes, unbilled provider drift)
+  # before pausing non-essential growth / tripping circuits for review.
+  monthly_usd: 50.00
+  annual_usd: 300.00
+  # Fractions of monthly_usd that trigger review states.
+  warn_fraction: 0.50
+  critical_fraction: 0.80
+
+reserve:
+  # Target operating reserve = (fixed_cost_months * monthly fixed costs from fixed-costs.yaml)
+  #                          + provider_lag_buffer_usd + dispute_buffer_usd.
+  fixed_cost_months: 6
+  provider_lag_buffer_usd: 150.00
+  dispute_buffer_usd: 100.00
+  # Coverage ratio below which fixed-cost/margin adjustments are prioritized at review.
+  healthy_coverage_ratio: 1.00
+
+review:
+  cadence_days: 30
+  books_doc: docs/books.md
+  review_log_doc: docs/review-log.md

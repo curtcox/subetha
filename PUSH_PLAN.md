@@ -134,7 +134,6 @@ For each transport, using the operator's credentials and then a BYO credential:
   rest.
 - An uninstalled app's token is removed after the push service rejects it.
 - A revoked key shows as a permanent failure in traces: APNs `403 InvalidProviderToken`, FCM
-  `401`/`403`. Write a key-rotation runbook in `infra/secrets.md`: a new APNs key or FCM service
-  account key, set in GitHub, then deploy. Never rotate VAPID.
+  `401`/`403`. *(Key-rotation runbook written in `infra/secrets.md` under "Push key rotation".)*
 
 Then tick `^push` in TASKS.md, update docs/transports.md, and remove this file.

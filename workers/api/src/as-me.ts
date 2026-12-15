@@ -1,6 +1,7 @@
 // `as_me` endpoints (devicebasedauth.org B17 VX11; its microsoft_integration MS6, google GO6,
 // github GH6): a webhook endpoint that delivers by posting *as the owner* to a Teams channel, a
-// Google Chat space, a GitHub issue, or by sending mail from their Outlook or Gmail, through DBA's
+// Google Chat space, a GitHub issue (a comment, a new issue, a check run or a repository_dispatch),
+// or by sending mail from their Outlook or Gmail, through DBA's
 // grant-enforcing vendor proxy. Each endpoint holds its own DBA credential (transform-keys.ts),
 // approved by the owner on devicebasedauth.org for exactly one vendor action on one resource with
 // a monthly spend limit; subetha never holds a vendor token.
@@ -40,6 +41,9 @@ export const AS_ME_MODES: Record<string, Mode> = {
   teams: { vendor: "microsoft", audience: "graph.microsoft.com", action: "ms:teams:send", fields: ["team", "channel"], resource: (t) => `channel:${t.team}/${t.channel}`, path: (t) => `teams/${t.team}/channels/${t.channel}/messages` },
   google_chat: { vendor: "google", audience: "googleapis.com", action: "google:chat:send", fields: ["space"], resource: (t) => `space:${t.space}`, path: (t) => `chat/v1/spaces/${t.space}/messages` },
   github_comment: { vendor: "github", audience: "github.com", action: "github:issues:write", fields: ["repository_id", "issue"], resource: (t) => `repo:${t.repository_id}`, path: (t) => `repositories/${t.repository_id}/issues/${t.issue}/comments` },
+  github_issue: { vendor: "github", audience: "github.com", action: "github:issues:write", fields: ["repository_id"], resource: (t) => `repo:${t.repository_id}`, path: (t) => `repositories/${t.repository_id}/issues` },
+  github_check_run: { vendor: "github", audience: "github.com", action: "github:checks:write", fields: ["repository_id", "check_name"], resource: (t) => `repo:${t.repository_id}`, path: (t) => `repositories/${t.repository_id}/check-runs` },
+  github_dispatch: { vendor: "github", audience: "github.com", action: "github:contents:write", fields: ["repository_id", "event_type"], resource: (t) => `repo:${t.repository_id}`, path: (t) => `repositories/${t.repository_id}/dispatches` },
   outlook: { vendor: "microsoft", audience: "graph.microsoft.com", action: "ms:mail:send", fields: ["to"], resource: () => "mailbox:me", path: () => "me/sendMail" },
   gmail: { vendor: "google", audience: "googleapis.com", action: "google:gmail:send", fields: ["to"], resource: () => "mailbox:me", path: () => "gmail/v1/users/me/messages/send" },
 };
@@ -63,6 +67,10 @@ export function validateAsMe(value: unknown): { mode: string; target: Target; na
     } else if (f === "repository_id" || f === "issue") {
       if (typeof x !== "string" && typeof x !== "number" || !/^[1-9][0-9]{0,15}$/.test(String(x))) throw bad(`${f} must be a number (the repository's numeric id; the issue or pull request number)`);
       target[f] = String(x);
+    } else if (f === "check_name" || f === "event_type") {
+      // The check run's name and the dispatch's event type are fixed by the owner, not by messages.
+      if (typeof x !== "string" || !/^[A-Za-z0-9._ -]{1,100}$/.test(x) || !x.trim()) throw bad(`${f} must be 1–100 letters, digits, spaces and . _ -`);
+      target[f] = x;
     } else if (typeof x !== "string" || !ID.test(x)) throw bad(`${f} must be an id of letters, digits and . _ : @ = -`);
     else target[f] = x;
   }
@@ -182,6 +190,7 @@ export function registerAsMeRoutes(app: Hono<Vars>, principal: PrincipalFn) {
 
 const htmlEscape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const b64url = (s: string) => { let bin = ""; for (const b of new TextEncoder().encode(s)) bin += String.fromCharCode(b); return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const CHECK_CONCLUSIONS = ["success", "failure", "neutral", "cancelled", "skipped", "timed_out", "action_required"];
 const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ").slice(0, 200);
 
 /**
@@ -197,10 +206,23 @@ export function asMeBody(mode: string, target: Target, topic: string, m: Envelop
     const content = `${m.title ? `<b>${htmlEscape(oneLine(m.title))}</b><br>` : ""}${htmlEscape(text).replace(/\n/g, "<br>")}<br><i>${htmlEscape(topic)}</i>${click ? `<br><a href="${htmlEscape(click)}">Open</a>` : ""}`;
     return { body: { contentType: "html", content } };
   }
-  if (mode === "github_comment") {
-    // `@name` would notify someone the owner did not choose; a zero-width joiner breaks the mention.
-    const md = (s: string) => neutral(s).replace(/@/g, "@‍");
-    return { body: `${m.title ? `**${md(oneLine(m.title))}**\n\n` : ""}${md(text)}\n\n_${md(topic)}_${click ? `\n${click}` : ""}` };
+  // `@name` would notify someone the owner did not choose; a zero-width joiner breaks the mention.
+  const md = (s: string) => neutral(s).replace(/@/g, "@\u200d");
+  const ghBody = `${md(text)}\n\n_${md(topic)}_${click ? `\n${click}` : ""}`;
+  if (mode === "github_comment") return { body: `${m.title ? `**${md(oneLine(m.title))}**\n\n` : ""}${ghBody}` };
+  if (mode === "github_issue") return { title: oneLine(m.title || `subetha.us ${topic}`).replace(/@/g, "@\u200d"), body: ghBody };
+  if (mode === "github_check_run") {
+    // The commit comes from the message (a `github` extension field), the name from the owner's setup.
+    const gh = (m.github && typeof m.github === "object" ? m.github : {}) as Record<string, unknown>;
+    const sha = typeof gh.head_sha === "string" && /^[0-9a-f]{40}$/.test(gh.head_sha) ? gh.head_sha : null;
+    if (!sha) throw new PermanentError("a github_check_run message needs github.head_sha, a 40-character commit id");
+    const conclusion = typeof gh.conclusion === "string" && CHECK_CONCLUSIONS.includes(gh.conclusion) ? gh.conclusion : "neutral";
+    return { name: target.check_name, head_sha: sha, status: "completed", conclusion, ...(click ? { details_url: click } : {}),
+      output: { title: oneLine(m.title || topic), summary: `${md(text)}\n\n_${md(topic)}_`.slice(0, 60_000) } };
+  }
+  if (mode === "github_dispatch") {
+    // Data for a workflow, never rendered by GitHub: the message as it is, under 10 top-level keys.
+    return { event_type: target.event_type, client_payload: { topic, id: m.id ?? null, title: m.title ?? null, message: text, click, priority: m.priority ?? 3, tags: Array.isArray(m.tags) ? m.tags.slice(0, 20) : [] } };
   }
   const plain = `${text}\n\n— ${topic}${click ? `\n${click}` : ""}`;
   const to = target.to as string[];
@@ -217,11 +239,12 @@ export function asMeBody(mode: string, target: Target, topic: string, m: Envelop
 export async function sendAsMe(job: DeliveryJob, env: Env, ep: EndpointRow & { cfg: Record<string, unknown> }): Promise<{ detail: unknown }> {
   const row = await getCred(env, ep.id);
   if (!row || row.state !== "active") throw new PermanentError(`endpoint ${ep.id} has no approved devicebasedauth.org credential`);
+  // Built first: a message the mode cannot use (a check run without its commit) costs no surcharge.
+  const body = JSON.stringify(asMeBody(String(ep.cfg.mode), ep.cfg.target as Target, job.topic, job.message));
   const price = actionPriceMicros(PRICES, "as_me_send", await accountTier(env, row.account_id));
   const paid = await accountStub(env, row.account_id).charge(price, `asme:${job.reservation.ref}`, null, {}, true, "sku=as_me_send", true);
   if (!paid.ok) throw new PermanentError("the balance cannot cover the as_me delivery");
   const secret = await unseal(env, sealedFor(ep.id), row.sealed);
-  const body = JSON.stringify(asMeBody(String(ep.cfg.mode), ep.cfg.target as Target, job.topic, job.message));
   let response: Response;
   try { ({ response } = await signedFetch(env, secret, "POST", ep.address, body, 15_000)); } catch (e) { throw new Error((e as Error).message); }
   const text = await response.text().catch(() => "");

@@ -8,7 +8,7 @@ and are free.
 ## The rules
 
 1. **Prepaid only.** Your money is kept by [tally](https://tally.devicebasedauth.org/?service=subetha),
-   the ledger subetha.us shares with devicebasedauth.org, hashbin.org and cronly.org. Add money there
+   the ledger subetha.us shares with devicebasedauth.org, [hashbin.org](hashbin:concept/balance) and [cronly.org](cronly:guide/getting-started). Add money there
    with a card (from $5) and give subetha.us an allowance. Card processing is a separate line tally
    adds at cost, so subetha.us keeps no top-up fee and the whole credit is spendable. The payer is
    the devicebasedauth.org identity linked to the account (an organisation's account is paid by the
@@ -48,6 +48,28 @@ generated from the price list at build time, so it always matches what the relay
 | Anonymous publishes (when the topic allows them) | the topic owner, within the topic's anonymous caps |
 | Endpoint verification codes | the account adding the endpoint |
 | Inbound email and SMS | the owner of the receiving topic |
+
+### Unmetered control-plane and discovery routes
+
+Every data-plane call (publishes, dry runs, deliveries, polls, live streams, downloads, chat API
+routes, key reads/writes, `GET /v1/whoami`, `GET /v1/dba/summary`, transforms, `ask`, guarded voice,
+and state rent) is metered. Low-volume account, control-plane, acknowledgement, and discovery routes
+are folded into the `overhead` component of metered SKUs rather than charged per call
+([PRINCIPLES.md §4.1.2](https://github.com/curtcox/Tools-for-pages-with-state-in-URL-fragments/blob/main/PRINCIPLES.md#41-prepaid-metered-reserved)):
+
+| Route group | Examples | Marginal cost per call | Per-call metering cost |
+|---|---|---|---|
+| Public discovery & health | `/v1/health`, `/v1/prices`, `/v1/status`, `/v1/config`, `/.well-known/*`, `/mcp/server-card` | ~0.3 µ$ (1 Worker request) | N/A (unauthenticated) |
+| Billing, audit & self-serve export | `/v1/account`, `/v1/balance`, `/v1/ledger`, `/v1/usage`, `/v1/audit`, `/v1/payments`, `/v1/export` | ~0.5–1.3 µ$ (Worker + D1/DO read) | ~14 µ$ (`AccountDO.charge`: ~14 SQLite/journal rows + DO round-trip) |
+| Control-plane CRUD & revocations | `/v1/tokens`, `/v1/topics`, `/v1/endpoints`, `/v1/subscriptions`, `/v1/devices`, `DELETE /v1/keys`, `/v1/push/credentials`, `/v1/ingest-sources` | ~0.5–1.3 µ$ (Worker + 1 D1 op) | ~14 µ$ (10–28× the request cost) |
+| Traces & delivery acks | `GET /v1/traces/{id}`, `POST /v1/ack` | ~0.5–0.7 µ$ (Worker + TopicDO op) | ~14 µ$ (20–28× the request cost) |
+| Docs | `/docs/*`, `/llms*.txt`, the MCP tool `docs_search` (answered from the published search index, read once per isolate) | ~0.3–1 µ$ (Worker request + static asset reads) | ~14 µ$ |
+
+Metering these calls individually would cost **10–40× more than serving them** (see the same ledger
+write cost note in `workers/api/src/rent-period.ts`), and billing, export, and revocation routes
+must remain reachable even when an account balance is `$0`. Abuse is bounded by `RL_AUTH` (600/min
+per credential) and `RL_ANON` (60/min per IP), and any aggregate Worker/D1 overhead drift is caught
+and folded back into `pricing/costs.yaml` by monthly invoice reconciliation (below).
 
 ## Balance and allowance
 
@@ -109,6 +131,14 @@ back into `pricing/costs.yaml`:
    to regenerate `pricing/generated/prices.json` and `pricing/generated/report.md`. Fixed monthly
    fees are broken out separately to cross-check against `pricing/fixed-costs.yaml`.
 
+### Books, reserve, and loss budget (operators)
+
+Monthly revenue, provider invoices, fixed costs, loss-budget burn, and reserve coverage are tracked
+with `pnpm --filter @subetha/pricing books` against `pricing/reserve.yaml` and published in
+[Books](books.md) and the [Review log](review-log.md). Cloudflare billing alerts and the
+relay-wide circuit breaker (`PUT /v1/operator/circuits`) are documented in
+[`infra/cloudflare-alerts.md`](https://github.com/curtcox/subetha/blob/main/infra/cloudflare-alerts.md).
+
 ## 402 Payment Required
 
 ```json
@@ -142,8 +172,8 @@ Plus a kill switch at every level: `paused` on a topic policy, on a device (`PAT
 ## Running out
 
 With a zero balance, every paid action fails with 402 before it runs. Rent for devices and
-endpoints accrues per day and is billed weekly in arrears, for exactly the days each existed since
-the last bill. When a bill can't be paid the account is **frozen** (records are kept); a top-up
+endpoints is reserved in advance for each rent period (weekly by default) and settled at period end
+for the exact days each existed, releasing any unused hold back to available balance. When a rent hold or bill can't be covered the account is **frozen** (records are kept); a top-up
 unfreezes it immediately. After 30 days frozen, its endpoints and subscriptions are deleted and its
 devices revoked. An account with an email address gets a notice when it's frozen, a warning 7
 days before the deletion date, and a notice when the deletion happens (each also in the audit log

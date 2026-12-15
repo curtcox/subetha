@@ -400,6 +400,48 @@
       "third_party_content": []
     },
     {
+      "name": "docs_search",
+      "title": "Search the docs",
+      "description": "Search subetha.us's docs: concepts, API operations, error codes, prices, MCP tools, guides and examples. Free. Returns ids, titles, summaries and links.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "What to look for, in words or an id such as an error code"
+          },
+          "kind": {
+            "type": "string",
+            "description": "Only entries of this kind: operation, concept, error, price, tool, guide or example"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 25,
+            "default": 10
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2"
+        }
+      ],
+      "third_party_content": []
+    },
+    {
       "name": "chat_list_channels",
       "title": "List chat channels",
       "description": "Without a workspace: the chat workspaces you belong to (connected with OAuth, also `joinable`: the ones you can join as yourself with chat_join; workspaces where you act as an existing member through chat_link are marked `linked`). With one: its channels you can see (and whether you joined them) and your direct messages.",

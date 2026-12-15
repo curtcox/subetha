@@ -342,10 +342,17 @@ export async function bindUploads(env: Env, ids: string[], topic: string, owner:
 
 /**
  * A stored thumbnail (WebP, `width` wide) of an image file, made with the Images binding the
- * first time it's asked for. Null when thumbnails aren't available for this file; callers serve
- * the original instead.
+ * first time it's asked for. Reserves the thumbnail charge BEFORE calling Cloudflare Images
+ * (PRINCIPLES.md §4.3.2), settles on success, and releases the hold if transformation fails.
+ * Null when thumbnails aren't available for this file; callers serve the original instead.
  */
-export async function thumbnail(env: Env, id: string, type: string, width: number, charge: () => Promise<void>): Promise<R2ObjectBody | null> {
+export async function thumbnail(
+  env: Env,
+  id: string,
+  type: string,
+  width: number,
+  reserve: () => Promise<{ settle: () => Promise<void>; release: () => Promise<void> }>,
+): Promise<R2ObjectBody | null> {
   if (!env.FILES || !env.IMAGES || !(THUMB_WIDTHS as readonly number[]).includes(width)) return null;
   if (!/^image\/(png|jpeg|webp|avif)$/.test(type)) return null; // GIFs keep their animation
   const key = `thumb/${id}/${width}`;
@@ -353,13 +360,15 @@ export async function thumbnail(env: Env, id: string, type: string, width: numbe
   if (cached) return cached;
   const original = await env.FILES.get(`att/${id}`);
   if (!original) return null;
+  const hold = await reserve();
   try {
     const out = await env.IMAGES.input(original.body).transform({ width, fit: "scale-down" }).output({ format: "image/webp", quality: 80 });
     const bytes = new Uint8Array(await out.response().arrayBuffer());
-    await charge();
     await env.FILES.put(key, bytes, { httpMetadata: { contentType: "image/webp" } });
+    await hold.settle();
     return await env.FILES.get(key);
   } catch (e) {
+    await hold.release().catch(() => {});
     if (e instanceof ApiError) throw e;
     return null; // not an image the transformer reads: serve the original
   }

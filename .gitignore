@@ -21,6 +21,7 @@ apps/site/public/sdk/
 apps/site/public/docs/
 apps/site/public/llms.txt
 apps/site/public/llms-full.txt
+apps/site/public/llms-docs.txt
 apps/site/public/openapi.yaml
 apps/site/public/openapi.json
 test-results/

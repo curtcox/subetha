@@ -1,0 +1,5 @@
+# why: A topic belongs to an account and must exist before anyone publishes; this creates (or keeps) yours with a daily spending cap.
+PUT {{sites.subetha}}/v1/topics/%40{{state.whoami.handle}}%2Fdocs-example
+Content-Type: application/json
+
+{"policy": {"daily_cap_micros": 100000}}

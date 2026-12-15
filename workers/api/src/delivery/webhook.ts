@@ -3,9 +3,11 @@ import { cronlyTransportUrl } from "./cronly-webhooks.ts";
 //   X-SubEtha-Signature: t=<unix>,v1=<hex hmac-sha256(secret, "<t>.<body>")>
 import type { Envelope } from "@subetha/sdk/protocol";
 import { hmacSha256Hex } from "../crypto.ts";
-import { httpFailure, loadEndpoint, registerSender } from "./senders.ts";
+import { httpFailure, loadEndpoint, PermanentError, registerSender } from "./senders.ts";
 import { chatPayload, chatTransportUrl, isChatFormat } from "./chat-webhooks.ts";
 import { sendAsMe } from "../as-me.ts";
+import { removeEndpoint } from "../control.ts";
+import { mcpEventRequest } from "../mcp-events.ts";
 
 export async function signWebhook(secret: string, body: string, t = Math.floor(Date.now() / 1000)): Promise<string> {
   return `t=${t},v1=${await hmacSha256Hex(secret, `${t}.${body}`)}`;
@@ -47,6 +49,16 @@ registerSender("webhook", async (job, env) => {
   const format = ep.cfg.format;
   // Posts as the owner through devicebasedauth.org's vendor proxy (as-me.ts, DBA B17 VX11).
   if (format === "as_me") return sendAsMe(job, env, ep);
+  // An MCP Events subscription (mcp-events.ts): Standard Webhooks, until it ends.
+  if (format === "mcp_events") {
+    if (Number(ep.cfg.expires_at) <= Date.now()) {
+      await removeEndpoint(env, job.owner, ep.id);
+      throw new PermanentError("the MCP event subscription ended");
+    }
+    const r = await sendWebhook(await mcpEventRequest(ep.address, ep.cfg, job.topic, job.message));
+    await checkWebhookResponse(r);
+    return { detail: { status: r.status } };
+  }
   const url = format === "cronly" ? cronlyTransportUrl(ep.address, env) : isChatFormat(format) ? chatTransportUrl(format, ep.address, env) : ep.address;
   const r = await sendWebhook(await webhookRequest(url, String(ep.cfg.secret ?? ""), job.topic, job.message, ep.cfg.format));
   await checkWebhookResponse(r);

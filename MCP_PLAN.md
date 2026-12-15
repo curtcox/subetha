@@ -34,12 +34,17 @@ Tracked as parts of `^mcp` in [TASKS.md](TASKS.md); the items below are the deta
    to `https://subetha.us/mcp` (not the bare domain: a refresh whose `resource` isn't the `/mcp`
    URL fails). Use it from two surfaces for over two hours, and confirm DBA logs refreshes with
    no revocations. Then add a nightly check that runs a double refresh against staging DBA.
-3. **`insufficient_scope` step-up.** A token missing a grant action could get `403` with
-   `WWW-Authenticate: Bearer error="insufficient_scope", scope=…`, so clients ask for more scope.
-   This is deferred until it's clear a 403 on `tools/call` doesn't make clients drop the
-   connection.
+3. **`insufficient_scope` step-up.** Implemented behind `MCP_STEP_UP_ENABLED=true` (off by default):
+   when enabled, a DBA connector token missing a connector grant action gets HTTP `403` with
+   `WWW-Authenticate: Bearer resource_metadata=…, error="insufficient_scope", scope=…`, so clients
+   ask for more scope (while non-connector scopes like `topics:setup` and API tokens stay HTTP 200
+   `isError`). Enabling it in staging/production is deferred until live checks confirm a 403 on
+   `tools/call` doesn't make clients drop the connection.
 4. **Smaller gaps:**
-   - The official conformance suite in CI, once one is published for 2026-07-28.
+   - The official conformance suite in CI, once the stable 2026-07-28 release is published.
+     *(Pre-release wired in CI: `scripts/mcp-conformance.mjs` runs 28 official 2026-07-28 server
+     scenarios from `@modelcontextprotocol/conformance@0.2.0-alpha.12` against `@subetha/sdk/mcp`
+     in `.github/workflows/ci.yml`.)*
    - Output schemas in DBA's copy of the tool catalog.
    - *(Done: OpenTelemetry `traceparent`/`tracestate` from `_meta` into message traces; `chat_join` opt-ins as an elicitation form; capping a confirmed publish at the confirmed price; `notifications/progress` on streamed SSE responses.)*
 

@@ -44,6 +44,23 @@ Outbound email goes only to addresses verified by their owner. Every message ide
 and links to the console to stop delivery. Inbound email to `…@in.subetha.us` is accepted only
 from senders the topic owner allows.
 
+## SubEtha Chat
+In addition to the general rules above, you may not use SubEtha Chat to:
+- upload, host, or distribute malware, illegal content, child sexual abuse material, non-consensual
+  intimate imagery, or files/emoji that infringe others' intellectual property rights;
+- abuse `@channel`, `@here`, `@everyone`, invites, bots, webhooks, slash commands, or link previews
+  to spam, harass, or exhaust rate limits or third-party servers;
+- expose private personal data in world-readable (`public_read`) channels or public feeds without
+  permission.
+
+Workspace owners and admins are responsible for moderating their workspaces and promptly removing
+abusive members or content. To report abusive chat content, uploads, or workspaces, contact
+[ABUSE EMAIL] with the workspace handle, channel or message permalink, and relevant details. For
+end-to-end encrypted rooms, the operator cannot read encrypted message contents or attachments, so
+please include screenshots or exported context when reporting abuse; we can disable mechanisms
+relay-wide, remove offending uploads or public content, revoke invites/feeds/webhooks, or suspend
+accounts and workspaces.
+
 ## Enforcement
 We may remove content, revoke tokens, block destinations, pause topics, or suspend accounts that
 violate this policy, and report illegal activity to authorities. Report abuse to [ABUSE EMAIL].

@@ -1,0 +1,34 @@
+{
+  "id": "subetha:example/whoami-and-topic",
+  "title": "Who am I on subetha, then create a topic",
+  "summary": "Ask subetha who a devicebasedauth.org device credential acts for, then create one of your own topics with a daily spending cap, the first step before publishing to it.",
+  "sites": [
+    "subetha"
+  ],
+  "uses": [
+    "subetha:op/whoami",
+    "subetha:op/putTopic"
+  ],
+  "vendors": [],
+  "requires": [
+    "account:dba",
+    "account:subetha",
+    "balance:subetha"
+  ],
+  "grants": [
+    {
+      "actions": [
+        "subetha:subscribe",
+        "subetha:topics:setup"
+      ]
+    }
+  ],
+  "cost": 1000,
+  "creates": [],
+  "languages": [
+    "http",
+    "javascript"
+  ],
+  "status": "beta",
+  "cleanup_note": "The topic docs-example stays on your account; delete it in the console when you no longer want it."
+}

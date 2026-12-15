@@ -24,11 +24,18 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
 - [/] Control plane: DBA devices and sign-in, policies, traces, dry runs, escalation, webhooks, alerts ^control-plane
   [docs/alerts.md](docs/alerts.md).
   - [ ] Escalation E2E in staging
+    - [x] Staging escalation E2E runner script and tests ^escalation-e2e-harness who:claude done:2026-12-14
+      Added scripts/escalation-e2e.mjs exercising dry-run + X-Deadline pruning, idempotent early-ack cancellation, unacknowledged exhaustion + dead-lettering, and X-Expires cancellation via self-contained topic-forwarding endpoints with automatic cleanup. Verified: sdk/js/test/escalation-e2e.test.ts (4/4) and tsc.
+    - [ ] Run escalation E2E script against staging and record results ^escalation-e2e-staging who:curt needs:ops after:escalation-e2e-harness
+  - [ ] Turn on subetha's site events in production (DBA joined accounts J7) ^site-events-live who:curt needs:secrets,ops #external
+    node workers/api/scripts/generate-site-event-keys.mjs | gh secret set SITE_EVENT_KEYS --env production --repo curtcox/subetha; set DBA_EVENTS_KEY (DBA key, scope events:issue, subetha.us audience); deploy with a v* tag; DBA operator sets the subetha.us audience revocation_webhook; check https://subetha.us/.well-known/jwks.json has a key, then one consented event end to end. workers/api/docs/site-events.md
 - [/] Web Push, FCM, APNs (operator and BYO credentials) ^push
   Code done; Web Push keys live in staging and production. Steps: [PUSH_PLAN.md](PUSH_PLAN.md).
   - [ ] Web Push checks on real devices (PUSH_PLAN.md step 1, items 5–6) ^push-devices needs:ops who:curt
   - [ ] Apple and Firebase accounts (PUSH_PLAN.md step 2) ^push-accounts needs:ops,secrets who:curt #external
   - [ ] FCM and APNs keys, sample-app registration, SDK helpers (PUSH_PLAN.md steps 3–5) ^push-native after:push-accounts
+  - [x] Push key-rotation runbook in infra/secrets.md (PUSH_PLAN.md step 5) ^push-rotation-runbook who:claude done:2026-12-14
+    Added Push key rotation runbook to infra/secrets.md (zero-downtime APNs .p8 and FCM service-account rotation, APNS_RELAY_SECRET, trace diagnostics for revoked keys, and never-rotate VAPID warning) and updated PUSH_PLAN.md step 5. Verified: apps/site tests (35/35), tl check --strict.
 - [/] Static web apps through DBA ^static-apps
   - [ ] Live check through DBA's frame needs:ops who:curt
 - [/] Email, Slack ^email-slack
@@ -37,16 +44,27 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   Done: MCP 2026-07-28, elicitation, tasks, prompts, MCP Registry entry. Details: [MCP_PLAN.md](MCP_PLAN.md), "Remaining work".
   - [ ] Decide how refreshes with an empty DBA balance behave (MCP_PLAN.md item 1) ^mcp-refresh needs:decide who:curt
   - [ ] Live check that Claude web, Desktop and Code stay connected for two hours (item 2) ^mcp-live needs:ops who:curt
-  - [ ] Nightly double-refresh check against staging DBA (item 2) ^mcp-nightly after:mcp-live
+  - [ ] Nightly double-refresh check against staging DBA (item 2) ^mcp-nightly
+    - [x] Double-refresh check script, unit tests, and gated nightly.yml job ^mcp-nightly-script who:claude done:2026-12-14
+      Added scripts/mcp-double-refresh.mjs (RFC 9728/8414 token endpoint discovery, /mcp resource guard, concurrent double refresh_token convergence check, POST /mcp tools/list verification, secret-free output) and gated mcp-double-refresh job in .github/workflows/nightly.yml. Verified: sdk/js/test/mcp-double-refresh.test.ts (3/3), tsc.
+    - [ ] Provision staging DBA refresh secrets and verify nightly double-refresh job ^mcp-nightly-enable who:curt needs:ops,secrets after:mcp-live,mcp-nightly-script
   - [ ] `insufficient_scope` step-up, once a 403 on `tools/call` is known not to drop clients (item 3) ^mcp-step-up
+    - [x] Feature-flagged insufficient_scope 403 step-up on /mcp tools/call (MCP_STEP_UP_ENABLED, off by default) and tests ^mcp-step-up-code who:claude done:2026-12-14
+      Added MCP_STEP_UP_ENABLED feature gate (off by default), required_scope on requireDbaGrant 403s, and RFC 6750 WWW-Authenticate insufficient_scope 403 step-up on /mcp tools/call for DBA connector scopes (excluding non-connector scopes and API tokens). Verified: mcp-protocol.test.ts (13/13), connector.test.ts (7/7), mcp-catalog.test.ts (3/3), tsc.
+    - [ ] Verify 403 insufficient_scope on tools/call does not drop live MCP clients and enable MCP_STEP_UP_ENABLED ^mcp-step-up-enable who:curt needs:ops,decide after:mcp-step-up-code
   - [ ] Smaller gaps: `traceparent` from `_meta`, the conformance suite, output schemas in DBA's catalog, `chat_join` elicitation, capping a confirmed publish, progress notifications (item 4) ^mcp-gaps
     - [x] In-repo MCP gaps: traceparent from _meta, chat_join elicitation, confirmed publish price cap, notifications/progress ^mcp-gaps-inrepo who:claude done:2026-12-13
       Added _meta traceparent/tracestate propagation to message traces, confirmed publish price capping via sealed maxCostMicros, chat_join workspace opt-in form elicitation, and SSE notifications/progress streaming; verified with sdk/js (7/7) and workers/api MCP tests (25/25).
     - [ ] Official MCP 2026-07-28 conformance suite in CI (once published) ^mcp-conformance #external
+      - [x] MCP 2026-07-28 conformance harness, protocol fixes, and CI job (@modelcontextprotocol/conformance) ^mcp-conformance-harness who:claude done:2026-12-14
+        Fixed 2026-07-28 _meta/header-mismatch/removed-methods handling and added isLocalhostRequest in sdk/js/src/mcp/server.ts; added scripts/mcp-conformance.mjs (28 official 2026-07-28 server scenarios via @modelcontextprotocol/conformance@0.2.0-alpha.12), sdk/js/test/mcp-conformance.test.ts, and ci.yml mcp-conformance job. Verified: 28/28 conformance scenarios, mcp-server (8/8), mcp-conformance (3/3), chat-bridge (10/10), workers/api MCP (32/32), tsc.
+      Pre-release @modelcontextprotocol/conformance@0.2.0-alpha.12 is wired in CI via ^mcp-conformance-harness (28/28 2026-07-28 scenarios passing); bump to stable 0.2.0 once GA and tick.
     - [ ] Output schemas in DBA's copy of the tool catalog ^mcp-dba-schemas who:dba #external
 - [/] SubEtha Chat ^chat
   Done: workspaces, threads, media, attention, policies, commands, feeds, search, encrypted rooms ([docs/chat.md](docs/chat.md)). Details: [CHAT_PLAN.md §9](CHAT_PLAN.md#9-status-and-remaining-work).
   - [ ] Launch checklist in docs/chat-operations.md, a chat section in the legal drafts, and no holder of the reserved handle `search` (S5) ^chat-launch needs:ops,legal who:curt
+    - [x] Chat legal draft sections (terms, privacy, aup) and staging chat smoke-test runner with tests ^chat-launch-prep who:claude done:2026-12-14
+      Drafted SubEtha Chat sections in docs/legal/{terms,privacy,aup}.md (user content, uploads, reporting/takedown, encrypted rooms), documented S5 D1 check in docs/chat-operations.md, and added scripts/chat-smoke.mjs staging smoke runner. Verified: sdk/js/test/chat-smoke.test.ts (3/3), tsc, apps/site tests (35/35).
   - [x] App features listed in CHAT_PLAN.md §9, "App" ^chat-app done:2026-12-14
     - [x] Virtualized message lists, new-messages line, and jump-to-date ^chat-app-list who:claude done:2026-12-14
       Added variable-height windowed virtualization + content-visibility: auto deferral for off-screen rows (apps/chat/src/list.ts, MessageList), New messages separator from initial last_read cursor, and Jump-to-date control with ULID timestamp floor history queries. Verified: apps/chat/test/app.test.ts (24/24), tsc, vite build.
@@ -97,6 +115,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     - [ ] Publish bridge bundle to hashbin (R6) and Deploy-to-Cloudflare button (Phase 4 ops) ^bridge-phase4-publish who:curt needs:ops after:bridge-live
     - [ ] Phases 5–8: cronly schedules (after R1/R7), on-demand adapters, MCP Apps widget spike (R5) ^bridge-phases-5-8 who:curt needs:decide after:bridge-live
   - [ ] hashbin provenance; cronly ^bridge-siblings
+    - [x] Hashbin provenance fetch-and-verify deploy helper in scripts/bridge-bundle.mjs and tests ^bridge-provenance-fetch who:claude done:2026-12-14
+      Added resolveBundleUrl, fetchAndVerifyBundle, and CLI fetch subcommand to scripts/bridge-bundle.mjs (HTTPS enforcement, max-size guard, SHA-256/SRI verification before writing to disk) and updated CHAT_BRIDGE_HOSTING_PLAN.md §6.4. Verified: sdk/js/test/bridge-bundle.test.ts (2/2) and tsc.
+    - [ ] Publish test bridge bundle to hashbin (R6) and test cronly scheduled HTTP action (R7/R1) ^bridge-siblings-ops who:curt needs:ops,decide #external after:bridge-provenance-fetch
 - [/] Twilio SMS/voice ^twilio
   Code done.
   - [ ] A2P 10DLC approval ^a2p needs:ops,legal who:curt #external
@@ -128,6 +149,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     Found while validating tally-funded-sharing: current main fails sixteen OpenAPI coverage checks for existing operator-metering and chat routes. The funded-sharing diff adds no routes. Await owner authorization before fixing this discovered work.
     Documented the sixteen existing metering and chat operations with request fields, access requirements, status codes and response schemas. All 459 specification tests pass; no runtime routes were changed.
     Extended the approved coverage repair after integrating concurrent main: also documented three bookmark operations; all 462 specification checks pass.
+    Current main independently documents every operation repaired by this PR; integrated its canonical OpenAPI descriptions to avoid duplicate paths and preserve its new docs manifest. The approved runtime privacy and funding fixes remain.
   - [x] Declare the bridge bundler executable as a direct dependency ^bridge-build-dependency needs:js who:claude done:2026-12-14
     A newer main commit introduced scripts/bridge-bundle.mjs, which invokes root node_modules/.bin/esbuild, but the root package does not declare esbuild. Fresh frozen install and pnpm build reproduce ENOENT; fix approval pending.
     Declared exact esbuild 0.28.2 at workspace root, matching the workspace toolchain, so a fresh install provides the executable used by the reproducible bridge builder. Complete build and type checks pass; workspace tests include the integrated bookmark/OpenAPI coverage.
@@ -138,15 +160,32 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     PR 5 scale job and its isolated retry both rejected synthetic funded flood requests with 402 (required 19 microdollars), while duplicate scale, latency, delivery and million-message checks passed. Do not weaken prepaid enforcement or acceptance assertions. Owner approval is required before investigating/fixing this newly discovered blocker.
     Owner explicitly approved investigation, repair, deployment and verification on 2026-12-14; preserve prepaid enforcement and open production top-ups.
     Reproduced funding/refund race with a focused regression that failed before the repair. Serialize each account's funding, spending, credits, payer changes and alarm settlement across async gaps; prepaid limits and idempotency remain enforced. All 1,424 workspace tests, type checks, build and funded 100-member flood/delivery/latency check pass locally. Final CI and deployment verification follow in PR 5.
+    Both pre-integration GitHub scale runs, browser suites and all mobile/language checks passed. Integrated current main on 2026-12-15, preserving its completed work and canonical OpenAPI/docs index; full build, type checks and 1,508 workspace tests pass on the merged checkout.
 - [/] Launch hardening ^launch
   Done: rate limits, status page, nightly backups and restore script, security review, legal drafts.
   - [ ] Load tests ^load-tests
+    - [x] Load-test runner SLO gates, WS/JSON transports, chat mode, and unit tests ^load-tests-harness who:claude done:2026-12-14
+      Enhanced scripts/loadtest.mjs with WebSocket + NDJSON transports, chat channel mode, delivery_pct reporting, and SLO pass/fail gates (--max-p95-ms, --max-delivery-p95-ms, --min-rps, --max-errors, --min-delivery-pct). Verified: loadtest.test.ts (2/2), tsc.
+    - [ ] Run load tests against staging and record baseline numbers ^load-tests-staging who:curt needs:ops
   - [ ] Abuse tuning ^abuse-tuning
+    - [ ] Tune RL_AUTH/RL_ANON and CHAT_* abuse limits from staging/live telemetry ^abuse-tuning-ops who:curt needs:ops,decide
   - [ ] Legal review needs:legal who:curt
   - [ ] Restore drill in staging needs:ops who:curt
+    - [x] Self-verifying SQLite restore drill (--verify) in scripts/restore-d1.mjs, unit tests, and staging drill runbook ^restore-drill-prep who:claude done:2026-12-14
+      Added --verify (in-memory SQLite replay checking PRAGMA integrity_check, foreign_key_check, per-table row counts, and ledger_journal account count) and --json output to scripts/restore-d1.mjs, documented the quarterly staging drill in infra/README.md, and added unit + CLI tests in sdk/js/test/restore-d1.test.ts. Verified: restore-d1.test.ts (2/2), apps/site (35/35), tsc.
 - [ ] Live acceptance in production: Google/GitHub sign-in, Clerk ↔ DBA linking, a real Stripe top-up ^live-acceptance needs:ops who:curt
 - [x] Update vendored tally client to client-v0.1.1 ^tally-client-0-1-1 needs:js who:claude done:2026-12-13
   Synced all five exact client-v0.1.1 files; the normal test command verifies their hashes. Build, all workspace type checks, 1345 tests and 24 portable client vectors pass. Deployment tracked by tally client-0-1-1-rollout.
+- [x] GitHub as_me deliveries: new issue, check run and repository_dispatch (DBA B12 GH6) ^github-as-me-deliveries done:2026-12-14
+  as_me modes github_issue, github_check_run (head_sha from the message's github field; no surcharge without it), github_dispatch; docs/transports.md, openapi; workers/api tests 644/644
+- [x] Document the 21 routes spec/openapi.yaml is missing (spec tests fail on main: operator metering/circuits, chat command grants, e2ee log, import, channel feeds) ^openapi-missing-routes who:claude done:2026-12-14
+  Documented all 21 missing routes (operator metering/circuits, chat command DBA grants, E2EE key transparency log, chat import, public channel feeds, bot device registration, presigned/direct uploads, Later list, and channel bookmarks) and 5 component schemas in spec/openapi.yaml. Verified: spec tests (465/465), apps/site tests (35/35).
+- [x] MCP Events on /mcp: events/subscribe for a topic's messages, Standard Webhooks deliveries (DBA B14 OA4) ^mcp-events done:2026-12-14
+  mcp-events.ts: connector-owned mcp_events webhook endpoints, challenge/echo, refresh/unsubscribe, expiry and revocation sweeps; docs/agents.md Events; mcp-events tests 3/3, API 647/647, tsc clean (2026-12-14)
+- [x] Google Pub/Sub push ingest: /v1/ingest/google/<id> verifies Google's OIDC token for the source's service account (DBA B16 GO4) ^google-ingest done:2026-12-14
+  ingest-google.ts (RS256 against Google's JWKS, audience the source URL, email_verified service account), thin google.<eventType> events without data; auth middleware lets the push token through; ingest-google tests 2/2, API 649/649, tsc clean, openapi documented (2026-12-14)
+- [x] Publish subetha's dba-docs/1 manifest and search index for DBA's federated docs (DBA B18 DX6): vendored docs kit, reference and concept pages, CORS ^docs-manifest who:claude done:2026-12-14
+  Vendored docs kit v1.0.7 (apps/site/public/docs-kit); apps/site/docs-index.mjs builds the dba-docs/1 manifest (275 operations, 23 errors, 49 prices, 25 tools, 27 guides, 11 concepts) and a 6-shard search index, committed in apps/site/docs-index/ and written by build.mjs to public/docs/ with generated /docs/api/ and /docs/concepts/ pages; Worker serves them with ACAO *; operationIds for the 6 DBA routes; NAV gains books and review-log (build was failing). Verified: site tests 40/40, rate-limits 6/6, spec 465/465, site+api tsc, site build and --pages build
 
 ## Open questions
 
@@ -182,6 +221,8 @@ its deviation from AGENTS.md in the same commit.
   free self-serve GET /v1/export (redacting secrets) + TopicDO.exportMessages + console Export my data button + SDK exportAccount() + OpenAPI + fixed docs/legal/privacy.md; §3.1.1, §10.4 deviation removed
 - [ ] Loss budget, Cloudflare caps and billing alerts, reserve model, books and review log ^loss-budget needs:decide,ops who:curt
   §4.3.1, §4.3.3, §4.3.4, §4.3.5. Circuit breakers cover telephony only.
+  - [x] Reserve/loss-budget model, books/review-log CLI & templates, Cloudflare alerts runbook, and relay-wide circuit breaker with tests ^loss-budget-prep who:claude done:2026-12-14
+    Added reserve/loss-budget model (pricing/reserve.yaml, pricing/src/books.ts, books-cli.ts), draft docs/books.md, docs/review-log.md, infra/cloudflare-alerts.md, and relay-wide circuit breaker (circuit:relay, GET/PUT /v1/operator/circuits, checkRelayDailyCap, /v1/status relay_circuit, publish & delivery consumer enforcement). Fixed stale rent phrasing in docs/pricing.md. Verified: pricing tests (27/27), workers/api relay-circuit (3/3), operator-metering (2/2), telemetry-circuits (5/5), relay (22/22), apps/site (35/35), tsc.
 - [ ] Reconcile meters against the Cloudflare and Twilio invoices; feed gaps into costs.yaml ^invoice-reconcile
   §4.1.7.
   - [x] Operator metering export (GET /v1/operator/metering) and invoice reconciliation CLI (pricing/src/reconcile.ts) ^invoice-reconcile-tool who:claude done:2026-12-13
@@ -202,3 +243,18 @@ its deviation from AGENTS.md in the same commit.
   §11.4. If so, keep the deviation as permanent.
 - [x] Clear cached volume totals when tally revokes top-up sharing ^tally-funded-sharing needs:ts who:claude done:2026-12-14
   Owner-approved recipient cache revocation implemented: successful omitted total clears cached volume and topic tier; outages retain prior tier and refunding restores sharing. Updated fake tally and pricing/privacy disclosures. Full workspace tests, including 630 API and 459 spec checks, and all type checks pass.
+- [x] Fail closed on cost outside telephony: reserve before thumbnails, refuse unmapped non-edge transports, and check balance before R2 attachment writes ^fail-closed-cost who:claude done:2026-12-14
+  Reserved chat_thumbnail before calling Cloudflare Images (settle on cache, release on failure) in chat/media.ts + app.ts, dropped unmapped non-edge transports in routing.ts, and pre-checked payer balance before R2 storeAttachment() in app.ts; removed §4.3.2 deviation from AGENTS.md. Verified: fail-closed-cost (3/3), attachments (2/2), chat-media (13/13), ntfy (16/16), mms (6/6), destinations (5/5), relay (22/22), tsc.
+- [x] Prompt revocation across live streams and verifier caches: close streams on token revoke and DBA unlink; fan out /v1/dba/events to connector and transform verifiers ^prompt-revocation who:claude done:2026-12-14
+  Tracked tokenId on TopicDO streams/WebSockets with closeToken and closeDbaDevices RPCs; closed live streams on DELETE /v1/tokens/:id and DELETE/replace /v1/dba/link (also retiring old DBA transforms and as-me endpoint credentials); fanned out POST /v1/dba/events credentials.revoked to connectorAuth and transform-keys pushedRevocations; removed §10.2 deviation from AGENTS.md. Verified: prompt-revocation (3/3), connector (7/7), devicebasedauth (14/14), site-event-producer (3/3), transforms (5/5), as-me (5/5), guarded-voice (9/9), tsc.
+- [x] Runnable standalone local mode without third-party accounts or a separate tally checkout ^local-mode who:claude done:2026-12-14
+  Added standalone scripts/dev-local.mjs (pnpm dev:local) launching local D1 migrations, in-repo mock tally (e2e/mock-tally.mjs), and wrangler dev --local with zero Cloudflare login or external accounts; updated docs/self-hosting.md and fixed reserved handle 'me' -> 'dev' in docs/samples/curl/local-dev.sh; removed §3.3.3 deviation from AGENTS.md. Verified: dev-local.test.ts (4/4), live E2E smoke test with empty HOME (bootstrap 201, publish 200, poll 200), apps/site tests (35/35), tsc.
+- [x] Document §4.1.2 cost comparison for unmetered control-plane routes folded into SKU overhead and fix api_request description ^unmetered-control-plane who:claude done:2026-12-14
+  Documented the §4.1.2 cost comparison (~0.3-1.3 µ$ marginal Worker/D1 cost vs ~14 µ$ AccountDO.charge metering) for low-volume control-plane, billing, export, ack, and discovery routes folded into SKU overhead in docs/pricing.md and pricing/costs.yaml; updated api_request description and regenerated pricing/generated/{prices.json,report.md}; removed §4.1.2 deviation from AGENTS.md. Verified: pnpm pricing, pricing tests (27/27), apps/site tests (35/35).
+- [ ] Cross-service 256t export composition manifest once the PRINCIPLES.md §14 schema is finalized ^export-bundle who:curt needs:decide
+- [ ] Decide which URL-token protocols (?auth=, /feeds/:token, /hooks/:token, Azure ?code=) and samples/web token storage stay as compatibility deviations vs migrate ^url-secrets who:curt needs:decide
+- [x] Docs second pass: kit v1.0.8, docs_search, llms docs, reference links, Pages search, cross-site links (DBA ^sibling-docs-second) ^docs-second who:claude done:2026-12-15
+  Kit v1.0.8 vendored; docs_search on /mcp (workers/api/src/mcp-docs.ts, read via ASSETS, cached per isolate, free, also before linking; example prompts wired, none yet); llms-docs.txt from node/llms.mjs, linked from llms.txt; docs/api.md and guarded-voice.md route tables replaced by ID links into /docs/api/operations.html; Pages search via <body data-docs-base> + public/docs-base.js; sibling manifests in apps/site/site-manifests/, dba:/hashbin:/cronly: ID links resolve and unknown ones fail the build. Tests: apps/site 46, workers/api 654 (test/mcp-docs.test.ts, test/docs-links.test.ts)
+  Kit v1.0.10; docs/examples/ published (entries, pages, bundles in docs-index/examples/, search, llms-docs, MCP prompts): first example whoami-and-topic
+- [ ] Fix scripts/generate-tool-catalog.mjs: importing workers/api/src/mcp.ts under Node fails (pricing/generated/prices.json is imported without a JSON import attribute) ^tool-catalog-generator
+- [ ] Publish dry-run quote equals the charge: today it adds retention rounded up to whole µ$ (and, for another account's publish, the owner's deliveries) while x-cost-micros reports only the caller's whole-µ$ charge (found by the DBA docs harness; quote 7, charged 6) ^publish-quote-charge

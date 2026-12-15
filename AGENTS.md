@@ -39,9 +39,22 @@ it here once approved (PRINCIPLES.md §13).
 
 ### Deviations
 
-From the first audit against the default branch on 2026-12-09. Each entry is backed by evidence in
-this repository; rules not yet checked are listed separately. Remove an entry when it is fixed.
+From the first audit against the default branch on 2026-12-09 and the follow-up audit of the
+remaining rules on 2026-12-14. Each entry is backed by evidence in this repository. Remove an entry
+when it is fixed.
 
+- **§3.1.1a** `GET /v1/export` (`workers/api/src/export.ts`) provides a standalone JSON export (plus
+  links to per-workspace `/v1/chat/:ws/export`), but does not produce or reference a cross-service
+  256t composition manifest. Plan: add 256t export-bundle support once the ecosystem schema in
+  `PRINCIPLES.md §14` is finalized. Task: `^export-bundle`.
+- **§5.7, §10.5** Bearer or capability tokens appear in URLs for protocol compatibility: `?auth=`
+  (`workers/api/src/auth.ts`, `sdk/js/src/client.ts` WebSocket URLs, `apps/chat/src/store.ts` iCal
+  feed URL), `/v1/chat/:ws/feeds/:token/:format` (also in `<link rel="self">`) and
+  `/v1/chat/:ws/hooks/:token` (`workers/api/src/chat/integrations.ts`), and Azure `?code=`
+  (`workers/api/src/ingest-azure.ts`); in addition, `samples/web/index.html` stores an API token in
+  `sessionStorage` on the sample app origin instead of using the DBA frame. Plan: owner to decide
+  which compatibility URL-token surfaces stay as permanent deviations vs migrate to header/frame
+  auth. Task: `^url-secrets`.
 - **§4.2.1, §4.2.3** The generator measures margin as `(p − cost)/p` without `k`
   (`pricing/src/generate.ts`), so the CI floor passes prices that fail on kept revenue. With
   k = 0.92, 12 SKU-tier pairs fall under 15%: `site_event` is 9.1% at every tier, and US/international
@@ -67,5 +80,6 @@ this repository; rules not yet checked are listed separately. Remove an entry wh
   owner to decide whether setup counts as the explicit action; if so, keep this entry as a
   permanent deviation. Task: `^transform-consent`.
 
-Not yet audited: §3.1.1a, §3.3.3 (local mode without a Cloudflare login), §4.1.2, §4.3.2 outside
-telephony, §5.7, §10.2, §10.5, §11.2, §11.3.
+All rules in `PRINCIPLES.md` have been audited as of 2026-12-14 (§11.2 and §11.3 verified
+conforming: zero AI provider keys stored; DBA broker credentials sealed with AES-256-GCM; all model
+calls set explicit `maxTokens` and charge SubEtha's SKU before invoking the broker).

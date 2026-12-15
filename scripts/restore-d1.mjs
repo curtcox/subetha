@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Turns a nightly D1 backup (workers/api/src/backup.ts) into SQL for `wrangler d1 execute`.
+// Turns a nightly D1 backup (workers/api/src/backup.ts) into SQL for `wrangler d1 execute`,
+// and optionally verifies it by loading the SQL into a fresh in-memory SQLite database.
 //
-//   node --experimental-strip-types scripts/restore-d1.mjs --bucket subetha-backups-production --day 2026-11-22 --out restore.sql
-//   node --experimental-strip-types scripts/restore-d1.mjs --dir ./backup-2026-11-22 --out restore.sql
+//   node --experimental-strip-types scripts/restore-d1.mjs --bucket subetha-backups-production --day 2026-11-22 --verify --out restore.sql
+//   node --experimental-strip-types scripts/restore-d1.mjs --dir ./backup-2026-11-22 --verify --out restore.sql
 //
 // --bucket downloads d1/<day>/* with wrangler (needs Cloudflare credentials) into --dir (default
 // ./d1-backup-<day>). Every file's SHA-256 is checked against the manifest before any SQL is
@@ -11,37 +12,140 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { gunzipSync } from "node:zlib";
 import { restoreSql } from "../workers/api/src/backup.ts";
 
-const { values: args } = parseArgs({ options: { bucket: { type: "string" }, day: { type: "string" }, dir: { type: "string" }, out: { type: "string" } } });
-if (!args.dir && !(args.bucket && args.day)) {
-  console.error("usage: restore-d1.mjs (--dir <downloaded backup> | --bucket <r2 bucket> --day YYYY-MM-DD) [--out restore.sql]");
-  process.exit(2);
-}
-const dir = args.dir ?? `d1-backup-${args.day}`;
-const wrangler = (...a) => execFileSync("pnpm", ["--filter", "@subetha/api", "exec", "wrangler", ...a], { stdio: ["ignore", "inherit", "inherit"] });
+const quoteIdent = (name) => `"${String(name).replace(/"/g, '""')}"`;
 
-if (args.bucket) {
+export function parseRestoreArgs(argv) {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      bucket: { type: "string" },
+      day: { type: "string" },
+      dir: { type: "string" },
+      out: { type: "string" },
+      verify: { type: "boolean", default: false },
+      json: { type: "boolean", default: false },
+    },
+  });
+  return values;
+}
+
+/** Reads a downloaded backup directory, verifies every file's SHA-256, and generates restore SQL. */
+export function loadBackupDir(dir) {
+  const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+  if (manifest.version !== 1) throw new Error(`unsupported backup version ${manifest.version}`);
+  if (!Array.isArray(manifest.tables)) throw new Error("manifest.tables must be an array");
+  const rows = {};
+  for (const t of manifest.tables) {
+    const body = readFileSync(join(dir, t.file));
+    const sha = createHash("sha256").update(body).digest("hex");
+    if (sha !== t.sha256) throw new Error(`${t.file}: SHA-256 mismatch (backup corrupt or incomplete)`);
+    rows[t.name] = gunzipSync(body).toString("utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  }
+  const sql = restoreSql(manifest, (t) => rows[t]);
+  const totalRows = manifest.tables.reduce((n, t) => n + t.rows, 0);
+  return { manifest, rows, sql, totalRows };
+}
+
+/**
+ * Replays `sql` into a fresh in-memory SQLite database and verifies:
+ * - PRAGMA integrity_check === "ok"
+ * - PRAGMA foreign_key_check has 0 violations
+ * - Every table's restored row count matches manifest.json
+ * - If ledger_journal exists, reports how many distinct accounts can be rehydrated from it
+ */
+export function verifyRestoreSql(manifest, sql) {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec("PRAGMA foreign_keys = ON;");
+    db.exec("BEGIN;");
+    db.exec(sql);
+    db.exec("COMMIT;");
+
+    const integrity = db.prepare("PRAGMA integrity_check;").all();
+    const integrityOk = integrity.length === 1 && integrity[0]?.integrity_check === "ok";
+    if (!integrityOk) {
+      throw new Error(`SQLite integrity_check failed: ${JSON.stringify(integrity)}`);
+    }
+
+    const fkErrors = db.prepare("PRAGMA foreign_key_check;").all();
+    if (fkErrors.length > 0) {
+      throw new Error(`SQLite foreign_key_check failed (${fkErrors.length} violations): ${JSON.stringify(fkErrors.slice(0, 5))}`);
+    }
+
+    const tableCounts = {};
+    for (const t of manifest.tables) {
+      const row = db.prepare(`SELECT COUNT(*) AS n FROM ${quoteIdent(t.name)}`).get();
+      const count = Number(row?.n ?? 0);
+      if (count !== t.rows) {
+        throw new Error(`restored table ${t.name} has ${count} rows, expected ${t.rows}`);
+      }
+      tableCounts[t.name] = count;
+    }
+
+    let ledgerAccounts = null;
+    if (manifest.tables.some((t) => t.name === "ledger_journal")) {
+      const row = db.prepare("SELECT COUNT(DISTINCT account_id) AS n FROM \"ledger_journal\"").get();
+      ledgerAccounts = Number(row?.n ?? 0);
+    }
+
+    return {
+      ok: true,
+      environment: manifest.environment,
+      day: manifest.day,
+      tables: manifest.tables.length,
+      totalRows: manifest.tables.reduce((n, t) => n + t.rows, 0),
+      tableCounts,
+      ...(ledgerAccounts !== null ? { ledgerAccounts } : {}),
+    };
+  } finally {
+    db.close();
+  }
+}
+
+function downloadBackupFromR2(bucket, day, dir) {
   mkdirSync(dir, { recursive: true });
-  const get = (name) => wrangler("r2", "object", "get", `${args.bucket}/d1/${args.day}/${name}`, "--remote", "--file", join(process.cwd(), dir, name));
+  const wrangler = (...a) =>
+    execFileSync("pnpm", ["--filter", "@subetha/api", "exec", "wrangler", ...a], { stdio: ["ignore", "inherit", "inherit"] });
+  const get = (name) =>
+    wrangler("r2", "object", "get", `${bucket}/d1/${day}/${name}`, "--remote", "--file", join(process.cwd(), dir, name));
   get("manifest.json");
   for (const t of JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")).tables) get(t.file);
 }
 
-const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
-if (manifest.version !== 1) throw new Error(`unsupported backup version ${manifest.version}`);
-const rows = {};
-for (const t of manifest.tables) {
-  const body = readFileSync(join(dir, t.file));
-  const sha = createHash("sha256").update(body).digest("hex");
-  if (sha !== t.sha256) throw new Error(`${t.file}: SHA-256 mismatch (backup corrupt or incomplete)`);
-  rows[t.name] = gunzipSync(body).toString("utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const args = parseRestoreArgs(process.argv.slice(2));
+  if (!args.dir && !(args.bucket && args.day)) {
+    console.error("usage: restore-d1.mjs (--dir <downloaded backup> | --bucket <r2 bucket> --day YYYY-MM-DD) [--verify] [--json] [--out restore.sql]");
+    process.exit(2);
+  }
+  const dir = args.dir ?? `d1-backup-${args.day}`;
+  if (args.bucket) downloadBackupFromR2(args.bucket, args.day, dir);
+
+  const { manifest, sql, totalRows } = loadBackupDir(dir);
+  const verification = args.verify ? verifyRestoreSql(manifest, sql) : null;
+
+  if (args.out) writeFileSync(args.out, sql);
+  else if (!args.json) process.stdout.write(sql);
+
+  if (args.json) {
+    process.stdout.write(JSON.stringify({
+      environment: manifest.environment,
+      day: manifest.day,
+      tables: manifest.tables.length,
+      totalRows,
+      ...(args.out ? { out: args.out } : {}),
+      ...(verification ? { verification } : {}),
+    }, null, 2) + "\n");
+  } else {
+    const suffix = verification ? ` [verified OK in SQLite${verification.ledgerAccounts !== undefined ? `, ${verification.ledgerAccounts} ledger accounts` : ""}]` : "";
+    console.error(`${manifest.environment} backup of ${manifest.day}: ${manifest.tables.length} tables, ${totalRows} rows${args.out ? ` → ${args.out}` : ""}${suffix}`);
+  }
 }
-const sql = restoreSql(manifest, (t) => rows[t]);
-if (args.out) writeFileSync(args.out, sql);
-else process.stdout.write(sql);
-const total = manifest.tables.reduce((n, t) => n + t.rows, 0);
-console.error(`${manifest.environment} backup of ${manifest.day}: ${manifest.tables.length} tables, ${total} rows${args.out ? ` → ${args.out}` : ""}`);

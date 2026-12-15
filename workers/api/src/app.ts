@@ -49,7 +49,7 @@ import { registerDbaSigninRoutes } from "./dba-signin.ts";
 import { registerClerkLinkRoutes } from "./clerk-link.ts";
 import { registerExportRoutes } from "./export.ts";
 import { USAGE_LABELS } from "./usage.ts";
-import { checkTelephonyCircuit, tripAccountTelephonyCircuit } from "./cron.ts";
+import { CIRCUIT_KEY, RELAY_CIRCUIT_KEY, checkRelayCircuit, checkTelephonyCircuit, clearRelayCircuit, tripAccountTelephonyCircuit, tripRelayCircuit } from "./cron.ts";
 import { emitMetric } from "./telemetry.ts";
 import { siteEventJwksResponse } from "./site-events.ts";
 
@@ -152,8 +152,9 @@ app.use("*", async (c, next) => {
   if (isAssetRequest(c.req.method, path)) return next();
   // The dev bootstrap only exists locally behind its secret; test suites make many accounts at once.
   if (path === "/v1/dev/bootstrap" && c.env.ENVIRONMENT === "local") return next();
-  // devicebasedauth.org's link checks carry its own JWT, not a credential for this site (dba.ts).
-  if (path === "/v1/dba/link-status") {
+  // devicebasedauth.org's link checks carry its own JWT, and Google Pub/Sub pushes Google's OIDC
+  // token, neither a credential for this site (dba.ts, ingest-google.ts).
+  if (path === "/v1/dba/link-status" || path.startsWith("/v1/ingest/google/")) {
     const { success } = c.env.RL_ANON ? await c.env.RL_ANON.limit({ key: `ip:${c.req.header("cf-connecting-ip") ?? "unknown"}` }) : { success: true };
     if (!success) throw new ApiError("rate_limited", "too many requests");
     return next();
@@ -175,6 +176,12 @@ export function isChatPage(path: string): boolean {
 
 /** Immutable versioned browser SDK bundle path (`/sdk/vX.Y.Z/sdk.js` or `edge.js`; PRINCIPLES.md §8.3.2). */
 export const isImmutableSdkPath = (path: string) => /^\/sdk\/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?\/(?:sdk|edge)\.js$/.test(path);
+
+/**
+ * The docs manifest and search index (`/docs/manifest*.json`, `/docs/search-index*.json`), which
+ * devicebasedauth.org's, hashbin.org's and cronly.org's docs read cross-origin (dba-docs/1, DX6).
+ */
+export const isDocsIndexPath = (path: string) => /^\/docs\/(?:manifest|search-index)(?:-[a-z0-9-]+)?\.json$/.test(path);
 
 /** A GET the catch-all route hands to the static assets (site, docs, console, sdk.js). */
 export function isAssetRequest(method: string, path: string): boolean {
@@ -216,7 +223,12 @@ app.get("/v1/status", async (c) => {
     try { await fn(); return { ok: true, ms: Date.now() - t }; } catch (e) { return { ok: false, error: String((e as Error).message ?? e) }; }
   };
   const e = c.env;
-  const [d1, kv, circuit] = await Promise.all([timed(() => e.DB.prepare("SELECT 1").first()), timed(() => e.CACHE.get("status:probe")), e.CACHE.get("circuit:telephony")]);
+  const [d1, kv, circuit, relayCircuit] = await Promise.all([
+    timed(() => e.DB.prepare("SELECT 1").first()),
+    timed(() => e.CACHE.get("status:probe")),
+    e.CACHE.get(CIRCUIT_KEY),
+    e.CACHE.get(RELAY_CIRCUIT_KEY),
+  ]);
   const transports = {
     ws: true, sse: true, poll: true, mcp: true,
     webhook: !!e.DELIVERY,
@@ -241,7 +253,7 @@ app.get("/v1/status", async (c) => {
   // Telegram bot token or Matrix homeserver and token on the endpoint.
   const byo_transports = { apns: !!e.DELIVERY, fcm: !!e.DELIVERY, telegram: !!e.DELIVERY, matrix: !!e.DELIVERY };
   const ok = d1.ok && kv.ok;
-  return c.json({ ok, environment: e.ENVIRONMENT, components: { d1, kv, queue: { ok: !!e.DELIVERY }, attachments: { ok: !!e.FILES } }, transports, byo_transports, telephony_circuit: circuit ?? null, time: Math.floor(Date.now() / 1000) }, ok ? 200 : 503);
+  return c.json({ ok, environment: e.ENVIRONMENT, components: { d1, kv, queue: { ok: !!e.DELIVERY }, attachments: { ok: !!e.FILES } }, transports, byo_transports, telephony_circuit: circuit ?? null, relay_circuit: relayCircuit ?? null, time: Math.floor(Date.now() / 1000) }, ok ? 200 : 503);
 });
 // `telephony` says which Twilio transports this deployment can send at all (credentials and a
 // sending number configured), so an app never promises a text or call that would be refused.
@@ -488,6 +500,41 @@ app.get("/v1/operator/metering", async (c) => {
   });
 });
 
+/** Operator circuit breaker inspection and manual trip/clear (PRINCIPLES.md §4.3.1). */
+app.get("/v1/operator/circuits", async (c) => {
+  const want = c.env.CHAT_OPERATOR_TOKEN;
+  const got = c.req.header("x-operator-token") ?? "";
+  if (!want || !got || !timingSafeEqual(got, want)) throw new ApiError("unauthorized", "operator circuits require the operator token");
+  const [telephony, relay] = await Promise.all([c.env.CACHE.get(CIRCUIT_KEY), checkRelayCircuit(c.env)]);
+  return c.json({ telephony: telephony ?? null, relay: relay ?? null });
+});
+
+app.put("/v1/operator/circuits", async (c) => {
+  const want = c.env.CHAT_OPERATOR_TOKEN;
+  const got = c.req.header("x-operator-token") ?? "";
+  if (!want || !got || !timingSafeEqual(got, want)) throw new ApiError("unauthorized", "operator circuits require the operator token");
+  const body = await c.req.json<{ circuit?: string; open?: boolean; reason?: string; ttl_s?: number }>().catch(() => null);
+  if (!body || (body.circuit !== "relay" && body.circuit !== "telephony") || typeof body.open !== "boolean") {
+    throw new ApiError("bad_request", 'body must be { "circuit": "relay" | "telephony", "open": boolean, "reason"?: string, "ttl_s"?: number }');
+  }
+  const ttlS = body.ttl_s !== undefined ? Math.min(Math.max(Math.floor(Number(body.ttl_s)), 60), 30 * 86_400) : 2 * 86_400;
+  if (!Number.isFinite(ttlS)) throw new ApiError("bad_request", "ttl_s must be a positive number");
+  const reason = (body.reason ?? "operator manual trip").trim().slice(0, 240) || "operator manual trip";
+  if (body.circuit === "relay") {
+    if (body.open) await tripRelayCircuit(c.env, reason, ttlS);
+    else await clearRelayCircuit(c.env);
+  } else {
+    if (body.open) {
+      await c.env.CACHE.put(CIRCUIT_KEY, `open: ${reason}`, { expirationTtl: ttlS });
+      emitMetric(c.env, { accountId: "system", event: "circuit", transport: "sms", outcome: "tripped", detail: reason });
+    } else {
+      await c.env.CACHE.delete(CIRCUIT_KEY);
+    }
+  }
+  const [telephony, relay] = await Promise.all([c.env.CACHE.get(CIRCUIT_KEY), checkRelayCircuit(c.env)]);
+  return c.json({ telephony: telephony ?? null, relay: relay ?? null });
+});
+
 app.get("/v1/audit", async (c) => {
   const id = requireAdmin(await principal(c));
   const before = Number(c.req.query("before") ?? 0) || Number.MAX_SAFE_INTEGER;
@@ -641,10 +688,14 @@ app.post("/v1/tokens", async (c) => {
 app.delete("/v1/tokens/:id", async (c) => {
   const p = await principal(c);
   const id = requireAdmin(p);
-  const r = await c.env.DB.prepare("UPDATE tokens SET revoked_at = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL").bind(Date.now(), c.req.param("id"), id).run();
+  const tokenId = c.req.param("id");
+  const r = await c.env.DB.prepare("UPDATE tokens SET revoked_at = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL").bind(Date.now(), tokenId, id).run();
   if (!r.meta.changes) throw new ApiError("not_found");
-  await invalidateToken(c.env, c.req.param("id"));
-  await audit(c.env, id, actorOf(p), "token.revoke", { id: c.req.param("id") });
+  await invalidateToken(c.env, tokenId);
+  // Promptly close any live WebSocket/SSE streams opened with this token (PRINCIPLES.md §10.2).
+  const topics = await c.env.DB.prepare("SELECT name FROM topics WHERE owner_account_id = ?").bind(id).all<{ name: string }>();
+  for (const t of topics.results) await topicStub(c.env, t.name).closeToken(tokenId, 4403, "token revoked");
+  await audit(c.env, id, actorOf(p), "token.revoke", { id: tokenId });
   return c.json({ revoked: true });
 });
 
@@ -858,6 +909,10 @@ async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
   requireDbaGrant(p, "publish", env.topic);
   const problems = validateEnvelope(env);
   if (problems.length) throw new ApiError("invalid_message", problems.join("; "));
+  if (!parsed.dryRun) {
+    const relayCircuit = await checkRelayCircuit(c.env);
+    if (relayCircuit) throw new ApiError("provider_unavailable", `relay circuit breaker is active: ${relayCircuit}`);
+  }
   // If the message carries an enrolled device signature, ensure that device has not been revoked or paused.
   if (env.sig && typeof env.sender === "string") {
     const dev = await c.env.DB.prepare("SELECT paused, revoked_at FROM devices WHERE id = ?").bind(env.sender).first<{ paused: number; revoked_at: number | null }>();
@@ -865,7 +920,33 @@ async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
     if (dev?.paused) throw new ApiError("topic_paused", "sender device is paused");
   }
   const caller = callerOf(p);
-  // Attachments go to R2 first; the publish (which charges for them) references the file.
+  // Pre-check payer balance BEFORE writing attachment bytes to R2 (PRINCIPLES.md §4.3.2),
+  // so unfunded or unauthorized attachment publishes never incur an unpaid R2 Class A write.
+  if (parsed.file && !parsed.dryRun) {
+    if (!c.env.FILES) throw new ApiError("unsupported", "attachments are not enabled");
+    if (caller.accountId) {
+      const acct = await getAccount(c.env, caller.accountId);
+      if (acct?.paused) throw new ApiError("topic_paused", "account is paused");
+      const tier = tierFor(PRICES, acct?.topups_12mo_micros ?? 0);
+      const minCost = actionPriceMicros(PRICES, "publish", tier) + actionPriceMicros(PRICES, "attachment_upload", tier);
+      const bal = await accountStub(c.env, caller.accountId).balance();
+      if (bal.available < minCost) {
+        throw new ApiError("insufficient_balance", undefined, { shortfall_usd_micros: minCost - bal.available, required_microdollars: minCost });
+      }
+    } else {
+      const meta = await topicStub(c.env, env.topic).getMeta();
+      if (!meta || !meta.policy.public_publish) throw new ApiError("unauthorized", "authentication required to publish to this topic");
+      const ownerAcct = await getAccount(c.env, meta.owner);
+      if (ownerAcct?.paused || meta.policy.paused) throw new ApiError("topic_paused");
+      const tier = tierFor(PRICES, ownerAcct?.topups_12mo_micros ?? 0);
+      const minCost = actionPriceMicros(PRICES, "publish", tier) + actionPriceMicros(PRICES, "attachment_upload", tier);
+      const bal = await accountStub(c.env, meta.owner).balance();
+      if (bal.available < minCost) {
+        throw new ApiError("no_funded_owner", "topic owner cannot cover this anonymous publish", { shortfall_usd_micros: minCost - bal.available, required_microdollars: minCost, payer: "topic_owner" });
+      }
+    }
+  }
+  // Attachments go to R2 once funding is verified; discarded if the publish is later refused.
   let fileId: string | null = null;
   if (parsed.file) {
     const stored = await storeAttachment(c.env, parsed.file, parsed.dryRun);
@@ -951,13 +1032,25 @@ app.get("/file/:id/:name?", async (c) => {
     "cache-control": row.topic.endsWith("/emoji") ? "public, max-age=604800, immutable" : "private, max-age=3600",
     "accept-ranges": "bytes",
   };
-  // ?w=320|640: an image thumbnail (Cloudflare Images), made once and charged to the file's payer.
+  // ?w=320|640: an image thumbnail (Cloudflare Images), reserved before transforming and settled once cached.
   const w = Number(c.req.query("w") ?? 0);
   if (w) {
     const thumb = await thumbnail(c.env, row.id, row.type, w, async () => {
       const price = actionPriceMicros(PRICES, "chat_thumbnail", dlTier);
-      const r = await accountStub(c.env, row.owner_account_id).charge(price, `thumb:${row.id}:${w}`, null, {});
-      if (!r.ok) throw new ApiError("insufficient_balance", "the topic owner's balance can't cover a thumbnail", { required_microdollars: price, payer: "topic_owner" });
+      const ref = `thumb:${row.id}:${w}:${ulid()}`;
+      const acct = accountStub(c.env, row.owner_account_id);
+      const r = await acct.reserve(price, ref, null, {}, null, "sku=chat_thumbnail");
+      if (!r.ok) {
+        if (r.code === "spend_cap_exceeded") {
+          if (r.cap === "account_paused") throw new ApiError("topic_paused", "account is paused");
+          throw new ApiError("spend_cap_exceeded", `spend cap reached: ${r.cap}`, { cap: r.cap, remaining_usd_micros: r.remaining });
+        }
+        throw new ApiError("insufficient_balance", "the topic owner's balance can't cover a thumbnail", { required_microdollars: price, payer: "topic_owner" });
+      }
+      return {
+        settle: async () => { await acct.settle(ref, price); },
+        release: async () => { await acct.release(ref); },
+      };
     });
     if (thumb) return new Response(thumb.body, { headers: { ...headers, "content-type": "image/webp", "content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(row.name.replace(/\.[^.]*$/, ""))}.webp`, "accept-ranges": "none" } });
   }
@@ -1069,6 +1162,11 @@ app.all("*", async (c) => {
       if (res.ok && isImmutableSdkPath(url.pathname)) {
         const h = new Headers(res.headers);
         h.set("cache-control", "public, max-age=31536000, immutable");
+        h.set("access-control-allow-origin", "*");
+        return new Response(res.body, { status: res.status, headers: h });
+      }
+      if (res.ok && isDocsIndexPath(url.pathname)) {
+        const h = new Headers(res.headers);
         h.set("access-control-allow-origin", "*");
         return new Response(res.body, { status: res.status, headers: h });
       }

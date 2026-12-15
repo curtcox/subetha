@@ -16,8 +16,8 @@
 //
 // Providers: `standard` (any Standard Webhooks sender), `anthropic`, `openai` (Standard Webhooks)
 // `github` (X-Hub-Signature-256) and `azure` (Event Grid: a secret header or `?code=`, its
-// validation handshakes, CloudEvents or Event Grid schema; ingest-azure.ts). Google Pub/Sub push
-// comes next.
+// validation handshakes, CloudEvents or Event Grid schema; ingest-azure.ts) and `google` (Pub/Sub
+// push with Google's OIDC token for the source's service account; ingest-google.ts).
 import type { Context, Hono } from "hono";
 import { isTopic, ulid } from "@subetha/sdk/protocol";
 import { audit } from "./accounts.ts";
@@ -27,17 +27,19 @@ import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, Principal } from "./types.ts";
 import { AZURE_MAX_EVENTS, allowedOrigin, azureEvents, azureSecretMatches, azureThin, azureValidationCode } from "./ingest-azure.ts";
+import { googlePushVerified, googleThin, SERVICE_ACCOUNT } from "./ingest-google.ts";
 import { newWebhookSecret, verifyStandardWebhook } from "./vendor/devicebasedauth/standard-webhooks.js";
 
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
 type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
-export const INGEST_PROVIDERS = ["standard", "anthropic", "openai", "github", "azure"] as const;
+export const INGEST_PROVIDERS = ["standard", "anthropic", "openai", "github", "azure", "google"] as const;
 type Provider = (typeof INGEST_PROVIDERS)[number];
 const MAX_BODY = 256 * 1024;
 const MAX_SOURCES = 50;
 // The vendor shows its own secret for these, so the account owner pastes it in.
-const VENDOR_MADE_SECRET: Provider[] = ["anthropic", "openai"];
+// Google's is the push subscription's service account email (not a secret).
+const VENDOR_MADE_SECRET: Provider[] = ["anthropic", "openai", "google"];
 
 interface SourceRow { id: string; account_id: string; provider: Provider; topic: string; name: string; secrets: string; created_at: number; last_delivery_at: number | null }
 
@@ -53,6 +55,7 @@ function hexSecret(): string {
 const SECRET_RULES: Partial<Record<Provider, [RegExp, string]>> = {
   github: [/^[\x21-\x7e]{16,256}$/, "secret must be 16-256 printable characters"],
   azure: [/^[A-Za-z0-9._~-]{16,256}$/, "secret must be 16-256 URL-safe characters (letters, digits, . _ ~ -)"],
+  google: [SERVICE_ACCOUNT, "secret must be the push subscription's service account email (…@….iam.gserviceaccount.com)"],
 };
 const secretRule = (p: Provider): [RegExp, string] => SECRET_RULES[p] ?? [/^whsec_[A-Za-z0-9+/=]{32,100}$/, "secret must be the whsec_… signing secret"];
 const makeSecret = (p: Provider) => (SECRET_RULES[p] ? hexSecret() : newWebhookSecret());
@@ -118,6 +121,7 @@ export function registerIngestRoutes(app: Hono<Vars>, principal: PrincipalFn) {
       if (typeof body.secret !== "string" || !rule.test(body.secret)) throw new ApiError("bad_request", message);
       secret = body.secret as string;
     } else {
+      if (provider === "google") throw new ApiError("bad_request", "pass the push subscription's service account email as secret");
       if (VENDOR_MADE_SECRET.includes(provider)) throw new ApiError("bad_request", `${provider} shows the signing secret when you add the webhook there; pass it as secret`);
       secret = makeSecret(provider);
       made = true;
@@ -187,6 +191,20 @@ export function registerIngestRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     for (const e of events) { const thin = azureThin(e); ids.push(await publishThin(c, row, thin, thin.id)); }
     c.executionCtx.waitUntil(c.env.DB.prepare("UPDATE ingest_sources SET last_delivery_at = ? WHERE id = ?").bind(Date.now(), row.id).run());
     return c.json({ ok: true, ids }, 202);
+  });
+
+  app.post("/v1/ingest/google/:id", async (c) => {
+    const raw = await c.req.text();
+    if (raw.length > MAX_BODY) throw new ApiError("bad_request", "delivery too large");
+    const row = await c.env.DB.prepare("SELECT * FROM ingest_sources WHERE id = ? AND provider = 'google'").bind(c.req.param("id")).first<SourceRow>();
+    const audience = `${c.env.BASE_URL}/v1/ingest/google/${c.req.param("id")}`;
+    if (!row || !(await googlePushVerified(c.req.raw.headers, audience, JSON.parse(row.secrets) as string[]))) throw new ApiError("unauthorized", "unknown source or bad token");
+    let thin: ReturnType<typeof googleThin>;
+    try { thin = googleThin(JSON.parse(raw)); } catch { throw new ApiError("bad_request", "delivery is not JSON"); }
+    if (!thin) throw new ApiError("bad_request", "delivery must be a Pub/Sub push with message.messageId");
+    const id = await publishThin(c, row, thin, thin.id);
+    c.executionCtx.waitUntil(c.env.DB.prepare("UPDATE ingest_sources SET last_delivery_at = ? WHERE id = ?").bind(Date.now(), row.id).run());
+    return c.json({ ok: true, id }, 202);
   });
 
   app.post("/v1/ingest/:provider/:id", async (c) => {

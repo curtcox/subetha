@@ -244,7 +244,12 @@ const roomOfKey = (key: string) => key.startsWith("c_") ? { channel: key.slice(2
  * internal pipe promise in workerd.
  */
 export async function waitOn(r: Response, timeoutMs: number, accept: (m: Record<string, any>) => boolean): Promise<Record<string, any> | null> {
-  if (!r.ok) throw Object.assign(new Error(await r.text()), { status: r.status });
+  if (!r.ok) {
+    const text = await r.text();
+    let parsed: Record<string, unknown> | undefined;
+    try { parsed = text ? JSON.parse(text) as Record<string, unknown> : undefined; } catch { /* plain text */ }
+    throw Object.assign(new Error(text), { status: r.status, ...(parsed ? { body: parsed, code: typeof parsed.error === "string" ? parsed.error : undefined } : {}) });
+  }
   const reader = r.body!.getReader();
   const decoder = new TextDecoder();
   let timer: ReturnType<typeof setTimeout> | null = null;

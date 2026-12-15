@@ -147,7 +147,7 @@ depends on it.
 
 This also unblocks the "Deploy to Cloudflare" button, which needs a self-contained bundle.
 
-- *(In-repo prep done: `scripts/bridge-bundle.mjs` builds `workers/chat-bridge` reproducibly into a deterministic single-file ESM bundle with SHA-256 + SRI manifest and verifies bundles against expected hashes, refusing tampered output; verified by `sdk/js/test/bridge-bundle.test.ts`.)*
+- *(In-repo prep done: `scripts/bridge-bundle.mjs` builds `workers/chat-bridge` reproducibly into a deterministic single-file ESM bundle with SHA-256 + SRI manifest, verifies bundles against expected hashes, and provides `fetch` / `fetchAndVerifyBundle` to fetch by hashbin content hash or HTTPS URL and verify integrity before writing to disk; verified by `sdk/js/test/bridge-bundle.test.ts`.)*
 - CI builds the bridge Worker bundle reproducibly and publishes it to hashbin under its 256t
   hash. The release notes and docs list the hash.
 - The deploy path fetches by hash and verifies before uploading, so the code running in a
