@@ -2891,11 +2891,12 @@ paths:
       operationId: createIngestSource
       summary: Receive a vendor's webhooks on one of your topics
       description: |
-        `provider` is `standard` (any Standard Webhooks sender), `anthropic`, `openai`, `github` or
+        `provider` is `standard` (any Standard Webhooks sender), `anthropic`, `openai`, `github`,
         `azure` (an Event Grid webhook subscription, such as one on the partner topic Microsoft Graph
-        delivers to). Give the returned `url` to the sender. subetha makes the secret for `standard`,
-        `github` and `azure` and shows it once; for `anthropic` and `openai` pass the `whsec_…` secret their dashboard
-        shows. Each verified delivery is published to `topic` (one you own, which pays as for any
+        delivers to) or `google` (a Pub/Sub push subscription with authentication). Give the returned
+        `url` to the sender. subetha makes the secret for `standard`, `github` and `azure` and shows
+        it once; for `anthropic` and `openai` pass the `whsec_…` secret their dashboard shows; for
+        `google` pass the push subscription's service account email as `secret`. Each verified delivery is published to `topic` (one you own, which pays as for any
         publish) as a thin event: title `<provider>.<type>`, tags `ingest` and the provider, and a
         JSON message with ids and a few fields, never the whole payload. A repeated delivery id is
         published once. Up to 50 sources per account.
@@ -2907,10 +2908,10 @@ paths:
               type: object
               required: [provider, topic]
               properties:
-                provider: { enum: [standard, anthropic, openai, github, azure] }
+                provider: { enum: [standard, anthropic, openai, github, azure, google] }
                 topic: { type: string }
                 name: { type: string, maxLength: 100 }
-                secret: { type: string, description: "Write-only. Required for anthropic and openai." }
+                secret: { type: string, description: "Write-only. Required for anthropic and openai; for google, the push subscription's service account email." }
       responses:
         "201": { description: "The source, with `url` and (when subetha made it) `secret`, shown once." }
         "400": { $ref: "#/components/responses/Error" }
@@ -2935,6 +2936,29 @@ paths:
       responses:
         "200": { description: "`{ deleted: true }`" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/ingest/google/{id}:
+    post:
+      tags: [hooks]
+      operationId: ingestGooglePush
+      summary: A Google Cloud Pub/Sub push (OIDC token checked)
+      description: |
+        Pub/Sub's `Authorization: Bearer` OIDC token must be signed by Google for the source's
+        service account (`email`, `email_verified`), with the source `url` as its audience (Pub/Sub's
+        default). Each message is published once per `messageId` as a thin `google.<eventType>`
+        event (`google.pubsub.message` without one): the message id, subscription, publish time and
+        up to eight attributes, never `data`. An unknown source and a bad token get the same 401.
+      security: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [message], properties: { message: { type: object }, subscription: { type: string } } }
+      responses:
+        "202": { description: "`{ ok: true, id }`" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
   /v1/ingest/azure/{id}:
     options:
       tags: [hooks]
@@ -2993,7 +3017,7 @@ paths:
         bad signature get the same 401. GitHub `ping` events answer 200 without publishing.
       security: []
       parameters:
-        - { name: provider, in: path, required: true, schema: { enum: [standard, anthropic, openai, github, azure] } }
+        - { name: provider, in: path, required: true, schema: { enum: [standard, anthropic, openai, github, azure, google] } }
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
         required: true

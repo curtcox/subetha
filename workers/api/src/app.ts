@@ -152,8 +152,9 @@ app.use("*", async (c, next) => {
   if (isAssetRequest(c.req.method, path)) return next();
   // The dev bootstrap only exists locally behind its secret; test suites make many accounts at once.
   if (path === "/v1/dev/bootstrap" && c.env.ENVIRONMENT === "local") return next();
-  // devicebasedauth.org's link checks carry its own JWT, not a credential for this site (dba.ts).
-  if (path === "/v1/dba/link-status") {
+  // devicebasedauth.org's link checks carry its own JWT, and Google Pub/Sub pushes Google's OIDC
+  // token, neither a credential for this site (dba.ts, ingest-google.ts).
+  if (path === "/v1/dba/link-status" || path.startsWith("/v1/ingest/google/")) {
     const { success } = c.env.RL_ANON ? await c.env.RL_ANON.limit({ key: `ip:${c.req.header("cf-connecting-ip") ?? "unknown"}` }) : { success: true };
     if (!success) throw new ApiError("rate_limited", "too many requests");
     return next();
