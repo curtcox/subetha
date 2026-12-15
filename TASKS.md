@@ -168,6 +168,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   mcp-events.ts: connector-owned mcp_events webhook endpoints, challenge/echo, refresh/unsubscribe, expiry and revocation sweeps; docs/agents.md Events; mcp-events tests 3/3, API 647/647, tsc clean (2026-12-14)
 - [x] Google Pub/Sub push ingest: /v1/ingest/google/<id> verifies Google's OIDC token for the source's service account (DBA B16 GO4) ^google-ingest done:2026-12-14
   ingest-google.ts (RS256 against Google's JWKS, audience the source URL, email_verified service account), thin google.<eventType> events without data; auth middleware lets the push token through; ingest-google tests 2/2, API 649/649, tsc clean, openapi documented (2026-12-14)
+- [/] Publish subetha's dba-docs/1 manifest and search index for DBA's federated docs (DBA B18 DX6): vendored docs kit, reference and concept pages, CORS ^docs-manifest who:claude
 
 ## Open questions
 
