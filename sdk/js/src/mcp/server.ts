@@ -39,6 +39,8 @@ export interface ServerCapabilities {
   resources?: { subscribe?: boolean; listChanged?: boolean };
   prompts?: { listChanged?: boolean };
   completions?: Record<string, never>;
+  /** MCP Events (draft): events/list, events/subscribe, events/refresh, events/unsubscribe. */
+  events?: { subscribe?: boolean; refresh?: boolean };
   extensions?: Record<string, Record<string, unknown>>;
 }
 export type JsonRpcId = string | number | null;

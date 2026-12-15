@@ -163,6 +163,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
 - [x] GitHub as_me deliveries: new issue, check run and repository_dispatch (DBA B12 GH6) ^github-as-me-deliveries done:2026-12-14
   as_me modes github_issue, github_check_run (head_sha from the message's github field; no surcharge without it), github_dispatch; docs/transports.md, openapi; workers/api tests 644/644
 - [ ] Document the 21 routes spec/openapi.yaml is missing (spec tests fail on main: operator metering/circuits, chat command grants, e2ee log, import, channel feeds) ^openapi-missing-routes
+- [x] MCP Events on /mcp: events/subscribe for a topic's messages, Standard Webhooks deliveries (DBA B14 OA4) ^mcp-events done:2026-12-14
+  mcp-events.ts: connector-owned mcp_events webhook endpoints, challenge/echo, refresh/unsubscribe, expiry and revocation sweeps; docs/agents.md Events; mcp-events tests 3/3, API 647/647, tsc clean (2026-12-14)
 
 ## Open questions
 

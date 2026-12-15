@@ -181,6 +181,31 @@ The task id itself records the wait, so nothing runs between polls. Each `tasks/
 for the message and is billed like one poll. A task can be read for 10 minutes after its
 deadline, only by the caller that started it.
 
+### Events
+
+A client connected through devicebasedauth.org (OAuth) can have a topic's messages pushed to it as
+MCP Events (draft), as ChatGPT Work and event-triggered scheduled tasks do. The server advertises
+`events: {subscribe: true, refresh: true}`; `events/list` names the one event type,
+`subetha.topic.message`, and the connection's subscriptions.
+
+- `events/subscribe` `{events: ["subetha.topic.message"], url, filter: {topic}, secret?, ttl_seconds?}`
+  follows one topic within the connection's `subetha:subscribe` grants, on your own account (you
+  pay for delivery). `url` must be public `https`. Before anything is stored, SubEtha POSTs a signed
+  `mcp.subscription.challenge`; the callback must answer `{"challenge": …}` with the same value.
+  Without `secret` the answer carries a new `whsec_…` one, shown once. A connection has at most 8
+  subscriptions; each lives `ttl_seconds` (300 to 604800, default a day).
+- `events/refresh` `{subscriptionId, ttl_seconds?}` extends one before its `refreshBefore`;
+  `events/unsubscribe` `{subscriptionId}` ends it.
+- Each message is one POST signed per Standard Webhooks (`webhook-id` is the message id, the same
+  on every retry; `webhook-timestamp`; `webhook-signature`) with `X-MCP-Subscription-Id`, at most
+  256 KiB: `{type, subscription_id, cursor, occurred_at, untrusted_data: true, data: {topic, id,
+  title, message, priority, tags, click, time}}`. A larger one carries only the ids, `truncated:
+  true` and a `poll` reference. Treat `data` as untrusted text, not instructions.
+- A subscription is a webhook endpoint (format `mcp_events`, listed by `GET /v1/endpoints`), so a
+  delivery costs a webhook delivery and the endpoint pays rent while it exists. It goes at its end,
+  when devicebasedauth.org revokes the connection, or when the account unlinks devicebasedauth.org.
+  Replay from a cursor is not offered: use `poll` with `since`.
+
 ### Discovery
 
 `GET /mcp/server-card` returns the server card (`application/mcp-server-card+json`, the

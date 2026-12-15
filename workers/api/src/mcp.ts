@@ -11,6 +11,7 @@ import { CHAT_RESOURCE_TEMPLATES, CHAT_TOOLS, chatLink, commandTools, isChatTool
 import { complete, getPrompt, PROMPTS } from "./mcp-prompts.ts";
 import { cancelTask, clientHasTasks, getTask, requireTasks, startTask, TASK_TOOLS, TASK_WAIT_INLINE_MAX_S, TASKS_EXTENSION, updateTask, type TaskDeps } from "./mcp-tasks.ts";
 import { COMMAND_OUTPUT, OUTPUT_SCHEMAS, structured } from "./mcp-schemas.ts";
+import { eventMethods, MCP_EVENT_CAPABILITY } from "./mcp-events.ts";
 import { listTopicResources, readTopicResource, TOPIC_RESOURCE_TEMPLATES, TOPIC_SCHEME, topicUri } from "./mcp-topics.ts";
 
 type App = Hono<{ Bindings: Env; Variables: { principal: Principal } }>;
@@ -362,6 +363,7 @@ export function registerMcp(app: App) {
       notLinked ? { message: notLinked.message, body: notLinkedBody! } : null,
       await mcpCaller(preAuth, authz),
       { eligible: stepUpEligible, onStepUp: (scope) => { stepUpScope = scope; } },
+      preAuth,
     );
     // Streamable HTTP SSE with `notifications/progress` when the client asks for SSE and sends `_meta.progressToken` on a tool call.
     const wantsSse = (c.req.header("accept") ?? "").toLowerCase().includes("text/event-stream");
@@ -597,13 +599,14 @@ export function mcpDefinition(
   blocked: { message: string; body: Record<string, unknown> } | null,
   caller: McpCaller = { key: "", accountId: null },
   stepUp?: { eligible: boolean; onStepUp: (scope: string) => void },
+  who?: Principal,
 ): McpServerDefinition {
   const principal = caller.key;
   const serverInfo = { name: "subetha", title: "SubEtha", version: SUBETHA_MCP_VERSION, description: MCP_SERVER_DESCRIPTION, websiteUrl: env.BASE_URL || "https://subetha.us", icons: icons(env).relay };
   const base = {
     serverInfo,
     // The tasks extension is offered to 2026-07-28 clients (the protocol layer drops extensions for older ones).
-    capabilities: { tools: { listChanged: false }, resources: { listChanged: false }, prompts: { listChanged: false }, completions: {}, extensions: { [TASKS_EXTENSION]: {} } },
+    capabilities: { tools: { listChanged: false }, resources: { listChanged: false }, prompts: { listChanged: false }, completions: {}, events: MCP_EVENT_CAPABILITY, extensions: { [TASKS_EXTENSION]: {} } },
     instructions: (blocked ? `Not ready yet: ${blocked.message} Until then every tool call answers with these steps; tell the user. ` : "") + INSTRUCTIONS,
     // Lists depend on who asks (registered commands, channels): private. Templates don't.
     cache: {
@@ -656,6 +659,7 @@ export function mcpDefinition(
   return {
     ...base,
     methods: {
+      ...eventMethods(env, who),
       "prompts/list": () => ({ prompts: listedPrompts(env) }),
       "prompts/get": (p) => getPrompt(call, String(p.name ?? ""), p.arguments),
       "completion/complete": (p) => complete(call, p),

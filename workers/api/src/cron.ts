@@ -8,6 +8,7 @@ import { deleteAccountAttachments } from "./attachments.ts";
 import { backupDatabase } from "./backup.ts";
 import { syncAccountEndpoints } from "./control.ts";
 import { sweepDeviceEndpoints } from "./notify.ts";
+import { sweepMcpSubscriptions } from "./mcp-events.ts";
 import { accountStub } from "./durable/account.ts";
 import { sendAccountNotice, WARNING_DAYS_BEFORE } from "./notices.ts";
 import { DEST_PRICES_KEY, INTL_COUNTRIES, type DestinationPrices } from "./delivery/destinations.ts";
@@ -96,6 +97,8 @@ export async function runCron(cron: string, env: Env, now: number) {
     await deleteExpiredFiles(env, now);
     // Push endpoints of devicebasedauth.org devices whose credential was revoked (subetha:notify).
     await sweepDeviceEndpoints(env).catch((e) => console.error("sweepDeviceEndpoints", e));
+    // MCP event subscriptions that ended or whose connector was revoked.
+    await sweepMcpSubscriptions(env, now).catch((e) => console.error("sweepMcpSubscriptions", e));
     // Topic transforms' devicebasedauth.org credentials, renewed a week before they end.
     await renewTransforms(env, now).catch((e) => console.error("renewTransforms", e));
     await renewEndpointCredentials(env, now).catch((e) => console.error("renewEndpointCredentials", e));

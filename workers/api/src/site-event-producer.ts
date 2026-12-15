@@ -1,6 +1,7 @@
 // Site events from subetha (devicebasedauth.org B11 J7, its spec/site-events.md): consent DBA pushes
 // by signed webhook, a prepaid event staged on the delivery queue by the operation that caused it,
 // and delivery that publishes in-process through a short-lived DBA publish token.
+import { dropRevokedMcpSubscriptions } from "./mcp-events.ts";
 import type { Hono } from "hono";
 import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
@@ -35,7 +36,10 @@ export function registerSiteEventRoutes(app: Hono<{ Bindings: Env }>) {
     if (r.type === "credentials.revoked") {
       await connectorEvent(c.env, body).catch(() => {});
       const creds = (r.payload as { credentials?: ReadonlyArray<{ status?: { uri?: string; idx?: number }; exp?: number }> })?.credentials;
-      if (Array.isArray(creds)) recordPushedRevocations(creds);
+      if (Array.isArray(creds)) {
+        recordPushedRevocations(creds);
+        await dropRevokedMcpSubscriptions(c.env, creds).catch(() => 0);
+      }
     }
     if (r.type === "events.consent") await recordConsent(c.env, r.payload as { account: string; types: string[]; version: number });
     return c.body(null, 204);
