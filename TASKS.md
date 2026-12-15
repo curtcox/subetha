@@ -168,7 +168,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   mcp-events.ts: connector-owned mcp_events webhook endpoints, challenge/echo, refresh/unsubscribe, expiry and revocation sweeps; docs/agents.md Events; mcp-events tests 3/3, API 647/647, tsc clean (2026-12-14)
 - [x] Google Pub/Sub push ingest: /v1/ingest/google/<id> verifies Google's OIDC token for the source's service account (DBA B16 GO4) ^google-ingest done:2026-12-14
   ingest-google.ts (RS256 against Google's JWKS, audience the source URL, email_verified service account), thin google.<eventType> events without data; auth middleware lets the push token through; ingest-google tests 2/2, API 649/649, tsc clean, openapi documented (2026-12-14)
-- [/] Publish subetha's dba-docs/1 manifest and search index for DBA's federated docs (DBA B18 DX6): vendored docs kit, reference and concept pages, CORS ^docs-manifest who:claude
+- [x] Publish subetha's dba-docs/1 manifest and search index for DBA's federated docs (DBA B18 DX6): vendored docs kit, reference and concept pages, CORS ^docs-manifest who:claude done:2026-12-14
+  Vendored docs kit v1.0.7 (apps/site/public/docs-kit); apps/site/docs-index.mjs builds the dba-docs/1 manifest (275 operations, 23 errors, 49 prices, 25 tools, 27 guides, 11 concepts) and a 6-shard search index, committed in apps/site/docs-index/ and written by build.mjs to public/docs/ with generated /docs/api/ and /docs/concepts/ pages; Worker serves them with ACAO *; operationIds for the 6 DBA routes; NAV gains books and review-log (build was failing). Verified: site tests 40/40, rate-limits 6/6, spec 465/465, site+api tsc, site build and --pages build
 
 ## Open questions
 

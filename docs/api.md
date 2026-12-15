@@ -6,6 +6,12 @@ The complete HTTP API is described in OpenAPI 3.1:
 into any OpenAPI viewer or client generator. A test fails the build if a route the relay serves
 is missing from it.
 
+The [generated reference](/docs/api/) has one anchor per [operation](/docs/api/operations.html),
+[error code](/docs/api/errors.html), [price](/docs/api/prices.html) and
+[MCP tool](/docs/api/tools.html), and [concept pages](/docs/concepts/) explain each idea once.
+They are published with a `dba-docs/1` manifest (`/docs/manifest.json`) and a search index, so
+devicebasedauth.org, hashbin.org and cronly.org can link to and search them.
+
 Base URLs: `https://subetha.us` (production), `https://staging.subetha.us` (staging, providers
 in test mode), `http://localhost:8787` (`wrangler dev`).
 

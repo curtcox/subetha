@@ -534,6 +534,7 @@ paths:
   /.well-known/jwks.json:
     get:
       tags: [meta]
+      operationId: siteEventJwks
       summary: Public keys for subetha's shared site events
       description: >-
         ES256 public keys that verify subetha site-event+jwt envelopes (devicebasedauth.org
@@ -549,6 +550,7 @@ paths:
   /.well-known/dba-site.json:
     get:
       tags: [meta]
+      operationId: dbaSiteDocument
       summary: Cross-site DBA interface discovery
       security: []
       responses:
@@ -557,6 +559,7 @@ paths:
   /v1/dba/summary:
     get:
       tags: [account]
+      operationId: dbaSummary
       summary: Read a normalized linked-account summary
       description: >-
         Requires subetha:account:read on a DBA device/access token, or an account admin.
@@ -580,6 +583,7 @@ paths:
   /v1/dba/link-status:
     get:
       tags: [account]
+      operationId: dbaLinkStatus
       summary: Tell devicebasedauth.org whether a DBA account is linked
       description: >-
         devicebasedauth.org asks while its owner approves an AI client for subetha.us, so its
@@ -609,6 +613,7 @@ paths:
   /v1/dba/events:
     post:
       tags: [account]
+      operationId: dbaEvents
       summary: Receive a devicebasedauth.org webhook
       description: >-
         Body is one signed dba-event+jwt for audience subetha.us (DBA spec/events.md), verified with
@@ -633,6 +638,7 @@ paths:
   /v1/dba/leaked-keys:
     post:
       tags: [account]
+      operationId: dbaLeakedKeys
       summary: Revoke subetha tokens GitHub secret scanning found in public
       description: >-
         devicebasedauth.org forwards se_ tokens GitHub's secret scanning reported (DBA B12 GH8,

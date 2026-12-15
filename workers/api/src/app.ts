@@ -177,6 +177,12 @@ export function isChatPage(path: string): boolean {
 /** Immutable versioned browser SDK bundle path (`/sdk/vX.Y.Z/sdk.js` or `edge.js`; PRINCIPLES.md §8.3.2). */
 export const isImmutableSdkPath = (path: string) => /^\/sdk\/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?\/(?:sdk|edge)\.js$/.test(path);
 
+/**
+ * The docs manifest and search index (`/docs/manifest*.json`, `/docs/search-index*.json`), which
+ * devicebasedauth.org's, hashbin.org's and cronly.org's docs read cross-origin (dba-docs/1, DX6).
+ */
+export const isDocsIndexPath = (path: string) => /^\/docs\/(?:manifest|search-index)(?:-[a-z0-9-]+)?\.json$/.test(path);
+
 /** A GET the catch-all route hands to the static assets (site, docs, console, sdk.js). */
 export function isAssetRequest(method: string, path: string): boolean {
   if (method !== "GET") return false;
@@ -1156,6 +1162,11 @@ app.all("*", async (c) => {
       if (res.ok && isImmutableSdkPath(url.pathname)) {
         const h = new Headers(res.headers);
         h.set("cache-control", "public, max-age=31536000, immutable");
+        h.set("access-control-allow-origin", "*");
+        return new Response(res.body, { status: res.status, headers: h });
+      }
+      if (res.ok && isDocsIndexPath(url.pathname)) {
+        const h = new Headers(res.headers);
         h.set("access-control-allow-origin", "*");
         return new Response(res.body, { status: res.status, headers: h });
       }

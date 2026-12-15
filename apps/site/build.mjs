@@ -18,15 +18,15 @@
 //   <!-- errors-table -->                     the error codes from spec/errors.json
 import { execFileSync } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, extname, join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
-import { Marked } from "marked";
 import { parse as parseYaml } from "yaml";
+import { buildDocsIndex } from "./docs-index.mjs";
+import { docsDir, escapeHtml, expand, firstParagraph, LEGAL, makeMarked as makeMarkedFor, NAV } from "./docs-lib.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../..");
-const docsDir = join(repo, "docs");
 const publicDir = join(here, "public");
 
 // ---------------------------------------------------------------- options
@@ -45,113 +45,17 @@ const testResults = opt("test-results", "TEST_RESULTS", "");
 // and android/*.apk. Whatever is missing is described with build instructions instead.
 const sampleBuilds = opt("samples", "SAMPLE_BUILDS", "");
 const REPO_URL = `https://github.com/${process.env.GITHUB_REPOSITORY ?? "curtcox/subetha"}`;
+const makeMarked = () => makeMarkedFor(REPO_URL);
 
 // ---------------------------------------------------------------- navigation
-/** Order of the sidebar. Every docs/*.md must be listed (the build fails otherwise). */
-const NAV = [
-  ["index", "Overview"],
-  ["getting-started", "Getting started"],
-  ["concepts", "Concepts"],
-  ["publishing", "Publishing"],
-  ["subscribing", "Subscribing"],
-  ["transports", "Transports"],
-  ["transforms", "Model transforms & asking a topic"],
-  ["cronly-webhooks", "Cronly job triggers"],
-  ["edge", "Edge transports"],
-  ["pricing", "Pricing & billing"],
-  ["tokens", "Tokens & policies"],
-  ["devices", "Devices"],
-  ["static-web-apps", "Static web apps"],
-  ["alerts", "Alerts & acknowledgements"],
-  ["chat", "SubEtha Chat"],
-  ["chat-operations", "Running SubEtha Chat"],
-  ["multi-agent-workspaces", "Humans and agents together"],
-  ["chat-privacy", "Channel privacy and encryption"],
-  ["chat-bridge", "Encrypted rooms from AI clients"],
-  ["guarded-voice", "Guarded-line voice bridge"],
-  ["sdks", "SDKs & CLI"],
-  ["agents", "Agents (MCP, llms.txt)"],
-  ["self-hosting", "Self-hosting & gateways"],
-  ["p2pmfa-dependencies", "P2PMFA dependencies"],
-  ["api", "API reference"],
-];
-const LEGAL = [
-  ["legal/terms", "Terms of Service"],
-  ["legal/privacy", "Privacy Policy"],
-  ["legal/aup", "Acceptable Use Policy"],
-  ["legal/guarded-voice-consent", "Guarded-Line Voice Consent (Draft)"],
-];
-
+// NAV (the sidebar), Markdown expansion and rendering live in docs-lib.mjs, shared with docs-index.mjs.
 const listed = new Set(NAV.map(([s]) => s));
 const onDisk = readdirSync(docsDir).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3));
 const missing = onDisk.filter((s) => !listed.has(s) && s !== "README");
-if (missing.length) throw new Error(`docs not in NAV (apps/site/build.mjs): ${missing.join(", ")}`);
+if (missing.length) throw new Error(`docs not in NAV (apps/site/docs-lib.mjs): ${missing.join(", ")}`);
 for (const [slug] of [...NAV, ...LEGAL]) if (!existsSync(join(docsDir, `${slug}.md`))) throw new Error(`docs/${slug}.md is in NAV but doesn't exist`);
 
-// ---------------------------------------------------------------- markdown expansion
-const LANG = { ".sh": "bash", ".ts": "ts", ".js": "js", ".mjs": "js", ".py": "python", ".json": "json", ".html": "html", ".rs": "rust", ".toml": "toml", ".yaml": "yaml", ".yml": "yaml", ".md": "markdown" };
-
-function region(text, name, file) {
-  const lines = text.split("\n");
-  const start = lines.findIndex((l) => new RegExp(`#region ${name}\\b`).test(l));
-  const end = lines.findIndex((l, i) => i > start && /#endregion\b/.test(l));
-  if (start < 0 || end < 0) throw new Error(`${file}: no #region ${name}`);
-  const body = lines.slice(start + 1, end);
-  const indent = Math.min(...body.filter((l) => l.trim()).map((l) => l.match(/^ */)[0].length));
-  return body.map((l) => l.slice(indent)).join("\n");
-}
-
-function errorsTable() {
-  const errors = JSON.parse(readFileSync(join(repo, "spec/errors.json"), "utf8"));
-  return ["| Code | HTTP | Meaning |", "|---|---:|---|", ...Object.entries(errors).map(([code, e]) => `| \`${code}\` | ${e.http} | ${e.description} |`)].join("\n");
-}
-
-/** Expands include/embed/errors-table markers. Returns Markdown. */
-function expand(md, from) {
-  return md
-    .replace(/<!--\s*include:\s*([^\s#]+)(?:#([\w-]+))?\s*-->/g, (_m, path, name) => {
-      const file = join(docsDir, path);
-      if (!existsSync(file)) throw new Error(`${from}: include not found: ${path}`);
-      let text = readFileSync(file, "utf8").replace(/\s+$/, "");
-      if (name) text = region(text, name, path);
-      const fence = text.includes("```") ? "````" : "```";
-      return `${fence}${LANG[extname(path)] ?? ""} title="${path}"\n${text}\n${fence}`;
-    })
-    .replace(/<!--\s*embed:\s*(\S+)\s*-->/g, (_m, path) => {
-      const file = join(docsDir, path);
-      if (!existsSync(file)) throw new Error(`${from}: embed not found: ${path}`);
-      return readFileSync(file, "utf8").replace(/^(#{1,5}) /gm, "#$1 ");
-    })
-    .replace(/<!--\s*errors-table\s*-->/g, errorsTable);
-}
-
 // ---------------------------------------------------------------- rendering
-const slugify = (s) => s.toLowerCase().replace(/<[^>]+>/g, "").replace(/&\w+;/g, "").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-");
-const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-
-function makeMarked() {
-  const seen = new Map();
-  return new Marked({
-    gfm: true,
-    renderer: {
-      heading({ tokens, depth }) {
-        const html = this.parser.parseInline(tokens);
-        let id = slugify(html) || "section";
-        const n = seen.get(id) ?? 0;
-        seen.set(id, n + 1);
-        if (n) id += `-${n}`;
-        return `<h${depth} id="${id}"><a class="anchor" href="#${id}">${html}</a></h${depth}>\n`;
-      },
-      code({ text, lang }) {
-        const [language, ...rest] = (lang ?? "").split(/\s+/);
-        const title = /title="([^"]+)"/.exec(rest.join(" "))?.[1];
-        const src = title ? `<div class="code-title"><a href="${REPO_URL}/blob/main/docs/${title}">${escapeHtml(title)}</a></div>` : "";
-        return `<figure class="code">${src}<pre><code${language ? ` class="language-${escapeHtml(language)}"` : ""}>${escapeHtml(text)}</code></pre></figure>\n`;
-      },
-    },
-  });
-}
-
 /** Rewrites relative .md links to .html and root-absolute links to the base path. */
 function fixLinks(html) {
   return html
@@ -163,15 +67,18 @@ function header(rel) {
   return `<header><a class="brand" href="${rel}index.html"><img class="brand-mark" src="${rel}static/icon-192.png" alt="" width="24" height="24">SubEtha</a><nav><a href="${rel}docs/">Docs</a><a href="${rel}docs/pricing.html">Pricing</a><a href="${rel}docs/api.html">API</a><a href="${rel}tools/">Tools</a><a href="${rel}llms.txt">llms.txt</a><a href="${REPO_URL}">GitHub</a></nav><span class="spacer"></span><a href="${appUrl}/console/">Console →</a></header>`;
 }
 
+/** The docs kit's search box (public/docs-search.js mounts it; module scripts only, no inline code). */
+const SEARCH_BOX = `<div id="docs-search" data-docs-search></div>\n<script type="module" src="/docs-search.js"></script>`;
+
 function page({ title, body, slug, rel, sidebar = true, description = "" }) {
   const nav = (items) => items.map(([s, t]) => `<li><a href="${rel}docs/${s}.html"${s === slug ? ' aria-current="page"' : ""}>${escapeHtml(t)}</a></li>`).join("");
-  const side = sidebar ? `<nav class="sidebar" aria-label="Docs"><ul>${nav(NAV)}</ul><p class="muted">Legal</p><ul>${nav(LEGAL)}</ul><p class="muted">Machine-readable</p><ul><li><a href="${rel}openapi.yaml">openapi.yaml</a></li><li><a href="${rel}llms.txt">llms.txt</a></li><li><a href="${rel}llms-full.txt">llms-full.txt</a></li></ul></nav>` : "";
+  const side = sidebar ? `<nav class="sidebar" aria-label="Docs"><ul>${nav(NAV)}</ul><p class="muted">Legal</p><ul>${nav(LEGAL)}</ul><p class="muted">Machine-readable</p><ul><li><a href="${rel}openapi.yaml">openapi.yaml</a></li><li><a href="${rel}llms.txt">llms.txt</a></li><li><a href="${rel}llms-full.txt">llms-full.txt</a></li><li><a href="${rel}docs/api/">Generated reference</a></li><li><a href="${rel}docs/concepts/">Concepts, one per page</a></li><li><a href="${rel}docs/manifest.json">Docs manifest</a></li></ul></nav>` : "";
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)} · SubEtha</title>
-${description ? `<meta name="description" content="${escapeHtml(description)}">\n` : ""}<link rel="stylesheet" href="${rel}style.css">
+${description ? `<meta name="description" content="${escapeHtml(description)}">\n` : ""}<link rel="stylesheet" href="${rel}style.css">${sidebar ? `<link rel="stylesheet" href="${rel}docs-kit/kit.css">` : ""}
 <link rel="icon" href="${rel}favicon.ico" sizes="48x48">
 <link rel="icon" href="${rel}static/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="${rel}static/icon-180.png">
@@ -186,12 +93,6 @@ ${slug ? `<p class="muted edit"><a href="${REPO_URL}/edit/main/docs/${slug}.md">
 </html>
 `;
 }
-
-const firstParagraph = (md) => {
-  const p = md.replace(/^#.*$/m, "").split(/\n\s*\n/).map((s) => s.trim()).find((s) => s && !s.startsWith("#") && !s.startsWith("<!--") && !s.startsWith("|") && !s.startsWith("```"));
-  const text = (p ?? "").replace(/^>\s?/gm, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[`*]/g, "").replace(/\s+/g, " ").trim();
-  return text.length <= 200 ? text : text.slice(0, 200).replace(/\s+\S*$/, "") + "…";
-};
 
 // ---------------------------------------------------------------- build
 const write = (rel, content) => {
@@ -208,13 +109,26 @@ for (const [slug, navTitle] of [...NAV, ...LEGAL]) {
   const md = expand(raw, `docs/${slug}.md`);
   const title = /^#\s+(.+)$/m.exec(md)?.[1]?.trim() ?? navTitle;
   const rel = "../".repeat(slug.split("/").length);
-  const body = fixLinks(makeMarked().parse(md));
+  let body = makeMarked().parse(md);
+  if (slug === "index") body = body.replace("</h1>", `</h1>\n${SEARCH_BOX}`);
+  body = fixLinks(body);
   const description = firstParagraph(md);
   write(`docs/${slug}.html`, page({ title, body, slug, rel, description }));
   write(`docs/${slug}.md`, md);
   docs.push({ slug, title, navTitle, md, description });
 }
 // /docs/ → index.html already; nothing else to do.
+
+// Federated docs (devicebasedauth.org DX6): the dba-docs/1 manifest and search index (the same
+// files committed in apps/site/docs-index/, which test/docs-index.test.ts keeps in step), and the
+// generated reference and concept pages their entries point at.
+const docsIndex = buildDocsIndex();
+if (docsIndex.problems.length) throw new Error(`docs index:\n${docsIndex.problems.join("\n")}`);
+for (const [path, { title, description, body }] of docsIndex.pages) {
+  const rel = "../".repeat(path.split("/").length - 2);
+  write(path.slice(1), page({ title, description, rel, body: fixLinks(`<div class="docs-kit">${body}</div>`) }));
+}
+for (const [name, content] of docsIndex.files) write(`docs/${name}`, content);
 
 // llms.txt (https://llmstxt.org) and llms-full.txt
 // Tool names from spec/tools.json (generated from the worker's catalog and drift-checked), so this list can't go stale.
@@ -262,7 +176,7 @@ await esbuild({ stdin: { contents: 'import jsQR from "jsqr"; globalThis.jsQR = j
 // ---------------------------------------------------------------- GitHub Pages extras
 if (pages) {
   // Static files from the production site, with root-absolute links moved under the base path.
-  for (const f of ["index.html", "style.css", "sdk.js", "edge.js", "tools/index.html", "tools/pricing.html", "tools/simulator.html", "tools/edge.html", "status/index.html"]) {
+  for (const f of ["index.html", "style.css", "sdk.js", "edge.js", "tools/index.html", "tools/pricing.html", "tools/simulator.html", "tools/edge.html", "status/index.html", "docs-search.js"]) {
     const src = join(publicDir, f);
     if (!existsSync(src)) continue;
     let text = readFileSync(src, "utf8");
@@ -273,6 +187,7 @@ if (pages) {
   }
   if (existsSync(join(publicDir, "favicon.ico"))) copyFileSync(join(publicDir, "favicon.ico"), join(out, "favicon.ico"));
   if (existsSync(join(publicDir, "static"))) cpSync(join(publicDir, "static"), join(out, "static"), { recursive: true });
+  cpSync(join(publicDir, "docs-kit"), join(out, "docs-kit"), { recursive: true });
   if (existsSync(join(publicDir, "sdk"))) cpSync(join(publicDir, "sdk"), join(out, "sdk"), { recursive: true });
   write("pricing-report.html", page({ title: "Pricing invariant report", rel: "", sidebar: false, body: makeMarked().parse(readFileSync(join(repo, "pricing/generated/report.md"), "utf8")) }));
   write("build-info.html", page({ title: "Build info", rel: "", sidebar: false, body: buildInfo() }));
@@ -425,4 +340,4 @@ ${changelogHtml}
 </ul>`;
 }
 
-console.log(`built ${docs.length} docs pages, llms.txt, llms-full.txt, openapi.yaml, openapi.json, tools/tools.js, tools/jsqr.js${pages ? ", build-info.html, pricing-report.html, samples/" : ""} → ${relative(process.cwd(), out) || "."} (base ${base})`);
+console.log(`built ${docs.length} docs pages, llms.txt, llms-full.txt, openapi.yaml, openapi.json, tools/tools.js, tools/jsqr.js${pages ? ", build-info.html, pricing-report.html, samples/" : ""}, ${docsIndex.pages.size} reference and concept pages, ${docsIndex.files.size} manifest and search index files → ${relative(process.cwd(), out) || "."} (base ${base})`);

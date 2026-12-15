@@ -1,6 +1,6 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { isAssetRequest, isChatPage, isImmutableSdkPath } from "../src/app.ts";
+import { isAssetRequest, isChatPage, isDocsIndexPath, isImmutableSdkPath } from "../src/app.ts";
 import { BASE } from "./helpers.ts";
 
 // The anonymous limiter is 60 requests a minute per IP (wrangler.jsonc). Each test uses its own
@@ -57,6 +57,14 @@ describe("rate limits", () => {
     expect(isImmutableSdkPath("/sdk.js")).toBe(false);
     expect(isImmutableSdkPath("/sdk/manifest.json")).toBe(false);
     expect(isImmutableSdkPath("/sdk/v0.1.0/other.js")).toBe(false);
+  });
+
+  it("recognizes the docs manifest and search index, served to the other docs sites", () => {
+    for (const p of ["/docs/manifest.json", "/docs/manifest-operation-1.json", "/docs/search-index.json", "/docs/search-index-3.json"]) {
+      expect(isDocsIndexPath(p)).toBe(true);
+      expect(isAssetRequest("GET", p)).toBe(true);
+    }
+    for (const p of ["/docs/index.html", "/docs/manifest.json.bak", "/sdk/manifest.json", "/docs/api/manifest.json"]) expect(isDocsIndexPath(p)).toBe(false);
   });
 
   it("serves SubEtha Chat routes from its index page", () => {
