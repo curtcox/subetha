@@ -168,8 +168,11 @@ Create one with `POST /v1/endpoints` `{ "kind": "webhook", "format": "google_cha
 
 An `as_me` endpoint posts each message **as you**: to a Teams channel (`mode: "teams"`, `team`,
 `channel`), a Google Chat space (`google_chat`, `space`), a GitHub issue or pull request
-(`github_comment`, `repository_id`, `issue`), or as mail from your Outlook (`outlook`) or Gmail
-(`gmail`) to recipients fixed when you make it (`to`, 1–10 addresses). It goes through DBA's
+(`github_comment`, `repository_id`, `issue`), a new GitHub issue per message (`github_issue`,
+`repository_id`), a completed check run (`github_check_run`, `repository_id`, `check_name`), a
+`repository_dispatch` that starts a workflow (`github_dispatch`, `repository_id`, `event_type`), or
+as mail from your Outlook (`outlook`) or Gmail (`gmail`) to recipients fixed when you make it (`to`,
+1–10 addresses). It goes through DBA's
 vendor proxy, so SubEtha never holds a Microsoft, Google or GitHub token: the endpoint has its own
 DBA credential that you approve for exactly one action on one resource (for example
 `ms:teams:send` on `channel:<team>/<channel>`) with a monthly spend limit
@@ -182,6 +185,12 @@ connected there.
    verified and starts delivering. `GET /v1/endpoints/{id}/as-me` shows the credential's state.
 
 Message text is data: markup, mentions (`@name` on GitHub) and header line breaks are neutralized.
+A check run needs the commit, so each message for a `github_check_run` endpoint carries it in a
+`github` field: `{ "github": { "head_sha": "<40 hex>", "conclusion": "failure" } }` (conclusion
+defaults to `neutral`); a message without it fails without the surcharge. A `github_dispatch`
+sends the message as `client_payload` (`topic`, `id`, `title`, `message`, `click`, `priority`,
+`tags`) under the owner's `event_type`, for `on: repository_dispatch` workflows; it needs
+`github:contents:write`, as GitHub requires.
 The credential renews itself a week before it ends; if DBA refuses, the endpoint stops and you set
 it up again. Deleting the endpoint revokes the credential. Each delivery costs a webhook delivery
 plus the `as_me_send` surcharge, and DBA charges its own proxy fee to your DBA account; each setup, finish or renewal step costs `transform_setup`.

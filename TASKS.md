@@ -160,6 +160,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
 - [ ] Live acceptance in production: Google/GitHub sign-in, Clerk ↔ DBA linking, a real Stripe top-up ^live-acceptance needs:ops who:curt
 - [x] Update vendored tally client to client-v0.1.1 ^tally-client-0-1-1 needs:js who:claude done:2026-12-13
   Synced all five exact client-v0.1.1 files; the normal test command verifies their hashes. Build, all workspace type checks, 1345 tests and 24 portable client vectors pass. Deployment tracked by tally client-0-1-1-rollout.
+- [x] GitHub as_me deliveries: new issue, check run and repository_dispatch (DBA B12 GH6) ^github-as-me-deliveries done:2026-12-14
+  as_me modes github_issue, github_check_run (head_sha from the message's github field; no surcharge without it), github_dispatch; docs/transports.md, openapi; workers/api tests 644/644
+- [ ] Document the 21 routes spec/openapi.yaml is missing (spec tests fail on main: operator metering/circuits, chat command grants, e2ee log, import, channel feeds) ^openapi-missing-routes
 
 ## Open questions
 
