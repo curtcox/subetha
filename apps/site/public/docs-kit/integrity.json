@@ -1,6 +1,6 @@
 {
  "format": "dba-docs-kit-integrity/1",
- "version": "1.0.8",
+ "version": "1.0.9",
  "files": {
   "diff.js": "sha384-JanHfXrOG2kVVrpVdlXrI6DLDo+2pVXub3bm5wGfRledrG0fwhr6rDvHTSYk9DFH",
   "docs-mcp.js": "sha384-ce582WsaqqysxziEz8a+d3pu13Now+53XuSuOoW6ANZp+IfFWxNUxwZiKM90fEI1",
@@ -23,7 +23,7 @@
   "transcript.js": "sha384-WuXSQYliSHNrgMTk3Q0pwaYOLXr+HD5+++oij3KuBPYh5Hjx8UAt9bpGxynmh8PB",
   "node/examples.mjs": "sha384-UUqKeIBUOYO6qWxwL4nOA1uVoMuBKpFScaW8kw9f5KfJ9BwwkOp84NlSdzcX/sI7",
   "node/harness.mjs": "sha384-rqXD35hc8FbrVwhTPrzliIZgC/7T2S+qIUUtYj50nuwXyMO6tgGj9XmQcCaiVL+x",
-  "node/llms.mjs": "sha384-R1bd8FyyGvit29tC2kAyXxvCayoyx25skGNOmCyg+cvzkUgOqF+Y/aYG9IgmTQ48",
+  "node/llms.mjs": "sha384-os9RAW7kHETyG0EFdywqvH4UTn2xkayj5v0FietyvP5Q0Qa6AJt3isBEUraSa7dV",
   "node/pages.mjs": "sha384-D/dp16KKpZ6LFCuFQUbmBSmgmOqy3eJJcBnVIN8vZhz4OsD6MeiVRVhTmZ8BZSmE",
   "node/reference.mjs": "sha384-MRclna+XWA8FcqQSL+oP3LgNorPCjcSacRZuZzehKHU/kHI7byIuqzJ4Sy4gzHD0"
  }

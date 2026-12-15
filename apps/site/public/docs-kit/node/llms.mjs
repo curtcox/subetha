@@ -20,7 +20,7 @@ export function llmsDocs({ name, origin, entries, intro = '', indexUrl = '' }) {
   const index = indexUrl ? `an index of every docs entry (id, title, URL) at ${absolute(origin, indexUrl)}` : 'an index of every docs entry (id, title, URL)';
   const out = [`# ${name} docs for agents`, '', `> Every concept in full, every runnable example with its steps, and ${index}. Generated from ${origin}/docs/manifest.json (dba-docs/1); search the same entries with ${origin}/docs/search-index.json or the docs_search MCP tool.`, ''];
   if (intro) out.push(intro, '');
-  out.push(`Entry ids are \`<site>:<kind>/<slug>\`; a link written as an id inside a concept points at that entry in the index ${indexUrl ? `(${absolute(origin, indexUrl)})` : 'at the end'}.`, '');
+  out.push(`Entry ids are \`<site>:<kind>/<slug>\`; a link written as an id inside a concept points at that entry in the index ${indexUrl ? `(${absolute(origin, indexUrl)})` : 'at the end'} when the id is this site's, and at the other site's own docs (its llms-docs.txt and index) when it is not.`, '');
 
   const byKind = byKindOf(entries);
   out.push('## Concepts', '');
@@ -30,7 +30,7 @@ export function llmsDocs({ name, origin, entries, intro = '', indexUrl = '' }) {
     if (links.length) out.push(...links.map(([type, ids]) => `${type.replace('_', ' ')}: ${ids.join(', ')}`), '');
   }
 
-  out.push('## Runnable examples', '', `Each runs in CI before it is published. To run one with your own account, open its page and press Run on production: the runner prices every billable call first and waits for your confirmation. Preview replays the recorded run for free.`, '');
+  if (byKind('example').length) out.push('## Runnable examples', '', `Each runs in CI before it is published. To run one with your own account, open its page and press Run on production: the runner prices every billable call first and waits for your confirmation. Preview replays the recorded run for free.`, '');
   for (const entry of byKind('example')) {
     const bundle = exampleBundle(entry);
     out.push(`### ${bundle.title} (${bundle.id})`, '', absolute(origin, entry.url), '', bundle.summary, '', `Uses: ${bundle.uses.join(', ')}. Spends at most ${bundle.cost} µ$.`, '');
