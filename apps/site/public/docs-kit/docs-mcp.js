@@ -48,8 +48,9 @@ const promptName = id => `example_${id.split('/')[1].replace(/-/g, '_')}`;
  * @param {string} options.siteName e.g. "hashbin.org", used in prompt text
  * @param {() => string} [options.cacheKey] a value that changes with each deploy; the search index
  *   is read once per key
+ * @param {boolean} [options.runnerLive] once the site's in-page runner is on (Run and Preview work)
  */
-export function createDocsMcp({ load, siteName, cacheKey = () => 'static' }) {
+export function createDocsMcp({ load, siteName, cacheKey = () => 'static', runnerLive = false }) {
   let cached = null;
   const read = async path => {
     try { return await load(path); } catch (error) { throw error instanceof DocsMcpError ? error : new DocsMcpError('docs_unavailable', `${path} is not available`, 503); }
@@ -105,7 +106,9 @@ export function createDocsMcp({ load, siteName, cacheKey = () => 'static' }) {
         `Walk me through the ${siteName} docs example "${bundle.title}" (${bundle.id}).`,
         bundle.summary,
         `It calls ${bundle.uses.filter(id => id.includes(':op/')).join(', ') || 'no API operation'}${actions.length ? ` with a credential granting ${actions.join(', ')}` : ''}, and spends at most ${bundle.cost ?? 0} µ$ on the account that runs it.`,
-        `To run it, open ${absolute(entry.url, origin)} and press Run on production (every billable call is priced and waits for confirmation there), or Preview to replay the run CI recorded at no cost. Do not send these requests yourself without telling me what each costs first.`,
+        runnerLive
+          ? `To run it, open ${absolute(entry.url, origin)} and press Run on production (every billable call is priced and waits for confirmation there), or Preview to replay the run CI recorded at no cost. Do not send these requests yourself without telling me what each costs first.`
+          : `Its page, ${absolute(entry.url, origin)}, shows these steps and what the last CI run returned; the in-page runner is not live yet. If I ask you to run it, quote each billable call with ?dry_run=1 and tell me what it costs before sending it.`,
         '',
         ...bundle.steps.flatMap((step, index) => [`Step ${index + 1}: ${step.name} (${step.language})`, `\`\`\`${step.language}`, step.source.trimEnd(), '```', ''])
       ].join('\n');

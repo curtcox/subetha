@@ -13,10 +13,10 @@ const absolute = (origin, url) => (/^https?:/.test(url) ? url : `${origin}${url}
 const nested = (body, origin) => body.trim().replace(/^(#{1,4}) /gm, (_, hashes) => `${'#'.repeat(Math.min(6, hashes.length + 2))} `).replace(/\]\(\//g, `](${origin}/`);
 
 /**
- * @param {{ name: string, origin: string, entries: object[], intro?: string, indexUrl?: string }} options entries with _render (concepts, examples); indexUrl, when the index is a file of its own
+ * @param {{ name: string, origin: string, entries: object[], intro?: string, indexUrl?: string, runnerLive?: boolean }} options entries with _render (concepts, examples); indexUrl, when the index is a file of its own; runnerLive, once the site's runner is on (its pages then have Run and Preview)
  * @returns {string}
  */
-export function llmsDocs({ name, origin, entries, intro = '', indexUrl = '' }) {
+export function llmsDocs({ name, origin, entries, intro = '', indexUrl = '', runnerLive = false }) {
   const index = indexUrl ? `an index of every docs entry (id, title, URL) at ${absolute(origin, indexUrl)}` : 'an index of every docs entry (id, title, URL)';
   const out = [`# ${name} docs for agents`, '', `> Every concept in full, every runnable example with its steps, and ${index}. Generated from ${origin}/docs/manifest.json (dba-docs/1); search the same entries with ${origin}/docs/search-index.json or the docs_search MCP tool.`, ''];
   if (intro) out.push(intro, '');
@@ -30,7 +30,10 @@ export function llmsDocs({ name, origin, entries, intro = '', indexUrl = '' }) {
     if (links.length) out.push(...links.map(([type, ids]) => `${type.replace('_', ' ')}: ${ids.join(', ')}`), '');
   }
 
-  if (byKind('example').length) out.push('## Runnable examples', '', `Each runs in CI before it is published. To run one with your own account, open its page and press Run on production: the runner prices every billable call first and waits for your confirmation. Preview replays the recorded run for free.`, '');
+  const howToRun = runnerLive
+    ? 'To run one with your own account, open its page and press Run on production: the runner prices every billable call first and waits for your confirmation. Preview replays the recorded run for free.'
+    : 'The in-page runner is not live yet: each page shows the steps and what the last CI run returned. To try one now, send the same requests yourself with a credential holding the grants it lists (for example with `dba curl`), and quote each billable call with `?dry_run=1` first.';
+  if (byKind('example').length) out.push('## Runnable examples', '', `Each runs in CI before it is published. ${howToRun}`, '');
   for (const entry of byKind('example')) {
     const bundle = exampleBundle(entry);
     out.push(`### ${bundle.title} (${bundle.id})`, '', absolute(origin, entry.url), '', bundle.summary, '', `Uses: ${bundle.uses.join(', ')}. Spends at most ${bundle.cost} µ$.`, '');
