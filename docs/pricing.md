@@ -138,7 +138,8 @@ After a few messages in a row, the topic draws a small lease (up to $0.01) and p
 what is left comes back once the topic has been idle for a minute or two. The price per message is
 the same. The `lease_return` entry says what was published: `pub=280 n=10` is ten messages for 280 µ$.
 
-Opening a stream is charged as it opens (a `live:` entry). Connection time is 3 µ$ for each hour a
+Polls, history pages and opening a stream work the same way: a `live:` entry when one comes alone,
+the lease in a run. Connection time is 3 µ$ for each hour a
 connection is open. It is billed once a topic's open connections owe 30 µ$ together (one connection
 for ten hours, or ten for one); what a closed connection still owes is added to the topic's next
 charge. If the topic owner's balance is empty, a quiet connection can therefore stay open until that

@@ -29,8 +29,8 @@ import type { LayerPolicy } from "@subetha/sdk/chat";
 const PRICES = prices as unknown as PriceTable;
 const LEASE_MICROS = 10_000; // 1¢
 const LEASE_IDLE_MS = 60_000;
-/** The owner's messages in a row (none LEASE_IDLE_MS after the last) charged directly before a lease is opened. */
-const DIRECT_PUBLISHES = 4;
+/** The owner's messages, or reads, in a row (none LEASE_IDLE_MS after the last) charged directly before a lease is opened. */
+const DIRECT_SPENDS = 4;
 const DEFAULT_RETENTION_S = 12 * 3600;
 const MAX_RETENTION_S = 30 * 86400;
 /** How long a trace outlives the last escalation step of its message. */
@@ -163,6 +163,9 @@ export class TopicDO extends DurableObject<Env> {
   /** The owner's current run of messages here, and when the last one came (batchesPublish). */
   private ownerRun = 0;
   private ownerPublishedAt = 0;
+  /** The same for reads the owner pays for (spendOwnerCapped). */
+  private readRun = 0;
+  private readAt = 0;
   private anonWindow = { minute: 0, count: 0 };
   private rateBucket: { tokens: number; at: number } | null = null;
   /** Chat abuse limits per member (chat/limits.ts): in memory, like the topic's own rate limit. */
@@ -399,23 +402,38 @@ export class TopicDO extends DurableObject<Env> {
   }
 
   // ---------- money ----------
-  /** Read-side spend (polls, streams, backlog) also counts toward the topic's daily and monthly caps. */
-  private async spendOwnerCapped(micros: number, direct = false): Promise<"ok" | "cap_daily" | "cap_monthly" | "paused" | "account_daily" | "account_monthly" | "broke"> {
+  /** What the topic has cost its owner today and this month, for its caps: one row, written on every spend. */
+  private topicSpend(): { day: string; today: number; month: string; thisMonth: number } {
+    const day = today(), month = thisMonth();
+    // Until 2026-12-16 each day and month had a row of its own.
+    const t = this.kvGet<{ day: string; today: number; month: string; thisMonth: number }>("topic_spend")
+      ?? { day, today: this.kvGet<number>(`topic_spend:${day}`) ?? 0, month, thisMonth: this.kvGet<number>(`topic_spend_month:${month}`) ?? 0 };
+    return { day, today: t.day === day ? t.today : 0, month, thisMonth: t.month === month ? t.thisMonth : 0 };
+  }
+  private addTopicSpend(micros: number) {
+    const t = this.topicSpend();
+    this.kvPut("topic_spend", { ...t, today: Math.max(0, t.today + micros), thisMonth: Math.max(0, t.thisMonth + micros) });
+  }
+
+  /**
+   * Read-side spend (polls, streams, backlog) also counts toward the topic's daily and monthly caps.
+   * Like the owner's publishes (batchesPublish), reads are charged directly until a run of them is
+   * long enough to make up for a lease.
+   */
+  private async spendOwnerCapped(micros: number): Promise<"ok" | "cap_daily" | "cap_monthly" | "paused" | "account_daily" | "account_monthly" | "broke"> {
     const dailyCap = this.meta?.policy.daily_cap_micros;
     const monthlyCap = this.meta?.policy.monthly_cap_micros;
-    const dayKey = `topic_spend:${today()}`;
-    const monthKey = `topic_spend_month:${thisMonth()}`;
-    const daySpent = this.kvGet<number>(dayKey) ?? 0;
-    const monthSpent = this.kvGet<number>(monthKey) ?? 0;
-    if (dailyCap != null && daySpent + micros > dailyCap) return "cap_daily";
-    if (monthlyCap != null && monthSpent + micros > monthlyCap) return "cap_monthly";
+    const spent = this.topicSpend();
+    if (dailyCap != null && spent.today + micros > dailyCap) return "cap_daily";
+    if (monthlyCap != null && spent.thisMonth + micros > monthlyCap) return "cap_monthly";
     // Count it before awaiting, so concurrent requests can't all pass the same check.
-    this.kvPut(dayKey, daySpent + micros);
-    this.kvPut(monthKey, monthSpent + micros);
-    const paid = await this.spendOwner(micros, 0, undefined, 0, direct);
+    this.addTopicSpend(micros);
+    const now = Date.now();
+    this.readRun = now - this.readAt <= LEASE_IDLE_MS ? this.readRun + 1 : 1;
+    this.readAt = now;
+    const paid = await this.spendOwner(micros, 0, undefined, 0, this.readRun <= DIRECT_SPENDS);
     if (paid !== "ok") {
-      this.bump(dayKey, -micros);
-      this.bump(monthKey, -micros);
+      this.addTopicSpend(-micros);
       return paid;
     }
     return "ok";
@@ -463,7 +481,7 @@ export class TopicDO extends DurableObject<Env> {
     const now = Date.now();
     this.ownerRun = now - this.ownerPublishedAt <= LEASE_IDLE_MS ? this.ownerRun + 1 : 1;
     this.ownerPublishedAt = now;
-    return this.ownerRun > DIRECT_PUBLISHES || this.leases.reduce((n, l) => n + l.remaining, 0) >= total;
+    return this.ownerRun > DIRECT_SPENDS || this.leases.reduce((n, l) => n + l.remaining, 0) >= total;
   }
 
   /**
@@ -491,7 +509,7 @@ export class TopicDO extends DurableObject<Env> {
       if (failed) this.nanoDebt -= nanos;
       else {
         this.nanoDebt -= fromNanos * 1000;
-        this.kvPut("nano_debt", this.nanoDebt);
+        if (nanos || fromNanos) this.kvPut("nano_debt", this.nanoDebt);
       }
       return failed ?? "ok";
     }
@@ -907,25 +925,20 @@ export class TopicDO extends DurableObject<Env> {
       const cap = meta.policy.anon_daily_cap_micros ?? 1_000_000;
       if (spent + ownerAll > cap) throw rpcError("spend_cap_exceeded", "anonymous daily cap reached for this topic");
     }
-    const topicKey = `topic_spend:${today()}`;
-    const topicMonthKey = `topic_spend_month:${thisMonth()}`;
-    const topicSpent = this.kvGet<number>(topicKey) ?? 0;
-    const topicMonthSpent = this.kvGet<number>(topicMonthKey) ?? 0;
-    if (meta.policy.daily_cap_micros != null && topicSpent + topicCapDelta > meta.policy.daily_cap_micros) {
+    const topicSpent = this.topicSpend();
+    if (meta.policy.daily_cap_micros != null && topicSpent.today + topicCapDelta > meta.policy.daily_cap_micros) {
       throw rpcError("spend_cap_exceeded", "topic daily cap reached", { cap: "topic_daily" });
     }
-    if (meta.policy.monthly_cap_micros != null && topicMonthSpent + topicCapDelta > meta.policy.monthly_cap_micros) {
+    if (meta.policy.monthly_cap_micros != null && topicSpent.thisMonth + topicCapDelta > meta.policy.monthly_cap_micros) {
       throw rpcError("spend_cap_exceeded", "topic monthly cap reached", { cap: "topic_monthly" });
     }
     if (anonymous) this.bump(anonKey, ownerAll);
-    this.kvPut(topicKey, topicSpent + topicCapDelta);
-    this.kvPut(topicMonthKey, topicMonthSpent + topicCapDelta);
+    this.addTopicSpend(topicCapDelta);
     let trackedTokenSpend = 0;
     const batched = callerOwns && this.batchesPublish(ownerCost + publishPrice + retentionMicros);
     const rollback = () => {
       if (anonymous) this.bump(anonKey, -ownerAll);
-      this.bump(topicKey, -topicCapDelta);
-      this.bump(topicMonthKey, -topicCapDelta);
+      this.addTopicSpend(-topicCapDelta);
     };
     try {
 
@@ -1540,7 +1553,7 @@ export class TopicDO extends DurableObject<Env> {
     } catch (e) {
       return new Response((e as Error).message, { status: 403 });
     }
-    const paid = await this.spendOwnerCapped(cost, true);
+    const paid = await this.spendOwnerCapped(cost);
     if (paid !== "ok") {
       if (tracked) await this.refundTokenRead(params.caller, cost);
       const err = this.spendFailureError(paid, false, cost);
