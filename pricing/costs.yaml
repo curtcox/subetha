@@ -6,6 +6,11 @@
 # Cloudflare list prices used below (Workers Paid): requests $0.30/M, DO requests $0.15/M,
 # DO duration $12.50/M GB-s, Queues $0.40/M ops (write+read+delete = 3 ops), D1 writes $1.00/M rows,
 # D1 storage $0.75/GB-mo, R2 storage $0.015/GB-mo, R2 class A $4.50/M, KV reads $0.50/M.
+# DO SQLite rows written are $1.00/M, and so are D1's: every ledger entry is also copied to D1
+# (ledger_journal, 2 rows). The do_rows_written counts for publish, queued deliveries, api_request
+# and inbound_telegram were measured 2026-12-16 in workerd (cursor.rowsWritten): a lone publish 17
+# and its topic's alarm 1, a delivery's reserve and settle 15, a charge 6, a once-only charge 8.
+# Those SKUs take markup 0.28, the least that keeps min_margin of kept revenue, and no real floor.
 # "overhead" covers Stripe's share, Analytics Engine, logging, and support.
 
 version: 1
@@ -44,9 +49,9 @@ skus:
     description: Publish one message (≤ 4 KB) to a topic
     unit: message
     charge: action
-    components: { worker_request: 0.0000003, do_request: 0.00000015, do_duration: 0.0000002, analytics: 0.0000001, overhead: 0.00000075 }
-    floor_usd: 0.000003
-    ceiling_reason: &fixed "Covers fixed costs: the flat floor (and rounding up to whole µ$) pays for subetha.us's monthly fixed costs (pricing/fixed-costs.yaml). Plan: cut the floor once tally's top-up fee recovers them (TASKS.md ^fixed-costs)."
+    components: { worker_request: 0.0000003, do_request: 0.00000015, do_duration: 0.0000002, analytics: 0.0000001, overhead: 0.00000075, do_rows_written: 0.000018, d1_rows_written: 0.000002 }
+    markup: 0.28
+    floor_usd: 0.000000001
   deliver_live:
     description: Deliver to a live WebSocket / SSE / JSON-stream / poll subscriber
     unit: delivery
@@ -54,62 +59,62 @@ skus:
     charge: action
     components: { do_duration: 0.0000001, egress_overhead: 0.0000002 }
     floor_usd: 0.0000005
-    ceiling_reason: *fixed
+    ceiling_reason: &fixed "Covers fixed costs: the flat floor (and rounding up to whole µ$) pays for subetha.us's monthly fixed costs (pricing/fixed-costs.yaml). Plan: cut the floor once tally's top-up fee recovers them (TASKS.md ^fixed-costs)."
   deliver_push:
     description: Deliver via Web Push, APNs, or FCM
     unit: delivery
     transports: [webpush, apns, fcm]
     charge: action
-    components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000002, overhead: 0.0000003 }
-    floor_usd: 0.000002
-    ceiling_reason: *fixed
+    components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000002, overhead: 0.0000003, do_rows_written: 0.000015, d1_rows_written: 0.000004 }
+    markup: 0.28
+    floor_usd: 0.000000001
   deliver_webhook:
     description: Deliver to an HMAC-signed webhook
     unit: delivery
     transports: [webhook]
     charge: action
-    components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005 }
-    floor_usd: 0.000005
-    ceiling_reason: *fixed
+    components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005, do_rows_written: 0.000015, d1_rows_written: 0.000004 }
+    markup: 0.28
+    floor_usd: 0.000000001
   deliver_slack:
     description: Post to a bound Slack channel
     unit: delivery
     transports: [slack]
     charge: action
-    components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005 }
-    floor_usd: 0.000005
-    ceiling_reason: *fixed
+    components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005, do_rows_written: 0.000015, d1_rows_written: 0.000004 }
+    markup: 0.28
+    floor_usd: 0.000000001
   deliver_discord:
     description: Post to a Discord channel webhook
     unit: delivery
     transports: [discord]
     charge: action
-    components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005 }
-    floor_usd: 0.000005
-    ceiling_reason: *fixed
+    components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005, do_rows_written: 0.000015, d1_rows_written: 0.000004 }
+    markup: 0.28
+    floor_usd: 0.000000001
   deliver_telegram:
     description: Send a Telegram message via the Bot API
     unit: delivery
     transports: [telegram]
     charge: action
-    components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005 }
-    floor_usd: 0.000005
-    ceiling_reason: *fixed
+    components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005, do_rows_written: 0.000015, d1_rows_written: 0.000004 }
+    markup: 0.28
+    floor_usd: 0.000000001
   inbound_telegram:
     description: Receive an inbound Telegram Bot webhook message
     unit: message
     charge: action
-    components: { worker_request: 0.0000003, d1_read: 0.000001, cpu: 0.0000003, overhead: 0.0000005 }
-    floor_usd: 0.000005
-    ceiling_reason: *fixed
+    components: { worker_request: 0.0000003, d1_read: 0.000001, cpu: 0.0000003, overhead: 0.0000005, do_rows_written: 0.000008, d1_rows_written: 0.000002 }
+    markup: 0.28
+    floor_usd: 0.000000001
   deliver_matrix:
     description: Send a message to a Matrix room (Client-Server API v3)
     unit: delivery
     transports: [matrix]
     charge: action
-    components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005 }
-    floor_usd: 0.000005
-    ceiling_reason: *fixed
+    components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005, do_rows_written: 0.000015, d1_rows_written: 0.000004 }
+    markup: 0.28
+    floor_usd: 0.000000001
   deliver_mqtt:
     description: Publish to an MQTT broker via the hosted MQTT gateway
     unit: delivery
@@ -235,23 +240,23 @@ skus:
     unit: delivery
     transports: [topic]
     charge: action
-    components: { queue_ops: 0.0000012, worker_request: 0.0000003, do_request: 0.00000015, do_duration: 0.0000002, cpu: 0.0000003, overhead: 0.0000005 }
-    floor_usd: 0.000005
-    ceiling_reason: *fixed
+    components: { queue_ops: 0.0000012, worker_request: 0.0000003, do_request: 0.00000015, do_duration: 0.0000002, cpu: 0.0000003, overhead: 0.0000005, do_rows_written: 0.000015, d1_rows_written: 0.000004 }
+    markup: 0.28
+    floor_usd: 0.000000001
   # Low-volume control-plane, billing, export, ack, and discovery routes (/v1/account, /v1/tokens,
   # /v1/topics, /v1/endpoints, /v1/subscriptions, /v1/devices, /v1/traces, /v1/ack, DELETE /v1/keys,
   # /v1/push/credentials, /v1/ingest-sources, /v1/balance, /v1/ledger, /v1/usage, /v1/audit,
   # /v1/payments, /v1/export, /v1/health, /v1/prices, /v1/status, /v1/config, /.well-known/*) cost
-  # ~0.3-1.3 µ$ (Worker + D1), whereas per-call AccountDO.charge metering writes ~14 SQLite/journal
-  # rows (~14 µ$, see workers/api/src/rent-period.ts) — 10-40x the marginal cost. Per PRINCIPLES.md
+  # ~0.3-1.3 µ$ (Worker + D1), whereas per-call AccountDO.charge metering writes ~8 SQLite/journal
+  # rows (~8 µ$, measured 2026-12-16) — 6-25x the marginal cost. Per PRINCIPLES.md
   # §4.1.2 they are folded into SKU `overhead` (bounded by RL_AUTH/RL_ANON and reconciled monthly).
   api_request:
     description: Metered API call (poll, dry-run, download, whoami, key lookup/upload, chat API)
     unit: request
     charge: action
-    components: { worker_request: 0.0000003, kv_read: 0.0000005, overhead: 0.0000002 }
-    floor_usd: 0.000001
-    ceiling_reason: *fixed
+    components: { worker_request: 0.0000003, kv_read: 0.0000005, overhead: 0.0000002, do_rows_written: 0.000006, d1_rows_written: 0.000002 }
+    markup: 0.28
+    floor_usd: 0.000000001
   attachment_upload:
     description: Upload one attachment (≤ 15 MB) to R2
     unit: upload

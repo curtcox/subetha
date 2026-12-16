@@ -3,7 +3,7 @@ import { enrollDevice } from "./dba.ts";
 import { describe, expect, it } from "vitest";
 import { enrollmentProof, signRequest } from "@subetha/sdk";
 import { generateDeviceKey, utf8 } from "@subetha/sdk/protocol";
-import { auth, BASE, bootstrap, publish } from "./helpers.ts";
+import { auth, BASE, bootstrap, publish, price } from "./helpers.ts";
 
 describe("account and topic policies", () => {
   it("enforces account monthly_cap_micros on publishes", async () => {
@@ -11,14 +11,13 @@ describe("account and topic policies", () => {
     const patch = await SELF.fetch(`${BASE}/v1/account`, {
       method: "PATCH",
       headers: auth(a.token),
-      body: JSON.stringify({ monthly_cap_micros: 10 }),
+      body: JSON.stringify({ monthly_cap_micros: price("publish") + 4 }),
     });
     expect(patch.status).toBe(200);
     const acct = (await (await SELF.fetch(`${BASE}/v1/account`, { headers: auth(a.token) })).json()) as { monthly_cap_micros: number | null };
-    expect(acct.monthly_cap_micros).toBe(10);
+    expect(acct.monthly_cap_micros).toBe(price("publish") + 4);
 
-    // First publish costs ~5 µ$ (publish) + retention lease (<= 10 µ$ clamped by monthly cap).
-    // With a 10 µ$ monthly cap, a burst of publishes hits spend_cap_exceeded (account_monthly).
+    // The first publish fits under the cap with room for a clamped retention lease; a burst of publishes hits spend_cap_exceeded (account_monthly).
     const r1 = await publish("@mcap/a", "one", auth(a.token));
     expect(r1.status).toBe(200);
     const r2 = await publish("@mcap/a", "two", auth(a.token));

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { accountStub } from "../src/durable/account.ts";
 import type { Env } from "../src/types.ts";
 import { testTally } from "./fake-tally.ts";
-import { auth, balance, BASE, bootstrap, publish } from "./helpers.ts";
+import { auth, balance, BASE, bootstrap, publish, price } from "./helpers.ts";
 
 const e = env as unknown as Env;
 const topicOf = (t: string) => e.TOPIC.get(e.TOPIC.idFromName(t));
@@ -24,30 +24,30 @@ describe("batched publishes", () => {
     expect((await publish(t, "one", auth(a.token))).status).toBe(200);
     expect(await kinds(a.account_id)).toEqual({ pubs: 1, leases: 0 });
     await flush(t);
-    const price = start - (await balance(a.token));
-    expect(price).toBeGreaterThan(0);
+    const each = start - (await balance(a.token));
+    expect(each).toBe(price("publish"));
 
     for (let i = 0; i < 10; i++) {
       const r = await publish(t, `m${i}`, auth(a.token));
       expect(r.status).toBe(200);
-      expect(Number(r.headers.get("x-cost-micros"))).toBe(price);
+      expect(Number(r.headers.get("x-cost-micros"))).toBe(each);
     }
     expect(await kinds(a.account_id)).toEqual({ pubs: 4, leases: 1 });
     await flush(t);
     const spent = start - (await balance(a.token));
     // Retention is metered in nano-dollars, so it may add a whole µ$ on top of the publishes.
-    expect(spent).toBeGreaterThanOrEqual(11 * price);
-    expect(spent).toBeLessThanOrEqual(11 * price + 1);
+    expect(spent).toBeGreaterThanOrEqual(11 * each);
+    expect(spent).toBeLessThanOrEqual(11 * each + 1);
     const back = (await entries(a.account_id)).find((x) => x.kind === "lease_return")!;
-    expect(back.meta).toBe(`pub=${7 * price} n=7 topic=${t}`);
+    expect(back.meta).toBe(`pub=${7 * each} n=7 topic=${t}`);
     const u = (await (await SELF.fetch(`${BASE}/v1/usage?days=1`, { headers: auth(a.token) })).json()) as { totals: Record<string, number>; pending_micros: number };
-    expect(u.totals.publish).toBe(11 * price);
+    expect(u.totals.publish).toBe(11 * each);
     expect(u.pending_micros).toBe(0);
   });
 
   it("never spends more than the account has, and says the balance is short", async () => {
     const a = await bootstrap("batch2", 1), t = "@batch2/x";
-    testTally.setHold(`local_${a.account_id}`, 50);
+    testTally.setHold(`local_${a.account_id}`, 8 * price("publish"));
     const start = await balance(a.token);
     let ok = 0, refused: Response | null = null;
     for (let i = 0; i < 20 && !refused; i++) { const r = await publish(t, `m${i}`, auth(a.token)); if (r.status === 200) ok++; else refused = r; }
@@ -57,16 +57,16 @@ describe("batched publishes", () => {
     const left = await balance(a.token);
     expect(left).toBeGreaterThanOrEqual(0);
     expect(ok).toBeGreaterThan(1);
-    expect(ok).toBe(Math.floor((start - left) / 6));
+    expect(ok).toBe(Math.floor((start - left) / price("publish")));
   });
 
   it("holds a capped token to its cap across batched publishes", async () => {
     const a = await bootstrap("batch3", 1), t = "@batch3/x";
-    const made = await SELF.fetch(`${BASE}/v1/tokens`, { method: "POST", headers: { ...auth(a.token), "content-type": "application/json" }, body: JSON.stringify({ name: "capped", scopes: ["publish"], daily_cap_usd: 0.00004 }) });
+    const made = await SELF.fetch(`${BASE}/v1/tokens`, { method: "POST", headers: { ...auth(a.token), "content-type": "application/json" }, body: JSON.stringify({ name: "capped", scopes: ["publish"], daily_cap_usd: (6 * price("publish") + 4) / 1e6 }) });
     const token = ((await made.json()) as { token: string }).token;
     const codes: number[] = [];
     for (let i = 0; i < 10; i++) codes.push((await publish(t, `m${i}`, auth(token))).status);
-    expect(codes.filter((c) => c === 200).length).toBe(5); // each counts 6 µ$, plus 1 for retention, against 40
+    expect(codes.filter((c) => c === 200).length).toBe(5); // each counts 1 µ$ of retention too, so a sixth goes over
     expect(codes.at(-1)).not.toBe(200);
   });
 

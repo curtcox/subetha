@@ -1,7 +1,12 @@
 import { env, SELF } from "cloudflare:test";
+import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
+import prices from "@subetha/pricing/prices.json";
 import { base64urlEncode, utf8 } from "@subetha/sdk/protocol";
 
 export const BASE = "https://subetha.test";
+
+/** A SKU's standard price in µ$, so caps in tests follow the price list. */
+export const price = (sku: string) => actionPriceMicros(prices as unknown as PriceTable, sku);
 
 export async function bootstrap(handle: string, creditUsd = 1): Promise<{ account_id: string; token: string; handle: string }> {
   const r = await SELF.fetch(`${BASE}/v1/dev/bootstrap`, { method: "POST", body: JSON.stringify({ secret: "test-secret", handle, credit_usd: creditUsd }) });

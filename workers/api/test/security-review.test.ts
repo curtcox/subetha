@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { accountStub } from "../src/durable/account.ts";
 import type { Env } from "../src/types.ts";
 import { testTally } from "./fake-tally.ts";
-import { auth, BASE, bootstrap, publish } from "./helpers.ts";
+import { auth, BASE, bootstrap, publish, price } from "./helpers.ts";
 
 const E = env as unknown as Env;
 const json = (r: Response) => r.json() as Promise<Record<string, unknown>>;
@@ -25,9 +25,9 @@ describe("security review", () => {
   it("counts queued deliveries against the anonymous daily cap", async () => {
     const a = await bootstrap("anoncap", 5);
     await publish("@anoncap/x", "init", auth(a.token));
-    await put(a.token, "@anoncap/x", { public_publish: true, anon_daily_cap_micros: 25 });
+    await put(a.token, "@anoncap/x", { public_publish: true, anon_daily_cap_micros: price("publish") + price("deliver_webhook") + 9 });
     await webhookSub(a.token, "@anoncap/x");
-    // publish 6 + webhook 10 + retention 1 = 17 µ$ per anonymous publish.
+    // A publish, a webhook and 1 µ$ of retention per anonymous publish: one fits.
     expect((await publish("@anoncap/x", "1")).status).toBe(200);
     const second = await publish("@anoncap/x", "2");
     expect(second.status).toBe(403);
@@ -37,21 +37,21 @@ describe("security review", () => {
   it("does not let concurrent publishes overrun the topic daily cap", async () => {
     const a = await bootstrap("race", 5);
     await publish("@race/x", "init", auth(a.token));
-    await put(a.token, "@race/x", { daily_cap_micros: 30 });
+    await put(a.token, "@race/x", { daily_cap_micros: 5 * price("deliver_webhook") });
     await webhookSub(a.token, "@race/x");
     const rs = await Promise.all(Array.from({ length: 10 }, (_, i) => publish("@race/x", `m${i}`, auth(a.token))));
     const ok = rs.filter((r) => r.status === 200).length;
     expect(ok).toBeGreaterThan(0);
-    expect(ok).toBeLessThanOrEqual(3); // 10 µ$ of queued delivery each
+    expect(ok).toBeLessThanOrEqual(3); // a queued delivery each
   });
 
   it("applies token spend caps to reads", async () => {
     const a = await bootstrap("readcap", 5);
     await publish("@readcap/x", "one", auth(a.token));
-    const t = await json(await SELF.fetch(`${BASE}/v1/tokens`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ scopes: ["subscribe:@readcap/x"], daily_cap_usd: 0.00001 }) }));
+    const t = await json(await SELF.fetch(`${BASE}/v1/tokens`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ scopes: ["subscribe:@readcap/x"], daily_cap_usd: (2 * (price("api_request") + price("deliver_live"))) / 1e6 }) }));
     const statuses: number[] = [];
     for (let i = 0; i < 5; i++) statuses.push((await SELF.fetch(`${BASE}/@readcap/x/json?poll=1&since=all`, { headers: auth(t.token as string) })).status);
-    // 3 µ$ per request + 2 µ$ per message: two polls fit in 10 µ$.
+    // Each poll is a request and one message: two fit.
     expect(statuses.slice(0, 2)).toEqual([200, 200]);
     expect(statuses.slice(2).every((s) => s === 403)).toBe(true);
     const stream = await SELF.fetch(`${BASE}/@readcap/x/json?since=all`, { headers: auth(t.token as string) });

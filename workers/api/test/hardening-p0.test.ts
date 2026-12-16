@@ -5,7 +5,7 @@ import { checkProviderDivergence, CIRCUIT_KEY, meterRent } from "../src/cron.ts"
 import { accountStub } from "../src/durable/account.ts";
 import { topicStub } from "../src/durable/topic.ts";
 import type { Env } from "../src/types.ts";
-import { auth, BASE, bootstrap, publish } from "./helpers.ts";
+import { auth, BASE, bootstrap, publish, price } from "./helpers.ts";
 
 const E = env as unknown as Env;
 
@@ -161,11 +161,11 @@ describe("P0 security, billing, and durability regressions", () => {
     const fileCount = await E.DB.prepare("SELECT COUNT(*) AS n FROM files WHERE topic = '@capowner/box'").first<{ n: number }>();
     expect(fileCount?.n).toBe(0);
 
-    // Set a tiny topic daily cap (10 µ$): 2nd publish (total 12+ µ$) must be rejected even with 0 subscribers.
+    // Set a tiny topic daily cap (one publish and a little): the 2nd publish must be rejected even with 0 subscribers.
     await SELF.fetch(`${BASE}/v1/topics/@capowner/capped`, {
       method: "PUT",
       headers: auth(a.token),
-      body: JSON.stringify({ policy: { daily_cap_micros: 10 } }),
+      body: JSON.stringify({ policy: { daily_cap_micros: price("publish") + 4 } }),
     });
     expect((await publish("@capowner/capped", "one", auth(a.token))).status).toBe(200);
     const second = await publish("@capowner/capped", "two", auth(a.token));

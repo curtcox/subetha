@@ -2,7 +2,7 @@ import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { deviceKeyFromSeed, hexDecode, signEnvelope, ulid } from "@subetha/sdk/protocol";
 import { testTally } from "./fake-tally.ts";
-import { auth, balance, BASE, bootstrap, clerkJwt, publish, readUntil } from "./helpers.ts";
+import { auth, balance, BASE, bootstrap, clerkJwt, publish, readUntil, price } from "./helpers.ts";
 
 describe("ntfy-compatible publish and poll", () => {
   it("publishes with headers and polls it back; balance is debited", async () => {
@@ -119,7 +119,7 @@ describe("payment and authorization", () => {
 
   it("enforces token scopes and daily spend caps", async () => {
     const a = await bootstrap("hank", 5);
-    const mk = await SELF.fetch(`${BASE}/v1/tokens`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ name: "door", scopes: ["publish:@hank/door"], daily_cap_usd: 0.00001 }) });
+    const mk = await SELF.fetch(`${BASE}/v1/tokens`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ name: "door", scopes: ["publish:@hank/door"], daily_cap_usd: (price("publish") + 4) / 1e6 }) });
     expect(mk.status).toBe(201);
     const { token } = (await mk.json()) as { token: string };
     expect((await publish("@hank/other", "x", auth(token))).status).toBe(403);

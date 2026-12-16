@@ -35,26 +35,28 @@
       "unit": "message",
       "charge": "action",
       "transports": [],
-      "cost_nanos": 1500,
+      "cost_nanos": 21500,
       "components_nanos": {
         "worker_request": 300,
         "do_request": 150,
         "do_duration": 200,
         "analytics": 100,
-        "overhead": 750
+        "overhead": 750,
+        "do_rows_written": 18000,
+        "d1_rows_written": 2000
       },
       "price_nanos": {
-        "standard": 6000,
-        "bulk": 6000,
-        "volume": 6000
+        "standard": 28000,
+        "bulk": 28000,
+        "volume": 28000
       },
       "margin": {
-        "standard": 0.7283,
-        "bulk": 0.7283,
-        "volume": 0.7283
+        "standard": 0.1654,
+        "bulk": 0.1654,
+        "volume": 0.1654
       },
-      "markup": 1,
-      "floor_nanos": 3000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "deliver_live": {
       "description": "Deliver to a live WebSocket / SSE / JSON-stream / poll subscriber",
@@ -92,25 +94,27 @@
         "apns",
         "fcm"
       ],
-      "cost_nanos": 2000,
+      "cost_nanos": 21000,
       "components_nanos": {
         "queue_ops": 1200,
         "worker_request": 300,
         "cpu": 200,
-        "overhead": 300
+        "overhead": 300,
+        "do_rows_written": 15000,
+        "d1_rows_written": 4000
       },
       "price_nanos": {
-        "standard": 6000,
-        "bulk": 6000,
-        "volume": 5000
+        "standard": 27000,
+        "bulk": 27000,
+        "volume": 27000
       },
       "margin": {
-        "standard": 0.6377,
-        "bulk": 0.6377,
-        "volume": 0.5652
+        "standard": 0.1546,
+        "bulk": 0.1546,
+        "volume": 0.1546
       },
-      "markup": 1,
-      "floor_nanos": 2000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "deliver_webhook": {
       "description": "Deliver to an HMAC-signed webhook",
@@ -119,25 +123,27 @@
       "transports": [
         "webhook"
       ],
-      "cost_nanos": 2300,
+      "cost_nanos": 21300,
       "components_nanos": {
         "queue_ops": 1200,
         "worker_request": 300,
         "cpu": 300,
-        "overhead": 500
+        "overhead": 500,
+        "do_rows_written": 15000,
+        "d1_rows_written": 4000
       },
       "price_nanos": {
-        "standard": 10000,
-        "bulk": 10000,
-        "volume": 9000
+        "standard": 28000,
+        "bulk": 28000,
+        "volume": 28000
       },
       "margin": {
-        "standard": 0.75,
-        "bulk": 0.75,
-        "volume": 0.7222
+        "standard": 0.1731,
+        "bulk": 0.1731,
+        "volume": 0.1731
       },
-      "markup": 1,
-      "floor_nanos": 5000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "deliver_slack": {
       "description": "Post to a bound Slack channel",
@@ -146,25 +152,27 @@
       "transports": [
         "slack"
       ],
-      "cost_nanos": 2300,
+      "cost_nanos": 21300,
       "components_nanos": {
         "queue_ops": 1200,
         "worker_request": 300,
         "cpu": 300,
-        "overhead": 500
+        "overhead": 500,
+        "do_rows_written": 15000,
+        "d1_rows_written": 4000
       },
       "price_nanos": {
-        "standard": 10000,
-        "bulk": 10000,
-        "volume": 9000
+        "standard": 28000,
+        "bulk": 28000,
+        "volume": 28000
       },
       "margin": {
-        "standard": 0.75,
-        "bulk": 0.75,
-        "volume": 0.7222
+        "standard": 0.1731,
+        "bulk": 0.1731,
+        "volume": 0.1731
       },
-      "markup": 1,
-      "floor_nanos": 5000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "deliver_discord": {
       "description": "Post to a Discord channel webhook",
@@ -173,25 +181,27 @@
       "transports": [
         "discord"
       ],
-      "cost_nanos": 2300,
+      "cost_nanos": 21300,
       "components_nanos": {
         "queue_ops": 1200,
         "worker_request": 300,
         "cpu": 300,
-        "overhead": 500
+        "overhead": 500,
+        "do_rows_written": 15000,
+        "d1_rows_written": 4000
       },
       "price_nanos": {
-        "standard": 10000,
-        "bulk": 10000,
-        "volume": 9000
+        "standard": 28000,
+        "bulk": 28000,
+        "volume": 28000
       },
       "margin": {
-        "standard": 0.75,
-        "bulk": 0.75,
-        "volume": 0.7222
+        "standard": 0.1731,
+        "bulk": 0.1731,
+        "volume": 0.1731
       },
-      "markup": 1,
-      "floor_nanos": 5000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "deliver_telegram": {
       "description": "Send a Telegram message via the Bot API",
@@ -200,50 +210,54 @@
       "transports": [
         "telegram"
       ],
-      "cost_nanos": 2300,
+      "cost_nanos": 21300,
       "components_nanos": {
         "queue_ops": 1200,
         "worker_request": 300,
         "cpu": 300,
-        "overhead": 500
+        "overhead": 500,
+        "do_rows_written": 15000,
+        "d1_rows_written": 4000
       },
       "price_nanos": {
-        "standard": 10000,
-        "bulk": 10000,
-        "volume": 9000
+        "standard": 28000,
+        "bulk": 28000,
+        "volume": 28000
       },
       "margin": {
-        "standard": 0.75,
-        "bulk": 0.75,
-        "volume": 0.7222
+        "standard": 0.1731,
+        "bulk": 0.1731,
+        "volume": 0.1731
       },
-      "markup": 1,
-      "floor_nanos": 5000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "inbound_telegram": {
       "description": "Receive an inbound Telegram Bot webhook message",
       "unit": "message",
       "charge": "action",
       "transports": [],
-      "cost_nanos": 2100,
+      "cost_nanos": 12100,
       "components_nanos": {
         "worker_request": 300,
         "d1_read": 1000,
         "cpu": 300,
-        "overhead": 500
+        "overhead": 500,
+        "do_rows_written": 8000,
+        "d1_rows_written": 2000
       },
       "price_nanos": {
-        "standard": 10000,
-        "bulk": 9000,
-        "volume": 9000
+        "standard": 16000,
+        "bulk": 16000,
+        "volume": 16000
       },
       "margin": {
-        "standard": 0.7717,
-        "bulk": 0.7464,
-        "volume": 0.7464
+        "standard": 0.178,
+        "bulk": 0.178,
+        "volume": 0.178
       },
-      "markup": 1,
-      "floor_nanos": 5000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "deliver_matrix": {
       "description": "Send a message to a Matrix room (Client-Server API v3)",
@@ -252,25 +266,27 @@
       "transports": [
         "matrix"
       ],
-      "cost_nanos": 2300,
+      "cost_nanos": 21300,
       "components_nanos": {
         "queue_ops": 1200,
         "worker_request": 300,
         "cpu": 300,
-        "overhead": 500
+        "overhead": 500,
+        "do_rows_written": 15000,
+        "d1_rows_written": 4000
       },
       "price_nanos": {
-        "standard": 10000,
-        "bulk": 10000,
-        "volume": 9000
+        "standard": 28000,
+        "bulk": 28000,
+        "volume": 28000
       },
       "margin": {
-        "standard": 0.75,
-        "bulk": 0.75,
-        "volume": 0.7222
+        "standard": 0.1731,
+        "bulk": 0.1731,
+        "volume": 0.1731
       },
-      "markup": 1,
-      "floor_nanos": 5000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "deliver_mqtt": {
       "description": "Publish to an MQTT broker via the hosted MQTT gateway",
@@ -659,51 +675,55 @@
       "transports": [
         "topic"
       ],
-      "cost_nanos": 2650,
+      "cost_nanos": 21650,
       "components_nanos": {
         "queue_ops": 1200,
         "worker_request": 300,
         "do_request": 150,
         "do_duration": 200,
         "cpu": 300,
-        "overhead": 500
+        "overhead": 500,
+        "do_rows_written": 15000,
+        "d1_rows_written": 4000
       },
       "price_nanos": {
-        "standard": 11000,
-        "bulk": 10000,
-        "volume": 9000
+        "standard": 28000,
+        "bulk": 28000,
+        "volume": 28000
       },
       "margin": {
-        "standard": 0.7381,
-        "bulk": 0.712,
-        "volume": 0.68
+        "standard": 0.1595,
+        "bulk": 0.1595,
+        "volume": 0.1595
       },
-      "markup": 1,
-      "floor_nanos": 5000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "api_request": {
       "description": "Metered API call (poll, dry-run, download, whoami, key lookup/upload, chat API)",
       "unit": "request",
       "charge": "action",
       "transports": [],
-      "cost_nanos": 1000,
+      "cost_nanos": 9000,
       "components_nanos": {
         "worker_request": 300,
         "kv_read": 500,
-        "overhead": 200
+        "overhead": 200,
+        "do_rows_written": 6000,
+        "d1_rows_written": 2000
       },
       "price_nanos": {
-        "standard": 3000,
-        "bulk": 3000,
-        "volume": 3000
+        "standard": 12000,
+        "bulk": 12000,
+        "volume": 12000
       },
       "margin": {
-        "standard": 0.6377,
-        "bulk": 0.6377,
-        "volume": 0.6377
+        "standard": 0.1848,
+        "bulk": 0.1848,
+        "volume": 0.1848
       },
-      "markup": 1,
-      "floor_nanos": 1000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "attachment_upload": {
       "description": "Upload one attachment (≤ 15 MB) to R2",

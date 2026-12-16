@@ -1,7 +1,7 @@
 import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/types.ts";
-import { auth, BASE, bootstrap, clerkJwt, publish } from "./helpers.ts";
+import { auth, BASE, bootstrap, clerkJwt, publish, price } from "./helpers.ts";
 
 const E = env as unknown as Env;
 const rpc = (authz: string | null, method: string, params: Record<string, unknown> = {}) =>
@@ -45,7 +45,7 @@ describe("OAuth access tokens (MCP)", () => {
   it("caps each OAuth client's daily spend, and the owner can turn OAuth off", async () => {
     const a = await linked("oauthcap", "user_oauthcap");
     const patch = (body: unknown) => SELF.fetch(`${BASE}/v1/account`, { method: "PATCH", headers: auth(a.token, { "content-type": "application/json" }), body: JSON.stringify(body) });
-    expect((await patch({ oauth_daily_cap_micros: 10 })).status).toBe(200);
+    expect((await patch({ oauth_daily_cap_micros: price("publish") + 4 })).status).toBe(200);
     const at = await accessToken("user_oauthcap");
     expect((await publish("@oauthcap/a", "1", auth(at))).status).toBe(200);
     let last: Response | null = null;

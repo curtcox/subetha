@@ -3,7 +3,7 @@
 import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { DBA_ISSUER, dbaConnector, dbaDevice, linkDba } from "./dba.ts";
-import { auth, BASE, bootstrap, expectConforms, publish } from "./helpers.ts";
+import { auth, BASE, bootstrap, expectConforms, publish, price } from "./helpers.ts";
 
 const E = env as unknown as { DB: D1Database };
 type ToolResult = { isError: boolean; structuredContent?: Record<string, unknown>; content: { text: string }[] };
@@ -128,7 +128,7 @@ describe("devicebasedauth.org connector tokens", () => {
     const a = await bootstrap("conncap", 1);
     const dbaAccount = await linkDba(a.account_id);
     const patch = (body: unknown) => SELF.fetch(`${BASE}/v1/account`, { method: "PATCH", headers: auth(a.token, { "content-type": "application/json" }), body: JSON.stringify(body) });
-    expect((await patch({ oauth_daily_cap_micros: 10 })).status).toBe(200);
+    expect((await patch({ oauth_daily_cap_micros: price("publish") + 4 })).status).toBe(200);
     const capped = await dbaConnector(dbaAccount);
     let last: ToolResult | null = null;
     for (let i = 0; i < 6; i++) {
@@ -141,7 +141,7 @@ describe("devicebasedauth.org connector tokens", () => {
     expect((await tool((await dbaConnector(dbaAccount)).token, "publish", { topic: "@conncap/a", message: "other" })).isError).toBe(false);
 
     expect((await patch({ oauth_daily_cap_micros: null })).status).toBe(200);
-    const monthly = await dbaConnector(dbaAccount, { grants: [{ actions: ["subetha:publish"], limits: { spend_usd_per_month: 0.00001 } }] });
+    const monthly = await dbaConnector(dbaAccount, { grants: [{ actions: ["subetha:publish"], limits: { spend_usd_per_month: (price("publish") + 4) / 1e6 } }] });
     let over: ToolResult | null = null;
     for (let i = 0; i < 6; i++) {
       over = await tool(monthly.token, "publish", { topic: "@conncap/a", message: `${i}` });

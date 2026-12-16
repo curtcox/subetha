@@ -1,6 +1,6 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { auth, BASE, bootstrap, publish } from "./helpers.ts";
+import { auth, BASE, bootstrap, publish, price } from "./helpers.ts";
 
 const json = (r: Response) => r.json() as Promise<Record<string, unknown>>;
 const post = (token: string | null, body: unknown, headers: Record<string, string> = {}) =>
@@ -31,8 +31,8 @@ describe("review regressions", () => {
     await publish("@capped/x", "init", auth(a.token));
     const ep = await json(await SELF.fetch(`${BASE}/v1/endpoints`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ kind: "webhook", address: "https://hooks.example.com/c" }) }));
     await SELF.fetch(`${BASE}/v1/subscriptions`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ topic: "@capped/x", endpoint_id: ep.id }) });
-    const t = await json(await SELF.fetch(`${BASE}/v1/tokens`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ scopes: ["publish:@capped/x"], daily_cap_usd: 0.00002 }) }));
-    expect((await publish("@capped/x", "1", auth(t.token as string))).status).toBe(200); // 6 + 10 µ$
+    const t = await json(await SELF.fetch(`${BASE}/v1/tokens`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ scopes: ["publish:@capped/x"], daily_cap_usd: (price("publish") + price("deliver_webhook") + 4) / 1e6 }) }));
+    expect((await publish("@capped/x", "1", auth(t.token as string))).status).toBe(200); // a publish and a webhook
     const second = await publish("@capped/x", "2", auth(t.token as string));
     expect(second.status).toBe(403);
     expect((await json(second)).error).toBe("spend_cap_exceeded");

@@ -85,9 +85,18 @@ describe("invariants reject bad configs", () => {
 
 describe("runtime helpers", () => {
   it("prices actions in µ$", () => {
-    expect(actionPriceMicros(committed, "publish")).toBe(6);
+    expect(actionPriceMicros(committed, "publish")).toBe(committed.skus.publish!.price_nanos.standard! / 1000);
     expect(actionPriceMicros(committed, "deliver_sms_us", "standard", 3)).toBe(3 * committed.skus.deliver_sms_us!.price_nanos.standard! / 1000);
     expect(() => actionPriceMicros(committed, "nope")).toThrow();
+  });
+  it("prices every publish, queued delivery and API call above its measured ledger writes", () => {
+    const rows = (id: string) => (costs.skus[id]!.components.do_rows_written ?? 0) + (costs.skus[id]!.components.d1_rows_written ?? 0);
+    const queued = ["deliver_push", "deliver_webhook", "deliver_slack", "deliver_discord", "deliver_telegram", "deliver_matrix", "deliver_topic"];
+    for (const id of queued) expect(Math.round(rows(id) * 1e6), id).toBe(19);
+    for (const id of ["publish", "api_request", "inbound_telegram", ...queued]) {
+      const s = committed.skus[id]!;
+      for (const m of Object.values(s.margin)) { expect(m, id).toBeGreaterThanOrEqual(0.15); expect(m, id).toBeLessThan(0.2); }
+    }
   });
   it("accrues rent in nanos", () => expect(rentNanos(committed, "retention_message_day", 10)).toBe(1000));
   it("splits top-ups", () => {
@@ -137,9 +146,9 @@ describe("margin ceiling warnings (PRINCIPLES.md §4.2.2)", () => {
     for (const s of Object.values(costs.skus)) if (s.ceiling_reason) expect(s.ceiling_reason).toMatch(/Plan: /);
 
     const undocumented = clone();
-    delete undocumented.skus.publish!.ceiling_reason;
+    delete undocumented.skus.deliver_live!.ceiling_reason;
     const warnings = ceilingWarnings(committed, undocumented);
-    expect(warnings.map((w) => `${w.sku}@${w.tier}`)).toEqual(committed.tiers.map((t) => `publish@${t.id}`));
+    expect(warnings.map((w) => `${w.sku}@${w.tier}`)).toEqual(committed.tiers.map((t) => `deliver_live@${t.id}`));
   });
 });
 

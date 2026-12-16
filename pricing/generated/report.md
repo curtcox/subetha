@@ -6,15 +6,15 @@ Generated from `pricing/costs.yaml`. Every SKU at every tier must have a margin 
 
 | SKU | Unit | Cost | Price (standard) | Price (bulk) | Price (volume) | Margin (standard) | Margin (bulk) | Margin (volume) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| `publish` | message | $0.0000015 | $0.000006 | $0.000006 | $0.000006 | 72.8% | 72.8% | 72.8% |
+| `publish` | message | $0.0000215 | $0.000028 | $0.000028 | $0.000028 | 16.5% | 16.5% | 16.5% |
 | `deliver_live` | delivery | $0.0000003 | $0.000002 | $0.000002 | $0.000001 | 83.7% | 83.7% | 67.4% |
-| `deliver_push` | delivery | $0.000002 | $0.000006 | $0.000006 | $0.000005 | 63.8% | 63.8% | 56.5% |
-| `deliver_webhook` | delivery | $0.0000023 | $0.00001 | $0.00001 | $0.000009 | 75.0% | 75.0% | 72.2% |
-| `deliver_slack` | delivery | $0.0000023 | $0.00001 | $0.00001 | $0.000009 | 75.0% | 75.0% | 72.2% |
-| `deliver_discord` | delivery | $0.0000023 | $0.00001 | $0.00001 | $0.000009 | 75.0% | 75.0% | 72.2% |
-| `deliver_telegram` | delivery | $0.0000023 | $0.00001 | $0.00001 | $0.000009 | 75.0% | 75.0% | 72.2% |
-| `inbound_telegram` | message | $0.0000021 | $0.00001 | $0.000009 | $0.000009 | 77.2% | 74.6% | 74.6% |
-| `deliver_matrix` | delivery | $0.0000023 | $0.00001 | $0.00001 | $0.000009 | 75.0% | 75.0% | 72.2% |
+| `deliver_push` | delivery | $0.000021 | $0.000027 | $0.000027 | $0.000027 | 15.5% | 15.5% | 15.5% |
+| `deliver_webhook` | delivery | $0.0000213 | $0.000028 | $0.000028 | $0.000028 | 17.3% | 17.3% | 17.3% |
+| `deliver_slack` | delivery | $0.0000213 | $0.000028 | $0.000028 | $0.000028 | 17.3% | 17.3% | 17.3% |
+| `deliver_discord` | delivery | $0.0000213 | $0.000028 | $0.000028 | $0.000028 | 17.3% | 17.3% | 17.3% |
+| `deliver_telegram` | delivery | $0.0000213 | $0.000028 | $0.000028 | $0.000028 | 17.3% | 17.3% | 17.3% |
+| `inbound_telegram` | message | $0.0000121 | $0.000016 | $0.000016 | $0.000016 | 17.8% | 17.8% | 17.8% |
+| `deliver_matrix` | delivery | $0.0000213 | $0.000028 | $0.000028 | $0.000028 | 17.3% | 17.3% | 17.3% |
 | `deliver_mqtt` | delivery | $0.0000082 | $0.000027 | $0.000025 | $0.000023 | 67.0% | 64.3% | 61.3% |
 | `deliver_mcp` | delivery | $0.00000085 | $0.000007 | $0.000007 | $0.000007 | 86.8% | 86.8% | 86.8% |
 | `deliver_email` | email | $0.0001212 | $0.000443 | $0.000413 | $0.000382 | 70.3% | 68.1% | 65.5% |
@@ -30,8 +30,8 @@ Generated from `pricing/costs.yaml`. Every SKU at every tier must have a margin 
 | `inbound_whatsapp` | message | $0.005302 | $0.007923 | $0.007393 | $0.006863 | 27.3% | 22.1% | 16.0% |
 | `deliver_lxmf` | delivery | $0.0000152 | $0.000051 | $0.000047 | $0.000043 | 67.6% | 64.8% | 61.6% |
 | `deliver_meshtastic` | delivery | $0.0000152 | $0.000051 | $0.000047 | $0.000043 | 67.6% | 64.8% | 61.6% |
-| `deliver_topic` | delivery | $0.00000265 | $0.000011 | $0.00001 | $0.000009 | 73.8% | 71.2% | 68.0% |
-| `api_request` | request | $0.000001 | $0.000003 | $0.000003 | $0.000003 | 63.8% | 63.8% | 63.8% |
+| `deliver_topic` | delivery | $0.00002165 | $0.000028 | $0.000028 | $0.000028 | 16.0% | 16.0% | 16.0% |
+| `api_request` | request | $0.000009 | $0.000012 | $0.000012 | $0.000012 | 18.5% | 18.5% | 18.5% |
 | `attachment_upload` | upload | $0.0000068 | $0.000017 | $0.000015 | $0.000014 | 56.5% | 50.7% | 47.2% |
 | `retention_message_day` | message-day | $0.00000004 | $0.0000001 | $0.00000009 | $0.00000008 | 56.5% | 51.7% | 45.6% |
 | `attachment_mb_day` | MB-day | $0.0000006 | $0.0000016 | $0.00000145 | $0.0000013 | 59.2% | 55.0% | 49.8% |
@@ -66,7 +66,7 @@ Generated from `pricing/costs.yaml`. Every SKU at every tier must have a margin 
 
 With the highest margin of any tier.
 
-- **Covers fixed costs: the flat floor (and rounding up to whole µ$) pays for subetha.us's monthly fixed costs (pricing/fixed-costs.yaml). Plan: cut the floor once tally's top-up fee recovers them (TASKS.md ^fixed-costs).** `publish` (72.8%), `deliver_live` (83.7%), `deliver_push` (63.8%), `deliver_webhook` (75.0%), `deliver_slack` (75.0%), `deliver_discord` (75.0%), `deliver_telegram` (75.0%), `inbound_telegram` (77.2%), `deliver_matrix` (75.0%), `deliver_mcp` (86.8%), `deliver_email` (70.3%), `inbound_email` (84.5%), `deliver_topic` (73.8%), `api_request` (63.8%), `attachment_upload` (56.5%), `retention_message_day` (56.5%), `attachment_mb_day` (59.2%), `device_day` (72.8%), `endpoint_day` (75.2%), `connection_hour` (63.8%), `transform` (57.0%), `ask` (55.7%), `as_me_send` (67.8%), `transform_setup` (59.5%), `chat_event` (60.6%), `chat_archive_mb_day` (56.5%), `chat_history_page` (63.0%), `chat_search_index` (52.0%), `chat_search_mb_day` (52.0%), `chat_search_query` (59.7%), `chat_link_preview` (55.4%), `scheduled_publish` (61.1%).
+- **Covers fixed costs: the flat floor (and rounding up to whole µ$) pays for subetha.us's monthly fixed costs (pricing/fixed-costs.yaml). Plan: cut the floor once tally's top-up fee recovers them (TASKS.md ^fixed-costs).** `deliver_live` (83.7%), `deliver_mcp` (86.8%), `deliver_email` (70.3%), `inbound_email` (84.5%), `attachment_upload` (56.5%), `retention_message_day` (56.5%), `attachment_mb_day` (59.2%), `device_day` (72.8%), `endpoint_day` (75.2%), `connection_hour` (63.8%), `transform` (57.0%), `ask` (55.7%), `as_me_send` (67.8%), `transform_setup` (59.5%), `chat_event` (60.6%), `chat_archive_mb_day` (56.5%), `chat_history_page` (63.0%), `chat_search_index` (52.0%), `chat_search_mb_day` (52.0%), `chat_search_query` (59.7%), `chat_link_preview` (55.4%), `scheduled_publish` (61.1%).
 - **Cost bound not yet measured: the hosted gateway isn't deployed, so its container time is an estimate; the floor also helps cover fixed costs. Plan: measure it once deployed, reconcile it with the invoice (TASKS.md ^invoice-reconcile-live), then cut the floor.** `deliver_mqtt` (67.0%), `deliver_lxmf` (67.6%), `deliver_meshtastic` (67.6%).
 - **Cost bound not yet measured: the guarded line is off in hosted environments, so its cost is an estimate. Plan: measure it in the live check, then cut the floor.** `guarded_voice_bridge_minute` (71.9%), `guarded_voice_screen` (61.1%).
 - **Deliberate, by the owner's decision of 2026-12-15: buying a global topic name is priced far above cost to discourage squatting. Plan: none; this exception stays (AGENTS.md, deviation §4.2.2).** `topic_name` (98.9%), `topic_name_5` (99.7%), `topic_name_4` (99.9%), `topic_name_3` (100.0%).
@@ -90,5 +90,5 @@ Edge transports (BLE, audio, QR, LAN) never touch the relay and are free.
 | **Total** | **$55.65** |
 
 - subetha.us charges no top-up fee: tally adds card processing at cost (tally T3), may add its own fee towards fixed costs (tally T27), and keeps the money. `topup` in prices.json only prices card payments made before the move, for their receipts.
-- Margin per published message with 2 live deliveries: $0.0000079; break-even on messages alone: **7,044,304 messages / month**.
+- Margin per published message with 2 live deliveries: $0.0000099; break-even on messages alone: **5,621,213 messages / month**.
 - Profit = Σ(volume × unit margin) − fixed costs, so it only rises with volume.
