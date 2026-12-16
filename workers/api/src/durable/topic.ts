@@ -808,20 +808,25 @@ export class TopicDO extends DurableObject<Env> {
     const retentionNanos = rentNanos(PRICES, "retention_message_day", (storeUntil - nowSec) / 86400, tier);
     const retentionMicros = Math.ceil(retentionNanos / 1000);
 
+    // A chat member's paid transports on their own inbox are theirs to pay (QueuedSubscription.payer).
+    const subPayers = new Map(this.queuedSubs().map((s) => [s.id, s.payer ?? meta.owner]));
+    const queuedCost = queued.filter((d) => (subPayers.get(d.subscriber) ?? meta.owner) === meta.owner).reduce((n, d) => n + d.cost_micros, 0);
+    // What this publish costs the caller in whole µ$: a dry run's quote and X-Cost-Micros alike.
+    // Retention is metered in nano-dollars to the owner, so it is quoted on its own.
+    const callerOwns = caller.accountId === meta.owner;
+    const callerCost = (anonymous ? 0 : publishPrice) + (callerOwns ? liveCost + queuedCost : 0);
+
     if (input.dryRun) {
       if (anonymous) throw rpcError("unauthorized", "dry runs need an account (they're charged as an API request)");
       await this.chargeCaller(caller, apiPrice, `dry:${idKey}`);
-      const estimate = publishPrice + plan.costMicros + retentionMicros + transformMicros;
-      return { message: env, created_topic: false, duplicate: false, cost_micros: estimate, plan: caller.accountId === meta.owner ? plan.deliveries : [], dry_run: true, store_until: storeUntil, ...(transformMicros ? { transform_micros: transformMicros } : {}) };
+      // The owner also pays for the topic's transform (charged by runTransform, outside this object).
+      return { message: env, created_topic: false, duplicate: false, cost_micros: callerCost + (callerOwns ? transformMicros : 0), plan: callerOwns ? plan.deliveries : [], dry_run: true, store_until: storeUntil, ...(callerOwns ? { retention_nanos: retentionNanos } : {}) };
     }
 
     // Owner-side spend: live deliveries (+ the publish when anonymous), queued reservations,
     // and retention. Both daily counters are checked and incremented with no await in between,
     // so concurrent publishes can't all pass the same check; failures below roll them back.
     this.topicRateLimit(nowMs, meta);
-    // A chat member's paid transports on their own inbox are theirs to pay (QueuedSubscription.payer).
-    const subPayers = new Map(this.queuedSubs().map((s) => [s.id, s.payer ?? meta.owner]));
-    const queuedCost = queued.filter((d) => (subPayers.get(d.subscriber) ?? meta.owner) === meta.owner).reduce((n, d) => n + d.cost_micros, 0);
     const ownerCost = liveCost + (anonymous ? publishPrice : 0);
     const ownerTotal = ownerCost + queuedCost;
     const ownerAll = ownerTotal + retentionMicros;
@@ -970,7 +975,6 @@ export class TopicDO extends DurableObject<Env> {
       await this.recordDelivery(idKey, { result: "queue failed", error: String((e as Error).message ?? e) });
     }
 
-    const callerCost = (anonymous ? 0 : publishPrice) + (caller.accountId === meta.owner ? liveCost + queuedCost : 0);
     emitMetric(this.env, {
       accountId: meta.owner, event: "publish", transport: livePlanned.length ? livePlanned[0]!.transport : "", sku: "publish",
       detail: meta.name, revenueMicros: publishPrice + liveCost,

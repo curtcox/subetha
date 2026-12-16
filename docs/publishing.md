@@ -65,6 +65,12 @@ If no allowed transport is left for a delivery, it is dropped from the plan. The
 It costs one API request. The plan lists each subscriber's transport, its price, and its
 escalation delay; it is shown only to the topic owner (others see an empty plan and the price).
 
+The estimate (`price_microdollars`, also given as `estimate_usd_micros`) is what the same publish
+would charge you, and what it would answer in `X-Cost-Micros`. On someone else's topic the owner
+pays for the deliveries, so they are not in your price. On your own topic `retention_usd_nanos` is
+the storage rent you also pay, in nano-dollars: it is metered in fractions of a µ$ and is in neither
+number. An escalation step that turns out not to be needed is not charged, so you can pay less.
+
 <!-- include: samples/curl/dry-run.sh -->
 
 <!-- include: samples/ts/dry-run.ts#snippet -->

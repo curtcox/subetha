@@ -984,10 +984,14 @@ async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
     if (result.needs_transform) {
       // The topic's model transform (transforms.ts) runs here, outside its TopicDO, then the
       // rewritten message is published with the original request's idempotency hash.
-      const done = await runTransform(c.env, env.topic, result.message, result.needs_transform);
+      const asked = result.needs_transform;
+      const done = await runTransform(c.env, env.topic, result.message, asked);
       if (done.reject) throw done.reject;
       transform = done.note;
       result = unwrap(await stub.publish({ ...input, envelope: done.envelope, transformed: done.note }));
+      // The owner was charged for the transform too, so it counts in their X-Cost-Micros as in the quote.
+      const charged = done.note.subetha_microdollars;
+      if (caller.accountId === asked.owner && typeof charged === "number") result = { ...result, cost_micros: result.cost_micros + charged };
     }
   } catch (e) {
     if (fileId && !parsed.dryRun) await discardAttachment(c.env, fileId);
@@ -1004,7 +1008,7 @@ async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
   if (result.purged?.length) c.executionCtx.waitUntil(deleteMessageAttachments(c.env, env.topic, result.purged));
   if (result.created_topic) c.executionCtx.waitUntil(recordTopic(c.env, { name: env.topic, owner: caller.accountId!, policy: {}, created_at: Date.now() }));
   const headers: Record<string, string> = { "x-cost-micros": String(result.cost_micros), "x-message-id": result.message.id ?? "", ...(transform ? { "x-transform": transform.ok ? "ok" : `failed; reason=${String(transform.reason)}` } : {}) };
-  if (result.dry_run) return c.json({ dry_run: true, operation: "publish", price_microdollars: result.cost_micros, estimate_usd_micros: result.cost_micros, plan: result.plan, message: result.message }, 200, headers);
+  if (result.dry_run) return c.json({ dry_run: true, operation: "publish", price_microdollars: result.cost_micros, estimate_usd_micros: result.cost_micros, plan: result.plan, ...(result.retention_nanos !== undefined ? { retention_usd_nanos: result.retention_nanos } : {}), message: result.message }, 200, headers);
   return c.json(result.message, 200, result.duplicate ? { ...headers, "x-duplicate": "1" } : headers);
 }
 

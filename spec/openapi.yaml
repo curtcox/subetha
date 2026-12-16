@@ -7149,7 +7149,10 @@ components:
       type: object
       properties:
         dry_run: { const: true }
-        estimate_usd_micros: { type: integer, description: Worst-case cost if published now. }
+        operation: { const: publish }
+        price_microdollars: { type: integer, description: "What publishing now would charge the caller, in whole µ$: the same number the publish answers in `X-Cost-Micros`. On someone else's topic the owner pays for deliveries, so they are not in it." }
+        estimate_usd_micros: { type: integer, description: The same as `price_microdollars`. }
+        retention_usd_nanos: { type: integer, description: "Only for the topic's owner: the storage rent they also pay, in nano-dollars. It is metered in fractions of a µ$, so neither the price nor `X-Cost-Micros` includes it." }
         plan:
           type: array
           items: { $ref: "#/components/schemas/PlannedDelivery" }

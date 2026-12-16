@@ -252,8 +252,8 @@ export interface PublishResult {
    * `message` is the finalized envelope to transform and publish again.
    */
   needs_transform?: TransformSummary & { owner: string; tier: string };
-  /** The topic owner's transform price included in a dry run's estimate. */
-  transform_micros?: number;
+  /** Dry runs by the topic's owner: the retention rent they also pay, in nano-dollars (not in `cost_micros`). */
+  retention_nanos?: number;
 }
 
 export interface DeliveryJob {

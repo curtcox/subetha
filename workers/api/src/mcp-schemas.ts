@@ -39,7 +39,8 @@ export const OUTPUT_SCHEMAS: Record<string, Schema> = {
     results: arr("Matches", obj("A docs entry", { id: S("Entry id, e.g. subetha:op/publish"), kind: S("Entry kind"), title: S("Title"), summary: S("One sentence"), url: S("Absolute URL") })),
   }, ["results"]),
   estimate_cost: obj("The delivery plan and price, without sending", {
-    dry_run: { type: "boolean", const: true }, operation: D("What was quoted"), price_microdollars: I("Price in micro-dollars"),
+    dry_run: { type: "boolean", const: true }, operation: D("What was quoted"), price_microdollars: I("What the publish would charge you, in micro-dollars"),
+    retention_usd_nanos: D("On your own topics: the storage rent you would also pay, in nano-dollars"),
     plan: { description: "Which transports would deliver it, and their costs" },
   }, ["dry_run", "price_microdollars"]),
 

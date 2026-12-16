@@ -574,12 +574,15 @@ const RESOURCE_TEMPLATES = [...CHAT_RESOURCE_TEMPLATES, ...TOPIC_RESOURCE_TEMPLA
 async function confirmation(name: string, args: Args, call: Call, threshold: () => Promise<number>): Promise<{ message: string; title: string; maxCostMicros?: number } | null> {
   if (name === "publish" && args.confirm !== false) {
     try {
-      const quote = (await runTool("publish", args, call, true)) as { price_microdollars?: number; plan?: { cost_micros?: number }[] };
+      const quote = (await runTool("publish", args, call, true)) as { price_microdollars?: number; retention_usd_nanos?: number; plan?: { cost_micros?: number }[] };
       const price = Number(quote?.price_microdollars);
       if (Number.isFinite(price) && price > await threshold()) {
         const plan = Array.isArray(quote?.plan) ? quote.plan : [];
-        const maxCostMicros = plan.length ? plan.reduce((n, d) => n + (Number(d?.cost_micros) || 0), 0) : price;
-        return { title: `Publish for ${usd(price)}`, message: `Publishing this to ${String(args.topic)} will cost about ${usd(price)} from your SubEtha balance. Delivery plan: ${short(quote.plan)}`, maxCostMicros };
+        // The cap bounds deliveries. Only the topic's owner pays those (and is quoted retention);
+        // anyone else's quote leaves them out, so capping by it would drop the owner's deliveries.
+        const owns = quote.retention_usd_nanos !== undefined;
+        const maxCostMicros = plan.length ? plan.reduce((n, d) => n + (Number(d?.cost_micros) || 0), 0) : owns ? price : undefined;
+        return { title: `Publish for ${usd(price)}`, message: `Publishing this to ${String(args.topic)} will cost about ${usd(price)} from your SubEtha balance. Delivery plan: ${short(quote.plan)}`, ...(maxCostMicros !== undefined ? { maxCostMicros } : {}) };
       }
     } catch { /* the publish itself reports it */ }
   }

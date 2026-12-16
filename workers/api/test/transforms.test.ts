@@ -55,8 +55,11 @@ describe("topic transforms (DBA B17 VX10)", () => {
     expect(trace.transform).toMatchObject({ kind: "classify", ok: true, subetha_microdollars: 12, dba_microdollars: 20, link: "lnk_0123456789ABCDEF" });
     // A dry run quotes the transform without calling the model.
     const quote = await SELF.fetch(`${BASE}/${a.topic}`, { method: "POST", headers: auth(a.token, { "x-dry-run": "1" }), body: "hi" });
-    expect(((await quote.json()) as { dry_run: boolean }).dry_run).toBe(true);
+    const quoted = (await quote.json()) as { dry_run: boolean; price_microdollars: number };
+    expect(quoted.dry_run).toBe(true);
     expect(broker.calls).toHaveLength(1);
+    // The quote is what the owner was charged, transform included.
+    expect(quoted.price_microdollars).toBe(Number(published.headers.get("x-cost-micros")));
   });
 
   it("summarizes and translates, and changes settings without a new approval when the grant is the same", async () => {

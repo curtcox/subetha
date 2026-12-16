@@ -282,6 +282,26 @@ describe("MCP 2026-07-28 on /mcp", () => {
     expect(trace.dropped).toEqual(expect.arrayContaining([expect.objectContaining({ transport: "sms", reason: "max cost" })]));
   });
 
+  it("doesn't cap the owner's deliveries when someone else confirms a publish to their topic", async () => {
+    const owner = await bootstrap("mcphost", 5);
+    const guest = await bootstrap("mcpguest", 5);
+    const FORM = { elicitation: { form: {} } };
+    const post = (path: string, body: unknown) => SELF.fetch(`${BASE}${path}`, { method: "POST", headers: auth(owner.token), body: JSON.stringify(body) });
+    expect((await SELF.fetch(`${BASE}/v1/topics/@mcphost/in`, { method: "PUT", headers: auth(owner.token), body: JSON.stringify({ policy: { public_publish: true } }) })).status).toBeLessThan(300);
+    for (const n of [1, 2, 3]) {
+      const ep = (await (await post("/v1/endpoints", { kind: "webhook", address: `https://hook.example/${n}` })).json()) as { id: string };
+      expect((await post("/v1/subscriptions", { topic: "@mcphost/in", endpoint_id: ep.id })).status).toBe(201);
+    }
+    expect((await SELF.fetch(`${BASE}/v1/account`, { method: "PATCH", headers: auth(guest.token, { "content-type": "application/json" }), body: JSON.stringify({ mcp_confirm_above_micros: 0 }) })).status).toBe(200);
+    const params = { name: "publish", arguments: { topic: "@mcphost/in", message: "from a guest", route_mode: "all" } };
+    const asked = (await modern(guest.token, "tools/call", params, {}, FORM)).body.result!;
+    expect(asked.resultType).toBe("input_required");
+    const sent = (await modern(guest.token, "tools/call", { ...params, inputResponses: { confirm: { action: "accept", content: { confirm: true } } }, requestState: asked.requestState }, {}, FORM)).body.result!;
+    expect(sent).toMatchObject({ resultType: "complete", isError: false });
+    const trace = (await (await SELF.fetch(`${BASE}/v1/traces/${sent.structuredContent.id}?topic=${encodeURIComponent("@mcphost/in")}`, { headers: auth(owner.token) })).json()) as { plan: unknown[] };
+    expect(trace.plan).toHaveLength(3);
+  });
+
   it("elicits workspace opt-ins as a form on chat_join", async () => {
     const owner = await bootstrap("mcpopt", 5);
     expect((await SELF.fetch(`${BASE}/v1/chat/workspaces`, { method: "POST", headers: auth(owner.token, { "content-type": "application/json" }), body: "{}" })).status).toBe(201);

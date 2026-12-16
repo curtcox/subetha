@@ -4,6 +4,12 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **A dry run's price is the publish's charge.** `price_microdollars` (and `estimate_usd_micros`) now equals the `X-Cost-Micros` of the same publish.
+  - Retention is no longer rounded up into the price; the topic's owner sees it as `retention_usd_nanos`.
+  - Publishing to someone else's topic is quoted without the deliveries and transform its owner pays for.
+  - `X-Cost-Micros` now includes the topic's transform when the owner publishes.
+  - Over MCP, confirming a publish to someone else's topic no longer caps its owner's deliveries.
+  - Tests: relay `publish-quote.test.ts`.
 - **Money moved to tally** (tally.devicebasedauth.org, the ledger subetha.us shares with devicebasedauth.org, hashbin.org and cronly.org). subetha.us no longer takes card payments or keeps balances.
   - **Who pays:** the devicebasedauth.org identity linked to the account adds money in tally and gives subetha.us an allowance. A Clerk organisation account is paid for by the identity linked to it. Local mode pays from `local_<account id>` in a local tally.
   - **How it is spent:** each AccountDO meters spending against tally's lease (`src/tally.ts`, client vendored in `src/vendor/tally/`) and settles in batches from its alarm. Caps, reservations, topic leases, usage and the history stay as they were.
