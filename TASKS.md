@@ -146,11 +146,12 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Demos on physical phones needs:ops who:curt
   - [ ] Apple multicast entitlement for LAN needs:ops who:curt #external
 - [x] Transforms, asking, moderation, ingest, posting as the owner ^transforms
-- [/] Any-of tag filters, dead-letter topics, topic forwarding ^routing
+- [x] Any-of tag filters, dead-letter topics, topic forwarding ^routing done:2026-12-15
   All four phases built: [ROUTING_PLAN.md](ROUTING_PLAN.md).
   - [x] Answer the open questions in ROUTING_PLAN.md §7 ^routing-questions needs:decide who:curt,claude done:2026-12-15
     Reassigned with --force: Curt decided in session on 2026-12-15 and handed the work to Claude. Decision: max_cost_usd_micros caps the whole forwarding chain; dry runs include the targets' fan-out; the suppressed count is sent at the end of the hour (cap stays 60). No copies in dead letters; mobile SDKs wait for general filters.
     ROUTING_PLAN.md R14-R18. Chain cap kept in the first topic's trace (chainLeft/chainClaim), dry-run forwards, hourly suppressed event. Verified: forwarding 12, dead-letter 14, full pnpm test (workers/api 670), typecheck.
+  Every part built: filters, dead letters and forwarding (ROUTING_PLAN.md), and the §7 questions settled (^routing-questions).
 - [/] Docs and tools ^docs-tools
   - [ ] `SAMPLES_TOKEN` for nightly samples against staging needs:secrets who:curt
   - [x] Document existing routes missing from OpenAPI ^openapi-existing-routes needs:docs who:claude done:2026-12-14
