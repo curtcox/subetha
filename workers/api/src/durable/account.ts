@@ -462,7 +462,10 @@ export class AccountDO extends DurableObject<Env> {
       // As much of `max` as tally covers, and at least `min`.
       if (!(await this.fund(max)) && !(await this.fund(min))) return { granted: 0, shortfall: Math.max(0, min - this.ledger.available), reason: "insufficient_balance" };
       const r = this.tx(() => this.ledger.lease(min, max, ref));
-      return r.granted === 0 ? { ...r, reason: "insufficient_balance" } : r;
+      if (r.granted === 0) return { ...r, reason: "insufficient_balance" };
+      // Publishes paid from leases must still raise balance.low, as a direct charge does.
+      await this.watchLow(await this.spendable());
+      return r;
     });
   }
 
@@ -503,7 +506,7 @@ export class AccountDO extends DurableObject<Env> {
     const rows = this.ctx.storage.sql.exec<RefRow>(
       `SELECT ref, MIN(time) AS start, SUM(amount) AS net,
               SUM(CASE WHEN kind IN ('settle', 'lease_return') THEN 1 ELSE 0 END) AS closed,
-              MAX(CASE WHEN kind = 'reserve' THEN meta END) AS meta
+              MAX(CASE WHEN kind IN ('reserve', 'lease_return') THEN meta END) AS meta
          FROM entries WHERE time >= ? AND kind IN ('reserve', 'settle', 'lease', 'lease_return')
         GROUP BY ref`, from).toArray();
     return aggregateUsage(rows, nowMs, days);

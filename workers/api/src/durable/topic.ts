@@ -109,7 +109,8 @@ const MAX_BACKLOG = 1000;
 const MAX_CLOCK_SKEW_S = 300;
 const MAX_MESSAGE_AGE_S = 7 * 86400;
 
-interface Lease { ref: string; granted: number; remaining: number; at: number }
+/** `pub` and `n`: the part of it spent on the owner's own publishes, and how many. */
+interface Lease { ref: string; granted: number; remaining: number; at: number; pub?: number; n?: number }
 type StreamFormat = "json" | "sse" | "raw";
 /** The capped token or DBA credential/month identity a connection's hourly rent also counts against. */
 interface RentToken { id: string; account: string; daily: number | null; total: number | null }
@@ -136,6 +137,8 @@ export interface SubscribeParams {
 }
 
 const enc = new TextEncoder();
+/** What a returned lease was spent on, for usage.ts and the operator's metering (leasePublishes). */
+const leaseMeta = (l: Lease, topic: string) => `${l.pub ? `pub=${l.pub} n=${l.n ?? 0} ` : ""}topic=${topic}`;
 const today = () => new Date().toISOString().slice(0, 10);
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 
@@ -158,6 +161,8 @@ export class TopicDO extends DurableObject<Env> {
   private accountPaused = false;
   private leases: Lease[] = [];
   private nanoDebt = 0;
+  /** When the owner last published here: a second message within a lease's idle time opens a lease. */
+  private ownerPublishedAt = 0;
   private readonly streams = new Map<string, Stream>();
   private keepalive: ReturnType<typeof setInterval> | null = null;
   private anonWindow = { minute: 0, count: 0 };
@@ -210,7 +215,9 @@ export class TopicDO extends DurableObject<Env> {
     this.kvPut("nano_debt", this.nanoDebt);
   }
   private async ensureAlarm() {
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + ALARM_MS);
+    // The alarm may be set for a message's expiry, hours away: leases and connections need it sooner.
+    const at = await this.ctx.storage.getAlarm(), soon = Date.now() + ALARM_MS;
+    if (at === null || at > soon) await this.ctx.storage.setAlarm(soon);
   }
 
   // ---------- configuration ----------
@@ -450,13 +457,28 @@ export class TopicDO extends DurableObject<Env> {
     return run;
   }
 
-  /** Spend µ$ from the owner's credit leases, taking a new lease if needed. */
-  private spendOwner(micros: number, nanos = 0, ownerOverride?: string): Promise<"ok" | "paused" | "account_daily" | "account_monthly" | "broke"> {
-    if (!Number.isSafeInteger(micros) || micros < 0 || !Number.isFinite(nanos) || nanos < 0) throw new Error(`invalid spend: ${micros} µ$ ${nanos} n$`);
-    return this.withMoney(() => this.spendOwnerLocked(micros, Math.ceil(nanos), ownerOverride));
+  /**
+   * Whether the owner's own publish is paid from a lease, with the rest of what it costs them. A
+   * charge writes about 26 rows in the AccountDO; opening and returning a lease writes 31 however
+   * many messages it pays for. So a lone message is charged directly, and a lease is used when one
+   * is open or another message came just before.
+   */
+  private batchesPublish(total: number): boolean {
+    const recent = Date.now() - this.ownerPublishedAt <= LEASE_IDLE_MS;
+    this.ownerPublishedAt = Date.now();
+    return recent || this.leases.reduce((n, l) => n + l.remaining, 0) >= total;
   }
 
-  private async spendOwnerLocked(micros: number, nanos: number, ownerOverride?: string): Promise<"ok" | "paused" | "account_daily" | "account_monthly" | "broke"> {
+  /**
+   * Spend µ$ from the owner's credit leases, taking a new lease if needed. `publishMicros` is the
+   * part of `micros` that is the owner's own publish, recorded so usage can tell it from delivery.
+   */
+  private spendOwner(micros: number, nanos = 0, ownerOverride?: string, publishMicros = 0): Promise<"ok" | "paused" | "account_daily" | "account_monthly" | "broke"> {
+    if (!Number.isSafeInteger(micros) || micros < 0 || !Number.isFinite(nanos) || nanos < 0) throw new Error(`invalid spend: ${micros} µ$ ${nanos} n$`);
+    return this.withMoney(() => this.spendOwnerLocked(micros, Math.ceil(nanos), ownerOverride, publishMicros));
+  }
+
+  private async spendOwnerLocked(micros: number, nanos: number, ownerOverride?: string, publishMicros = 0): Promise<"ok" | "paused" | "account_daily" | "account_monthly" | "broke"> {
     if (this.accountPaused) return "paused";
     this.nanoDebt += nanos;
     const fromNanos = Math.floor(this.nanoDebt / 1000);
@@ -473,9 +495,15 @@ export class TopicDO extends DurableObject<Env> {
         return leased;
       }
     }
-    let need = total;
+    let need = total, pub = publishMicros;
     for (const l of this.leases) {
       const take = Math.min(l.remaining, need);
+      if (pub > 0 && take > 0) {
+        const p = Math.min(take, pub);
+        if (pub === publishMicros) l.n = (l.n ?? 0) + 1;
+        l.pub = (l.pub ?? 0) + p;
+        pub -= p;
+      }
       l.remaining -= take;
       l.at = Date.now();
       need -= take;
@@ -524,11 +552,12 @@ export class TopicDO extends DurableObject<Env> {
       const now = Date.now();
       // Detach first, so nothing can spend from a lease while its return is in flight.
       const out = this.leases.filter((l) => all || now - l.at > LEASE_IDLE_MS || l.remaining === 0);
+      if (!out.length) return;
       this.leases = this.leases.filter((l) => !out.includes(l));
       this.persistMoney();
       for (const l of out) {
         try {
-          await accountStub(this.env, this.meta.owner).returnLease(l.ref, l.remaining, `topic=${this.meta.name}`);
+          await accountStub(this.env, this.meta.owner).returnLease(l.ref, l.remaining, leaseMeta(l, this.meta.name));
         } catch (e) {
           console.error("returnLease failed", e);
           this.leases.push(l);
@@ -877,6 +906,7 @@ export class TopicDO extends DurableObject<Env> {
     this.kvPut(topicKey, topicSpent + topicCapDelta);
     this.kvPut(topicMonthKey, topicMonthSpent + topicCapDelta);
     let trackedTokenSpend = 0;
+    const batched = callerOwns && this.batchesPublish(ownerCost + publishPrice + retentionMicros);
     const rollback = () => {
       if (anonymous) this.bump(anonKey, -ownerAll);
       this.bump(topicKey, -topicCapDelta);
@@ -886,18 +916,22 @@ export class TopicDO extends DurableObject<Env> {
 
     // A token of the owner's own account is capped on everything it causes, not just the publish.
     if (caller.tokenId && caller.accountId === meta.owner) {
-      const amt = ownerAll;
+      const amt = ownerAll + (batched ? publishPrice : 0);
       const r = await accountStub(this.env, meta.owner).trackTokenSpend(caller.tokenId, amt, { tokenDaily: caller.caps.daily, tokenTotal: caller.caps.total });
       if (!r.ok && r.code === "spend_cap_exceeded") throw rpcError("spend_cap_exceeded", `spend cap reached: ${r.cap}`, { cap: r.cap, remaining_usd_micros: r.remaining });
       trackedTokenSpend = amt;
     }
 
     // Pay: owner first (lease), then the publisher (direct, with token caps).
-    const paid = await this.spendOwner(ownerCost, retentionNanos, meta.owner);
+    // The owner's own publish comes out of the same lease when it can. If no lease covers it, the
+    // two are paid apart, which answers with the exact refusal.
+    const paidTogether = batched && (await this.spendOwner(ownerCost + publishPrice, retentionNanos, meta.owner, publishPrice)) === "ok";
+    const paid = paidTogether ? "ok" : await this.spendOwner(ownerCost, retentionNanos, meta.owner);
     if (paid !== "ok") throw this.spendFailureError(paid, anonymous, ownerCost);
-    if (!anonymous) {
+    if (!anonymous && !paidTogether) {
       try {
-        await this.chargeCaller(caller, publishPrice, `pub:${idKey}`);
+        // A batched publish already counted against the token's caps above.
+        await this.chargeCaller(batched ? { ...caller, tokenId: null } : caller, publishPrice, `pub:${idKey}`);
       } catch (e) {
         this.refundOwner(ownerCost, retentionNanos);
         throw e;
@@ -1606,10 +1640,14 @@ export class TopicDO extends DurableObject<Env> {
       if (paid !== "ok") this.closeAll(paid === "paused" ? 4403 : 4402, paid === "paused" ? "account paused" : "topic owner's balance is empty");
       else await this.capConnectionRent(Math.max(0, now - last));
     }
-    this.kvPut("rent_at", now);
-    await this.returnLeases(conns === 0);
-    const remaining = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM messages").one().n;
-    let next = conns > 0 || this.leases.length > 0 || remaining > 0 ? now + ALARM_MS : Infinity;
+    if (conns > 0) this.kvPut("rent_at", now); // the first connection resets it (subscribe)
+    await this.returnLeases(false);
+    // Every minute while there is a connection to bill or a lease to return; otherwise only when
+    // something stored expires, so a quiet topic's messages don't cost rows every minute.
+    let next = conns > 0 || this.leases.length > 0 ? now + ALARM_MS : Infinity;
+    const expiry = this.sql.exec<{ t: number | null }>(`SELECT MIN(t) AS t FROM (SELECT MIN(expires) * 1000 AS t FROM messages
+      UNION ALL SELECT MIN(expires) * 1000 FROM traces UNION ALL SELECT MIN(created) + 86400000 FROM idem)`).one().t;
+    if (expiry !== null) next = Math.min(next, Math.max(now + ALARM_MS, expiry + 1000));
     if (this.meta?.policy.chat) {
       const due = this.sql.exec<{ t: number | null }>("SELECT MIN(expires) AS t FROM chat_messages").one().t;
       if (due !== null) next = Math.min(next, Math.max(now + ALARM_MS, due * 1000 + 1000));

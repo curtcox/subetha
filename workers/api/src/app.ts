@@ -52,7 +52,7 @@ import { registerAskRoute } from "./topic-ask.ts";
 import { registerDbaSigninRoutes } from "./dba-signin.ts";
 import { registerClerkLinkRoutes } from "./clerk-link.ts";
 import { registerExportRoutes } from "./export.ts";
-import { USAGE_LABELS } from "./usage.ts";
+import { leasePublishes, USAGE_LABELS } from "./usage.ts";
 import { CIRCUIT_KEY, RELAY_CIRCUIT_KEY, checkRelayCircuit, checkTelephonyCircuit, clearRelayCircuit, tripAccountTelephonyCircuit, tripRelayCircuit } from "./cron.ts";
 import { emitMetric } from "./telemetry.ts";
 import { siteEventJwksResponse } from "./site-events.ts";
@@ -465,7 +465,7 @@ app.get("/v1/operator/metering", async (c) => {
               j.meta
             ) AS sku_meta
        FROM ledger_journal j
-      WHERE j.time >= ? AND j.time < ? AND j.kind IN ('reserve', 'settle', 'release')`,
+      WHERE j.time >= ? AND j.time < ? AND j.kind IN ('reserve', 'settle', 'release', 'lease', 'lease_return')`,
   ).bind(from, to).all<{ kind: string; amount: number; ref: string; sku_meta: string | null }>();
 
   const inferSku = (ref: string, meta: string | null): string => {
@@ -486,6 +486,19 @@ app.get("/v1/operator/metering", async (c) => {
   const skus: Record<string, { events: number; revenue_micros: number }> = {};
   let totalRevenueMicros = 0;
   for (const row of results) {
+    if (row.kind === "lease" || row.kind === "lease_return") {
+      // A topic's lease: live delivery and retention, plus the owner's own publishes it paid for.
+      const pub = row.kind === "lease_return" ? leasePublishes(row.sku_meta) : { micros: 0, count: 0 };
+      const live = (skus["deliver_live"] ??= { events: 0, revenue_micros: 0 });
+      live.revenue_micros += -row.amount - pub.micros;
+      if (pub.count) {
+        const p = (skus["publish"] ??= { events: 0, revenue_micros: 0 });
+        p.events += pub.count;
+        p.revenue_micros += pub.micros;
+      }
+      totalRevenueMicros += -row.amount;
+      continue;
+    }
     const sku = inferSku(row.ref, row.sku_meta);
     const entry = (skus[sku] ??= { events: 0, revenue_micros: 0 });
     if (row.kind === "reserve") entry.events++;

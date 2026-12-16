@@ -1,6 +1,6 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { aggregateUsage, categorize, leaseTopic, skuOf } from "../src/usage.ts";
+import { aggregateUsage, categorize, leasePublishes, leaseTopic, skuOf } from "../src/usage.ts";
 import { auth, balance, BASE, bootstrap, publish } from "./helpers.ts";
 
 const NOW = Date.UTC(2026, 10, 21, 15);
@@ -43,6 +43,17 @@ describe("usage aggregation", () => {
     ]);
     expect(skuOf("dlv:a:s:1", "sku=deliver_webhook")).toBe("deliver_webhook");
     expect(skuOf("inmail:abc")).toBe("inbound_email");
+  });
+});
+
+describe("leases that also paid for publishes", () => {
+  it("reports the publishes and the live delivery apart, adding up to the lease's net", () => {
+    const u = aggregateUsage([{ ref: "lease:@me/door:1", start: NOW, net: -70, closed: 1, meta: "pub=60 n=10 topic=@me/door" },
+      { ref: "lease:@me/x:1", start: NOW, net: -6, closed: 1, meta: "pub=6 n=1 topic=@me/x" }], NOW, 1);
+    expect(u.totals).toEqual({ publish: 66, deliveries: 0, live: 10, rent: 0, other: 0 });
+    expect(u.by_sku).toEqual([{ sku: "publish", micros: 66 }, { sku: "deliver_live", micros: 10 }]);
+    expect(u.live_by_topic).toEqual([{ topic: "@me/door", micros: 10 }]);
+    expect(leasePublishes("topic=pub=9 n=9 x")).toEqual({ micros: 0, count: 0 });
   });
 });
 

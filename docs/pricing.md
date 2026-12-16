@@ -101,9 +101,14 @@ tally are on tally's statement.
 ### Ledger
 
 subetha.us's own ledger is append-only: `topup` (money drawn from tally for an action), `reserve`,
-`settle`, `release`, `lease`, and `adjust` entries, journaled nightly. It keeps spend caps, usage
+`settle`, `release`, `lease`, `lease_return` and `adjust` entries, journaled nightly. It keeps spend caps, usage
 and history; the money itself is in tally's double-entry book, where refunds and disputes are
 handled.
+
+A message you publish to your own topic is charged on its own (a `pub:` entry) when it comes alone.
+When messages come together, the topic draws a small lease (up to $0.01) and pays for them from it;
+what is left comes back once the topic has been idle for a minute or two. The price per message is
+the same. The `lease_return` entry says what was published: `pub=60 n=10` is ten messages for 60 µ$.
 
 ### Usage
 

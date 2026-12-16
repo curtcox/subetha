@@ -76,7 +76,7 @@ export async function checkRelayDailyCap(env: Env, now: number): Promise<{ tripp
   const row = await env.DB.prepare(
     `SELECT COALESCE(SUM(-amount), 0) AS net
        FROM ledger_journal
-      WHERE time >= ? AND time < ? AND kind IN ('reserve', 'settle', 'release')`,
+      WHERE time >= ? AND time < ? AND kind IN ('reserve', 'settle', 'release', 'lease', 'lease_return')`,
   ).bind(yestStart, todayStart).first<{ net: number }>();
   const spendMicros = Math.max(0, Number(row?.net ?? 0));
   if (spendMicros > capMicros) {

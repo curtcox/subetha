@@ -32,6 +32,12 @@ export function categorize(ref: string): UsageCategory | null {
 /** The topic a live-delivery lease was for (`lease:<topic>:<ulid>`). */
 export const leaseTopic = (ref: string) => (ref.startsWith("lease:") ? ref.slice(6, ref.lastIndexOf(":")) : null);
 
+/** What a returned lease spent on the owner's own publishes, from its meta (durable/topic.ts leaseMeta). */
+export function leasePublishes(meta?: string | null): { micros: number; count: number } {
+  const m = /^pub=(\d+) n=(\d+) /.exec(meta ?? "");
+  return m ? { micros: Number(m[1]), count: Number(m[2]) } : { micros: 0, count: 0 };
+}
+
 export type RefRow = { ref: string; start: number; net: number; closed: number; meta?: string | null };
 
 /** Infers the SKU identifier from a ledger ref + optional `sku=...` metadata tag. */
@@ -83,12 +89,18 @@ export function aggregateUsage(rows: RefRow[], nowMs: number, days: number): Usa
     const spent = -r.net;
     if (!r.closed) { pending += Math.max(0, spent); continue; }
     if (spent <= 0) continue;
-    byDay.get(dayOf(r.start))![cat] += spent;
-    totals[cat] += spent;
-    const sku = skuOf(r.ref, r.meta);
-    skus.set(sku, (skus.get(sku) ?? 0) + spent);
     const t = leaseTopic(r.ref);
-    if (t) topics.set(t, (topics.get(t) ?? 0) + spent);
+    // A lease pays for the owner's publishes as well as live delivery: report each as itself.
+    const published = t ? Math.min(spent, leasePublishes(r.meta).micros) : 0;
+    const add = (c: UsageCategory, sku: string, micros: number) => {
+      if (micros <= 0) return;
+      byDay.get(dayOf(r.start))![c] += micros;
+      totals[c] += micros;
+      skus.set(sku, (skus.get(sku) ?? 0) + micros);
+    };
+    add("publish", "publish", published);
+    add(cat, skuOf(r.ref, r.meta), spent - published);
+    if (t && spent > published) topics.set(t, (topics.get(t) ?? 0) + spent - published);
   }
   return {
     since,
