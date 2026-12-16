@@ -161,6 +161,13 @@ describe("chat escalation", () => {
     const ownerSms = (await call(owner.token, "POST", "/v1/endpoints", { kind: "webhook", address: "https://hooks.example.com/o" })).body;
     expect((await call(owner.token, "POST", "/v1/subscriptions", { topic: inbox, endpoint_id: ownerSms.id })).status).toBe(403);
 
+    // A message can be read just before its publish has written the trace.
+    const traceOf = (id: string) => until(async () => {
+      const t = (await topicStub(E, inbox).getTrace(id, { accountId: owner.account_id, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null })) as { ok: true; value: Json | null };
+      expect(t.value).not.toBeNull();
+      return t as { ok: true; value: Json };
+    });
+
     // paid_escalation is denied by default: the workspace opts in, and only members who accept get SMS.
     expect((await call(owner.token, "PUT", "/v1/chat/att4/policy", { mechanisms: { paid_escalation: "allow" } })).status).toBe(200);
     await post(owner.token, "att4", "channels/general", "@bob before you accepted");
@@ -169,7 +176,7 @@ describe("chat escalation", () => {
       expect(m).toBeDefined();
       return m!;
     });
-    const trace0 = (await topicStub(E, inbox).getTrace(n0.id!, { accountId: owner.account_id, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null })) as { ok: true; value: Json };
+    const trace0 = await traceOf(n0.id!);
     expect(trace0.value.plan).toEqual([]);
     await call(bob.token, "PUT", "/v1/chat/att4/channels/general/read", { id: n0.chat!.target as string });
     expect((await call(bob.token, "POST", "/v1/chat/att4/policy/consent", { mechanisms: ["paid_escalation"] })).status).toBe(200);
@@ -181,7 +188,7 @@ describe("chat escalation", () => {
       expect(m).toBeDefined();
       return m!;
     });
-    const trace = (await topicStub(E, inbox).getTrace(n.id!, { accountId: owner.account_id, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null })) as { ok: true; value: Json };
+    const trace = await traceOf(n.id!);
     expect(trace.value.plan.map((d: Json) => [d.transport, d.after_s])).toEqual([["sms", 60]]);
     // The SMS reservation is held on bob's account, not the workspace owner's.
     expect(await balance(bob.token)).toBeLessThan(bobBefore);
