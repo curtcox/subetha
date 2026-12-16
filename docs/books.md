@@ -10,7 +10,7 @@ SubEtha is prepaid and priced to cover variable provider costs, fixed infrastruc
   - `>= 50%` (`warn`): inspect metered revenue vs provider invoices and update `pricing/costs.yaml` if needed.
   - `>= 80%` (`critical`): freeze price discounts and verify circuit breakers (`GET /v1/operator/circuits`).
   - `>= 100%` (`exceeded`): trip the affected circuit breaker (`PUT /v1/operator/circuits`) until the root cause is fixed.
-- **Operating reserve target:** `6 months` of monthly fixed costs (`pricing/fixed-costs.yaml`, currently `$55.65/mo` → `$333.90`) + `$150.00` provider invoice lag buffer + `$100.00` dispute buffer = **`$583.90`**.
+- **Operating reserve target:** `6 months` of monthly fixed costs (`pricing/fixed-costs.yaml`, currently `$12.99/mo` → `$77.94`) + `$150.00` provider invoice lag buffer + `$100.00` dispute buffer = **`$327.94`**.
 - **Review cadence:** Monthly (every 30 days), logged in [`docs/review-log.md`](review-log.md).
 
 ## Generating a monthly entry

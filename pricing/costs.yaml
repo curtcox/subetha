@@ -67,8 +67,8 @@ skus:
     transports: [ws, sse, poll]
     charge: action
     components: { do_duration: 0.0000001, egress_overhead: 0.0000002 }
-    floor_usd: 0.0000005
-    ceiling_reason: &fixed "Covers fixed costs: the flat floor (and rounding up to whole µ$) pays for subetha.us's monthly fixed costs (pricing/fixed-costs.yaml). Plan: cut the floor once tally's top-up fee recovers them (TASKS.md ^fixed-costs)."
+    floor_usd: 0.000000001
+    ceiling_reason: &unit_rounding "Smallest billing unit: action prices are whole micro-dollars (1 µ$ minimum), so a sub-micro-dollar action rounds above 50% margin. Plan: none while the ledger unit stays 1 µ$; switch to sub-micro-dollar action metering only if volume warrants it."
   deliver_push:
     description: Deliver via Web Push, APNs, or FCM
     unit: delivery
@@ -138,8 +138,9 @@ skus:
     transports: [mcp]
     charge: action
     components: { do_request: 0.00000015, do_duration: 0.0000002, overhead: 0.0000005 }
-    floor_usd: 0.000005
-    ceiling_reason: *fixed
+    markup: 0.28
+    floor_usd: 0.000000001
+    ceiling_reason: *unit_rounding
   deliver_email:
     description: Send one email to a verified address
     unit: email
@@ -277,29 +278,29 @@ skus:
     unit: message-day
     charge: rent
     components: { do_storage: 0.00000003, d1_storage: 0.00000001 }
-    floor_usd: 0.00000002
-    ceiling_reason: *fixed
+    floor_usd: 0.000000001
   attachment_mb_day:
     description: Store 1 MB of attachments for one day
     unit: MB-day
     charge: rent
     components: { r2_storage: 0.0000005, overhead: 0.0000001 }
-    floor_usd: 0.0000004
-    ceiling_reason: *fixed
+    floor_usd: 0.000000001
+  # Device and endpoint rent extend their advance-hold cycle past 7 days when daily rent is small
+  # so each settle + next-period hold (19 DO + 5 D1 rows, measured 2026-12-16) bills at least 100 µ$.
   device_day:
     description: Keep one enrolled device for one day
     unit: device-day
     charge: rent
-    components: { d1_storage: 0.0000001, overhead: 0.0000004 }
-    floor_usd: 0.000001
-    ceiling_reason: *fixed
+    components: { d1_storage: 0.0000001, overhead: 0.0000004, do_rows_written: 0.00000019, d1_rows_written: 0.00000005 }
+    markup: 0.28
+    floor_usd: 0.000000001
   endpoint_day:
     description: Keep one verified paid endpoint (phone, email) for one day
     unit: endpoint-day
     charge: rent
-    components: { d1_storage: 0.0000001, overhead: 0.000002 }
-    floor_usd: 0.000005
-    ceiling_reason: *fixed
+    components: { d1_storage: 0.0000001, overhead: 0.000002, do_rows_written: 0.0000008, d1_rows_written: 0.0000002 }
+    markup: 0.28
+    floor_usd: 0.000000001
   # Connections hibernate: HTTP streams are held by the Worker, which isn't billed for waiting, and
   # read the topic over a socket (workers/api/src/stream.ts). A stream held by the topic itself would
   # cost about 5,760 µ$ an hour of DO duration. Rent is billed per ten connection-hours (30 µ$): 9 DO
@@ -398,36 +399,36 @@ skus:
     unit: event
     charge: action
     components: { do_rows_written: 0.000004, do_rows_read: 0.00000001, cpu: 0.0000002, overhead: 0.0000005 }
-    floor_usd: 0.000003
-    ceiling_reason: *fixed
+    floor_usd: 0.000000001
+  # Chat archive rent batches to 50 µ$ per direct charge (<= 8 DO + 2 D1 rows, measured 2026-12-16).
   chat_archive_mb_day:
     description: Keep 1 MB of chat history in the archive (beyond the topic's retention) for one day
     unit: MB-day
     charge: rent
-    components: { r2_storage: 0.0000005, r2_class_a: 0.0000002, overhead: 0.0000001 }
-    floor_usd: 0.0000004
-    ceiling_reason: *fixed
+    components: { r2_storage: 0.0000005, r2_class_a: 0.0000002, overhead: 0.0000001, do_rows_written: 0.00000023, d1_rows_written: 0.00000006 }
+    markup: 0.28
+    floor_usd: 0.000000001
   chat_history_page:
     description: Read one page (up to 100 messages) of chat history from the archive
     unit: page
     charge: action
     components: { r2_class_b: 0.00000036, worker_request: 0.0000003, cpu: 0.0000002, overhead: 0.0000005 }
-    floor_usd: 0.000001
-    ceiling_reason: *fixed
+    markup: 0.28
+    floor_usd: 0.000000001
   chat_search_index:
     description: Index one chat message for workspace search (and remove it on delete)
     unit: message
     charge: action
     components: { do_rows_written: 0.000012, cpu: 0.0000003, overhead: 0.0000005 }
-    floor_usd: 0.000003
-    ceiling_reason: *fixed
+    floor_usd: 0.000000001
+  # Search-index rent batches to 50 µ$ per charge (<= 7 DO + 2 D1 rows, measured 2026-12-16).
   chat_search_mb_day:
     description: Keep 1 MB of workspace search index for one day
     unit: MB-day
     charge: rent
-    components: { do_storage: 0.0000066, overhead: 0.000001 }
-    floor_usd: 0.000002
-    ceiling_reason: *fixed
+    components: { do_storage: 0.0000066, overhead: 0.000001, do_rows_written: 0.0000019, d1_rows_written: 0.0000006 }
+    markup: 0.28
+    floor_usd: 0.000000001
   # GET /v1/dba/summary: every read is audited (3 D1 rows), since another site may be the reader.
   account_summary:
     description: Read an account summary (GET /v1/dba/summary), recorded in the audit log

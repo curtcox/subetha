@@ -73,17 +73,17 @@
         "egress_overhead": 200
       },
       "price_nanos": {
-        "standard": 2000,
-        "bulk": 2000,
+        "standard": 1000,
+        "bulk": 1000,
         "volume": 1000
       },
       "margin": {
-        "standard": 0.837,
-        "bulk": 0.837,
+        "standard": 0.6739,
+        "bulk": 0.6739,
         "volume": 0.6739
       },
       "markup": 1,
-      "floor_nanos": 500
+      "floor_nanos": 1
     },
     "deliver_push": {
       "description": "Deliver via Web Push, APNs, or FCM",
@@ -330,17 +330,17 @@
         "overhead": 500
       },
       "price_nanos": {
-        "standard": 7000,
-        "bulk": 7000,
-        "volume": 7000
+        "standard": 2000,
+        "bulk": 2000,
+        "volume": 2000
       },
       "margin": {
-        "standard": 0.868,
-        "bulk": 0.868,
-        "volume": 0.868
+        "standard": 0.538,
+        "bulk": 0.538,
+        "volume": 0.538
       },
-      "markup": 1,
-      "floor_nanos": 5000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "deliver_email": {
       "description": "Send one email to a verified address",
@@ -767,17 +767,17 @@
         "d1_storage": 10
       },
       "price_nanos": {
-        "standard": 100,
-        "bulk": 90,
-        "volume": 80
+        "standard": 81,
+        "bulk": 71,
+        "volume": 61
       },
       "margin": {
-        "standard": 0.5652,
-        "bulk": 0.5169,
-        "volume": 0.4565
+        "standard": 0.4632,
+        "bulk": 0.3876,
+        "volume": 0.2872
       },
       "markup": 1,
-      "floor_nanos": 20
+      "floor_nanos": 1
     },
     "attachment_mb_day": {
       "description": "Store 1 MB of attachments for one day",
@@ -790,63 +790,67 @@
         "overhead": 100
       },
       "price_nanos": {
-        "standard": 1600,
-        "bulk": 1450,
-        "volume": 1300
+        "standard": 1201,
+        "bulk": 1051,
+        "volume": 901
       },
       "margin": {
-        "standard": 0.5924,
-        "bulk": 0.5502,
-        "volume": 0.4983
+        "standard": 0.457,
+        "bulk": 0.3795,
+        "volume": 0.2762
       },
       "markup": 1,
-      "floor_nanos": 400
+      "floor_nanos": 1
     },
     "device_day": {
       "description": "Keep one enrolled device for one day",
       "unit": "device-day",
       "charge": "rent",
       "transports": [],
-      "cost_nanos": 500,
+      "cost_nanos": 740,
       "components_nanos": {
         "d1_storage": 100,
-        "overhead": 400
+        "overhead": 400,
+        "do_rows_written": 190,
+        "d1_rows_written": 50
       },
       "price_nanos": {
-        "standard": 2000,
-        "bulk": 1875,
-        "volume": 1750
+        "standard": 949,
+        "bulk": 947,
+        "volume": 947
       },
       "margin": {
-        "standard": 0.7283,
-        "bulk": 0.7101,
-        "volume": 0.6894
+        "standard": 0.1524,
+        "bulk": 0.1506,
+        "volume": 0.1506
       },
-      "markup": 1,
-      "floor_nanos": 1000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "endpoint_day": {
       "description": "Keep one verified paid endpoint (phone, email) for one day",
       "unit": "endpoint-day",
       "charge": "rent",
       "transports": [],
-      "cost_nanos": 2100,
+      "cost_nanos": 3100,
       "components_nanos": {
         "d1_storage": 100,
-        "overhead": 2000
+        "overhead": 2000,
+        "do_rows_written": 800,
+        "d1_rows_written": 200
       },
       "price_nanos": {
-        "standard": 9200,
-        "bulk": 8675,
-        "volume": 8150
+        "standard": 3969,
+        "bulk": 3965,
+        "volume": 3965
       },
       "margin": {
-        "standard": 0.7519,
-        "bulk": 0.7369,
-        "volume": 0.7199
+        "standard": 0.151,
+        "bulk": 0.1502,
+        "volume": 0.1502
       },
-      "markup": 1,
-      "floor_nanos": 5000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "connection_hour": {
       "description": "One hour of an open WebSocket/SSE subscription (hibernating)",
@@ -1109,41 +1113,43 @@
         "overhead": 500
       },
       "price_nanos": {
-        "standard": 13000,
-        "bulk": 12000,
-        "volume": 11000
+        "standard": 10000,
+        "bulk": 9000,
+        "volume": 8000
       },
       "margin": {
-        "standard": 0.6062,
-        "bulk": 0.5734,
-        "volume": 0.5346
+        "standard": 0.488,
+        "bulk": 0.4312,
+        "volume": 0.3601
       },
       "markup": 1,
-      "floor_nanos": 3000
+      "floor_nanos": 1
     },
     "chat_archive_mb_day": {
       "description": "Keep 1 MB of chat history in the archive (beyond the topic's retention) for one day",
       "unit": "MB-day",
       "charge": "rent",
       "transports": [],
-      "cost_nanos": 800,
+      "cost_nanos": 1090,
       "components_nanos": {
         "r2_storage": 500,
         "r2_class_a": 200,
-        "overhead": 100
+        "overhead": 100,
+        "do_rows_written": 230,
+        "d1_rows_written": 60
       },
       "price_nanos": {
-        "standard": 2000,
-        "bulk": 1800,
-        "volume": 1600
+        "standard": 1397,
+        "bulk": 1394,
+        "volume": 1394
       },
       "margin": {
-        "standard": 0.5652,
-        "bulk": 0.5169,
-        "volume": 0.4565
+        "standard": 0.1519,
+        "bulk": 0.1501,
+        "volume": 0.1501
       },
-      "markup": 1,
-      "floor_nanos": 400
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "chat_history_page": {
       "description": "Read one page (up to 100 messages) of chat history from the archive",
@@ -1158,17 +1164,17 @@
         "overhead": 500
       },
       "price_nanos": {
-        "standard": 4000,
-        "bulk": 4000,
-        "volume": 4000
+        "standard": 2000,
+        "bulk": 2000,
+        "volume": 2000
       },
       "margin": {
-        "standard": 0.6304,
-        "bulk": 0.6304,
-        "volume": 0.6304
+        "standard": 0.2609,
+        "bulk": 0.2609,
+        "volume": 0.2609
       },
-      "markup": 1,
-      "floor_nanos": 1000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "chat_search_index": {
       "description": "Index one chat message for workspace search (and remove it on delete)",
@@ -1182,40 +1188,42 @@
         "overhead": 500
       },
       "price_nanos": {
-        "standard": 29000,
-        "bulk": 26000,
-        "volume": 23000
+        "standard": 26000,
+        "bulk": 23000,
+        "volume": 20000
       },
       "margin": {
-        "standard": 0.5202,
-        "bulk": 0.4649,
-        "volume": 0.3951
+        "standard": 0.4649,
+        "bulk": 0.3951,
+        "volume": 0.3043
       },
       "markup": 1,
-      "floor_nanos": 3000
+      "floor_nanos": 1
     },
     "chat_search_mb_day": {
       "description": "Keep 1 MB of workspace search index for one day",
       "unit": "MB-day",
       "charge": "rent",
       "transports": [],
-      "cost_nanos": 7600,
+      "cost_nanos": 10100,
       "components_nanos": {
         "do_storage": 6600,
-        "overhead": 1000
+        "overhead": 1000,
+        "do_rows_written": 1900,
+        "d1_rows_written": 600
       },
       "price_nanos": {
-        "standard": 17200,
-        "bulk": 15300,
-        "volume": 13400
+        "standard": 12929,
+        "bulk": 12916,
+        "volume": 12916
       },
       "margin": {
-        "standard": 0.5197,
-        "bulk": 0.4601,
-        "volume": 0.3835
+        "standard": 0.1509,
+        "bulk": 0.15,
+        "volume": 0.15
       },
-      "markup": 1,
-      "floor_nanos": 2000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "account_summary": {
       "description": "Read an account summary (GET /v1/dba/summary), recorded in the audit log",

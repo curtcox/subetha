@@ -22,8 +22,8 @@ describe("pricing calculator", () => {
     const vol = calculate({ topupsUsd: 5000, messagesPerMonth: 100, deliveries: { sms: 1 } });
     expect(vol.totalMicros).toBeLessThan(std.totalMicros);
     // Device & endpoint rent uses the account's current volume tier (matching cron.ts).
-    const stdRent = calculate({ topupsUsd: 0, messagesPerMonth: 0, deliveries: {}, devices: 50, endpoints: 50 });
-    const volRent = calculate({ topupsUsd: 5000, messagesPerMonth: 0, deliveries: {}, devices: 50, endpoints: 50 });
+    const stdRent = calculate({ topupsUsd: 0, messagesPerMonth: 0, deliveries: {}, devices: 500, endpoints: 500 });
+    const volRent = calculate({ topupsUsd: 5000, messagesPerMonth: 0, deliveries: {}, devices: 500, endpoints: 500 });
     expect(volRent.totalMicros).toBeLessThan(stdRent.totalMicros);
   });
 

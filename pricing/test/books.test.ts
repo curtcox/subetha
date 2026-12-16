@@ -20,12 +20,12 @@ const reservePolicy = parse(readFileSync(join(root, "reserve.yaml"), "utf8")) as
 describe("reserve model, loss budget, and monthly books (^loss-budget-prep)", () => {
   it("computes the target reserve from fixed-costs.yaml and reserve.yaml", () => {
     const target = computeReserveTarget(fixedCosts, reservePolicy);
-    expect(target.monthly_fixed_usd).toBe(55.65);
+    expect(target.monthly_fixed_usd).toBe(12.99);
     expect(target.fixed_cost_months).toBe(6);
-    expect(target.fixed_cost_runway_usd).toBe(333.9);
+    expect(target.fixed_cost_runway_usd).toBe(77.94);
     expect(target.provider_lag_buffer_usd).toBe(150);
     expect(target.dispute_buffer_usd).toBe(100);
-    expect(target.target_usd).toBe(583.9);
+    expect(target.target_usd).toBe(327.94);
   });
 
   it("classifies loss budget thresholds across ok, warn, critical, and exceeded", () => {
@@ -56,22 +56,22 @@ describe("reserve model, loss budget, and monthly books (^loss-budget-prep)", ()
     expect(report.revenue_usd).toBe(200);
     expect(report.provider_cost_usd).toBe(50);
     expect(report.gross_margin_usd).toBe(150);
-    expect(report.fixed_cost_usd).toBe(55.65);
-    expect(report.operating_net_usd).toBe(94.35);
+    expect(report.fixed_cost_usd).toBe(12.99);
+    expect(report.operating_net_usd).toBe(137.01);
     expect(report.loss_budget_burn_usd).toBe(0);
     expect(report.loss_budget_status).toBe("ok");
-    expect(report.closing_reserve_usd).toBe(594.35);
+    expect(report.closing_reserve_usd).toBe(637.01);
     expect(report.reserve_shortfall_usd).toBe(0);
     expect(report.reserve_coverage_ratio).toBeGreaterThan(1);
 
     const md = renderBooksMarkdown(report);
     expect(md).toContain("### 2026-12 (2026-12-01 to 2027-01-01)");
     expect(md).toContain("| Metered revenue | $200.00 |");
-    expect(md).toContain("| **Operating net** | **$94.35** |");
+    expect(md).toContain("| **Operating net** | **$137.01** |");
     expect(md).toContain("Provider breakdown: cloudflare $30.00, twilio $20.00.");
 
     const row = renderReviewLogRow(report, { date: "2027-01-05", reviewer: "curt", action: "Reserve target met" });
-    expect(row).toContain("| 2027-01-05 | 2026-12 | curt | $94.35 | 0.0% (ok) |");
+    expect(row).toContain("| 2027-01-05 | 2026-12 | curt | $137.01 | 0.0% (ok) |");
   });
 
   it("flags an operating loss or loss event that exceeds the monthly loss budget", () => {
@@ -86,14 +86,14 @@ describe("reserve model, loss budget, and monthly books (^loss-budget-prep)", ()
       invoices: [{ provider: "cloudflare", category: "workers_requests", usd: 15 }],
       fixedCosts,
       policy: reservePolicy,
-      openingReserveUsd: 400,
-      lossEventsUsd: 10,
+      openingReserveUsd: 350,
+      lossEventsUsd: 35,
     });
 
-    expect(report.operating_net_usd).toBe(-70.65);
-    expect(report.loss_budget_burn_usd).toBe(70.65);
+    expect(report.operating_net_usd).toBe(-52.99);
+    expect(report.loss_budget_burn_usd).toBe(52.99);
     expect(report.loss_budget_status).toBe("exceeded");
-    expect(report.closing_reserve_usd).toBe(329.35);
-    expect(report.reserve_shortfall_usd).toBe(254.55);
+    expect(report.closing_reserve_usd).toBe(297.01);
+    expect(report.reserve_shortfall_usd).toBe(30.93);
   });
 });

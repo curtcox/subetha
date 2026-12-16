@@ -1,6 +1,8 @@
 import { env, SELF } from "cloudflare:test";
 import { enrollDevice } from "./dba.ts";
 import { describe, expect, it } from "vitest";
+import { rentNanos, type PriceTable } from "@subetha/pricing";
+import prices from "@subetha/pricing/prices.json";
 import { deviceKeyFromSeed, hexDecode } from "@subetha/sdk/protocol";
 import { enrollmentProof, SubEtha } from "@subetha/sdk";
 import { handleInboundEmail, parseEmail, topicFromAddress } from "../src/email-inbound.ts";
@@ -138,10 +140,11 @@ describe("cron rent metering", () => {
     const k1 = await deviceKeyFromSeed(new Uint8Array(32).fill(11));
     expect((await enrollDevice(a.account_id, k1)).status).toBe(201);
     const before = await balance(a.token);
+    const devDay = Math.ceil(rentNanos(prices as unknown as PriceTable, "device_day", 1, "standard") / 1000);
     await meterRent(E, Date.UTC(2026, 5, 1));
-    expect(await balance(a.token)).toBe(before - 2);
+    expect(await balance(a.token)).toBe(before - devDay);
     await meterRent(E, Date.UTC(2026, 5, 1)); // same day: idempotent
-    expect(await balance(a.token)).toBe(before - 2);
+    expect(await balance(a.token)).toBe(before - devDay);
 
     const b = await bootstrap("deadbeat", 0);
     const k2 = await deviceKeyFromSeed(new Uint8Array(32).fill(12));

@@ -77,6 +77,14 @@ you set stay as they are, so a small cap now allows fewer actions.
 | Chat image thumbnail (`chat_thumbnail`) | 1,061 µ$ | 1,093 µ$ (bulk 959, volume 825) |
 | Semantic chat index (`chat_semantic_index`) | 61 µ$ (volume 46) | 59 µ$ |
 | Semantic chat search (`chat_semantic_query`) | 118 µ$ (volume 89) | 96 µ$ |
+| Live delivery (`deliver_live`) | 2 µ$ | 1 µ$ |
+| MCP delivery (`deliver_mcp`) | 7 µ$ | 2 µ$ |
+| Chat event (`chat_event`) | 13 µ$ | 10 µ$ (bulk 9, volume 8) |
+| Chat archive history page (`chat_history_page`) | 4 µ$ | 2 µ$ |
+| Chat search index (`chat_search_index`) | 29 µ$ | 26 µ$ (bulk 23, volume 20) |
+| Enrolled device rent (`device_day`) | 2.0 µ$/day | 0.949 µ$/day |
+| Verified endpoint rent (`endpoint_day`) | 9.2 µ$/day | 3.969 µ$/day |
+| Retention, attachment, archive and search-index rent | fixed-cost floors | cut to cost + margin (amortized batch writes included) |
 
 A custom emoji was 17 µ$ and is now a chat setup step. [Which chat calls cost what](chat.md#pricing).
 

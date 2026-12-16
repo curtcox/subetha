@@ -1,13 +1,12 @@
-# Monthly fixed costs (USD). Covered by the top-up fee's fixed-cost contribution plus the
-# per-SKU floors (PLAN §8, rule 6). generated/report.md shows break-even volume.
+# Monthly fixed costs (USD) owned by subetha.us ($155.90/yr = $12.99/mo; tally docs/FIXED_COSTS.md).
+# Recovered by tally's 5% top-up fee across the 256t services (PRINCIPLES.md §4.2.2a), not per-SKU
+# floors. Shared platform bills (Cloudflare Workers Paid, Clerk free tier, etc.) live in tally's pool.
 monthly:
-  cloudflare_workers_paid: 5.00
-  cloudflare_containers_base: 5.00
-  domain_subetha_us: 1.25          # ~$15/yr
-  clerk_pro: 25.00
-  twilio_number: 1.15
-  twilio_10dlc_campaign: 10.00       # ~$1.50–$10/mo + one-time vetting, amortized
-  apple_developer: 8.25              # $99/yr
+  domain_subetha_us: 1.29            # $15.50/yr
+  apple_developer: 8.25              # $99.00/yr
+  twilio_numbers: 3.45               # $41.40/yr (3 × $1.15/mo)
+  cloudflare_workers_paid: 0.00      # shared across 256t services in tally docs/FIXED_COSTS.md
+  clerk_pro: 0.00                    # free tier
   google_play: 0.00                  # one-time $25
   github: 0.00
   monitoring_status_page: 0.00

@@ -62,9 +62,6 @@ when it is fixed.
 - **§4.1.7** Daily jobs check Twilio's prices and provider divergence, but meters are never
   reconciled against the Cloudflare or Twilio invoice. Plan: reconcile against provider invoices
   and feed any gaps into costs.yaml. Task: `^invoice-reconcile`.
-- **§4.2.2a** Since the move to tally there is no top-up fee, and the $55.65 of monthly fixed costs
-  (`pricing/fixed-costs.yaml`) are covered by SKU margins (`pricing/src/generate.ts`). Plan: recover
-  them through tally's top-up fee once it exists, and take them out of the per-action margin. Task: `^fixed-costs`.
 - **§4.2.2** (permanent, approved by the owner on 2026-12-15) Global topic names (`topic_name*` in
   `pricing/costs.yaml`) are priced far above the 50% margin ceiling, and subetha.us keeps 25% of a
   resale, to discourage squatting ([NAMES_PLAN.md](NAMES_PLAN.md)). This covers no other SKU.

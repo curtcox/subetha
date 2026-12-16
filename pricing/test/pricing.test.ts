@@ -107,12 +107,16 @@ describe("runtime helpers", () => {
       for (const m of Object.values(s.margin)) { expect(m, id).toBeGreaterThanOrEqual(0.15); expect(m, id).toBeLessThan(0.5); }
     }
   });
-  it("covers what billing a connection writes, at every tier", () => {
+  it("covers what billing a connection and batched rent write, at every tier", () => {
     const s = committed.skus.connection_hour!;
     expect(s.price_nanos.standard).toBe(3000);
-    for (const m of Object.values(s.margin)) expect(m).toBeGreaterThanOrEqual(0.15);
+    for (const id of ["connection_hour", "device_day", "endpoint_day", "chat_archive_mb_day", "chat_search_mb_day"]) {
+      const sku = committed.skus[id]!;
+      expect((costs.skus[id]!.components.do_rows_written ?? 0) + (costs.skus[id]!.components.d1_rows_written ?? 0), id).toBeGreaterThan(0);
+      for (const m of Object.values(sku.margin)) { expect(m, id).toBeGreaterThanOrEqual(0.15); expect(m, id).toBeLessThan(0.5); }
+    }
   });
-  it("accrues rent in nanos", () => expect(rentNanos(committed, "retention_message_day", 10)).toBe(1000));
+  it("accrues rent in nanos", () => expect(rentNanos(committed, "retention_message_day", 10)).toBe(810));
   it("splits top-ups", () => {
     const { feeMicros, creditMicros } = topupSplit(committed, 20_000_000);
     expect(feeMicros).toBe(900_000 + 350_000);

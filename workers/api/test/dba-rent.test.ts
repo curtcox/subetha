@@ -1,5 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { rentNanos, type PriceTable } from "@subetha/pricing";
+import prices from "@subetha/pricing/prices.json";
 import { meterRent } from "../src/cron.ts";
 import { accountStub } from "../src/durable/account.ts";
 import type { Env } from "../src/types.ts";
@@ -7,6 +9,9 @@ import { dbaDevice, dbaFetch, linkDba } from "./dba.ts";
 import { bootstrap } from "./helpers.ts";
 
 const E = env as unknown as Env;
+const PRICES = prices as unknown as PriceTable;
+const DEV_DAY = Math.ceil(rentNanos(PRICES, "device_day", 1, "standard") / 1000);
+const DEV_AND_EP_DAY = Math.ceil((rentNanos(PRICES, "device_day", 1, "standard") + rentNanos(PRICES, "endpoint_day", 1, "standard")) / 1000);
 async function setup(handle: string, cap: number | null = null) {
   const a = await bootstrap(handle, 1);
   const linked = await linkDba(a.account_id);
@@ -30,8 +35,8 @@ describe("delegated recurring rent (DBA B11 J5)", () => {
     const before = await account.summary([d.credentialId]);
     await meterRent(E, Date.now());
     const after = await account.summary([d.credentialId]);
-    expect(after.credentials[d.credentialId]).toBe(before.credentials[d.credentialId]! + 2);
-    expect(after.available).toBe(before.available - 2);
+    expect(after.credentials[d.credentialId]).toBe(before.credentials[d.credentialId]! + DEV_DAY);
+    expect(after.available).toBe(before.available - DEV_DAY);
     await meterRent(E, Date.now());
     expect(await account.summary([d.credentialId])).toEqual(after);
     expect((await E.DB.prepare("SELECT frozen_since FROM accounts WHERE id = ?").bind(a.account_id).first<{ frozen_since: number | null }>())!.frozen_since).toBeNull();
@@ -51,8 +56,8 @@ describe("delegated recurring rent (DBA B11 J5)", () => {
     const before = await account.summary([d.credentialId]);
     await meterRent(E, Date.now());
     const after = await account.summary([d.credentialId]);
-    expect(after.credentials[d.credentialId]).toBe(before.credentials[d.credentialId]! + 12);
-    expect(after.available).toBe(before.available - 12);
+    expect(after.credentials[d.credentialId]).toBe(before.credentials[d.credentialId]! + DEV_AND_EP_DAY);
+    expect(after.available).toBe(before.available - DEV_AND_EP_DAY);
     // A subsequently exhausted approval never falls back to owner funds, even at month rollover.
     await E.DB.prepare("UPDATE devices SET dba_monthly_cap_micros = ? WHERE id = ?").bind(0, `dba:${d.deviceId}`).run();
     await meterRent(E, Date.now() + 86400000);
