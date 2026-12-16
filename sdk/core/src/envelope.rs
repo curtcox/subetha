@@ -546,7 +546,7 @@ mod tests {
         assert!(validate_envelope(&json!({"topic": "@a/b", "message": "hi", "priority": 4})).is_empty());
         assert_eq!(validate_envelope(&json!([])), vec!["envelope must be an object"]);
         let errs = validate_envelope(&json!({
-            "topic": "nope", "id": "x", "time": -1, "priority": 7, "hops": 17, "event": "boom",
+            "topic": "no pe", "id": "x", "time": -1, "priority": 7, "hops": 17, "event": "boom",
             "tags": vec!["a"; 17], "sender": "dev_x", "sig": "ed25519:abc", "content_type": "text/html",
             "route": {"mode": "slow"}, "attachment": {"name": "n"}, "actions": [{"action": "view"}],
             "enc": {"alg": "aes", "kid": "k", "nonce": "n"}, "extra": 1.5

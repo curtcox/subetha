@@ -144,7 +144,7 @@ mod tests {
         let mut forged = w.clone();
         forged.to = b.device_id().into();
         assert_eq!(unwrap_topic_key(&forged, &b), None);
-        assert!(wrap_topic_key(&key, "nope", "k1", a.device_id()).is_err());
+        assert!(wrap_topic_key(&key, "no pe", "k1", a.device_id()).is_err());
         assert!(wrap_topic_key(&key, "@alice/secret", "bad kid", a.device_id()).is_err());
     }
 
