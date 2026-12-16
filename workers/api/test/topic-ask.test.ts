@@ -5,7 +5,7 @@ import { SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { askMessages } from "../src/topic-ask.ts";
 import { fakeDba, finish, owner, put } from "./fake-broker.ts";
-import { auth, balance, bootstrap, BASE } from "./helpers.ts";
+import { auth, balance, bootstrap, BASE, price } from "./helpers.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -41,9 +41,9 @@ describe("asking a topic (DBA B17 VX10)", () => {
     const before = await balance(a.token);
     const r = await ask(a.token, a.topic, { question: "What happened to db-1?" });
     expect(r.status).toBe(200);
-    expect(await r.json()).toMatchObject({ answer: "db-1 filled to 97%, then recovered to 60%.", message_ids: [ids[1], ids[0]], messages_used: 2, subetha_microdollars: 13, dba_microdollars: 20,
+    expect(await r.json()).toMatchObject({ answer: "db-1 filled to 97%, then recovered to 60%.", message_ids: [ids[1], ids[0]], messages_used: 2, subetha_microdollars: price("ask"), dba_microdollars: 20,
       written_by: { provider: "google", model: "gemini-2.5-flash", chosen_by: "topic owner" } });
-    expect(before - await balance(a.token)).toBeGreaterThanOrEqual(13);
+    expect(before - await balance(a.token)).toBeGreaterThanOrEqual(price("ask"));
     // The messages went as one labelled data block; the question separately; a fixed schema.
     const call = broker.calls[0]!;
     expect(call).toMatchObject({ path: "/api/v1/gemini/generate", proof: { htm: "POST" } });
@@ -62,7 +62,7 @@ describe("asking a topic (DBA B17 VX10)", () => {
     broker.answer = () => Response.json({ error: "limit", code: "credential_budget_reached" }, { status: 402 });
     const refused = await ask(a.token, a.topic, { question: "again?" });
     expect(refused.status).toBe(503);
-    expect(await refused.json()).toMatchObject({ ask: { ok: false, reason: "credential_budget_reached", subetha_microdollars: 13 } });
+    expect(await refused.json()).toMatchObject({ ask: { ok: false, reason: "credential_budget_reached", subetha_microdollars: price("ask") } });
   });
 
   it("lets readers ask when the owner allows it, through the MCP ask tool too", async () => {
@@ -82,7 +82,7 @@ describe("asking a topic (DBA B17 VX10)", () => {
     const r = await ask(reader.token, a.topic, { question: "Is db-1 ok?", since: "all" });
     expect(await r.json()).toMatchObject({ answer: "db-1 is fine now.", message_ids: [] });
     // The owner pays; the reader does not.
-    expect(ownerBefore - await balance(a.token)).toBeGreaterThanOrEqual(13);
+    expect(ownerBefore - await balance(a.token)).toBeGreaterThanOrEqual(price("ask"));
     expect(await balance(reader.token)).toBe(readerBefore);
     const tool = (await (await rpc(reader.token, { name: "ask", arguments: { topic: a.topic, question: "Is db-1 ok?" } })).json()) as { result: { isError: boolean; structuredContent: Record<string, unknown> } };
     expect(tool.result.isError).toBe(false);

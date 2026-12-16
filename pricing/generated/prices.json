@@ -295,24 +295,26 @@
       "transports": [
         "mqtt"
       ],
-      "cost_nanos": 8200,
+      "cost_nanos": 27200,
       "components_nanos": {
         "container_time": 5000,
         "queue_ops": 1200,
-        "overhead": 2000
+        "overhead": 2000,
+        "do_rows_written": 15000,
+        "d1_rows_written": 4000
       },
       "price_nanos": {
-        "standard": 27000,
-        "bulk": 25000,
-        "volume": 23000
+        "standard": 35000,
+        "bulk": 35000,
+        "volume": 35000
       },
       "margin": {
-        "standard": 0.6699,
-        "bulk": 0.6435,
-        "volume": 0.6125
+        "standard": 0.1553,
+        "bulk": 0.1553,
+        "volume": 0.1553
       },
-      "markup": 1,
-      "floor_nanos": 10000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "deliver_mcp": {
       "description": "Deliver to an MCP agent inbox (wait_for_message / poll)",
@@ -730,24 +732,25 @@
       "unit": "upload",
       "charge": "action",
       "transports": [],
-      "cost_nanos": 6800,
+      "cost_nanos": 12800,
       "components_nanos": {
         "r2_class_a": 4500,
         "worker_request": 300,
-        "overhead": 2000
+        "overhead": 2000,
+        "d1_rows_written": 6000
       },
       "price_nanos": {
         "standard": 17000,
-        "bulk": 15000,
-        "volume": 14000
+        "bulk": 17000,
+        "volume": 17000
       },
       "margin": {
-        "standard": 0.5652,
-        "bulk": 0.5072,
-        "volume": 0.472
+        "standard": 0.1816,
+        "bulk": 0.1816,
+        "volume": 0.1816
       },
-      "markup": 1,
-      "floor_nanos": 3000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "retention_message_day": {
       "description": "Keep one message in store-and-forward for one day",
@@ -899,105 +902,112 @@
       "unit": "message",
       "charge": "action",
       "transports": [],
-      "cost_nanos": 4750,
+      "cost_nanos": 12750,
       "components_nanos": {
         "do_request": 150,
         "d1_read": 1000,
         "kv_read": 500,
         "cpu": 800,
         "worker_request": 300,
-        "overhead": 2000
+        "overhead": 2000,
+        "do_rows_written": 6000,
+        "d1_rows_written": 2000
       },
       "price_nanos": {
-        "standard": 12000,
-        "bulk": 11000,
-        "volume": 10000
+        "standard": 17000,
+        "bulk": 17000,
+        "volume": 17000
       },
       "margin": {
-        "standard": 0.5697,
-        "bulk": 0.5306,
-        "volume": 0.4837
+        "standard": 0.1848,
+        "bulk": 0.1848,
+        "volume": 0.1848
       },
-      "markup": 1,
-      "floor_nanos": 2000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "ask": {
       "description": "Answer one question from a topic's recent messages through the owner's devicebasedauth.org link",
       "unit": "question",
       "charge": "action",
       "transports": [],
-      "cost_nanos": 5300,
+      "cost_nanos": 13300,
       "components_nanos": {
         "d1_read": 1000,
         "kv_read": 500,
         "cpu": 1500,
         "worker_request": 300,
-        "overhead": 2000
+        "overhead": 2000,
+        "do_rows_written": 6000,
+        "d1_rows_written": 2000
       },
       "price_nanos": {
-        "standard": 13000,
-        "bulk": 12000,
-        "volume": 10000
+        "standard": 18000,
+        "bulk": 18000,
+        "volume": 18000
       },
       "margin": {
-        "standard": 0.5569,
-        "bulk": 0.5199,
-        "volume": 0.4239
+        "standard": 0.1969,
+        "bulk": 0.1969,
+        "volume": 0.1969
       },
-      "markup": 1,
-      "floor_nanos": 2000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "as_me_send": {
       "description": "Surcharge on a webhook delivery that posts as the owner through devicebasedauth.org",
       "unit": "delivery",
       "charge": "action",
       "transports": [],
-      "cost_nanos": 4150,
+      "cost_nanos": 14150,
       "components_nanos": {
         "d1_read": 1000,
         "do_request": 150,
         "cpu": 2000,
-        "overhead": 1000
+        "overhead": 1000,
+        "do_rows_written": 8000,
+        "d1_rows_written": 2000
       },
       "price_nanos": {
-        "standard": 14000,
-        "bulk": 13000,
-        "volume": 12000
+        "standard": 19000,
+        "bulk": 19000,
+        "volume": 19000
       },
       "margin": {
-        "standard": 0.6778,
-        "bulk": 0.653,
-        "volume": 0.6241
+        "standard": 0.1905,
+        "bulk": 0.1905,
+        "volume": 0.1905
       },
-      "markup": 1,
-      "floor_nanos": 5000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "transform_setup": {
       "description": "One step of a topic transform's credential lifecycle (start, finish, renew, remove)",
       "unit": "request",
       "charge": "action",
       "transports": [],
-      "cost_nanos": 7450,
+      "cost_nanos": 26450,
       "components_nanos": {
-        "d1_write": 2000,
         "d1_read": 1000,
         "do_request": 150,
         "cpu": 1000,
         "worker_request": 300,
-        "overhead": 3000
+        "overhead": 3000,
+        "do_rows_written": 8000,
+        "d1_rows_written": 13000
       },
       "price_nanos": {
-        "standard": 20000,
-        "bulk": 19000,
-        "volume": 17000
+        "standard": 34000,
+        "bulk": 34000,
+        "volume": 34000
       },
       "margin": {
-        "standard": 0.5951,
-        "bulk": 0.5738,
-        "volume": 0.5237
+        "standard": 0.1544,
+        "bulk": 0.1544,
+        "volume": 0.1544
       },
-      "markup": 1,
-      "floor_nanos": 5000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "guarded_voice_bridge_minute": {
       "description": "One minute of guarded-line voice bridge orchestration using the owner's devicebasedauth.org Twilio credential",
@@ -1054,27 +1064,28 @@
       "unit": "check",
       "charge": "action",
       "transports": [],
-      "cost_nanos": 6450,
+      "cost_nanos": 21450,
       "components_nanos": {
         "d1_read": 1000,
-        "d1_write": 2000,
         "do_request": 150,
         "cpu": 1000,
         "worker_request": 300,
-        "overhead": 2000
+        "overhead": 2000,
+        "do_rows_written": 8000,
+        "d1_rows_written": 9000
       },
       "price_nanos": {
-        "standard": 18000,
-        "bulk": 17000,
-        "volume": 15000
+        "standard": 28000,
+        "bulk": 28000,
+        "volume": 28000
       },
       "margin": {
-        "standard": 0.6105,
-        "bulk": 0.5876,
-        "volume": 0.5326
+        "standard": 0.1673,
+        "bulk": 0.1673,
+        "volume": 0.1673
       },
-      "markup": 1,
-      "floor_nanos": 5000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "chat_event": {
       "description": "Chat bookkeeping for one event (threads, reply counts, reactions, pins, edit history), on top of its publish",
@@ -1202,26 +1213,28 @@
       "unit": "query",
       "charge": "action",
       "transports": [],
-      "cost_nanos": 4450,
+      "cost_nanos": 12450,
       "components_nanos": {
         "worker_request": 300,
         "do_request": 150,
         "do_rows_read": 1000,
         "cpu": 2000,
-        "overhead": 1000
+        "overhead": 1000,
+        "do_rows_written": 6000,
+        "d1_rows_written": 2000
       },
       "price_nanos": {
-        "standard": 12000,
-        "bulk": 11000,
-        "volume": 10000
+        "standard": 16000,
+        "bulk": 16000,
+        "volume": 16000
       },
       "margin": {
-        "standard": 0.5969,
-        "bulk": 0.5603,
-        "volume": 0.5163
+        "standard": 0.1542,
+        "bulk": 0.1542,
+        "volume": 0.1542
       },
-      "markup": 1,
-      "floor_nanos": 3000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "chat_thumbnail": {
       "description": "Make one image thumbnail (Cloudflare Images transformation) for a chat attachment",
@@ -1277,24 +1290,25 @@
       "unit": "message",
       "charge": "action",
       "transports": [],
-      "cost_nanos": 4300,
+      "cost_nanos": 19300,
       "components_nanos": {
         "do_request": 300,
-        "do_rows_written": 3000,
-        "overhead": 1000
+        "overhead": 1000,
+        "do_rows_written": 16000,
+        "d1_rows_written": 2000
       },
       "price_nanos": {
-        "standard": 12000,
-        "bulk": 11000,
-        "volume": 10000
+        "standard": 25000,
+        "bulk": 25000,
+        "volume": 25000
       },
       "margin": {
-        "standard": 0.6105,
-        "bulk": 0.5751,
-        "volume": 0.5326
+        "standard": 0.1609,
+        "bulk": 0.1609,
+        "volume": 0.1609
       },
-      "markup": 1,
-      "floor_nanos": 3000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "chat_semantic_index": {
       "description": "Embed one chat message for search by meaning (if the workspace owner turned it on)",

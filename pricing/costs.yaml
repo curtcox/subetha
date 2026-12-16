@@ -10,6 +10,11 @@
 # (ledger_journal, 2 rows). The do_rows_written counts for publish, queued deliveries, api_request
 # and inbound_telegram were measured 2026-12-16 in workerd (cursor.rowsWritten): a lone publish 17
 # and its topic's alarm 1, a delivery's reserve and settle 15, a charge 6, a once-only charge 8.
+# The other per-call SKUs were measured the same day on their own routes, heaviest path first:
+# transform_setup writes up to 11 D1 rows besides its charge (an as_me endpoint, its credential and
+# an audit row), guarded_voice_screen 7 (a check that puts the call on hold), scheduled_publish 8 DO
+# rows (the stored post, its alarm, the sent mark and the idempotency row), and attachment_upload 6
+# D1 rows (the files row written, bound and deleted; the publish it rides on pays for the charge).
 # Those SKUs take markup 0.28, the least that keeps min_margin of kept revenue, and no real floor.
 # "overhead" covers Stripe's share, Analytics Engine, logging, and support.
 
@@ -120,9 +125,9 @@ skus:
     unit: delivery
     transports: [mqtt]
     charge: action
-    components: { container_time: 0.000005, queue_ops: 0.0000012, overhead: 0.000002 }
-    floor_usd: 0.00001
-    ceiling_reason: &gateway "Cost bound not yet measured: the hosted gateway isn't deployed, so its container time is an estimate; the floor also helps cover fixed costs. Plan: measure it once deployed, reconcile it with the invoice (TASKS.md ^invoice-reconcile-live), then cut the floor."
+    components: { container_time: 0.000005, queue_ops: 0.0000012, overhead: 0.000002, do_rows_written: 0.000015, d1_rows_written: 0.000004 }
+    markup: 0.28
+    floor_usd: 0.000000001
   deliver_mcp:
     description: Deliver to an MCP agent inbox (wait_for_message / poll)
     unit: delivery
@@ -226,7 +231,7 @@ skus:
     charge: action
     components: { container_time: 0.00001, queue_ops: 0.0000012, overhead: 0.000004 }
     floor_usd: 0.00002
-    ceiling_reason: *gateway
+    ceiling_reason: &gateway "Cost bound not yet measured: the hosted gateway isn't deployed, so its container time is an estimate; the floor also helps cover fixed costs. Plan: measure it once deployed, reconcile it with the invoice (TASKS.md ^invoice-reconcile-live), then cut the floor."
   deliver_meshtastic:
     description: Deliver over the hosted Meshtastic/LoRa gateway
     unit: delivery
@@ -261,9 +266,9 @@ skus:
     description: Upload one attachment (≤ 15 MB) to R2
     unit: upload
     charge: action
-    components: { r2_class_a: 0.0000045, worker_request: 0.0000003, overhead: 0.000002 }
-    floor_usd: 0.000003
-    ceiling_reason: *fixed
+    components: { r2_class_a: 0.0000045, worker_request: 0.0000003, overhead: 0.000002, d1_rows_written: 0.000006 }
+    markup: 0.28
+    floor_usd: 0.000000001
   retention_message_day:
     description: Keep one message in store-and-forward for one day
     unit: message-day
@@ -324,9 +329,9 @@ skus:
     description: Run a topic's model transform (summarize, translate, classify) on one message through the owner's devicebasedauth.org link
     unit: message
     charge: action
-    components: { do_request: 0.00000015, d1_read: 0.000001, kv_read: 0.0000005, cpu: 0.0000008, worker_request: 0.0000003, overhead: 0.000002 }
-    floor_usd: 0.000002
-    ceiling_reason: *fixed
+    components: { do_request: 0.00000015, d1_read: 0.000001, kv_read: 0.0000005, cpu: 0.0000008, worker_request: 0.0000003, overhead: 0.000002, do_rows_written: 0.000006, d1_rows_written: 0.000002 }
+    markup: 0.28
+    floor_usd: 0.000000001
   # Answering a question from a topic's recent messages (POST /v1/ask, workers/api/src/topic-ask.ts)
   # on the topic's transform credential; the model and DBA's broker fee are on the owner's own link.
   # Covers subetha's side: the D1 read of the sealed key, the status-list check, building the data
@@ -336,9 +341,9 @@ skus:
     description: Answer one question from a topic's recent messages through the owner's devicebasedauth.org link
     unit: question
     charge: action
-    components: { d1_read: 0.000001, kv_read: 0.0000005, cpu: 0.0000015, worker_request: 0.0000003, overhead: 0.000002 }
-    floor_usd: 0.000002
-    ceiling_reason: *fixed
+    components: { d1_read: 0.000001, kv_read: 0.0000005, cpu: 0.0000015, worker_request: 0.0000003, overhead: 0.000002, do_rows_written: 0.000006, d1_rows_written: 0.000002 }
+    markup: 0.28
+    floor_usd: 0.000000001
   # Setting up, finishing, renewing or removing a topic transform's devicebasedauth.org credential:
   # one P-256 key or proof, one issuer call, a D1 write and an audit row.
   # An `as_me` delivery (workers/api/src/as-me.ts): on top of deliver_webhook, a D1 read of the
@@ -347,16 +352,16 @@ skus:
     description: Surcharge on a webhook delivery that posts as the owner through devicebasedauth.org
     unit: delivery
     charge: action
-    components: { d1_read: 0.000001, do_request: 0.00000015, cpu: 0.000002, overhead: 0.000001 }
-    floor_usd: 0.000005
-    ceiling_reason: *fixed
+    components: { d1_read: 0.000001, do_request: 0.00000015, cpu: 0.000002, overhead: 0.000001, do_rows_written: 0.000008, d1_rows_written: 0.000002 }
+    markup: 0.28
+    floor_usd: 0.000000001
   transform_setup:
     description: One step of a topic transform's credential lifecycle (start, finish, renew, remove)
     unit: request
     charge: action
-    components: { d1_write: 0.000002, d1_read: 0.000001, do_request: 0.00000015, cpu: 0.000001, worker_request: 0.0000003, overhead: 0.000003 }
-    floor_usd: 0.000005
-    ceiling_reason: *fixed
+    components: { d1_read: 0.000001, do_request: 0.00000015, cpu: 0.000001, worker_request: 0.0000003, overhead: 0.000003, do_rows_written: 0.000008, d1_rows_written: 0.000013 }
+    markup: 0.28
+    floor_usd: 0.000000001
   # P2PMFA guarded-line two-way voice bridge (docs/guarded-voice.md, docs/p2pmfa-dependencies.md).
   # Feature-gated off in hosted environments until the consent/legal policy is reviewed.
   guarded_voice_bridge_minute:
@@ -377,9 +382,9 @@ skus:
     description: One fail-closed screening check on a consented guarded-line voice session
     unit: check
     charge: action
-    components: { d1_read: 0.000001, d1_write: 0.000002, do_request: 0.00000015, cpu: 0.000001, worker_request: 0.0000003, overhead: 0.000002 }
-    floor_usd: 0.000005
-    ceiling_reason: *guarded
+    components: { d1_read: 0.000001, do_request: 0.00000015, cpu: 0.000001, worker_request: 0.0000003, overhead: 0.000002, do_rows_written: 0.000008, d1_rows_written: 0.000009 }
+    markup: 0.28
+    floor_usd: 0.000000001
 
   # ---- Chat (spec/chat.md, CHAT_PLAN.md). Every chat event is also an ordinary publish (and its
   # deliveries); these SKUs cover what chat adds. Extra Cloudflare list prices: DO SQLite rows
@@ -424,9 +429,9 @@ skus:
     description: Run one workspace search
     unit: query
     charge: action
-    components: { worker_request: 0.0000003, do_request: 0.00000015, do_rows_read: 0.000001, cpu: 0.000002, overhead: 0.000001 }
-    floor_usd: 0.000003
-    ceiling_reason: *fixed
+    components: { worker_request: 0.0000003, do_request: 0.00000015, do_rows_read: 0.000001, cpu: 0.000002, overhead: 0.000001, do_rows_written: 0.000006, d1_rows_written: 0.000002 }
+    markup: 0.28
+    floor_usd: 0.000000001
   chat_thumbnail:
     description: Make one image thumbnail (Cloudflare Images transformation) for a chat attachment
     unit: image
@@ -444,9 +449,9 @@ skus:
     description: Hold one message for delayed delivery (reminders, scheduled messages) and fire it
     unit: message
     charge: action
-    components: { do_request: 0.0000003, do_rows_written: 0.000003, overhead: 0.000001 }
-    floor_usd: 0.000003
-    ceiling_reason: *fixed
+    components: { do_request: 0.0000003, overhead: 0.000001, do_rows_written: 0.000016, d1_rows_written: 0.000002 }
+    markup: 0.28
+    floor_usd: 0.000000001
 
   # Semantic chat search (CHAT_PLAN.md V1-V11). Workers AI bge-m3: $0.012 per million input tokens
   # (checked 2026-12-15); 2,000 characters are at most about 2,000 tokens.

@@ -44,7 +44,7 @@ generated from the price list at build time, so it always matches what the relay
 
 ### Price changes
 
-**2026-12-16, for usage from this date.** Ten prices went up, because measuring the storage writes
+**2026-12-16, for usage from this date.** Eighteen prices went up, because measuring the storage writes
 behind each charge showed they cost more than they charged. They now sit at the lowest price that
 keeps the 15% margin, the same at every volume tier. Earlier usage isn't repriced. Spending caps
 you set stay as they are, so a small cap now allows fewer actions.
@@ -57,6 +57,16 @@ you set stay as they are, so a small cap now allows fewer actions.
 | Forward to another topic | 11 µ$ | 28 µ$ |
 | API request | 3 µ$ | 12 µ$ |
 | Inbound Telegram message | 10 µ$ | 16 µ$ |
+| MQTT delivery | 27 µ$ | 35 µ$ |
+| Posting as you through devicebasedauth.org (`as_me_send`, on top of the webhook) | 14 µ$ | 19 µ$ |
+| Each setup, finish or renewal of a devicebasedauth.org credential (`transform_setup`) | 20 µ$ | 34 µ$ |
+| Running a topic's transform on a message | 12 µ$ | 17 µ$ |
+| Asking a topic a question | 13 µ$ | 18 µ$ |
+| Chat search | 12 µ$ | 16 µ$ |
+| Scheduled post or reminder | 12 µ$ | 25 µ$ |
+| Guarded-line screening check | 18 µ$ | 28 µ$ |
+
+Attaching a file stays 17 µ$, but the 2 to 3 µ$ volume discount on it has ended.
 
 ## Who pays for what
 

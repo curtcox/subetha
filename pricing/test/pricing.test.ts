@@ -89,11 +89,14 @@ describe("runtime helpers", () => {
     expect(actionPriceMicros(committed, "deliver_sms_us", "standard", 3)).toBe(3 * committed.skus.deliver_sms_us!.price_nanos.standard! / 1000);
     expect(() => actionPriceMicros(committed, "nope")).toThrow();
   });
-  it("prices every publish, queued delivery and API call above its measured ledger writes", () => {
+  it("prices every per-call action above its measured ledger writes", () => {
     const rows = (id: string) => (costs.skus[id]!.components.do_rows_written ?? 0) + (costs.skus[id]!.components.d1_rows_written ?? 0);
-    const queued = ["deliver_push", "deliver_webhook", "deliver_slack", "deliver_discord", "deliver_telegram", "deliver_matrix", "deliver_topic"];
+    const queued = ["deliver_push", "deliver_webhook", "deliver_slack", "deliver_discord", "deliver_telegram", "deliver_matrix", "deliver_topic", "deliver_mqtt"];
     for (const id of queued) expect(Math.round(rows(id) * 1e6), id).toBe(19);
-    for (const id of ["publish", "api_request", "inbound_telegram", ...queued]) {
+    // A charge is 6 rows (8 with a token or once-only) and its journal copy 2, plus what each writes itself.
+    const direct = { ask: 8, transform: 8, transform_setup: 21, as_me_send: 10, scheduled_publish: 18, chat_search_query: 8, attachment_upload: 6, guarded_voice_screen: 17 };
+    for (const [id, n] of Object.entries(direct)) expect(Math.round(rows(id) * 1e6), id).toBe(n);
+    for (const id of ["publish", "api_request", "inbound_telegram", ...queued, ...Object.keys(direct)]) {
       const s = committed.skus[id]!;
       for (const m of Object.values(s.margin)) { expect(m, id).toBeGreaterThanOrEqual(0.15); expect(m, id).toBeLessThan(0.2); }
     }

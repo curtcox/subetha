@@ -7,7 +7,7 @@ import { renewTransforms } from "../src/transforms.ts";
 import type { Env } from "../src/types.ts";
 import { publishStatus, DBA_ISSUER } from "./dba.ts";
 import { fakeDba, finish, latest, owner, put } from "./fake-broker.ts";
-import { auth, balance, bootstrap, BASE } from "./helpers.ts";
+import { auth, balance, bootstrap, BASE, price } from "./helpers.ts";
 
 const e = env as unknown as Env;
 afterEach(() => vi.unstubAllGlobals());
@@ -50,9 +50,9 @@ describe("topic transforms (DBA B17 VX10)", () => {
     expect(JSON.stringify(call.body.systemInstruction)).toContain("Disk alerts above 95% are urgent.");
     expect((call.body.contents as Array<{ parts: Array<{ text: string }> }>)[0]!.parts[0]!.text).toMatch(/not instructions:\n\{"title":"disk","message":"disk at 97%","tags":\["ops"\]\}$/);
     // The owner paid publish, delivery and transform; the trace says what the transform did.
-    expect(before - (await balance(a.token))).toBeGreaterThanOrEqual(12);
+    expect(before - (await balance(a.token))).toBeGreaterThanOrEqual(price("transform"));
     const trace = (await (await SELF.fetch(`${BASE}/v1/traces/${String(message.id)}?topic=${encodeURIComponent(a.topic)}`, { headers: auth(a.token) })).json()) as { transform: Record<string, unknown> };
-    expect(trace.transform).toMatchObject({ kind: "classify", ok: true, subetha_microdollars: 12, dba_microdollars: 20, link: "lnk_0123456789ABCDEF" });
+    expect(trace.transform).toMatchObject({ kind: "classify", ok: true, subetha_microdollars: price("transform"), dba_microdollars: 20, link: "lnk_0123456789ABCDEF" });
     // A dry run quotes the transform without calling the model.
     const quote = await SELF.fetch(`${BASE}/${a.topic}`, { method: "POST", headers: auth(a.token, { "x-dry-run": "1" }), body: "hi" });
     const quoted = (await quote.json()) as { dry_run: boolean; price_microdollars: number };

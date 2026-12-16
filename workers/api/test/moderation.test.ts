@@ -6,7 +6,7 @@ import { SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deviceKeyFromSeed, hexDecode, signEnvelope, ulid } from "@subetha/sdk/protocol";
 import { fakeDba, finish, latest, owner, put } from "./fake-broker.ts";
-import { auth, BASE } from "./helpers.ts";
+import { auth, BASE, price } from "./helpers.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -29,7 +29,7 @@ describe("topic moderation (DBA OA8)", () => {
     expect(await latest(a.token, a.topic)).toMatchObject({ message: "disk at 97%", title: "disk" });
     expect(broker.calls[0]).toMatchObject({ path: "/api/v1/openai/moderations", body: { model: "omni-moderation-latest", input: ["disk", "disk at 97%"] } });
     const trace = (await (await SELF.fetch(`${BASE}/v1/traces/${String((await latest(a.token, a.topic)).id)}?topic=${encodeURIComponent(a.topic)}`, { headers: auth(a.token) })).json()) as { transform: Record<string, unknown> };
-    expect(trace.transform).toMatchObject({ kind: "moderate", ok: true, refused: [], subetha_microdollars: 12, dba_microdollars: 10 });
+    expect(trace.transform).toMatchObject({ kind: "moderate", ok: true, refused: [], subetha_microdollars: price("transform"), dba_microdollars: 10 });
 
     refused = ["harassment"];
     const no = await SELF.fetch(`${BASE}/${a.topic}`, { method: "POST", headers: auth(a.token), body: "something nasty" });
