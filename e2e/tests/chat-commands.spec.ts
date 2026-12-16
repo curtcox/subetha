@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import Aedes from "aedes";
+import { Aedes } from "aedes";
 import { expect, test, type Page } from "@playwright/test";
 import { BASE_URL } from "../playwright.config.ts";
 import { auth, bootstrap } from "./helpers.ts";
@@ -62,7 +62,7 @@ test("a Python bot over MQTT answers /deploy", async ({ browser, request }) => {
   expect(reg.status()).toBe(200);
 
   // The broker, the bot, then the gateway (which replays the command topic from the start).
-  const broker = new Aedes();
+  const broker = await Aedes.createBroker();
   const server: Server = createServer(broker.handle);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const port = (server.address() as AddressInfo).port;

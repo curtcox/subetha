@@ -260,4 +260,5 @@ its deviation from AGENTS.md in the same commit.
   Bundles mcp.ts with esbuild before importing it; regenerates spec/tools.json with no diff (mcp-catalog.test.ts).
 - [x] Publish dry-run quote equals the charge: today it adds retention rounded up to whole µ$ (and, for another account's publish, the owner's deliveries) while x-cost-micros reports only the caller's whole-µ$ charge (found by the DBA docs harness; quote 7, charged 6) ^publish-quote-charge who:claude done:2026-12-15
   Quote and X-Cost-Micros share one calculation; retention is quoted apart as retention_usd_nanos and the owner's transform now counts in both. publish-quote.test.ts, transforms.test.ts, mcp-protocol.test.ts; pnpm test passes.
-- [/] Clear the open Dependabot alerts: aedes < 1.1.1 (high) and uuid < 11.1.1 (medium), both dev-only through e2e ^dependabot-aedes who:claude
+- [x] Clear the open Dependabot alerts: aedes < 1.1.1 (high) and uuid < 11.1.1 (medium), both dev-only through e2e ^dependabot-aedes who:claude done:2026-12-15
+  aedes 1.3.0 in e2e; uuid is gone from the lockfile; pnpm audit reports no known vulnerabilities; all 50 e2e tests pass, the MQTT bot test included.
