@@ -876,7 +876,7 @@
       "unit": "event",
       "charge": "action",
       "transports": [],
-      "cost_nanos": 41000,
+      "cost_nanos": 47000,
       "components_nanos": {
         "dba_event_token": 20000,
         "dba_event_receipt": 10000,
@@ -886,20 +886,21 @@
         "d1_read": 1000,
         "cpu": 400,
         "overhead": 2000,
-        "tally_meter": 4000
+        "do_rows_written": 8000,
+        "d1_rows_written": 2000
       },
       "price_nanos": {
-        "standard": 53000,
-        "bulk": 53000,
-        "volume": 53000
+        "standard": 61000,
+        "bulk": 61000,
+        "volume": 61000
       },
       "margin": {
-        "standard": 0.1591,
-        "bulk": 0.1591,
-        "volume": 0.1591
+        "standard": 0.1625,
+        "bulk": 0.1625,
+        "volume": 0.1625
       },
       "markup": 0,
-      "floor_nanos": 12000
+      "floor_nanos": 14000
     },
     "transform": {
       "description": "Run a topic's model transform (summarize, translate, classify) on one message through the owner's devicebasedauth.org link",
@@ -1211,6 +1212,87 @@
       },
       "markup": 1,
       "floor_nanos": 2000
+    },
+    "chat_change": {
+      "description": "Small chat change (read marks, levels, invites, members, saved items, feeds, webhooks)",
+      "unit": "request",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 15150,
+      "components_nanos": {
+        "worker_request": 300,
+        "do_request": 150,
+        "kv_read": 500,
+        "overhead": 200,
+        "do_rows_written": 9000,
+        "d1_rows_written": 5000
+      },
+      "price_nanos": {
+        "standard": 20000,
+        "bulk": 20000,
+        "volume": 20000
+      },
+      "margin": {
+        "standard": 0.1766,
+        "bulk": 0.1766,
+        "volume": 0.1766
+      },
+      "markup": 0.28,
+      "floor_nanos": 1
+    },
+    "chat_setup": {
+      "description": "Chat setup step (join, new channel, DM, bot, command or emoji, policy, workspace settings)",
+      "unit": "request",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 27150,
+      "components_nanos": {
+        "worker_request": 300,
+        "do_request": 150,
+        "kv_read": 500,
+        "overhead": 200,
+        "do_rows_written": 18000,
+        "d1_rows_written": 8000
+      },
+      "price_nanos": {
+        "standard": 35000,
+        "bulk": 35000,
+        "volume": 35000
+      },
+      "margin": {
+        "standard": 0.1568,
+        "bulk": 0.1568,
+        "volume": 0.1568
+      },
+      "markup": 0.28,
+      "floor_nanos": 1
+    },
+    "chat_workspace": {
+      "description": "Create or delete a chat workspace",
+      "unit": "request",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 40150,
+      "components_nanos": {
+        "worker_request": 300,
+        "do_request": 150,
+        "kv_read": 500,
+        "overhead": 200,
+        "do_rows_written": 25000,
+        "d1_rows_written": 14000
+      },
+      "price_nanos": {
+        "standard": 52000,
+        "bulk": 52000,
+        "volume": 52000
+      },
+      "margin": {
+        "standard": 0.1607,
+        "bulk": 0.1607,
+        "volume": 0.1607
+      },
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "chat_search_query": {
       "description": "Run one workspace search",

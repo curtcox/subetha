@@ -15,7 +15,7 @@ import { requireDbaGrant } from "../dba.ts";
 import { topicStub } from "../durable/topic.ts";
 import { workspaceStub } from "../durable/workspace.ts";
 import { ApiError, unwrap } from "../errors.ts";
-import { meterApiRequest } from "../keys.ts";
+import { meterApiRequest, type MeterSku } from "../keys.ts";
 import { inProcess, type Call } from "../mcp.ts";
 import {
   enrollmentRequest, newIdentity, pollEnrollment, requireTransformKeys, revokeCredential, seal, signedAudienceFetch, startEnrollment, unseal, verifyCredential,
@@ -83,7 +83,7 @@ async function dropCommandCred(env: Env, ws: string, name: string) {
 }
 
 export function registerCommandRoutes(app: Hono<Vars>, principal: PrincipalFn) {
-  const meter = (c: C, id: string, p: Awaited<ReturnType<PrincipalFn>>) => meterApiRequest(c.env, id, p, "chat");
+  const meter = (c: C, id: string, p: Awaited<ReturnType<PrincipalFn>>, sku?: MeterSku) => meterApiRequest(c.env, id, p, "chat", sku);
   const ws = (c: C) => workspaceStub(c.env, wsParam(c));
 
   // ---------- the registry ----------
@@ -99,7 +99,7 @@ export function registerCommandRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const p = await principal(c);
     const id = requireTopics(p);
     const b = await body(c);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_setup");
     const name = c.req.param("name");
     const r = unwrap(await ws(c).setCommand(id, name, b));
     await audit(c.env, id, actorOf(p), "chat.command.set", { workspace: wsParam(c), command: name, handler: r.handler.type, channel: r.channel });
@@ -109,7 +109,7 @@ export function registerCommandRoutes(app: Hono<Vars>, principal: PrincipalFn) {
   app.delete("/v1/chat/:ws/commands/:name", async (c) => {
     const p = await principal(c);
     const id = requireTopics(p);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_setup");
     const workspace = wsParam(c);
     const name = c.req.param("name");
     const r = unwrap(await ws(c).deleteCommand(id, name));
@@ -125,7 +125,7 @@ export function registerCommandRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const workspace = wsParam(c);
     const name = c.req.param("name");
     requireTransformKeys(c.env);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_setup");
     const cmds = unwrap(await ws(c).listCommands(id, null));
     const cmd = cmds.find((x) => x.name === name);
     if (!cmd) throw new ApiError("not_found", `no command /${name}`);
@@ -168,7 +168,7 @@ export function registerCommandRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const id = requireTopics(p);
     const workspace = wsParam(c);
     const name = c.req.param("name");
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     const row = await getCmdCred(c.env, workspace, name);
     if (!row || row.account_id !== id) throw new ApiError("not_found", "no DBA grant for this command");
     if (row.state === "active") return c.json(cmdCredView(row));
@@ -209,7 +209,7 @@ export function registerCommandRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const id = requireTopics(p);
     const workspace = wsParam(c);
     const name = c.req.param("name");
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     const row = await getCmdCred(c.env, workspace, name);
     if (!row) throw new ApiError("not_found", "no DBA grant for this command");
     await dropCommandCred(c.env, workspace, name);

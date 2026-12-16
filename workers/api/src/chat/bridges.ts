@@ -261,7 +261,7 @@ export function registerChatBridgeRoutes(app: Hono<Vars>, principal: PrincipalFn
     if (taken) throw new ApiError("conflict", taken.link_id === link.id ? "this bridge is already paired: check it with chat_bridge_status" : "this device already acts for another bridge: give each bridge its own key", { code: "bridge_already_paired" });
     const open = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM chat_bridges WHERE link_id = ? AND status = 'pending' AND expires_at > ?").bind(link.id, now).first<{ n: number }>();
     if ((open?.n ?? 0) >= MAX_OPEN_BRIDGE_REQUESTS) throw new ApiError("rate_limited", `this link has ${MAX_OPEN_BRIDGE_REQUESTS} open bridge requests: wait for one to be answered or to expire`);
-    await meterApiRequest(c.env, p.accountId, p, "chat");
+    await meterApiRequest(c.env, p.accountId, p, "chat", "chat_setup");
     const code = randomBase32(20);
     const row: BridgeRow = {
       id: `brg_${ulid()}`, code_hash: await sha256Hex(code), link_id: link.id, workspace, member_account: link.member_account!, member_handle: link.member_handle!,

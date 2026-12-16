@@ -21,23 +21,32 @@ export const MAX_KEYS_PER_REQUEST = 100;
 export const MAX_KEYS_PER_TOPIC = 1000;
 
 /**
- * Charges one api_request to the caller's account (PLAN §8 rule 0: no free relay usage), within the
- * caller's token caps, and returns the price. Key-store calls and /v1/whoami use it.
+ * What a metered call costs. The chat_* three are for calls that change a workspace, by how many
+ * rows they write (pricing/costs.yaml); calls that only read are `api_request`.
  */
-export async function meterApiRequest(env: Env, accountId: string, p: Principal, what: string, sku: "api_request" | "attachment_upload" | "chat_link_preview" | "scheduled_publish" = "api_request"): Promise<number> {
+export type MeterSku = "api_request" | "attachment_upload" | "chat_link_preview" | "scheduled_publish" | "chat_change" | "chat_setup" | "chat_workspace";
+
+/**
+ * Charges one api_request (or `quantity` of another SKU) to the caller's account (PLAN §8 rule 0: no
+ * free relay usage), within the caller's token caps, and returns the price. Key-store calls and
+ * /v1/whoami use it.
+ */
+export async function meterApiRequest(env: Env, accountId: string, p: Principal, what: string, sku: MeterSku = "api_request", quantity = 1): Promise<number> {
   // A chat member key (`<account>:<credential>`, member.ts) bills its account.
   accountId = memberAccount(accountId);
   // An AI client linked to an existing member (chat/links.ts) acts as that member's account, but
   // what it does is still billed to the account that connected it (its principal's).
   if (p.kind === "device" && p.dba?.service === "connector") accountId = p.accountId;
   const tier = await accountTier(env, accountId);
-  const price = actionPriceMicros(PRICES, sku, tier);
+  const price = actionPriceMicros(PRICES, sku, tier, quantity);
   const caller = callerOf(p);
   const r = await accountStub(env, accountId).charge(
     price,
     `${what}:${ulid()}`,
     caller.tokenId,
     { tokenDaily: caller.caps.daily, tokenTotal: caller.caps.total },
+    false,
+    `sku=${sku}`,
   );
   if (!r.ok) {
     if (r.code === "insufficient_balance") throw new ApiError("insufficient_balance", "balance too low for this request", { shortfall_usd_micros: r.shortfall, required_microdollars: price });

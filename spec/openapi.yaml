@@ -4256,7 +4256,7 @@ paths:
         binary is `application/octet-stream` and downloads. Put the returned `url` in a post's
         `attachments` within an hour: the post is charged `attachment_upload` per file plus storage
         rent for the message's retention, and the file is kept (and purged) with the message. An
-        upload not posted within the hour is deleted. Costs one API request.
+        upload not posted within the hour is deleted. Costs one `chat_change`.
       parameters:
         - { name: name, in: query, required: false, description: The file name (or `X-Filename`)., schema: { type: string } }
       requestBody:
@@ -5670,7 +5670,7 @@ paths:
       description: |
         The body is a PNG, GIF or WebP image of at most 256 KB and 128×128 pixels. Names can't be
         a standard emoji's shortcode (`409`). Members, admins and the owner may add emoji (not guests
-        or bots); it's charged `attachment_upload` and kept until it's removed or the workspace is
+        or bots); it's charged `chat_setup` and kept until it's removed or the workspace is
         deleted. Use it as `:name:` in messages and reactions.
       requestBody:
         required: true

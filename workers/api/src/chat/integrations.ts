@@ -15,7 +15,7 @@ import { workspaceStub } from "../durable/workspace.ts";
 import { messageUrl } from "../durable/workspace-attention.ts";
 import type { ResolvedFeed } from "../durable/workspace-integrations.ts";
 import { ApiError, unwrap } from "../errors.ts";
-import { meterApiRequest } from "../keys.ts";
+import { meterApiRequest, type MeterSku } from "../keys.ts";
 import type { Caller } from "../types.ts";
 import { FEED_FORMATS, isFeedFormat, itemTitle, renderFeed, type FeedDoc, type FeedFormat, type FeedItem } from "./feeds.ts";
 import { body, requireReader, ROUTE, wsParam, type C, type PrincipalFn, type Vars } from "./routes.ts";
@@ -105,7 +105,7 @@ const slackError = (e: unknown): Response => {
 };
 
 export function registerIntegrationRoutes(app: Hono<Vars>, principal: PrincipalFn) {
-  const meter = (c: C, id: string, p: Awaited<ReturnType<PrincipalFn>>) => meterApiRequest(c.env, id, p, "chat");
+  const meter = (c: C, id: string, p: Awaited<ReturnType<PrincipalFn>>, sku?: MeterSku) => meterApiRequest(c.env, id, p, "chat", sku);
   const ws = (c: C) => workspaceStub(c.env, wsParam(c));
   const feedUrl = (c: C, token: string, f: FeedFormat) => `${c.env.BASE_URL}/v1/chat/${wsParam(c)}/feeds/${token}/${f}`;
 
@@ -114,7 +114,7 @@ export function registerIntegrationRoutes(app: Hono<Vars>, principal: PrincipalF
     const p = await principal(c);
     const id = requireTopics(p);
     const b = await body(c);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     const r = unwrap(await ws(c).createFeed(id, b));
     await audit(c.env, id, actorOf(p), "chat.feed.create", { workspace: wsParam(c), feed: r.id, scope: r.scope, channel: r.channel ?? null });
     return c.json({ ...r, urls: { rss: feedUrl(c, r.token, "rss"), atom: feedUrl(c, r.token, "atom"), json: feedUrl(c, r.token, "json") } }, 201);
@@ -130,7 +130,7 @@ export function registerIntegrationRoutes(app: Hono<Vars>, principal: PrincipalF
   app.delete("/v1/chat/:ws/feeds/:id", async (c) => {
     const p = await principal(c);
     const id = requireTopics(p);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     const r = unwrap(await ws(c).revokeFeed(id, c.req.param("id")));
     await audit(c.env, id, actorOf(p), "chat.feed.revoke", { workspace: wsParam(c), feed: r.id });
     return c.json(r);
@@ -200,7 +200,7 @@ export function registerIntegrationRoutes(app: Hono<Vars>, principal: PrincipalF
     const p = await principal(c);
     const id = requireTopics(p);
     const b = await body(c);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     const r = unwrap(await ws(c).createWebhook(id, b));
     await audit(c.env, id, actorOf(p), "chat.webhook.create", { workspace: wsParam(c), webhook: r.id, direction: r.direction, channel: r.channel, ...(r.url ? { url: r.url } : {}) });
     return c.json({ ...r, ...(r.token ? { url: hookUrl(c, r.token) } : {}) }, 201);
@@ -217,7 +217,7 @@ export function registerIntegrationRoutes(app: Hono<Vars>, principal: PrincipalF
     const p = await principal(c);
     const id = requireTopics(p);
     const b = await body(c);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     const r = unwrap(await ws(c).updateWebhook(id, c.req.param("id"), b));
     await audit(c.env, id, actorOf(p), "chat.webhook.update", { workspace: wsParam(c), webhook: r.id, fields: Object.keys(b) });
     return c.json({ ...r, ...(r.token ? { url: hookUrl(c, r.token) } : {}) });
@@ -226,7 +226,7 @@ export function registerIntegrationRoutes(app: Hono<Vars>, principal: PrincipalF
   app.delete("/v1/chat/:ws/webhooks/:id", async (c) => {
     const p = await principal(c);
     const id = requireTopics(p);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     const r = unwrap(await ws(c).deleteWebhook(id, c.req.param("id")));
     await audit(c.env, id, actorOf(p), "chat.webhook.delete", { workspace: wsParam(c), webhook: c.req.param("id") });
     return c.json(r);

@@ -91,7 +91,7 @@ export function registerChatLinkRoutes(app: Hono<Vars>, principal: PrincipalFn) 
     const open = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM chat_links WHERE credential_id = ? AND sponsor_account = ? AND status = 'pending' AND expires_at > ?")
       .bind(p.dba.credentialId, p.accountId, now).first<{ n: number }>();
     if ((open?.n ?? 0) >= MAX_OPEN_LINK_REQUESTS) throw new ApiError("rate_limited", `this connection has ${MAX_OPEN_LINK_REQUESTS} open link requests: wait for one to be answered or to expire`);
-    await meterApiRequest(c.env, p.accountId, p, "chat");
+    await meterApiRequest(c.env, p.accountId, p, "chat", "chat_setup");
     const code = randomBase32(20);
     const row: LinkRow = {
       id: `link_${ulid()}`, code_hash: await sha256Hex(code), workspace, sponsor_account: p.accountId, dba_account: p.dba.dbaAccount, credential_id: p.dba.credentialId,

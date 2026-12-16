@@ -89,7 +89,7 @@ export function registerPersonalFeedRoutes(app: Hono<Vars>, principal: Principal
     const p = await principal(c);
     const id = requireTopics(p);
     const b = await body(c);
-    await meterApiRequest(c.env, id, p, "chat");
+    await meterApiRequest(c.env, id, p, "chat", "chat_change");
     const scope = b.scope ?? (b.query !== undefined ? "search" : "inbox");
     if (scope !== "inbox" && scope !== "search") throw new ApiError("bad_request", "scope must be inbox or search (rooms and threads have feeds in their own workspace)");
     const query = scope === "search" ? savedQuery(b.query) : null;
@@ -117,7 +117,7 @@ export function registerPersonalFeedRoutes(app: Hono<Vars>, principal: Principal
   app.delete("/v1/chat/me/feeds/:id", async (c) => {
     const p = await principal(c);
     const id = requireTopics(p);
-    await meterApiRequest(c.env, id, p, "chat");
+    await meterApiRequest(c.env, id, p, "chat", "chat_change");
     const row = await c.env.DB.prepare("UPDATE personal_feeds SET revoked = 1 WHERE id = ? AND account_id = ? RETURNING *").bind(c.req.param("id"), id).first<Row>();
     if (!row) throw new ApiError("not_found", "no such feed");
     await audit(c.env, id, actorOf(p), "chat.personal_feed.revoke", { feed: row.id });

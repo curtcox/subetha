@@ -47,7 +47,7 @@ const links = (base: string, ws: string) => ({ app: `${base}/chat/@${ws}`, chann
 export async function joinAsAccount(c: C, p: Principal, ws: string, b: Record<string, unknown>) {
   const id = requireTopics(p);
   if (typeof b.code !== "string") throw new ApiError("bad_request", "code is required");
-  await meterApiRequest(c.env, id, p, "chat");
+  await meterApiRequest(c.env, id, p, "chat", "chat_setup");
   const acct = await getAccount(c.env, id);
   const handle = typeof b.handle === "string" ? b.handle : acct?.handle ?? null;
   const m = unwrap(await workspaceStub(c.env, ws).join(id, { code: b.code, handle, name: b.name, agent: b.agent, accept: b.accept }));

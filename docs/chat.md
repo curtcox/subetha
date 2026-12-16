@@ -502,8 +502,18 @@ channel or DM. `subetha chat export acme/general > general.ndjson` does the firs
 
 A post, reply, edit, delete, reaction or pin is a publish plus `chat_event` (the thread, reaction
 and history bookkeeping), paid by the member who sends it. Delivery to the members reading it,
-storage and history pages are paid by the workspace owner. Managing the workspace (channels,
-invites, members) is one API request per call. Each attached file or custom emoji is
+storage and history pages are paid by the workspace owner. Other calls are paid by whoever makes
+them, by how much they store:
+
+| Call | Price |
+|---|---|
+| Reading anything: workspaces, channels, members, unreads, policy, saved items | one API request |
+| A small change: marking read, notification level, following a thread, an invite, adding, changing or removing a member, editing or deleting a channel, saving an item, bookmarks, feeds, webhooks, devices, starting an upload, removing an emoji | `chat_change` |
+| A setup step: joining, a new channel, DM or bot, adding or removing a command, a custom emoji, workspace settings, policy and consent, an invite with credit, an AI client's link or bridge request | `chat_setup` |
+| Creating or deleting a workspace | `chat_workspace` |
+
+Sharing an encrypted room's keys is one `chat_change` for one device, or one `chat_setup` for every
+five devices. A change announced in a channel is also a publish. Each attached file is
 `attachment_upload` for the member who adds it; the workspace owner pays file storage, downloads
 and thumbnails (`chat_thumbnail`). Notifications to members' inboxes are publishes paid by the
 workspace owner, as is their delivery — except SMS, voice and WhatsApp to a member's own numbers,

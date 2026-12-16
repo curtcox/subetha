@@ -159,7 +159,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     if (!acct?.handle) throw new ApiError("conflict", "a workspace is a handle: set your account's handle first (PATCH /v1/account)");
     const workspace = b.workspace === undefined ? acct.handle : String(b.workspace).replace(/^@/, "");
     if (workspace !== acct.handle) throw new ApiError("forbidden", `you can only make a workspace of your own handle (@${acct.handle})`);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_workspace");
     const r = unwrap(await workspaceStub(c.env, workspace).create({
       workspace, owner: id, handle: acct.handle,
       displayName: typeof b.display_name === "string" ? b.display_name : null,
@@ -221,7 +221,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
   app.patch("/v1/chat/:ws", async (c) => {
     const p = await principal(c);
     const id = requireTopics(p);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_setup");
     const b = await body(c);
     const r = unwrap(await ws(c).update(id, b));
     if (b.semantic_search !== undefined) await audit(c.env, id, actorOf(p), "chat.workspace.semantic_search", { workspace: wsParam(c), on: r.semantic_search });
@@ -231,7 +231,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
   app.delete("/v1/chat/:ws", async (c) => {
     const p = await principal(c);
     const id = requireTopics(p);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_workspace");
     const r = unwrap(await ws(c).destroy(id));
     await audit(c.env, id, actorOf(p), "chat.workspace.delete", { workspace: wsParam(c), topics: r.topics });
     return c.json(r);
@@ -241,8 +241,9 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
   app.post("/v1/chat/:ws/invites", async (c) => {
     const p = await principal(c);
     const id = requireTopics(p);
-    await meter(c, id, p);
     const b = await body(c);
+    // Credit on an invite moves money and is audited, so it writes more than the invite alone.
+    await meter(c, id, p, b.credit_usd ? "chat_setup" : "chat_change");
     const inv = unwrap(await ws(c).createInvite(id, b, invitePayer(p, b)));
     if (inv.credit_usd_micros) await audit(c.env, id, actorOf(p), "chat.invite.fund", { workspace: wsParam(c), invite: inv.id, credit_usd_micros: inv.credit_usd_micros, max_uses: inv.max_uses });
     return c.json(inv, 201);
@@ -258,7 +259,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
   app.delete("/v1/chat/:ws/invites/:invite", async (c) => {
     const p = await principal(c);
     const id = requireTopics(p);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     const r = unwrap(await ws(c).revokeInvite(id, c.req.param("invite")));
     if (r.refunded_usd_micros) await audit(c.env, id, actorOf(p), "chat.invite.refund", { workspace: wsParam(c), invite: c.req.param("invite"), refunded_usd_micros: r.refunded_usd_micros });
     return c.json(r);
@@ -281,9 +282,9 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
         m = unwrap(await ws(c).join(key, { ...fields, code: b.code, handle: typeof b.handle === "string" ? b.handle : null, asAgent: true }));
         // Metered after joining, so credit the invite carries can pay for it; a join that went
         // through isn't refused for the request's price.
-        await meter(c, p.accountId, p).catch((e: unknown) => { if (!(e instanceof ApiError)) throw e; });
+        await meter(c, p.accountId, p, "chat_setup").catch((e: unknown) => { if (!(e instanceof ApiError)) throw e; });
       } else {
-        await meter(c, p.accountId, p);
+        await meter(c, p.accountId, p, "chat_setup");
         m = unwrap(await ws(c).joinAsAgent(p.accountId, key, fields));
       }
       await audit(c.env, p.accountId, actorOf(p), "chat.workspace.join", { workspace, handle: m.handle, as: "agent", via: b.code !== undefined ? "invite" : "owner", ...("credit_usd_micros" in m && m.credit_usd_micros ? { credit_usd_micros: m.credit_usd_micros } : {}) });
@@ -312,7 +313,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
       const you = unwrap(await ws(c).get(id)).you;
       if (c.req.param("handle").replace(/^@/, "") !== you.handle) throw new ApiError("forbidden", "an AI client changes only its own profile");
     } else id = requireTopics(p);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     return c.json(unwrap(await ws(c).updateMember(id, c.req.param("handle"), { name: b.name, agent: b.agent, role: b.role, kind: b.kind, rate_per_min: b.rate_per_min, burst: b.burst })));
   });
 
@@ -327,14 +328,14 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
       const dev = await c.env.DB.prepare("SELECT id FROM devices WHERE id = ? AND account_id = ? AND revoked_at IS NULL").bind(rawId, id).first<{ id: string }>();
       if (!dev) throw new ApiError("not_found", "no such active enrolled device on your account (prefix DBA device ids with 'dba:' or pass dba_device_id)");
     }
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_setup");
     return c.json(unwrap(await ws(c).addBotDevice(id, { handle: b.handle, device_id: rawId, name: b.name, rate_per_min: b.rate_per_min, burst: b.burst })), 201);
   });
 
   app.delete("/v1/chat/:ws/members/:handle", async (c) => {
     const p = await principal(c);
     const id = requireTopics(p);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     return c.json(unwrap(await ws(c).removeMember(id, c.req.param("handle"))));
   });
 
@@ -349,7 +350,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
   app.post("/v1/chat/:ws/channels", async (c) => {
     const p = await principal(c);
     const id = requireTopics(p);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_setup");
     return c.json(unwrap(await ws(c).createChannel(id, await body(c))), 201);
   });
 
@@ -367,14 +368,14 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
   app.patch("/v1/chat/:ws/channels/:c", async (c) => {
     const p = await principal(c);
     const id = requireTopics(p);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     return c.json(unwrap(await ws(c).updateChannel(id, c.req.param("c"), await body(c))));
   });
 
   app.delete("/v1/chat/:ws/channels/:c", async (c) => {
     const p = await principal(c);
     const id = requireTopics(p);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     return c.json(unwrap(await ws(c).deleteChannel(id, c.req.param("c"))));
   });
 
@@ -389,14 +390,14 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     const p = await principal(c);
     const id = requireTopics(p);
     const b = await body(c);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     return c.json(unwrap(await ws(c).addChannelMember(id, c.req.param("c"), typeof b.handle === "string" ? b.handle : null, b.accept)), 201);
   });
 
   app.delete("/v1/chat/:ws/channels/:c/members/:handle", async (c) => {
     const p = await principal(c);
     const id = requireTopics(p);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     return c.json(unwrap(await ws(c).removeChannelMember(id, c.req.param("c"), c.req.param("handle"))));
   });
 
@@ -411,7 +412,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     const p = await principal(c);
     const id = requireTopics(p);
     const b = await body(c);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_setup");
     const r = unwrap(await ws(c).setPolicy(id, c.req.param("c") ?? null, b.mechanisms));
     if (r.changes.length) await audit(c.env, id, actorOf(p), "chat.policy.set", { workspace: wsParam(c), ...(c.req.param("c") ? { channel: c.req.param("c") } : {}), changes: r.changes });
     return c.json(r);
@@ -420,7 +421,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     const p = await principal(c);
     const id = requireTopics(p);
     const b = await body(c);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_setup");
     const r = unwrap(await ws(c).consent(id, c.req.param("c") ?? null, b.mechanisms));
     await audit(c.env, id, actorOf(p), "chat.consent.accept", { workspace: wsParam(c), ...(c.req.param("c") ? { channel: c.req.param("c") } : {}), mechanisms: b.mechanisms });
     return c.json(r);
@@ -428,7 +429,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
   const deleteConsent = async (c: C) => {
     const p = await principal(c);
     const id = requireTopics(p);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_setup");
     const mech = c.req.param("mechanism")!;
     const r = unwrap(await ws(c).withdrawConsent(id, c.req.param("c") ?? null, mech));
     await audit(c.env, id, actorOf(p), "chat.consent.withdraw", { workspace: wsParam(c), ...(c.req.param("c") ? { channel: c.req.param("c") } : {}), mechanism: mech });
@@ -465,7 +466,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     const p = await principal(c);
     const id = requireReader(p, wsParam(c));
     const b = await body(c);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_setup");
     return c.json(unwrap(await ws(c).openDm(id, b.members ?? [], b.encrypted ?? false)), 201);
   });
 
@@ -596,7 +597,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
   app.post("/v1/chat/:ws/uploads", async (c) => {
     const { p, id } = await member(c);
     const bytes = await rawBody(c, MAX_UPLOAD_BYTES);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     const name = c.req.query("name") ?? c.req.header("x-filename") ?? "file";
     // Early check against the workspace (and, with ?channel=, that channel); posting checks again.
     const declared = c.req.header("content-type") ?? "";
@@ -625,7 +626,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
       const off = needs.find((m) => !v[m]?.applies);
       if (off) throw new ApiError("mechanism_off", v[off]?.reason, { mechanism: off });
     }
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     return c.json(await initPresignedUpload(c.env, wsParam(c), id, { name, contentType, size }), 201);
   });
 
@@ -659,7 +660,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     const { p, id } = await member(c);
     const b = await body(c).catch(() => ({} as Record<string, unknown>));
     const channel = typeof b.channel === "string" && b.channel ? b.channel.replace(/^#/, "") : (c.req.query("channel") || null);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     const view = await completePresignedUpload(c.env, wsParam(c), id, c.req.param("uid"), async (type, size) => {
       const needs = mediaMechanisms([{ type, size }]);
       if (needs.length) {
@@ -690,7 +691,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     if (!/^image\/(png|gif|webp)$/.test(type)) throw new ApiError("bad_request", "custom emoji are PNG, GIF or WebP images");
     const size = imageSize(bytes);
     if (!size || size.width > MAX_EMOJI_SIDE || size.height > MAX_EMOJI_SIDE) throw new ApiError("bad_request", `custom emoji are at most ${MAX_EMOJI_SIDE}×${MAX_EMOJI_SIDE} pixels`);
-    await meter(c, id, p, "attachment_upload");
+    await meter(c, id, p, "chat_setup");
     const fileId = ulid().toLowerCase();
     const fileName = `${name}.${type.slice(6)}`;
     await c.env.FILES.put(`att/${fileId}`, bytes, { httpMetadata: { contentType: type } });
@@ -709,7 +710,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
 
   app.delete("/v1/chat/:ws/emoji/:name", async (c) => {
     const { p, id } = await member(c);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     const name = c.req.param("name")!;
     const { file_id } = unwrap(await ws(c).removeEmoji(id, name));
     if (c.env.FILES) await deleteR2Files(c.env.FILES, [file_id]);
@@ -753,7 +754,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     const b = await body(c);
     if (typeof b.id !== "string" || !ULID_RE.test(b.id)) throw new ApiError("bad_request", "id (the last message read) is required");
     if (b.thread !== undefined && b.thread !== null && (typeof b.thread !== "string" || !ULID_RE.test(b.thread))) throw new ApiError("bad_request", "thread must be a message id");
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     return c.json(unwrap(await ws(c).markRead(id, roomName(c, wsParam(c)), b.id, (b.thread as string | undefined) ?? null)));
   };
   app.put("/v1/chat/:ws/channels/:c/read", markRead);
@@ -762,7 +763,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
   const setLevel = async (c: C) => {
     const { p, id } = await member(c);
     const b = await body(c);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     return c.json(unwrap(await ws(c).setLevel(id, roomName(c, wsParam(c)), b.level)));
   };
   app.put("/v1/chat/:ws/channels/:c/level", setLevel);
@@ -772,7 +773,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
   const follow = (on: boolean | undefined) => async (c: C) => {
     const { p, id } = await member(c);
     const topic = roomTopic(c, wsParam(c));
-    await meter(c, id, p);
+    await meter(c, id, p, on === undefined ? "api_request" : "chat_change");
     const m = unwrap(await topicStub(c.env, topic).chatMessage(callerOf(p), messageId(c)));
     const root = m.thread ?? m.id;
     return c.json({ thread: root, ...unwrap(await ws(c).followThread(id, roomName(c, wsParam(c)), root, on)) });
@@ -818,13 +819,13 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
   app.patch("/v1/chat/:ws/me/reminders/:rid", async (c) => {
     const { p, id } = await member(c);
     const b = await body(c);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     return c.json(unwrap(await ws(c).updateReminder(id, c.req.param("rid"), { at: b.at, in_s: b.in_s, text: b.text })));
   });
 
   app.delete("/v1/chat/:ws/me/reminders/:rid", async (c) => {
     const { p, id } = await member(c);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     return c.json(unwrap(await ws(c).deleteReminder(id, c.req.param("rid"))));
   });
 
@@ -859,20 +860,20 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
       const where = room.startsWith("c_") ? `#${room.slice(2)}` : "a direct message";
       text = plain ? ([...plain].length > 200 ? [...plain].slice(0, 199).join("") + "…" : plain) : `A message in ${where}`;
     }
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     return c.json(unwrap(await ws(c).saveLater(id, { room, message_id: m.id, text })), 201);
   });
 
   app.patch("/v1/chat/:ws/me/later/:lid", async (c) => {
     const { p, id } = await member(c);
     const b = await body(c);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     return c.json(unwrap(await ws(c).updateLater(id, c.req.param("lid"), { status: b.status, text: b.text })));
   });
 
   app.delete("/v1/chat/:ws/me/later/:lid", async (c) => {
     const { p, id } = await member(c);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     return c.json(unwrap(await ws(c).deleteLater(id, c.req.param("lid"))));
   });
 
@@ -886,13 +887,13 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
   app.post("/v1/chat/:ws/channels/:c/bookmarks", async (c) => {
     const { p, id } = await member(c);
     const b = await body(c);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     return c.json(unwrap(await ws(c).addBookmark(id, `c_${c.req.param("c")}`, { title: b.title, url: b.url })), 201);
   });
 
   app.delete("/v1/chat/:ws/channels/:c/bookmarks/:bid", async (c) => {
     const { p, id } = await member(c);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     return c.json(unwrap(await ws(c).deleteBookmark(id, `c_${c.req.param("c")}`, c.req.param("bid"))));
   });
 
@@ -904,7 +905,7 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
 
   app.delete("/v1/chat/:ws/me/scheduled/:sid", async (c) => {
     const { p, id } = await member(c);
-    await meter(c, id, p);
+    await meter(c, id, p, "chat_change");
     return c.json(unwrap(await ws(c).cancelScheduled(id, c.req.param("sid"))));
   });
 
