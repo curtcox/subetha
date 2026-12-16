@@ -42,8 +42,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Provider setup in production needs:ops,secrets who:curt #external
 - [/] MCP: hosted `/mcp` and the chat bridge ^mcp
   Done: MCP 2026-07-28, elicitation, tasks, prompts, MCP Registry entry. Details: [MCP_PLAN.md](MCP_PLAN.md), "Remaining work".
-  - [/] Decide how refreshes with an empty DBA balance behave (MCP_PLAN.md item 1) ^mcp-refresh needs:decide who:curt,claude
+  - [x] Decide how refreshes with an empty DBA balance behave (MCP_PLAN.md item 1) ^mcp-refresh needs:decide who:curt,claude done:2026-12-15
     Reassigned with --force: Curt decided in session on 2026-12-15 and handed the work to Claude. Decision: a refresh with an empty DBA balance succeeds unpaid, and the next /mcp call fails with a visible 402 (device-based-auth and here).
+    Both halves live: subetha 82192f0 (Deploy green), device-based-auth c82ad6f (CI and production deploy green; spec/credential.md §6d). --force: Curt decided in session on 2026-12-15 and handed the work to Claude.
   - [ ] Live check that Claude web, Desktop and Code stay connected for two hours (item 2) ^mcp-live needs:ops who:curt
   - [ ] Nightly double-refresh check against staging DBA (item 2) ^mcp-nightly
     - [x] Double-refresh check script, unit tests, and gated nightly.yml job ^mcp-nightly-script who:claude done:2026-12-14
