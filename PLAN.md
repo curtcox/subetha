@@ -191,6 +191,7 @@ task per area (`^core`, `^push`, `^mcp`, `^chat`, `^routing` …), with a part p
 
 ### Open questions
 
-Tracked in [TASKS.md](TASKS.md), "Open questions", keeping their numbers: 2 `^q2` (GitHub Pages
-domain), 3 `^q3` (refunds), 4 `^q4` (code sharing with hashbin), 5 `^q5` (entity and accounts),
-6 `^q6` (topic namespace).
+Tracked in [TASKS.md](TASKS.md), "Open questions", keeping their numbers: 5 `^q5` (entity and
+accounts). Decided on 2026-12-15: 2 `^q2` (Pages stays at curtcox.github.io/subetha), 3 `^q3`
+(tally's terms govern refunds), 4 `^q4` (no further code sharing with hashbin), 6 `^q6` (vanity
+topic names are sold by SubEtha and between users, `^vanity-names`).

@@ -42,7 +42,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Provider setup in production needs:ops,secrets who:curt #external
 - [/] MCP: hosted `/mcp` and the chat bridge ^mcp
   Done: MCP 2026-07-28, elicitation, tasks, prompts, MCP Registry entry. Details: [MCP_PLAN.md](MCP_PLAN.md), "Remaining work".
-  - [ ] Decide how refreshes with an empty DBA balance behave (MCP_PLAN.md item 1) ^mcp-refresh needs:decide who:curt
+  - [/] Decide how refreshes with an empty DBA balance behave (MCP_PLAN.md item 1) ^mcp-refresh needs:decide who:curt,claude
+    Reassigned with --force: Curt decided in session on 2026-12-15 and handed the work to Claude. Decision: a refresh with an empty DBA balance succeeds unpaid, and the next /mcp call fails with a visible 402 (device-based-auth and here).
   - [ ] Live check that Claude web, Desktop and Code stay connected for two hours (item 2) ^mcp-live needs:ops who:curt
   - [ ] Nightly double-refresh check against staging DBA (item 2) ^mcp-nightly
     - [x] Double-refresh check script, unit tests, and gated nightly.yml job ^mcp-nightly-script who:claude done:2026-12-14
@@ -104,8 +105,10 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Search: semantic search (C8), feeds across workspaces, restoring an export ^chat-search
     - [x] Restore a chat export into a workspace (POST /v1/chat/:ws/import, SDK helper, CLI) ^chat-export-restore who:claude done:2026-12-13
       Added POST /v1/chat/:ws/import (NDJSON or JSON, dry_run, channel creation, thread remapping, original author/time attribution without forging from, owner/admin auth), ChatClient.importExport(), and CLI subetha chat import; verified with chat-search.test.ts (14/14) and tsc.
-    - [ ] Semantic search (C8) ^chat-semantic-search needs:decide who:curt
-    - [ ] Feeds across workspaces (token and billing design) ^chat-cross-feeds needs:decide who:curt
+    - [/] Semantic search (C8) ^chat-semantic-search needs:decide who:curt,claude
+      Reassigned with --force: Curt decided in session on 2026-12-15 and handed the work to Claude. Decision: build it, opt-in per workspace by an owner, its own SKU, never encrypted rooms; short design first, including the embedding provider.
+    - [/] Feeds across workspaces (token and billing design) ^chat-cross-feeds needs:decide who:curt,claude
+      Reassigned with --force: Curt decided in session on 2026-12-15 and handed the work to Claude. Decision: build it, reader pays: a personal feed token over the workspaces its owner belongs to. Approves extending the URL-token deviation to this one feed URL.
 - [/] Chat bridges (stdio, Node, a Worker in the user's account) ^chat-bridges
   Phases 1–3 built and tested locally. Plan: [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md).
   - [ ] Live acceptance with ChatGPT and Claude.ai, a fresh Cloudflare account and each local MCP client (§5) ^bridge-live needs:ops who:curt
@@ -142,7 +145,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
 - [x] Transforms, asking, moderation, ingest, posting as the owner ^transforms
 - [/] Any-of tag filters, dead-letter topics, topic forwarding ^routing
   All four phases built: [ROUTING_PLAN.md](ROUTING_PLAN.md).
-  - [ ] Answer the open questions in ROUTING_PLAN.md §7 ^routing-questions needs:decide who:curt
+  - [/] Answer the open questions in ROUTING_PLAN.md §7 ^routing-questions needs:decide who:curt,claude
+    Reassigned with --force: Curt decided in session on 2026-12-15 and handed the work to Claude. Decision: max_cost_usd_micros caps the whole forwarding chain; dry runs include the targets' fan-out; the suppressed count is sent at the end of the hour (cap stays 60). No copies in dead letters; mobile SDKs wait for general filters.
 - [/] Docs and tools ^docs-tools
   - [ ] `SAMPLES_TOKEN` for nightly samples against staging needs:secrets who:curt
   - [x] Document existing routes missing from OpenAPI ^openapi-existing-routes needs:docs who:claude done:2026-12-14
@@ -186,19 +190,25 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   ingest-google.ts (RS256 against Google's JWKS, audience the source URL, email_verified service account), thin google.<eventType> events without data; auth middleware lets the push token through; ingest-google tests 2/2, API 649/649, tsc clean, openapi documented (2026-12-14)
 - [x] Publish subetha's dba-docs/1 manifest and search index for DBA's federated docs (DBA B18 DX6): vendored docs kit, reference and concept pages, CORS ^docs-manifest who:claude done:2026-12-14
   Vendored docs kit v1.0.7 (apps/site/public/docs-kit); apps/site/docs-index.mjs builds the dba-docs/1 manifest (275 operations, 23 errors, 49 prices, 25 tools, 27 guides, 11 concepts) and a 6-shard search index, committed in apps/site/docs-index/ and written by build.mjs to public/docs/ with generated /docs/api/ and /docs/concepts/ pages; Worker serves them with ACAO *; operationIds for the 6 DBA routes; NAV gains books and review-log (build was failing). Verified: site tests 40/40, rate-limits 6/6, spec 465/465, site+api tsc, site build and --pages build
+- [/] Vanity topic names: purchase from SubEtha, resale between users, reserved names, deliberate ceiling exception ^vanity-names who:claude
 
 ## Open questions
 
 From PLAN.md §15, keeping their numbers.
 
-- [ ] GitHub Pages domain: `curtcox.github.io/subetha`, or a subdomain such as `dev.subetha.us`? ^q2 needs:decide who:curt
-- [ ] Refunds: is unused balance refundable (minus fees) or non-refundable credit? ^q3 needs:decide who:curt
+- [x] GitHub Pages domain: `curtcox.github.io/subetha`, or a subdomain such as `dev.subetha.us`? ^q2 needs:decide who:curt done:2026-12-15
+  Reassigned with --force: Curt decided in session on 2026-12-15: keep curtcox.github.io/subetha for the Pages copy; subetha.us/docs is the main one.
+- [x] Refunds: is unused balance refundable (minus fees) or non-refundable credit? ^q3 needs:decide who:curt done:2026-12-15
   Until decided, balances are reported as non-refundable (Terms §2).
-- [ ] Code sharing with hashbin: reuse hashbin.org's billing ledger, Clerk integration or docs tooling? ^q4 needs:decide who:curt
+  Reassigned with --force: Curt decided in session on 2026-12-15: tally's terms govern refunds of added money; balances from before the move to tally stay non-refundable. Terms draft §7 says so.
+- [x] Code sharing with hashbin: reuse hashbin.org's billing ledger, Clerk integration or docs tooling? ^q4 needs:decide who:curt done:2026-12-15
+  Reassigned with --force: Curt decided in session on 2026-12-15: no further sharing. tally covers billing, the docs kit covers docs, and each site keeps its own Clerk adapter.
 - [ ] Entity and accounts: a business entity for A2P 10DLC; Apple Developer, Google Cloud and Twilio accounts ^q5 needs:decide,ops who:curt
   PUSH_PLAN.md step 2 covers creating the Apple and Firebase ones.
-- [ ] Topic namespace: global ntfy-style names (`subetha.us/anything`) besides `@handle/…` and `t_<random>`? ^q6 needs:decide who:curt
+- [x] Topic namespace: global ntfy-style names (`subetha.us/anything`) besides `@handle/…` and `t_<random>`? ^q6 needs:decide who:curt,claude done:2026-12-15
   Friendlier, but invites squatting.
+  Reassigned with --force: Curt decided in session on 2026-12-15 and handed the work to Claude. Decision: yes, as vanity names that users buy and can sell to each other; buying one is priced to be highly profitable to SubEtha, out of line with the margin policy on purpose, to discourage squatting.
+  Built under ^vanity-names.
 
 ## Ecosystem principles
 

@@ -82,7 +82,8 @@ features with reasonable notice.
 ## 7. Suspension and termination
 We may suspend accounts or tokens that violate these Terms or the AUP, endanger the Service, or
 create legal risk, and we may block destinations (for example, numbers flagged for SMS pumping).
-You may close your account at any time; [refund terms per §2].
+You may close your account at any time. Money you added is refunded, if at all, by tally under its
+terms, as §2 describes.
 
 ## 8. Disclaimers and limitation of liability
 [Standard disclaimers and a liability cap — for example, the greater of the amount you paid in
