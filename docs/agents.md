@@ -122,6 +122,10 @@ A connected client is deliberately limited:
   console's Billing tab. Turned off, a client stays connected: each tool call returns an error
   (`code: "oauth_disabled"`, with `links.settings`) instead of `/mcp` refusing the connection, so
   turning access back on needs no reconnect.
+- A client renews its access every hour, which devicebasedauth.org charges to your balance there.
+  If that balance is empty the client stays connected, and each tool call returns an error that says
+  to add credit (`code: "dba_balance_empty"`, with `links.deposit`). Calls work again within a
+  couple of minutes of a top-up, with no reconnect.
 - A token issued for another site, an expired one, or a revoked one gets `401` with
   `error="invalid_token"`.
 

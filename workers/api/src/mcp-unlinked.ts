@@ -1,5 +1,6 @@
 // Connector requests to POST /mcp that can't be served yet: the devicebasedauth.org account isn't
-// linked, or the account turned AI-client access off (connector.ts). Each carries the refusal to
+// linked, its balance couldn't pay for the client's last refresh, or the account turned AI-client
+// access off (connector.ts). Each carries the refusal to
 // show in every tool call (mcp.ts). Its own module so that
 // mcp.ts stays loadable on its own (scripts/generate-tool-catalog.mjs).
 import type { ApiError } from "./errors.ts";

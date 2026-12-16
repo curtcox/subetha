@@ -84,6 +84,17 @@ export async function authenticateConnector(req: Request, env: Env): Promise<Pri
     markUnlinked(req, e);
     return { kind: "anonymous" };
   }
+  // The client refreshed while the account's devicebasedauth.org balance couldn't pay for it. DBA then
+  // signs a short token marked `unpaid` (DBA spec/credential.md §6d) so the client stays connected,
+  // and the site refuses to act on it: the next refresh after a top-up is paid and works.
+  if (r.payload.unpaid === true) {
+    const e = new ApiError("insufficient_balance", "Your devicebasedauth.org balance is empty, so this AI client's access couldn't be renewed. Add credit at devicebasedauth.org, then try again in a couple of minutes; there's no need to reconnect.", {
+      code: "dba_balance_empty", links: { deposit: `${dbaIssuer(env)}/app.html#billing` },
+    });
+    if (req.method !== "POST") throw e;
+    markUnlinked(req, e);
+    return { kind: "anonymous" };
+  }
   const row = await env.DB.prepare("SELECT oauth_daily_cap_micros FROM accounts WHERE id = ?").bind(accountId).first<{ oauth_daily_cap_micros: number | null }>();
   const daily = row?.oauth_daily_cap_micros ?? DEFAULT_OAUTH_DAILY_CAP_MICROS;
   if (daily <= 0) {

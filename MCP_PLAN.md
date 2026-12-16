@@ -25,11 +25,11 @@ Both share the protocol layer in `sdk/js/src/mcp/server.ts`. The user docs are
 
 Tracked as parts of `^mcp` in [TASKS.md](TASKS.md); the items below are the detail.
 
-1. **Refreshes with an empty DBA balance.** DBA charges `price('token')` for a connector
-   refresh. With no balance the refresh fails, and to the client that looks like a dead connection,
-   not "top up". Options: let refreshes through free, record them as owed, or fail the next
-   `/mcp` call with a visible 402 instead of failing the token endpoint. **Owner decision**
-   (pricing).
+1. **Refreshes with an empty DBA balance** (decided by the owner, 2026-12-15). DBA charges
+   `price('token')` for a connector refresh. With no balance, a refresh for subetha.us still
+   succeeds: DBA signs a two-minute token marked `unpaid: true` and charges nothing. `/mcp` keeps
+   the client connected and answers each tool call with `dba_balance_empty` and DBA's deposit link
+   (`workers/api/src/connector.ts`). The next refresh after a top-up is paid and works.
 2. **Live check that clients stay connected.** Connect Claude (web and Desktop) and Claude Code
    to `https://subetha.us/mcp` (not the bare domain: a refresh whose `resource` isn't the `/mcp`
    URL fails). Use it from two surfaces for over two hours, and confirm DBA logs refreshes with

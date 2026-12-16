@@ -52,6 +52,25 @@ describe("devicebasedauth.org connector tokens", () => {
     expect(JSON.parse(refused.content[0]!.text).code).toBe("dry_run_unsupported");
   });
 
+  it("stay connected on a refresh DBA couldn't charge for, with every call asking for a top-up", async () => {
+    const a = await bootstrap("connunpaid", 1);
+    const dbaAccount = await linkDba(a.account_id);
+    const paid = await dbaConnector(dbaAccount);
+    const { token } = await dbaConnector(dbaAccount, { unpaid: true, refresh: paid });
+    expect((await rpc(token, "initialize", { protocolVersion: "2025-06-18" })).status).toBe(200);
+    expect((await rpc(token, "tools/list")).status).toBe(200);
+    const refused = await tool(token, "publish", { topic: "@connunpaid/a", message: "x" });
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]!.text).toContain("Add credit at devicebasedauth.org");
+    expect(refused.structuredContent).toMatchObject({ code: "dba_balance_empty", links: { deposit: `${DBA_ISSUER}/app.html#billing` } });
+    const off = await SELF.fetch(`${BASE}/mcp`, { headers: auth(token) });
+    expect(off.status).toBe(402);
+    expect(await err(off)).toMatchObject({ code: "dba_balance_empty" });
+    // The next refresh, after a top-up, is an ordinary token for the same connection.
+    const { token: after } = await dbaConnector(dbaAccount, { refresh: paid });
+    expect((await tool(after, "publish", { topic: "@connunpaid/a", message: "x" })).isError).toBe(false);
+  });
+
   it("subscribe-only grants can't publish", async () => {
     const a = await bootstrap("connsub", 1);
     const { token } = await dbaConnector(await linkDba(a.account_id), { grants: [{ actions: ["subetha:subscribe"] }] });

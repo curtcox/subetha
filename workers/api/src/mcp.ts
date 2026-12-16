@@ -653,7 +653,7 @@ export function mcpDefinition(
           // is still blocked gets the steps, as everyone else does.
           const el = await elicitor(await stateSecret(env), principal, p, ctx);
           const links = (blocked.body.links ?? {}) as Record<string, unknown>;
-          const url = typeof links.link === "string" ? links.link : typeof links.settings === "string" ? links.settings : null;
+          const url = typeof links.link === "string" ? links.link : typeof links.settings === "string" ? links.settings : typeof links.deposit === "string" ? links.deposit : null;
           if (el.modes.url && url && !el.state) return el.ask({ open: urlRequest(blocked.message, url) });
           return toolResult(blocked.body, true);
         },

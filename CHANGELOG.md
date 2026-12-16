@@ -4,6 +4,7 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **MCP: an empty devicebasedauth.org balance no longer looks like a dead connection.** DBA now renews a client's access without payment when the balance is empty, for two minutes at a time and marked `unpaid`. Each tool call made with it answers `dba_balance_empty` with a deposit link, and works again after a top-up with no reconnect. Tests: relay `connector.test.ts`.
 - **Topic forwarding: one cost cap, and dry runs that see the whole chain** ([ROUTING_PLAN.md](ROUTING_PLAN.md) R14 to R16).
   - `max_cost_usd_micros` now bounds the deliveries of every topic a message is forwarded to, together. It used to apply to each topic separately.
   - A dry run on a topic that forwards lists each target's plan in `forwards` and includes its cost in the price. Each target planned costs one API request.
