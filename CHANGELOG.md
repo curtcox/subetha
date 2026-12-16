@@ -4,6 +4,13 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **Chat feeds across workspaces** ([spec/chat.md](spec/chat.md) §9.1.1). `POST /v1/chat/me/feeds` makes one RSS, Atom or JSON Feed URL for your notifications, or a search, in every workspace you're in.
+  - Whoever made the feed pays for each read; no workspace's owner does.
+  - Workspaces that turned `feeds` off are left out, and the feed says so.
+  - SDK: `createPersonalFeed`, `personalFeeds`, `revokePersonalFeed`. The account export includes `personal_feeds`.
+  - The docs wrongly said a workspace's own feed is charged to whoever made it; the workspace owner pays, as for any history page.
+  - The chat app showed 1970 dates for feeds and webhooks.
+  - Tests: relay `personal-feeds.test.ts`.
 - **MCP: an empty devicebasedauth.org balance no longer looks like a dead connection.** DBA now renews a client's access without payment when the balance is empty, for two minutes at a time and marked `unpaid`. Each tool call made with it answers `dba_balance_empty` with a deposit link, and works again after a top-up with no reconnect. Tests: relay `connector.test.ts`.
 - **Topic forwarding: one cost cap, and dry runs that see the whole chain** ([ROUTING_PLAN.md](ROUTING_PLAN.md) R14 to R16).
   - `max_cost_usd_micros` now bounds the deliveries of every topic a message is forwarded to, together. It used to apply to each topic separately.

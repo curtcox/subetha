@@ -11,6 +11,7 @@ import { registerChatBridgeRoutes } from "./chat/bridges.ts";
 import { registerCommandRoutes } from "./chat/commands.ts";
 import { registerIntegrationRoutes } from "./chat/integrations.ts";
 import { registerCrossSearchRoute, registerHistoryRoutes } from "./chat/history.ts";
+import { registerPersonalFeedRoutes } from "./chat/personal-feeds.ts";
 import { registerE2eeRoutes } from "./chat/e2ee.ts";
 import { Hono, type Context } from "hono";
 import { canonicalize, COVERED_REQUEST_HEADERS, isTopic, validateEnvelope, ulid, type Envelope, type Json } from "@subetha/sdk/protocol";
@@ -846,6 +847,8 @@ registerChatLinkRoutes(app, principal);
 // Likewise /v1/chat/bridges and /v1/chat/bridge-requests.
 registerChatBridgeRoutes(app, principal);
 registerCrossSearchRoute(app, principal);
+// And /v1/chat/me.
+registerPersonalFeedRoutes(app, principal);
 registerChatRoutes(app, principal, (c, parsed) => doPublish(c, parsed));
 registerJoinRoutes(app, principal);
 registerCommandRoutes(app, principal);

@@ -1427,6 +1427,18 @@ export class WorkspaceDO extends DurableObject<Env> {
     });
   }
 
+  /**
+   * A member's personal feed reading this workspace (chat/personal-feeds.ts): refused where the
+   * feeds mechanism doesn't apply to them, otherwise the topic their notifications are in.
+   */
+  async personalFeed(account: string): Promise<RpcResult<{ inbox: string }>> {
+    return asResult(async () => {
+      const me = this.requireMember(account);
+      await this.need("feeds", account, null);
+      return { inbox: await this.ensureInbox(me) };
+    });
+  }
+
   private webhookRow(id: string): WebhookRow | null {
     return this.sql.exec<WebhookRow>("SELECT * FROM webhooks WHERE id = ?", id).toArray()[0] ?? null;
   }
@@ -2529,7 +2541,7 @@ export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "dest
   | "listLater" | "saveLater" | "updateLater" | "deleteLater" | "listBookmarks" | "addBookmark" | "deleteBookmark"
   | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms" | "searchScope"
   | "setCommand" | "deleteCommand" | "listCommands" | "resolveCommand" | "commandHandler" | "onCommandResponse"
-  | "createFeed" | "listFeeds" | "revokeFeed" | "resolveFeed" | "createWebhook" | "listWebhooks" | "updateWebhook" | "deleteWebhook" | "resolveIncoming">;
+  | "createFeed" | "listFeeds" | "revokeFeed" | "resolveFeed" | "personalFeed" | "createWebhook" | "listWebhooks" | "updateWebhook" | "deleteWebhook" | "resolveIncoming">;
 
 export function workspaceStub(env: Env, workspace: string): WorkspaceRpc {
   return env.WORKSPACE.get(env.WORKSPACE.idFromName(workspace)) as unknown as WorkspaceRpc;

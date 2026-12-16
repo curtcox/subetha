@@ -128,7 +128,7 @@ function decodeCursor(s: string, h: string): CrossCursor {
 }
 
 /** Runs `fn` over `items`, at most `n` at a time, keeping their order. */
-async function inPool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+export async function inPool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length);
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
@@ -141,10 +141,16 @@ async function inPool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Pr
  * One page of a search across every workspace the principal reads as a member (spec/chat.md
  * §10.2): narrowed by in:@workspace, by a token's scopes (workspaces it has no scope for aren't
  * searched or named), and to MAX_SEARCH_WORKSPACES. Each workspace decides its own rooms and its
- * owner pays for its part. Newest first merges exactly by time; by relevance merges BM25 scores
+ * owner pays for its part, unless `payer` does. Newest first merges exactly by time; by relevance merges BM25 scores
  * from separate indexes, so it's approximate. A qualifier naming nothing in any workspace is a 400.
  */
-export async function searchAcross(env: Env, p: Principal, o: { q: string; sort?: Sort; limit?: number; cursor?: string }): Promise<CrossSearchPageView> {
+export async function searchAcross(env: Env, p: Principal, o: {
+  q: string; sort?: Sort; limit?: number; cursor?: string;
+  /** Charge this account for every workspace's part, rather than each workspace's owner (personal feeds). */
+  payer?: string;
+  /** Workspaces not to search, which the caller accounts for itself. */
+  leaveOut?: ReadonlySet<string>;
+}): Promise<CrossSearchPageView> {
   const query = readQuery(o.q);
   const sort = o.sort ?? "recent";
   const limit = o.limit ?? 20;
@@ -174,7 +180,7 @@ export async function searchAcross(env: Env, p: Principal, o: { q: string; sort?
     candidates = Object.keys(at).sort();
     n = prev.n;
   } else {
-    const all = [...mine.keys()].filter((w) => searchPlacesIn(query, w));
+    const all = [...mine.keys()].filter((w) => !o.leaveOut?.has(w) && searchPlacesIn(query, w));
     for (const w of all.slice(MAX_SEARCH_WORKSPACES)) skip[w] = "too_many";
     candidates = all.slice(0, MAX_SEARCH_WORKSPACES);
     for (const w of candidates) at[w] = "";
@@ -203,7 +209,7 @@ export async function searchAcross(env: Env, p: Principal, o: { q: string; sort?
   const relevant = sort === "relevant" && searchMatch(query.terms).match !== null;
   const pages = await inPool(live, SEARCH_FANOUT, async ({ w, scope, rooms }): Promise<{ w: string; r: RpcResult<{ results: Hit[]; has_more: boolean }> }> => {
     const pos = at[w] ?? "";
-    return { w, r: await searchStub(env, w).search({ rooms, query: resolved(query, scope), ...(scope.to ? { to: scope.to } : {}), sort, limit, ...(pos ? { cursor: pos } : {}), payer: scope.owner }) };
+    return { w, r: await searchStub(env, w).search({ rooms, query: resolved(query, scope), ...(scope.to ? { to: scope.to } : {}), sort, limit, ...(pos ? { cursor: pos } : {}), payer: o.payer ?? scope.owner }) };
   });
   const pool: { w: string; hit: Hit }[] = [];
   const got = new Map<string, { hits: Hit[]; has_more: boolean }>();

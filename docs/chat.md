@@ -317,6 +317,13 @@ else is needed to read it, so treat it like a password and revoke it if it leaks
 you: if you leave the channel, it stops. It holds the newest 50 posts and replies, rendered as
 HTML with links back to the app; deleted messages aren't in it.
 
+A **personal feed** covers every workspace you're in: your notifications, or a search. Make one
+under Integrations in the app, or with `POST /v1/chat/me/feeds` (`{}` for notifications,
+`{"query": "falcon"}` for a search). Its URL reads across all your workspaces, so guard it more
+carefully than a room's. You pay for each read, in proportion to how many workspaces you're in, so
+set your feed reader to check no more often than you need. Workspaces that turned feeds off are
+left out, and the feed's description says which.
+
 **Incoming webhooks** take what a Slack incoming webhook takes. Point a script, CI system or
 monitoring tool that already posts to Slack at the hook's URL and it works unchanged: `text` in
 Slack's mrkdwn, Block Kit `blocks`, legacy `attachments`, `<!here>`, `<url|label>` and
@@ -492,7 +499,8 @@ which that member pays. A reminder or scheduled post is `scheduled_publish` when
 (the scheduled post is then a normal publish when it goes out). Running a registered command is
 a publish (and `chat_event`) for whoever runs it; its bot pays for its responses; built-in
 commands cost what the calls they make cost. MCP chat tools cost what the API calls they make
-cost. Reading a feed is charged to whoever made it, like a history page; an incoming webhook's
+cost. Reading a workspace's feed is charged to the workspace owner, like a history page or a search;
+reading a personal feed (across workspaces) is charged to whoever made it; an incoming webhook's
 post is a publish by its bot; each outgoing webhook delivery is `deliver_webhook`, paid by
 whoever made the hook. The workspace owner pays for history past retention (`chat_archive_mb_day`
 for the archive and its attachments, `chat_history_page` per page read from it) and for search
@@ -515,7 +523,7 @@ per search); members pay only the API request to search or export. See
 | Pending scheduled posts per member | 100 (text only) |
 | Registered commands per workspace | 100 (16 arguments each) |
 | Command handlers | webhooks 3 s, MCP servers 10 s; 5 responses within 30 minutes |
-| Feeds per member | 50 (newest 50 messages each) |
+| Feeds per member | 50 (newest 50 messages each), and 50 personal feeds per account |
 | Webhooks per workspace | 100; outgoing: 10 s, 10 trigger words |
 | Retention | 30 days in the channel, then the archive (unless `history_archive` is off) |
 | Search | 100 results a page; by relevance, 1,000 deep; queries up to 1,000 characters |

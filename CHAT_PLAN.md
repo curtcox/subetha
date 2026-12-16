@@ -417,8 +417,7 @@ Tracked as parts of `^chat` in [TASKS.md](TASKS.md); the lists below are the det
     opt-in flag with no classifier.
 - **Encrypted rooms:** *(Done: client-side AES-256-GCM encrypted uploads (`uploadEncrypted` / `downloadEncrypted`) wired in SDK and web app; room & per-device safety number verification UI (`privacy.tsx`); append-only hash-chained key transparency log (`GET /v1/chat/:ws/e2ee/log`) with client head pinning and tamper/fork detection (`verifyKeyLog`).)* Search inside them would have to run on the device (out of scope for the relay).
 - **Editors:** publish the VS Code extension and `subetha-chat-lsp`.
-- **Search:** semantic search **[C8]** and feeds across workspaces (they need their own token and
-  billing design). *(Done: restoring an export into a new workspace via `POST /v1/chat/:ws/import`.)*
+- **Search:** semantic search **[C8]**. *(Done: feeds across workspaces, F1–F7 below; restoring an export into a new workspace via `POST /v1/chat/:ws/import`.)*
 
 ## 10. Risks
 
@@ -471,3 +470,15 @@ Search across workspaces:
 | S9 | Every workspace asked for a page is charged one `chat_search_query`, even if its part finds nothing. |
 | S10 | `to:me` is mentions of the caller plus `@here`/`@channel`/`@everyone` in rooms they're a member of. |
 | S11 | At most 50 workspaces per search (`MAX_SEARCH_WORKSPACES`), 8 at a time; results past the limit are skipped as `too_many`. Merged relevance ranking is approximate, since each index has its own term statistics. |
+
+Feeds across workspaces (the owner chose "build it, reader pays" on 2026-12-15):
+
+| # | Decision |
+|---|---|
+| F1 | A personal feed is one person's notifications, or one search, over every workspace they're in. Rooms and threads keep their own workspace's feeds. |
+| F2 | Routes are under `/v1/chat/me/feeds` (`me` is a reserved handle); tokens (`pfeed_`) are hashed in D1, 50 per account, revocable, and in the account export. |
+| F3 | The maker pays for everything a read causes, under their own caps, so S3 and S9 charge the maker here. No workspace owner pays for someone's feed reader polling. |
+| F4 | One API request is charged before any work, so a maker who can't pay gets a 402 (403 past a cap) rather than an empty feed. |
+| F5 | Each workspace still decides: where its `feeds` mechanism is off for the member it's left out, and the feed's description names it and says why. |
+| F6 | At most 50 workspaces, 8 at a time, as in S11. |
+| F7 | The token in the URL extends the approved §5.7/§10.5 deviation (AGENTS.md) to this one route. |

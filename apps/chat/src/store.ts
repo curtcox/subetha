@@ -2,7 +2,7 @@
 // call the actions; nothing else talks to the relay.
 import { batch, computed, signal } from "@preact/signals";
 import { SubEtha, base64urlDecode, base64urlEncode, deviceKeyFromSeed, generateDeviceKey, signEnvelope, subscribeWebPush, type DeviceKey, type Envelope, type Subscription } from "@subetha/sdk";
-import { ChatClient, ChatEncryption, decryptAttachment, deviceFingerprint, parseCommandLine, parseInviteLink, roomFingerprint, verifyKeyLog, type ChatBookmark, type ChatInvite, type ChatInvitePreview, type ChatLaterItem, type ChatRole, type ChatChannel, type ChatCommand, type ChatCommandResult, type CommandArgsSchema, type EncryptedAttachmentMeta, type KeyLogEntry, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchAllPage, type ChatSearchPage, type ChatSearchResult, type ChatSearchSkipReason, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
+import { ChatClient, ChatEncryption, decryptAttachment, deviceFingerprint, parseCommandLine, parseInviteLink, roomFingerprint, verifyKeyLog, type ChatBookmark, type ChatInvite, type ChatInvitePreview, type ChatLaterItem, type ChatRole, type ChatChannel, type ChatCommand, type ChatCommandResult, type CommandArgsSchema, type EncryptedAttachmentMeta, type KeyLogEntry, type SystemCommand, type ChatDm, type ChatEmoji, type ChatFeed, type PersonalChatFeed, type ChatFeedFormat, type ChatLevel, type ChatMechanismView, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatPreview, type ChatReminder, type ChatRoom, type ChatRoomUnread, type ChatSearchAllPage, type ChatSearchPage, type ChatSearchResult, type ChatSearchSkipReason, type ChatUpload, type ChatWebhook, type ChatWebhookDef, type MechanismState } from "@subetha/sdk/chat";
 import type { Attachment } from "@subetha/sdk";
 import type { PreparedAttachment, UploadedFile } from "./media.ts";
 import { bumpReplies, merge, replace, upsert, viewOf as view } from "./messages.ts";
@@ -1795,6 +1795,8 @@ export async function disableBrowserPush(routeId: string): Promise<boolean> {
 /** Your feeds in the open workspace, and the open channel's webhooks. */
 export const feeds = signal<ChatFeed[] | null>(null);
 export const webhooks = signal<ChatWebhook[] | null>(null);
+/** Your feeds over every workspace you're in. */
+export const personalFeeds = signal<PersonalChatFeed[] | null>(null);
 /** A secret the relay shows once: a new feed's URLs, an incoming hook's URL, an outgoing hook's signing secret. */
 export interface Revealed { kind: "feed" | "incoming" | "outgoing"; id: string; urls?: Partial<Record<ChatFeedFormat, string>>; url?: string; secret?: string }
 export const revealed = signal<Revealed | null>(null);
@@ -1804,9 +1806,9 @@ export async function loadIntegrations() {
   if (!w) return;
   const ch = openChannel();
   try {
-    const [f, h] = await Promise.all([api().feeds(w.ws), ch && currentChannel.value?.member ? api().webhooks(w.ws, ch) : Promise.resolve(null)]);
+    const [f, h, p] = await Promise.all([api().feeds(w.ws), ch && currentChannel.value?.member ? api().webhooks(w.ws, ch) : Promise.resolve(null), api().personalFeeds()]);
     if (workspace.value?.ws !== w.ws) return;
-    batch(() => { feeds.value = f.feeds; webhooks.value = h?.webhooks ?? null; });
+    batch(() => { feeds.value = f.feeds; webhooks.value = h?.webhooks ?? null; personalFeeds.value = p.feeds; });
   } catch (e) { fail(e); }
 }
 
@@ -1823,6 +1825,27 @@ export async function createFeed(scope: "room" | "thread" | "inbox" | "search") 
     const f = await api().createFeed(w.ws, { ...at, scope, ...(t ? { thread: t } : {}), ...(query ? { query } : {}) });
     if (scope === "search") panel.value = "integrations";
     revealed.value = { kind: "feed", id: f.id, urls: f.urls };
+    await loadIntegrations();
+  } catch (e) { fail(e); }
+}
+
+/** A feed over every workspace: your notifications, or the current search. */
+export async function createPersonalFeed(scope: "inbox" | "search") {
+  const query = scope === "search" ? searchQuery.value.trim() : undefined;
+  if (scope === "search" && !query) return;
+  try {
+    const f = await api().createPersonalFeed({ scope, ...(query ? { query } : {}) });
+    if (scope === "search") panel.value = "integrations";
+    revealed.value = { kind: "feed", id: f.id, urls: f.urls };
+    await loadIntegrations();
+  } catch (e) { fail(e); }
+}
+
+export async function revokePersonalFeed(id: string) {
+  try {
+    await api().revokePersonalFeed(id);
+    if (revealed.value?.id === id) revealed.value = null;
+    say("Feed revoked");
     await loadIntegrations();
   } catch (e) { fail(e); }
 }

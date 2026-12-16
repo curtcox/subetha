@@ -50,7 +50,9 @@ when it is fixed.
 - **§5.7, §10.5** (permanent, approved by the owner on 2026-12-15) Bearer or capability tokens appear
   in URLs where the other side can't send a header: `?auth=` (`workers/api/src/auth.ts`,
   `sdk/js/src/client.ts` WebSocket URLs, `apps/chat/src/store.ts` iCal feed URL),
-  `/v1/chat/:ws/feeds/:token/:format` (also in `<link rel="self">`) and `/v1/chat/:ws/hooks/:token`
+  `/v1/chat/:ws/feeds/:token/:format` (also in `<link rel="self">`),
+  `/v1/chat/me/feeds/:token/:format` (`workers/api/src/chat/personal-feeds.ts`; added with the
+  owner's approval on 2026-12-15) and `/v1/chat/:ws/hooks/:token`
   (`workers/api/src/chat/integrations.ts`), and Azure `?code=` (`workers/api/src/ingest-azure.ts`).
   They serve ntfy clients, browser WebSockets, feed readers and webhook senders. Don't add others.
 - **§4.3.1, §4.3.3, §4.3.4, §4.3.5** There is no loss budget and no Cloudflare spending cap or

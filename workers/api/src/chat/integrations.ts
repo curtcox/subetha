@@ -17,12 +17,12 @@ import type { ResolvedFeed } from "../durable/workspace-integrations.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
 import type { Caller } from "../types.ts";
-import { FEED_FORMATS, isFeedFormat, itemTitle, renderFeed, type FeedFormat, type FeedItem } from "./feeds.ts";
+import { FEED_FORMATS, isFeedFormat, itemTitle, renderFeed, type FeedDoc, type FeedFormat, type FeedItem } from "./feeds.ts";
 import { body, requireReader, ROUTE, wsParam, type C, type PrincipalFn, type Vars } from "./routes.ts";
 import { searchWorkspace, type SearchResultView } from "./history.ts";
 import type { ChatMessageView } from "./types.ts";
 
-const FEED_ITEMS = 50;
+export const FEED_ITEMS = 50;
 const MAX_HOOK_BYTES = 64 * 1024;
 const caller = (account: string): Caller => ({ accountId: account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null });
 
@@ -55,7 +55,7 @@ function chatItem(m: ChatMessageView, f: Pick<ResolvedFeed, "workspace" | "chann
 }
 
 /** A notification in a member's inbox as a feed item. */
-function inboxItem(e: Envelope, base: string): FeedItem {
+export function inboxItem(e: Envelope, base: string): FeedItem {
   const text = e.message ?? "";
   const by = (e.chat as { by?: string } | undefined)?.by;
   return {
@@ -66,7 +66,7 @@ function inboxItem(e: Envelope, base: string): FeedItem {
 }
 
 /** A search result as a feed item: its snippet, linking to the message. */
-function searchItem(r: SearchResultView): FeedItem {
+export function searchItem(r: SearchResultView): FeedItem {
   const where = r.channel ? `#${r.channel}` : "a direct message";
   const author = r.from.handle ? `@${r.from.handle}` : undefined;
   const esc = (t: string) => t.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
@@ -77,6 +77,15 @@ function searchItem(r: SearchResultView): FeedItem {
     id: r.permalink, url: r.permalink, title: itemTitle(r.snippet, `${author ?? "Someone"} in ${where}`),
     html: `<p>${html}</p><p>${esc(`${author ?? "Someone"} in ${where}`)}</p>`, text: r.snippet, ...(author ? { author } : {}), published: r.time,
   };
+}
+
+/** A rendered feed with its ETag, or a 304 when the reader already has it. Only its reader may cache it. */
+export async function feedResponse(c: C, format: FeedFormat, doc: FeedDoc): Promise<Response> {
+  const out = renderFeed(format, doc);
+  const etag = `"${(await sha256Hex(out)).slice(0, 32)}"`;
+  const headers = { "content-type": FEED_FORMATS[format], etag, "cache-control": "private, max-age=60", "x-content-type-options": "nosniff" };
+  if (c.req.header("if-none-match") === etag) return new Response(null, { status: 304, headers });
+  return new Response(out, { status: 200, headers });
 }
 
 /** Slack's answers to an incoming webhook: plain text, with its error words. */
@@ -151,11 +160,7 @@ export function registerIntegrationRoutes(app: Hono<Vars>, principal: PrincipalF
     }
     const room = f.channel ? `c_${f.channel}` : f.dm ? `d_${f.dm}` : null;
     const home = f.scope === "search" ? `${base}/chat/@${f.workspace}?search=${encodeURIComponent(f.query!)}` : !room ? `${base}/chat/` : f.thread ? messageUrl(base, f.workspace, room, f.thread) : `${base}/chat/@${f.workspace}/${f.channel ?? `~${f.dm}`}`;
-    const out = renderFeed(format, { title: f.title, description: f.description, home, self: feedUrl(c, token, format), items });
-    const etag = `"${(await sha256Hex(out)).slice(0, 32)}"`;
-    const headers = { "content-type": FEED_FORMATS[format], etag, "cache-control": "private, max-age=60", "x-content-type-options": "nosniff" };
-    if (c.req.header("if-none-match") === etag) return new Response(null, { status: 304, headers });
-    return new Response(out, { status: 200, headers });
+    return feedResponse(c, format, { title: f.title, description: f.description, home, self: feedUrl(c, token, format), items });
   });
 
   /**

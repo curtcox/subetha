@@ -11,6 +11,7 @@ import { mmsMedia, smsBody, smsSegments, voiceMinutes } from "../delivery/twilio
 import { renderText } from "../delivery/senders.ts";
 import { DEST_PRICES_KEY, destUnitPrice, type DestinationPrices } from "../delivery/destinations.ts";
 import type { Caller, DeliveryJob, Env, ForwardPlan, PublishInput, PublishResult, QueuedSubscription, SubscriptionFilter, TopicMeta, TransformSummary } from "../types.ts";
+import { accountTier } from "../accounts.ts";
 import { accountStub } from "./account.ts";
 import { chatWho } from "../member.ts";
 import { DEFAULT_DEAD_LETTER_PER_HOUR, MAX_DRY_RUN_FORWARDS, MAX_FORWARD_DEPTH, type DeadLetterReason, type PlannedDelivery } from "../model.ts";
@@ -128,6 +129,10 @@ export interface SubscribeParams {
   transport?: "ws" | "sse" | "poll" | "mcp";
   /** Poll just this message (an app fetching what a trimmed push left out). */
   id?: string;
+  /** Charge this account instead of the topic's owner (a member's personal feed; poll only). */
+  payer?: string;
+  /** Return, and charge for, only the newest this many messages (poll only). */
+  newest?: number;
 }
 
 const enc = new TextEncoder();
@@ -1442,7 +1447,11 @@ export class TopicDO extends DurableObject<Env> {
     this.checkRead(params.caller, transport);
     const msgs = params.id
       ? this.sql.exec<{ json: string }>("SELECT json FROM messages WHERE id = ? AND expires >= ?", params.id.toUpperCase(), Math.floor(Date.now() / 1000)).toArray().map((r) => JSON.parse(r.json) as Envelope)
-      : this.backlog(params.since ?? "all", params.filter);
+      : this.backlog(params.since ?? "all", params.filter).slice(params.newest ? -params.newest : 0);
+    if (params.payer) {
+      await this.chargeReader(params.payer, msgs.length);
+      return msgs;
+    }
     const deliverySku = transport === "mcp" ? "deliver_mcp" : "deliver_live";
     const cost = actionPriceMicros(PRICES, "api_request", this.tier()) + msgs.length * actionPriceMicros(PRICES, deliverySku, this.tier());
     const tracked = await this.capTokenRead(params.caller, cost);
@@ -1452,6 +1461,17 @@ export class TopicDO extends DurableObject<Env> {
       throw this.spendFailureError(paid, false, cost);
     }
     return msgs;
+  }
+
+  /** Charges `account`, not the topic's owner, for polling `messages` messages, under its own tier and caps. */
+  private async chargeReader(account: string, messages: number) {
+    const tier = await accountTier(this.env, account);
+    const cost = actionPriceMicros(PRICES, "api_request", tier) + messages * actionPriceMicros(PRICES, "deliver_live", tier);
+    const r = await accountStub(this.env, account).charge(cost, `chat_feed:${ulid()}`, null, { tokenDaily: null, tokenTotal: null });
+    if (r.ok) return;
+    if (r.code === "insufficient_balance") throw rpcError("insufficient_balance", "your balance is too low to read this feed", { payer: "reader", shortfall_usd_micros: r.shortfall, required_microdollars: cost });
+    if (r.cap === "account_paused") throw rpcError("topic_paused", "account is paused");
+    throw rpcError("spend_cap_exceeded", `spend cap reached: ${r.cap}`, { cap: r.cap });
   }
 
   override async fetch(req: Request): Promise<Response> {

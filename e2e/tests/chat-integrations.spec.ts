@@ -132,3 +132,27 @@ test("a Slack-format webhook posts unchanged, and the channel's feeds validate",
   await expect(a.locator("#feedList")).toHaveCount(0);
   expect((await request.get(urls.rss!)).status()).toBe(404);
 });
+
+test("a personal feed covers every workspace, is dated today, and stops when revoked", async ({ browser, request }) => {
+  const alice = await bootstrap(request, 5), bob = await bootstrap(request, 5);
+  for (const who of [alice, bob]) expect((await request.post("/v1/chat/workspaces", { headers: auth(who.token), data: {} })).status()).toBe(201);
+  const inv = await (await request.post(`/v1/chat/${bob.handle}/invites`, { headers: auth(bob.token), data: {} })).json() as { code: string };
+  expect((await request.post(`/v1/chat/${bob.handle}/join`, { headers: auth(alice.token), data: { code: inv.code, handle: "alice" } })).status()).toBe(201);
+
+  const a = await chatAs(browser, alice);
+  await a.goto(`/chat/@${alice.handle}/general`);
+  await a.locator("#roomIntegrationsBtn").click();
+  await a.locator("#personalFeedBtn").click();
+  const url = (await a.locator('#revealed .feed-url[data-format="json"]').textContent())!;
+  expect(url).toMatch(/\/v1\/chat\/me\/feeds\/pfeed_[a-z2-7]{32}\/json$/);
+  const row = a.locator("#personalFeedList li", { hasText: "My notifications" });
+  await expect(row).toContainText(String(new Date().getFullYear()));
+
+  // A mention in someone else's workspace turns up in it.
+  expect((await request.post(`/v1/chat/${bob.handle}/channels/general/messages`, { headers: auth(bob.token), data: { message: "@alice over here" } })).status()).toBeLessThan(300);
+  await expect.poll(async () => ((await (await request.get(url)).json()) as { items: { title: string }[] }).items.map((i) => i.title.split(":")[0])).toEqual([`@${bob.handle}`]);
+
+  await row.getByRole("button", { name: "Revoke" }).click();
+  await expect(row).toHaveCount(0);
+  expect((await request.get(url)).status()).toBe(404);
+});

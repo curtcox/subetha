@@ -107,8 +107,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Added POST /v1/chat/:ws/import (NDJSON or JSON, dry_run, channel creation, thread remapping, original author/time attribution without forging from, owner/admin auth), ChatClient.importExport(), and CLI subetha chat import; verified with chat-search.test.ts (14/14) and tsc.
     - [/] Semantic search (C8) ^chat-semantic-search needs:decide who:curt,claude
       Reassigned with --force: Curt decided in session on 2026-12-15 and handed the work to Claude. Decision: build it, opt-in per workspace by an owner, its own SKU, never encrypted rooms; short design first, including the embedding provider.
-    - [/] Feeds across workspaces (token and billing design) ^chat-cross-feeds needs:decide who:curt,claude
+    - [x] Feeds across workspaces (token and billing design) ^chat-cross-feeds needs:decide who:curt,claude done:2026-12-15
       Reassigned with --force: Curt decided in session on 2026-12-15 and handed the work to Claude. Decision: build it, reader pays: a personal feed token over the workspaces its owner belongs to. Approves extending the URL-token deviation to this one feed URL.
+      Built (CHAT_PLAN.md F1–F7, spec/chat.md §9.1.1): /v1/chat/me/feeds, the maker pays. Relay tests 676/676, personal-feeds.test.ts 5/5, chat-integrations e2e run in Chrome. --force: Curt decided in session on 2026-12-15 and handed the work to Claude.
 - [/] Chat bridges (stdio, Node, a Worker in the user's account) ^chat-bridges
   Phases 1–3 built and tested locally. Plan: [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md).
   - [ ] Live acceptance with ChatGPT and Claude.ai, a fresh Cloudflare account and each local MCP client (§5) ^bridge-live needs:ops who:curt

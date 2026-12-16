@@ -720,7 +720,7 @@ The token (`sfeed_` + 32 base32 characters, stored hashed) is the only credentia
 readers can't sign in: it reads one room (or thread, or inbox), read-only, and is revoked with
 `DELETE /v1/chat/{ws}/feeds/{id}`. A feed reads **as the member who made it**, like a history page
 (§2.1): when they lose access to the room, leave or are removed, the feed stops (`404`). Reads are
-charged to that member like a history page. `GET /v1/chat/{ws}/feeds` lists your feeds (admins:
+charged like a history page or a search: to the workspace's owner. `GET /v1/chat/{ws}/feeds` lists your feeds (admins:
 `?all=1`); a member has at most 50.
 
 A feed holds the newest 50 posts and replies, newest first, each with its permalink (§7) as link
@@ -732,6 +732,29 @@ messages (§5) appear as "(encrypted message)". Responses carry an `ETag` (`If-N
 results, read as its member (so only rooms they can still read), each with the snippet as HTML
 (matches in `<mark>`); each fetch is a search (§10.2). Anonymous feeds of world-readable channels
 are not offered yet.
+
+#### 9.1.1 Feeds across workspaces
+
+A **personal feed** covers every workspace its maker is in. `POST /v1/chat/me/feeds` with
+`{"scope": "inbox"|"search", "query"?, "title"?}` makes one for their notifications (the default)
+or for a search (§10.2.1, newest first); `GET /v1/chat/me/feeds` lists them and
+`DELETE /v1/chat/me/feeds/{id}` revokes one. At most 50 per account. `me` is a reserved handle, so
+it is never a workspace.
+
+```
+GET /v1/chat/me/feeds/{token}/{rss|atom|json}
+```
+
+The token (`pfeed_` + 32 base32 characters, stored hashed) is the only credential. It reads more
+than a §9.1 token does, so treat it accordingly. The feed is read as its maker, at the time of the
+read: it gains workspaces they join and loses those they leave. A workspace where the `feeds`
+mechanism is off for them is left out, as are workspaces past the first 50; the feed's description
+names each one left out and why. Each item's title starts with its workspace (`@acme: …`).
+
+**The maker pays for every read**, in every workspace, under their own spending caps: one API
+request for the feed, then per workspace either an inbox page (an API request and each message
+delivered) or a search. No workspace's owner is charged. If the maker can't pay, the answer is
+`402` (`403` past a spending cap), not an empty feed.
 
 ### 9.2 Webhooks
 

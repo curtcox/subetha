@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 import { useComputed } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { parseInviteLink } from "@subetha/sdk/chat";
-import type { ChatFeed, ChatLevel, ChatSearchResult, ChatMechanismView, ChatWebhook, ChatMessage, ChatPolicy, ChatPreview, ChatRoomUnread, MechanismState } from "@subetha/sdk/chat";
+import type { ChatFeed, PersonalChatFeed, ChatLevel, ChatSearchResult, ChatMechanismView, ChatWebhook, ChatMessage, ChatPolicy, ChatPreview, ChatRoomUnread, MechanismState } from "@subetha/sdk/chat";
 import { Composer, type ComposerData } from "./composer.tsx";
 import { emojiView, QUICK_REACTIONS } from "./emoji.ts";
 import { Emoji, firstLink, MessageBody, type RenderContext } from "./markdown.tsx";
@@ -1264,6 +1264,7 @@ function IntegrationsPanel() {
   const rv = S.revealed.value;
   const feeds = S.feeds.value;
   const hooks = S.webhooks.value;
+  const personal = S.personalFeeds.value?.filter((f) => !f.revoked);
   const [form, setForm] = useState<null | "incoming" | "outgoing">(null);
   return (
     <div class="panel" role="region" aria-label="Integrations">
@@ -1314,6 +1315,15 @@ function IntegrationsPanel() {
           </ul>
         )}
 
+        <h3>Feeds across workspaces</h3>
+        <p class="muted small">
+          One address for your notifications in every workspace you're in. You pay for each read, and anyone with the address can read it. For a feed of a search, search all workspaces first.
+        </p>
+        <div class="row"><button class="secondary small" id="personalFeedBtn" onClick={() => void S.createPersonalFeed("inbox")}>Feed of all my notifications</button></div>
+        {personal && personal.length > 0 && (
+          <ul class="integrations" id="personalFeedList">{personal.map((f) => <FeedRow key={f.id} f={f} personal />)}</ul>
+        )}
+
         <h3>Webhooks{channel ? <> in #{channel}</> : null}</h3>
         {!channel ? <p class="muted small">Open a channel you're in to see its webhooks.</p> : (
           <>
@@ -1338,13 +1348,14 @@ function IntegrationsPanel() {
   );
 }
 
-function FeedRow({ f }: { f: ChatFeed }) {
-  const where = f.scope === "inbox" ? "Your inbox" : `${f.channel ? `#${f.channel}` : "A conversation"}${f.scope === "thread" ? " · thread" : ""}`;
+function FeedRow({ f, personal }: { f: ChatFeed | PersonalChatFeed; personal?: boolean }) {
+  const where = personal ? (f.scope === "search" ? `Search: ${f.query}` : "All your notifications")
+    : f.scope === "inbox" ? "Your inbox" : f.scope === "search" ? `Search: ${f.query}` : !("created_by" in f) ? "" : `${f.channel ? `#${f.channel}` : "A conversation"}${f.scope === "thread" ? " · thread" : ""}`;
   return (
     <li>
       <div><b>{f.title}</b> <span class="muted small">{where}</span></div>
-      <div class="muted small">Created {new Date(f.created_at).toLocaleDateString()} · {f.last_read_at ? `last read ${new Date(f.last_read_at).toLocaleString()}` : "never read"}</div>
-      <button class="link small danger" onClick={() => void S.revokeFeed(f.id)}>Revoke</button>
+      <div class="muted small">Created {new Date(f.created_at * 1000).toLocaleDateString()} · {f.last_read_at ? `last read ${new Date(f.last_read_at * 1000).toLocaleString()}` : "never read"}</div>
+      <button class="link small danger" onClick={() => void (personal ? S.revokePersonalFeed(f.id) : S.revokeFeed(f.id))}>Revoke</button>
     </li>
   );
 }
@@ -1355,7 +1366,7 @@ function WebhookRow({ h }: { h: ChatWebhook }) {
       <div><b>{h.name}</b> <span class="muted small">{h.direction}{h.direction === "outgoing" ? ` → ${h.url} (${h.format})` : ""}{h.bot ? ` · posts as @${h.bot}` : ""}</span></div>
       <div class="muted small">
         {h.triggers?.length ? <>Triggers: {h.triggers.join(", ")} · </> : null}
-        {h.last_at ? <>Last {new Date(h.last_at).toLocaleString()}{h.last_status ? ` (${h.last_status})` : ""}</> : "Never used"}
+        {h.last_at ? <>Last {new Date(h.last_at * 1000).toLocaleString()}{h.last_status ? ` (${h.last_status})` : ""}</> : "Never used"}
         {h.failures ? ` · ${h.failures} failure${h.failures === 1 ? "" : "s"}` : ""}
         {h.disabled ? " · disabled" : ""}
       </div>
@@ -1495,6 +1506,7 @@ function SearchPanel() {
           </span>
           <span class="spacer" />
           {!all && S.searchQuery.value && <button class="link small" id="searchFeedBtn" onClick={() => void S.createFeed("search")} title="An RSS, Atom and JSON Feed of new messages matching this search">Feed of this search</button>}
+          {all && S.searchQuery.value && <button class="link small" id="searchAllFeedBtn" onClick={() => void S.createPersonalFeed("search")} title="An RSS, Atom and JSON Feed of new messages matching this search in every workspace. You pay for each read.">Feed of this search</button>}
         </div>
         {S.searchError.value && <p class="error small" role="alert">{S.searchError.value}</p>}
         {results === null ? (S.searchBusy.value ? <p class="muted">Searching…</p> : null) : results.length === 0 ? (

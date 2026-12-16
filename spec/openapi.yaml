@@ -4868,6 +4868,90 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/me/feeds:
+    post:
+      tags: [chat]
+      operationId: chatCreatePersonalFeed
+      summary: Make a feed over every workspace you're in
+      description: |
+        RSS 2.0, Atom 1.0 and JSON Feed URLs with a read-only token for your notifications, or for a
+        search, in every workspace you're in (spec/chat.md §9.1.1). The token and URLs are shown only
+        in this answer. You pay for every read of the feed. Workspaces where the `feeds` mechanism is
+        off for you are left out; at most 50 per account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scope: { type: string, enum: [inbox, search], default: inbox }
+                query: { type: string, maxLength: 500, description: A search (scope search; spec/chat.md §10.2). }
+                title: { type: string, maxLength: 80 }
+      responses:
+        "201":
+          description: The feed, with its token and URLs.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PersonalChatFeed"
+                  - type: object
+                    properties:
+                      token: { type: string, pattern: "^pfeed_[a-z2-7]{32}$" }
+                      urls: { type: object, properties: { rss: { type: string }, atom: { type: string }, json: { type: string } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    get:
+      tags: [chat]
+      operationId: chatListPersonalFeeds
+      summary: Your feeds over every workspace
+      responses:
+        "200":
+          description: The feeds (without tokens).
+          content:
+            application/json:
+              schema: { type: object, properties: { feeds: { type: array, items: { $ref: "#/components/schemas/PersonalChatFeed" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/chat/me/feeds/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    delete:
+      tags: [chat]
+      operationId: chatRevokePersonalFeed
+      summary: Revoke one of your feeds over every workspace
+      responses:
+        "200":
+          description: The revoked feed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PersonalChatFeed" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/chat/me/feeds/{token}/{format}:
+    parameters:
+      - { name: token, in: path, required: true, schema: { type: string, pattern: "^pfeed_[a-z2-7]{32}$" } }
+      - { name: format, in: path, required: true, schema: { type: string, enum: [rss, atom, json, rss.xml, atom.xml, json.json] } }
+    get:
+      tags: [chat]
+      operationId: chatReadPersonalFeed
+      summary: Read a feed over every workspace
+      description: |
+        The newest 50 items across the maker's workspaces, newest first. The token in the path is the
+        credential, and the maker pays. The feed's description names any workspace left out, and why.
+        `ETag` and `If-None-Match` are supported; `Cache-Control: private, max-age=60`.
+      security: [{}]
+      responses:
+        "200":
+          description: The feed document.
+          content:
+            application/rss+xml: { schema: { type: string } }
+            application/atom+xml: { schema: { type: string } }
+            application/feed+json: { schema: { type: object } }
+        "304": { description: Not modified. }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/chat/{ws}/feeds:
     parameters:
       - $ref: "#/components/parameters/Workspace"
@@ -6531,6 +6615,16 @@ components:
         query: { type: string, description: The saved search (scope search). }
         title: { type: string }
         created_by: { type: [string, "null"], description: The member's handle. }
+        created_at: { type: integer }
+        last_read_at: { type: [integer, "null"] }
+        revoked: { type: boolean }
+    PersonalChatFeed:
+      type: object
+      properties:
+        id: { type: string }
+        scope: { type: string, enum: [inbox, search] }
+        query: { type: string, description: The saved search (scope search). }
+        title: { type: string }
         created_at: { type: integer }
         last_read_at: { type: [integer, "null"] }
         revoked: { type: boolean }

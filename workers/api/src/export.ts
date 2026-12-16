@@ -45,7 +45,7 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
     const [
       dbaLink, topics, devices, endpoints, subscriptions, tokens,
       topicKeys, topicTransforms, ingestSources, pushCredentials, endpointCredentials,
-      files, stripePayments, chatWorkspaces, chatMemberships, auditRows,
+      files, stripePayments, chatWorkspaces, chatMemberships, personalFeeds, auditRows,
       balance, ledgerEntries,
     ] = await Promise.all([
       db.prepare("SELECT dba_account, linked_at FROM dba_links WHERE account_id = ?").bind(id).first<{ dba_account: string; linked_at: number }>(),
@@ -63,6 +63,7 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
       db.prepare("SELECT payment_intent, amount_micros, refunded_micros, disputed, created_at FROM stripe_payments WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),
       db.prepare("SELECT handle, created_at FROM chat_workspaces WHERE owner_account_id = ? ORDER BY handle").bind(id).all<{ handle: string; created_at: number }>(),
       db.prepare("SELECT workspace, handle, role, joined_at FROM chat_members WHERE account_id = ? ORDER BY workspace").bind(id).all(),
+      db.prepare("SELECT id, scope, query, title, created_at, last_read_at, revoked FROM personal_feeds WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),
       db.prepare("SELECT id, actor, action, detail, time FROM audit_log WHERE account_id = ? ORDER BY id DESC LIMIT 5000").bind(id).all<{ id: number; actor: string; action: string; detail: string | null; time: number }>(),
       accountStub(c.env, id).balance().catch(() => null),
       accountStub(c.env, id).entries(0, 1000).catch(() => []),
@@ -120,6 +121,7 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
       stripe_payments: stripePayments.results,
       chat_workspaces: chatWorkspaces.results.map((w) => ({ ...w, export_url: `${base}/v1/chat/${encodeURIComponent(w.handle)}/export` })),
       chat_memberships: chatMemberships.results,
+      personal_feeds: personalFeeds.results,
       audit_log: auditRows.results.map((r) => ({ ...r, detail: parseJson(r.detail, null) })),
     };
 

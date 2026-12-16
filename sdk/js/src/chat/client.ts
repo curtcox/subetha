@@ -183,6 +183,11 @@ export interface ChatFeed {
   id: string; scope: "room" | "thread" | "inbox" | "search"; query?: string; channel?: string; dm?: string; thread?: string; title: string;
   created_by: string | null; created_at: number; last_read_at: number | null; revoked: boolean;
 }
+/** A feed over every workspace you're in: your notifications, or a search (spec/chat.md §9.1.1). */
+export interface PersonalChatFeed {
+  id: string; scope: "inbox" | "search"; query?: string; title: string;
+  created_at: number; last_read_at: number | null; revoked: boolean;
+}
 export type ChatFeedFormat = "rss" | "atom" | "json";
 /** A webhook of a channel (spec/chat.md §9.2). */
 export interface ChatWebhook {
@@ -544,6 +549,15 @@ export class ChatClient {
   /** Your feeds (admins: everyone's with `all`). */
   feeds(ws: string, o: { all?: boolean } = {}) { return this.t.request<{ feeds: ChatFeed[] }>("GET", `/v1/chat/${wsSeg(ws)}/feeds${o.all ? "?all=1" : ""}`); }
   revokeFeed(ws: string, id: string) { return this.t.request<ChatFeed>("DELETE", `/v1/chat/${wsSeg(ws)}/feeds/${seg(id)}`); }
+  /**
+   * Makes a feed URL over every workspace you're in: your notifications, or a search
+   * (`{ query }`). You pay for each read. The token, in the URLs, is shown only now.
+   */
+  createPersonalFeed(o: { scope?: "inbox" | "search"; query?: string; title?: string } = {}) {
+    return this.t.request<PersonalChatFeed & { token: string; urls: Record<ChatFeedFormat, string> }>("POST", "/v1/chat/me/feeds", o);
+  }
+  personalFeeds() { return this.t.request<{ feeds: PersonalChatFeed[] }>("GET", "/v1/chat/me/feeds"); }
+  revokePersonalFeed(id: string) { return this.t.request<PersonalChatFeed>("DELETE", `/v1/chat/me/feeds/${seg(id)}`); }
   /**
    * Adds a webhook to a channel. Incoming: the result's `url` takes Slack-format payloads (shown
    * only now). Outgoing: the result's `secret` signs each delivery (shown only now).
