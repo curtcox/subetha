@@ -36,8 +36,8 @@ write("canonical.json", { description: "Canonical JSON (spec §3). Valid inputs 
 // ---- topics ----
 write("topics.json", {
   description: "Topic grammar (spec §1.2).",
-  valid: ["@alice/doorbell", "@a/b", "@a1-b2/Name_with-dash", "@" + "a".repeat(39) + "/x", "@alice/" + "n".repeat(64), "t_mfrggzdfmztwq2lknnwg23tpoa", "t_aaaaaaaaaaaaaaaaaaaaaaaaaa"],
-  invalid: ["doorbell", "@Alice/x", "@alice-/x", "@-alice/x", "@alice", "@alice/", "@alice/a/b", "@" + "a".repeat(40) + "/x", "@alice/" + "n".repeat(65), "t_MFRGGZDFMZTWQ2LKNNWG23TPOA", "t_mfrggzdfmztwq2lknnwg23tpo", "t_mfrggzdfmztwq2lknnwg23tpoa1", "t_mfrggzdfmztwq2lknnwg23tp01", "@alice/door bell", ""],
+  valid: ["@alice/doorbell", "@a/b", "@a1-b2/Name_with-dash", "@" + "a".repeat(39) + "/x", "@alice/" + "n".repeat(64), "t_mfrggzdfmztwq2lknnwg23tpoa", "t_aaaaaaaaaaaaaaaaaaaaaaaaaa", "doorbell", "a-1_b", "abc", "n".repeat(64)],
+  invalid: ["ab", "Doorbell", "-door", "door-", "door.bell", "door/bell", "t_door", "n".repeat(65), "@Alice/x", "@alice-/x", "@-alice/x", "@alice", "@alice/", "@alice/a/b", "@" + "a".repeat(40) + "/x", "@alice/" + "n".repeat(65), "t_MFRGGZDFMZTWQ2LKNNWG23TPOA", "t_mfrggzdfmztwq2lknnwg23tpo", "t_mfrggzdfmztwq2lknnwg23tpoa1", "t_mfrggzdfmztwq2lknnwg23tp01", "@alice/door bell", ""],
 });
 
 // ---- scopes (topic patterns) ----
@@ -95,7 +95,7 @@ const FROM_ALICE = { account: "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S", handle: "alice"
     { name: "from bad account id", envelope: { ...base, from: { account: "acct_alice", kind: "human" } } },
     { name: "from handle upper case", envelope: { ...base, from: { account: "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S", handle: "Alice", kind: "human" } } },
     { name: "from name over 128 bytes", envelope: { ...base, from: { account: "acct_01JD5A2Z3K8Q9V6X7W4T1R0S2S", name: "n".repeat(129), kind: "human" } } },
-    { name: "several problems in order", envelope: { topic: "nope", chat: {}, attachments: [], from: {}, content_type: "x" } },
+    { name: "several problems in order", envelope: { topic: "No pe", chat: {}, attachments: [], from: {}, content_type: "x" } },
   ];
   for (const c of valid) if (validateEnvelope(c.envelope).length) throw new Error(`${c.name} should be valid: ${validateEnvelope(c.envelope)}`);
   write("envelopes.json", {

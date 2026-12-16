@@ -67,7 +67,8 @@ describe("inbound email", () => {
     expect(topicFromAddress("alice.doorbell@in.subetha.us")).toBe("@alice/doorbell");
     expect(topicFromAddress("alice.Door_Bell@in.subetha.us")).toBe("@alice/Door_Bell");
     expect(topicFromAddress("t_abcdefghijklmnopqrstuvwxyz@in.subetha.us")).toBe("t_abcdefghijklmnopqrstuvwxyz");
-    expect(topicFromAddress("nodot@in.subetha.us")).toBeNull();
+    expect(topicFromAddress("nodot@in.subetha.us")).toBe("nodot"); // a global name
+    expect(topicFromAddress("x@in.subetha.us")).toBeNull();
   });
 
   it("parses multipart, quoted-printable, and encoded subjects", () => {

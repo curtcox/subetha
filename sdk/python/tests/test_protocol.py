@@ -68,7 +68,9 @@ def test_secret_topic_and_parse():
     assert parse_topic(t).kind == "secret"
     p = parse_topic("@alice/doorbell")
     assert (p.kind, p.handle, p.name) == ("namespaced", "alice", "doorbell")
-    assert parse_topic("nope") is None
+    p = parse_topic("doorbell")
+    assert (p.kind, p.handle, p.name) == ("global", None, "doorbell")
+    assert parse_topic("No pe") is None
     assert not is_topic("@alice/doorbell\n")
 
 

@@ -14,7 +14,9 @@
     // Money lives in tally: a local one (npm run dev:local in ../tally); TALLY_KEY goes in .dev.vars.
     "TALLY_ORIGIN": "http://localhost:8790",
     // Local only: scripted e2e tests post in bursts (chat abuse limits, src/chat/limits.ts).
-    "CHAT_RATE_BURST": "200"
+    "CHAT_RATE_BURST": "200",
+    // Reselling global topic names (src/names.ts). Off in production until TASKS.md ^names-resale.
+    "NAME_RESALE": "on"
   },
   "assets": { "directory": "../../apps/site/public", "binding": "ASSETS", "run_worker_first": true },
   "durable_objects": {
@@ -41,7 +43,7 @@
     "staging": {
       "name": "subetha-api-staging",
       "routes": [{ "pattern": "staging.subetha.us", "custom_domain": true }],
-      "vars": { "ENVIRONMENT": "staging", "BASE_URL": "https://staging.subetha.us" },
+      "vars": { "ENVIRONMENT": "staging", "BASE_URL": "https://staging.subetha.us", "NAME_RESALE": "on" },
       "durable_objects": { "bindings": [{ "name": "TOPIC", "class_name": "TopicDO" }, { "name": "ACCOUNT", "class_name": "AccountDO" }, { "name": "WORKSPACE", "class_name": "WorkspaceDO" }, { "name": "SEARCH", "class_name": "SearchDO" }] },
       "d1_databases": [{ "binding": "DB", "database_name": "subetha-staging", "database_id": "396d3919-b694-442a-a3f4-015fdc77b273", "migrations_dir": "migrations" }],
       "kv_namespaces": [{ "binding": "CACHE", "id": "cc90544a059f4288a77d22e3a294ca66" }],

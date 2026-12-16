@@ -658,6 +658,22 @@ class Client:
     def delete_topic(self, topic: str) -> dict[str, Any]:
         return self._json(self._http.delete(f"/v1/topics/{topic}"))
 
+    def name(self, name: str) -> dict[str, Any]:
+        """A global topic name's status and price (``GET /v1/names/{name}``)."""
+        return self._json(self._http.get(f"/v1/names/{name}"))
+
+    def names(self, *, for_sale: bool = False) -> list[dict[str, Any]]:
+        """Your global names, or with ``for_sale`` the ones other accounts are selling."""
+        return list(self._json(self._http.get("/v1/names", params={"for_sale": "1"} if for_sale else None)).get("names", []))
+
+    def buy_name(self, name: str, max_price_usd_micros: int) -> dict[str, Any]:
+        """Buys a global name for at most ``max_price_usd_micros``. Not refundable."""
+        return self._json(self._http.post(f"/v1/names/{name}/buy", json={"max_price_usd_micros": max_price_usd_micros}))
+
+    def sell_name(self, name: str, ask_usd_micros: int | None) -> dict[str, Any]:
+        """Puts your name up for sale, or takes it off (``None``). A sale deletes the topic's contents."""
+        return self._json(self._http.patch(f"/v1/names/{name}", json={"ask_usd_micros": ask_usd_micros}))
+
     def list_tokens(self) -> list[dict[str, Any]]:
         return list(self._json(self._http.get("/v1/tokens")).get("tokens", []))
 

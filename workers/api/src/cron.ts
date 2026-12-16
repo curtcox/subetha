@@ -1,3 +1,4 @@
+import { settleNames } from "./names.ts";
 import { meterDbaRent } from "./dba-rent.ts";
 // Scheduled jobs (PLAN §7, §8, §14): rent metering, freeze/cleanup, reconciliation, Twilio
 // repricing, and the nightly D1 backup.
@@ -101,6 +102,8 @@ export async function runCron(cron: string, env: Env, now: number) {
     await sweepMcpSubscriptions(env, now).catch((e) => console.error("sweepMcpSubscriptions", e));
     // Topic transforms' devicebasedauth.org credentials, renewed a week before they end.
     await renewTransforms(env, now).catch((e) => console.error("renewTransforms", e));
+    // Purchases of global topic names that were interrupted half way.
+    await settleNames(env).catch((e) => console.error("settleNames", e));
     await renewEndpointCredentials(env, now).catch((e) => console.error("renewEndpointCredentials", e));
     await renewVoiceCredentials(env, now).catch((e) => console.error("renewVoiceCredentials", e));
     await sweepExpiredVoiceSessions(env, now).catch((e) => console.error("sweepExpiredVoiceSessions", e));

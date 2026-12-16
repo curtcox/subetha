@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   base32Decode, base32Encode, base64urlDecode, base64urlEncode, canonicalize, decryptEnvelope, Deduper,
-  deviceKeyFromSeed, encryptEnvelope, hexDecode, hexEncode, isTopic, parsePriority, parseTopic, poly1305,
+  deviceKeyFromSeed, encryptEnvelope, hexDecode, hexEncode, isGlobalName, isTopic, parsePriority, parseTopic, poly1305,
   publicKeyFromDeviceId, secretTopic, signEnvelope, ulid, ulidTime, utf8, utf8DecodeFallback, utf8EncodeFallback, validateEnvelope, verifyEnvelope, xchachaOpen, xchachaSeal,
 } from "../src/protocol/index.ts";
 
@@ -68,7 +68,11 @@ describe("topics", () => {
     expect(isTopic(secretTopic())).toBe(true);
     expect(isTopic("@Alice/x")).toBe(false);
     expect(isTopic("@alice-/x")).toBe(false);
-    expect(isTopic("doorbell")).toBe(false);
+    expect(isTopic("doorbell")).toBe(true);
+    for (const bad of ["ab", "Doorbell", "-door", "door_", "t_door", "a/b"]) expect(isTopic(bad), bad).toBe(false);
+    expect(isGlobalName("doorbell")).toBe(true);
+    expect(isGlobalName("@alice/doorbell")).toBe(false);
+    expect(parseTopic("doorbell")).toEqual({ kind: "global", topic: "doorbell", name: "doorbell" });
     expect(isTopic("t_short")).toBe(false);
     expect(parseTopic("@alice/doorbell")).toEqual({ kind: "namespaced", topic: "@alice/doorbell", handle: "alice", name: "doorbell" });
   });
@@ -86,7 +90,7 @@ describe("priority", () => {
 describe("validateEnvelope", () => {
   it("accepts a minimal message and rejects junk", () => {
     expect(validateEnvelope({ topic: "@a/b", message: "hi" })).toEqual([]);
-    expect(validateEnvelope({ topic: "nope" }).length).toBeGreaterThan(0);
+    expect(validateEnvelope({ topic: "No pe" }).length).toBeGreaterThan(0);
     expect(validateEnvelope({ topic: "@a/b", priority: 7 })).toContain("priority: integer 1..5");
     expect(validateEnvelope({ topic: "@a/b", extra: 1.5 }).some((e) => e.includes("non-integer"))).toBe(true);
     expect(validateEnvelope({ topic: "@a/b", message: "x".repeat(4097) }).length).toBe(1);

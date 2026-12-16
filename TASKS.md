@@ -192,7 +192,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   ingest-google.ts (RS256 against Google's JWKS, audience the source URL, email_verified service account), thin google.<eventType> events without data; auth middleware lets the push token through; ingest-google tests 2/2, API 649/649, tsc clean, openapi documented (2026-12-14)
 - [x] Publish subetha's dba-docs/1 manifest and search index for DBA's federated docs (DBA B18 DX6): vendored docs kit, reference and concept pages, CORS ^docs-manifest who:claude done:2026-12-14
   Vendored docs kit v1.0.7 (apps/site/public/docs-kit); apps/site/docs-index.mjs builds the dba-docs/1 manifest (275 operations, 23 errors, 49 prices, 25 tools, 27 guides, 11 concepts) and a 6-shard search index, committed in apps/site/docs-index/ and written by build.mjs to public/docs/ with generated /docs/api/ and /docs/concepts/ pages; Worker serves them with ACAO *; operationIds for the 6 DBA routes; NAV gains books and review-log (build was failing). Verified: site tests 40/40, rate-limits 6/6, spec 465/465, site+api tsc, site build and --pages build
-- [/] Vanity topic names: purchase from SubEtha, resale between users, reserved names, deliberate ceiling exception ^vanity-names who:claude
+- [x] Vanity topic names: purchase from SubEtha, resale between users, reserved names, deliberate ceiling exception ^vanity-names who:claude done:2026-12-15
+  Built (NAMES_PLAN.md N1–N12): /v1/names, names.ts, migration 0037, SKUs topic_name*, spec §1.2.1, SDKs, console card. names.test.ts 9/9, relay 685/685, console e2e 10/10 in Chrome; Python tests left to CI. Resale is off in production until ^names-resale.
 
 ## Open questions
 
@@ -282,3 +283,4 @@ its deviation from AGENTS.md in the same commit.
   Quote and X-Cost-Micros share one calculation; retention is quoted apart as retention_usd_nanos and the owner's transform now counts in both. publish-quote.test.ts, transforms.test.ts, mcp-protocol.test.ts; pnpm test passes.
 - [x] Clear the open Dependabot alerts: aedes < 1.1.1 (high) and uuid < 11.1.1 (medium), both dev-only through e2e ^dependabot-aedes who:claude done:2026-12-15
   aedes 1.3.0 in e2e; uuid is gone from the lockfile; pnpm audit reports no known vulnerabilities; all 50 e2e tests pass, the MQTT bot test included.
+- [ ] Open selling global names between accounts: settle the terms and whether sale credit may leave tally, then set NAME_RESALE on in production (NAMES_PLAN.md) ^names-resale who:curt

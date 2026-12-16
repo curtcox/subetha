@@ -1068,6 +1068,92 @@ paths:
                         policy: { $ref: "#/components/schemas/TopicPolicy" }
                         endpoint_subscriptions: { type: integer, description: Aggregate count of verified endpoint subscriptions on this topic. }
                         created_at: { type: integer }
+  /v1/names:
+    get:
+      tags: [topics]
+      operationId: listTopicNames
+      summary: Your global topic names, or the ones for sale
+      parameters:
+        - { name: for_sale, in: query, required: false, schema: { type: string, enum: ["1"] }, description: "List the names other accounts are selling, cheapest first (at most 200)." }
+      responses:
+        "200":
+          description: The names.
+          content:
+            application/json:
+              schema: { type: object, properties: { names: { type: array, items: { $ref: "#/components/schemas/TopicName" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/names/{name}:
+    parameters:
+      - { name: name, in: path, required: true, schema: { type: string, pattern: "^(?!t_)[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]$" } }
+    get:
+      tags: [topics]
+      operationId: getTopicName
+      summary: A global topic name's status and price
+      responses:
+        "200":
+          description: The name, as you see it. Its owner isn't shown.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TopicName" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+    patch:
+      tags: [topics]
+      operationId: sellTopicName
+      summary: Put your name up for sale, or take it off
+      description: |
+        The relay keeps 25% of the price and credits you the rest. A sale deletes the topic's
+        messages, subscriptions and keys. `403` where the relay doesn't allow selling (subetha.us, for now).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ask_usd_micros]
+              properties:
+                ask_usd_micros: { type: [integer, "null"], minimum: 1000000, maximum: 100000000000, description: The price; null stops selling. }
+      responses:
+        "200":
+          description: The name.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TopicName" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/names/{name}/buy:
+    parameters:
+      - { name: name, in: path, required: true, schema: { type: string, pattern: "^(?!t_)[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]$" } }
+    post:
+      tags: [topics]
+      operationId: buyTopicName
+      summary: Buy a global topic name
+      description: |
+        From the relay if nobody owns it, or from its owner if it's for sale. The price
+        (`GET /v1/names/{name}`) is far above cost on purpose, to discourage squatting. You keep the
+        name; it isn't refunded. Repeating an interrupted purchase never charges twice. Needs an
+        admin credential.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [max_price_usd_micros]
+              properties:
+                max_price_usd_micros: { type: integer, minimum: 1, description: "The most you'll pay; above it nothing is bought (409)." }
+      responses:
+        "201":
+          description: The name, now yours.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TopicName" }
+        "400": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /v1/topics/{topic}:
     parameters:
       - $ref: "#/components/parameters/Topic"
@@ -1086,7 +1172,7 @@ paths:
       tags: [topics]
       operationId: putTopic
       summary: Create or configure a topic
-      description: You can create topics in your own `@handle/…` namespace and secret `t_…` topics.
+      description: You can create topics in your own `@handle/…` namespace, secret `t_…` topics, and global names you own (`/v1/names`).
       requestBody:
         content:
           application/json:
@@ -6277,7 +6363,7 @@ components:
       description: "`@handle/name` or `t_<26 base32>` (the slash is literal; `%2F` also works)."
       schema:
         type: string
-        pattern: "^(@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?/[A-Za-z0-9_-]{1,64}|t_[a-z2-7]{26})$"
+        pattern: "^(@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?/[A-Za-z0-9_-]{1,64}|t_[a-z2-7]{26}|(?!t_)[a-z0-9][a-z0-9_-]{1,62}[a-z0-9])$"
       examples:
         namespaced: { value: "@alice/doorbell" }
         secret: { value: t_mfrggzdfmztwq2lknnwg23tpoa }
@@ -6618,6 +6704,17 @@ components:
         created_at: { type: integer }
         last_read_at: { type: [integer, "null"] }
         revoked: { type: boolean }
+    TopicName:
+      type: object
+      required: [name, status]
+      properties:
+        name: { type: string }
+        status: { type: string, enum: [available, for_sale, taken, reserved] }
+        price_usd_micros: { type: integer, description: "What it costs you now (available, for_sale)." }
+        yours: { type: boolean }
+        bought_at: { type: [integer, "null"], description: Owner only. Unix milliseconds. }
+        paid_usd_micros: { type: [integer, "null"], description: Owner only. }
+        ask_usd_micros: { type: [integer, "null"], description: Owner only. }
     PersonalChatFeed:
       type: object
       properties:
@@ -7051,7 +7148,7 @@ components:
         event: { enum: [message, open, keepalive, poll_request] }
         topic:
           type: string
-          pattern: "^(@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?/[A-Za-z0-9_-]{1,64}|t_[a-z2-7]{26})$"
+          pattern: "^(@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?/[A-Za-z0-9_-]{1,64}|t_[a-z2-7]{26}|(?!t_)[a-z0-9][a-z0-9_-]{1,62}[a-z0-9])$"
         title: { type: string, maxLength: 256 }
         message: { type: string, maxLength: 4096 }
         priority: { type: integer, minimum: 1, maximum: 5, description: 3 is the default and is omitted. }

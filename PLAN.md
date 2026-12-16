@@ -112,6 +112,8 @@ production (`subetha.us`).
 5. **Variable-cost providers are priced live** (Twilio, daily); unpriced destinations are refused.
 6. **Fixed costs are covered** by per-SKU floors (the top-up fee went with the move to tally).
 7. **Volume tiers** lower the markup but never cross the floor.
+8. **Global topic names are the exception**: priced far above cost on purpose, to discourage
+   squatting ([NAMES_PLAN.md](NAMES_PLAN.md)).
 
 Fraud controls: Stripe Radar/3DS (in tally), a new-funds hold on SMS/voice, verified paid endpoints,
 per-country telephony opt-in, and global and per-account circuit breakers.
@@ -184,6 +186,7 @@ task per area (`^core`, `^push`, `^mcp`, `^chat`, `^routing` …), with a part p
 - [MCP_PLAN.md](MCP_PLAN.md): what's left for the hosted MCP server and the chat bridge.
 - [CHAT_PLAN.md](CHAT_PLAN.md): SubEtha Chat's design, decisions and remaining work.
 - [ROUTING_PLAN.md](ROUTING_PLAN.md): any-of tag filters, dead-letter topics and topic forwarding.
+- [NAMES_PLAN.md](NAMES_PLAN.md): global topic names, bought from subetha.us and resold.
 - [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md): encrypted-room bridges for every MCP
   client, with no operator able to read encrypted rooms.
 - **Telephone-band machine channel research**: requirements in

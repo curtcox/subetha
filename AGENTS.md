@@ -65,6 +65,9 @@ when it is fixed.
 - **§4.2.2a** Since the move to tally there is no top-up fee, and the $55.65 of monthly fixed costs
   (`pricing/fixed-costs.yaml`) are covered by SKU margins (`pricing/src/generate.ts`). Plan: recover
   them through tally's top-up fee once it exists, and take them out of the per-action margin. Task: `^fixed-costs`.
+- **§4.2.2** (permanent, approved by the owner on 2026-12-15) Global topic names (`topic_name*` in
+  `pricing/costs.yaml`) are priced far above the 50% margin ceiling, and subetha.us keeps 25% of a
+  resale, to discourage squatting ([NAMES_PLAN.md](NAMES_PLAN.md)). This covers no other SKU.
 - **§11.4** (permanent, approved by the owner on 2026-12-15) Topic transforms (summarize, translate,
   classify) apply model output to every message once they are set up, and `classify` can raise
   priority, which can trigger paid escalation. Setting a transform up counts as the explicit action.

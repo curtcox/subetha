@@ -55,6 +55,10 @@ Generated from `pricing/costs.yaml`. Every SKU at every tier must have a margin 
 | `chat_thumbnail` | image | $0.0005203 | $0.001061 | $0.000931 | $0.000801 | 46.7% | 39.3% | 29.4% |
 | `chat_link_preview` | preview | $0.0000123 | $0.00003 | $0.000027 | $0.000024 | 55.4% | 50.5% | 44.3% |
 | `scheduled_publish` | message | $0.0000043 | $0.000012 | $0.000011 | $0.00001 | 61.1% | 57.5% | 53.3% |
+| `topic_name` | name | $0.5005 | $50.0010 | $49.8759 | $49.7508 | 98.9% | 98.9% | 98.9% |
+| `topic_name_5` | name | $0.5005 | $200.0010 | $199.8759 | $199.7508 | 99.7% | 99.7% | 99.7% |
+| `topic_name_4` | name | $0.5005 | $500.0010 | $499.8759 | $499.7508 | 99.9% | 99.9% | 99.9% |
+| `topic_name_3` | name | $0.5005 | $1000.0010 | $999.8759 | $999.7508 | 100.0% | 100.0% | 100.0% |
 
 ## SKUs above the 50% ceiling
 
@@ -63,6 +67,7 @@ With the highest margin of any tier.
 - **Covers fixed costs: the flat floor (and rounding up to whole µ$) pays for subetha.us's monthly fixed costs (pricing/fixed-costs.yaml). Plan: cut the floor once tally's top-up fee recovers them (TASKS.md ^fixed-costs).** `publish` (72.8%), `deliver_live` (83.7%), `deliver_push` (63.8%), `deliver_webhook` (75.0%), `deliver_slack` (75.0%), `deliver_discord` (75.0%), `deliver_telegram` (75.0%), `inbound_telegram` (77.2%), `deliver_matrix` (75.0%), `deliver_mcp` (86.8%), `deliver_email` (70.3%), `inbound_email` (84.5%), `deliver_topic` (73.8%), `api_request` (63.8%), `attachment_upload` (56.5%), `retention_message_day` (56.5%), `attachment_mb_day` (59.2%), `device_day` (72.8%), `endpoint_day` (75.2%), `connection_hour` (63.8%), `transform` (57.0%), `ask` (55.7%), `as_me_send` (67.8%), `transform_setup` (59.5%), `chat_event` (60.6%), `chat_archive_mb_day` (56.5%), `chat_history_page` (63.0%), `chat_search_index` (52.0%), `chat_search_mb_day` (52.0%), `chat_search_query` (59.7%), `chat_link_preview` (55.4%), `scheduled_publish` (61.1%).
 - **Cost bound not yet measured: the hosted gateway isn't deployed, so its container time is an estimate; the floor also helps cover fixed costs. Plan: measure it once deployed, reconcile it with the invoice (TASKS.md ^invoice-reconcile-live), then cut the floor.** `deliver_mqtt` (67.0%), `deliver_lxmf` (67.6%), `deliver_meshtastic` (67.6%).
 - **Cost bound not yet measured: the guarded line is off in hosted environments, so its cost is an estimate. Plan: measure it in the live check, then cut the floor.** `guarded_voice_bridge_minute` (71.9%), `guarded_voice_screen` (61.1%).
+- **Deliberate, by the owner's decision of 2026-12-15: buying a global topic name is priced far above cost to discourage squatting. Plan: none; this exception stays (AGENTS.md, deviation §4.2.2).** `topic_name` (98.9%), `topic_name_5` (99.7%), `topic_name_4` (99.9%), `topic_name_3` (100.0%).
 
 Edge transports (BLE, audio, QR, LAN) never touch the relay and are free.
 

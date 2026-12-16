@@ -51,6 +51,7 @@ generated from the price list at build time, so it always matches what the relay
 | Anonymous publishes (when the topic allows them) | the topic owner, within the topic's anonymous caps |
 | Endpoint verification codes | the account adding the endpoint |
 | Inbound email and SMS | the owner of the receiving topic |
+| A [global topic name](concepts.md#global-names) | its buyer, once |
 
 ### Unmetered control-plane and discovery routes
 

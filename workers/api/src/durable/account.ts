@@ -316,6 +316,11 @@ export class AccountDO extends DurableObject<Env> {
    * Reserve before acting. Category "telephony" (SMS/voice) is subject to the new-funds hold:
    * until the first top-up is HOLD_DAYS old, total telephony spend is capped (PLAN §8).
    */
+  /** Did the once-only charge `ref` go through? (A purchase interrupted between paying and delivering.) */
+  async hasCharge(ref: string): Promise<boolean> {
+    return this.store.hasRef(`charge:${ref}`);
+  }
+
   async reserve(amount: number, ref: string, tokenId: string | null, caps: Caps, category: "telephony" | null = null, meta?: string): Promise<ReserveResult> {
     return this.money(async () => {
       const withCtl = await this.withControls(caps);
@@ -568,7 +573,7 @@ export class AccountDO extends DurableObject<Env> {
   }
 }
 
-export type AccountRpc = Pick<AccountDO, "summary" | "usage" | "balance" | "preTally" | "payerChanged" | "charge" | "reserve" | "settle" | "release" | "ensureRentHold" | "settleRentHold" | "releaseRentHold" | "lease" | "returnLease" | "adjust" | "entries" | "setAccountId" | "trackTokenSpend" | "refundTokenSpend" | "setControls" | "claimNonce">;
+export type AccountRpc = Pick<AccountDO, "summary" | "usage" | "balance" | "preTally" | "payerChanged" | "charge" | "hasCharge" | "reserve" | "settle" | "release" | "ensureRentHold" | "settleRentHold" | "releaseRentHold" | "lease" | "returnLease" | "adjust" | "entries" | "setAccountId" | "trackTokenSpend" | "refundTokenSpend" | "setControls" | "claimNonce">;
 
 export function accountStub(env: Env, accountId: string): AccountRpc {
   return env.ACCOUNT.get(env.ACCOUNT.idFromName(accountId)) as unknown as AccountRpc;

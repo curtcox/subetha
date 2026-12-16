@@ -1,5 +1,5 @@
 // Topics as MCP resources (MCP_PLAN.md phase 3): subetha-topic://alice/news is @alice/news and
-// subetha-topic://t_… an unlisted topic. Reading one polls its cached messages (as the poll tool
+// subetha-topic://t_… an unlisted topic (or subetha-topic://doorbell a global name). Reading one polls its cached messages (as the poll tool
 // does) and renders them as Markdown. The list is the caller's own topics, which needs SubEtha's
 // `topics` scope: a connector token without it lists none and can still read by URI.
 import { isTopic } from "@subetha/sdk/protocol";
@@ -15,7 +15,7 @@ export const topicUri = (topic: string) => `${TOPIC_SCHEME}${topic.replace(/^@/,
 export function topicOfUri(uri: string): string | null {
   if (!uri.startsWith(TOPIC_SCHEME)) return null;
   const rest = uri.slice(TOPIC_SCHEME.length);
-  const topic = rest.startsWith("t_") ? rest : `@${rest}`;
+  const topic = rest.includes("/") ? `@${rest}` : rest;
   return isTopic(topic) && !topic.includes(",") ? topic : null;
 }
 

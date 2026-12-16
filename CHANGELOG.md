@@ -4,6 +4,12 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **Global topic names** ([NAMES_PLAN.md](NAMES_PLAN.md), [docs](docs/concepts.md#global-names)). `subetha.us/doorbell` is a topic once someone buys the name: `GET /v1/names/{name}` for its price, `POST /v1/names/{name}/buy` to buy it.
+  - **Price:** about $50 for 6 or more characters, $200 for 5, $500 for 4, $1,000 for 3. This is far above cost on purpose, to discourage squatting.
+  - **Resale** to another account, with a 25% fee, is built but off on subetha.us for now. The buyer gets an empty topic.
+  - **Topic grammar:** 3 to 64 characters of `a-z 0-9 - _`. Older SDKs reject messages on these topics.
+  - SDKs: `name`, `names`, `buyName`, `sellName` (Python `buy_name`, `sell_name`). The console's Topics tab and the account export list them.
+  - Tests: relay `names.test.ts`.
 - **Chat feeds across workspaces** ([spec/chat.md](spec/chat.md) §9.1.1). `POST /v1/chat/me/feeds` makes one RSS, Atom or JSON Feed URL for your notifications, or a search, in every workspace you're in.
   - Whoever made the feed pays for each read; no workspace's owner does.
   - Workspaces that turned `feeds` off are left out, and the feed says so.

@@ -163,6 +163,13 @@
         </details>
         <p><button id="topicSave">Save</button> <span id="topicMsg" class="muted"></span></p>
       </div>
+      <div class="card" id="namesCard">
+        <h3>Global names</h3>
+        <p class="muted">A short topic name at the top level, like <code>subetha.us/doorbell</code>. Names are priced far above cost on purpose, to discourage squatting; a topic under your own handle costs nothing extra.</p>
+        <form id="nameForm" class="row"><div><label for="globalName">Name</label><input id="globalName" placeholder="doorbell" autocomplete="off" required minlength="3" maxlength="64"></div><button class="secondary">Check price</button><button type="button" id="nameBuy" hidden></button></form>
+        <p id="nameMsg" class="muted" role="status"></p>
+        <div class="scroll"><table><thead><tr><th>Name</th><th>Bought</th><th>Paid</th></tr></thead><tbody id="nameRows"></tbody></table></div>
+      </div>
       <div class="card" id="keysCard">
         <h3>End-to-end encryption keys</h3>
         <p class="muted">A topic key encrypts titles, messages, and attachments so the relay only routes ciphertext. The relay keeps a key only wrapped to each device you pick, which can open it; nobody else can, including SubEtha.</p>

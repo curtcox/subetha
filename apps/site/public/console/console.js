@@ -594,6 +594,7 @@ async function loadTopics() {
     client.listEndpoints().catch(() => ({ endpoints: [] })),
     client.listSubscriptions().catch(() => ({ subscriptions: [] })),
   ]);
+  loadNames().catch((e) => { $("nameMsg").textContent = `${e.code ?? "error"}: ${e.message}`; });
   loadKeys(topics).catch((e) => { $("keyMsg").textContent = `${e.code ?? "error"}: ${e.message}`; });
   const links = topicLinks(topics, eps.endpoints, subs.subscriptions);
   // Refresh the dead-letter picker for whatever is in the editor, keeping its policy's choice.
@@ -627,6 +628,32 @@ async function loadTopics() {
     } catch {}
   });
 }
+// ---------- global topic names (NAMES_PLAN.md) ----------
+async function loadNames() {
+  const { names } = await client.names();
+  $("nameRows").innerHTML = names.map((n) => `<tr><td><code>${esc(n.name)}</code></td><td>${esc(when(n.bought_at))}</td><td>${esc(usd(n.paid_usd_micros ?? 0))}</td></tr>`).join("") || `<tr><td colspan="3" class="muted">You have no global names.</td></tr>`;
+}
+$("nameForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $("globalName").value.trim().toLowerCase();
+  const msg = $("nameMsg"), buy = $("nameBuy");
+  buy.hidden = true;
+  try {
+    const n = await client.name(name);
+    if (n.yours) { msg.textContent = `${name} is yours.`; return; }
+    if (n.price_usd_micros === undefined) { msg.textContent = `${name} is ${n.status}.`; return; }
+    msg.textContent = `${name} is ${n.status === "for_sale" ? "for sale" : "available"} for ${usd(n.price_usd_micros)}, once. Not refundable.`;
+    buy.hidden = false;
+    buy.textContent = `Buy ${name} for ${usd(n.price_usd_micros)}`;
+    buy.onclick = async () => {
+      if (!confirm(`Buy the topic name ${name} for ${usd(n.price_usd_micros)} from your balance? This can't be refunded.`)) return;
+      buy.disabled = true;
+      try { await client.buyName(name, n.price_usd_micros); msg.textContent = `${name} is yours. Publish to ${location.host}/${name}.`; buy.hidden = true; loadTopics(); }
+      catch (err) { msg.textContent = `${err.code ?? "error"}: ${err.message}`; }
+      finally { buy.disabled = false; }
+    };
+  } catch (err) { msg.textContent = `${err.code ?? "error"}: ${err.message}`; }
+};
 // ---------- E2EE topic keys (spec §5.1) ----------
 const newKid = () => `k${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${SubEtha.protocol.base64urlEncode(crypto.getRandomValues(new Uint8Array(3)))}`;
 let keyDevices = [];

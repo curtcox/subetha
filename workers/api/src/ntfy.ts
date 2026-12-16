@@ -1,10 +1,14 @@
 // Parsing ntfy-compatible publish and subscribe requests (spec §8).
-import { CONTENT_TYPES, isTopic, parsePriority, type Envelope, type RouteMode, type Transport, TRANSPORTS, MAX_MESSAGE_BYTES, utf8 } from "@subetha/sdk/protocol";
+import { CONTENT_TYPES, isGlobalName, isTopic, parsePriority, type Envelope, type RouteMode, type Transport, TRANSPORTS, MAX_MESSAGE_BYTES, utf8 } from "@subetha/sdk/protocol";
 import { ApiError } from "./errors.ts";
 import type { SubscriptionFilter } from "./types.ts";
 
-const RESERVED = new Set(["v1", "console", "chat", "docs", "file", "mcp", "sdk", "sdk.js", "llms.txt", "llms-full.txt", "llms-docs.txt", "openapi.yaml", ".well-known", "favicon.ico", "static", "assets", "hooks", "robots.txt"]);
-const FORMATS = new Set(["json", "sse", "raw", "ws", "auth"]);
+/** First path segments that are the site's, never topics. */
+export const RESERVED = new Set(["v1", "console", "chat", "docs", "file", "mcp", "sdk", "sdk.js", "llms.txt", "llms-full.txt", "llms-docs.txt", "openapi.yaml", ".well-known", "favicon.ico", "static", "assets", "hooks", "robots.txt"]);
+export const FORMATS = new Set(["json", "sse", "raw", "ws", "auth"]);
+
+/** One global name and nothing else (`/doorbell`): it has the form of a page of the site, too. */
+export const isBareName = (tp: TopicPath) => !tp.format && tp.topics.length === 1 && isGlobalName(tp.topics[0]);
 
 export interface TopicPath { topics: string[]; format: string | null }
 

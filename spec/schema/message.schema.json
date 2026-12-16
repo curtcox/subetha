@@ -11,7 +11,7 @@
     "event": { "enum": ["message", "open", "keepalive", "poll_request"] },
     "topic": {
       "type": "string",
-      "pattern": "^(@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?/[A-Za-z0-9_-]{1,64}|t_[a-z2-7]{26})$"
+      "pattern": "^(@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?/[A-Za-z0-9_-]{1,64}|t_[a-z2-7]{26}|(?!t_)[a-z0-9][a-z0-9_-]{1,62}[a-z0-9])$"
     },
     "title": { "type": "string", "maxLength": 256 },
     "message": { "type": "string", "maxLength": 4096 },

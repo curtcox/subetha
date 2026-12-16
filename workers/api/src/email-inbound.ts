@@ -1,7 +1,7 @@
-// Inbound email: <handle>.<name>@in.subetha.us or t_…@in.subetha.us → publish (PLAN §6).
+// Inbound email: <handle>.<name>@in.subetha.us, t_…@in.subetha.us or <global name>@in.subetha.us → publish (PLAN §6).
 // Charged to the topic owner as inbound_email + publish; senders must be allowed by the topic's
 // email_senders policy.
-import { isTopic, utf8 } from "@subetha/sdk/protocol";
+import { isGlobalName, isTopic, utf8 } from "@subetha/sdk/protocol";
 import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { accountTier } from "./accounts.ts";
@@ -18,6 +18,7 @@ export function topicFromAddress(to: string): string | null {
   const local = to.split("@")[0]!.toLowerCase();
   if (local.startsWith("t_")) return isTopic(local) ? local : null;
   const dot = local.indexOf(".");
+  if (dot < 0) return isGlobalName(local) ? local : null;
   if (dot < 1) return null;
   // Names may contain upper case; email local parts are case-insensitive in practice, so the
   // original case is recovered from the To header by the caller when possible.

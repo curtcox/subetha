@@ -91,7 +91,7 @@ def test_publish_signed():
 def test_publish_rejects_bad_topic():
     c = make_client(lambda req: httpx.Response(200))
     with pytest.raises(ValueError):
-        c.publish("doorbell", "x")
+        c.publish("Door bell", "x")
 
 
 def test_error_body_raises_subetha_error():

@@ -146,6 +146,12 @@ export async function enrollmentProof(key: DeviceKey, nowSec = Math.floor(Date.n
   return { device_id: key.deviceId, time: nowSec, proof: base64urlEncode(sig) };
 }
 
+/** A global topic name, like `doorbell` (spec §1.2.1). The fields after `yours` are its owner's only. */
+export interface TopicName {
+  name: string; status: "available" | "for_sale" | "taken" | "reserved"; price_usd_micros?: number; yours?: boolean;
+  bought_at?: number | null; paid_usd_micros?: number | null; ask_usd_micros?: number | null;
+}
+
 export class SubEthaError extends Error {
   readonly code: string;
   readonly status: number;
@@ -627,6 +633,14 @@ export class SubEtha {
   topic(topic: string) { return this.request<Record<string, unknown>>("GET", `/v1/topics/${topicPath(topic)}`); }
   configureTopic(topic: string, policy: Record<string, unknown>) { return this.request("PUT", `/v1/topics/${topicPath(topic)}`, { policy }); }
   deleteTopic(topic: string) { return this.request<{ deleted: true }>("DELETE", `/v1/topics/${topicPath(topic)}`); }
+  /** What a global topic name (`doorbell`) costs, and whether it's available, taken, for sale or reserved. */
+  name(name: string) { return this.request<TopicName>("GET", `/v1/names/${encodeURIComponent(name)}`); }
+  /** Your global names, or with `forSale` the ones other accounts are selling. */
+  names(o: { forSale?: boolean } = {}) { return this.request<{ names: TopicName[] }>("GET", `/v1/names${o.forSale ? "?for_sale=1" : ""}`); }
+  /** Buys a global name for at most `maxPriceUsdMicros`. Not refundable. */
+  buyName(name: string, maxPriceUsdMicros: number) { return this.request<TopicName>("POST", `/v1/names/${encodeURIComponent(name)}/buy`, { max_price_usd_micros: maxPriceUsdMicros }); }
+  /** Puts your name up for sale at a price, or takes it off (`null`). A sale deletes the topic's contents. */
+  sellName(name: string, askUsdMicros: number | null) { return this.request<TopicName>("PATCH", `/v1/names/${encodeURIComponent(name)}`, { ask_usd_micros: askUsdMicros }); }
   listSlackTeams() { return this.request<{ teams: { team_id: string; team_name: string; created_at: number }[] }>("GET", "/v1/slack/teams"); }
   slackInstallUrl() { return this.request<{ url: string }>("GET", "/v1/slack/install"); }
   listDevices() { return this.request<{ devices: Record<string, unknown>[] }>("GET", "/v1/devices"); }

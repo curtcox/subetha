@@ -21,8 +21,29 @@ A topic name is one of:
 |---|---|---|
 | Namespaced | `@alice/doorbell` | `@handle/name`. Only Alice's account can create topics under `@alice/`. Names are `[A-Za-z0-9_-]{1,64}`. |
 | Secret | `t_mfrggzdfmztwq2lknnwg23tpoa` | `t_` + 26 base32 characters (128 random bits). Anyone who knows the name can read it, like an ntfy "secret URL". Stock ntfy clients accept these names unchanged. |
+| Global | `doorbell` | A short name at the top level, `subetha.us/doorbell`. Someone has to [buy it](#global-names) first. |
 
-Global names like `subetha.us/mytopic` are not accepted.
+### Global names
+
+A global name is 3–64 characters of `a-z`, `0-9`, `-` and `_`. You buy it once and keep it. It works
+like any other topic of yours: private until its policy says otherwise, and usable by stock ntfy
+clients.
+
+```sh
+curl -H "Authorization: Bearer $SUBETHA_TOKEN" https://subetha.us/v1/names/doorbell
+curl -H "Authorization: Bearer $SUBETHA_TOKEN" https://subetha.us/v1/names/doorbell/buy \
+  -d '{"max_price_usd_micros": 50000000}'
+```
+
+Names are priced **far above what they cost us, on purpose**, so that collecting them to sell on
+doesn't pay: about $50 for 6 or more characters, and up to $1,000 for 3. If you only need a topic,
+`@you/doorbell` costs nothing extra. Purchases aren't refunded. Some names are reserved, including
+anyone else's `@handle`.
+
+You'll be able to sell a name to another account with `PATCH /v1/names/{name}`
+(`{"ask_usd_micros": …}`). subetha.us keeps 25% and the rest becomes subetha.us credit. The buyer
+gets an empty topic: your messages, subscriptions and keys are deleted first. Selling isn't open on
+subetha.us yet.
 
 A topic is created by its owner's first publish to it, or explicitly with
 `PUT /v1/topics/{topic}` (which also sets its [policy](tokens.md#topic-policies)). Subscribing to

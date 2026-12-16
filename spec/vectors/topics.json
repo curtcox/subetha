@@ -7,10 +7,21 @@
     "@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/x",
     "@alice/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
     "t_mfrggzdfmztwq2lknnwg23tpoa",
-    "t_aaaaaaaaaaaaaaaaaaaaaaaaaa"
+    "t_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "doorbell",
+    "a-1_b",
+    "abc",
+    "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
   ],
   "invalid": [
-    "doorbell",
+    "ab",
+    "Doorbell",
+    "-door",
+    "door-",
+    "door.bell",
+    "door/bell",
+    "t_door",
+    "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
     "@Alice/x",
     "@alice-/x",
     "@-alice/x",

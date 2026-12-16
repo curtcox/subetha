@@ -74,6 +74,8 @@ export interface Env {
   /** tally, the shared ledger (src/tally.ts): a service binding, else HTTPS to TALLY_ORIGIN. */
   TALLY?: Fetcher;
   TALLY_ORIGIN?: string;
+  /** "on": accounts may sell global topic names to each other (names.ts). Anything else: subetha.us sells, nobody resells. */
+  NAME_RESALE?: string;
   /** tally service key for subetha (`tly_subetha_…`). Without it paid work fails closed. */
   TALLY_KEY?: string;
   /** Optional R2 S3 API credentials for direct presigned large-media PUT URLs. */

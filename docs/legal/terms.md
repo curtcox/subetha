@@ -34,6 +34,15 @@ the organization.
 - New funds may be subject to limits on SMS and voice spend for a period after your first use of
   them here.
 
+## 2.1 Topic names
+- You may buy a global topic name. It is a right to use that name on the Service while your account
+  is in good standing, not property. The price is set well above cost to discourage squatting, is
+  shown before you buy, and is not refunded.
+- Where we allow it, you may sell a name to another account. We keep the fee shown when you list it
+  and pay you the rest as credit for the Service. A sale deletes the topic's contents.
+- We may refuse, reserve, suspend or take back a name that infringes someone's rights, impersonates
+  a person or organization, or breaks the Acceptable Use Policy.
+
 ## 3. Your content
 You keep all rights to messages and attachments you send ("Content"). You grant us the limited
 rights needed to store, route, and deliver Content through the transports your policies allow

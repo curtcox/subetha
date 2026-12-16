@@ -98,6 +98,8 @@ export async function invalidateAccount(env: Env, id: string) {
   await env.CACHE.delete(`acct:${id}`);
 }
 
+export const isReservedHandle = (h: string) => RESERVED_HANDLES.has(h);
+
 export function validateHandle(h: unknown): string {
   if (typeof h !== "string" || !HANDLE_RE.test(h)) throw new ApiError("bad_request", "handle must match [a-z0-9][a-z0-9-]{0,38} (no trailing dash)");
   if (RESERVED_HANDLES.has(h)) throw new ApiError("conflict", "handle is reserved");
@@ -116,10 +118,14 @@ export async function createAccount(env: Env, opts: { handle: string | null; cle
   return row;
 }
 
-/** Who may create a topic by publishing to it: the namespace owner, or anyone authenticated for secret topics. */
+/** Who may create a topic by publishing to it: the namespace owner, a global name's owner (names.ts), or anyone authenticated for secret topics. */
 export async function autoCreateOwnerFor(env: Env, accountId: string | null, topic: string): Promise<string | null> {
   if (!accountId) return null;
   if (topic.startsWith("t_")) return accountId;
+  if (!topic.startsWith("@")) {
+    const row = await env.DB.prepare("SELECT owner_account_id FROM topic_names WHERE name = ?").bind(topic).first<{ owner_account_id: string | null }>();
+    return row?.owner_account_id === accountId ? accountId : null;
+  }
   const acct = await getAccount(env, accountId);
   const handle = topic.slice(1, topic.indexOf("/"));
   return acct?.handle === handle ? accountId : null;

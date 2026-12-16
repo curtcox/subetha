@@ -228,3 +228,23 @@ test("billing limits configure monthly caps and account transport policies, and 
   await expect(page.locator("#tokOut")).toContainText("<subetha-send");
   await expect(page.locator("#tokOut")).toContainText("/sdk.js");
 });
+
+test("a global name is priced, bought once and usable at the top level", async ({ page, request }) => {
+  const acct = await bootstrap(request, 100);
+  await signIn(page, acct.token);
+  await page.locator('#tabs button[data-tab="topics"]').click();
+  await page.locator("#globalName").fill("status");
+  await page.getByRole("button", { name: "Check price" }).click();
+  await expect(page.locator("#nameMsg")).toHaveText("status is reserved.");
+  await expect(page.locator("#nameBuy")).toBeHidden();
+
+  const name = `porch-${acct.handle}`;
+  await page.locator("#globalName").fill(name);
+  await page.getByRole("button", { name: "Check price" }).click();
+  await expect(page.locator("#nameMsg")).toContainText(`${name} is available for $5`);
+  page.once("dialog", (d) => d.accept());
+  await page.locator("#nameBuy").click();
+  await expect(page.locator("#nameRows")).toContainText(name);
+  await expect(page.locator("#topicRows")).toContainText(name);
+  expect((await request.post(`/${name}`, { headers: auth(acct.token), data: "ding" })).status()).toBe(200);
+});

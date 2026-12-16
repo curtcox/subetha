@@ -29,13 +29,23 @@ A topic name is one of:
 |---|---|---|
 | Namespaced | `@` handle `/` name | `@alice/doorbell` |
 | Secret | `t_` + 26 lowercase base32 chars (128 random bits) | `t_mfrggzdfmztwq2lknnwg23tpoa` |
+| Global | a name bought from the relay (§1.2.1) | `doorbell` |
 
 - handle: `[a-z0-9][a-z0-9-]{0,38}` (lower case, no trailing `-`)
 - name: `[A-Za-z0-9_-]{1,64}`
 - secret: `t_[a-z2-7]{26}`
+- global: `[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]`, not starting with `t_`
 
-Secret topics also match ntfy's topic pattern (`[-_A-Za-z0-9]{1,64}`), so stock ntfy clients can
-use them unchanged. Global (un-namespaced) names are **not** accepted in v0.
+Secret topics and global names also match ntfy's topic pattern (`[-_A-Za-z0-9]{1,64}`), so stock ntfy clients can
+use them unchanged.
+
+#### 1.2.1 Global names
+A global name is usable only once an account owns it: until then a relay MUST refuse to publish to
+it, read it or configure it. A relay MAY sell names or offer none, and reserves those it needs for
+itself (its own paths, for one). Owning a name is owning its topic: the same policies, privacy and
+delivery apply as to a namespaced topic. When a name changes hands the relay MUST delete the
+topic's messages, subscriptions and wrapped keys first. Token scopes and grants name a global topic
+exactly (§1.4); no wildcard but `*` covers it. Implementations from before global names reject them.
 
 ### 1.3 Device id
 `dev_` followed by the device's 32-byte Ed25519 public key in lowercase RFC 4648 base32 without

@@ -1275,6 +1275,102 @@
       },
       "markup": 1,
       "floor_nanos": 3000
+    },
+    "topic_name": {
+      "description": "Buy a global topic name of 6 or more characters",
+      "unit": "name",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 500510000,
+      "components_nanos": {
+        "d1_writes": 10000,
+        "storage": 500000,
+        "support": 500000000
+      },
+      "price_nanos": {
+        "standard": 50001020000,
+        "bulk": 49875893000,
+        "volume": 49750765000
+      },
+      "margin": {
+        "standard": 0.9891,
+        "bulk": 0.9891,
+        "volume": 0.9891
+      },
+      "markup": 1,
+      "floor_nanos": 49000000000
+    },
+    "topic_name_5": {
+      "description": "Buy a global topic name of 5 characters",
+      "unit": "name",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 500510000,
+      "components_nanos": {
+        "d1_writes": 10000,
+        "storage": 500000,
+        "support": 500000000
+      },
+      "price_nanos": {
+        "standard": 200001020000,
+        "bulk": 199875893000,
+        "volume": 199750765000
+      },
+      "margin": {
+        "standard": 0.9973,
+        "bulk": 0.9973,
+        "volume": 0.9973
+      },
+      "markup": 1,
+      "floor_nanos": 199000000000
+    },
+    "topic_name_4": {
+      "description": "Buy a global topic name of 4 characters",
+      "unit": "name",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 500510000,
+      "components_nanos": {
+        "d1_writes": 10000,
+        "storage": 500000,
+        "support": 500000000
+      },
+      "price_nanos": {
+        "standard": 500001020000,
+        "bulk": 499875893000,
+        "volume": 499750765000
+      },
+      "margin": {
+        "standard": 0.9989,
+        "bulk": 0.9989,
+        "volume": 0.9989
+      },
+      "markup": 1,
+      "floor_nanos": 499000000000
+    },
+    "topic_name_3": {
+      "description": "Buy a global topic name of 3 characters",
+      "unit": "name",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 500510000,
+      "components_nanos": {
+        "d1_writes": 10000,
+        "storage": 500000,
+        "support": 500000000
+      },
+      "price_nanos": {
+        "standard": 1000001020000,
+        "bulk": 999875893000,
+        "volume": 999750765000
+      },
+      "margin": {
+        "standard": 0.9995,
+        "bulk": 0.9995,
+        "volume": 0.9995
+      },
+      "markup": 1,
+      "floor_nanos": 999000000000
     }
   }
 }

@@ -57,7 +57,7 @@ publish = false
     "data",
     [
         {},
-        {"topics": [{"topic": "doorbell"}]},
+        {"topics": [{"topic": "Door bell"}]},
         {"topics": [{"topic": "@a/b"}, {"topic": "@a/b"}]},
         {"topics": [{"topic": "@a/b", "allow": ["nothex"]}]},
         {"topics": [{"topic": "@a/b"}], "delivery_method": "pigeon"},

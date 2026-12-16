@@ -442,3 +442,35 @@ skus:
     components: { do_request: 0.0000003, do_rows_written: 0.000003, overhead: 0.000001 }
     floor_usd: 0.000003
     ceiling_reason: *fixed
+
+  # Global topic names (`subetha.us/doorbell`; workers/api/src/names.ts), bought once and kept. The
+  # cost is a few D1 rows; the price is set far above it on purpose, so that buying names to sit on
+  # or flip loses money. Owner's decision, 2026-12-15 (TASKS.md ^q6; AGENTS.md deviation §4.2.2).
+  topic_name:
+    description: Buy a global topic name of 6 or more characters
+    unit: name
+    charge: action
+    components: { d1_writes: 0.00001, storage: 0.0005, support: 0.5 }
+    floor_usd: 49
+    ceiling_reason: &names "Deliberate, by the owner's decision of 2026-12-15: buying a global topic name is priced far above cost to discourage squatting. Plan: none; this exception stays (AGENTS.md, deviation §4.2.2)."
+  topic_name_5:
+    description: Buy a global topic name of 5 characters
+    unit: name
+    charge: action
+    components: { d1_writes: 0.00001, storage: 0.0005, support: 0.5 }
+    floor_usd: 199
+    ceiling_reason: *names
+  topic_name_4:
+    description: Buy a global topic name of 4 characters
+    unit: name
+    charge: action
+    components: { d1_writes: 0.00001, storage: 0.0005, support: 0.5 }
+    floor_usd: 499
+    ceiling_reason: *names
+  topic_name_3:
+    description: Buy a global topic name of 3 characters
+    unit: name
+    charge: action
+    components: { d1_writes: 0.00001, storage: 0.0005, support: 0.5 }
+    floor_usd: 999
+    ceiling_reason: *names

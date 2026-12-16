@@ -19,7 +19,7 @@ const ACCOUNT_TYPES = new Set(["balance.low", "balance.deposited", "account.froz
 /** balance.low fires when spendable credit first falls below $1. */
 export const LOW_BALANCE_MICROS = 1_000_000;
 export const SITE_EVENT_ATTEMPTS = 2;
-const TOPIC = /^(?:@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/[A-Za-z0-9_-]{1,64}|t_[a-z2-7]{26})$/;
+const TOPIC = /^(?:@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/[A-Za-z0-9_-]{1,64}|t_[a-z2-7]{26}|(?!t_)[a-z0-9][a-z0-9_-]{1,62}[a-z0-9])$/;
 
 export interface SiteEventJob { kind: "site-event"; account: string; dba_account: string; type: string; jti: string; receipt: boolean; data: Record<string, unknown> }
 export const isSiteEventJob = (body: unknown): body is SiteEventJob => (body as { kind?: string })?.kind === "site-event";

@@ -1,7 +1,7 @@
 import { summaryCredentialIds } from "./summary-credentials.ts";
 // HTTP API: ntfy-compatible publish/subscribe plus the /v1 control plane (spec §8, PLAN §7).
 import { refuseSensitiveToAgents, runForAgent } from "./agent-traffic";
-import { deleteMessageAttachments, deleteTopicAttachments, discardAttachment, recordAttachment, storeAttachment } from "./attachments.ts";
+import { deleteMessageAttachments, discardAttachment, recordAttachment, storeAttachment } from "./attachments.ts";
 import { bindUploads, parseRange, servesInline, thumbnail } from "./chat/media.ts";
 import { parseChatTopic } from "@subetha/sdk/chat";
 import { isWorkspace, registerChatRoutes } from "./chat/routes.ts";
@@ -25,7 +25,7 @@ import { parseCidr } from "./ip.ts";
 import { accountStub } from "./durable/account.ts";
 import { topicStub, type SubscribeParams } from "./durable/topic.ts";
 import { ApiError, reviveError, unwrap } from "./errors.ts";
-import { parseFilter, parseHeaderPublish, parseJsonPublish, parseTopicPath, type ParsedPublish } from "./ntfy.ts";
+import { isBareName, parseFilter, parseHeaderPublish, parseJsonPublish, parseTopicPath, type ParsedPublish } from "./ntfy.ts";
 import "./clerk.ts";
 import { getSignInProvider } from "./signin-provider.ts";
 import { devFund, payerOf, topupUrl } from "./tally.ts";
@@ -40,7 +40,10 @@ import { meterApiRequest, registerKeyRoutes } from "./keys.ts";
 import { DEVICE_POLICY_FIELDS, registerDbaRoutes, requireDbaGrant } from "./dba.ts";
 import { registerSiteEventRoutes, stageSiteEvent } from "./site-event-producer.ts";
 import { registerLeakedKeyRoutes } from "./leaked-keys.ts";
-import { dropTransform, registerTransformRoutes } from "./transforms.ts";
+import { registerTransformRoutes } from "./transforms.ts";
+import { nameOwner, registerNameRoutes } from "./names.ts";
+import { deleteTopic } from "./topic-admin.ts";
+import { RESERVED_NAMES } from "./reserved-names.ts";
 import { registerAsMeRoutes } from "./as-me.ts";
 import { registerGuardedVoiceRoutes } from "./guarded-voice.ts";
 import { isGuardedVoiceEnabled } from "./guarded-voice-creds.ts";
@@ -189,7 +192,8 @@ export function isAssetRequest(method: string, path: string): boolean {
   if (method !== "GET") return false;
   // Invite links (/join/@ws/<code>) look the invite up, so they're rate-limited like the API.
   if (path.startsWith("/v1/") || path.startsWith("/file/") || path.startsWith("/.well-known/") || path.startsWith("/join/") || path === "/chat-link" || path.startsWith("/chat-link/") || path === "/chat-bridge" || path.startsWith("/chat-bridge/") || path === "/mcp") return false;
-  try { return parseTopicPath(path) === null; } catch { return false; }
+  // "/status" has the form of a global topic name, but the site's own pages are reserved names.
+  try { const tp = parseTopicPath(path); return tp === null || (isBareName(tp) && RESERVED_NAMES.has(tp.topics[0]!)); } catch { return false; }
 }
 
 const principal = async (c: C) => {
@@ -742,7 +746,7 @@ app.put("/v1/topics/:topic{.+}", async (c) => {
   if (existing && existing.owner !== id) throw new ApiError("forbidden", "topic belongs to another account");
   const policy = device ? devicePolicy(asked, existing?.policy) : asked;
   await refuseChatTopic(c, name, existing);
-  if (!existing && (await autoCreateOwnerFor(c.env, id, name)) !== id) throw new ApiError("forbidden", "you can only create topics in your own @handle namespace or secret t_ topics");
+  if (!existing && (await autoCreateOwnerFor(c.env, id, name)) !== id) throw new ApiError("forbidden", "you can only create topics in your own @handle namespace, secret t_ topics, or global names you own (GET /v1/names/{name})");
   if (policy.dead_letter !== undefined) await checkDeadLetterTopic(c, id, name, policy.dead_letter);
   const acct = await getAccount(c.env, id);
   const meta: TopicMeta & { tier: string } = { name, owner: id, policy, created_at: existing?.created_at ?? Date.now(), tier: tierFor(PRICES, acct?.topups_12mo_micros ?? 0) };
@@ -761,23 +765,7 @@ app.delete("/v1/topics/:topic{.+}", async (c) => {
   const existing = await stub.getMeta();
   if (!existing || existing.owner !== id) throw new ApiError("not_found");
   await refuseChatTopic(c, name, existing);
-  await dropTransform(c.env, name, (w) => c.executionCtx.waitUntil(w));
-  await stub.destroy();
-  await deleteTopicAttachments(c.env, name);
-  await c.env.DB.batch([
-    c.env.DB.prepare("DELETE FROM subscriptions WHERE topic = ?").bind(name),
-    c.env.DB.prepare("DELETE FROM slack_bindings WHERE topic = ? AND account_id = ?").bind(name, id),
-    c.env.DB.prepare("DELETE FROM topic_keys WHERE topic = ?").bind(name),
-    c.env.DB.prepare("DELETE FROM topics WHERE name = ? AND owner_account_id = ?").bind(name, id),
-  ]);
-  // Forwards into the deleted topic (topic endpoints, ROUTING_PLAN.md §4) are paused, not deleted.
-  const forwards = await c.env.DB.prepare(
-    "SELECT DISTINCT s.topic FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id WHERE e.kind = 'topic' AND e.address = ? AND e.account_id = ? AND s.paused = 0",
-  ).bind(name, id).all<{ topic: string }>();
-  if (forwards.results.length) {
-    await c.env.DB.prepare("UPDATE subscriptions SET paused = 1 WHERE paused = 0 AND endpoint_id IN (SELECT id FROM endpoints WHERE kind = 'topic' AND address = ? AND account_id = ?)").bind(name, id).run();
-    for (const f of forwards.results) await syncTopicSubscriptions(c.env, f.topic);
-  }
+  await deleteTopic(c.env, id, name, (w) => c.executionCtx.waitUntil(w));
   await audit(c.env, id, actorOf(p), "topic.delete", { name });
   return c.json({ deleted: true });
 });
@@ -842,6 +830,7 @@ app.post("/v1/redeliver", async (c) => {
 });
 
 registerControlRoutes(app, principal);
+registerNameRoutes(app, principal);
 // Before the chat routes: /v1/chat/links would otherwise read as a workspace named "links".
 registerChatLinkRoutes(app, principal);
 // Likewise /v1/chat/bridges and /v1/chat/bridge-requests.
@@ -1158,7 +1147,9 @@ async function doSubscribe(c: C, topics: string[], format: string): Promise<Resp
 
 app.all("*", async (c) => {
   const url = new URL(c.req.url);
-  const tp = parseTopicPath(url.pathname);
+  let tp = parseTopicPath(url.pathname);
+  // A plain GET of a global name is the site's page of that name, unless someone owns the name.
+  if (tp && isBareName(tp) && (c.req.method === "GET" || c.req.method === "HEAD") && (RESERVED_NAMES.has(tp.topics[0]!) || !(await nameOwner(c.env, tp.topics[0]!)))) tp = null;
   if (!tp) {
     // HEAD too: link checkers, uptime monitors and crawlers ask for headers only (Hono answers HEAD
     // for app.get routes, but this catch-all sees the raw method).
