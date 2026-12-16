@@ -849,23 +849,27 @@
       "unit": "connection-hour",
       "charge": "rent",
       "transports": [],
-      "cost_nanos": 1000,
+      "cost_nanos": 2120,
       "components_nanos": {
-        "do_duration": 500,
+        "do_duration": 100,
+        "keepalive_cpu": 200,
+        "do_rows_written": 900,
+        "d1_rows_written": 200,
+        "token_counter": 220,
         "overhead": 500
       },
       "price_nanos": {
         "standard": 3000,
-        "bulk": 2750,
-        "volume": 2500
+        "bulk": 2852,
+        "volume": 2711
       },
       "margin": {
-        "standard": 0.6377,
-        "bulk": 0.6047,
-        "volume": 0.5652
+        "standard": 0.2319,
+        "bulk": 0.192,
+        "volume": 0.15
       },
-      "markup": 1,
-      "floor_nanos": 1000
+      "markup": 0.28,
+      "floor_nanos": 286
     },
     "site_event": {
       "description": "One consented devicebasedauth.org site event (balance, freeze, unlink, failing endpoint) published to the owner's chosen topic",

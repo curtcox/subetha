@@ -297,16 +297,18 @@ skus:
     components: { d1_storage: 0.0000001, overhead: 0.000002 }
     floor_usd: 0.000005
     ceiling_reason: *fixed
-  # Connections opened by capped tokens or DBA credentials also count against those caps (DBA B11
-  # J5): one counter update (~2.15 µ$) per 30 µ$ of their rent, ≤ 0.22 µ$ per connection-hour, which
-  # the existing margin covers (3 µ$ price, ~1.22 µ$ worst cost) without a price change.
+  # Connections hibernate: HTTP streams are held by the Worker, which isn't billed for waiting, and
+  # read the topic over a socket (workers/api/src/stream.ts). A stream held by the topic itself would
+  # cost about 5,760 µ$ an hour of DO duration. Rent is billed per ten connection-hours (30 µ$): 9 DO
+  # rows and 2 D1 rows each time, measured 2026-12-16. token_counter: one opened by a capped token or
+  # DBA credential also counts against those caps (DBA B11 J5), ~2.15 µ$ per 30 µ$ of rent.
   connection_hour:
     description: One hour of an open WebSocket/SSE subscription (hibernating)
     unit: connection-hour
     charge: rent
-    components: { do_duration: 0.0000005, overhead: 0.0000005 }
-    floor_usd: 0.000001
-    ceiling_reason: *fixed
+    components: { do_duration: 0.0000001, keepalive_cpu: 0.0000002, do_rows_written: 0.0000009, d1_rows_written: 0.0000002, token_counter: 0.00000022, overhead: 0.0000005 }
+    markup: 0.28
+    floor_usd: 0.000000286
   site_event:
     description: One consented devicebasedauth.org site event (balance, freeze, unlink, failing endpoint) published to the owner's chosen topic
     unit: event

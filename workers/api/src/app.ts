@@ -53,6 +53,7 @@ import { registerDbaSigninRoutes } from "./dba-signin.ts";
 import { registerClerkLinkRoutes } from "./clerk-link.ts";
 import { registerExportRoutes } from "./export.ts";
 import { leasePublishes, USAGE_LABELS } from "./usage.ts";
+import { streamTopics, type StreamFormat } from "./stream.ts";
 import { CIRCUIT_KEY, RELAY_CIRCUIT_KEY, checkRelayCircuit, checkTelephonyCircuit, clearRelayCircuit, tripAccountTelephonyCircuit, tripRelayCircuit } from "./cron.ts";
 import { emitMetric } from "./telemetry.ts";
 import { siteEventJwksResponse } from "./site-events.ts";
@@ -474,6 +475,7 @@ app.get("/v1/operator/metering", async (c) => {
       if (m) return m[1]!;
     }
     if (ref.startsWith("pub:")) return "publish";
+    if (ref.startsWith("live:")) return "deliver_live";
     if (ref.startsWith("dry:") || ref.startsWith("api:")) return "api_request";
     if (ref.startsWith("ask:")) return "ask";
     if (ref.startsWith("rent:dev:") || ref.startsWith("devrent:")) return "device_rent_day";
@@ -1077,37 +1079,6 @@ app.post("/", async (c) => {
   return doPublish(c, await parseJsonPublish(c.req.raw));
 });
 
-function mergeStreams(responses: Response[], format: string): ReadableStream<Uint8Array> {
-  const sep = format === "sse" ? "\n\n" : "\n";
-  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
-  const writer = writable.getWriter();
-  const enc = new TextEncoder();
-  let open = responses.length;
-  for (const r of responses) {
-    (async () => {
-      const reader = r.body!.pipeThrough(new TextDecoderStream()).getReader();
-      let buf = "";
-      try {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buf += value;
-          let i;
-          while ((i = buf.indexOf(sep)) >= 0) {
-            await writer.write(enc.encode(buf.slice(0, i + sep.length)));
-            buf = buf.slice(i + sep.length);
-          }
-        }
-      } catch {
-        /* upstream closed */
-      } finally {
-        if (--open === 0) writer.close().catch(() => {});
-      }
-    })();
-  }
-  return readable;
-}
-
 async function doSubscribe(c: C, topics: string[], format: string): Promise<Response> {
   const p = await principal(c);
   for (const t of topics) if (p.kind === "token" && !scopeAllows(p.scopes, "subscribe", t)) throw new ApiError("forbidden", `token lacks subscribe scope for ${t}`);
@@ -1140,6 +1111,7 @@ async function doSubscribe(c: C, topics: string[], format: string): Promise<Resp
   const responses = await Promise.all(topics.map((t) => {
     const headers = new Headers(c.req.raw.headers);
     headers.set("x-subetha-subscribe", JSON.stringify(params));
+    headers.set("upgrade", "websocket"); // HTTP streams read the topic over one too (stream.ts)
     return topicStub(c.env, t).fetch(new Request(c.req.url, { headers }));
   }));
   const failed = responses.find((r) => r.status !== 101 && !r.ok);
@@ -1147,15 +1119,16 @@ async function doSubscribe(c: C, topics: string[], format: string): Promise<Resp
     for (const r of responses) {
       if (r !== failed) {
         r.body?.cancel().catch(() => {});
-        try { r.webSocket?.close(1000, "aborted"); } catch { /* ignore */ }
+        try { r.webSocket?.accept(); r.webSocket?.close(1000, "aborted"); } catch { /* ignore */ }
       }
     }
     const text = await failed.text();
     if (text.startsWith("ApiError:")) reviveError(new Error(text));
     throw new ApiError(failed.status === 402 ? "insufficient_balance" : failed.status === 404 ? "not_found" : "forbidden", text);
   }
-  if (format === "ws" || responses.length === 1) return responses[0]!;
-  return new Response(mergeStreams(responses, format), { headers: responses[0]!.headers });
+  if (format === "ws") return responses[0]!;
+  return streamTopics(format as StreamFormat, topics.map((topic, i) => ({ topic, socket: responses[i]!.webSocket! })),
+    (topic) => ({ id: ulid(), time: Math.floor(Date.now() / 1000), event: "keepalive", topic }) as Envelope);
 }
 
 app.all("*", async (c) => {

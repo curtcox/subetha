@@ -21,7 +21,7 @@ export function categorize(ref: string): UsageCategory | null {
   switch (p) {
     case "pub": return "publish";
     case "dlv": case "gv": return "deliveries";
-    case "lease": return "live";
+    case "lease": case "live": return "live";
     case "rent": return "rent";
     case "topup": case "refund": case "dispute": case "adjust": case "recharge": return null; // money in/out, not usage
     case "invfund": return null; // credit held for a chat invite: given to whoever joins, not spent
@@ -29,8 +29,8 @@ export function categorize(ref: string): UsageCategory | null {
   }
 }
 
-/** The topic a live-delivery lease was for (`lease:<topic>:<ulid>`). */
-export const leaseTopic = (ref: string) => (ref.startsWith("lease:") ? ref.slice(6, ref.lastIndexOf(":")) : null);
+/** The topic a live-delivery lease or charge was for (`lease:<topic>:<ulid>`, `live:<topic>:<ulid>`). */
+export const leaseTopic = (ref: string) => /^(?:lease|live):(.+):[^:]*$/.exec(ref)?.[1] ?? null;
 
 /** What a returned lease spent on the owner's own publishes, from its meta (durable/topic.ts leaseMeta). */
 export function leasePublishes(meta?: string | null): { micros: number; count: number } {
@@ -47,7 +47,7 @@ export function skuOf(ref: string, meta?: string | null): string {
   const p = ref.slice(0, ref.indexOf(":"));
   switch (p) {
     case "pub": return "publish";
-    case "lease": return "deliver_live";
+    case "lease": case "live": return "deliver_live";
     case "rent": return "device_day";
     case "inmail": return "inbound_email";
     case "insms": return "inbound_sms_us";

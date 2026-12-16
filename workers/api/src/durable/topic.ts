@@ -106,24 +106,22 @@ export interface DeadLetterInfo {
  */
 interface DeadLetterCount { hour: number; n: number; suppressed: number; held?: boolean; sub?: string; endpoint?: string; transport?: Transport }
 const RENT_FLUSH_MICROS = 30;
-const KEEPALIVE_MS = 45_000;
 const MAX_BACKLOG = 1000;
 const MAX_CLOCK_SKEW_S = 300;
 const MAX_MESSAGE_AGE_S = 7 * 86400;
 
 /** `pub` and `n`: the part of it spent on the owner's own publishes, and how many. */
 interface Lease { ref: string; granted: number; remaining: number; at: number; pub?: number; n?: number }
-type StreamFormat = "json" | "sse" | "raw";
 /** The capped token or DBA credential/month identity a connection's hourly rent also counts against. */
 interface RentToken { id: string; account: string; daily: number | null; total: number | null }
-interface Stream { id: string; format: StreamFormat; filter: SubscriptionFilter; tokenId?: string | null; deviceId?: string | null; account?: string | null; rentToken?: RentToken | null; send: (b: Uint8Array) => void; close: () => void }
-interface WsAttachment { id: string; filter: SubscriptionFilter; tokenId?: string | null; deviceId?: string | null; account?: string | null; rentToken?: RentToken | null }
+/** One live connection. HTTP streams are held by the Worker (stream.ts), which reads the topic over a socket with `sse` set. `since`: rent is owed from here (ms). */
+interface WsAttachment { id: string; since: number; sse?: boolean; filter: SubscriptionFilter; tokenId?: string | null; deviceId?: string | null; account?: string | null; rentToken?: RentToken | null }
 /** As capTokenRead: capped tokens and every DBA credential identity carry what their connections cost. */
 const rentTokenOf = (c: Caller): RentToken | null =>
   c.tokenId && c.accountId && (c.caps.daily != null || c.caps.total != null || c.tokenId.startsWith("dba:")) ? { id: c.tokenId, account: c.accountId, daily: c.caps.daily, total: c.caps.total } : null;
 
 export interface SubscribeParams {
-  format: StreamFormat | "ws";
+  format: "json" | "sse" | "raw" | "ws";
   since: string | null;
   filter: SubscriptionFilter;
   caller: Caller;
@@ -138,7 +136,6 @@ export interface SubscribeParams {
   newest?: number;
 }
 
-const enc = new TextEncoder();
 /** What a returned lease was spent on, for usage.ts and the operator's metering (leasePublishes). */
 const leaseMeta = (l: Lease, topic: string) => `${l.pub ? `pub=${l.pub} n=${l.n ?? 0} ` : ""}topic=${topic}`;
 const today = () => new Date().toISOString().slice(0, 10);
@@ -166,8 +163,6 @@ export class TopicDO extends DurableObject<Env> {
   /** The owner's current run of messages here, and when the last one came (batchesPublish). */
   private ownerRun = 0;
   private ownerPublishedAt = 0;
-  private readonly streams = new Map<string, Stream>();
-  private keepalive: ReturnType<typeof setInterval> | null = null;
   private anonWindow = { minute: 0, count: 0 };
   private rateBucket: { tokens: number; at: number } | null = null;
   /** Chat abuse limits per member (chat/limits.ts): in memory, like the topic's own rate limit. */
@@ -239,6 +234,7 @@ export class TopicDO extends DurableObject<Env> {
 
   /** Tears down a deleted topic: closes live connections, returns credit leases, wipes state. */
   async destroy(): Promise<void> {
+    await this.billRent(Date.now(), true);
     this.closeAll(4404, "topic deleted");
     await this.returnLeases(true);
     this.meta = null;
@@ -294,9 +290,6 @@ export class TopicDO extends DurableObject<Env> {
     this.chatAccess = access;
     this.kvPut("chat_access", access);
     const allowed = (a: string | null | undefined) => !!a && ((access.kind !== "member" && a === this.meta?.owner) || !!access.members[a]);
-    for (const [id, s] of this.streams) {
-      if (!allowed(s.account)) { s.close(); this.streams.delete(id); }
-    }
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment() as WsAttachment | null;
       if (a && !allowed(a.account)) { try { ws.close(4403, "no longer a member"); } catch { /* closed */ } }
@@ -376,7 +369,7 @@ export class TopicDO extends DurableObject<Env> {
 
   /** Aggregate subscriber counts for the topic owner (never reveals identities; PLAN §11). */
   async subscriberCounts(): Promise<{ live: number; queued: number }> {
-    return { live: this.streams.size + this.ctx.getWebSockets().length, queued: this.queuedSubs().length };
+    return { live: this.ctx.getWebSockets().length, queued: this.queuedSubs().length };
   }
 
   async setSubscriptions(subs: QueuedSubscription[]): Promise<void> {
@@ -407,7 +400,7 @@ export class TopicDO extends DurableObject<Env> {
 
   // ---------- money ----------
   /** Read-side spend (polls, streams, backlog) also counts toward the topic's daily and monthly caps. */
-  private async spendOwnerCapped(micros: number): Promise<"ok" | "cap_daily" | "cap_monthly" | "paused" | "account_daily" | "account_monthly" | "broke"> {
+  private async spendOwnerCapped(micros: number, direct = false): Promise<"ok" | "cap_daily" | "cap_monthly" | "paused" | "account_daily" | "account_monthly" | "broke"> {
     const dailyCap = this.meta?.policy.daily_cap_micros;
     const monthlyCap = this.meta?.policy.monthly_cap_micros;
     const dayKey = `topic_spend:${today()}`;
@@ -419,7 +412,7 @@ export class TopicDO extends DurableObject<Env> {
     // Count it before awaiting, so concurrent requests can't all pass the same check.
     this.kvPut(dayKey, daySpent + micros);
     this.kvPut(monthKey, monthSpent + micros);
-    const paid = await this.spendOwner(micros);
+    const paid = await this.spendOwner(micros, 0, undefined, 0, direct);
     if (paid !== "ok") {
       this.bump(dayKey, -micros);
       this.bump(monthKey, -micros);
@@ -476,13 +469,14 @@ export class TopicDO extends DurableObject<Env> {
   /**
    * Spend µ$ from the owner's credit leases, taking a new lease if needed. `publishMicros` is the
    * part of `micros` that is the owner's own publish, recorded so usage can tell it from delivery.
+   * `direct` charges the account instead of opening a lease, for a spend that stands alone.
    */
-  private spendOwner(micros: number, nanos = 0, ownerOverride?: string, publishMicros = 0): Promise<"ok" | "paused" | "account_daily" | "account_monthly" | "broke"> {
+  private spendOwner(micros: number, nanos = 0, ownerOverride?: string, publishMicros = 0, direct = false): Promise<"ok" | "paused" | "account_daily" | "account_monthly" | "broke"> {
     if (!Number.isSafeInteger(micros) || micros < 0 || !Number.isFinite(nanos) || nanos < 0) throw new Error(`invalid spend: ${micros} µ$ ${nanos} n$`);
-    return this.withMoney(() => this.spendOwnerLocked(micros, Math.ceil(nanos), ownerOverride, publishMicros));
+    return this.withMoney(() => this.spendOwnerLocked(micros, Math.ceil(nanos), ownerOverride, publishMicros, direct));
   }
 
-  private async spendOwnerLocked(micros: number, nanos: number, ownerOverride?: string, publishMicros = 0): Promise<"ok" | "paused" | "account_daily" | "account_monthly" | "broke"> {
+  private async spendOwnerLocked(micros: number, nanos: number, ownerOverride?: string, publishMicros = 0, direct = false): Promise<"ok" | "paused" | "account_daily" | "account_monthly" | "broke"> {
     if (this.accountPaused) return "paused";
     this.nanoDebt += nanos;
     const fromNanos = Math.floor(this.nanoDebt / 1000);
@@ -492,6 +486,15 @@ export class TopicDO extends DurableObject<Env> {
       return "ok";
     }
     const have = this.leases.reduce((n, l) => n + l.remaining, 0);
+    if (have < total && direct && this.meta) {
+      const failed = await this.chargeOwner(this.meta, total);
+      if (failed) this.nanoDebt -= nanos;
+      else {
+        this.nanoDebt -= fromNanos * 1000;
+        this.kvPut("nano_debt", this.nanoDebt);
+      }
+      return failed ?? "ok";
+    }
     if (have < total) {
       const leased = await this.takeLease(total - have, ownerOverride);
       if (leased !== "ok") {
@@ -518,6 +521,14 @@ export class TopicDO extends DurableObject<Env> {
     this.persistMoney();
     await this.ensureAlarm();
     return "ok";
+  }
+
+  /** One charge for owner spend no lease covers: about 8 rows, where a lease takes about 25. */
+  private async chargeOwner(meta: TopicMeta, micros: number): Promise<"paused" | "account_daily" | "account_monthly" | "broke" | null> {
+    const r = await accountStub(this.env, meta.owner).charge(micros, `live:${meta.name}:${ulid()}`, null, { tokenDaily: null, tokenTotal: null });
+    if (r.ok) return null;
+    if (r.code === "insufficient_balance") return "broke";
+    return r.cap === "account_paused" ? "paused" : r.cap === "account_daily" ? "account_daily" : "account_monthly";
   }
 
   /** Give back owner spend for an action that didn't happen (spread across leases, newest first). */
@@ -1415,10 +1426,9 @@ export class TopicDO extends DurableObject<Env> {
   // ---------- subscribe ----------
   private liveSubscribers(m: Envelope): { id: string; transport: "ws" | "sse" }[] {
     const out: { id: string; transport: "ws" | "sse" }[] = [];
-    for (const s of this.streams.values()) if (matchesFilter(m, s.filter)) out.push({ id: s.id, transport: "sse" });
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment() as WsAttachment | null;
-      if (a && matchesFilter(m, a.filter)) out.push({ id: a.id, transport: "ws" });
+      if (a && matchesFilter(m, a.filter)) out.push({ id: a.id, transport: a.sse ? "sse" : "ws" });
     }
     return out;
   }
@@ -1530,7 +1540,7 @@ export class TopicDO extends DurableObject<Env> {
     } catch (e) {
       return new Response((e as Error).message, { status: 403 });
     }
-    const paid = await this.spendOwnerCapped(cost);
+    const paid = await this.spendOwnerCapped(cost, true);
     if (paid !== "ok") {
       if (tracked) await this.refundTokenRead(params.caller, cost);
       const err = this.spendFailureError(paid, false, cost);
@@ -1538,49 +1548,20 @@ export class TopicDO extends DurableObject<Env> {
     }
     const id = `c_${ulid()}`;
     const openEvt = { id: ulid(), time: Math.floor(Date.now() / 1000), event: "open", topic: this.meta!.name };
-    // Reset connection-rent clock when transitioning from 0 -> 1 live connections so idle periods aren't billed.
-    if (this.streams.size + this.ctx.getWebSockets().length === 0) this.kvPut("rent_at", Date.now());
-    await this.ensureAlarm();
-
-    if (params.format === "ws") {
-      const pair = new WebSocketPair();
-      const [client, server] = [pair[0], pair[1]];
-      this.ctx.acceptWebSocket(server);
-      server.serializeAttachment({ id, filter: params.filter, tokenId: params.caller.tokenId, deviceId: params.caller.deviceId, account: chatWho(params.caller, this.meta?.policy.chat?.workspace), rentToken: rentTokenOf(params.caller) } satisfies WsAttachment);
-      server.send(JSON.stringify(openEvt));
-      for (const m of backlog) server.send(JSON.stringify(m));
-      return new Response(null, { status: 101, webSocket: client });
-    }
-
-    let controller!: ReadableStreamDefaultController<Uint8Array>;
-    const readable = new ReadableStream<Uint8Array>({
-      start: (c) => { controller = c; },
-      cancel: () => { this.streams.delete(id); },
-    });
-    const stream: Stream = {
-      id, format: params.format, filter: params.filter, tokenId: params.caller.tokenId, deviceId: params.caller.deviceId, account: chatWho(params.caller, this.meta?.policy.chat?.workspace), rentToken: rentTokenOf(params.caller),
-      send: (b) => { try { controller.enqueue(b); } catch { this.streams.delete(id); } },
-      close: () => { try { controller.close(); } catch { /* already closed */ } },
-    };
-    if (params.format !== "raw") stream.send(this.frame(params.format, openEvt as Envelope));
-    for (const m of backlog) stream.send(this.frame(params.format, m));
-    this.streams.set(id, stream);
-    this.startKeepalive();
-    const ct = params.format === "sse" ? "text/event-stream" : params.format === "json" ? "application/x-ndjson" : "text/plain";
-    return new Response(readable, { headers: { "content-type": `${ct}; charset=utf-8`, "cache-control": "no-cache", "x-accel-buffering": "no" } });
-  }
-
-  private frame(format: StreamFormat, m: Envelope): Uint8Array {
-    if (format === "sse") return enc.encode(`${m.event && m.event !== "message" ? `event: ${m.event}\n` : ""}${m.id ? `id: ${m.id}\n` : ""}data: ${JSON.stringify(m)}\n\n`);
-    if (format === "raw") return enc.encode((m.event === "keepalive" ? "" : (m.message ?? "").replace(/\n/g, " ")) + "\n");
-    return enc.encode(JSON.stringify(m) + "\n");
+    const pair = new WebSocketPair();
+    const [client, server] = [pair[0], pair[1]];
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ id, since: Date.now(), ...(params.format === "ws" ? {} : { sse: true }), filter: params.filter, tokenId: params.caller.tokenId, deviceId: params.caller.deviceId, account: chatWho(params.caller, this.meta?.policy.chat?.workspace), rentToken: rentTokenOf(params.caller) } satisfies WsAttachment);
+    const due = this.rentDueAt(Date.now());
+    const at = await this.ctx.storage.getAlarm();
+    // Moving the alarm costs a row, so it moves only when the topic would otherwise bill much too late.
+    if (at === null || at - Date.now() > 2 * (due - Date.now())) await this.ctx.storage.setAlarm(due);
+    server.send(JSON.stringify(openEvt));
+    for (const m of backlog) server.send(JSON.stringify(m));
+    return new Response(null, { status: 101, webSocket: client });
   }
 
   private broadcast(m: Envelope, allowedIds: Set<string>) {
-    for (const s of this.streams.values()) {
-      if (!allowedIds.has(s.id) || !matchesFilter(m, s.filter)) continue;
-      s.send(this.frame(s.format, m));
-    }
     const data = JSON.stringify(m);
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment() as WsAttachment | null;
@@ -1590,22 +1571,7 @@ export class TopicDO extends DurableObject<Env> {
     }
   }
 
-  private startKeepalive() {
-    if (this.keepalive) return;
-    this.keepalive = setInterval(() => {
-      if (this.streams.size === 0) {
-        clearInterval(this.keepalive!);
-        this.keepalive = null;
-        return;
-      }
-      const k = { id: ulid(), time: Math.floor(Date.now() / 1000), event: "keepalive", topic: this.meta?.name } as Envelope;
-      for (const s of this.streams.values()) s.send(this.frame(s.format, k));
-    }, KEEPALIVE_MS);
-  }
-
   private closeAll(code: number, reason: string) {
-    for (const s of this.streams.values()) s.close();
-    this.streams.clear();
     for (const ws of this.ctx.getWebSockets()) {
       try { ws.close(code, reason); } catch { /* already closed */ }
     }
@@ -1624,6 +1590,11 @@ export class TopicDO extends DurableObject<Env> {
 
   override async webSocketClose(ws: WebSocket, code: number) {
     try { ws.close(code, "closing"); } catch { /* ignore */ }
+    await this.settleClosed(ws);
+  }
+
+  override async webSocketError(ws: WebSocket) {
+    await this.settleClosed(ws);
   }
 
   // ---------- housekeeping ----------
@@ -1635,20 +1606,11 @@ export class TopicDO extends DurableObject<Env> {
     this.sql.exec("DELETE FROM sent WHERE at < ?", now - 7 * 86_400_000);
     if (this.meta?.policy.chat) await this.chatHousekeeping(Math.floor(now / 1000));
     await this.flushSuppressed(now);
-    // Connection rent since the last alarm.
-    const conns = this.streams.size + this.ctx.getWebSockets().length;
-    const last = this.kvGet<number>("rent_at") ?? now;
-    if (conns > 0) {
-      const nanos = rentNanos(PRICES, "connection_hour", (conns * Math.max(0, now - last)) / 3_600_000, this.tier());
-      const paid = await this.spendOwner(0, nanos);
-      if (paid !== "ok") this.closeAll(paid === "paused" ? 4403 : 4402, paid === "paused" ? "account paused" : "topic owner's balance is empty");
-      else await this.capConnectionRent(Math.max(0, now - last));
-    }
-    if (conns > 0) this.kvPut("rent_at", now); // the first connection resets it (subscribe)
+    const rentDue = await this.billRent(now);
     await this.returnLeases(false);
-    // Every minute while there is a connection to bill or a lease to return; otherwise only when
-    // something stored expires, so a quiet topic's messages don't cost rows every minute.
-    let next = conns > 0 || this.leases.length > 0 ? now + ALARM_MS : Infinity;
+    // Every minute while there is a lease to return; otherwise only when connections owe enough rent
+    // to bill or something stored expires, so a quiet topic doesn't cost rows every minute.
+    let next = this.leases.length > 0 ? Math.min(now + ALARM_MS, rentDue) : rentDue;
     const expiry = this.sql.exec<{ t: number | null }>(`SELECT MIN(t) AS t FROM (SELECT MIN(expires) * 1000 AS t FROM messages
       UNION ALL SELECT MIN(expires) * 1000 FROM traces UNION ALL SELECT MIN(created) + 86400000 FROM idem)`).one().t;
     if (expiry !== null) next = Math.min(next, Math.max(now + ALARM_MS, expiry + 1000));
@@ -1808,22 +1770,71 @@ export class TopicDO extends DurableObject<Env> {
     await this.returnLeases(true);
   }
 
+  // ---------- connection rent ----------
+  // Every open connection owes connection_hour from when it opened (its attachment's `since`) or was
+  // last billed (`rent_at`). Billing writes about a dozen rows, so it waits until a topic's connections
+  // owe RENT_FLUSH_MICROS together: ten connection-hours, the most an owner with no balance can run up
+  // unpaid. What a closing connection owes joins the topic's nano-dollar debt, paid with its next spend.
+  private rentOwed(ws: WebSocket, now: number, billedAt = this.kvGet<number>("rent_at") ?? 0): number {
+    const since = (ws.deserializeAttachment() as WsAttachment | null)?.since ?? now;
+    return Math.max(0, now - Math.max(since, billedAt));
+  }
+  private readonly rentNanosOf = (ms: number) => rentNanos(PRICES, "connection_hour", ms / 3_600_000, this.tier());
+
+  /** When the open connections will owe enough to bill (Infinity with none open), at least a minute away. */
+  private rentDueAt(now: number): number {
+    const all = this.ctx.getWebSockets();
+    if (!all.length) return Infinity;
+    const billedAt = this.kvGet<number>("rent_at") ?? 0;
+    const owed = this.rentNanosOf(all.reduce((n, ws) => n + this.rentOwed(ws, now, billedAt), 0));
+    const perMs = this.rentNanosOf(all.length * 3_600_000) / 3_600_000;
+    return now + Math.max(ALARM_MS, Math.ceil((RENT_FLUSH_MICROS * 1000 - owed) / perMs) + 1);
+  }
+
+  /** Bills the open connections if they owe enough (or `all`); returns when to look again. */
+  private async billRent(now: number, all = false): Promise<number> {
+    const open = this.ctx.getWebSockets();
+    if (!open.length) return Infinity;
+    const billedAt = this.kvGet<number>("rent_at") ?? 0;
+    const owed = open.map((ws) => ({ ms: this.rentOwed(ws, now, billedAt), token: (ws.deserializeAttachment() as WsAttachment | null)?.rentToken }));
+    const nanos = this.rentNanosOf(owed.reduce((n, o) => n + o.ms, 0));
+    if (nanos >= RENT_FLUSH_MICROS * 1000 || all) {
+      this.kvPut("rent_at", now); // before paying: a connection closing meanwhile owes only what comes after
+      const paid = await this.spendOwner(0, nanos, undefined, 0, true);
+      if (paid !== "ok") this.closeAll(paid === "paused" ? 4403 : 4402, paid === "paused" ? "account paused" : "topic owner's balance is empty");
+      else await this.capConnectionRent(owed);
+    }
+    return this.rentDueAt(now);
+  }
+
+  /** A connection closed: what it still owes, unless that is less than recording it costs (a row, 1 µ$). */
+  private async settleClosed(ws: WebSocket): Promise<void> {
+    const a = ws.deserializeAttachment() as WsAttachment | null;
+    if (!a || !this.meta) return;
+    const now = Date.now(), ms = this.rentOwed(ws, now), nanos = this.rentNanosOf(ms);
+    ws.serializeAttachment({ ...a, since: now });
+    if (nanos < 1000) return;
+    await this.withMoney(async () => {
+      this.nanoDebt += Math.ceil(nanos);
+      this.kvPut("nano_debt", this.nanoDebt);
+    });
+    if (this.nanoDebt >= RENT_FLUSH_MICROS * 1000) await this.spendOwner(0, 0, undefined, 0, true);
+    await this.capConnectionRent([{ ms, token: a.rentToken }]);
+  }
+
   /**
-   * Hourly connection rent is a recurring charge a token or DBA credential causes (DBA B11 J5): the
+   * Connection rent is a recurring charge a token or DBA credential causes (DBA B11 J5): the
    * owner pays it, and it also counts against the opening caller's caps (a credential's approved
    * monthly budget), like reads. Fractions carry per identity; an exhausted cap closes its streams.
    */
-  private async capConnectionRent(elapsedMs: number) {
-    const byToken = new Map<string, { token: RentToken; conns: number }>();
-    const add = (t: RentToken | null | undefined) => { if (t) { const g = byToken.get(t.id) ?? { token: t, conns: 0 }; g.conns++; byToken.set(t.id, g); } };
-    for (const st of this.streams.values()) add(st.rentToken);
-    for (const ws of this.ctx.getWebSockets()) add((ws.deserializeAttachment() as WsAttachment | null)?.rentToken);
-    for (const { token, conns } of byToken.values()) {
+  private async capConnectionRent(owed: { ms: number; token?: RentToken | null }[]) {
+    const byToken = new Map<string, { token: RentToken; ms: number }>();
+    for (const { ms, token } of owed) if (token) { const g = byToken.get(token.id) ?? { token, ms: 0 }; g.ms += ms; byToken.set(token.id, g); }
+    for (const { token, ms } of byToken.values()) {
       const key = `rent_nanos:${token.id}`;
-      const carry = (this.kvGet<number>(key) ?? 0) + rentNanos(PRICES, "connection_hour", (conns * elapsedMs) / 3_600_000, this.tier());
+      const carry = (this.kvGet<number>(key) ?? 0) + this.rentNanosOf(ms);
       const micros = Math.floor(carry / 1000);
-      // Batched: one counter update (≈2.15 µ$ of DO request and row writes) per 30 µ$ of rent keeps the
-      // bookkeeping under 0.22 µ$ per connection-hour (rent is 3 µ$) and bounds a cap overrun to 30 µ$.
+      // Batched like the rent itself: one counter update (≈2.15 µ$) per 30 µ$, which bounds a cap overrun.
       if (micros < RENT_FLUSH_MICROS) { this.kvPut(key, carry); continue; }
       const r = await accountStub(this.env, token.account).trackTokenSpend(token.id, micros, { tokenDaily: token.daily, tokenTotal: token.total }).catch(() => null);
       if (r && !r.ok) { this.kvPut(key, 0); this.closeRentToken(token.id); continue; }
@@ -1832,7 +1843,6 @@ export class TopicDO extends DurableObject<Env> {
   }
 
   private closeRentToken(tokenId: string) {
-    for (const [id, st] of this.streams) if (st.rentToken?.id === tokenId) { st.close(); this.streams.delete(id); }
     for (const ws of this.ctx.getWebSockets()) {
       if ((ws.deserializeAttachment() as WsAttachment | null)?.rentToken?.id === tokenId) { try { ws.close(4402, "spend cap reached"); } catch { /* already closed */ } }
     }
@@ -1840,12 +1850,6 @@ export class TopicDO extends DurableObject<Env> {
 
   /** Close live connections matching a specific device (e.g. on device pause/revocation). */
   async closeDevice(deviceId: string, code = 4403, reason = "device revoked"): Promise<void> {
-    for (const [id, s] of this.streams) {
-      if (s.deviceId === deviceId) {
-        s.close();
-        this.streams.delete(id);
-      }
-    }
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment() as WsAttachment | null;
       if (a?.deviceId === deviceId) {
@@ -1856,12 +1860,6 @@ export class TopicDO extends DurableObject<Env> {
 
   /** Close live connections opened with a revoked API token (PRINCIPLES.md §10.2). */
   async closeToken(tokenId: string, code = 4403, reason = "token revoked"): Promise<void> {
-    for (const [id, s] of this.streams) {
-      if (s.tokenId === tokenId) {
-        s.close();
-        this.streams.delete(id);
-      }
-    }
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment() as WsAttachment | null;
       if (a?.tokenId === tokenId) {
@@ -1874,12 +1872,6 @@ export class TopicDO extends DurableObject<Env> {
   async closeDbaDevices(code = 4403, reason = "devicebasedauth.org account unlinked"): Promise<void> {
     const isDba = (d?: string | null, t?: string | null) =>
       Boolean(d?.startsWith("dba:") || t?.startsWith("dba:"));
-    for (const [id, s] of this.streams) {
-      if (isDba(s.deviceId, s.tokenId)) {
-        s.close();
-        this.streams.delete(id);
-      }
-    }
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment() as WsAttachment | null;
       if (a && isDba(a.deviceId, a.tokenId)) {

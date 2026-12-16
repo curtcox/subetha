@@ -5,6 +5,7 @@ All notable changes to SubEtha are tracked here.
 ## Unreleased
 
 - **Price change, 2026-12-16** ([docs](docs/pricing.md#price-changes)). Publishing, queued deliveries, API requests, inbound Telegram, transforms, `ask`, chat search, scheduled posts, as-me posts, credential setup, guarded-line checks and MQTT now cost what their storage writes cost plus the 15% margin. Each charge is one `charge` ledger entry, and runs of messages to your own topic are paid from a lease.
+- **Live connections cost less to run.** HTTP streams (`/json`, `/sse`, `/raw`) are held by the Worker and read their topics over hibernating sockets, so an open stream no longer keeps the topic's Durable Object running. Connection time is still 3 µ$ an hour, billed 30 µ$ at a time instead of every minute. Tests: relay `connection-rent.test.ts`.
 - **Chat search by meaning** ([spec/chat.md](spec/chat.md) §10.2.2, [CHAT_PLAN.md](CHAT_PLAN.md) V1 to V11). `GET /v1/chat/{ws}/search?sort=semantic` finds messages close in meaning to the query.
   - Off by default. Only a workspace's owner turns it on (`PATCH /v1/chat/{ws}` `{"semantic_search": true}`, or Policy → Workspace in the app), and the owner pays: `chat_semantic_index` per message, `chat_semantic_query` per search.
   - The model is `bge-m3` on Cloudflare Workers AI. Encrypted rooms, rooms with search off or AI features forbidden, and messages denying either are never sent to it.

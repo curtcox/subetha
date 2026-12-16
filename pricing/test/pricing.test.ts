@@ -101,6 +101,11 @@ describe("runtime helpers", () => {
       for (const m of Object.values(s.margin)) { expect(m, id).toBeGreaterThanOrEqual(0.15); expect(m, id).toBeLessThan(0.2); }
     }
   });
+  it("covers what billing a connection writes, at every tier", () => {
+    const s = committed.skus.connection_hour!;
+    expect(s.price_nanos.standard).toBe(3000);
+    for (const m of Object.values(s.margin)) expect(m).toBeGreaterThanOrEqual(0.15);
+  });
   it("accrues rent in nanos", () => expect(rentNanos(committed, "retention_message_day", 10)).toBe(1000));
   it("splits top-ups", () => {
     const { feeMicros, creditMicros } = topupSplit(committed, 20_000_000);
