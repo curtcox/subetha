@@ -82,9 +82,10 @@
 
 <script type="module">
   const $ = (id) => document.getElementById(id);
-  // Remember the form for this tab only.
+  // Remember the topic and base URL for this tab. The token is never stored: it is entered each time.
   try {
-    for (const k of ["token", "topic", "base"]) {
+    sessionStorage.removeItem("doorbell.token"); // stored by earlier versions
+    for (const k of ["topic", "base"]) {
       const v = sessionStorage.getItem(`doorbell.${k}`);
       if (v) $(k).value = v;
     }
@@ -97,7 +98,6 @@
     const topic = $("topic").value.trim();
     const base = $("base").value.trim() || "https://subetha.us";
     try {
-      sessionStorage.setItem("doorbell.token", token);
       sessionStorage.setItem("doorbell.topic", topic);
       sessionStorage.setItem("doorbell.base", base);
     } catch {}

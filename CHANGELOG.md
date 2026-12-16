@@ -4,6 +4,11 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **Margins count refunds and disputes.** The 15% floor now applies to the revenue kept after them (92% of the price, PRINCIPLES.md §4.2), for generated prices and for live prices outside the US.
+  - A volume discount stops at the floor. The `volume` tier rises 1.6% to 4.8% for US and international SMS and voice, MMS, inbound SMS and MMS, WhatsApp and hosted guarded-voice minutes. The `standard` and `bulk` prices don't change.
+  - `site_event` is 53 µ$ (was 49).
+  - SKUs above a 50% margin are listed in `pricing/generated/report.md` with the reason and the plan to lower them.
+- **Sample web app:** it no longer keeps the API token in `sessionStorage`.
 - **A dry run's price is the publish's charge.** `price_microdollars` (and `estimate_usd_micros`) now equals the `X-Cost-Micros` of the same publish.
   - Retention is no longer rounded up into the price; the topic's owner sees it as `retention_usd_nanos`.
   - Publishing to someone else's topic is quoted without the deliveries and transform its owner pays for.
@@ -17,7 +22,7 @@ All notable changes to SubEtha are tracked here.
   - **Removed:** Stripe Checkout, the webhook (`/v1/hooks/stripe`), auto-recharge (now tally's auto-allowance rule), the nightly Stripe reconciliation, the 4.5% + $0.35 top-up fee and the `balance.deposited` site event. A chargeback no longer trips the account's telephony circuit; disputes are handled in tally.
   - **Changed endpoints:** `POST /v1/billing/checkout` and `PATCH /v1/account` with `auto_recharge` answer `money_moved` (410) with `topup_url`. `GET /v1/account` drops `has_saved_card` and the `auto_recharge` fields. It adds `topup_url`, `dba_linked` and `pre_tally_balance_usd_micros`.
   - **Tiers and freezes:** volume tiers follow tally's `topups_12mo_microdollars`. A frozen account unfreezes once it has money again.
-  - **Pricing:** `site_event` is now 49 µ$: it counts the meter's row writes and still keeps the 15% margin. Every other SKU keeps 15% after tally's 0.21% settlement share.
+  - **Pricing:** `site_event` counts the meter's row writes. Every SKU keeps 15% after tally's 0.21% settlement share.
   - **Moving over:** each account's old balance is set aside once, for the operator to carry into tally as an opening entry. Old card payments keep their receipts.
   - **Deploying:** set the `TALLY_KEY` environment secret (`tly_subetha_…`).
   - Tests: relay `tally.test.ts` (with `test/fake-tally.ts`), e2e `payments.spec.ts` (with `mock-tally.mjs`), site `tools.test.ts`.

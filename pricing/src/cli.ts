@@ -12,7 +12,7 @@ try {
   const table = generatePrices(costs);
   mkdirSync(join(root, "generated"), { recursive: true });
   writeFileSync(join(root, "generated", "prices.json"), JSON.stringify(table, null, 2) + "\n");
-  writeFileSync(join(root, "generated", "report.md"), renderReport(table, fixed));
+  writeFileSync(join(root, "generated", "report.md"), renderReport(table, fixed, costs));
   console.log(`generated ${Object.keys(table.skus).length} SKUs × ${table.tiers.length} tiers`);
   const over = ceilingWarnings(table, costs);
   if (over.length) {

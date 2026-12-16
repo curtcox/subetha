@@ -205,16 +205,18 @@ From PLAN.md §15, keeping their numbers.
 One task per declared deviation's plan (AGENTS.md, "Deviations"). When a task is done, remove
 its deviation from AGENTS.md in the same commit.
 
-- [/] Apply `k` in the price generator and live international prices; reprice the SKUs and tiers under 15% ^apply-k needs:decide who:curt,claude
+- [x] Apply `k` in the price generator and live international prices; reprice the SKUs and tiers under 15% ^apply-k needs:decide who:curt,claude done:2026-12-15
   §4.2.1, §4.2.3. `pricing/src/generate.ts` measures `(p − cost)/p` without `k`; with k = 0.92, 12 SKU-tier pairs fall under 15%.
   - [x] Apply `k` in `generate.ts` and `livePriceMicros` who:claude done:2026-12-13
     Plumbed policy.kept_factor (k) through generatePrices, PriceTable, and livePriceMicros, enforcing (k*p - cost)/(k*p) >= min_margin; defaults to 1 until pricing/costs.yaml sets kept_factor: 0.92 and reprices the 12 failing SKU-tier pairs (^apply-k). Verified with pricing/test/pricing.test.ts (20/20).
   Reassigned with --force: Curt decided in session on 2026-12-15 and handed the work to Claude. Decision: kept_factor 0.92, raise only the failing prices, just to the 15% floor.
-- [/] Warn in CI above the 50% ceiling; list the SKUs over it with reasons, or lower them ^sku-ceiling needs:decide who:curt,claude
+  kept_factor 0.92 in costs.yaml; volume discounts stop at the floor (generated and live prices); site_event 53 µ$; exactly the 12 failing pairs changed. Deviation removed. Pricing tests 29/29, full pnpm test, e2e 50/50.
+- [x] Warn in CI above the 50% ceiling; list the SKUs over it with reasons, or lower them ^sku-ceiling needs:decide who:curt,claude done:2026-12-15
   §4.2.2. 100 of 147 SKU-tier pairs are above 50% on kept revenue.
   - [x] CI warning above the ceiling who:claude done:2026-12-13
     ceilingWarnings() in pricing/src/generate.ts + GitHub Actions ::warning:: annotation in pricing/src/cli.ts (run by CI pnpm pricing), supporting per-SKU ceiling_reason in costs.yaml
   Reassigned with --force: Curt decided in session on 2026-12-15 and handed the work to Claude. Decision: keep prices, list a reason and a plan for each SKU over the ceiling.
+  ceiling_reason with a plan on all 37 SKUs over 50%, listed in pricing/generated/report.md; no warnings left, and a test requires a reason. Deviation removed.
 - [x] Reserve device and endpoint rent in advance, or bill it from usage inside a hold ^rent-ahead who:claude done:2026-12-13
   §4.1.3. Rent is billed weekly in arrears (`workers/api/src/cron.ts` `meterRent`).
   per-period advance rent holds via Ledger.ensureReservation + AccountDO.{ensureRentHold,settleRentHold,releaseRentHold} in cron.ts and dba-rent.ts; settles exact days and releases unused holds, freezes unfunded accounts immediately; 59/59 rent/freeze tests pass; §4.1.3 deviation removed
@@ -241,9 +243,10 @@ its deviation from AGENTS.md in the same commit.
 - [x] Put Clerk behind a sign-in-provider adapter ^clerk-adapter who:claude done:2026-12-13
   §3.3.2. `clerk.ts`, `clerk-link.ts`.
   pluggable SignInProvider adapter (signin-provider.ts) with Clerk registered by default; auth, clerk-link, oauth, and webhooks use it; §3.3.2 deviation removed
-- [/] Decide whether setting up a topic transform counts as the explicit action ^transform-consent needs:decide who:curt,claude
+- [x] Decide whether setting up a topic transform counts as the explicit action ^transform-consent needs:decide who:curt,claude done:2026-12-15
   §11.4. If so, keep the deviation as permanent.
   Reassigned with --force: Curt decided in session on 2026-12-15 and handed the work to Claude. Decision: setup counts as the explicit action; permanent deviation, no behaviour change.
+  Setup counts as the explicit action; recorded in AGENTS.md as a permanent deviation.
 - [x] Clear cached volume totals when tally revokes top-up sharing ^tally-funded-sharing needs:ts who:claude done:2026-12-14
   Owner-approved recipient cache revocation implemented: successful omitted total clears cached volume and topic tier; outages retain prior tier and refunding restores sharing. Updated fake tally and pricing/privacy disclosures. Full workspace tests, including 630 API and 459 spec checks, and all type checks pass.
 - [x] Fail closed on cost outside telephony: reserve before thumbnails, refuse unmapped non-edge transports, and check balance before R2 attachment writes ^fail-closed-cost who:claude done:2026-12-14
@@ -255,8 +258,9 @@ its deviation from AGENTS.md in the same commit.
 - [x] Document §4.1.2 cost comparison for unmetered control-plane routes folded into SKU overhead and fix api_request description ^unmetered-control-plane who:claude done:2026-12-14
   Documented the §4.1.2 cost comparison (~0.3-1.3 µ$ marginal Worker/D1 cost vs ~14 µ$ AccountDO.charge metering) for low-volume control-plane, billing, export, ack, and discovery routes folded into SKU overhead in docs/pricing.md and pricing/costs.yaml; updated api_request description and regenerated pricing/generated/{prices.json,report.md}; removed §4.1.2 deviation from AGENTS.md. Verified: pnpm pricing, pricing tests (27/27), apps/site tests (35/35).
 - [ ] Cross-service 256t export composition manifest once the PRINCIPLES.md §14 schema is finalized ^export-bundle who:curt needs:decide
-- [/] Decide which URL-token protocols (?auth=, /feeds/:token, /hooks/:token, Azure ?code=) and samples/web token storage stay as compatibility deviations vs migrate ^url-secrets who:curt,claude needs:decide
+- [x] Decide which URL-token protocols (?auth=, /feeds/:token, /hooks/:token, Azure ?code=) and samples/web token storage stay as compatibility deviations vs migrate ^url-secrets who:curt,claude needs:decide done:2026-12-15
   Reassigned with --force: Curt decided in session on 2026-12-15 and handed the work to Claude. Decision: keep the URL tokens as permanent deviations; the sample web app stops storing its token.
+  URL tokens recorded in AGENTS.md as a permanent deviation; samples/web/index.html no longer stores the API token.
 - [x] Docs second pass: kit v1.0.8, docs_search, llms docs, reference links, Pages search, cross-site links (DBA ^sibling-docs-second) ^docs-second who:claude done:2026-12-15
   Kit v1.0.8 vendored; docs_search on /mcp (workers/api/src/mcp-docs.ts, read via ASSETS, cached per isolate, free, also before linking; example prompts wired, none yet); llms-docs.txt from node/llms.mjs, linked from llms.txt; docs/api.md and guarded-voice.md route tables replaced by ID links into /docs/api/operations.html; Pages search via <body data-docs-base> + public/docs-base.js; sibling manifests in apps/site/site-manifests/, dba:/hashbin:/cronly: ID links resolve and unknown ones fail the build. Tests: apps/site 46, workers/api 654 (test/mcp-docs.test.ts, test/docs-links.test.ts)
   Kit v1.0.10; docs/examples/ published (entries, pages, bundles in docs-index/examples/, search, llms-docs, MCP prompts): first example whoami-and-topic

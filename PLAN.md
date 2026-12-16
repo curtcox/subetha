@@ -105,7 +105,7 @@ production (`subetha.us`).
    AccountDO meters against tally's lease and settles in batches (`src/tally.ts`). Auto-recharge is
    tally's auto-allowance rule; no subscriptions. Until December 2026 this was Stripe Checkout here.
 2. **Price = cost × (1 + markup) + floor**, generated from `pricing/costs.yaml`; CI fails if any
-   SKU's margin drops below the floor.
+   SKU's margin on kept revenue (k = 0.92) drops below the floor. A tier's discount stops at it.
 3. **Reserve before act**, settle to actual cost; insufficient balance is a 402 with the shortfall.
 4. **State costs rent** (messages, attachments, devices, endpoints), billed weekly in arrears;
    at zero balance resources freeze, then are deleted after a grace period.

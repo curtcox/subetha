@@ -132,15 +132,14 @@ describe("live per-destination prices (rule 5)", () => {
 
 describe("margin ceiling warnings (PRINCIPLES.md §4.2.2)", () => {
   it("flags SKU-tier pairs above the 50% kept-revenue ceiling unless ceiling_reason is set", () => {
-    const warnings = ceilingWarnings(committed, costs);
-    expect(warnings.some((w) => w.sku === "publish" && w.tier === "standard")).toBe(true);
-    expect(warnings.some((w) => w.sku === "deliver_mcp" && w.tier === "standard")).toBe(true);
+    // Every SKU over the ceiling is listed with a reason and a plan.
+    expect(ceilingWarnings(committed, costs)).toEqual([]);
+    for (const s of Object.values(costs.skus)) if (s.ceiling_reason) expect(s.ceiling_reason).toMatch(/Plan: /);
 
-    const documented = clone();
-    documented.skus.publish!.ceiling_reason = "floor dominates micro-transaction cost";
-    const after = ceilingWarnings(committed, documented);
-    expect(after.some((w) => w.sku === "publish")).toBe(false);
-    expect(after.length).toBe(warnings.length - committed.tiers.length);
+    const undocumented = clone();
+    delete undocumented.skus.publish!.ceiling_reason;
+    const warnings = ceilingWarnings(committed, undocumented);
+    expect(warnings.map((w) => `${w.sku}@${w.tier}`)).toEqual(committed.tiers.map((t) => `publish@${t.id}`));
   });
 });
 
@@ -153,35 +152,32 @@ describe("kept revenue factor k (PRINCIPLES.md §4.2.1, §4.2.3)", () => {
     }
   });
 
-  it("enforces k on kept-revenue margins in generatePrices and livePriceMicros", () => {
-    const c = clone();
-    c.policy.kept_factor = 0.92;
-    try {
-      generatePrices(c);
-      expect.unreachable();
-    } catch (e) {
-      const violations = (e as PricingInvariantError).violations;
-      expect(violations.length).toBeGreaterThanOrEqual(12);
-      expect(violations.some((v) => v.startsWith("site_event@standard:"))).toBe(true);
-      expect(violations.some((v) => v.startsWith("deliver_sms_intl@volume:"))).toBe(true);
+  it("keeps the margin floor on kept revenue at every SKU and tier", () => {
+    expect(committed.kept_factor).toBe(0.92);
+    for (const [id, s] of Object.entries(committed.skus)) for (const t of committed.tiers) {
+      const kept = 0.92 * s.price_nanos[t.id]!;
+      expect((kept - s.cost_nanos) / kept, `${id}@${t.id}`).toBeGreaterThanOrEqual(0.15);
     }
+  });
 
-    // With markups raised enough to clear 15% on kept revenue (k = 0.92), generation succeeds
-    // and livePriceMicros enforces the same kept-revenue floor.
-    const repriced = clone();
-    repriced.policy.kept_factor = 0.92;
-    for (const s of Object.values(repriced.skus)) s.markup = Math.max(s.markup ?? repriced.policy.markup, 0.6);
-    const table = generatePrices(repriced);
-    expect(table.kept_factor).toBe(0.92);
-    const intl = table.skus.deliver_sms_intl!;
-    const p = livePriceMicros(table, "deliver_sms_intl", "twilio", 0.05, "volume")!;
-    expect(p).toBeGreaterThan(0);
-    const cost = (intl.cost_nanos - intl.components_nanos.twilio! + 0.05 * 1e9) / 1000;
-    expect((0.92 * p - cost) / (0.92 * p)).toBeGreaterThanOrEqual(table.min_margin);
+  it("stops a volume discount at the floor, without raising the undiscounted price", () => {
+    const sms = committed.skus.deliver_sms_us!;
+    expect(sms.price_nanos).toEqual({ standard: 16_602_000, bulk: expect.any(Number), volume: Math.ceil(sms.cost_nanos / (0.92 * 0.85) / 1000) * 1000 });
+    expect(sms.price_nanos.volume).toBeLessThan(sms.price_nanos.bulk!);
+    // A cost model whose standard price breaks the floor is still refused, not raised.
+    const c = clone();
+    c.skus.site_event!.floor_usd = 0.000008;
+    expect(() => generatePrices(c)).toThrow(/site_event@standard: margin/);
+  });
 
-    // A table whose live-priced SKU has thin volume markup is rejected by livePriceMicros under k = 0.92.
-    const thinTable: PriceTable = { ...committed, kept_factor: 0.92 };
-    expect(livePriceMicros(thinTable, "deliver_sms_intl", "twilio", 0.05, "volume")).toBeNull();
-    expect(livePriceMicros(thinTable, "deliver_sms_intl", "twilio", 0.05, "standard")).not.toBeNull();
+  it("prices live destinations at every tier, and rejects a thin undiscounted markup", () => {
+    const s = committed.skus.deliver_sms_intl!;
+    for (const usd of [0.003, 0.05, 0.49, 1.5]) for (const t of committed.tiers) {
+      const p = livePriceMicros(committed, "deliver_sms_intl", "twilio", usd, t.id)!;
+      const cost = (s.cost_nanos - s.components_nanos.twilio! + usd * 1e9) / 1000;
+      expect((0.92 * p - cost) / (0.92 * p), `${usd}@${t.id}`).toBeGreaterThanOrEqual(0.15);
+    }
+    const thin: PriceTable = { ...committed, skus: { ...committed.skus, deliver_sms_intl: { ...s, markup: 0.1 } } };
+    for (const t of committed.tiers) expect(livePriceMicros(thin, "deliver_sms_intl", "twilio", 0.05, t.id)).toBeNull();
   });
 });

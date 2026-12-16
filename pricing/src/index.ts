@@ -1,6 +1,6 @@
 // Runtime pricing helpers used by the relay. All money is integer micro-dollars (µ$) except
 // rent SKUs, which accrue in nano-dollars and are settled to µ$ by the metering cron.
-import type { PriceTable } from "./generate.ts";
+import { tierPriceNanos, type PriceTable } from "./generate.ts";
 export * from "./generate.ts";
 export * from "./reconcile.ts";
 export * from "./books.ts";
@@ -53,8 +53,8 @@ export function livePriceMicros(table: PriceTable, sku: SkuId, component: string
   if (!s || s.charge !== "action" || !(providerUsd > 0) || !Number.isFinite(providerUsd)) return null;
   const t = table.tiers.find((x) => x.id === tier) ?? table.tiers[0]!;
   const cost = s.cost_nanos - (s.components_nanos[component] ?? 0) + Math.ceil(Math.round(providerUsd * 1e12) / 1000);
-  const p = Math.ceil((cost * (1 + s.markup * t.markup_factor) + s.floor_nanos) / 1000) * 1000;
   const k = table.kept_factor ?? 1;
+  const p = tierPriceNanos({ cost, markup: s.markup, floor: s.floor_nanos, action: true }, t.markup_factor, table.min_margin, k);
   const kept = k * p;
   if (!(kept > cost) || (kept - cost) / kept < table.min_margin) return null;
   return p / 1000;

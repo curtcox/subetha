@@ -14,8 +14,13 @@ platform: Cloudflare Workers (Workers Paid)
 
 policy:
   markup: 1.0              # default: price ≈ cost × 2 before the floor
-  min_margin: 0.15         # (price − cost) / price must be ≥ this, at every tier
+  min_margin: 0.15         # (k·price − cost) / (k·price) must be ≥ this, at every tier
+  kept_factor: 0.92        # k: share of revenue kept after refunds and disputes (PRINCIPLES.md §4.2)
   currency: USD
+
+# A SKU whose margin on kept revenue is above 50% at any tier needs a `ceiling_reason`: why, and the
+# plan to bring it down (PRINCIPLES.md §4.2.2). CI warns about any without one; generated/report.md
+# lists them. The default markup alone stays under 50%; the floors are what push SKUs over it.
 
 # Volume tiers by cumulative top-ups in the last 12 months. A tier scales the markup down,
 # but never below what min_margin allows (PLAN §8, rule 7).
@@ -41,6 +46,7 @@ skus:
     charge: action
     components: { worker_request: 0.0000003, do_request: 0.00000015, do_duration: 0.0000002, analytics: 0.0000001, overhead: 0.00000075 }
     floor_usd: 0.000003
+    ceiling_reason: &fixed "Covers fixed costs: the flat floor (and rounding up to whole µ$) pays for subetha.us's monthly fixed costs (pricing/fixed-costs.yaml). Plan: cut the floor once tally's top-up fee recovers them (TASKS.md ^fixed-costs)."
   deliver_live:
     description: Deliver to a live WebSocket / SSE / JSON-stream / poll subscriber
     unit: delivery
@@ -48,6 +54,7 @@ skus:
     charge: action
     components: { do_duration: 0.0000001, egress_overhead: 0.0000002 }
     floor_usd: 0.0000005
+    ceiling_reason: *fixed
   deliver_push:
     description: Deliver via Web Push, APNs, or FCM
     unit: delivery
@@ -55,6 +62,7 @@ skus:
     charge: action
     components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000002, overhead: 0.0000003 }
     floor_usd: 0.000002
+    ceiling_reason: *fixed
   deliver_webhook:
     description: Deliver to an HMAC-signed webhook
     unit: delivery
@@ -62,6 +70,7 @@ skus:
     charge: action
     components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005 }
     floor_usd: 0.000005
+    ceiling_reason: *fixed
   deliver_slack:
     description: Post to a bound Slack channel
     unit: delivery
@@ -69,6 +78,7 @@ skus:
     charge: action
     components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005 }
     floor_usd: 0.000005
+    ceiling_reason: *fixed
   deliver_discord:
     description: Post to a Discord channel webhook
     unit: delivery
@@ -76,6 +86,7 @@ skus:
     charge: action
     components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005 }
     floor_usd: 0.000005
+    ceiling_reason: *fixed
   deliver_telegram:
     description: Send a Telegram message via the Bot API
     unit: delivery
@@ -83,12 +94,14 @@ skus:
     charge: action
     components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005 }
     floor_usd: 0.000005
+    ceiling_reason: *fixed
   inbound_telegram:
     description: Receive an inbound Telegram Bot webhook message
     unit: message
     charge: action
     components: { worker_request: 0.0000003, d1_read: 0.000001, cpu: 0.0000003, overhead: 0.0000005 }
     floor_usd: 0.000005
+    ceiling_reason: *fixed
   deliver_matrix:
     description: Send a message to a Matrix room (Client-Server API v3)
     unit: delivery
@@ -96,6 +109,7 @@ skus:
     charge: action
     components: { queue_ops: 0.0000012, worker_request: 0.0000003, cpu: 0.0000003, overhead: 0.0000005 }
     floor_usd: 0.000005
+    ceiling_reason: *fixed
   deliver_mqtt:
     description: Publish to an MQTT broker via the hosted MQTT gateway
     unit: delivery
@@ -103,6 +117,7 @@ skus:
     charge: action
     components: { container_time: 0.000005, queue_ops: 0.0000012, overhead: 0.000002 }
     floor_usd: 0.00001
+    ceiling_reason: &gateway "Cost bound not yet measured: the hosted gateway isn't deployed, so its container time is an estimate; the floor also helps cover fixed costs. Plan: measure it once deployed, reconcile it with the invoice (TASKS.md ^invoice-reconcile-live), then cut the floor."
   deliver_mcp:
     description: Deliver to an MCP agent inbox (wait_for_message / poll)
     unit: delivery
@@ -110,6 +125,7 @@ skus:
     charge: action
     components: { do_request: 0.00000015, do_duration: 0.0000002, overhead: 0.0000005 }
     floor_usd: 0.000005
+    ceiling_reason: *fixed
   deliver_email:
     description: Send one email to a verified address
     unit: email
@@ -117,12 +133,14 @@ skus:
     charge: action
     components: { provider: 0.0001, queue_ops: 0.0000012, overhead: 0.00002 }
     floor_usd: 0.0002
+    ceiling_reason: *fixed
   inbound_email:
     description: Receive one email at topic@in.subetha.us
     unit: email
     charge: action
     components: { email_worker: 0.000003, parse_cpu: 0.000003, overhead: 0.000004 }
     floor_usd: 0.00005
+    ceiling_reason: *fixed
   deliver_sms_us:
     description: Send one SMS segment to a verified US number
     unit: segment
@@ -203,6 +221,7 @@ skus:
     charge: action
     components: { container_time: 0.00001, queue_ops: 0.0000012, overhead: 0.000004 }
     floor_usd: 0.00002
+    ceiling_reason: *gateway
   deliver_meshtastic:
     description: Deliver over the hosted Meshtastic/LoRa gateway
     unit: delivery
@@ -210,6 +229,7 @@ skus:
     charge: action
     components: { container_time: 0.00001, queue_ops: 0.0000012, overhead: 0.000004 }
     floor_usd: 0.00002
+    ceiling_reason: *gateway
   deliver_topic:
     description: Forward a message to another of the owner's topics (a topic endpoint)
     unit: delivery
@@ -217,6 +237,7 @@ skus:
     charge: action
     components: { queue_ops: 0.0000012, worker_request: 0.0000003, do_request: 0.00000015, do_duration: 0.0000002, cpu: 0.0000003, overhead: 0.0000005 }
     floor_usd: 0.000005
+    ceiling_reason: *fixed
   # Low-volume control-plane, billing, export, ack, and discovery routes (/v1/account, /v1/tokens,
   # /v1/topics, /v1/endpoints, /v1/subscriptions, /v1/devices, /v1/traces, /v1/ack, DELETE /v1/keys,
   # /v1/push/credentials, /v1/ingest-sources, /v1/balance, /v1/ledger, /v1/usage, /v1/audit,
@@ -230,36 +251,42 @@ skus:
     charge: action
     components: { worker_request: 0.0000003, kv_read: 0.0000005, overhead: 0.0000002 }
     floor_usd: 0.000001
+    ceiling_reason: *fixed
   attachment_upload:
     description: Upload one attachment (≤ 15 MB) to R2
     unit: upload
     charge: action
     components: { r2_class_a: 0.0000045, worker_request: 0.0000003, overhead: 0.000002 }
     floor_usd: 0.000003
+    ceiling_reason: *fixed
   retention_message_day:
     description: Keep one message in store-and-forward for one day
     unit: message-day
     charge: rent
     components: { do_storage: 0.00000003, d1_storage: 0.00000001 }
     floor_usd: 0.00000002
+    ceiling_reason: *fixed
   attachment_mb_day:
     description: Store 1 MB of attachments for one day
     unit: MB-day
     charge: rent
     components: { r2_storage: 0.0000005, overhead: 0.0000001 }
     floor_usd: 0.0000004
+    ceiling_reason: *fixed
   device_day:
     description: Keep one enrolled device for one day
     unit: device-day
     charge: rent
     components: { d1_storage: 0.0000001, overhead: 0.0000004 }
     floor_usd: 0.000001
+    ceiling_reason: *fixed
   endpoint_day:
     description: Keep one verified paid endpoint (phone, email) for one day
     unit: endpoint-day
     charge: rent
     components: { d1_storage: 0.0000001, overhead: 0.000002 }
     floor_usd: 0.000005
+    ceiling_reason: *fixed
   # Connections opened by capped tokens or DBA credentials also count against those caps (DBA B11
   # J5): one counter update (~2.15 µ$) per 30 µ$ of their rent, ≤ 0.22 µ$ per connection-hour, which
   # the existing margin covers (3 µ$ price, ~1.22 µ$ worst cost) without a price change.
@@ -269,6 +296,7 @@ skus:
     charge: rent
     components: { do_duration: 0.0000005, overhead: 0.0000005 }
     floor_usd: 0.000001
+    ceiling_reason: *fixed
   site_event:
     description: One consented devicebasedauth.org site event (balance, freeze, unlink, failing endpoint) published to the owner's chosen topic
     unit: event
@@ -278,10 +306,10 @@ skus:
     # the consent read, signing and the in-process publish. Publishing itself is billed as publish.
     # tally_meter: since money moved to tally the account's charge also funds its pool from the
     # meter (the pool entry, its balance and ref rows, and the meter's state row: 4 writes). The
-    # floor keeps 15% after tally's 0.21% settlement share (tally PLAN §7).
+    # floor keeps 15% of kept revenue (k = 0.92), tally's 0.21% settlement share included (tally PLAN §7).
     markup: 0
     components: { dba_event_token: 0.00002, dba_event_receipt: 0.00001, queue_ops: 0.0000024, worker_request: 0.0000006, do_request: 0.0000006, d1_read: 0.000001, cpu: 0.0000004, overhead: 0.000002, tally_meter: 0.000004 }
-    floor_usd: 0.000008
+    floor_usd: 0.000012
   # A topic's model transform (devicebasedauth.org B17 VX10, workers/api/src/transforms.ts). The
   # model and DBA's broker fee are paid by the owner's own devicebasedauth.org account and provider
   # link, never by subetha; this covers subetha's side: the second TopicDO call, the D1 read of the
@@ -293,6 +321,7 @@ skus:
     charge: action
     components: { do_request: 0.00000015, d1_read: 0.000001, kv_read: 0.0000005, cpu: 0.0000008, worker_request: 0.0000003, overhead: 0.000002 }
     floor_usd: 0.000002
+    ceiling_reason: *fixed
   # Answering a question from a topic's recent messages (POST /v1/ask, workers/api/src/topic-ask.ts)
   # on the topic's transform credential; the model and DBA's broker fee are on the owner's own link.
   # Covers subetha's side: the D1 read of the sealed key, the status-list check, building the data
@@ -304,6 +333,7 @@ skus:
     charge: action
     components: { d1_read: 0.000001, kv_read: 0.0000005, cpu: 0.0000015, worker_request: 0.0000003, overhead: 0.000002 }
     floor_usd: 0.000002
+    ceiling_reason: *fixed
   # Setting up, finishing, renewing or removing a topic transform's devicebasedauth.org credential:
   # one P-256 key or proof, one issuer call, a D1 write and an audit row.
   # An `as_me` delivery (workers/api/src/as-me.ts): on top of deliver_webhook, a D1 read of the
@@ -314,12 +344,14 @@ skus:
     charge: action
     components: { d1_read: 0.000001, do_request: 0.00000015, cpu: 0.000002, overhead: 0.000001 }
     floor_usd: 0.000005
+    ceiling_reason: *fixed
   transform_setup:
     description: One step of a topic transform's credential lifecycle (start, finish, renew, remove)
     unit: request
     charge: action
     components: { d1_write: 0.000002, d1_read: 0.000001, do_request: 0.00000015, cpu: 0.000001, worker_request: 0.0000003, overhead: 0.000003 }
     floor_usd: 0.000005
+    ceiling_reason: *fixed
   # P2PMFA guarded-line two-way voice bridge (docs/guarded-voice.md, docs/p2pmfa-dependencies.md).
   # Feature-gated off in hosted environments until the consent/legal policy is reviewed.
   guarded_voice_bridge_minute:
@@ -328,6 +360,7 @@ skus:
     charge: action
     components: { worker_request: 0.00001, d1_write: 0.00002, do_request: 0.000005, overhead: 0.0005 }
     floor_usd: 0.001
+    ceiling_reason: &guarded "Cost bound not yet measured: the guarded line is off in hosted environments, so its cost is an estimate. Plan: measure it in the live check, then cut the floor."
   guarded_voice_hosted_minute:
     description: One minute of guarded-line two-way voice bridge on operator Twilio (two US legs, conference, TTS, orchestration)
     unit: minute
@@ -341,6 +374,7 @@ skus:
     charge: action
     components: { d1_read: 0.000001, d1_write: 0.000002, do_request: 0.00000015, cpu: 0.000001, worker_request: 0.0000003, overhead: 0.000002 }
     floor_usd: 0.000005
+    ceiling_reason: *guarded
 
   # ---- Chat (spec/chat.md, CHAT_PLAN.md). Every chat event is also an ordinary publish (and its
   # deliveries); these SKUs cover what chat adds. Extra Cloudflare list prices: DO SQLite rows
@@ -352,36 +386,42 @@ skus:
     charge: action
     components: { do_rows_written: 0.000004, do_rows_read: 0.00000001, cpu: 0.0000002, overhead: 0.0000005 }
     floor_usd: 0.000003
+    ceiling_reason: *fixed
   chat_archive_mb_day:
     description: Keep 1 MB of chat history in the archive (beyond the topic's retention) for one day
     unit: MB-day
     charge: rent
     components: { r2_storage: 0.0000005, r2_class_a: 0.0000002, overhead: 0.0000001 }
     floor_usd: 0.0000004
+    ceiling_reason: *fixed
   chat_history_page:
     description: Read one page (up to 100 messages) of chat history from the archive
     unit: page
     charge: action
     components: { r2_class_b: 0.00000036, worker_request: 0.0000003, cpu: 0.0000002, overhead: 0.0000005 }
     floor_usd: 0.000001
+    ceiling_reason: *fixed
   chat_search_index:
     description: Index one chat message for workspace search (and remove it on delete)
     unit: message
     charge: action
     components: { do_rows_written: 0.000012, cpu: 0.0000003, overhead: 0.0000005 }
     floor_usd: 0.000003
+    ceiling_reason: *fixed
   chat_search_mb_day:
     description: Keep 1 MB of workspace search index for one day
     unit: MB-day
     charge: rent
     components: { do_storage: 0.0000066, overhead: 0.000001 }
     floor_usd: 0.000002
+    ceiling_reason: *fixed
   chat_search_query:
     description: Run one workspace search
     unit: query
     charge: action
     components: { worker_request: 0.0000003, do_request: 0.00000015, do_rows_read: 0.000001, cpu: 0.000002, overhead: 0.000001 }
     floor_usd: 0.000003
+    ceiling_reason: *fixed
   chat_thumbnail:
     description: Make one image thumbnail (Cloudflare Images transformation) for a chat attachment
     unit: image
@@ -394,9 +434,11 @@ skus:
     charge: action
     components: { worker_request: 0.0000003, subrequest_cpu: 0.000005, kv_write: 0.000005, overhead: 0.000002 }
     floor_usd: 0.000005
+    ceiling_reason: *fixed
   scheduled_publish:
     description: Hold one message for delayed delivery (reminders, scheduled messages) and fire it
     unit: message
     charge: action
     components: { do_request: 0.0000003, do_rows_written: 0.000003, overhead: 0.000001 }
     floor_usd: 0.000003
+    ceiling_reason: *fixed

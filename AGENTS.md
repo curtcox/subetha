@@ -47,24 +47,12 @@ when it is fixed.
   links to per-workspace `/v1/chat/:ws/export`), but does not produce or reference a cross-service
   256t composition manifest. Plan: add 256t export-bundle support once the ecosystem schema in
   `PRINCIPLES.md §14` is finalized. Task: `^export-bundle`.
-- **§5.7, §10.5** Bearer or capability tokens appear in URLs for protocol compatibility: `?auth=`
-  (`workers/api/src/auth.ts`, `sdk/js/src/client.ts` WebSocket URLs, `apps/chat/src/store.ts` iCal
-  feed URL), `/v1/chat/:ws/feeds/:token/:format` (also in `<link rel="self">`) and
-  `/v1/chat/:ws/hooks/:token` (`workers/api/src/chat/integrations.ts`), and Azure `?code=`
-  (`workers/api/src/ingest-azure.ts`); in addition, `samples/web/index.html` stores an API token in
-  `sessionStorage` on the sample app origin instead of using the DBA frame. Plan: owner to decide
-  which compatibility URL-token surfaces stay as permanent deviations vs migrate to header/frame
-  auth. Task: `^url-secrets`.
-- **§4.2.1, §4.2.3** The generator measures margin as `(p − cost)/p` without `k`
-  (`pricing/src/generate.ts`), so the CI floor passes prices that fail on kept revenue. With
-  k = 0.92, 12 SKU-tier pairs fall under 15%: `site_event` is 9.1% at every tier, and US/international
-  SMS, MMS, voice, WhatsApp and `guarded_voice_hosted_minute` fall to 10.9–13.7% at the volume tier.
-  Live international prices (`livePriceMicros`) use the same check. Plan: apply `k` in both, and
-  reprice the failing SKUs and tiers. Task: `^apply-k`.
-- **§4.2.2** On kept revenue, 100 of 147 SKU-tier pairs are above 50% (for example `deliver_mcp` at
-  about 87% and `publish` at about 73%). None is listed with a reason, and CI does not warn above the
-  ceiling. Plan: add a CI warning and a list of SKUs over the ceiling with reasons, and lower markups
-  or `floor_usd` additions. Task: `^sku-ceiling`.
+- **§5.7, §10.5** (permanent, approved by the owner on 2026-12-15) Bearer or capability tokens appear
+  in URLs where the other side can't send a header: `?auth=` (`workers/api/src/auth.ts`,
+  `sdk/js/src/client.ts` WebSocket URLs, `apps/chat/src/store.ts` iCal feed URL),
+  `/v1/chat/:ws/feeds/:token/:format` (also in `<link rel="self">`) and `/v1/chat/:ws/hooks/:token`
+  (`workers/api/src/chat/integrations.ts`), and Azure `?code=` (`workers/api/src/ingest-azure.ts`).
+  They serve ntfy clients, browser WebSockets, feed readers and webhook senders. Don't add others.
 - **§4.3.1, §4.3.3, §4.3.4, §4.3.5** There is no loss budget and no Cloudflare spending cap or
   billing alert; circuit breakers cover telephony only. There is also no reserve target, no
   published books and no review log. Plan: state the budget, document caps and alerts, and add a
@@ -75,10 +63,9 @@ when it is fixed.
 - **§4.2.2a** Since the move to tally there is no top-up fee, and the $55.65 of monthly fixed costs
   (`pricing/fixed-costs.yaml`) are covered by SKU margins (`pricing/src/generate.ts`). Plan: recover
   them through tally's top-up fee once it exists, and take them out of the per-action margin. Task: `^fixed-costs`.
-- **§11.4** Topic transforms (summarize, translate, classify) apply model output to every message
-  once they are set up, and `classify` can raise priority, which can trigger paid escalation. Plan:
-  owner to decide whether setup counts as the explicit action; if so, keep this entry as a
-  permanent deviation. Task: `^transform-consent`.
+- **§11.4** (permanent, approved by the owner on 2026-12-15) Topic transforms (summarize, translate,
+  classify) apply model output to every message once they are set up, and `classify` can raise
+  priority, which can trigger paid escalation. Setting a transform up counts as the explicit action.
 
 All rules in `PRINCIPLES.md` have been audited as of 2026-12-14 (§11.2 and §11.3 verified
 conforming: zero AI provider keys stored; DBA broker credentials sealed with AES-256-GCM; all model

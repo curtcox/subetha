@@ -18,14 +18,17 @@ and are free.
    can't cover the reservation, the request fails with **HTTP 402** and nothing happens.
 3. **Every SKU has a positive margin**, at every volume tier. Prices are generated from measured
    costs in [`pricing/costs.yaml`](https://github.com/curtcox/subetha/blob/main/pricing/costs.yaml),
-   and CI fails if any margin drops below 15%. The live table is at `GET /v1/prices`.
+   and CI fails if any margin drops below 15% of the revenue kept after refunds and disputes (92%
+   of the price). SKUs above 50% are listed with the reason and the plan to lower them in the
+   [pricing report](https://github.com/curtcox/subetha/blob/main/pricing/generated/report.md). The
+   live table is at `GET /v1/prices`.
 4. **State costs rent.** Retained messages, attachments, enrolled devices, verified endpoints, and
    open connections are metered by time.
 5. **Live prices where providers' prices vary.** SMS and voice outside the US are priced per
    country every day from Twilio's current prices (`GET /v1/prices/destinations`); a destination
    without a current price is rejected. See [Transports](transports.md#numbers-outside-the-us).
 6. **Volume tiers** lower prices as trailing-12-month top-ups grow (`standard`, `bulk` from $500,
-   `volume` from $5,000), without ever crossing the margin floor. tally reports the paying
+   `volume` from $5,000), without ever crossing the margin floor: a discount stops there. tally reports the paying
    identity's top-ups while the subetha allowance is funded; subetha.us refreshes the tier when you
    open the console and nightly. Once tally reports the allowance is empty, the cached total is
    cleared and the standard tier applies. Temporary tally outages keep the cached tier.
