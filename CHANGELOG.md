@@ -4,6 +4,11 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **Topic forwarding: one cost cap, and dry runs that see the whole chain** ([ROUTING_PLAN.md](ROUTING_PLAN.md) R14 to R16).
+  - `max_cost_usd_micros` now bounds the deliveries of every topic a message is forwarded to, together. It used to apply to each topic separately.
+  - A dry run on a topic that forwards lists each target's plan in `forwards` and includes its cost in the price. Each target planned costs one API request.
+  - Dead letters held back by `dead_letter_per_hour` are counted in one event when the hour ends, tagged `suppressed`, rather than waiting for the next failure.
+  - Tests: relay `forwarding.test.ts`, `dead-letter.test.ts`.
 - **Margins count refunds and disputes.** The 15% floor now applies to the revenue kept after them (92% of the price, PRINCIPLES.md §4.2), for generated prices and for live prices outside the US.
   - A volume discount stops at the floor. The `volume` tier rises 1.6% to 4.8% for US and international SMS and voice, MMS, inbound SMS and MMS, WhatsApp and hosted guarded-voice minutes. The `standard` and `bulk` prices don't change.
   - `site_event` is 53 µ$ (was 49).

@@ -1,10 +1,8 @@
 // Topic forwarding (ROUTING_PLAN.md §4): a `topic` endpoint's address is another topic of the same
 // account, and a delivery publishes the message there unchanged.
 import { topicStub } from "../durable/topic.ts";
+import { MAX_FORWARD_DEPTH } from "../model.ts";
 import { loadEndpoint, PermanentError, registerSender } from "./senders.ts";
-
-/** A message goes through at most this many forwards; the next one is refused. */
-export const MAX_FORWARD_DEPTH = 4;
 
 /** Errors from the target topic worth retrying; anything else is permanent (and dead-letters). */
 const RETRYABLE = new Set(["rate_limited", "internal", "provider_unavailable"]);
@@ -18,7 +16,7 @@ registerSender("topic", async (job, env) => {
     caller: { accountId: ep.account_id, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null },
     autoCreateOwner: null, idempotencyKey: null, bodyHash: "", dryRun: false,
     route: job.fwd?.route ?? { mode: job.mode ?? "any", maxCost: null, deny: [], allow: null },
-    forward: { from: job.topic, depth },
+    forward: { from: job.topic, depth, ...(job.fwd?.chain ? { chain: job.fwd.chain } : {}) },
   });
   if (!r.ok) {
     const msg = `${ep.address}: ${r.error.code}${r.error.message && r.error.message !== r.error.code ? ` (${r.error.message})` : ""}`;

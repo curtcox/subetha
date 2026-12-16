@@ -42,6 +42,7 @@ export const OUTPUT_SCHEMAS: Record<string, Schema> = {
     dry_run: { type: "boolean", const: true }, operation: D("What was quoted"), price_microdollars: I("What the publish would charge you, in micro-dollars"),
     retention_usd_nanos: D("On your own topics: the storage rent you would also pay, in nano-dollars"),
     plan: { description: "Which transports would deliver it, and their costs" },
+    forwards: { description: "The plans of your other topics this one forwards to, whose costs are in the price" },
   }, ["dry_run", "price_microdollars"]),
 
   chat_list_channels: obj("Without a workspace: your workspaces. With one: its channels and your DMs", {

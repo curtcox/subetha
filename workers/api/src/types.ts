@@ -176,6 +176,24 @@ export interface Caller {
   chatLinks?: Record<string, string> | null;
 }
 
+/**
+ * Where a forwarded message's `max_cost_usd_micros` is kept (ROUTING_PLAN.md [R14]): the topic it
+ * was first published to. Each topic it is forwarded to claims its deliveries' cost there.
+ */
+export interface ChainBudget { topic: string }
+
+/** A dry run's plan for one topic the message would be forwarded to. */
+export interface ForwardPlan {
+  topic: string;
+  /** Forwards so far when it arrives there. */
+  depth: number;
+  cost_micros: number;
+  plan: PlannedDelivery[];
+  retention_nanos?: number;
+  /** Why nothing would be delivered there (the topic is paused or gone). */
+  error?: string;
+}
+
 export interface PublishInput {
   envelope: Envelope;
   caller: Caller;
@@ -212,7 +230,7 @@ export interface PublishInput {
    * A forward from another of the owner's topics (relay-internal, ROUTING_PLAN.md §4): the
    * envelope is stored as is, the transform doesn't run, and `depth` counts forwards so far.
    */
-  forward?: { from: string; depth: number };
+  forward?: { from: string; depth: number; chain?: ChainBudget };
   /** Size of an attachment uploaded with this publish (charged upload + retention to the publisher). */
   attachmentBytes?: number;
   /** How many files those bytes are (chat posts carry up to 10); each is one attachment_upload. */
@@ -254,6 +272,10 @@ export interface PublishResult {
   needs_transform?: TransformSummary & { owner: string; tier: string };
   /** Dry runs by the topic's owner: the retention rent they also pay, in nano-dollars (not in `cost_micros`). */
   retention_nanos?: number;
+  /** Dry runs by the topic's owner: the plans of the topics this would be forwarded to (their cost is in `cost_micros`). */
+  forwards?: ForwardPlan[];
+  /** There were more forwards than a dry run follows (MAX_DRY_RUN_FORWARDS), so `cost_micros` leaves some out. */
+  forwards_truncated?: boolean;
 }
 
 export interface DeliveryJob {
@@ -273,6 +295,6 @@ export interface DeliveryJob {
   mode?: RouteMode;
   /** The message is a dead-letter event: a failure here is not dead-lettered again. */
   dl?: boolean;
-  /** Topic forwards only: forwards the message has been through, and the route it travels with. */
-  fwd?: { depth: number; route: PublishInput["route"] };
+  /** Topic forwards only: forwards the message has been through, the route it travels with, and its chain's cost budget. */
+  fwd?: { depth: number; route: PublishInput["route"]; chain?: ChainBudget };
 }

@@ -421,8 +421,12 @@ ordinary subscription, so `filter`, `min_priority`, pausing and `after_s` all ap
   an encrypted one stays sealed. The target's model transform doesn't run on forwarded messages.
 - **Policy.** The source topic decides whether to forward; the target's own policy and
   subscriptions decide where the message goes from there. The publisher's `route` (mode, `deny`,
-  `allow`, `max_cost_usd_micros`) travels with it, and the cost cap applies to each topic
-  separately, not to the chain.
+  `allow`, `max_cost_usd_micros`) travels with it, and the cost cap covers the
+  whole chain: each topic the message reaches spends from what the ones before it left, and paid
+  steps that no longer fit are dropped with the reason `max cost`. The first topic's trace shows
+  each topic's share in `chain`.
+- **Dry runs.** A dry run on the source lists the topics the message would reach in `forwards`,
+  each with its own `plan`, and includes their cost in the price.
 - **Loops.** A forward that reaches a topic already holding the message is a duplicate and goes no
   further, so `A → B → A` stops at `A`. A message is forwarded at most 4 times; the fifth forward
   fails.

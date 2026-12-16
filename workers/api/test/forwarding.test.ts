@@ -152,4 +152,92 @@ describe("topic forwarding", () => {
     expect(dry.plan).toContainEqual(expect.objectContaining({ subscriber: t.sub.id, transport: "topic", sku: "deliver_topic" }));
     expect(dry.plan.find((d) => d.transport === "topic")!.cost_micros).toBeGreaterThan(0);
   });
+
+  /** src forwards to two topics, each with one webhook; returns the price of a forward and a webhook. */
+  async function tree(handle: string) {
+    const a = await bootstrap(handle, 5);
+    const names = ["src", "left", "right"].map((n) => `@${handle}/${n}`) as [string, string, string];
+    for (const n of names) await publish(n, "init", auth(a.token));
+    const subscribe = async (topic: string, endpoint: Record<string, unknown>) => {
+      const ep = await json<{ id: string }>(await post(a.token, "/v1/endpoints", endpoint));
+      expect((await post(a.token, "/v1/subscriptions", { topic, endpoint_id: ep.id })).status).toBe(201);
+      return ep.id;
+    };
+    const dry = (max?: number) => publish(names[0], "x", auth(a.token, { "X-Dry-Run": "1", ...(max === undefined ? {} : { "X-Max-Cost": String(max / 1e6) }) }));
+    const eps = [await subscribe(names[0], { kind: "topic", address: names[1] }), await subscribe(names[0], { kind: "topic", address: names[2] })];
+    for (const n of names.slice(1)) await subscribe(n, { kind: "webhook", address: `https://hooks.example.com/${handle}` });
+    return { a, names, dry, eps, subscribe };
+  }
+  interface Quote { price_microdollars: number; plan: { cost_micros: number; transport: string }[]; forwards?: { topic: string; depth: number; cost_micros: number; retention_usd_nanos?: number; plan: { transport: string; cost_micros: number }[]; error?: string }[]; forwards_truncated?: boolean }
+
+  it("includes the forwarded-to topics in a dry run, each once", async () => {
+    const t = await tree("fwdry");
+    // A loop back to the source, and a second way into the same topic, add nothing.
+    await t.subscribe(t.names[1], { kind: "topic", address: t.names[0] });
+    await t.subscribe(t.names[1], { kind: "topic", address: t.names[2] });
+    const q = await json<Quote>(await t.dry());
+    expect(q.forwards?.map((f) => [f.topic, f.depth])).toEqual([[t.names[1], 1], [t.names[2], 1]]);
+    expect(q.forwards!.map((f) => f.plan.filter((d) => d.transport === "webhook").length)).toEqual([1, 1]);
+    expect(q.forwards![0]!.retention_usd_nanos).toBeGreaterThan(0);
+    const own = q.plan.reduce((n, d) => n + d.cost_micros, 0);
+    const below = q.forwards!.reduce((n, f) => n + f.cost_micros, 0);
+    expect(below).toBe(q.forwards!.flatMap((f) => f.plan).reduce((n, d) => n + d.cost_micros, 0));
+    expect(q.price_microdollars).toBeGreaterThan(own + below);
+    expect(q.forwards_truncated).toBeUndefined();
+    // Nothing was published anywhere.
+    for (const n of t.names) expect(await pollAll(t.a.token, n)).toHaveLength(1);
+  });
+
+  it("names a paused target in a dry run", async () => {
+    const t = await tree("fwdrypause");
+    expect((await SELF.fetch(`${BASE}/v1/topics/${t.names[1]}`, { method: "PUT", headers: auth(t.a.token), body: JSON.stringify({ policy: { paused: true } }) })).status).toBe(200);
+    const q = await json<Quote>(await t.dry());
+    expect(q.forwards).toContainEqual(expect.objectContaining({ topic: t.names[1], cost_micros: 0, plan: [], error: "topic_paused" }));
+    expect(q.forwards!.find((f) => f.topic === t.names[2])!.plan).toHaveLength(1);
+  });
+
+  it("caps the whole chain with the message's max cost", async () => {
+    const t = await tree("fwcap");
+    const full = await json<Quote>(await t.dry());
+    const own = full.plan.reduce((n, d) => n + d.cost_micros, 0);
+    const hook = full.forwards![0]!.plan[0]!.cost_micros;
+    const steps = (q: Quote) => q.forwards!.flatMap((f) => f.plan).length;
+    expect(steps(await json<Quote>(await t.dry(own + 2 * hook)))).toBe(2);
+    expect(steps(await json<Quote>(await t.dry(own + 2 * hook - 1)))).toBe(1);
+
+    // The publish itself: room for one webhook, so whichever forward runs second drops its own.
+    const max = own + 2 * hook - 1;
+    const m = await json<Record<string, unknown> & { id: string }>(await publish(t.names[0], "real", auth(t.a.token, { "X-Max-Cost": String(max / 1e6) })));
+    type Chain = { chain?: { max_cost_micros: number; claims: Record<string, number> }; dropped?: { reason: string }[]; plan: { transport: string }[] };
+    const tr = (n: string) => trace(t.a.token, n, m.id) as unknown as Promise<Chain>;
+    expect((await tr(t.names[0])).chain).toMatchObject({ max_cost_micros: max });
+    const route = { mode: "any" as const, maxCost: max, deny: [], allow: null };
+    const run = async (i: number) => processJob({
+      topic: t.names[0], owner: t.a.account_id, message: m as DeliveryJob["message"], sub: { id: (await subOf(t, t.eps[i]!)), transport: "topic", endpoint: t.eps[i]! },
+      reservation: { ref: await reserve(E, t.a.account_id, 5000), micros: 5000 }, attempt: 0, fwd: { depth: 0, route, chain: { topic: t.names[0] } },
+    }, E);
+    expect(await run(0)).toBe("delivered");
+    expect(await run(1)).toBe("delivered");
+    const [l, r] = [await tr(t.names[1]), await tr(t.names[2])];
+    expect(l.plan.length + r.plan.length).toBe(1);
+    expect([...(l.dropped ?? []), ...(r.dropped ?? [])]).toContainEqual(expect.objectContaining({ reason: "max cost" }));
+    const claims = Object.values((await tr(t.names[0])).chain!.claims);
+    expect(claims.reduce((n, v) => n + v, 0)).toBe(own + hook);
+  });
+
+  const subOf = async (t: { a: { token: string } }, endpoint: string) => {
+    const r = await json<{ subscriptions: { id: string; endpoint_id: string }[] }>(await SELF.fetch(`${BASE}/v1/subscriptions`, { headers: auth(t.a.token) }));
+    return r.subscriptions.find((s) => s.endpoint_id === endpoint)!.id;
+  };
+
+  it("drops paid steps when the chain's budget is gone with its trace", async () => {
+    const t = await setup("fwnotrace");
+    const route = { mode: "any" as const, maxCost: 1_000_000, deny: [], allow: null };
+    const ep = await json<{ id: string }>(await post(t.a.token, "/v1/endpoints", { kind: "webhook", address: "https://hooks.example.com/fwnotrace" }));
+    await post(t.a.token, "/v1/subscriptions", { topic: t.dst, endpoint_id: ep.id });
+    expect(await processJob(await t.job({ fwd: { depth: 0, route, chain: { topic: "@fwnotrace/nothing" } } }), E)).toBe("delivered");
+    const dt = (await trace(t.a.token, t.dst, t.msg.id)) as unknown as { plan: unknown[]; dropped: { reason: string }[] };
+    expect(dt.plan).toHaveLength(0);
+    expect(dt.dropped).toContainEqual(expect.objectContaining({ reason: "max cost" }));
+  });
 });

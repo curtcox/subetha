@@ -397,10 +397,10 @@ function deadLetterBody(m) {
   if (m.enc || !m.tags?.includes("dead-letter") || m.content_type !== "application/json") return null;
   try {
     const b = JSON.parse(m.message);
-    return b && typeof b.topic === "string" && typeof b.id === "string" ? b : null;
+    return b && typeof b.topic === "string" && (typeof b.id === "string" || b.reason === "suppressed") ? b : null;
   } catch { return null; }
 }
-const DEAD_REASON = { failed: "failed for good", not_sent: "couldn't be sent", unacknowledged: "escalation ran out with no acknowledgement" };
+const DEAD_REASON = { failed: "failed for good", not_sent: "couldn't be sent", unacknowledged: "escalation ran out with no acknowledgement", suppressed: "held back by the hourly cap" };
 function deadLetterHtml(m, b) {
   const small = (attrs, label) => `<button type="button" class="secondary" style="padding:1px 6px;font-size:12px" ${attrs}>${esc(label)}</button>`;
   const facts = [
@@ -408,14 +408,14 @@ function deadLetterHtml(m, b) {
     b.subscription ? `subscription <code>${esc(b.subscription)}</code>` : "",
     b.attempts !== undefined ? `${esc(b.attempts)} attempt${b.attempts === 1 ? "" : "s"}` : "",
     b.steps !== undefined ? `${esc(b.delivered ?? 0)} of ${esc(b.steps)} steps reached someone` : "",
-    b.suppressed ? `<span class="bad">${esc(b.suppressed)} more suppressed by the hourly cap</span>` : "",
+    b.suppressed && b.id ? `<span class="bad">${esc(b.suppressed)} more suppressed by the hourly cap</span>` : "",
   ].filter(Boolean).join(" · ");
   const buttons = [
-    small(`data-original-topic="${esc(b.topic)}" data-original-id="${esc(b.id)}"`, "Trace original"),
-    b.subscription ? small(`data-redeliver-topic="${esc(b.topic)}" data-redeliver-id="${esc(b.id)}" data-redeliver-sub="${esc(b.subscription)}"`, "Redeliver") : "",
+    b.id ? small(`data-original-topic="${esc(b.topic)}" data-original-id="${esc(b.id)}"`, "Trace original") : "",
+    b.id && b.subscription ? small(`data-redeliver-topic="${esc(b.topic)}" data-redeliver-id="${esc(b.id)}" data-redeliver-sub="${esc(b.subscription)}"`, "Redeliver") : "",
   ].join(" ");
   return `<b>${esc(m.title ?? "Dead letter")}</b> <span class="bad">${esc(DEAD_REASON[b.reason] ?? b.reason ?? "")}</span><br>`
-    + `<code>${esc(b.topic)}</code> message <code>${esc(b.id)}</code>${facts ? ` · ${facts}` : ""}`
+    + `<code>${esc(b.topic)}</code>${b.id ? ` message <code>${esc(b.id)}</code>` : ""}${facts ? ` · ${facts}` : ""}`
     + `${b.error ? `<br><span class="muted">${esc(b.error)}</span>` : ""}<br>${buttons}`;
 }
 

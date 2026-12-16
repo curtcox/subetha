@@ -6,14 +6,14 @@ import { ulid, verifyEnvelope, type Envelope, type Transport } from "@subetha/sd
 import { actionPriceMicros, rentNanos, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { asResult, rpcError, type RpcResult } from "../errors.ts";
-import { planDeliveries, tagsMatch, transportAllowed } from "../routing.ts";
+import { planDeliveries, tagsMatch, transportAllowed, type Plan } from "../routing.ts";
 import { mmsMedia, smsBody, smsSegments, voiceMinutes } from "../delivery/twilio.ts";
 import { renderText } from "../delivery/senders.ts";
 import { DEST_PRICES_KEY, destUnitPrice, type DestinationPrices } from "../delivery/destinations.ts";
-import type { Caller, DeliveryJob, Env, PublishInput, PublishResult, QueuedSubscription, SubscriptionFilter, TopicMeta, TransformSummary } from "../types.ts";
+import type { Caller, DeliveryJob, Env, ForwardPlan, PublishInput, PublishResult, QueuedSubscription, SubscriptionFilter, TopicMeta, TransformSummary } from "../types.ts";
 import { accountStub } from "./account.ts";
 import { chatWho } from "../member.ts";
-import { DEFAULT_DEAD_LETTER_PER_HOUR, type DeadLetterReason, type PlannedDelivery } from "../model.ts";
+import { DEFAULT_DEAD_LETTER_PER_HOUR, MAX_DRY_RUN_FORWARDS, MAX_FORWARD_DEPTH, type DeadLetterReason, type PlannedDelivery } from "../model.ts";
 import { emitMetric, estimatedCostMicros } from "../telemetry.ts";
 import { applyChatEvent, archivedRow, CHAT_SCHEMA, CHAT_TABLES, chatMessage, CONTENT_KINDS, DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT, prepareChatEvent, type ChatRow } from "./topic-chat.ts";
 import { exportPage, RoomArchive, roomHistory, roomMessage } from "./topic-archive.ts";
@@ -36,6 +36,8 @@ const LIVE_TRANSPORTS = new Set(["ws", "sse", "poll"]);
 
 interface TraceRecord {
   plan?: PlannedDelivery[];
+  /** A message with a cost cap: the cap, and what each topic's deliveries have claimed of it ([R14]). */
+  chain?: { max_cost_micros: number; claims: Record<string, number> };
   events?: { sub?: string; transport?: string; result?: string; [k: string]: unknown }[];
   [k: string]: unknown;
 }
@@ -95,6 +97,11 @@ export interface DeadLetterInfo {
   steps?: number;
   delivered?: number;
 }
+/**
+ * A subscription's dead letters this hour, and how many the cap held back. `held`: the hourly count
+ * couldn't be sent, so it waits for the next dead letter.
+ */
+interface DeadLetterCount { hour: number; n: number; suppressed: number; held?: boolean; sub?: string; endpoint?: string; transport?: Transport }
 const RENT_FLUSH_MICROS = 30;
 const KEEPALIVE_MS = 45_000;
 const MAX_BACKLOG = 1000;
@@ -768,9 +775,12 @@ export class TopicDO extends DurableObject<Env> {
     }
     const transformMicros = transformable ? actionPriceMicros(PRICES, "transform", tier) : 0;
 
-    // Plan.
+    // Plan. A forward shares the message's cost cap with every topic before it ([R14]).
+    const chainRoot = forward?.chain && input.route.maxCost !== null ? topicStub(this.env, forward.chain.topic) : null;
+    let maxCost = input.route.maxCost;
+    if (chainRoot && !input.dryRun) maxCost = await chainRoot.chainLeft(idKey, meta.name);
     const live = pendingCreate ? [] : this.liveSubscribers(env);
-    const plan = planDeliveries({
+    const planWithin = (cap: number | null) => planDeliveries({
       liveSubscribers: live,
       // An inbox notice paid_escalation doesn't apply to leaves out the phone transports.
       queued: pendingCreate || liveOnly ? [] : this.queuedSubs().filter((q) => !(inbox && input.noPaidTransports && PAID_PHONE.has(q.transport))),
@@ -779,7 +789,7 @@ export class TopicDO extends DurableObject<Env> {
       allowLists: [input.route.allow, caller.transports, effectiveTransports.allow],
       denyLists: [input.route.deny, caller.denyTransports, effectiveTransports.deny],
       policy: meta.policy,
-      maxCostMicros: input.route.maxCost,
+      maxCostMicros: cap,
       deadlineS: input.route.deadlineS ?? null,
       prices: PRICES,
       tier,
@@ -789,6 +799,13 @@ export class TopicDO extends DurableObject<Env> {
       destPrice: (t, country) => (t === "sms" || t === "voice" ? destUnitPrice(dest, t, country, tier) : null),
       mms: mmsMedia(env) !== null,
     });
+    let plan = planWithin(maxCost);
+    if (chainRoot && !input.dryRun) {
+      // Another branch may have claimed since: plan again within what's left, then with no paid steps.
+      for (let i = 0; !(await chainRoot.chainClaim(idKey, meta.name, plan.costMicros, i === 2)); i++) {
+        plan = planWithin(i === 0 ? await chainRoot.chainLeft(idKey, meta.name) : 0);
+      }
+    }
     // A forward was paid for on the source topic (deliver_topic); fan-out and retention here are charged as usual.
     let publishPrice = forward ? 0 : actionPriceMicros(PRICES, "publish", tier);
     if (chat) publishPrice += actionPriceMicros(PRICES, "chat_event", tier);
@@ -818,9 +835,12 @@ export class TopicDO extends DurableObject<Env> {
 
     if (input.dryRun) {
       if (anonymous) throw rpcError("unauthorized", "dry runs need an account (they're charged as an API request)");
-      await this.chargeCaller(caller, apiPrice, `dry:${idKey}`);
+      await this.chargeCaller(caller, apiPrice, forward ? `dry:${idKey}:${meta.name}` : `dry:${idKey}`);
+      // The topics this would be forwarded to are the owner's too, so they're planned and priced here.
+      const fwd = callerOwns && !forward ? await this.planForwards(env, plan, input, caller) : null;
+      const forwardCost = fwd ? fwd.plans.reduce((n, f) => n + f.cost_micros, 0) : 0;
       // The owner also pays for the topic's transform (charged by runTransform, outside this object).
-      return { message: env, created_topic: false, duplicate: false, cost_micros: callerCost + (callerOwns ? transformMicros : 0), plan: callerOwns ? plan.deliveries : [], dry_run: true, store_until: storeUntil, ...(callerOwns ? { retention_nanos: retentionNanos } : {}) };
+      return { message: env, created_topic: false, duplicate: false, cost_micros: callerCost + forwardCost + (callerOwns ? transformMicros : 0), plan: callerOwns ? plan.deliveries : [], dry_run: true, store_until: storeUntil, ...(callerOwns ? { retention_nanos: retentionNanos } : {}), ...(fwd?.plans.length ? { forwards: fwd.plans } : {}), ...(fwd?.truncated ? { forwards_truncated: true } : {}) };
     }
 
     // Owner-side spend: live deliveries (+ the publish when anonymous), queued reservations,
@@ -946,6 +966,9 @@ export class TopicDO extends DurableObject<Env> {
     const subs = new Map(this.queuedSubs().map((s) => [s.id, s]));
     const owner = accountStub(this.env, meta.owner);
     let sentCount = 0;
+    // Stored before any forward is queued: the topics it reaches claim from this budget.
+    const chain = forward?.chain ?? (input.route.maxCost !== null && queued.some((d) => d.transport === "topic") ? { topic: meta.name } : undefined);
+    if (chain && !forward) this.trace(idKey, { chain: { max_cost_micros: input.route.maxCost, claims: { [meta.name]: plan.costMicros } } }, traceUntil);
     try {
       for (const d of queued) {
         const sub = subs.get(d.subscriber);
@@ -960,7 +983,7 @@ export class TopicDO extends DurableObject<Env> {
           continue;
         }
         const deadline_ms = input.route.deadlineS ? nowMs + input.route.deadlineS * 1000 : undefined;
-        jobs.push({ body: { topic: meta.name, owner: payer, message: env, sub: { ...sub, after_s: d.after_s }, reservation: { ref, micros: d.cost_micros }, attempt: 0, sku: d.sku, mode: input.route.mode, ...(input.deadLetter ? { dl: true } : {}), ...(d.transport === "topic" ? { fwd: { depth: forward?.depth ?? 0, route: input.route } } : {}), ...(deadline_ms ? { deadline_ms } : {}), ...(publisherExpires !== undefined ? { expires_ms: publisherExpires * 1000 } : {}) }, delaySeconds: d.after_s || undefined });
+        jobs.push({ body: { topic: meta.name, owner: payer, message: env, sub: { ...sub, after_s: d.after_s }, reservation: { ref, micros: d.cost_micros }, attempt: 0, sku: d.sku, mode: input.route.mode, ...(input.deadLetter ? { dl: true } : {}), ...(d.transport === "topic" ? { fwd: { depth: forward?.depth ?? 0, route: input.route, ...(chain ? { chain } : {}) } } : {}), ...(deadline_ms ? { deadline_ms } : {}), ...(publisherExpires !== undefined ? { expires_ms: publisherExpires * 1000 } : {}) }, delaySeconds: d.after_s || undefined });
       }
       if (jobs.length && this.env.DELIVERY) {
         // Cloudflare Queues sendBatch accepts at most 100 messages per call.
@@ -984,6 +1007,86 @@ export class TopicDO extends DurableObject<Env> {
     this.trace(idKey, { published: nowMs, plan: plan.deliveries, dropped: plan.dropped, cost_micros: { publish: publishPrice, live: liveCost, queued: queuedCost, retention_nanos: retentionNanos }, publisher: caller.tokenId ?? caller.deviceId ?? caller.accountId ?? "anonymous", ...(input.transformed ? { transform: input.transformed } : {}), ...(input.deadLetter ? { dead_letter_event: true } : {}), ...(forward ? { forwarded: { from: forward.from, depth: forward.depth } } : {}), ...(input.traceContext ? { trace_context: input.traceContext } : {}) }, traceUntil);
     await this.ensureAlarm();
     return { message: env, created_topic: created, duplicate: false, cost_micros: callerCost, plan: caller.accountId === meta.owner ? plan.deliveries : [], dry_run: false, store_until: storeUntil, ...(purged.length ? { purged } : {}) };
+  }
+
+  /**
+   * The plans of the topics a dry run's message would be forwarded to, nearest first. Each topic is
+   * planned once, as a second copy there would be a duplicate, and within what's left of the cost cap.
+   */
+  private async planForwards(env: Envelope, plan: Plan, input: PublishInput, caller: Caller): Promise<{ plans: ForwardPlan[]; truncated: boolean }> {
+    const seen = new Set([this.meta?.name ?? env.topic]);
+    const plans: ForwardPlan[] = [];
+    let left = input.route.maxCost === null ? null : Math.max(0, input.route.maxCost - plan.costMicros);
+    let level = [{ from: env.topic, deliveries: plan.deliveries }];
+    for (let depth = 1; level.length && depth <= MAX_FORWARD_DEPTH; depth++) {
+      const next: typeof level = [];
+      for (const { from, deliveries } of level) {
+        const ids = deliveries.filter((d) => d.transport === "topic").map((d) => d.subscriber);
+        for (const target of await this.forwardTargets(ids)) {
+          if (seen.has(target)) continue;
+          if (plans.length >= MAX_DRY_RUN_FORWARDS) return { plans, truncated: true };
+          seen.add(target);
+          const r = await topicStub(this.env, target).publish({
+            envelope: env, caller: { ...caller, transports: null, denyTransports: null }, autoCreateOwner: null, idempotencyKey: null, bodyHash: "",
+            dryRun: true, route: { ...input.route, maxCost: left }, forward: { from, depth },
+          });
+          if (!r.ok) {
+            // The caller can't pay for more of the dry run: say so, rather than quote part of it.
+            if (r.error.code === "insufficient_balance" || r.error.code === "spend_cap_exceeded") throw rpcError(r.error.code, r.error.message, r.error.extra);
+            plans.push({ topic: target, depth, cost_micros: 0, plan: [], error: r.error.code });
+            continue;
+          }
+          const cost = r.value.plan.reduce((n, d) => n + d.cost_micros, 0);
+          if (left !== null) left = Math.max(0, left - cost);
+          plans.push({ topic: target, depth, cost_micros: r.value.cost_micros, plan: r.value.plan, ...(r.value.retention_nanos !== undefined ? { retention_nanos: r.value.retention_nanos } : {}) });
+          next.push({ from: target, deliveries: r.value.plan });
+        }
+      }
+      level = next;
+    }
+    return { plans, truncated: false };
+  }
+
+  /** The topics that `topic` subscriptions forward to, in the order given. */
+  private async forwardTargets(subs: string[]): Promise<string[]> {
+    const byId = new Map<string, string>();
+    for (let i = 0; i < subs.length; i += 50) {
+      const ids = subs.slice(i, i + 50);
+      const { results } = await this.env.DB.prepare(`SELECT s.id, e.address FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id WHERE e.kind = 'topic' AND s.id IN (${ids.map(() => "?").join(",")})`)
+        .bind(...ids).all<{ id: string; address: string }>();
+      for (const r of results) byId.set(r.id, r.address);
+    }
+    return subs.flatMap((s) => byId.get(s) ?? []);
+  }
+
+  // ---------- a forwarded message's cost cap (ROUTING_PLAN.md [R14]) ----------
+  private chainOf(id: string): TraceRecord["chain"] {
+    const r = this.sql.exec<{ json: string }>("SELECT json FROM traces WHERE id = ?", id.toUpperCase()).toArray()[0];
+    return r ? (JSON.parse(r.json) as TraceRecord).chain : undefined;
+  }
+
+  /** What `topic` may still spend of the cap of a message first published here; 0 once its trace is gone. */
+  async chainLeft(id: string, topic: string): Promise<number> {
+    const c = this.chainOf(id);
+    if (!c) return 0;
+    const others = Object.entries(c.claims).reduce((n, [t, v]) => (t === topic ? n : n + v), 0);
+    return Math.max(0, c.max_cost_micros - others);
+  }
+
+  /**
+   * Claims `micros` of the cap for `topic`'s deliveries, replacing its earlier claim so a retried
+   * forward counts once. False if that's over the cap, unless forced (live deliveries are always made).
+   */
+  async chainClaim(id: string, topic: string, micros: number, force: boolean): Promise<boolean> {
+    const key = id.toUpperCase();
+    const r = this.sql.exec<{ json: string }>("SELECT json FROM traces WHERE id = ?", key).toArray()[0];
+    const t = r ? (JSON.parse(r.json) as TraceRecord) : null;
+    if (!t?.chain) return micros === 0 || force;
+    const others = Object.entries(t.chain.claims).reduce((n, [k, v]) => (k === topic ? n : n + v), 0);
+    if (micros > 0 && !force && others + micros > t.chain.max_cost_micros) return false;
+    t.chain.claims[topic] = micros;
+    this.sql.exec("UPDATE traces SET json = ? WHERE id = ?", JSON.stringify(t), key);
+    return true;
   }
 
   private topicRateLimit(nowMs: number, meta: TopicMeta | null = this.meta) {
@@ -1118,18 +1221,20 @@ export class TopicDO extends DurableObject<Env> {
     const hour = Math.floor(Date.now() / 3_600_000);
     const cap = meta.policy.dead_letter_per_hour ?? DEFAULT_DEAD_LETTER_PER_HOUR;
     const key = `dead_letter:${d.sub ?? d.reason}`;
-    const st = this.kvGet<{ hour: number; n: number; suppressed: number }>(key) ?? { hour, n: 0, suppressed: 0 };
+    const st = this.kvGet<DeadLetterCount>(key) ?? { hour, n: 0, suppressed: 0 };
     if (st.hour !== hour) Object.assign(st, { hour, n: 0 });
     if (st.n >= cap) {
-      this.kvPut(key, { ...st, suppressed: st.suppressed + 1 });
+      const { held: _, ...open } = st;
+      this.kvPut(key, { ...open, suppressed: st.suppressed + 1, ...(d.sub ? { sub: d.sub, endpoint: d.endpoint, transport: d.transport } : {}) });
+      await this.ensureAlarm();
       await this.recordDelivery(d.id, { sub: d.sub, result: "dead letter suppressed", error: `more than ${cap} this hour` });
       return;
     }
     const suppressed = st.suppressed;
     this.kvPut(key, { hour: st.hour, n: st.n + 1, suppressed: 0 });
     const giveBack = () => {
-      const cur = this.kvGet<{ hour: number; n: number; suppressed: number }>(key);
-      if (cur) this.kvPut(key, { ...cur, suppressed: cur.suppressed + suppressed });
+      const cur = this.kvGet<DeadLetterCount>(key);
+      if (cur && suppressed) this.kvPut(key, { ...cur, suppressed: cur.suppressed + suppressed, held: true });
     };
     const stub = topicStub(this.env, target);
     const tm = await stub.getMeta();
@@ -1157,6 +1262,55 @@ export class TopicDO extends DurableObject<Env> {
       giveBack();
       await this.recordDelivery(d.id, { sub: d.sub, result: "dead letter failed", error: r.error.code });
     }
+  }
+
+  /**
+   * Sends the count of dead letters held back in an hour that has ended (the alarm calls this), one
+   * event per subscription, unless a later dead letter already carried it. A count that can't be sent
+   * waits for the next dead letter instead.
+   */
+  private async flushSuppressed(now: number): Promise<void> {
+    const meta = this.meta;
+    const target = meta?.policy.dead_letter;
+    if (!meta || !target) return;
+    const hour = Math.floor(now / 3_600_000);
+    for (const { k, v } of this.sql.exec<{ k: string; v: string }>("SELECT k, v FROM kv WHERE k LIKE 'dead_letter:%'").toArray()) {
+      const st = JSON.parse(v) as DeadLetterCount;
+      if (!st.suppressed || st.held || st.hour >= hour) continue;
+      this.kvPut(k, { ...st, suppressed: 0 });
+      const restore = () => {
+        const cur = this.kvGet<DeadLetterCount>(k);
+        if (cur) this.kvPut(k, { ...cur, suppressed: cur.suppressed + st.suppressed, held: true });
+      };
+      try {
+        const stub = topicStub(this.env, target);
+        const tm = await stub.getMeta();
+        if (!tm || tm.owner !== meta.owner || tm.policy.chat) { restore(); continue; }
+        const body = {
+          topic: meta.name, ...(st.sub ? { subscription: st.sub, endpoint: st.endpoint, transport: st.transport } : {}),
+          reason: "suppressed", suppressed: st.suppressed, hour: st.hour * 3600,
+        };
+        const ref = `dl:suppressed:${meta.name}:${k.slice("dead_letter:".length)}:${st.hour}`;
+        const r = await stub.publish({
+          envelope: { topic: target, title: `${st.suppressed} more dead letter${st.suppressed === 1 ? "" : "s"} not sent`, message: JSON.stringify(body), tags: ["dead-letter", "suppressed", ...(st.transport ? [st.transport] : [])], content_type: "application/json" } as Envelope,
+          caller: { accountId: meta.owner, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null },
+          autoCreateOwner: null, idempotencyKey: ref, bodyHash: ref, dryRun: false,
+          route: { mode: "any", maxCost: null, deny: [], allow: null }, deadLetter: true,
+        });
+        if (!r.ok) restore();
+      } catch (e) {
+        restore();
+        console.error("suppressed dead letters", e);
+      }
+    }
+  }
+
+  /** When the next held-back count is due (ms), or Infinity. */
+  private suppressedDue(): number {
+    if (!this.meta?.policy.dead_letter) return Infinity;
+    return this.sql.exec<{ v: string }>("SELECT v FROM kv WHERE k LIKE 'dead_letter:%'").toArray()
+      .map((r) => JSON.parse(r.v) as DeadLetterCount)
+      .reduce((t, s) => (s.suppressed && !s.held ? Math.min(t, (s.hour + 1) * 3_600_000) : t), Infinity);
   }
 
   /**
@@ -1422,6 +1576,7 @@ export class TopicDO extends DurableObject<Env> {
     this.sql.exec("DELETE FROM idem WHERE created < ?", now - 86_400_000);
     this.sql.exec("DELETE FROM sent WHERE at < ?", now - 7 * 86_400_000);
     if (this.meta?.policy.chat) await this.chatHousekeeping(Math.floor(now / 1000));
+    await this.flushSuppressed(now);
     // Connection rent since the last alarm.
     const conns = this.streams.size + this.ctx.getWebSockets().length;
     const last = this.kvGet<number>("rent_at") ?? now;
@@ -1441,6 +1596,8 @@ export class TopicDO extends DurableObject<Env> {
       if (pendingSearch(this.sql) || this.reindexDue() || this.sql.exec("SELECT 1 FROM chat_archive_segments WHERE dirty = 1 LIMIT 1").toArray().length) next = Math.min(next, now + ALARM_MS);
       if (this.archive.has()) next = Math.min(next, now + 86_400_000);
     }
+    const suppressedDue = this.suppressedDue();
+    if (suppressedDue !== Infinity) next = Math.min(next, Math.max(now + 1000, suppressedDue));
     if (next !== Infinity) await this.ctx.storage.setAlarm(next);
   }
 
@@ -1671,7 +1828,7 @@ export class TopicDO extends DurableObject<Env> {
 }
 
 /** Typed RPC surface (Envelope's index signature defeats the generated Rpc types). */
-export type TopicRpc = Pick<TopicDO, "configure" | "setTransform" | "destroy" | "setAccountTransports" | "setAccountPaused" | "setTier" | "getMeta" | "subscriberCounts" | "setSubscriptions" | "publish" | "checkAuth" | "poll" | "exportMessages" | "fetch" | "recordDelivery" | "deadLetter" | "redeliver" | "getTrace" | "ack" | "ackAs" | "isAcked" | "markSent" | "wasSent" | "flushLeases" | "closeDevice" | "closeToken" | "closeDbaDevices" | "setChatAccess" | "chatHistory" | "chatMessage" | "chatExport">;
+export type TopicRpc = Pick<TopicDO, "configure" | "setTransform" | "destroy" | "setAccountTransports" | "setAccountPaused" | "setTier" | "getMeta" | "subscriberCounts" | "setSubscriptions" | "publish" | "checkAuth" | "poll" | "exportMessages" | "fetch" | "recordDelivery" | "deadLetter" | "chainLeft" | "chainClaim" | "redeliver" | "getTrace" | "ack" | "ackAs" | "isAcked" | "markSent" | "wasSent" | "flushLeases" | "closeDevice" | "closeToken" | "closeDbaDevices" | "setChatAccess" | "chatHistory" | "chatMessage" | "chatExport">;
 
 export function topicStub(env: Env, topic: string): TopicRpc {
   return env.TOPIC.get(env.TOPIC.idFromName(topic)) as unknown as TopicRpc;

@@ -99,8 +99,8 @@ their subscribe calls only if they already expose `tags`.
   the consumer never dead-letters a job that carries it. Tags aren't used for this, because a
   publisher controls tags.
 - **Flood cap.** **[R6]** The cap is 60 dead-letter events per (source topic, subscription) per
-  hour. Beyond that the source topic DO counts suppressed failures in storage. The next event
-  after the hour rolls over carries `suppressed: n`. The cap is a policy field,
+  hour. Beyond that the source topic DO counts suppressed failures in storage and sends
+  the count when the hour ends (**[R16]**). The cap is a policy field,
   `dead_letter_per_hour`, from 1 to 600.
 - **Billing.** Each dead-letter event is a normal publish charged to the owner, plus the
   dead-letter topic's own fan-out. It appears in the source message's trace as
@@ -174,12 +174,11 @@ their subscribe calls only if they already expose `tags`.
 - **Policy.** **[R12]** The source's account/topic/subscription intersection decides **whether**
   to forward. The target's own policy, subscriptions and route intersection decide where the
   message goes **from there**. The message's own `route` (mode, `deny`, `max_cost_usd_micros`)
-  travels with it. The cost cap applies per topic, not summed across the chain. The docs state
-  this, and it is an open question (§7).
+  travels with it. The cost cap covers the whole chain (**[R14]**).
 - **Billing.** **[R13]** A new SKU `deliver_topic` in `pricing/costs.yaml`, priced from a Durable
   Object request and duration like `publish`, kept above cost by the margin invariants. The
-  target's fan-out is charged as usual. Dry runs on the source show the forward step. They don't
-  show the target's fan-out, which would need a recursive plan (open question).
+  target's fan-out is charged as usual. Dry runs on the source show the forward step and
+  the targets' fan-out (**[R15]**).
 - **Traces.** The source trace records `delivered → @me/all-alerts`. The target trace records
   `forwarded from @me/orders (depth 1)`. Both are visible only to the owner, who owns both
   topics.
@@ -274,18 +273,10 @@ Every phase adds an entry to [CHANGELOG.md](CHANGELOG.md) and ticks its part of 
 | R11 | Loops end at id dedupe and a relay-side depth cap of 4. |
 | R12 | Source policy decides whether to forward; target policy decides fan-out; the message's `route` travels with it. |
 | R13 | Forwards are billed under a new `deliver_topic` SKU; the target's fan-out is billed as usual. |
+| R14 | `max_cost_usd_micros` caps the whole forwarding chain. The topic first published to keeps the budget in the message's trace (`chain`), and each topic claims its planned deliveries there before making them, first come first served; a claim is keyed by topic, so a retried forward counts once. Live deliveries are always made. A topic's own `max_cost_per_message_micros` stays per topic. |
+| R15 | Dry runs on a source include the targets' fan-out (`forwards`): nearest first, each topic once, within the same budget, at most 32, one API request each. |
+| R16 | The default cap stays 60 an hour. The count held back goes out when the hour ends (the DO alarm), as an event with the tag `suppressed`; if it can't be sent it waits for the next dead letter. |
+| R17 | Dead letters never copy the original: R5 stands, and `retention_s` covers replay. |
+| R18 | Mobile SDKs get `tags_any` when they expose subscription filters generally. |
 
-### Open questions
-
-Tracked as `^routing-questions` in [TASKS.md](TASKS.md).
-
-1. Should `max_cost_usd_micros` on a message cap the whole forwarding chain rather than each topic?
-   Summing needs the running cost carried in `PublishInput.forward`.
-2. Should dry runs on a source topic include the target topics' fan-out, which needs a recursive
-   plan up to depth 4?
-3. Is 60 an hour the right default dead-letter cap, and should the suppressed count also go out at
-   the end of the hour (a DO alarm) rather than with the next event?
-4. Should dead letters optionally carry a copy of the original as an attachment, for topics with
-   short retention?
-5. Should mobile SDKs expose `tags_any` now, or only when they expose subscription filters
-   generally?
+R14 to R18 answer the plan's open questions; the owner decided them on 2026-12-15.

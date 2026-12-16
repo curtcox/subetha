@@ -332,8 +332,9 @@ to it forwards each matching message, through the delivery queue, to that topic.
 publishes the envelope there unchanged: the same `id`, `time`, `sender`, `sig` and `enc`, so a
 signed message still verifies and an encrypted one stays sealed. The target topic's model
 transform does not run on a forwarded message. The target's own policy and subscriptions decide
-where it goes from there; the message's `route` travels with it, and `max_cost_usd_micros` applies
-to each topic separately. A forward that reaches a topic already holding the message's id is a
+where it goes from there; the message's `route` travels with it, and `max_cost_usd_micros` bounds
+the whole chain: the deliveries of the topic it was published to and of every topic it is forwarded
+to, together. A forward that reaches a topic already holding the message's id is a
 duplicate and goes no further, and a chain stops after 4 forwards. The source topic's trace
 records the forward as `delivered`; the target's trace records `forwarded` with the source topic
 and the depth.

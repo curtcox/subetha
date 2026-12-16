@@ -7150,12 +7150,26 @@ components:
       properties:
         dry_run: { const: true }
         operation: { const: publish }
-        price_microdollars: { type: integer, description: "What publishing now would charge the caller, in whole µ$: the same number the publish answers in `X-Cost-Micros`. On someone else's topic the owner pays for deliveries, so they are not in it." }
+        price_microdollars: { type: integer, description: "What publishing now would charge the caller, in whole µ$: the same number the publish answers in `X-Cost-Micros`, plus what `forwards` would cost. On someone else's topic the owner pays for deliveries, so they are not in it." }
         estimate_usd_micros: { type: integer, description: The same as `price_microdollars`. }
         retention_usd_nanos: { type: integer, description: "Only for the topic's owner: the storage rent they also pay, in nano-dollars. It is metered in fractions of a µ$, so neither the price nor `X-Cost-Micros` includes it." }
         plan:
           type: array
           items: { $ref: "#/components/schemas/PlannedDelivery" }
+        forwards:
+          type: array
+          description: Only for the topic's owner, when it forwards to other topics - the plan for each topic the message would reach, once each. Planning each one costs an API request.
+          items:
+            type: object
+            required: [topic, depth, cost_micros, plan]
+            properties:
+              topic: { type: string }
+              depth: { type: integer, minimum: 1, maximum: 4, description: Forwards so far when the message arrives there. }
+              cost_micros: { type: integer, description: "Its deliveries' cost in µ$, included in `price_microdollars`." }
+              plan: { type: array, items: { $ref: "#/components/schemas/PlannedDelivery" } }
+              retention_usd_nanos: { type: integer }
+              error: { type: string, description: "Why it would refuse the message, such as `topic_paused`." }
+        forwards_truncated: { const: true, description: "The message would reach more topics than a dry run follows (32), so the price leaves some out." }
         message: { $ref: "#/components/schemas/Envelope" }
 
     PlannedDelivery:
@@ -7307,7 +7321,7 @@ components:
           items: { type: string, enum: [failed, not_sent, unacknowledged] }
           default: [failed]
           description: "`failed`: a delivery failed for good (a 4xx, its last attempt, or past its deadline). `not_sent`: its payment reservation was refused. `unacknowledged`: an escalation (a plan with an `after_s` step) ran every step and nobody acknowledged the message; once per message."
-        dead_letter_per_hour: { type: integer, minimum: 1, maximum: 600, default: 60, description: Most dead-letter events per subscription per hour; the rest are counted in the next event's `suppressed`. }
+        dead_letter_per_hour: { type: integer, minimum: 1, maximum: 600, default: 60, description: Most dead-letter events per subscription per hour; the rest are counted in an event sent when the hour ends. }
         chat:
           type: object
           readOnly: true

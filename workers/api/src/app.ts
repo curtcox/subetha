@@ -1008,7 +1008,7 @@ async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
   if (result.purged?.length) c.executionCtx.waitUntil(deleteMessageAttachments(c.env, env.topic, result.purged));
   if (result.created_topic) c.executionCtx.waitUntil(recordTopic(c.env, { name: env.topic, owner: caller.accountId!, policy: {}, created_at: Date.now() }));
   const headers: Record<string, string> = { "x-cost-micros": String(result.cost_micros), "x-message-id": result.message.id ?? "", ...(transform ? { "x-transform": transform.ok ? "ok" : `failed; reason=${String(transform.reason)}` } : {}) };
-  if (result.dry_run) return c.json({ dry_run: true, operation: "publish", price_microdollars: result.cost_micros, estimate_usd_micros: result.cost_micros, plan: result.plan, ...(result.retention_nanos !== undefined ? { retention_usd_nanos: result.retention_nanos } : {}), message: result.message }, 200, headers);
+  if (result.dry_run) return c.json({ dry_run: true, operation: "publish", price_microdollars: result.cost_micros, estimate_usd_micros: result.cost_micros, plan: result.plan, ...(result.retention_nanos !== undefined ? { retention_usd_nanos: result.retention_nanos } : {}), ...(result.forwards ? { forwards: result.forwards.map(({ retention_nanos, ...f }) => ({ ...f, ...(retention_nanos !== undefined ? { retention_usd_nanos: retention_nanos } : {}) })) } : {}), ...(result.forwards_truncated ? { forwards_truncated: true } : {}), message: result.message }, 200, headers);
   return c.json(result.message, 200, result.duplicate ? { ...headers, "x-duplicate": "1" } : headers);
 }
 

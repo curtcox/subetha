@@ -173,8 +173,11 @@ Each dead letter is a thin event that refers to the original rather than copying
 
 Each dead letter is a publish charged to you, plus the dead-letter topic's own fan-out. A broken
 endpoint on a busy topic would publish one per message, so at most `dead_letter_per_hour` (default
-60) are sent per subscription each hour. The next one after the cap carries the count held back
-in `suppressed`.
+60) are sent per subscription each hour. When the hour ends, one more event says how many were held
+back: its tags are `dead-letter`, `suppressed` and the transport, and its JSON has `topic`,
+`subscription`, `endpoint`, `transport`, `reason: "suppressed"`, the count in `suppressed`, and
+`hour` (when that hour began, epoch seconds). If that event can't be sent, or another dead letter
+goes out first, the next dead letter carries the count in its own `suppressed`.
 
 A failure delivering a dead letter is never dead-lettered again. The original message's trace
 records each dead letter (`dead-lettered`, `dead letter suppressed` or `dead letter failed`).

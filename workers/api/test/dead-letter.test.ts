@@ -1,4 +1,4 @@
-import { env, SELF } from "cloudflare:test";
+import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { processJob } from "../src/delivery/consumer.ts";
 import { deliveryState, topicStub } from "../src/durable/topic.ts";
@@ -123,6 +123,48 @@ describe("dead-letter topics", () => {
     const dls = await t.deadLetters();
     expect(dls).toHaveLength(3);
     expect(JSON.parse(dls[2]!.message as string)).toMatchObject({ suppressed: 1 });
+  });
+
+  it("sends the count held back once the hour ends", async () => {
+    const t = await setup("dlhour", { dead_letter_per_hour: 1 });
+    stubProviders(410);
+    for (let i = 0; i < 3; i++) expect(await processJob(await t.job(), E)).toBe("failed");
+    const stub = E.TOPIC.get(E.TOPIC.idFromName(t.topic));
+    // Not before the hour is over.
+    await runDurableObjectAlarm(stub);
+    expect(await t.deadLetters()).toHaveLength(1);
+    const lastHour = () => runInDurableObject(stub, (_o, state) => {
+      state.storage.sql.exec("UPDATE kv SET v = json_set(v, '$.hour', json_extract(v, '$.hour') - 1) WHERE k LIKE 'dead_letter:%'");
+    });
+    await lastHour();
+    await runDurableObjectAlarm(stub);
+    const dls = await t.deadLetters();
+    expect(dls).toHaveLength(2);
+    expect(dls[1]).toMatchObject({ title: "2 more dead letters not sent", tags: ["dead-letter", "suppressed", "webhook"] });
+    expect(JSON.parse(dls[1]!.message as string)).toMatchObject({ topic: t.topic, subscription: t.sub.id, reason: "suppressed", suppressed: 2 });
+    // Sent once, and the next dead letter doesn't carry it again.
+    await runDurableObjectAlarm(stub);
+    expect(await processJob(await t.job(), E)).toBe("failed");
+    const after = await t.deadLetters();
+    expect(after).toHaveLength(3);
+    expect(JSON.parse(after[2]!.message as string)).toMatchObject({ reason: "failed", suppressed: 0 });
+  });
+
+  it("keeps a count it can't send for the next dead letter", async () => {
+    const t = await setup("dlheld", { dead_letter_per_hour: 1 });
+    stubProviders(410);
+    for (let i = 0; i < 2; i++) expect(await processJob(await t.job(), E)).toBe("failed");
+    const pause = (paused: boolean) => putPolicy(t.a.token, t.dlq, { paused });
+    await pause(true);
+    const stub = E.TOPIC.get(E.TOPIC.idFromName(t.topic));
+    await runInDurableObject(stub, (_o, state) => {
+      state.storage.sql.exec("UPDATE kv SET v = json_set(v, '$.hour', json_extract(v, '$.hour') - 1) WHERE k LIKE 'dead_letter:%'");
+    });
+    await runDurableObjectAlarm(stub);
+    await pause(false);
+    expect(await t.deadLetters()).toHaveLength(1);
+    expect(await processJob(await t.job(), E)).toBe("failed");
+    expect(JSON.parse((await t.deadLetters())[1]!.message as string)).toMatchObject({ reason: "failed", suppressed: 1 });
   });
 
   it("does nothing without a dead_letter policy", async () => {

@@ -71,6 +71,12 @@ pays for the deliveries, so they are not in your price. On your own topic `reten
 the storage rent you also pay, in nano-dollars: it is metered in fractions of a µ$ and is in neither
 number. An escalation step that turns out not to be needed is not charged, so you can pay less.
 
+If the topic [forwards](transports.md#topic-forwarding) to others of yours, `forwards` gives the
+plan for each one (`topic`, `depth`, `plan`, `cost_micros`, `retention_usd_nanos`, or `error` if it
+would refuse the message). Their cost is in the estimate too, but not in `X-Cost-Micros`, because
+it is charged as each forward arrives. Each topic planned this way costs one more API request. A
+dry run follows 32 at most, and says so with `forwards_truncated`.
+
 <!-- include: samples/curl/dry-run.sh -->
 
 <!-- include: samples/ts/dry-run.ts#snippet -->

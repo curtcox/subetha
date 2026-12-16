@@ -9,6 +9,10 @@ import type { Transport } from "@subetha/sdk/protocol";
 export type DeadLetterReason = "failed" | "not_sent" | "unacknowledged";
 export const DEAD_LETTER_REASONS: readonly DeadLetterReason[] = ["failed", "not_sent", "unacknowledged"];
 export const DEFAULT_DEAD_LETTER_PER_HOUR = 60;
+/** A message goes through at most this many topic forwards; the next one is refused. */
+export const MAX_FORWARD_DEPTH = 4;
+/** A dry run plans at most this many forwarded-to topics (each is charged as an API request). */
+export const MAX_DRY_RUN_FORWARDS = 32;
 
 export interface TopicPolicy {
   /** Anyone may publish (charged to the owner, rate-limited and capped). */
