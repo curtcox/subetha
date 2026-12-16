@@ -20,6 +20,9 @@ import type { Env } from "../types.ts";
 
 const PRICES = prices as unknown as PriceTable;
 const DAY_MS = 86_400_000;
+/** Minimum search-index rent (µ$) accrued before charging the owner (TASKS.md ^rent-billing-ledger-writes). */
+export const SEARCH_RENT_BATCH_MICROS = 50;
+const SEARCH_RENT_MAX_DAYS = 30;
 /** Most results a page returns, and how deep relevance-ordered paging goes. */
 export const MAX_SEARCH_LIMIT = 100;
 export const MAX_RELEVANT_OFFSET = 1000;
@@ -227,12 +230,22 @@ export class SearchDO extends DurableObject<Env> {
     this.sql.exec(`INSERT OR IGNORE INTO vec_todo (doc) SELECT rowid FROM (SELECT rowid FROM docs WHERE (flags & ${SEARCH_FLAG_NO_AI}) = 0 ORDER BY rowid DESC LIMIT ?) WHERE rowid NOT IN (SELECT rowid FROM vecs) ORDER BY rowid DESC`, MAX_VECTORS);
   }
 
-  /** The next alarm: the daily rent, or sooner if messages wait for embedding. */
+  /** The next alarm: when accrued rent reaches SEARCH_RENT_BATCH_MICROS (capped at 30 d), or sooner for embedding/unpaid retries. */
   private async schedule() {
     const now = Date.now();
     const docs = this.sql.exec("SELECT 1 FROM docs LIMIT 1").toArray().length > 0;
     const waiting = this.kvGet<boolean>("semantic") && this.sql.exec("SELECT 1 FROM vec_todo LIMIT 1").toArray().length > 0;
-    let at = docs || this.kvGet<string>("owner") ? (this.kvGet<number>("rent_at") ?? now) + DAY_MS : null;
+    let at: number | null = null;
+    if (docs || this.kvGet<string>("owner")) {
+      const last = this.kvGet<number>("rent_at") ?? now;
+      let days = 1;
+      if (!this.kvGet<boolean>("unpaid")) {
+        const accrued = this.kvGet<number>("rent_nanos") ?? 0;
+        const daily = rentNanos(PRICES, "chat_search_mb_day", Math.max(this.sql.databaseSize, 4096) / 1_048_576, "standard");
+        days = Math.max(1, Math.min(SEARCH_RENT_MAX_DAYS, Math.ceil(Math.max(0, SEARCH_RENT_BATCH_MICROS * 1000 - accrued) / Math.max(1, daily))));
+      }
+      at = last + days * DAY_MS;
+    }
     if (waiting) at = Math.min(at ?? Infinity, Math.max(now + 2000, this.kvGet<number>("embed_after") ?? 0));
     if (at === null) return;
     const cur = await this.ctx.storage.getAlarm();
@@ -410,13 +423,26 @@ export class SearchDO extends DurableObject<Env> {
     const docs = this.sql.exec("SELECT 1 FROM docs LIMIT 1").toArray().length > 0;
     if (owner && docs) {
       const tier = await accountTier(this.env, owner).catch(() => tierFor(PRICES, 0));
-      const micros = Math.ceil(rentNanos(PRICES, "chat_search_mb_day", (this.sql.databaseSize / 1_048_576) * ((now - last) / DAY_MS), tier) / 1000);
-      if (micros > 0) {
+      const elapsed = Math.max(0, now - last);
+      const accrued = (this.kvGet<number>("rent_nanos") ?? 0) + rentNanos(PRICES, "chat_search_mb_day", (this.sql.databaseSize / 1_048_576) * (elapsed / DAY_MS), tier);
+      const unpaid = !!this.kvGet<boolean>("unpaid");
+      const batchNanos = SEARCH_RENT_BATCH_MICROS * 1000;
+      if (accrued >= batchNanos || (unpaid && accrued >= 1000)) {
+        const micros = Math.floor(accrued / 1000);
         const c = await accountStub(this.env, owner).charge(micros, `chat_search_rent:${this.ctx.id.toString()}:${now}`, null, { tokenDaily: null, tokenTotal: null });
-        this.kvPut("unpaid", !c.ok);
+        if (unpaid !== !c.ok) this.kvPut("unpaid", !c.ok);
+        if (c.ok) {
+          this.kvPut("rent_nanos", Math.max(0, accrued - micros * 1000));
+          this.kvPut("rent_at", now);
+        }
+      } else if (elapsed >= SEARCH_RENT_MAX_DAYS * DAY_MS) {
+        // Checkpoint size-weighted accrual monthly without writing a ledger entry.
+        this.kvPut("rent_nanos", accrued);
+        this.kvPut("rent_at", now);
       }
+    } else {
+      this.kvPut("rent_at", now);
     }
-    this.kvPut("rent_at", now);
     // Rooms whose search came back, and whatever else was missed.
     if (this.kvGet<boolean>("semantic")) this.queueMissing();
   }

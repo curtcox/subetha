@@ -35,6 +35,8 @@ const DEFAULT_RETENTION_S = 12 * 3600;
 const MAX_RETENTION_S = 30 * 86400;
 /** How long a trace outlives the last escalation step of its message. */
 const TRACE_GRACE_S = 3600;
+/** Minimum chat-archive rent (nano-dollars = 50 µ$) accrued before billing (TASKS.md ^rent-billing-ledger-writes). */
+export const ARCHIVE_RENT_BATCH_NANOS = 50_000;
 const LIVE_TRANSPORTS = new Set(["ws", "sse", "poll"]);
 
 interface TraceRecord {
@@ -1631,7 +1633,11 @@ export class TopicDO extends DurableObject<Env> {
       const due = this.sql.exec<{ t: number | null }>("SELECT MIN(expires) AS t FROM chat_messages").one().t;
       if (due !== null) next = Math.min(next, Math.max(now + ALARM_MS, due * 1000 + 1000));
       if (pendingSearch(this.sql) || this.reindexDue() || this.sql.exec("SELECT 1 FROM chat_archive_segments WHERE dirty = 1 LIMIT 1").toArray().length) next = Math.min(next, now + ALARM_MS);
-      if (this.archive.has()) next = Math.min(next, now + 86_400_000);
+      if (this.archive.has()) {
+        const daily = rentNanos(PRICES, "chat_archive_mb_day", Math.max(this.archive.bytes(), 4096) / 1_048_576, this.tier());
+        const days = this.kvGet<boolean>("archive_unpaid") ? 1 : Math.max(1, Math.min(30, Math.ceil(ARCHIVE_RENT_BATCH_NANOS / Math.max(1, daily))));
+        next = Math.min(next, now + days * 86_400_000);
+      }
     }
     const suppressedDue = this.suppressedDue();
     if (suppressedDue !== Infinity) next = Math.min(next, Math.max(now + 1000, suppressedDue));
@@ -1748,16 +1754,25 @@ export class TopicDO extends DurableObject<Env> {
     const operator = room ? await operatorPolicy(this.env) : {};
     if (room) await this.reindex(a!.room, operator).catch((e) => console.error("chat search reindex", this.meta?.name, e));
     // Rent first: an unpaid archive takes nothing new (messages stay hot until it's paid).
+    // Batch small archive rent to ARCHIVE_RENT_BATCH_NANOS (50 µ$) so billing never writes more rows than it bills.
     if (this.archive.has()) {
-      const last = this.kvGet<number>("archive_rent_at") ?? nowSec;
-      const days = Math.max(0, nowSec - last) / 86400;
-      if (days >= 1 / 24) {
-        const nanos = rentNanos(PRICES, "chat_archive_mb_day", (this.archive.bytes() / 1_048_576) * days, this.tier());
-        const paid = nanos > 0 ? await this.spendOwner(0, nanos) : "ok";
-        this.kvPut("archive_unpaid", paid !== "ok");
+      const last = this.kvGet<number>("archive_rent_at");
+      if (last === null) {
         this.kvPut("archive_rent_at", nowSec);
+      } else {
+        const days = Math.max(0, nowSec - last) / 86400;
+        const nanos = days > 0 ? rentNanos(PRICES, "chat_archive_mb_day", (this.archive.bytes() / 1_048_576) * days, this.tier()) : 0;
+        const unpaid = !!this.kvGet<boolean>("archive_unpaid");
+        if (nanos >= ARCHIVE_RENT_BATCH_NANOS || (unpaid && days >= 1)) {
+          const paid = nanos > 0 ? await this.spendOwner(0, nanos, undefined, 0, true) : "ok";
+          const nowUnpaid = paid !== "ok";
+          if (nowUnpaid !== unpaid) this.kvPut("archive_unpaid", nowUnpaid);
+          if (!nowUnpaid) this.kvPut("archive_rent_at", nowSec);
+        }
       }
-    } else this.kvPut("archive_rent_at", nowSec);
+    } else if (this.kvGet<number>("archive_rent_at") !== null) {
+      this.sql.exec("DELETE FROM kv WHERE k = 'archive_rent_at'");
+    }
     if (!this.kvGet<boolean>("archive_unpaid")) {
       for (let i = 0; i < 5; i++) {
         const r = await this.archive.archiveDue({

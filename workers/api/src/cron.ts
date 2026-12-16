@@ -15,7 +15,7 @@ import { sendAccountNotice, WARNING_DAYS_BEFORE } from "./notices.ts";
 import { DEST_PRICES_KEY, INTL_COUNTRIES, type DestinationPrices } from "./delivery/destinations.ts";
 import { emitMetric } from "./telemetry.ts";
 import { stageSiteEvent } from "./site-event-producer.ts";
-import { billedThrough, daysDue, rentPeriodDays, unitDaysSql } from "./rent-period.ts";
+import { billedThrough, daysDue, effectiveRentPeriodDays, rentMinBillMicros, rentPeriodDays, unitDaysSql } from "./rent-period.ts";
 import type { Env } from "./types.ts";
 import { IDEMPOTENCY_TTL_MS } from "./idempotency.ts";
 import { renewTransforms } from "./transforms.ts";
@@ -130,6 +130,7 @@ export async function refreshVolumeTiers(env: Env, now: number) {
 export async function meterRent(env: Env, now: number) {
   const day = new Date(now).toISOString().slice(0, 10);
   const period = rentPeriodDays(env);
+  const minBill = rentMinBillMicros(env);
   const delegated = await meterDbaRent(env, now);
   const HOLD_REF = "rent_hold:acct";
   const { results } = await env.DB.prepare(
@@ -155,7 +156,7 @@ export async function meterRent(env: Env, now: number) {
     let r: { ok: boolean } | NonNullable<typeof failure> = failure ?? { ok: true };
     let devices = 0, endpoints = 0, devNanos = 0, epNanos = 0, micros = 0;
     if (!failure && hasOwn) {
-      if (period === 1 && due < 1) {
+      if (period === 1 && minBill === 0 && due < 1) {
         if (!a.frozen_since) continue;
         r = { ok: false };
       } else {
@@ -166,8 +167,10 @@ export async function meterRent(env: Env, now: number) {
           (SELECT COUNT(*) FROM endpoints e WHERE e.account_id = ?4 AND e.verified_at IS NOT NULL AND e.owner_device IS NULL) AS active_endpoints`).bind(Math.max(1, due), now, since, a.id).first<{ devices: number; active_devices: number; endpoints: number; active_endpoints: number }>();
         const activeDevs = units?.active_devices ?? 0;
         const activeEps = units?.active_endpoints ?? 0;
-        if (due < period) {
-          const remaining = period - due;
+        const dailyNanos = rentNanos(PRICES, "device_day", activeDevs, tier) + rentNanos(PRICES, "endpoint_day", activeEps, tier);
+        const effPeriod = effectiveRentPeriodDays(period, dailyNanos, minBill);
+        if (due < effPeriod) {
+          const remaining = effPeriod - due;
           const holdDevDays = (due > 0 ? (units?.devices ?? 0) : 0) + activeDevs * remaining;
           const holdEpDays = (due > 0 ? (units?.endpoints ?? 0) : 0) + activeEps * remaining;
           micros = Math.ceil((rentNanos(PRICES, "device_day", holdDevDays, tier) + rentNanos(PRICES, "endpoint_day", holdEpDays, tier)) / 1000);
@@ -181,8 +184,8 @@ export async function meterRent(env: Env, now: number) {
           r = micros ? await accountStub(env, a.id).settleRentHold(HOLD_REF, micros, `rent:${day}`, null, {}, "sku=rent") : { ok: true };
           if (r.ok) {
             await env.DB.prepare("UPDATE accounts SET rent_billed_through = ? WHERE id = ?").bind(now, a.id).run();
-            if (period > 1) {
-              const nextMicros = Math.ceil((rentNanos(PRICES, "device_day", activeDevs * period, tier) + rentNanos(PRICES, "endpoint_day", activeEps * period, tier)) / 1000);
+            if (effPeriod > 1) {
+              const nextMicros = Math.ceil((rentNanos(PRICES, "device_day", activeDevs * effPeriod, tier) + rentNanos(PRICES, "endpoint_day", activeEps * effPeriod, tier)) / 1000);
               if (nextMicros) r = await accountStub(env, a.id).ensureRentHold(nextMicros, HOLD_REF, null, {}, "sku=rent");
             }
           }

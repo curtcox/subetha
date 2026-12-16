@@ -232,8 +232,10 @@ Plus a kill switch at every level: `paused` on a topic policy, on a device (`PAT
 ## Running out
 
 With a zero balance, every paid action fails with 402 before it runs. Rent for devices and
-endpoints is reserved in advance for each rent period (weekly by default) and settled at period end
-for the exact days each existed, releasing any unused hold back to available balance. When a rent hold or bill can't be covered the account is **frozen** (records are kept); a top-up
+endpoints is reserved in advance for each rent period (at least weekly, extended when daily rent
+is small so each cycle bills at least 100 µ$, capped at 365 days) and settled at period end
+for the exact days each existed, releasing any unused hold back to available balance. Search-index
+and chat-archive rent likewise accrue to 50 µ$ before charging. When a rent hold or bill can't be covered the account is **frozen** (records are kept); a top-up
 unfreezes it immediately. After 30 days frozen, its endpoints and subscriptions are deleted and its
 devices revoked. An account with an email address gets a notice when it's frozen, a warning 7
 days before the deletion date, and a notice when the deletion happens (each also in the audit log

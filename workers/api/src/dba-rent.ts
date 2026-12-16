@@ -9,7 +9,7 @@ import { accountStub } from "./durable/account.ts";
 import type { ReserveResult } from "./ledger.ts";
 import { deleteDeviceEndpoints } from "./notify.ts";
 import type { Env } from "./types.ts";
-import { billedThrough, daysDue, DAY_MS, rentPeriodDays, unitDaysSql } from "./rent-period.ts";
+import { billedThrough, daysDue, DAY_MS, effectiveRentPeriodDays, rentMinBillMicros, rentPeriodDays, unitDaysSql } from "./rent-period.ts";
 
 const PRICES = prices as unknown as PriceTable;
 type Device = { id: string; account_id: string; logical_id: string; created_at: number; rent_billed_through: number | null; dba_credential: string | null; dba_status_uri: string | null; dba_status_idx: number | null; dba_monthly_cap_micros: number | null; dba_expires_at: number | null; topups_12mo_micros: number; endpoints: number };
@@ -21,6 +21,7 @@ type Result = { failure?: Extract<ReserveResult, { ok: false }> };
  */
 export async function meterDbaRent(env: Env, now: number): Promise<Map<string, Result>> {
   const period = rentPeriodDays(env);
+  const minBill = rentMinBillMicros(env);
   const { results } = await env.DB.prepare(`WITH candidates AS (
     SELECT d.*, COALESCE(d.dba_device, d.id) AS logical_id,
       ROW_NUMBER() OVER (PARTITION BY d.account_id, COALESCE(d.dba_device, d.id)
@@ -37,7 +38,7 @@ export async function meterDbaRent(env: Env, now: number): Promise<Map<string, R
     const since = billedThrough(d.rent_billed_through, now);
     if (d.rent_billed_through === null) await env.DB.prepare("UPDATE devices SET rent_billed_through = ? WHERE account_id = ? AND COALESCE(dba_device, id) = ? AND rent_billed_through IS NULL").bind(since, d.account_id, d.logical_id).run();
     const due = daysDue(since, now);
-    if (!stopped && period === 1 && due < 1) { out.set(d.account_id, out.get(d.account_id) ?? {}); continue; }
+    if (!stopped && period === 1 && minBill === 0 && due < 1) { out.set(d.account_id, out.get(d.account_id) ?? {}); continue; }
     if (!stopped) {
       // Do not charge or reserve on a revoked approval. Provider outages leave records for the next
       // daily attempt; they never authorize delivery or a new API operation here.
@@ -55,9 +56,11 @@ export async function meterDbaRent(env: Env, now: number): Promise<Map<string, R
       ).bind(Math.max(1, due), now, since, d.account_id, d.logical_id).first<{ accrued: number; active: number }>();
       const epAccrued = epUnits?.accrued ?? 0;
       const epActive = epUnits?.active ?? 0;
+      const dailyNanos = rentNanos(PRICES, "device_day", 1, tier) + rentNanos(PRICES, "endpoint_day", epActive, tier);
+      const effPeriod = effectiveRentPeriodDays(period, dailyNanos, minBill);
 
-      if (due < period) {
-        const remaining = period - due;
+      if (due < effPeriod) {
+        const remaining = effPeriod - due;
         const devAccrued = due > 0 ? Math.min(due, Math.max(1, Math.ceil((now - Math.max(d.created_at, since)) / DAY_MS))) : 0;
         const holdAmount = Math.ceil((rentNanos(PRICES, "device_day", devAccrued + remaining, tier) + rentNanos(PRICES, "endpoint_day", (due > 0 ? epAccrued : 0) + epActive * remaining, tier)) / 1000);
         const r = await accountStub(env, d.account_id).ensureRentHold(holdAmount, holdRef, tokenId, caps, meta);
@@ -70,8 +73,8 @@ export async function meterDbaRent(env: Env, now: number): Promise<Map<string, R
         const r = await accountStub(env, d.account_id).settleRentHold(holdRef, amount, `rent:${day}:dba:${d.logical_id}`, tokenId, caps, meta);
         if (r.ok) {
           await env.DB.prepare("UPDATE devices SET rent_billed_through = ? WHERE account_id = ? AND COALESCE(dba_device, id) = ?").bind(now, d.account_id, d.logical_id).run();
-          if (period > 1) {
-            const nextHold = Math.ceil((rentNanos(PRICES, "device_day", period, tier) + rentNanos(PRICES, "endpoint_day", epActive * period, tier)) / 1000);
+          if (effPeriod > 1) {
+            const nextHold = Math.ceil((rentNanos(PRICES, "device_day", effPeriod, tier) + rentNanos(PRICES, "endpoint_day", epActive * effPeriod, tier)) / 1000);
             const next = await accountStub(env, d.account_id).ensureRentHold(nextHold, holdRef, tokenId, caps, meta);
             if (!next.ok) {
               if (next.code === "insufficient_balance") { out.set(d.account_id, { failure: next }); continue; }

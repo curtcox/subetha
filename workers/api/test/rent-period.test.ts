@@ -11,7 +11,7 @@ import { balance, bootstrap } from "./helpers.ts";
 import type { Env } from "../src/types.ts";
 
 const DAY = 86_400_000;
-const E = { ...(env as unknown as Env), RENT_PERIOD_DAYS: "7" } as Env;
+const E = { ...(env as unknown as Env), RENT_PERIOD_DAYS: "7", RENT_MIN_BILL_MICROS: "0" } as Env;
 
 describe("weekly rent reserved in advance (B11 J5, PRINCIPLES §4.1.3)", () => {
   it("reserves each period in advance, settles exact days at period end, and releases unused holds", async () => {
