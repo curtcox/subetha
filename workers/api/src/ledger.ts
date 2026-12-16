@@ -4,8 +4,11 @@
 // Invariants:
 //   - available ≥ 0 and reserved ≥ 0 at all times; nothing is ever billed after the fact.
 //   - every money movement is an append-only entry; topups/adjusts are idempotent by ref.
+//   - money drawn from tally for one action (`funded`) is recorded on that action's own entry, not
+//     as a `topup` before it, and a fixed-price charge is one `charge` entry: every entry costs
+//     rows to write. So available changes by an entry's amount plus what was drawn for it.
 
-export type EntryKind = "topup" | "reserve" | "settle" | "release" | "refund" | "adjust" | "lease" | "lease_return";
+export type EntryKind = "topup" | "charge" | "reserve" | "settle" | "release" | "refund" | "adjust" | "lease" | "lease_return";
 
 export interface Entry {
   seq: number;
@@ -84,11 +87,16 @@ export class Ledger {
     return { applied: true, available: this.available };
   }
 
-  /** Reserve worst-case cost before acting. */
-  reserve(amount: number, ref: string, opts: { tokenId?: string | null; caps?: Caps; meta?: string } = {}): ReserveResult {
-    assertAmount(amount);
-    if (this.s.getReservation(ref)) throw new Error(`duplicate reservation ref ${ref}`);
-    const { tokenId = null, caps = {}, meta } = opts;
+  /** Balances are written only when they change: a write costs a row even if the value is the same. */
+  private moveAvailable(delta: number) {
+    if (delta) this.s.setAvailable(this.available + delta);
+  }
+
+  /**
+   * Why `amount` can't be spent now, or null. `funded` is money already drawn from tally for this
+   * action; a refusal leaves it out of the pool, so the caller must give it back.
+   */
+  private refusal(amount: number, funded: number, tokenId: string | null, caps: Caps): Exclude<ReserveResult, { ok: true }> | null {
     const today = day(this.now());
     if (tokenId) {
       if (caps.tokenDaily != null) {
@@ -108,9 +116,19 @@ export class Ledger {
       const spent = this.s.getSpend("a", month(this.now()));
       if (spent + amount > caps.accountMonthly) return { ok: false, code: "spend_cap_exceeded", cap: "account_monthly", remaining: Math.max(0, caps.accountMonthly - spent) };
     }
-    const avail = this.available;
-    if (amount > avail) return { ok: false, code: "insufficient_balance", shortfall: amount - avail, available: avail };
-    this.s.setAvailable(avail - amount);
+    const avail = this.available + funded;
+    return amount > avail ? { ok: false, code: "insufficient_balance", shortfall: amount - avail, available: avail } : null;
+  }
+
+  /** Reserve worst-case cost before acting. */
+  reserve(amount: number, ref: string, opts: { tokenId?: string | null; caps?: Caps; meta?: string; funded?: number } = {}): ReserveResult {
+    const { tokenId = null, caps = {}, meta, funded = 0 } = opts;
+    assertAmount(amount);
+    assertAmount(funded);
+    if (this.s.getReservation(ref)) throw new Error(`duplicate reservation ref ${ref}`);
+    const no = this.refusal(amount, funded, tokenId, caps);
+    if (no) return no;
+    this.moveAvailable(funded - amount);
     this.s.setReserved(this.reserved + amount);
     this.s.putReservation({ ref, amount, tokenId, time: this.now() });
     this.addSpend(tokenId, amount);
@@ -179,7 +197,7 @@ export class Ledger {
     const released = r.amount - charged;
     this.s.deleteReservation(ref);
     this.s.setReserved(this.reserved - r.amount);
-    this.s.setAvailable(this.available + released);
+    this.moveAvailable(released);
     if (released) this.addSpend(r.tokenId, -released);
     this.entry("settle", released, ref, `charged=${charged}`);
     return { charged, released };
@@ -190,19 +208,23 @@ export class Ledger {
   }
 
   /**
-   * Reserve and settle in one step (for fixed-price actions). With `once`, a second charge with
+   * A fixed-price action, paid in one entry: nothing is held, so there is nothing to settle. With `once`, a second charge with
    * the same ref is a no-op (used by metering jobs that may re-run).
    */
-  charge(amount: number, ref: string, opts: { tokenId?: string | null; caps?: Caps; once?: boolean; meta?: string } = {}): ReserveResult {
+  charge(amount: number, ref: string, opts: { tokenId?: string | null; caps?: Caps; once?: boolean; meta?: string; funded?: number } = {}): ReserveResult {
+    const { tokenId = null, caps = {}, meta, funded = 0 } = opts;
+    assertAmount(amount);
+    assertAmount(funded);
     if (opts.once) {
       if (this.s.hasRef(`charge:${ref}`)) return { ok: true, available: this.available, duplicate: true };
     }
-    const r = this.reserve(amount, ref, opts);
-    if (r.ok) {
-      this.settle(ref, amount);
-      if (opts.once) this.s.addRef(`charge:${ref}`);
-    }
-    return r.ok ? { ok: true, available: this.available } : r;
+    const no = this.refusal(amount, funded, tokenId, caps);
+    if (no) return no;
+    this.moveAvailable(funded - amount);
+    this.addSpend(tokenId, amount);
+    if (opts.once) this.s.addRef(`charge:${ref}`);
+    this.entry("charge", -amount, ref, meta);
+    return { ok: true, available: this.available };
   }
 
   /**
@@ -240,17 +262,20 @@ export class Ledger {
    * Grant a credit lease to a hot path (TopicDO). Like a reservation, but settled by the
    * holder returning what it didn't spend. Grants at most `max` and at least `min`.
    */
-  lease(min: number, max: number, ref: string): { granted: number } | { granted: 0; shortfall: number } {
+  lease(min: number, max: number, ref: string, opts: { meta?: string; funded?: number } = {}): { granted: number } | { granted: 0; shortfall: number } {
     assertAmount(min);
     assertAmount(max);
-    const avail = this.available;
-    if (avail < min) return { granted: 0, shortfall: min - avail };
+    const { meta, funded = 0 } = opts;
+    assertAmount(funded);
+    const avail = this.available + funded;
     const granted = Math.min(max, avail);
-    this.s.setAvailable(avail - granted);
+    // Nothing granted records nothing, so what was drawn for it is still the caller's to return.
+    if (avail < min || granted === 0) return { granted: 0, shortfall: Math.max(0, min - avail) };
+    this.moveAvailable(funded - granted);
     this.s.setReserved(this.reserved + granted);
     this.s.putReservation({ ref, amount: granted, tokenId: null, time: this.now() });
     this.addSpend(null, granted);
-    this.entry("lease", -granted, ref);
+    this.entry("lease", -granted, ref, meta);
     return { granted };
   }
 
@@ -261,7 +286,7 @@ export class Ledger {
     const back = Math.min(Math.max(0, unused), r.amount);
     this.s.deleteReservation(ref);
     this.s.setReserved(this.reserved - r.amount);
-    this.s.setAvailable(this.available + back);
+    this.moveAvailable(back);
     if (back) this.addSpend(null, -back);
     this.entry("lease_return", back, ref, meta);
     return { spent: r.amount - back };

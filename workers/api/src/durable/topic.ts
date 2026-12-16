@@ -29,6 +29,8 @@ import type { LayerPolicy } from "@subetha/sdk/chat";
 const PRICES = prices as unknown as PriceTable;
 const LEASE_MICROS = 10_000; // 1¢
 const LEASE_IDLE_MS = 60_000;
+/** The owner's messages in a row (none LEASE_IDLE_MS after the last) charged directly before a lease is opened. */
+const DIRECT_PUBLISHES = 4;
 const DEFAULT_RETENTION_S = 12 * 3600;
 const MAX_RETENTION_S = 30 * 86400;
 /** How long a trace outlives the last escalation step of its message. */
@@ -161,7 +163,8 @@ export class TopicDO extends DurableObject<Env> {
   private accountPaused = false;
   private leases: Lease[] = [];
   private nanoDebt = 0;
-  /** When the owner last published here: a second message within a lease's idle time opens a lease. */
+  /** The owner's current run of messages here, and when the last one came (batchesPublish). */
+  private ownerRun = 0;
   private ownerPublishedAt = 0;
   private readonly streams = new Map<string, Stream>();
   private keepalive: ReturnType<typeof setInterval> | null = null;
@@ -459,14 +462,15 @@ export class TopicDO extends DurableObject<Env> {
 
   /**
    * Whether the owner's own publish is paid from a lease, with the rest of what it costs them. A
-   * charge writes about 26 rows in the AccountDO; opening and returning a lease writes 31 however
-   * many messages it pays for. So a lone message is charged directly, and a lease is used when one
-   * is open or another message came just before.
+   * charge writes about 6 rows in the AccountDO; opening and returning a lease writes about 25
+   * however many messages it pays for. So messages are charged directly until a run of them is
+   * long enough to make up for a lease, or one is already open.
    */
   private batchesPublish(total: number): boolean {
-    const recent = Date.now() - this.ownerPublishedAt <= LEASE_IDLE_MS;
-    this.ownerPublishedAt = Date.now();
-    return recent || this.leases.reduce((n, l) => n + l.remaining, 0) >= total;
+    const now = Date.now();
+    this.ownerRun = now - this.ownerPublishedAt <= LEASE_IDLE_MS ? this.ownerRun + 1 : 1;
+    this.ownerPublishedAt = now;
+    return this.ownerRun > DIRECT_PUBLISHES || this.leases.reduce((n, l) => n + l.remaining, 0) >= total;
   }
 
   /**
@@ -916,7 +920,7 @@ export class TopicDO extends DurableObject<Env> {
 
     // A token of the owner's own account is capped on everything it causes, not just the publish.
     if (caller.tokenId && caller.accountId === meta.owner) {
-      const amt = ownerAll + (batched ? publishPrice : 0);
+      const amt = ownerAll + publishPrice;
       const r = await accountStub(this.env, meta.owner).trackTokenSpend(caller.tokenId, amt, { tokenDaily: caller.caps.daily, tokenTotal: caller.caps.total });
       if (!r.ok && r.code === "spend_cap_exceeded") throw rpcError("spend_cap_exceeded", `spend cap reached: ${r.cap}`, { cap: r.cap, remaining_usd_micros: r.remaining });
       trackedTokenSpend = amt;
@@ -930,8 +934,8 @@ export class TopicDO extends DurableObject<Env> {
     if (paid !== "ok") throw this.spendFailureError(paid, anonymous, ownerCost);
     if (!anonymous && !paidTogether) {
       try {
-        // A batched publish already counted against the token's caps above.
-        await this.chargeCaller(batched ? { ...caller, tokenId: null } : caller, publishPrice, `pub:${idKey}`);
+        // The owner's token already counted the publish above.
+        await this.chargeCaller(callerOwns ? { ...caller, tokenId: null } : caller, publishPrice, `pub:${idKey}`);
       } catch (e) {
         this.refundOwner(ownerCost, retentionNanos);
         throw e;

@@ -82,14 +82,16 @@ describe("Ledger", () => {
       for (let i = 0; i < 200; i++) {
         const op = Math.floor(r() * 8);
         const amt = Math.floor(r() * 500);
+        // Money drawn from tally for this action alone: it joins the book only if the action happens.
+        const funded = r() < 0.5 ? Math.floor(r() * 500) : 0;
         try {
           if (op === 0) { if (l.topup(amt, `t${i}`).applied) toppedUp += amt; }
-          else if (op === 1) { if (l.reserve(amt, `r${i}`, { tokenId: r() < 0.5 ? "tk" : null, caps: { tokenDaily: r() < 0.3 ? 1000 : null } }).ok) open.push(`r${i}`); }
+          else if (op === 1) { if (l.reserve(amt, `r${i}`, { tokenId: r() < 0.5 ? "tk" : null, caps: { tokenDaily: r() < 0.3 ? 1000 : null }, funded }).ok) { open.push(`r${i}`); toppedUp += funded; } }
           else if (op === 2 && open.length) { const ref = open.splice(Math.floor(r() * open.length), 1)[0]!; spent += l.settle(ref, Math.floor(r() * 600)).charged; }
           else if (op === 3 && open.length) { l.release(open.splice(Math.floor(r() * open.length), 1)[0]!); }
-          else if (op === 4) { const g = l.lease(Math.floor(amt / 4), amt, `l${i}`); if (g.granted) leases.push(`l${i}:${g.granted}`); }
+          else if (op === 4) { const g = l.lease(Math.floor(amt / 4), amt, `l${i}`, { funded }); if (g.granted) { leases.push(`l${i}:${g.granted}`); toppedUp += funded; } }
           else if (op === 5 && leases.length) { const [ref, g] = leases.splice(0, 1)[0]!.split(":"); spent += l.returnLease(ref!, Math.floor(r() * Number(g) * 1.5), "").spent; }
-          else if (op === 6) { const res = l.charge(amt, `c${i}`); if (res.ok) spent += amt; }
+          else if (op === 6) { const res = l.charge(amt, `c${i}`, { funded }); if (res.ok) { spent += amt; toppedUp += funded; } }
           else if (op === 7) { adjusted += l.adjust(r() < 0.5 ? -amt : amt, `a${i}`, "adjust").applied; }
         } catch (e) {
           throw new Error(`run ${run} op ${i}: ${(e as Error).message}`);

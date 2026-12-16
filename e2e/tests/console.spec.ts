@@ -33,14 +33,12 @@ test("curl publish reaches the console inbox and debits the balance", async ({ p
   await expect(page.locator("#app")).toBeVisible();
   await expect.poll(() => headerFunds(page)).toBe((await funds(request, acct.token)).total);
 
-  // The ledger shows money drawn from tally (a `topup` row per draw: the publish, the topic's lease),
-  // then the reserve and settle for this publish.
+  // The ledger shows the publish as one charge.
   await page.locator('#tabs button[data-tab="billing"]').click();
   const rows = page.locator("#ledgerRows tr");
-  await expect(rows.filter({ hasText: "tally" }).first()).toBeVisible();
   const forMsg = rows.filter({ hasText: `pub:${msg.id}` });
-  await expect(forMsg.filter({ hasText: "reserve" })).toHaveCount(1);
-  await expect(forMsg.filter({ hasText: "settle" })).toHaveCount(1);
+  await expect(forMsg).toHaveCount(1);
+  await expect(forMsg).toContainText("charge");
 });
 
 test("a message composed in one console arrives in another, with a trace", async ({ browser, request }) => {

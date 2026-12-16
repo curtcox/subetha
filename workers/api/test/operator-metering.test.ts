@@ -28,6 +28,7 @@ describe("GET /v1/operator/metering", () => {
       E.DB.prepare("INSERT INTO ledger_journal (account_id, seq, kind, amount, ref, available_after, reserved_after, time, meta) VALUES (?, 103, 'settle', 5000, 'dlv:sms1', 9984994, 0, ?, 'actual=15000')").bind(a.account_id, t1 + 1000),
       E.DB.prepare("INSERT INTO ledger_journal (account_id, seq, kind, amount, ref, available_after, reserved_after, time, meta) VALUES (?, 104, 'reserve', -10000, 'dlv:sms2', 9974994, 10000, ?, 'sku=deliver_sms_us')").bind(a.account_id, t1 + 2000),
       E.DB.prepare("INSERT INTO ledger_journal (account_id, seq, kind, amount, ref, available_after, reserved_after, time, meta) VALUES (?, 105, 'release', 10000, 'dlv:sms2', 9984994, 0, ?, 'failed')").bind(a.account_id, t1 + 3000),
+      E.DB.prepare("INSERT INTO ledger_journal (account_id, seq, kind, amount, ref, available_after, reserved_after, time, meta) VALUES (?, 109, 'charge', -7, 'inmail:1', 0, 0, ?, 'sku=inbound_email tally=7 payer=x')").bind(a.account_id, t1),
       // A topic's lease: 100 µ$ spent, 60 of it on the owner's own ten publishes.
       E.DB.prepare("INSERT INTO ledger_journal (account_id, seq, kind, amount, ref, available_after, reserved_after, time, meta) VALUES (?, 107, 'lease', -10000, 'lease:@opmeter/x:1', 0, 0, ?, NULL)").bind(a.account_id, t1),
       E.DB.prepare("INSERT INTO ledger_journal (account_id, seq, kind, amount, ref, available_after, reserved_after, time, meta) VALUES (?, 108, 'lease_return', 9900, 'lease:@opmeter/x:1', 0, 0, ?, 'pub=60 n=10 topic=@opmeter/x')").bind(a.account_id, t1 + 1000),
@@ -39,8 +40,9 @@ describe("GET /v1/operator/metering", () => {
     expect(r.status).toBe(200);
     const body = (await r.json()) as { total_revenue_micros: number; skus: Record<string, { events: number; revenue_micros: number }> };
     expect(body.skus.publish).toEqual({ events: 11, revenue_micros: 66 });
+    expect(body.skus.inbound_email).toEqual({ events: 1, revenue_micros: 7 });
     expect(body.skus.deliver_live).toEqual({ events: 0, revenue_micros: 40 });
     expect(body.skus.deliver_sms_us).toEqual({ events: 1, revenue_micros: 15_000 });
-    expect(body.total_revenue_micros).toBe(15_106);
+    expect(body.total_revenue_micros).toBe(15_113);
   });
 });

@@ -42,7 +42,7 @@ describe("J8 conventions", () => {
 
   it("pages the ledger with cursor and next_cursor, keeping after= as an alias", async () => {
     const a = await bootstrap("convpage", 1);
-    for (let i = 0; i < 3; i++) await publish("@convpage/x", `m${i}`, auth(a.token));
+    for (let i = 0; i < 4; i++) await publish("@convpage/x", `m${i}`, auth(a.token));
     const page = async (q: string) => (await (await SELF.fetch(`${BASE}/v1/ledger?${q}`, { headers: auth(a.token) })).json()) as { entries: { seq: number }[]; next_cursor: string | null };
     const first = await page("limit=2");
     expect(first.entries).toHaveLength(2);

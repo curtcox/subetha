@@ -76,7 +76,7 @@ export async function checkRelayDailyCap(env: Env, now: number): Promise<{ tripp
   const row = await env.DB.prepare(
     `SELECT COALESCE(SUM(-amount), 0) AS net
        FROM ledger_journal
-      WHERE time >= ? AND time < ? AND kind IN ('reserve', 'settle', 'release', 'lease', 'lease_return')`,
+      WHERE time >= ? AND time < ? AND kind IN ('charge', 'reserve', 'settle', 'release', 'lease', 'lease_return')`,
   ).bind(yestStart, todayStart).first<{ net: number }>();
   const spendMicros = Math.max(0, Number(row?.net ?? 0));
   if (spendMicros > capMicros) {
@@ -309,7 +309,7 @@ export async function checkProviderDivergence(env: Env, now: number): Promise<{ 
 
     const todayStart = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate());
     const yestStart = todayStart - 86_400_000;
-    // In ledger_journal: reserve is -amount and settle/release is +released, so SUM(-amount) is net charged.
+    // In ledger_journal: charge and reserve are -amount and settle/release is +released, so SUM(-amount) is net charged.
     // Attribute each settle row to its corresponding reserve row's sku metadata so non-telephony settlements/releases
     // and email verification charges cannot skew telephony revenue.
     const row = await env.DB.prepare(
@@ -320,7 +320,7 @@ export async function checkProviderDivergence(env: Env, now: number): Promise<{ 
                   j.meta
                 ) AS sku_meta
            FROM ledger_journal j
-          WHERE j.time >= ? AND j.time < ? AND j.kind IN ('reserve', 'settle')
+          WHERE j.time >= ? AND j.time < ? AND j.kind IN ('charge', 'reserve', 'settle')
             AND (j.ref LIKE 'dlv:%' OR j.ref LIKE 'verify:%' OR j.ref LIKE 'test:%' OR j.ref LIKE 'insms:%')
        )
        SELECT COALESCE(SUM(-amount), 0) AS net

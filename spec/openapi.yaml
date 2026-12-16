@@ -708,7 +708,7 @@ paths:
           schema: { type: integer, default: 100 }
       responses:
         "200":
-          description: Ledger entries (`topup`, `reserve`, `settle`, `release`, `lease`, `lease_return`, `refund`, `adjust`).
+          description: Ledger entries (`charge`, `topup`, `reserve`, `settle`, `release`, `lease`, `lease_return`, `refund`, `adjust`).
           content:
             application/json:
               schema:

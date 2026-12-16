@@ -73,10 +73,15 @@ const PAYER_TTL_MS = 60_000;
 export interface Balance { available: number; reserved: number }
 /** A service credit on its way to tally, kept until tally answers (durable/account.ts drain). */
 type PendingCredit = { account: string; amount: number; key: string };
+/** Money taken from tally for one action, and who paid it (durable/account.ts draw). */
+type Draw = { micros: number; payer?: string };
+/** An entry's meta, with what was drawn from tally for it. `sku=` stays first: readers match on it. */
+const drawMeta = (d: Draw, meta?: string): string | undefined =>
+  [meta, d.micros > 0 ? `tally=${d.micros} payer=${d.payer}` : undefined].filter(Boolean).join(" ") || undefined;
 
 // Money (tally): the local Ledger below keeps subetha's caps, reservations, topic leases and
-// history. Its `available` is only a small pool: before an action, `fund` moves what the action
-// needs from the payer's subetha allowance in tally (a metered charge), and after it `drain`
+// history. Its `available` is only a small pool: before an action, `draw` takes what the action
+// needs from the payer's subetha allowance in tally (a metered charge), recorded on the action's own entry, and after it `drain`
 // gives anything left back (a meter refund of unsettled use, else tally's service credit). So the
 // user's money stays in tally, and what subetha spent settles there in batches from the alarm.
 
@@ -171,20 +176,42 @@ export class AccountDO extends DurableObject<Env> {
     });
   }
 
+  /**
+   * Takes from tally what the pool lacks of `need` µ$. Null when tally refuses or no one pays. The
+   * caller records it on the action's own ledger entry, or gives it back with `undraw`.
+   */
+  private async draw(need: number): Promise<Draw | null> {
+    const short = need - this.ledger.available;
+    if (short <= 0) return { micros: 0 };
+    const payer = await this.payer();
+    if (!payer) return null;
+    const r = await this.meter.authorize(payer, short);
+    if (!r.ok) return null;
+    if (this.store.getSpend("first_topup_at", "ms") === 0) this.store.addSpend("first_topup_at", "ms", Date.now());
+    if (r.flush_at != null) await this.scheduleAlarmAt(r.flush_at);
+    return { micros: short, payer };
+  }
+
+  /** Records the action `d` was drawn for; an unexpected error gives the money back first. */
+  private async record<T>(d: Draw, fn: () => T): Promise<T> {
+    try { return this.tx(fn); } catch (e) { await this.undraw(d); throw e; }
+  }
+
+  /** The action `d` was drawn for didn't happen: into the pool, and from there back to tally. */
+  private async undraw(d: Draw): Promise<void> {
+    this.toPool(d);
+    await this.drain();
+  }
+
+  private toPool(d: Draw) {
+    if (d.micros > 0) this.ctx.storage.transactionSync(() => this.ledger.topup(d.micros, `tally:${crypto.randomUUID()}`, `tally payer=${d.payer}`));
+  }
+
   /** Brings the local pool up to `need` µ$ from tally. False when tally refuses or no one pays. */
   private async fund(need: number): Promise<boolean> {
-    const short = need - this.ledger.available;
-    if (short <= 0) return true;
-    const account = await this.payer();
-    if (!account) return false;
-    const r = await this.meter.authorize(account, short);
-    if (!r.ok) return false;
-    this.ctx.storage.transactionSync(() => {
-      this.ledger.topup(short, `tally:${crypto.randomUUID()}`, `tally payer=${account}`);
-      if (this.store.getSpend("first_topup_at", "ms") === 0) this.store.addSpend("first_topup_at", "ms", Date.now());
-    });
-    if (r.flush_at != null) await this.scheduleAlarmAt(r.flush_at);
-    return true;
+    const d = await this.draw(need);
+    if (d) this.toPool(d);
+    return d !== null;
   }
 
   /**
@@ -303,9 +330,10 @@ export class AccountDO extends DurableObject<Env> {
     const c = bypassControls ? caps : await this.withControls(caps);
     if (!c) return AccountDO.PAUSED;
     if (once && this.store.hasRef(`charge:${ref}`)) return { ok: true, available: this.ledger.available, duplicate: true };
-    if (!(await this.fund(amount))) return this.insufficient(amount);
-    const r = this.tx(() => this.ledger.charge(amount, ref, { tokenId, caps: c, once, meta }));
-    if (!r.ok) await this.drain();
+    const d = await this.draw(amount);
+    if (!d) return this.insufficient(amount);
+    const r = await this.record(d, () => this.ledger.charge(amount, ref, { tokenId, caps: c, once, meta: drawMeta(d, meta), funded: d.micros }));
+    if (!r.ok) await this.undraw(d);
     if (!r.ok) return r;
     const available = await this.spendable();
     await this.watchLow(available);
@@ -321,8 +349,9 @@ export class AccountDO extends DurableObject<Env> {
       const withCtl = await this.withControls(caps);
       if (!withCtl) return AccountDO.PAUSED;
       caps = withCtl;
-      if (!(await this.fund(amount))) return this.insufficient(amount);
-      const r = this.tx(() => {
+      const d = await this.draw(amount);
+      if (!d) return this.insufficient(amount);
+      const r = await this.record(d, () => {
         if (category === "telephony") {
           const first = this.store.getSpend("first_topup_at", "ms");
           const young = first === 0 || Date.now() - first < HOLD_DAYS * 86_400_000;
@@ -331,14 +360,14 @@ export class AccountDO extends DurableObject<Env> {
             return { ok: false, code: "spend_cap_exceeded", cap: "account_daily", remaining: Math.max(0, TELEPHONY_HOLD_CAP_MICROS - spent) } as ReserveResult;
           }
         }
-        const r = this.ledger.reserve(amount, ref, { tokenId, caps, meta });
+        const r = this.ledger.reserve(amount, ref, { tokenId, caps, meta: drawMeta(d, meta), funded: d.micros });
         if (r.ok && category === "telephony") {
           this.store.putTelephonyRef(ref, amount);
           this.store.addSpend("telephony", "total", amount);
         }
         return r;
       });
-      if (!r.ok) await this.drain();
+      if (!r.ok) await this.undraw(d);
       if (!r.ok) return r;
       const available = await this.spendable();
       await this.watchLow(available);
@@ -460,9 +489,13 @@ export class AccountDO extends DurableObject<Env> {
         max = Math.min(max, left);
       }
       // As much of `max` as tally covers, and at least `min`.
-      if (!(await this.fund(max)) && !(await this.fund(min))) return { granted: 0, shortfall: Math.max(0, min - this.ledger.available), reason: "insufficient_balance" };
-      const r = this.tx(() => this.ledger.lease(min, max, ref));
-      if (r.granted === 0) return { ...r, reason: "insufficient_balance" };
+      const d = (await this.draw(max)) ?? (await this.draw(min));
+      if (!d) return { granted: 0, shortfall: Math.max(0, min - this.ledger.available), reason: "insufficient_balance" };
+      const r = await this.record(d, () => this.ledger.lease(min, max, ref, { meta: drawMeta(d), funded: d.micros }));
+      if (r.granted === 0) {
+        await this.undraw(d);
+        return { ...r, reason: "insufficient_balance" };
+      }
       // Publishes paid from leases must still raise balance.low, as a direct charge does.
       await this.watchLow(await this.spendable());
       return r;
@@ -505,9 +538,9 @@ export class AccountDO extends DurableObject<Env> {
     const from = nowMs - (days + 7) * 86_400_000;
     const rows = this.ctx.storage.sql.exec<RefRow>(
       `SELECT ref, MIN(time) AS start, SUM(amount) AS net,
-              SUM(CASE WHEN kind IN ('settle', 'lease_return') THEN 1 ELSE 0 END) AS closed,
-              MAX(CASE WHEN kind IN ('reserve', 'lease_return') THEN meta END) AS meta
-         FROM entries WHERE time >= ? AND kind IN ('reserve', 'settle', 'lease', 'lease_return')
+              SUM(CASE WHEN kind IN ('charge', 'settle', 'lease_return') THEN 1 ELSE 0 END) AS closed,
+              MAX(CASE WHEN kind IN ('charge', 'reserve', 'lease_return') THEN meta END) AS meta
+         FROM entries WHERE time >= ? AND kind IN ('charge', 'reserve', 'settle', 'lease', 'lease_return')
         GROUP BY ref`, from).toArray();
     return aggregateUsage(rows, nowMs, days);
   }

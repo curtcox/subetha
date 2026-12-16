@@ -465,7 +465,7 @@ app.get("/v1/operator/metering", async (c) => {
               j.meta
             ) AS sku_meta
        FROM ledger_journal j
-      WHERE j.time >= ? AND j.time < ? AND j.kind IN ('reserve', 'settle', 'release', 'lease', 'lease_return')`,
+      WHERE j.time >= ? AND j.time < ? AND j.kind IN ('charge', 'reserve', 'settle', 'release', 'lease', 'lease_return')`,
   ).bind(from, to).all<{ kind: string; amount: number; ref: string; sku_meta: string | null }>();
 
   const inferSku = (ref: string, meta: string | null): string => {
@@ -501,7 +501,7 @@ app.get("/v1/operator/metering", async (c) => {
     }
     const sku = inferSku(row.ref, row.sku_meta);
     const entry = (skus[sku] ??= { events: 0, revenue_micros: 0 });
-    if (row.kind === "reserve") entry.events++;
+    if (row.kind === "reserve" || row.kind === "charge") entry.events++;
     else if (row.kind === "release") entry.events = Math.max(0, entry.events - 1);
     entry.revenue_micros += -row.amount;
     totalRevenueMicros += -row.amount;

@@ -13,12 +13,12 @@ const flush = (t: string) => topicOf(t).flushLeases();
 const entries = (id: string) => accountStub(e, id).entries(0, 1000);
 const kinds = async (id: string) => {
   const all = await entries(id);
-  return { pubs: all.filter((x) => x.ref.startsWith("pub:") && x.kind === "reserve").length, leases: all.filter((x) => x.kind === "lease").length };
+  return { pubs: all.filter((x) => x.ref.startsWith("pub:") && x.kind === "charge").length, leases: all.filter((x) => x.kind === "lease").length };
 };
 const alarmIn = (t: string) => runInDurableObject(topicOf(t), async (_o, st) => ((await st.storage.getAlarm()) ?? Infinity) - Date.now());
 
 describe("batched publishes", () => {
-  it("charges a lone message directly and a run of them from one lease, at the same price", async () => {
+  it("charges the first few messages directly and the rest of a run from one lease, at the same price", async () => {
     const a = await bootstrap("batch1", 1), t = "@batch1/x";
     const start = await balance(a.token);
     expect((await publish(t, "one", auth(a.token))).status).toBe(200);
@@ -32,14 +32,14 @@ describe("batched publishes", () => {
       expect(r.status).toBe(200);
       expect(Number(r.headers.get("x-cost-micros"))).toBe(price);
     }
-    expect(await kinds(a.account_id)).toEqual({ pubs: 1, leases: 1 });
+    expect(await kinds(a.account_id)).toEqual({ pubs: 4, leases: 1 });
     await flush(t);
     const spent = start - (await balance(a.token));
     // Retention is metered in nano-dollars, so it may add a whole µ$ on top of the publishes.
     expect(spent).toBeGreaterThanOrEqual(11 * price);
     expect(spent).toBeLessThanOrEqual(11 * price + 1);
     const back = (await entries(a.account_id)).find((x) => x.kind === "lease_return")!;
-    expect(back.meta).toBe(`pub=${10 * price} n=10 topic=${t}`);
+    expect(back.meta).toBe(`pub=${7 * price} n=7 topic=${t}`);
     const u = (await (await SELF.fetch(`${BASE}/v1/usage?days=1`, { headers: auth(a.token) })).json()) as { totals: Record<string, number>; pending_micros: number };
     expect(u.totals.publish).toBe(11 * price);
     expect(u.pending_micros).toBe(0);
@@ -72,7 +72,8 @@ describe("batched publishes", () => {
 
   it("stops at once when the account is paused", async () => {
     const a = await bootstrap("batch4", 1), t = "@batch4/x";
-    await publish(t, "a", auth(a.token)); await publish(t, "b", auth(a.token));
+    for (let i = 0; i < 5; i++) await publish(t, `a${i}`, auth(a.token));
+    expect((await kinds(a.account_id)).leases).toBe(1);
     await accountStub(e, a.account_id).setControls({ paused: true, dailyCapMicros: null });
     await topicOf(t).setAccountPaused(true);
     expect((await publish(t, "c", auth(a.token))).status).toBe(403);
@@ -83,7 +84,7 @@ describe("batched publishes", () => {
 describe("the topic alarm", () => {
   it("runs each minute only while a lease or connection needs it, then waits for the next expiry", async () => {
     const a = await bootstrap("batch5", 1), t = "@batch5/x";
-    await publish(t, "a", auth(a.token)); await publish(t, "b", auth(a.token));
+    for (let i = 0; i < 5; i++) await publish(t, `a${i}`, auth(a.token));
     await runDurableObjectAlarm(topicOf(t));
     expect(await alarmIn(t)).toBeLessThanOrEqual(60_000);
     expect((await entries(a.account_id)).filter((x) => x.kind === "lease_return")).toHaveLength(0); // not idle yet

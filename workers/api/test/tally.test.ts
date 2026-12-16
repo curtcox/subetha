@@ -65,13 +65,13 @@ describe("spending", () => {
     const a = await bootstrap("fund-release-race", 1);
     const raw = E.ACCOUNT.get(E.ACCOUNT.idFromName(a.account_id));
     await runInDurableObject(raw, async (object) => {
-      const account = object as unknown as ReturnType<typeof accountStub> & { fund(n: number): Promise<boolean> };
+      const account = object as unknown as ReturnType<typeof accountStub> & { draw(n: number): Promise<unknown> };
       expect((await account.reserve(19, "test:old-hold", null, {})).ok).toBe(true);
-      const fund = account.fund.bind(account);
+      const draw = account.draw.bind(account);
       let funded!: () => void, resume!: () => void;
       const ready = new Promise<void>(resolve => { funded = resolve; });
       const gate = new Promise<void>(resolve => { resume = resolve; });
-      account.fund = async n => { const ok = await fund(n); funded(); await gate; return ok; };
+      account.draw = async n => { const ok = await draw(n); funded(); await gate; return ok; };
       try {
         const reservation = account.reserve(19, "test:new-hold", null, {});
         await ready;
@@ -84,8 +84,30 @@ describe("spending", () => {
         expect(await account.balance()).toEqual({ available: 999_981, reserved: 19 });
         await account.settle("test:new-hold", 19);
         expect(await account.balance()).toEqual({ available: 999_981, reserved: 0 });
-      } finally { resume(); account.fund = fund; }
+      } finally { resume(); account.draw = draw; }
     });
+  });
+
+  it("records a charge as one entry, with what it drew, and returns the draw when it can't be made", async () => {
+    const a = await bootstrap("one-entry", 1);
+    const stub = accountStub(E, a.account_id), payer = `local_${a.account_id}`;
+    const start = (await stub.entries()).length;
+    expect((await stub.charge(19, "inmail:1", null, {}, true, "sku=inbound_email")).ok).toBe(true);
+    expect((await stub.charge(19, "inmail:1", null, {}, true, "sku=inbound_email"))).toMatchObject({ ok: true, duplicate: true });
+    expect((await stub.entries()).slice(start)).toMatchObject([{ kind: "charge", amount: -19, ref: "inmail:1", available_after: 0, reserved_after: 0, meta: `sku=inbound_email tally=19 payer=${payer}` }]);
+    const u = await stub.usage(1);
+    expect(u.by_sku).toEqual([{ sku: "inbound_email", micros: 19 }]);
+    expect(u.pending_micros).toBe(0);
+    // Refused by a cap after the money was drawn: all of it goes back.
+    expect(await stub.charge(19, "x:1", "tok_1", { tokenDaily: 5 })).toMatchObject({ ok: false, cap: "token_daily" });
+    expect(await stub.balance()).toEqual({ available: 999_981, reserved: 0 });
+    // So does money drawn for a reservation that throws.
+    expect((await stub.reserve(10, "test:dup", null, {})).ok).toBe(true);
+    await runInDurableObject(E.ACCOUNT.get(E.ACCOUNT.idFromName(a.account_id)), async (o) => {
+      await expect((o as unknown as ReturnType<typeof accountStub>).reserve(10, "test:dup", null, {})).rejects.toThrow(/duplicate/);
+    });
+    await stub.release("test:dup");
+    expect(await stub.balance()).toEqual({ available: 999_981, reserved: 0 });
   });
 
   it("preserves prepaid limits and recovers its queue after a failed operation", async () => {
