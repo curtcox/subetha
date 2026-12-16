@@ -251,6 +251,7 @@ its deviation from AGENTS.md in the same commit.
   - [ ] Run monthly reconciliation against live Cloudflare and Twilio invoices and feed gaps into costs.yaml ^invoice-reconcile-live needs:ops,secrets who:curt after:invoice-reconcile-tool
 - [ ] Recover fixed costs through tally's top-up fee, and take them out of the per-action margin (tally task topup-fee) ^fixed-costs needs:decide who:curt
   §4.2.2a. $55.65 a month (`pricing/fixed-costs.yaml`).
+  Held 2026-12-16: the owner approved cutting the 32 fixed-cost floors (tally's 5% top-up fee is live), but the cost model they rest on leaves out ledger writes, so most would fall further below cost. Waits for ledger-write-costs. Real own bills are $155.90 a year (domain, Apple, Twilio numbers; tally docs/FIXED_COSTS.md), not the $55.65 a month in fixed-costs.yaml.
 - [x] Operator and platform labels on `GET /v1/prices`; say in docs/self-hosting.md to regenerate prices from the instance's costs ^price-labels who:claude done:2026-12-13
   §4.1.6.
   operator/platform labels in costs.yaml, generated/prices.json, GET /v1/prices (env-overridable), OpenAPI, and docs/self-hosting.md; §4.1.6 deviation removed
@@ -288,3 +289,6 @@ its deviation from AGENTS.md in the same commit.
 - [x] Clear the open Dependabot alerts: aedes < 1.1.1 (high) and uuid < 11.1.1 (medium), both dev-only through e2e ^dependabot-aedes who:claude done:2026-12-15
   aedes 1.3.0 in e2e; uuid is gone from the lockfile; pnpm audit reports no known vulnerabilities; all 50 e2e tests pass, the MQTT bot test included.
 - [ ] Open selling global names between accounts: settle the terms and whether sale credit may leave tally, then set NAME_RESALE on in production (NAMES_PLAN.md) ^names-resale who:curt
+- [ ] Count ledger writes in the cost model: publish costs about 34 µ$ and is priced at 6 ^ledger-write-costs who:curt needs:decide
+  §4.2.1. Measured 2026-12-16 in workerd (cursor.rowsWritten, local test account): an owner's publish writes 25 AccountDO rows (chargeCaller charges every message) and 9 TopicDO rows. A delivery's reserve and settle write 21, a once-only charge (inbound email or Telegram, as-me, chat search) 23. At $1 per million rows that is 34, 21 and 23 µ$; costs.yaml counts none of it, so publish, queued deliveries, api_request and the per-call charges sell below cost.
+  Choose: batch caller charges in the topic's lease, as live delivery already does, then re-measure (recommended, keeps prices low); or raise prices to the real cost (publish about 44 µ$). Cloudflare's included rows hide this on the invoice for now.
