@@ -212,6 +212,7 @@ From PLAN.md §15, keeping their numbers.
   Reassigned with --force: Curt decided in session on 2026-12-15: no further sharing. tally covers billing, the docs kit covers docs, and each site keeps its own Clerk adapter.
 - [ ] Entity and accounts: a business entity for A2P 10DLC; Apple Developer, Google Cloud and Twilio accounts ^q5 needs:decide,ops who:curt
   PUSH_PLAN.md step 2 covers creating the Apple and Firebase ones.
+  Owner 2026-12-16 (asked in session): form the LLC first, then open the accounts in its name
 - [x] Topic namespace: global ntfy-style names (`subetha.us/anything`) besides `@handle/…` and `t_<random>`? ^q6 needs:decide who:curt,claude done:2026-12-15
   Friendlier, but invites squatting.
   Reassigned with --force: Curt decided in session on 2026-12-15 and handed the work to Claude. Decision: yes, as vanity names that users buy and can sell to each other; buying one is priced to be highly profitable to SubEtha, out of line with the margin policy on purpose, to discourage squatting.
@@ -244,6 +245,7 @@ its deviation from AGENTS.md in the same commit.
   §4.3.1, §4.3.3, §4.3.4, §4.3.5. Circuit breakers cover telephony only.
   - [x] Reserve/loss-budget model, books/review-log CLI & templates, Cloudflare alerts runbook, and relay-wide circuit breaker with tests ^loss-budget-prep who:claude done:2026-12-14
     Added reserve/loss-budget model (pricing/reserve.yaml, pricing/src/books.ts, books-cli.ts), draft docs/books.md, docs/review-log.md, infra/cloudflare-alerts.md, and relay-wide circuit breaker (circuit:relay, GET/PUT /v1/operator/circuits, checkRelayDailyCap, /v1/status relay_circuit, publish & delivery consumer enforcement). Fixed stale rent phrasing in docs/pricing.md. Verified: pricing tests (27/27), workers/api relay-circuit (3/3), operator-metering (2/2), telemetry-circuits (5/5), relay (22/22), apps/site (35/35), tsc.
+  Owner 2026-12-16 (asked in session): $300 a year, and DBA's reserve model in place of the $327.94 draft. The draft's $50 a month allows $600 a year, so it must drop to $25
 - [ ] Reconcile meters against the Cloudflare and Twilio invoices; feed gaps into costs.yaml ^invoice-reconcile
   §4.1.7.
   - [x] Operator metering export (GET /v1/operator/metering) and invoice reconciliation CLI (pricing/src/reconcile.ts) ^invoice-reconcile-tool who:claude done:2026-12-13
@@ -292,6 +294,8 @@ its deviation from AGENTS.md in the same commit.
 - [x] Clear the open Dependabot alerts: aedes < 1.1.1 (high) and uuid < 11.1.1 (medium), both dev-only through e2e ^dependabot-aedes who:claude done:2026-12-15
   aedes 1.3.0 in e2e; uuid is gone from the lockfile; pnpm audit reports no known vulnerabilities; all 50 e2e tests pass, the MQTT bot test included.
 - [ ] Open selling global names between accounts: settle the terms and whether sale credit may leave tally, then set NAME_RESALE on in production (NAMES_PLAN.md) ^names-resale who:curt
+  Owner 2026-12-16 (asked in session): on, with sale proceeds kept as tally credit that cannot be withdrawn. NAME_RESALE goes on after the owner approves the terms (^names-resale-terms)
+  - [ ] Draft the resale clause for the terms: proceeds are credit only ^names-resale-terms needs:docs who:claude
 - [x] Count ledger writes in the cost model: publish costs about 34 µ$ and is priced at 6 ^ledger-write-costs who:curt needs:decide done:2026-12-16
   §4.2.1. Measured 2026-12-16 in workerd (cursor.rowsWritten, local test account): an owner's publish writes 25 AccountDO rows (chargeCaller charges every message) and 9 TopicDO rows. A delivery's reserve and settle write 21, a once-only charge (inbound email or Telegram, as-me, chat search) 23. At $1 per million rows that is 34, 21 and 23 µ$; costs.yaml counts none of it, so publish, queued deliveries, api_request and the per-call charges sell below cost.
   Choose: batch caller charges in the topic's lease, as live delivery already does, then re-measure (recommended, keeps prices low); or raise prices to the real cost (publish about 44 µ$). Cloudflare's included rows hide this on the invoice for now.
