@@ -4,6 +4,7 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **Semantic search, email, link previews and thumbnails count their ledger writes.** Measured in workerd: `chat_semantic_index` is 59 µ$ (was 61 standard / 46 volume), `chat_semantic_query` 96 µ$ (was 118 / 89), `deliver_email` 281 µ$ (was 443, fixed-cost floor cut), `inbound_email` 26 µ$ (was 70), `chat_link_preview` 26 µ$ (was 30), and `chat_thumbnail` 1,093 µ$ (was 1,061). Tests: relay `ledger-rows-remaining.test.ts`.
 - **Price change, 2026-12-16** ([docs](docs/pricing.md#price-changes)). Publishing, queued deliveries, API requests, inbound Telegram, transforms, `ask`, chat search, scheduled posts, as-me posts, credential setup, guarded-line checks and MQTT now cost what their storage writes cost plus the 15% margin. Each charge is one `charge` ledger entry, and runs of messages to your own topic are paid from a lease.
 - **Chat calls that change something have their own prices** ([docs](docs/chat.md#pricing)). `chat_change` (20 µ$), `chat_setup` (35 µ$) and `chat_workspace` (52 µ$) replace one API request per call, which charged less than the rows those calls write. A custom emoji is a `chat_setup`. Reading is still one API request. `site_event` is 61 µ$ (was 53). Tests: relay `chat-prices.test.ts`.
 - **Uploading wrapped keys and changing a name's sale price** cost `record_change` (20 µ$), plus `key_upload` (4 µ$) for each key after the first. They were one API request however many keys an upload carried. Tests: relay `keys.test.ts`, `names.test.ts`.

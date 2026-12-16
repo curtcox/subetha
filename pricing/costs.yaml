@@ -15,6 +15,10 @@
 # an audit row), guarded_voice_screen 7 (a check that puts the call on hold), scheduled_publish 8 DO
 # rows (the stored post, its alarm, the sent mark and the idempotency row), and attachment_upload 6
 # D1 rows (the files row written, bound and deleted; the publish it rides on pays for the charge).
+# Semantic search, email, link previews and thumbnails were measured the same day in workerd:
+# reserve+settle writes 12 DO rows (with tally meter KV) and 4 D1 rows (15 DO for queued email
+# delivery with sent+trace, 16 DO for a 1-message semantic index batch including vec_todo/vecs),
+# inbound_email 8 DO + 2 D1, and chat_link_preview 6 DO + 2 D1.
 # Those SKUs take markup 0.28, the least that keeps min_margin of kept revenue, and no real floor.
 # "overhead" covers Stripe's share, Analytics Engine, logging, and support.
 
@@ -141,16 +145,15 @@ skus:
     unit: email
     transports: [email]
     charge: action
-    components: { provider: 0.0001, queue_ops: 0.0000012, overhead: 0.00002 }
-    floor_usd: 0.0002
-    ceiling_reason: *fixed
+    components: { provider: 0.0001, queue_ops: 0.0000012, overhead: 0.00002, do_rows_written: 0.000015, d1_rows_written: 0.000004 }
+    floor_usd: 0.000000001
   inbound_email:
     description: Receive one email at topic@in.subetha.us
     unit: email
     charge: action
-    components: { email_worker: 0.000003, parse_cpu: 0.000003, overhead: 0.000004 }
-    floor_usd: 0.00005
-    ceiling_reason: *fixed
+    components: { email_worker: 0.000003, parse_cpu: 0.000003, overhead: 0.000004, do_rows_written: 0.000008, d1_rows_written: 0.000002 }
+    markup: 0.28
+    floor_usd: 0.000000001
   deliver_sms_us:
     description: Send one SMS segment to a verified US number
     unit: segment
@@ -488,15 +491,15 @@ skus:
     description: Make one image thumbnail (Cloudflare Images transformation) for a chat attachment
     unit: image
     charge: action
-    components: { images_transform: 0.0005, worker_request: 0.0000003, overhead: 0.00002 }
+    components: { images_transform: 0.0005, worker_request: 0.0000003, overhead: 0.00002, do_rows_written: 0.000012, d1_rows_written: 0.000004 }
     floor_usd: 0.00002
   chat_link_preview:
     description: Fetch and cache one link preview (only where the link_unfurl mechanism applies)
     unit: preview
     charge: action
-    components: { worker_request: 0.0000003, subrequest_cpu: 0.000005, kv_write: 0.000005, overhead: 0.000002 }
-    floor_usd: 0.000005
-    ceiling_reason: *fixed
+    components: { worker_request: 0.0000003, subrequest_cpu: 0.000005, kv_write: 0.000005, overhead: 0.000002, do_rows_written: 0.000006, d1_rows_written: 0.000002 }
+    markup: 0.28
+    floor_usd: 0.000000001
   scheduled_publish:
     description: Hold one message for delayed delivery (reminders, scheduled messages) and fire it
     unit: message
@@ -506,19 +509,22 @@ skus:
     floor_usd: 0.000000001
 
   # Semantic chat search (CHAT_PLAN.md V1-V11). Workers AI bge-m3: $0.012 per million input tokens
-  # (checked 2026-12-15); 2,000 characters are at most about 2,000 tokens.
+  # (checked 2026-12-15); 2,000 characters are at most about 2,000 tokens. Reserve+settle rows
+  # measured 2026-12-16 in workerd (worst case: a 1-message index batch).
   chat_semantic_index:
     description: Embed one chat message for search by meaning (if the workspace owner turned it on)
     unit: message
     charge: action
-    components: { embedding: 0.000024, do_rows_written: 0.000004, cpu: 0.000001, overhead: 0.000001 }
-    floor_usd: 0.000001
+    components: { embedding: 0.000024, do_rows_written: 0.000016, d1_rows_written: 0.000004, cpu: 0.000001, overhead: 0.000001 }
+    markup: 0.28
+    floor_usd: 0.000000001
   chat_semantic_query:
     description: Search one workspace by meaning
     unit: query
     charge: action
-    components: { embedding: 0.000012, worker_request: 0.0000003, do_request: 0.00000015, do_rows_read: 0.00004, cpu: 0.000005, overhead: 0.000001 }
-    floor_usd: 0.000001
+    components: { embedding: 0.000012, worker_request: 0.0000003, do_request: 0.00000015, do_rows_read: 0.00004, cpu: 0.000005, overhead: 0.000001, do_rows_written: 0.000012, d1_rows_written: 0.000004 }
+    markup: 0.28
+    floor_usd: 0.000000001
 
   # Global topic names (`subetha.us/doorbell`; workers/api/src/names.ts), bought once and kept. The
   # cost is a few D1 rows; the price is set far above it on purpose, so that buying names to sit on

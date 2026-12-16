@@ -91,14 +91,20 @@ describe("runtime helpers", () => {
   });
   it("prices every per-call action above its measured ledger writes", () => {
     const rows = (id: string) => (costs.skus[id]!.components.do_rows_written ?? 0) + (costs.skus[id]!.components.d1_rows_written ?? 0);
-    const queued = ["deliver_push", "deliver_webhook", "deliver_slack", "deliver_discord", "deliver_telegram", "deliver_matrix", "deliver_topic", "deliver_mqtt"];
+    const queued = ["deliver_push", "deliver_webhook", "deliver_slack", "deliver_discord", "deliver_telegram", "deliver_matrix", "deliver_topic", "deliver_mqtt", "deliver_email"];
     for (const id of queued) expect(Math.round(rows(id) * 1e6), id).toBe(19);
     // A charge is 6 rows with a device signature (5 with a token, 4 without, 2 more if once-only) and its journal copy 2, plus what each writes itself.
-    const direct = { ask: 8, transform: 8, transform_setup: 21, as_me_send: 10, scheduled_publish: 18, chat_search_query: 8, attachment_upload: 6, guarded_voice_screen: 17, account_summary: 11, record_change: 14, key_upload: 3, chat_change: 14, chat_setup: 26, chat_workspace: 39, site_event: 10 };
+    const direct = { ask: 8, transform: 8, transform_setup: 21, as_me_send: 10, scheduled_publish: 18, chat_search_query: 8, attachment_upload: 6, guarded_voice_screen: 17, account_summary: 11, record_change: 14, key_upload: 3, chat_change: 14, chat_setup: 26, chat_workspace: 39, site_event: 10, inbound_email: 10, chat_link_preview: 8, chat_semantic_index: 20, chat_semantic_query: 16 };
     for (const [id, n] of Object.entries(direct)) expect(Math.round(rows(id) * 1e6), id).toBe(n);
-    for (const id of ["publish", "api_request", "inbound_telegram", ...queued, ...Object.keys(direct)]) {
+    expect(Math.round(rows("chat_thumbnail") * 1e6), "chat_thumbnail").toBe(16);
+    const floorOnly = ["publish", "api_request", "inbound_telegram", ...queued.filter((id) => id !== "deliver_email"), ...Object.keys(direct)];
+    for (const id of floorOnly) {
       const s = committed.skus[id]!;
       for (const m of Object.values(s.margin)) { expect(m, id).toBeGreaterThanOrEqual(0.15); expect(m, id).toBeLessThan(0.2); }
+    }
+    for (const id of ["deliver_email", "chat_thumbnail"]) {
+      const s = committed.skus[id]!;
+      for (const m of Object.values(s.margin)) { expect(m, id).toBeGreaterThanOrEqual(0.15); expect(m, id).toBeLessThan(0.5); }
     }
   });
   it("covers what billing a connection writes, at every tier", () => {

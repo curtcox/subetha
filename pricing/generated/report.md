@@ -17,8 +17,8 @@ Generated from `pricing/costs.yaml`. Every SKU at every tier must have a margin 
 | `deliver_matrix` | delivery | $0.0000213 | $0.000028 | $0.000028 | $0.000028 | 17.3% | 17.3% | 17.3% |
 | `deliver_mqtt` | delivery | $0.0000272 | $0.000035 | $0.000035 | $0.000035 | 15.5% | 15.5% | 15.5% |
 | `deliver_mcp` | delivery | $0.00000085 | $0.000007 | $0.000007 | $0.000007 | 86.8% | 86.8% | 86.8% |
-| `deliver_email` | email | $0.0001212 | $0.000443 | $0.000413 | $0.000382 | 70.3% | 68.1% | 65.5% |
-| `inbound_email` | email | $0.00001 | $0.00007 | $0.000068 | $0.000065 | 84.5% | 84.0% | 83.3% |
+| `deliver_email` | email | $0.0001402 | $0.000281 | $0.000246 | $0.000211 | 45.8% | 38.0% | 27.8% |
+| `inbound_email` | email | $0.00002 | $0.000026 | $0.000026 | $0.000026 | 16.4% | 16.4% | 16.4% |
 | `deliver_sms_us` | segment | $0.0115 | $0.0166 | $0.0155 | $0.0147 | 24.7% | 19.1% | 15.0% |
 | `deliver_mms_us` | message | $0.0323 | $0.0462 | $0.0430 | $0.0413 | 24.0% | 18.3% | 15.0% |
 | `inbound_sms_us` | segment | $0.0110 | $0.0159 | $0.0148 | $0.0141 | 24.8% | 19.2% | 15.0% |
@@ -58,11 +58,11 @@ Generated from `pricing/costs.yaml`. Every SKU at every tier must have a margin 
 | `chat_setup` | request | $0.00002715 | $0.000035 | $0.000035 | $0.000035 | 15.7% | 15.7% | 15.7% |
 | `chat_workspace` | request | $0.00004015 | $0.000052 | $0.000052 | $0.000052 | 16.1% | 16.1% | 16.1% |
 | `chat_search_query` | query | $0.00001245 | $0.000016 | $0.000016 | $0.000016 | 15.4% | 15.4% | 15.4% |
-| `chat_thumbnail` | image | $0.0005203 | $0.001061 | $0.000931 | $0.000801 | 46.7% | 39.3% | 29.4% |
-| `chat_link_preview` | preview | $0.0000123 | $0.00003 | $0.000027 | $0.000024 | 55.4% | 50.5% | 44.3% |
+| `chat_thumbnail` | image | $0.0005363 | $0.001093 | $0.000959 | $0.000825 | 46.7% | 39.2% | 29.3% |
+| `chat_link_preview` | preview | $0.0000203 | $0.000026 | $0.000026 | $0.000026 | 15.1% | 15.1% | 15.1% |
 | `scheduled_publish` | message | $0.0000193 | $0.000025 | $0.000025 | $0.000025 | 16.1% | 16.1% | 16.1% |
-| `chat_semantic_index` | message | $0.00003 | $0.000061 | $0.000054 | $0.000046 | 46.5% | 39.6% | 29.1% |
-| `chat_semantic_query` | query | $0.00005845 | $0.000118 | $0.000104 | $0.000089 | 46.2% | 38.9% | 28.6% |
+| `chat_semantic_index` | message | $0.000046 | $0.000059 | $0.000059 | $0.000059 | 15.3% | 15.3% | 15.3% |
+| `chat_semantic_query` | query | $0.00007445 | $0.000096 | $0.000096 | $0.000096 | 15.7% | 15.7% | 15.7% |
 | `topic_name` | name | $0.5005 | $50.0010 | $49.8759 | $49.7508 | 98.9% | 98.9% | 98.9% |
 | `topic_name_5` | name | $0.5005 | $200.0010 | $199.8759 | $199.7508 | 99.7% | 99.7% | 99.7% |
 | `topic_name_4` | name | $0.5005 | $500.0010 | $499.8759 | $499.7508 | 99.9% | 99.9% | 99.9% |
@@ -72,7 +72,7 @@ Generated from `pricing/costs.yaml`. Every SKU at every tier must have a margin 
 
 With the highest margin of any tier.
 
-- **Covers fixed costs: the flat floor (and rounding up to whole µ$) pays for subetha.us's monthly fixed costs (pricing/fixed-costs.yaml). Plan: cut the floor once tally's top-up fee recovers them (TASKS.md ^fixed-costs).** `deliver_live` (83.7%), `deliver_mcp` (86.8%), `deliver_email` (70.3%), `inbound_email` (84.5%), `retention_message_day` (56.5%), `attachment_mb_day` (59.2%), `device_day` (72.8%), `endpoint_day` (75.2%), `chat_event` (60.6%), `chat_archive_mb_day` (56.5%), `chat_history_page` (63.0%), `chat_search_index` (52.0%), `chat_search_mb_day` (52.0%), `chat_link_preview` (55.4%).
+- **Covers fixed costs: the flat floor (and rounding up to whole µ$) pays for subetha.us's monthly fixed costs (pricing/fixed-costs.yaml). Plan: cut the floor once tally's top-up fee recovers them (TASKS.md ^fixed-costs).** `deliver_live` (83.7%), `deliver_mcp` (86.8%), `retention_message_day` (56.5%), `attachment_mb_day` (59.2%), `device_day` (72.8%), `endpoint_day` (75.2%), `chat_event` (60.6%), `chat_archive_mb_day` (56.5%), `chat_history_page` (63.0%), `chat_search_index` (52.0%), `chat_search_mb_day` (52.0%).
 - **Cost bound not yet measured: the hosted gateway isn't deployed, so its container time is an estimate; the floor also helps cover fixed costs. Plan: measure it once deployed, reconcile it with the invoice (TASKS.md ^invoice-reconcile-live), then cut the floor.** `deliver_lxmf` (67.6%), `deliver_meshtastic` (67.6%).
 - **Cost bound not yet measured: the guarded line is off in hosted environments, so its cost is an estimate. Plan: measure it in the live check, then cut the floor.** `guarded_voice_bridge_minute` (71.9%).
 - **Deliberate, by the owner's decision of 2026-12-15: buying a global topic name is priced far above cost to discourage squatting. Plan: none; this exception stays (AGENTS.md, deviation §4.2.2).** `topic_name` (98.9%), `topic_name_5` (99.7%), `topic_name_4` (99.9%), `topic_name_3` (100.0%).

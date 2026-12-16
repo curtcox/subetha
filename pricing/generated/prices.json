@@ -349,48 +349,52 @@
       "transports": [
         "email"
       ],
-      "cost_nanos": 121200,
+      "cost_nanos": 140200,
       "components_nanos": {
         "provider": 100000,
         "queue_ops": 1200,
-        "overhead": 20000
+        "overhead": 20000,
+        "do_rows_written": 15000,
+        "d1_rows_written": 4000
       },
       "price_nanos": {
-        "standard": 443000,
-        "bulk": 413000,
-        "volume": 382000
+        "standard": 281000,
+        "bulk": 246000,
+        "volume": 211000
       },
       "margin": {
-        "standard": 0.7026,
-        "bulk": 0.681,
-        "volume": 0.6551
+        "standard": 0.4577,
+        "bulk": 0.3805,
+        "volume": 0.2778
       },
       "markup": 1,
-      "floor_nanos": 200000
+      "floor_nanos": 1
     },
     "inbound_email": {
       "description": "Receive one email at topic@in.subetha.us",
       "unit": "email",
       "charge": "action",
       "transports": [],
-      "cost_nanos": 10000,
+      "cost_nanos": 20000,
       "components_nanos": {
         "email_worker": 3000,
         "parse_cpu": 3000,
-        "overhead": 4000
+        "overhead": 4000,
+        "do_rows_written": 8000,
+        "d1_rows_written": 2000
       },
       "price_nanos": {
-        "standard": 70000,
-        "bulk": 68000,
-        "volume": 65000
+        "standard": 26000,
+        "bulk": 26000,
+        "volume": 26000
       },
       "margin": {
-        "standard": 0.8447,
-        "bulk": 0.8402,
-        "volume": 0.8328
+        "standard": 0.1639,
+        "bulk": 0.1639,
+        "volume": 0.1639
       },
-      "markup": 1,
-      "floor_nanos": 50000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "deliver_sms_us": {
       "description": "Send one SMS segment to a verified US number",
@@ -1403,21 +1407,23 @@
       "unit": "image",
       "charge": "action",
       "transports": [],
-      "cost_nanos": 520300,
+      "cost_nanos": 536300,
       "components_nanos": {
         "images_transform": 500000,
         "worker_request": 300,
-        "overhead": 20000
+        "overhead": 20000,
+        "do_rows_written": 12000,
+        "d1_rows_written": 4000
       },
       "price_nanos": {
-        "standard": 1061000,
-        "bulk": 931000,
-        "volume": 801000
+        "standard": 1093000,
+        "bulk": 959000,
+        "volume": 825000
       },
       "margin": {
-        "standard": 0.467,
-        "bulk": 0.3925,
-        "volume": 0.294
+        "standard": 0.4667,
+        "bulk": 0.3921,
+        "volume": 0.2934
       },
       "markup": 1,
       "floor_nanos": 20000
@@ -1427,25 +1433,27 @@
       "unit": "preview",
       "charge": "action",
       "transports": [],
-      "cost_nanos": 12300,
+      "cost_nanos": 20300,
       "components_nanos": {
         "worker_request": 300,
         "subrequest_cpu": 5000,
         "kv_write": 5000,
-        "overhead": 2000
+        "overhead": 2000,
+        "do_rows_written": 6000,
+        "d1_rows_written": 2000
       },
       "price_nanos": {
-        "standard": 30000,
-        "bulk": 27000,
-        "volume": 24000
+        "standard": 26000,
+        "bulk": 26000,
+        "volume": 26000
       },
       "margin": {
-        "standard": 0.5543,
-        "bulk": 0.5048,
-        "volume": 0.4429
+        "standard": 0.1513,
+        "bulk": 0.1513,
+        "volume": 0.1513
       },
-      "markup": 1,
-      "floor_nanos": 5000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "scheduled_publish": {
       "description": "Hold one message for delayed delivery (reminders, scheduled messages) and fire it",
@@ -1477,52 +1485,55 @@
       "unit": "message",
       "charge": "action",
       "transports": [],
-      "cost_nanos": 30000,
+      "cost_nanos": 46000,
       "components_nanos": {
         "embedding": 24000,
-        "do_rows_written": 4000,
+        "do_rows_written": 16000,
+        "d1_rows_written": 4000,
         "cpu": 1000,
         "overhead": 1000
       },
       "price_nanos": {
-        "standard": 61000,
-        "bulk": 54000,
-        "volume": 46000
+        "standard": 59000,
+        "bulk": 59000,
+        "volume": 59000
       },
       "margin": {
-        "standard": 0.4654,
-        "bulk": 0.3961,
-        "volume": 0.2911
+        "standard": 0.1525,
+        "bulk": 0.1525,
+        "volume": 0.1525
       },
-      "markup": 1,
-      "floor_nanos": 1000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "chat_semantic_query": {
       "description": "Search one workspace by meaning",
       "unit": "query",
       "charge": "action",
       "transports": [],
-      "cost_nanos": 58450,
+      "cost_nanos": 74450,
       "components_nanos": {
         "embedding": 12000,
         "worker_request": 300,
         "do_request": 150,
         "do_rows_read": 40000,
         "cpu": 5000,
-        "overhead": 1000
+        "overhead": 1000,
+        "do_rows_written": 12000,
+        "d1_rows_written": 4000
       },
       "price_nanos": {
-        "standard": 118000,
-        "bulk": 104000,
-        "volume": 89000
+        "standard": 96000,
+        "bulk": 96000,
+        "volume": 96000
       },
       "margin": {
-        "standard": 0.4616,
-        "bulk": 0.3891,
-        "volume": 0.2862
+        "standard": 0.157,
+        "bulk": 0.157,
+        "volume": 0.157
       },
-      "markup": 1,
-      "floor_nanos": 1000
+      "markup": 0.28,
+      "floor_nanos": 1
     },
     "topic_name": {
       "description": "Buy a global topic name of 6 or more characters",

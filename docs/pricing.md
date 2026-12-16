@@ -71,6 +71,12 @@ you set stay as they are, so a small cap now allows fewer actions.
 | Uploading wrapped keys, or changing a global name's sale price (`record_change`) | 3 µ$ | 20 µ$, plus 4 µ$ for each key after the first (`key_upload`) |
 | Reading an account summary, as devicebasedauth.org does to show your balance (`account_summary`) | 3 µ$ | 16 µ$ |
 | Event sent to your devicebasedauth.org topic (`site_event`) | 53 µ$ | 61 µ$ |
+| Email delivery (`deliver_email`) | 443 µ$ | 281 µ$ (bulk 246, volume 211) |
+| Inbound email (`inbound_email`) | 70 µ$ | 26 µ$ |
+| Chat link preview (`chat_link_preview`) | 30 µ$ | 26 µ$ |
+| Chat image thumbnail (`chat_thumbnail`) | 1,061 µ$ | 1,093 µ$ (bulk 959, volume 825) |
+| Semantic chat index (`chat_semantic_index`) | 61 µ$ (volume 46) | 59 µ$ |
+| Semantic chat search (`chat_semantic_query`) | 118 µ$ (volume 89) | 96 µ$ |
 
 A custom emoji was 17 µ$ and is now a chat setup step. [Which chat calls cost what](chat.md#pricing).
 
