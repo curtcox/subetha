@@ -3,7 +3,7 @@ import { enrollDevice } from "./dba.ts";
 import { describe, expect, it } from "vitest";
 import { deviceKeyFromSeed, wrapTopicKey, type DeviceKey } from "@subetha/sdk/protocol";
 import { enrollmentProof, SubEtha } from "@subetha/sdk";
-import { auth, balance, BASE, bootstrap } from "./helpers.ts";
+import { auth, balance, BASE, bootstrap, price } from "./helpers.ts";
 
 const f = SELF.fetch.bind(SELF) as typeof fetch;
 
@@ -78,7 +78,13 @@ describe("wrapped topic keys", () => {
     }
     const before = await balance(a.token);
     expect((await put(a.token, [mine])).status).toBe(200);
-    expect(await balance(a.token)).toBeLessThan(before);
+    expect(before - (await balance(a.token))).toBe(price("record_change"));
+    // Each further key in an upload is 3 more rows, charged with it.
+    const more = await Promise.all(["k1", "k2", "k3"].map((kid) => wrapTopicKey(key, { topic: "@keyguard/t", kid, to: d.deviceId })));
+    const b3 = await balance(a.token);
+    expect((await put(a.token, more)).status).toBe(200);
+    expect(b3 - (await balance(a.token))).toBe(price("record_change") + 2 * price("key_upload"));
+    expect((await SELF.fetch(`${BASE}/v1/keys?topic=@keyguard/t`, { method: "DELETE", headers: auth(a.token) })).status).toBe(200);
     // Re-uploading the same (topic, kid, device) replaces it.
     expect((await put(a.token, [await wrapTopicKey(key, { topic: "@keyguard/t", kid: "k", to: d.deviceId })])).status).toBe(200);
     const listed = (await (await SELF.fetch(`${BASE}/v1/keys`, { headers: auth(a.token) })).json()) as { keys: unknown[] };

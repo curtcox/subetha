@@ -16,6 +16,7 @@ class SqlLedgerStore implements LedgerStore {
       CREATE TABLE IF NOT EXISTS refs (ref TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS entries (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, amount INTEGER, ref TEXT, available_after INTEGER, reserved_after INTEGER, time INTEGER, meta TEXT);
       CREATE TABLE IF NOT EXISTS spend (key TEXT, period TEXT, amount INTEGER NOT NULL, PRIMARY KEY (key, period));
+      CREATE TABLE IF NOT EXISTS spend_now (key TEXT PRIMARY KEY, day TEXT NOT NULL, day_amount INTEGER NOT NULL, period TEXT NOT NULL, period_amount INTEGER NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS telephony_refs (ref TEXT PRIMARY KEY, amount INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS entries_time ON entries(time);`);
   }
@@ -47,12 +48,23 @@ class SqlLedgerStore implements LedgerStore {
     ).one();
     return { ...e, seq: r.seq };
   }
+  /**
+   * What `key` has spent in `period`. The account's and each token's current day and longer period
+   * share one `spend_now` row, so a charge writes one row for each, not two. Until 2026-12-16 each
+   * was a `spend` row of its own, read here until the key's first charge after that.
+   */
   getSpend(key: string, period: string) {
+    const now = this.sql.exec<{ day: string; day_amount: number; period: string; period_amount: number }>("SELECT day, day_amount, period, period_amount FROM spend_now WHERE key = ?", key).toArray()[0];
+    if (now) return now.day === period ? now.day_amount : now.period === period ? now.period_amount : 0;
     const r = this.sql.exec<{ amount: number }>("SELECT amount FROM spend WHERE key = ? AND period = ?", key, period).toArray()[0];
     return r?.amount ?? 0;
   }
   addSpend(key: string, period: string, delta: number) {
     this.sql.exec("INSERT INTO spend (key, period, amount) VALUES (?, ?, ?) ON CONFLICT(key, period) DO UPDATE SET amount = amount + excluded.amount", key, period, delta);
+  }
+  addSpends(key: string, day: string, period: string, dayDelta: number, periodDelta: number) {
+    this.sql.exec("INSERT INTO spend_now (key, day, day_amount, period, period_amount) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET day = excluded.day, day_amount = excluded.day_amount, period = excluded.period, period_amount = excluded.period_amount",
+      key, day, this.getSpend(key, day) + dayDelta, period, this.getSpend(key, period) + periodDelta);
   }
   putTelephonyRef(ref: string, amount: number) {
     this.sql.exec("INSERT OR REPLACE INTO telephony_refs (ref, amount) VALUES (?, ?)", ref, amount);

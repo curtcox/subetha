@@ -24,21 +24,22 @@ export const MAX_KEYS_PER_TOPIC = 1000;
  * What a metered call costs. The chat_* three are for calls that change a workspace, by how many
  * rows they write (pricing/costs.yaml); calls that only read are `api_request`.
  */
-export type MeterSku = "api_request" | "attachment_upload" | "chat_link_preview" | "scheduled_publish" | "chat_change" | "chat_setup" | "chat_workspace";
+export type MeterSku = "api_request" | "attachment_upload" | "chat_link_preview" | "scheduled_publish" | "chat_change" | "chat_setup" | "chat_workspace" | "record_change";
 
 /**
  * Charges one api_request (or `quantity` of another SKU) to the caller's account (PLAN §8 rule 0: no
- * free relay usage), within the caller's token caps, and returns the price. Key-store calls and
+ * free relay usage), plus `extraKeys` of `key_upload`, within the caller's token caps, and returns the
+ * price. Key-store calls and
  * /v1/whoami use it.
  */
-export async function meterApiRequest(env: Env, accountId: string, p: Principal, what: string, sku: MeterSku = "api_request", quantity = 1): Promise<number> {
+export async function meterApiRequest(env: Env, accountId: string, p: Principal, what: string, sku: MeterSku = "api_request", quantity = 1, extraKeys = 0): Promise<number> {
   // A chat member key (`<account>:<credential>`, member.ts) bills its account.
   accountId = memberAccount(accountId);
   // An AI client linked to an existing member (chat/links.ts) acts as that member's account, but
   // what it does is still billed to the account that connected it (its principal's).
   if (p.kind === "device" && p.dba?.service === "connector") accountId = p.accountId;
   const tier = await accountTier(env, accountId);
-  const price = actionPriceMicros(PRICES, sku, tier, quantity);
+  const price = actionPriceMicros(PRICES, sku, tier, quantity) + (extraKeys ? actionPriceMicros(PRICES, "key_upload", tier, extraKeys) : 0);
   const caller = callerOf(p);
   const r = await accountStub(env, accountId).charge(
     price,
@@ -84,7 +85,7 @@ export function registerKeyRoutes(app: Hono<Vars>, principal: PrincipalFn) {
       const adding = keys.filter((k) => k.topic === t).length;
       if ((existing?.n ?? 0) + adding > MAX_KEYS_PER_TOPIC) throw new ApiError("bad_request", `${t} would have more than ${MAX_KEYS_PER_TOPIC} wrapped keys; delete old ones first`);
     }
-    await meterApiRequest(c.env, id, p, "keys:put");
+    await meterApiRequest(c.env, id, p, "keys:put", "record_change", 1, keys.length - 1);
     const now = Date.now();
     await c.env.DB.batch(keys.map((k) => c.env.DB.prepare(
       "INSERT INTO topic_keys (topic, kid, device_id, account_id, wrapped, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (topic, kid, device_id) DO UPDATE SET wrapped = excluded.wrapped, created_at = excluded.created_at",

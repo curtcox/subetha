@@ -216,7 +216,7 @@ export function registerNameRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const ask = b.ask_usd_micros;
     if (ask !== null && !(Number.isSafeInteger(ask) && (ask as number) >= MIN_ASK_MICROS && (ask as number) <= MAX_ASK_MICROS)) throw new ApiError("bad_request", `ask_usd_micros must be ${MIN_ASK_MICROS}-${MAX_ASK_MICROS}, or null to stop selling`);
     if (ask !== null && !resaleOn(c.env)) throw new ApiError("forbidden", "selling names to other accounts isn't open on this relay yet");
-    await meterApiRequest(c.env, id, p, "names");
+    await meterApiRequest(c.env, id, p, "names", "record_change");
     const r = await c.env.DB.prepare("UPDATE topic_names SET ask_micros = ? WHERE name = ? AND owner_account_id = ? AND purchase_ref IS NULL").bind(ask as number | null, name, id).run();
     if (!r.meta.changes) throw new ApiError((await nameOwner(c.env, name)) === id ? "conflict" : "not_found", (await nameOwner(c.env, name)) === id ? "someone is buying this name right now" : "you don't own this name");
     await audit(c.env, id, actorOf(p), "topic_name.ask", { name, ask_usd_micros: ask });

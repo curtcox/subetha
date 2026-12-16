@@ -151,7 +151,7 @@ remember them in the browser's local storage.
 
 | Endpoint | Who | Does |
 |---|---|---|
-| `PUT /v1/keys` | admin | Stores up to 100 wrapped keys (`{"keys": [...]}`) for topics you own; same topic + kid + device replaces. |
+| `PUT /v1/keys` | admin | Stores up to 100 wrapped keys (`{"keys": [...]}`) for topics you own; same topic + kid + device replaces. Costs one `record_change`, plus `key_upload` for each key after the first. |
 | `GET /v1/keys[?topic=]` | device | The wrapped keys addressed to the calling device. |
 | `GET /v1/keys[?topic=]` | admin | Every wrapped key for your topics. |
 | `DELETE /v1/keys?topic=[&kid=][&device=]` | admin | Deletes matching wrapped keys. |

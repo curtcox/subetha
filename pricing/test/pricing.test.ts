@@ -93,8 +93,8 @@ describe("runtime helpers", () => {
     const rows = (id: string) => (costs.skus[id]!.components.do_rows_written ?? 0) + (costs.skus[id]!.components.d1_rows_written ?? 0);
     const queued = ["deliver_push", "deliver_webhook", "deliver_slack", "deliver_discord", "deliver_telegram", "deliver_matrix", "deliver_topic", "deliver_mqtt"];
     for (const id of queued) expect(Math.round(rows(id) * 1e6), id).toBe(19);
-    // A charge is 6 rows (8 with a token or once-only) and its journal copy 2, plus what each writes itself.
-    const direct = { ask: 8, transform: 8, transform_setup: 21, as_me_send: 10, scheduled_publish: 18, chat_search_query: 8, attachment_upload: 6, guarded_voice_screen: 17, chat_change: 14, chat_setup: 26, chat_workspace: 39, site_event: 10 };
+    // A charge is 6 rows with a token (5 without, 2 more if once-only) and its journal copy 2, plus what each writes itself.
+    const direct = { ask: 8, transform: 8, transform_setup: 21, as_me_send: 10, scheduled_publish: 18, chat_search_query: 8, attachment_upload: 6, guarded_voice_screen: 17, record_change: 14, key_upload: 3, chat_change: 14, chat_setup: 26, chat_workspace: 39, site_event: 10 };
     for (const [id, n] of Object.entries(direct)) expect(Math.round(rows(id) * 1e6), id).toBe(n);
     for (const id of ["publish", "api_request", "inbound_telegram", ...queued, ...Object.keys(direct)]) {
       const s = committed.skus[id]!;

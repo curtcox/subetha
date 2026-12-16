@@ -48,6 +48,8 @@ export interface LedgerStore {
   /** Spend already committed or reserved for a token/account key on a day ("YYYY-MM-DD") or "total". */
   getSpend(key: string, period: string): number;
   addSpend(key: string, period: string, delta: number): void;
+  /** Adds to `key`'s current day and its longer period (a month, or "total") in one write. */
+  addSpends(key: string, day: string, period: string, dayDelta: number, periodDelta: number): void;
 }
 
 export type ReserveResult =
@@ -179,12 +181,8 @@ export class Ledger {
   private addSpend(tokenId: string | null, delta: number) {
     const now = this.now();
     const today = day(now);
-    this.s.addSpend("a", today, delta);
-    this.s.addSpend("a", month(now), delta);
-    if (tokenId) {
-      this.s.addSpend(`t:${tokenId}`, today, delta);
-      this.s.addSpend(`t:${tokenId}`, "total", delta);
-    }
+    this.s.addSpends("a", today, month(now), delta, delta);
+    if (tokenId) this.s.addSpends(`t:${tokenId}`, today, "total", delta, delta);
   }
 
   /** Settle a reservation to its actual cost (≤ reserved); the rest is released. */
@@ -242,8 +240,7 @@ export class Ledger {
       const spent = this.s.getSpend(`t:${tokenId}`, "total");
       if (spent + amount > caps.tokenTotal) return { ok: false, code: "spend_cap_exceeded", cap: "token_total", remaining: Math.max(0, caps.tokenTotal - spent) };
     }
-    this.s.addSpend(`t:${tokenId}`, today, amount);
-    this.s.addSpend(`t:${tokenId}`, "total", amount);
+    this.s.addSpends(`t:${tokenId}`, today, "total", amount, amount);
     return { ok: true, available: this.available };
   }
 
@@ -254,8 +251,7 @@ export class Ledger {
     const today = day(this.now());
     const d = Math.min(amount, this.s.getSpend(`t:${tokenId}`, today));
     const t = Math.min(amount, this.s.getSpend(`t:${tokenId}`, "total"));
-    if (d) this.s.addSpend(`t:${tokenId}`, today, -d);
-    if (t) this.s.addSpend(`t:${tokenId}`, "total", -t);
+    if (d || t) this.s.addSpends(`t:${tokenId}`, today, "total", -d, -t);
   }
 
   /**
@@ -327,5 +323,6 @@ export class MemoryLedgerStore implements LedgerStore {
   addRef(ref: string) { this.refs.add(ref); }
   appendEntry(e: Omit<Entry, "seq">) { const full = { ...e, seq: this.entries.length + 1 }; this.entries.push(full); return full; }
   getSpend(key: string, period: string) { return this.spend.get(`${key}|${period}`) ?? 0; }
+  addSpends(key: string, day: string, period: string, dayDelta: number, periodDelta: number) { this.addSpend(key, day, dayDelta); this.addSpend(key, period, periodDelta); }
   addSpend(key: string, period: string, delta: number) { this.spend.set(`${key}|${period}`, this.getSpend(key, period) + delta); }
 }

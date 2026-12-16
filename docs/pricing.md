@@ -44,7 +44,7 @@ generated from the price list at build time, so it always matches what the relay
 
 ### Price changes
 
-**2026-12-16, for usage from this date.** Twenty-two prices went up, because measuring the storage writes
+**2026-12-16, for usage from this date.** Twenty-three prices went up, because measuring the storage writes
 behind each charge showed they cost more than they charged. They now sit at the lowest price that
 keeps the 15% margin, the same at every volume tier. Earlier usage isn't repriced. Spending caps
 you set stay as they are, so a small cap now allows fewer actions.
@@ -68,6 +68,7 @@ you set stay as they are, so a small cap now allows fewer actions.
 | Small chat change, such as marking read or inviting (`chat_change`) | 3 µ$ | 20 µ$ |
 | Chat setup step, such as joining or a new channel (`chat_setup`) | 3 µ$ | 35 µ$ |
 | Creating or deleting a chat workspace (`chat_workspace`) | 3 µ$ | 52 µ$ |
+| Uploading wrapped keys, or changing a global name's sale price (`record_change`) | 3 µ$ | 20 µ$, plus 4 µ$ for each key after the first (`key_upload`) |
 | Event sent to your devicebasedauth.org topic (`site_event`) | 53 µ$ | 61 µ$ |
 
 A custom emoji was 17 µ$ and is now a chat setup step. [Which chat calls cost what](chat.md#pricing).

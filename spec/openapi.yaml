@@ -1343,6 +1343,7 @@ paths:
       description: |
         Stores wrapped keys for topics you own, replacing any with the same topic, kid, and
         recipient device. The relay can't open them. Up to 100 per request, 1000 per topic.
+        Costs one `record_change`, plus `key_upload` for each key after the first.
       requestBody:
         required: true
         content:

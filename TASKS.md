@@ -309,5 +309,8 @@ its deviation from AGENTS.md in the same commit.
 - [x] Charge a lone poll directly instead of opening a lease for it ^charge-lone-poll who:curt needs:decide done:2026-12-16
   Measured 2026-12-16: a poll that comes alone opens and returns a lease, about 35 rows, and keeps 11 of its 12 µ$. Charged directly, as opening a stream now is (spendOwner direct), it would write 12. A run of polls should keep its lease.
   Measured in workerd 2026-12-16: a lone poll writes 8 topic and account rows, was 34 (plus 2 D1 rows per ledger entry, now 1 entry, was 3); opening a stream 7, was 9; a run of 20 about 6 each with D1, as before. A lone poll costs about 10 µ$ and keeps 11, a margin near 9%: api_request would have to be 13 to keep 15%.
-- [ ] Price the rows that PUT /v1/keys and name changes write themselves ^price-rows-keys-names who:curt needs:decide
+- [x] Price the rows that PUT /v1/keys and name changes write themselves ^price-rows-keys-names who:curt needs:decide done:2026-12-16
   Measured 2026-12-16: PUT /v1/keys with one key costs about 26 µ$ and PATCH /v1/names about 16, and each keeps 11 of its 12. Keys are 3 D1 rows each, up to 100 per call. Also decide api_request 12 to 13 µ$: a plain read costs about 10, a margin near 9%.
+  record_change 20 µ$ for a key upload or a name's sale price, and key_upload 4 µ$ for each key after the first. api_request stays 12: 13 would not have kept 15% (a token's call wrote 8 rows, 11 µ$ in all), so the spend counters were merged and it writes 6, about 9 µ$, a margin near 18% (measured in workerd 2026-12-16).
+- [ ] Cut the rows a device-signed request writes before its charge ^device-signed-rows who:curt needs:decide
+  Measured 2026-12-16: a request signed by a device writes 2 nonce rows, and some update the device row, so GET /v1/keys from a device costs about 12 µ$ and keeps 11. A nonces table WITHOUT ROWID would write 1.

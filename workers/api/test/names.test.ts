@@ -6,7 +6,7 @@ import prices from "@subetha/pricing/prices.json";
 import type { Env } from "../src/types.ts";
 import { settleNames } from "../src/names.ts";
 import { accountStub } from "../src/durable/account.ts";
-import { auth, balance, BASE, bootstrap } from "./helpers.ts";
+import { auth, balance, BASE, bootstrap, price } from "./helpers.ts";
 
 const E = env as unknown as Env;
 type Json = Record<string, any>;
@@ -102,7 +102,9 @@ describe("reselling a name", () => {
     await call(s.token, "POST", "/nm-flip-me", "the seller's secret");
     expect((await call(b.token, "PATCH", "/v1/names/nm-flip-me", { ask_usd_micros: 5_000_000 })).status).toBe(404);
     expect((await call(s.token, "PATCH", "/v1/names/nm-flip-me", { ask_usd_micros: 5 })).status).toBe(400);
+    const beforeAsk = await balance(s.token);
     expect((await call(s.token, "PATCH", "/v1/names/nm-flip-me", { ask_usd_micros: 100_000_000 })).body).toMatchObject({ status: "for_sale", ask_usd_micros: 100_000_000 });
+    expect(beforeAsk - (await balance(s.token))).toBe(price("record_change"));
     expect((await call(b.token, "GET", "/v1/names?for_sale=1")).body.names).toContainEqual({ name: "nm-flip-me", status: "for_sale", price_usd_micros: 100_000_000 });
 
     const [s0, b0] = [await balance(s.token), await balance(b.token)];
