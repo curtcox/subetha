@@ -89,6 +89,6 @@ Edge transports (BLE, audio, QR, LAN) never touch the relay and are free.
 | monitoring_status_page | $0.00 |
 | **Total** | **$55.65** |
 
-- No top-up fee: tally adds card processing at cost and keeps the money (tally T3). `topup` in prices.json only prices card payments made before the move, for their receipts.
+- subetha.us charges no top-up fee: tally adds card processing at cost (tally T3), may add its own fee towards fixed costs (tally T27), and keeps the money. `topup` in prices.json only prices card payments made before the move, for their receipts.
 - Margin per published message with 2 live deliveries: $0.0000079; break-even on messages alone: **7,044,304 messages / month**.
 - Profit = Σ(volume × unit margin) − fixed costs, so it only rises with volume.

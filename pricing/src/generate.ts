@@ -228,9 +228,9 @@ export function renderReport(table: PriceTable, fixed: FixedCostsFile, costs?: P
   lines.push(`| **Total** | **$${monthly.toFixed(2)}** |`, "");
   const pub = table.skus.publish!, live = table.skus.deliver_live!;
   const unitMargin = (pub.price_nanos.standard! - pub.cost_nanos + fixed.assumptions.deliveries_per_publish * (live.price_nanos.standard! - live.cost_nanos)) / 1e9;
-  // Money moved to tally (tally.devicebasedauth.org): card processing is a line tally adds at cost
-  // on top of each payment (tally T3), so subetha.us keeps no top-up fee and usage covers fixed costs.
-  lines.push("- No top-up fee: tally adds card processing at cost and keeps the money (tally T3). `topup` in prices.json only prices card payments made before the move, for their receipts.");
+  // Money moved to tally (tally.devicebasedauth.org): tally adds card processing at cost (T3)
+  // and may add its own top-up fee (T27). subetha.us keeps neither, so usage covers fixed costs.
+  lines.push("- subetha.us charges no top-up fee: tally adds card processing at cost (tally T3), may add its own fee towards fixed costs (tally T27), and keeps the money. `topup` in prices.json only prices card payments made before the move, for their receipts.");
   lines.push(`- Margin per published message with ${fixed.assumptions.deliveries_per_publish} live deliveries: $${unitMargin.toFixed(7)}; break-even on messages alone: **${Math.ceil(monthly / unitMargin).toLocaleString("en-US")} messages / month**.`);
   lines.push("- Profit = Σ(volume × unit margin) − fixed costs, so it only rises with volume.", "");
   return lines.join("\n");

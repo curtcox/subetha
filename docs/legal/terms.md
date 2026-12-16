@@ -18,8 +18,8 @@ the organization.
   card and give subetha.us an allowance, which it draws on as you use the Service. Paying needs a
   devicebasedauth.org identity linked to your account. There is no subscription; an optional
   auto-allowance rule in tally refills the allowance when it runs low.
-- tally adds card processing at cost as a separate line before you pay; subetha.us keeps no
-  top-up fee.
+- tally adds card processing at cost, and may add a top-up fee towards the services' fixed costs.
+  Each is a separate line, shown before you pay. Both go to tally; subetha.us keeps no top-up fee.
 - Every metered action is priced in advance (see the pricing page and `X-Dry-Run` estimates) and is
   checked against your balance **before** it runs. If your balance can't cover an action, it is
   refused (HTTP 402); we never bill you after the fact.

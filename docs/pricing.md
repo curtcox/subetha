@@ -9,8 +9,10 @@ and are free.
 
 1. **Prepaid only.** Your money is kept by [tally](https://tally.devicebasedauth.org/?service=subetha),
    the ledger subetha.us shares with devicebasedauth.org, [hashbin.org](hashbin:concept/balance) and [cronly.org](cronly:guide/getting-started). Add money there
-   with a card (from $5) and give subetha.us an allowance. Card processing is a separate line tally
-   adds at cost, so subetha.us keeps no top-up fee and the whole credit is spendable. The payer is
+   with a card (from $5) and give subetha.us an allowance. tally adds card processing at cost, and may
+   add a top-up fee towards the services' fixed costs; its
+   [published prices](https://tally.devicebasedauth.org/v1/prices) give both. They are separate lines on
+   top, shown before you pay, so the whole credit is spendable. subetha.us keeps neither. The payer is
    the devicebasedauth.org identity linked to the account (an organisation's account is paid by the
    identity linked to it).
 2. **Reserve before acting.** Each action reserves its worst-case cost first, then settles to the

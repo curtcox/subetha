@@ -101,7 +101,7 @@ production (`subetha.us`).
 0. **No free relay usage.** Only edge transports and public docs are free.
 1. **Prepaid only:** money is kept by tally (`../tally`, tally.devicebasedauth.org), shared with
    devicebasedauth.org, hashbin.org and cronly.org. The linked devicebasedauth.org identity adds
-   money there (min $5, card cost added at cost) and gives subetha.us an allowance, which the
+   money there (min $5, plus card cost and any tally top-up fee) and gives subetha.us an allowance, which the
    AccountDO meters against tally's lease and settles in batches (`src/tally.ts`). Auto-recharge is
    tally's auto-allowance rule; no subscriptions. Until December 2026 this was Stripe Checkout here.
 2. **Price = cost × (1 + markup) + floor**, generated from `pricing/costs.yaml`; CI fails if any
@@ -110,7 +110,8 @@ production (`subetha.us`).
 4. **State costs rent** (messages, attachments, devices, endpoints), billed weekly in arrears;
    at zero balance resources freeze, then are deleted after a grace period.
 5. **Variable-cost providers are priced live** (Twilio, daily); unpriced destinations are refused.
-6. **Fixed costs are covered** by per-SKU floors (the top-up fee went with the move to tally).
+6. **Fixed costs are covered** by per-SKU floors (subetha.us's own top-up fee went with the move to tally; tally
+   may charge one of its own).
 7. **Volume tiers** lower the markup but never cross the floor.
 8. **Global topic names are the exception**: priced far above cost on purpose, to discourage
    squatting ([NAMES_PLAN.md](NAMES_PLAN.md)).

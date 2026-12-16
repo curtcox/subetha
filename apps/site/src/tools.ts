@@ -135,7 +135,8 @@ export const TALLY_TOPUP_MAX_MICROS = 1_000_000_000;
 
 /**
  * tally's card-processing line for adding `creditCents` (tally DECISIONS T3): card cost added on
- * top, so the whole credit is spendable. `ceil((credit¢ + 30) × 1000 / 971) − credit¢`.
+ * top, so the whole credit is spendable. Any top-up fee (tally T27) comes on top of both and raises
+ * this line slightly, so the page says "about". `ceil((credit¢ + 30) × 1000 / 971) − credit¢`.
  */
 export function cardCostCents(creditCents: number): number {
   return Math.ceil(((creditCents + 30) * 1000) / 971) - creditCents;
