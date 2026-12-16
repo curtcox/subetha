@@ -22,7 +22,7 @@ import type { Context, Hono } from "hono";
 import { base64urlDecode, COVERED_REQUEST_HEADERS, DEVICE_ID_RE, parseSignedHeaders, publicKeyFromDeviceId, requestSigningInputV2, utf8, type Transport } from "@subetha/sdk/protocol";
 import { audit } from "./accounts.ts";
 import { actorOf, requireAccount, requireAdmin, validateTransports } from "./auth.ts";
-import { attachedCredentialRevoked } from "./dba.ts";
+import { attachedCredentialRevoked, seenLongAgo } from "./dba.ts";
 import { authenticateBridge } from "./chat/bridges.ts";
 import { deleteDeviceEndpoints } from "./notify.ts";
 import { sha256Hex } from "./crypto.ts";
@@ -89,7 +89,7 @@ export async function authenticateDevice(req: Request, env: Env, nowSec = Math.f
   if (!DEVICE_ID_RE.test(id) || !/^\d+$/.test(time) || Math.abs(nowSec - Number(time)) > SKEW_S || !/^[A-Za-z0-9_-]{16,64}$/.test(nonce)) throw new ApiError("unauthorized", "bad device signature headers");
   const body = new Uint8Array(await req.clone().arrayBuffer());
   if (!(await ed25519Verify(id, sig, await signingInput(req, time, nonce, body)))) throw new ApiError("unauthorized", "bad device signature");
-  const row = await env.DB.prepare("SELECT account_id, paused, allow_transports, deny_transports, dba_status_uri, dba_status_idx, dba_credential, dba_monthly_cap_micros, dba_expires_at FROM devices WHERE id = ? AND revoked_at IS NULL").bind(id).first<{ account_id: string; paused: number; allow_transports: string | null; deny_transports: string | null; dba_status_uri: string | null; dba_status_idx: number | null; dba_credential: string | null; dba_monthly_cap_micros: number | null; dba_expires_at: number | null }>();
+  const row = await env.DB.prepare("SELECT account_id, paused, allow_transports, deny_transports, last_seen_at, dba_status_uri, dba_status_idx, dba_credential, dba_monthly_cap_micros, dba_expires_at FROM devices WHERE id = ? AND revoked_at IS NULL").bind(id).first<{ account_id: string; paused: number; allow_transports: string | null; deny_transports: string | null; last_seen_at: number | null; dba_status_uri: string | null; dba_status_idx: number | null; dba_credential: string | null; dba_monthly_cap_micros: number | null; dba_expires_at: number | null }>();
   if (!row) {
     // Not an account device: maybe a chat bridge's key (chat/bridges.ts), acting for a linked member.
     const bridge = await authenticateBridge(req, env, id);
@@ -111,7 +111,7 @@ export async function authenticateDevice(req: Request, env: Env, nowSec = Math.f
     throw new ApiError("unauthorized", "attach this signing key again with a current DBA credential to confirm its budget and expiry", { reason: "dba_reapproval_required" });
   }
   if (!(await accountStub(env, row.account_id).claimNonce(`sig:${await sha256Hex(sig)}`, 2 * SKEW_S * 1000))) throw new ApiError("unauthorized", "replayed device signature");
-  env.DB.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").bind(Date.now(), id).run().catch(() => {});
+  if (seenLongAgo(row.last_seen_at)) env.DB.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").bind(Date.now(), id).run().catch(() => {});
   return {
     kind: "device",
     accountId: row.account_id,

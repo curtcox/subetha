@@ -5,6 +5,7 @@ import { Ledger, type Caps, type Entry, type LedgerStore, type Reservation, type
 import type { Env } from "../types.ts";
 import { payerOf, serviceCredit, tallyMeter, type TallyMeter } from "../tally.ts";
 import type { MeterStorage } from "../vendor/tally/index.js";
+import { ReplayGuard } from "./replay.ts";
 import { aggregateUsage, type RefRow, type Usage } from "../usage.ts";
 
 class SqlLedgerStore implements LedgerStore {
@@ -18,7 +19,7 @@ class SqlLedgerStore implements LedgerStore {
       CREATE TABLE IF NOT EXISTS spend (key TEXT, period TEXT, amount INTEGER NOT NULL, PRIMARY KEY (key, period));
       CREATE TABLE IF NOT EXISTS spend_now (key TEXT PRIMARY KEY, day TEXT NOT NULL, day_amount INTEGER NOT NULL, period TEXT NOT NULL, period_amount INTEGER NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS telephony_refs (ref TEXT PRIMARY KEY, amount INTEGER NOT NULL);
-      CREATE INDEX IF NOT EXISTS entries_time ON entries(time);`);
+      DROP INDEX IF EXISTS entries_time;`);
   }
   private get(k: string): number {
     const r = this.sql.exec<{ v: number }>("SELECT v FROM kv WHERE k = ?", k).toArray()[0];
@@ -47,6 +48,21 @@ class SqlLedgerStore implements LedgerStore {
       e.kind, e.amount, e.ref, e.available_after, e.reserved_after, e.time, e.meta ?? null,
     ).one();
     return { ...e, seq: r.seq };
+  }
+  /**
+   * The first entry at or after `time`. Entries are added in time order and never deleted, so their
+   * sequence finds it without an index on time, which would cost a row on every entry. (Ask a little
+   * early: a clock can step back.)
+   */
+  seqAt(time: number): number {
+    const at = (seq: number) => this.sql.exec<{ seq: number; time: number }>("SELECT seq, time FROM entries WHERE seq >= ? ORDER BY seq LIMIT 1", seq).toArray()[0];
+    let lo = 1, hi = (this.sql.exec<{ m: number | null }>("SELECT MAX(seq) AS m FROM entries").one().m ?? 0) + 1;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2), e = at(mid);
+      if (e && e.time < time) lo = e.seq + 1;
+      else hi = mid;
+    }
+    return lo;
   }
   /**
    * What `key` has spent in `period`. The account's and each token's current day and longer period
@@ -100,11 +116,13 @@ const drawMeta = (d: Draw, meta?: string): string | undefined =>
 export class AccountDO extends DurableObject<Env> {
   private readonly ledger: Ledger;
   private readonly store: SqlLedgerStore;
+  private readonly replays: ReplayGuard;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.store = new SqlLedgerStore(ctx.storage.sql);
     this.ledger = new Ledger(this.store);
+    this.replays = new ReplayGuard(ctx.storage);
     void ctx.blockConcurrencyWhile(() => this.moveToTally());
   }
 
@@ -552,8 +570,8 @@ export class AccountDO extends DurableObject<Env> {
       `SELECT ref, MIN(time) AS start, SUM(amount) AS net,
               SUM(CASE WHEN kind IN ('charge', 'settle', 'lease_return') THEN 1 ELSE 0 END) AS closed,
               MAX(CASE WHEN kind IN ('charge', 'reserve', 'lease_return') THEN meta END) AS meta
-         FROM entries WHERE time >= ? AND kind IN ('charge', 'reserve', 'settle', 'lease', 'lease_return')
-        GROUP BY ref`, from).toArray();
+         FROM entries WHERE seq >= ? AND time >= ? AND kind IN ('charge', 'reserve', 'settle', 'lease', 'lease_return')
+        GROUP BY ref`, this.store.seqAt(from - 60_000), from).toArray();
     return aggregateUsage(rows, nowMs, days);
   }
 
@@ -607,13 +625,7 @@ export class AccountDO extends DurableObject<Env> {
 
   /** Single-use claim of a device request signature (replay protection within the skew window). */
   async claimNonce(key: string, ttlMs: number): Promise<boolean> {
-    const sql = this.ctx.storage.sql;
-    sql.exec("CREATE TABLE IF NOT EXISTS nonces (k TEXT PRIMARY KEY, exp INTEGER NOT NULL)");
-    const now = Date.now();
-    sql.exec("DELETE FROM nonces WHERE exp < ?", now);
-    if (sql.exec("SELECT 1 FROM nonces WHERE k = ?", key).toArray().length) return false;
-    sql.exec("INSERT INTO nonces (k, exp) VALUES (?, ?)", key, now + ttlMs);
-    return true;
+    return this.replays.claim(key, ttlMs);
   }
 
   async setAccountId(id: string) {

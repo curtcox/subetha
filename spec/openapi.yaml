@@ -7616,7 +7616,7 @@ components:
         allow_transports: { type: [array, "null"], items: { $ref: "#/components/schemas/Transport" } }
         deny_transports: { type: [array, "null"], items: { $ref: "#/components/schemas/Transport" } }
         created_at: { type: integer }
-        last_seen_at: { type: [integer, "null"] }
+        last_seen_at: { type: [integer, "null"], description: "When it last made a request, to within the hour." }
         revoked_at: { type: [integer, "null"] }
 
     JsonRpcRequest:

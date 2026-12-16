@@ -175,7 +175,11 @@ export function verificationError(r: Extract<SiteAuthResult, { ok: false }>): Ap
   return new ApiError("unauthorized", `devicebasedauth.org credential refused: ${r.code}${r.message ? ` (${r.message})` : ""}`, { dba_code: r.code });
 }
 
-type DeviceRow = { account_id: string; paused: number; allow_transports: string | null; deny_transports: string | null; revoked_at: number | null };
+/** A device's last-seen time is kept to the hour: writing it on every request would cost a row each time. */
+export const seenLongAgo = (at: number | null, now = Date.now()) => at === null || now - at >= 3_600_000;
+
+type DeviceRow = { account_id: string; paused: number; allow_transports: string | null; deny_transports: string | null; revoked_at: number | null;
+  last_seen_at: number | null; dba_credential: string | null; dba_status_uri: string | null; dba_status_idx: number | null; dba_monthly_cap_micros: number | null; dba_expires_at: number | null };
 
 /**
  * A device principal for a request carrying a DBA credential, or null when it carries none.
@@ -205,7 +209,8 @@ export async function authenticateDba(req: Request, env: Env): Promise<Principal
   // checked when it isn't making requests.
   const status = r.payload.status.status_list;
   const grant = dbaGrant(r, await grantChecker(env, auth, r, accountId));
-  let row = await env.DB.prepare("SELECT account_id, paused, allow_transports, deny_transports, revoked_at FROM devices WHERE id = ?").bind(id).first<DeviceRow>();
+  const credential = { dba_credential: r.credentialId, dba_status_uri: status.uri, dba_status_idx: status.idx, dba_monthly_cap_micros: grant.monthlySpendMicros ?? null, dba_expires_at: grant.expiresAt ?? null };
+  let row = await env.DB.prepare("SELECT account_id, paused, allow_transports, deny_transports, revoked_at, last_seen_at, dba_credential, dba_status_uri, dba_status_idx, dba_monthly_cap_micros, dba_expires_at FROM devices WHERE id = ?").bind(id).first<DeviceRow>();
   const name = typeof r.payload.device?.name === "string" ? r.payload.device.name.slice(0, 64) : "";
   if (!row || row.account_id !== accountId) {
     // First use here, or the DBA account was linked to another subetha account since: the device
@@ -213,14 +218,14 @@ export async function authenticateDba(req: Request, env: Env): Promise<Principal
     await env.DB.prepare("INSERT INTO devices (id, account_id, name, capabilities, created_at, last_seen_at, dba_device, dba_credential, dba_status_uri, dba_status_idx, dba_monthly_cap_micros, dba_expires_at) VALUES (?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET account_id = excluded.account_id, name = excluded.name, paused = 0, allow_transports = NULL, deny_transports = NULL, revoked_at = NULL, created_at = excluded.created_at, dba_credential = excluded.dba_credential, dba_status_uri = excluded.dba_status_uri, dba_status_idx = excluded.dba_status_idx, dba_monthly_cap_micros = excluded.dba_monthly_cap_micros, dba_expires_at = excluded.dba_expires_at")
       .bind(id, accountId, name, now, now, id, r.credentialId, status.uri, status.idx, grant.monthlySpendMicros, grant.expiresAt).run();
     await audit(env, accountId, `device:${id}`, "device.enroll", { id, via: "devicebasedauth.org", credential: r.credentialId });
-    row = { account_id: accountId, paused: 0, allow_transports: null, deny_transports: null, revoked_at: null };
+    row = { account_id: accountId, paused: 0, allow_transports: null, deny_transports: null, revoked_at: null, last_seen_at: now, ...credential };
   } else if (row.revoked_at) {
     // Revoked here: only a credential issued after the revocation brings the device back (the
     // owner approved it again at devicebasedauth.org).
     if (r.payload.iat * 1000 <= row.revoked_at) throw new ApiError("unauthorized", "device revoked; approve a new devicebasedauth.org credential for it to use it again");
     await env.DB.prepare("UPDATE devices SET revoked_at = NULL, paused = 0, dba_credential = ?, dba_status_uri = ?, dba_status_idx = ?, dba_monthly_cap_micros = ?, dba_expires_at = ? WHERE id = ?").bind(r.credentialId, status.uri, status.idx, grant.monthlySpendMicros, grant.expiresAt, id).run();
     await audit(env, accountId, `device:${id}`, "device.enroll", { id, via: "devicebasedauth.org", credential: r.credentialId, reinstated: true });
-  } else {
+  } else if (seenLongAgo(row.last_seen_at, now) || (Object.keys(credential) as (keyof typeof credential)[]).some((k) => row![k] !== credential[k])) {
     await env.DB.prepare("UPDATE devices SET last_seen_at = ?, dba_credential = ?, dba_status_uri = ?, dba_status_idx = ?, dba_monthly_cap_micros = ?, dba_expires_at = ? WHERE id = ?").bind(now, r.credentialId, status.uri, status.idx, grant.monthlySpendMicros, grant.expiresAt, id).run();
   }
   if (row.paused) throw new ApiError("topic_paused", "device is paused");

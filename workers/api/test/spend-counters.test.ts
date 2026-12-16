@@ -55,7 +55,7 @@ describe("spend counters", () => {
       try { await (o as unknown as { charge: (...x: unknown[]) => Promise<unknown> }).charge(10, "r:2", "tok", {}); } finally { proto.exec = real; }
       return cursors.reduce((n, c) => n + c.rowsWritten, 0);
     });
-    // The ledger entry is 3, then the two counters. (The meter's own state is one more, in KV.)
-    expect(rows).toBe(5);
+    // The ledger entry is 2, then the two counters. (The meter's own state is one more, in KV.)
+    expect(rows).toBe(4);
   });
 });

@@ -312,5 +312,10 @@ its deviation from AGENTS.md in the same commit.
 - [x] Price the rows that PUT /v1/keys and name changes write themselves ^price-rows-keys-names who:curt needs:decide done:2026-12-16
   Measured 2026-12-16: PUT /v1/keys with one key costs about 26 µ$ and PATCH /v1/names about 16, and each keeps 11 of its 12. Keys are 3 D1 rows each, up to 100 per call. Also decide api_request 12 to 13 µ$: a plain read costs about 10, a margin near 9%.
   record_change 20 µ$ for a key upload or a name's sale price, and key_upload 4 µ$ for each key after the first. api_request stays 12: 13 would not have kept 15% (a token's call wrote 8 rows, 11 µ$ in all), so the spend counters were merged and it writes 6, about 9 µ$, a margin near 18% (measured in workerd 2026-12-16).
-- [ ] Cut the rows a device-signed request writes before its charge ^device-signed-rows who:curt needs:decide
+- [x] Cut the rows a device-signed request writes before its charge ^device-signed-rows who:curt needs:decide done:2026-12-16
   Measured 2026-12-16: a request signed by a device writes 2 nonce rows, and some update the device row, so GET /v1/keys from a device costs about 12 µ$ and keeps 11. A nonces table WITHOUT ROWID would write 1.
+  Measured in workerd 2026-12-16: GET /v1/keys signed by a device key or a DBA credential writes 6 rows (a token's writes 5) and 2 in D1, about 9 µ$ of the 11 it keeps. Replay keys share rows (replay.ts), entries lost its time index, last_seen_at is hourly.
+- [ ] Cover the audit row each account summary read writes ^summary-audit-row who:curt needs:decide
+  Read from the code and the 2026-12-16 row counts: GET /v1/dba/summary writes a 3-row audit entry per read, so it costs about 12 µ$ and keeps 11. Choose: audit a reader's first read each hour or day, or charge record_change.
+- [ ] Charge for what deleting a large chat workspace or channel writes ^price-chat-deletes who:curt needs:decide
+  Deleting writes rows for everything held, at a fixed 52 µ$ (workspace) or 20 µ$ (channel). Measured only on small ones: 22 to 34 rows for a workspace with one to three members. Measure a large one first.
