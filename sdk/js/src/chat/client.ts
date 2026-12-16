@@ -16,7 +16,10 @@ export interface ChatTransport {
 }
 
 export type ChatRole = "owner" | "admin" | "member" | "guest" | "bot";
-export interface ChatWorkspace { workspace: string; owner: string; name: string; description: string; created_at: number }
+export interface ChatWorkspace { workspace: string; owner: string; name: string; description: string; created_at: number;
+  /** The owner turned on search by meaning (`sort: "semantic"`). */
+  semantic_search?: boolean;
+}
 export interface ChatMember {
   account: string; handle: string; name: string | null; role: ChatRole; kind: "human" | "bot" | "agent"; agent: string | null; joined_at: number;
   /** Who vouched for this member, as a handle (in the workspace's member list): null for the owner, or once they left. */
@@ -205,7 +208,7 @@ export interface ChatSearchResult {
   id: string; channel?: string; dm?: string; thread?: string; kind: string; time: number;
   from: { account: string | null; handle?: string }; snippet: string; marks: [number, number][]; permalink: string;
 }
-export interface ChatSearchPage { results: ChatSearchResult[]; has_more: boolean; cursor?: string; sort: "recent" | "relevant"; query?: string }
+export interface ChatSearchPage { results: ChatSearchResult[]; has_more: boolean; cursor?: string; sort: "recent" | "relevant" | "semantic"; query?: string }
 /** Why searchAll left a workspace out. */
 export type ChatSearchSkipReason = "search_off" | "insufficient_balance" | "spend_cap_exceeded" | "too_many" | "unavailable";
 /** A page of a search across workspaces: also which workspaces it covers and which it skipped. */
@@ -234,7 +237,7 @@ export interface PostOptions {
 }
 
 const seg = (s: string) => encodeURIComponent(s);
-function searchQs(q: string, o: { sort?: "recent" | "relevant"; limit?: number; cursor?: string }): URLSearchParams {
+function searchQs(q: string, o: { sort?: "recent" | "relevant" | "semantic"; limit?: number; cursor?: string }): URLSearchParams {
   const p = new URLSearchParams({ q });
   if (o.sort) p.set("sort", o.sort);
   if (o.limit) p.set("limit", String(o.limit));
@@ -267,7 +270,7 @@ export class ChatClient {
     return this.t.request<{ workspace: ChatWorkspace; general: ChatChannel }>("POST", "/v1/chat/workspaces", o);
   }
   workspace(ws: string) { return this.t.request<ChatWorkspace & { member_count: number; you: ChatMember }>("GET", `/v1/chat/${wsSeg(ws)}`); }
-  updateWorkspace(ws: string, patch: { name?: string; description?: string }) { return this.t.request<ChatWorkspace>("PATCH", `/v1/chat/${wsSeg(ws)}`, patch); }
+  updateWorkspace(ws: string, patch: { name?: string; description?: string; /** Owner only: search by meaning, charged to them. */ semantic_search?: boolean }) { return this.t.request<ChatWorkspace>("PATCH", `/v1/chat/${wsSeg(ws)}`, patch); }
   deleteWorkspace(ws: string) { return this.t.request<{ deleted: true; topics: number }>("DELETE", `/v1/chat/${wsSeg(ws)}`); }
 
   // invites and members
@@ -501,7 +504,7 @@ export class ChatClient {
    * with:@h, mentions:@h|me, to:me, before:/after:/on:/during:, has:link|file|image|video|audio|pdf,
    * is:thread|root|system|dm|channel.
    */
-  search(ws: string, q: string, o: { sort?: "recent" | "relevant"; limit?: number; cursor?: string } = {}) {
+  search(ws: string, q: string, o: { sort?: "recent" | "relevant" | "semantic"; limit?: number; cursor?: string } = {}) {
     return this.t.request<ChatSearchPage>("GET", `/v1/chat/${wsSeg(ws)}/search?${searchQs(q, o)}`);
   }
   /** Searches every workspace you're in (narrow with in:@workspace); results name their workspace. */

@@ -39,7 +39,7 @@ export const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and
                                                   read and post in encrypted rooms (subetha chat bridge help)
 
   Search and export (spec/chat.md §10):
-  subetha chat search WS QUERY… [--relevant] [--limit N] [--cursor C] [--json]
+  subetha chat search WS QUERY… [--relevant | --meaning] [--limit N] [--cursor C] [--json]
   subetha chat search --all QUERY…               every workspace you're in (same flags)
                       words, "phrases", -word, pre*, in:#c, in:@ws, from:@h|me, with:@h, mentions:@h|me,
                       to:me, on:|before:|after:|during:DATE, has:link|file|image|video|audio|pdf,
@@ -591,13 +591,14 @@ export async function chatCommand(client: SubEtha, pos: string[], flags: Flags, 
       return 0;
     }
     case "search": {
-      const usage = "search WS QUERY… | search --all QUERY… [--relevant] [--limit N] [--cursor C] [--json]";
+      const usage = "search WS QUERY… [--meaning] | search --all QUERY… [--relevant] [--limit N] [--cursor C] [--json]";
       const ws = flags.all ? null : need(pos.shift(), usage);
       // `--all walrus` and `--relevant walrus` read the next word as the flag's value: it's the query's.
-      const words = [flags.all, flags.relevant].filter((v): v is string => typeof v === "string");
+      const words = [flags.all, flags.relevant, flags.meaning].filter((v): v is string => typeof v === "string");
+      if (flags.meaning && ws === null) throw new Error("--meaning searches one workspace at a time");
       const q = need([...words, ...pos].join(" ").trim() || undefined, usage);
       const o = { ...(flags.relevant ? { sort: "relevant" as const } : {}), ...(str("limit") ? { limit: Number(str("limit")) } : {}), ...(str("cursor") ? { cursor: str("cursor") } : {}) };
-      const r: ChatSearchPage & { skipped?: ChatSearchAllPage["skipped"] } = ws === null ? await chat.searchAll(q, o) : await chat.search(ws, q, o);
+      const r: ChatSearchPage & { skipped?: ChatSearchAllPage["skipped"] } = ws === null ? await chat.searchAll(q, o) : await chat.search(ws, q, flags.meaning ? { ...o, sort: "semantic" } : o);
       if (flags.json) { json(r); return 0; }
       if (!r.results.length) io.out(`nothing found for ${q}`);
       for (const x of r.results) io.out(`${when(x.time)}  ${x.workspace ? `@${x.workspace} ` : ""}${x.channel ? `#${x.channel}` : "DM"}  ${x.from.handle ? `@${x.from.handle}` : "?"}: ${x.snippet.replace(/\s+/g, " ")}\n    ${x.permalink}`);

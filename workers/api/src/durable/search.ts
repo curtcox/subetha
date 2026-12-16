@@ -12,8 +12,10 @@ import { asResult, rpcError, type RpcResult } from "../errors.ts";
 import { accountTier } from "../accounts.ts";
 import { accountStub } from "./account.ts";
 import {
-  SEARCH_FLAG_AUDIO, SEARCH_FLAG_FILE, SEARCH_FLAG_IMAGE, SEARCH_FLAG_LINK, SEARCH_FLAG_PDF, SEARCH_FLAG_REPLY, SEARCH_FLAG_VIDEO, type SearchDoc, type SearchOp,
+  SEARCH_FLAG_AUDIO, SEARCH_FLAG_FILE, SEARCH_FLAG_IMAGE, SEARCH_FLAG_LINK, SEARCH_FLAG_NO_AI, SEARCH_FLAG_PDF, SEARCH_FLAG_REPLY, SEARCH_FLAG_VIDEO, type SearchDoc, type SearchOp,
 } from "./topic-search.ts";
+import { embed, EMBED_BATCH, EMBED_CALLS, EMBED_MODEL, EMBED_RETRY_MS, MAX_VECTORS, SEMANTIC_SCHEMA, similarity } from "./search-semantic.ts";
+import { workspaceStub } from "./workspace.ts";
 import type { Env } from "../types.ts";
 
 const PRICES = prices as unknown as PriceTable;
@@ -91,6 +93,7 @@ export class SearchDO extends DurableObject<Env> {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec(SCHEMA);
+    this.sql.exec(SEMANTIC_SCHEMA);
   }
 
   private kvGet<T>(k: string): T | null {
@@ -118,7 +121,7 @@ export class SearchDO extends DurableObject<Env> {
         }
         this.kvPut("owner", owner);
       });
-      if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + DAY_MS);
+      await this.schedule();
       return { put, added, deleted };
     });
   }
@@ -135,6 +138,8 @@ export class SearchDO extends DurableObject<Env> {
     this.sql.exec("INSERT INTO fts (fts, rowid, text) VALUES ('delete', ?, ?)", rowid, text);
     this.sql.exec("DELETE FROM docs WHERE rowid = ?", rowid);
     this.sql.exec("DELETE FROM doc_mentions WHERE rowid = ?", rowid);
+    this.sql.exec("DELETE FROM vecs WHERE rowid = ?", rowid);
+    this.sql.exec("DELETE FROM vec_todo WHERE doc = ?", rowid);
   }
 
   private put(d: SearchDoc, onlyIfThere = false): "added" | "replaced" | "skipped" {
@@ -142,6 +147,9 @@ export class SearchDO extends DurableObject<Env> {
     const old = this.sql.exec<{ rowid: number; text: string }>("SELECT rowid, text FROM docs WHERE id = ?", id).toArray()[0];
     if (!old && onlyIfThere) return "skipped";
     let rowid = old?.rowid;
+    const embeddable = !!this.kvGet<boolean>("semantic") && !(d.flags & SEARCH_FLAG_NO_AI);
+    // The same text keeps its embedding: a refresh isn't charged again.
+    const vec = old && embeddable && old.text === d.text ? this.sql.exec<{ v: ArrayBuffer }>("SELECT v FROM vecs WHERE rowid = ?", old.rowid).toArray()[0]?.v : undefined;
     if (old) {
       this.unlink(old.rowid, old.text);
     } else {
@@ -152,6 +160,8 @@ export class SearchDO extends DurableObject<Env> {
       rowid!, id, d.room, d.thread ?? null, d.kind, d.author, d.handle ?? null, d.time, d.flags, d.text);
     this.sql.exec("INSERT INTO fts (rowid, text) VALUES (?, ?)", rowid!, d.text);
     for (const m of new Set(d.mentions ?? [])) this.sql.exec("INSERT OR IGNORE INTO doc_mentions (rowid, handle) VALUES (?, ?)", rowid!, m.toLowerCase());
+    if (vec) this.sql.exec("INSERT INTO vecs (rowid, v) VALUES (?, ?)", rowid!, vec);
+    else if (embeddable) this.sql.exec("INSERT OR REPLACE INTO vec_todo (doc) VALUES (?)", rowid!);
     return old ? "replaced" : "added";
   }
 
@@ -167,6 +177,8 @@ export class SearchDO extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       this.sql.exec("DELETE FROM docs");
       this.sql.exec("DELETE FROM doc_mentions");
+      this.sql.exec("DELETE FROM vecs");
+      this.sql.exec("DELETE FROM vec_todo");
       this.sql.exec("INSERT INTO fts (fts) VALUES ('delete-all')");
       this.sql.exec("DELETE FROM kv");
     });
@@ -188,12 +200,135 @@ export class SearchDO extends DurableObject<Env> {
     });
   }
 
-  /** The query itself (no charge): used by search() and by tests and benchmarks. */
-  query(p: Omit<SearchParams, "payer">): { results: SearchHit[]; has_more: boolean; cursor?: string } {
-    const limit = Math.max(1, Math.min(p.limit, MAX_SEARCH_LIMIT));
-    if (!p.rooms.length || (p.query.toMe && !p.to)) return { results: [], has_more: false };
+  /**
+   * Turns semantic search on (queueing the newest messages for embedding) or off (forgetting every
+   * embedding at once). The workspace decides who may; `owner` pays for the embeddings.
+   */
+  async setSemantic(on: boolean, owner: string, workspace: string): Promise<void> {
+    this.ctx.storage.transactionSync(() => {
+      this.kvPut("workspace", workspace);
+      this.kvPut("owner", owner);
+      this.kvPut("semantic", on);
+      this.kvPut("embed_after", 0);
+      if (on) this.queueMissing();
+      else { this.sql.exec("DELETE FROM vecs"); this.sql.exec("DELETE FROM vec_todo"); }
+    });
+    await this.schedule();
+  }
+
+  async semanticStats(): Promise<{ on: boolean; embedded: number; waiting: number }> {
+    const n = (t: string) => this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${t}`).one().n;
+    return { on: !!this.kvGet<boolean>("semantic"), embedded: n("vecs"), waiting: n("vec_todo") };
+  }
+
+  /** Queues the newest messages that have no embedding, all of them if the model changed. */
+  private queueMissing() {
+    if (this.kvGet<string>("embed_model") !== EMBED_MODEL) { this.sql.exec("DELETE FROM vecs"); this.kvPut("embed_model", EMBED_MODEL); }
+    this.sql.exec(`INSERT OR IGNORE INTO vec_todo (doc) SELECT rowid FROM (SELECT rowid FROM docs WHERE (flags & ${SEARCH_FLAG_NO_AI}) = 0 ORDER BY rowid DESC LIMIT ?) WHERE rowid NOT IN (SELECT rowid FROM vecs) ORDER BY rowid DESC`, MAX_VECTORS);
+  }
+
+  /** The next alarm: the daily rent, or sooner if messages wait for embedding. */
+  private async schedule() {
+    const now = Date.now();
+    const docs = this.sql.exec("SELECT 1 FROM docs LIMIT 1").toArray().length > 0;
+    const waiting = this.kvGet<boolean>("semantic") && this.sql.exec("SELECT 1 FROM vec_todo LIMIT 1").toArray().length > 0;
+    let at = docs || this.kvGet<string>("owner") ? (this.kvGet<number>("rent_at") ?? now) + DAY_MS : null;
+    if (waiting) at = Math.min(at ?? Infinity, Math.max(now + 2000, this.kvGet<number>("embed_after") ?? 0));
+    if (at === null) return;
+    const cur = await this.ctx.storage.getAlarm();
+    if (cur === null || at < cur) await this.ctx.storage.setAlarm(Math.max(at, now + 1));
+  }
+
+  /**
+   * Embeds waiting messages, in the rooms the workspace says may be. The owner pays for each batch
+   * before the model sees it, and gets it back if the model fails.
+   */
+  private async embedWaiting(): Promise<void> {
+    const owner = this.kvGet<string>("owner");
+    const ws = this.kvGet<string>("workspace");
+    if (!this.kvGet<boolean>("semantic") || !owner || !ws || Date.now() < (this.kvGet<number>("embed_after") ?? 0)) return;
+    const later = () => this.kvPut("embed_after", Date.now() + EMBED_RETRY_MS);
+    const allowed = await workspaceStub(this.env, ws).semanticRooms().catch(() => null);
+    if (!allowed?.ok) return later();
+    const rooms = JSON.stringify(allowed.value);
+    // Rooms that were since encrypted, or turned search off, lose their embeddings.
+    const outside = "SELECT rowid FROM docs WHERE room NOT IN (SELECT value FROM json_each(?))";
+    this.sql.exec(`DELETE FROM vecs WHERE rowid IN (${outside})`, rooms);
+    this.sql.exec(`DELETE FROM vec_todo WHERE doc IN (${outside})`, rooms);
+    for (let call = 0; call < EMBED_CALLS; call++) {
+      const batch = this.sql.exec<{ n: number; doc: number; text: string }>("SELECT t.n, t.doc, d.text FROM vec_todo t JOIN docs d ON d.rowid = t.doc ORDER BY t.n LIMIT ?", EMBED_BATCH).toArray();
+      if (!batch.length) break;
+      const price = batch.length * actionPriceMicros(PRICES, "chat_semantic_index", await accountTier(this.env, owner));
+      const ref = `chat_semantic_index:${crypto.randomUUID()}`;
+      const account = accountStub(this.env, owner);
+      if (!(await account.reserve(price, ref, null, {}, null, "sku=chat_semantic_index")).ok) return later();
+      let vectors: Int8Array[];
+      try { vectors = await embed(this.env, batch.map((b) => b.text)); } catch (e) {
+        console.error("semantic index", ws, e);
+        await account.release(ref);
+        return later();
+      }
+      await account.settle(ref, price);
+      this.ctx.storage.transactionSync(() => {
+        batch.forEach((b, i) => {
+          // Gone from the queue, or queued anew: the message was deleted or edited, or the feature turned off, meanwhile.
+          if (!this.sql.exec("SELECT 1 FROM vec_todo WHERE n = ?", b.n).toArray().length) return;
+          this.sql.exec("INSERT OR REPLACE INTO vecs (rowid, v) VALUES (?, ?)", b.doc, vectors[i]!.buffer as ArrayBuffer);
+          this.sql.exec("DELETE FROM vec_todo WHERE n = ?", b.n);
+        });
+      });
+    }
+    this.sql.exec("DELETE FROM vecs WHERE rowid <= (SELECT rowid FROM vecs ORDER BY rowid DESC LIMIT 1 OFFSET ?)", MAX_VECTORS);
+  }
+
+  /**
+   * The messages closest in meaning to the query's words, closest first: one page, at most `limit`.
+   * The query's filters and exclusions apply as they do to a keyword search.
+   */
+  async semantic(p: SearchParams): Promise<RpcResult<{ results: SearchHit[]; has_more: boolean }>> {
+    return asResult(async () => {
+      const words = p.query.terms.filter((t) => !t.negate).map((t) => t.text).join(" ").trim();
+      if (!words) throw rpcError("bad_request", "searching by meaning needs some words, not only filters");
+      if (p.cursor) throw rpcError("bad_request", "searching by meaning gives one page: raise limit instead");
+      if (!this.kvGet<boolean>("semantic")) throw rpcError("mechanism_off", "searching by meaning is off in this workspace");
+      if (this.kvGet<boolean>("unpaid")) throw rpcError("insufficient_balance", "the workspace owner's balance doesn't cover the search index");
+      const price = actionPriceMicros(PRICES, "chat_semantic_query", await accountTier(this.env, p.payer));
+      const ref = `chat_semantic_query:${crypto.randomUUID()}`;
+      const account = accountStub(this.env, p.payer);
+      const paid = await account.reserve(price, ref, null, {}, null, "sku=chat_semantic_query");
+      if (!paid.ok) throw rpcError(paid.code, paid.code === "insufficient_balance" ? "the workspace owner's balance is too low to search" : "the workspace owner's spending is capped or paused");
+      let q: Int8Array;
+      try { [q] = (await embed(this.env, [words])) as [Int8Array]; } catch (e) {
+        console.error("semantic query", e);
+        await account.release(ref);
+        throw rpcError("provider_unavailable", "searching by meaning isn't available right now: try a keyword search");
+      }
+      await account.settle(ref, price);
+      const { where, args } = this.filters(p);
+      const { exclude } = searchMatch(p.query.terms);
+      if (exclude) { where.push("d.rowid NOT IN (SELECT rowid FROM fts WHERE fts MATCH ?)"); args.push(exclude); }
+      const limit = Math.max(1, Math.min(p.limit, MAX_SEARCH_LIMIT));
+      let best: { rid: number; score: number }[] = [];
+      if (p.rooms.length && !(p.query.toMe && !p.to)) {
+        for (const r of this.sql.exec<{ rid: number; v: ArrayBuffer }>(`SELECT d.rowid AS rid, v.v FROM vecs v JOIN docs d ON d.rowid = v.rowid WHERE ${where.join(" AND ")}`, ...args)) {
+          const score = similarity(q, new Int8Array(r.v));
+          if (score !== null) best.push({ rid: r.rid, score });
+        }
+      }
+      best.sort((a, b) => b.score - a.score || b.rid - a.rid);
+      const has_more = best.length > limit;
+      best = best.slice(0, limit);
+      const results = best.map(({ rid, score }): SearchHit => {
+        const d = this.sql.exec<{ id: string; room: string; thread: string | null; kind: string; author: string | null; handle: string | null; time: number; text: string }>("SELECT id, room, thread, kind, author, handle, time, text FROM docs WHERE rowid = ?", rid).one();
+        return { id: d.id, room: d.room, ...(d.thread ? { thread: d.thread } : {}), kind: d.kind, author: d.author, ...(d.handle ? { handle: d.handle } : {}), time: d.time, snippet: head(d.text), marks: [], rid, score };
+      });
+      return { results, has_more };
+    });
+  }
+
+  /** SQL conditions for everything in a query but its words. */
+  private filters(p: Pick<SearchParams, "rooms" | "query" | "to">): { where: string[]; args: unknown[] } {
     const q = p.query;
-    const { match, exclude } = searchMatch(q.terms);
     const where: string[] = [], args: unknown[] = [];
     where.push(`d.room IN (${p.rooms.map(() => "?").join(", ")})`);
     args.push(...p.rooms);
@@ -215,6 +350,16 @@ export class SearchDO extends DurableObject<Env> {
     if (replies && !roots) where.push(`(d.flags & ${SEARCH_FLAG_REPLY}) != 0`);
     if (roots && !replies) where.push(`(d.flags & ${SEARCH_FLAG_REPLY}) = 0`);
     if (q.is.includes("system")) where.push("d.kind = 'system'");
+    return { where, args };
+  }
+
+  /** The query itself (no charge): used by search() and by tests and benchmarks. */
+  query(p: Omit<SearchParams, "payer">): { results: SearchHit[]; has_more: boolean; cursor?: string } {
+    const limit = Math.max(1, Math.min(p.limit, MAX_SEARCH_LIMIT));
+    if (!p.rooms.length || (p.query.toMe && !p.to)) return { results: [], has_more: false };
+    const q = p.query;
+    const { match, exclude } = searchMatch(q.terms);
+    const { where, args } = this.filters(p);
     const relevant = p.sort === "relevant" && !!match;
     let offset = 0;
     if (p.cursor) {
@@ -249,24 +394,31 @@ export class SearchDO extends DurableObject<Env> {
     return { results, has_more: has_more && cursor !== undefined, ...(cursor ? { cursor } : {}) };
   }
 
-  /** Daily: the index's storage rent, paid by the workspace owner. */
+  /** Embeds waiting messages; and daily, the index's storage rent, paid by the workspace owner. */
   override async alarm() {
-    const owner = this.kvGet<string>("owner");
-    const docs = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM docs").one().n;
-    if (!owner || !docs) return;
+    await this.embedWaiting().catch((e) => { console.error("semantic index", e); this.kvPut("embed_after", Date.now() + EMBED_RETRY_MS); });
     const now = Date.now();
-    const last = this.kvGet<number>("rent_at") ?? now;
-    const days = Math.max(0, now - last) / DAY_MS;
-    if (days > 0) {
+    const last = this.kvGet<number>("rent_at");
+    if (last === null) this.kvPut("rent_at", now);
+    else if (now - last >= DAY_MS - 60_000) await this.chargeRent(now, last);
+    const docs = this.sql.exec("SELECT 1 FROM docs LIMIT 1").toArray().length > 0;
+    if (docs || this.kvGet<boolean>("semantic")) await this.schedule();
+  }
+
+  private async chargeRent(now: number, last: number) {
+    const owner = this.kvGet<string>("owner");
+    const docs = this.sql.exec("SELECT 1 FROM docs LIMIT 1").toArray().length > 0;
+    if (owner && docs) {
       const tier = await accountTier(this.env, owner).catch(() => tierFor(PRICES, 0));
-      const micros = Math.ceil(rentNanos(PRICES, "chat_search_mb_day", (this.sql.databaseSize / 1_048_576) * days, tier) / 1000);
+      const micros = Math.ceil(rentNanos(PRICES, "chat_search_mb_day", (this.sql.databaseSize / 1_048_576) * ((now - last) / DAY_MS), tier) / 1000);
       if (micros > 0) {
         const c = await accountStub(this.env, owner).charge(micros, `chat_search_rent:${this.ctx.id.toString()}:${now}`, null, { tokenDaily: null, tokenTotal: null });
         this.kvPut("unpaid", !c.ok);
       }
     }
     this.kvPut("rent_at", now);
-    await this.ctx.storage.setAlarm(now + DAY_MS);
+    // Rooms whose search came back, and whatever else was missed.
+    if (this.kvGet<boolean>("semantic")) this.queueMissing();
   }
 }
 

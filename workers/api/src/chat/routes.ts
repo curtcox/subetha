@@ -222,7 +222,10 @@ export function registerChatRoutes(app: Hono<Vars>, principal: PrincipalFn, publ
     const p = await principal(c);
     const id = requireTopics(p);
     await meter(c, id, p);
-    return c.json(unwrap(await ws(c).update(id, await body(c))));
+    const b = await body(c);
+    const r = unwrap(await ws(c).update(id, b));
+    if (b.semantic_search !== undefined) await audit(c.env, id, actorOf(p), "chat.workspace.semantic_search", { workspace: wsParam(c), on: r.semantic_search });
+    return c.json(r);
   });
 
   app.delete("/v1/chat/:ws", async (c) => {

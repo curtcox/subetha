@@ -316,11 +316,6 @@ export class AccountDO extends DurableObject<Env> {
    * Reserve before acting. Category "telephony" (SMS/voice) is subject to the new-funds hold:
    * until the first top-up is HOLD_DAYS old, total telephony spend is capped (PLAN §8).
    */
-  /** Did the once-only charge `ref` go through? (A purchase interrupted between paying and delivering.) */
-  async hasCharge(ref: string): Promise<boolean> {
-    return this.store.hasRef(`charge:${ref}`);
-  }
-
   async reserve(amount: number, ref: string, tokenId: string | null, caps: Caps, category: "telephony" | null = null, meta?: string): Promise<ReserveResult> {
     return this.money(async () => {
       const withCtl = await this.withControls(caps);
@@ -349,6 +344,11 @@ export class AccountDO extends DurableObject<Env> {
       await this.watchLow(available);
       return { ...r, available };
     });
+  }
+
+  /** Did the once-only charge `ref` go through? (A purchase interrupted between paying and delivering.) */
+  async hasCharge(ref: string): Promise<boolean> {
+    return this.store.hasRef(`charge:${ref}`);
   }
 
   async trackTokenSpend(tokenId: string, amount: number, caps: Caps): Promise<ReserveResult> {

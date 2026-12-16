@@ -6,11 +6,12 @@
 // (`~` can't appear in a channel name, so the two never collide).
 // Invite links, /join/@acme/inv_…, open the join page (spec/chat.md §3.2); the relay serves the app there.
 // A search rides on any chat page: `?search=<query>`, with `&scope=all` (every workspace; always so
-// on /chat/) and `&sort=relevant`. Search feeds link to /chat/@acme?search=…
+// on /chat/) and `&sort=relevant` or `&sort=semantic`. Search feeds link to /chat/@acme?search=…
 import type { ChatRoom } from "@subetha/sdk/chat";
 
 /** An open search: its text, whether it covers every workspace, and its order. */
-export interface SearchRoute { q: string; all: boolean; sort: "recent" | "relevant" }
+export type SearchSort = "recent" | "relevant" | "semantic";
+export interface SearchRoute { q: string; all: boolean; sort: SearchSort }
 
 export type Route =
   | { view: "home"; search?: SearchRoute }
@@ -22,7 +23,8 @@ export type Route =
 function searchOf(params: URLSearchParams, home: boolean): SearchRoute | undefined {
   const q = params.get("search")?.trim();
   if (!q || q.length > 1000) return undefined;
-  return { q, all: home || params.get("scope") === "all", sort: params.get("sort") === "relevant" ? "relevant" : "recent" };
+  const all = home || params.get("scope") === "all", sort = params.get("sort");
+  return { q, all, sort: sort === "relevant" || (sort === "semantic" && !all) ? sort : "recent" };
 }
 const withSearch = <R extends Route>(r: R, s: SearchRoute | undefined): R => (s ? { ...r, search: s } : r);
 
@@ -77,7 +79,7 @@ export function routePath(r: Route): string {
   if (r.search) {
     params.set("search", r.search.q);
     if (r.search.all && r.view !== "home") params.set("scope", "all");
-    if (r.search.sort === "relevant") params.set("sort", "relevant");
+    if (r.search.sort !== "recent") params.set("sort", r.search.sort);
   }
   const qs = params.toString();
   return qs ? `${p}?${qs}` : p;

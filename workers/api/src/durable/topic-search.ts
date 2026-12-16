@@ -19,12 +19,15 @@ export const SEARCH_FLAG_IMAGE = 8;
 export const SEARCH_FLAG_VIDEO = 16;
 export const SEARCH_FLAG_AUDIO = 32;
 export const SEARCH_FLAG_PDF = 64;
+/** Its author denied AI features (`chat.deny: ["ai_transforms"]`): never embedded for search by meaning. */
+export const SEARCH_FLAG_NO_AI = 128;
 /**
- * What the index holds of each message. Version 2 added mentions and attachment kinds; rooms
+ * What the index holds of each message. Version 2 added mentions and attachment kinds, version 3
+ * whether its author denied AI features; rooms
  * indexed before re-send their messages (TopicDO chatHousekeeping), which the index takes only for
  * messages it already has.
  */
-export const SEARCH_INDEX_VERSION = 2;
+export const SEARCH_INDEX_VERSION = 3;
 
 /** One message as the index stores it. */
 export interface SearchDoc {
@@ -70,6 +73,7 @@ export function searchDocOf(room: string, v: ChatMessageView): SearchDoc | null 
   const from = v.from as { account?: string; handle?: string } | undefined;
   let flags = (LINK_RE.test(msg) ? SEARCH_FLAG_LINK : 0) | (files.length ? SEARCH_FLAG_FILE : 0) | (v.kind === "reply" ? SEARCH_FLAG_REPLY : 0);
   for (const f of files) flags |= attachmentKind(f);
+  if (v.deny?.includes("ai_transforms")) flags |= SEARCH_FLAG_NO_AI;
   const mentions = [...new Set((Array.isArray(v.mentions) ? v.mentions : []).filter((m): m is string => typeof m === "string").map((m) => m.toLowerCase()))].slice(0, 60);
   return {
     id: v.id, room, ...(v.thread ? { thread: v.thread } : {}), kind: v.kind, author: from?.account ?? null, ...(from?.handle ? { handle: from.handle } : {}),

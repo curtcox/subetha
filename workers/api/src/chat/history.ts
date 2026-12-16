@@ -22,7 +22,7 @@ export interface SearchResultView {
   workspace?: string; id: string; channel?: string; dm?: string; thread?: string; kind: string; time: number;
   from: { account: string | null; handle?: string }; snippet: string; marks: [number, number][]; permalink: string;
 }
-export interface SearchPageView { results: SearchResultView[]; has_more: boolean; cursor?: string; sort: "recent" | "relevant"; query: string }
+export interface SearchPageView { results: SearchResultView[]; has_more: boolean; cursor?: string; sort: "recent" | "relevant" | "semantic"; query: string }
 /** Why a workspace wasn't searched: its search is off for the member, its owner can't pay, there were too many, or it failed. */
 export type SearchSkipReason = "search_off" | "insufficient_balance" | "spend_cap_exceeded" | "too_many" | "unavailable";
 export interface CrossSearchPageView extends SearchPageView {
@@ -42,6 +42,8 @@ export const MAX_SEARCH_WORKSPACES = 50;
 const SEARCH_FANOUT = 8;
 
 type Sort = "recent" | "relevant";
+/** Searching one workspace can also rank by meaning (spec/chat.md §10.2.2). */
+type WorkspaceSort = Sort | "semantic";
 /** A SearchDO hit as it crosses RPC (tuples arrive as arrays). */
 type Hit = Omit<SearchHit, "marks"> & { marks: number[][] };
 type Scope = {
@@ -79,7 +81,7 @@ function viewOf(env: Env, ws: string, h: Hit, withWorkspace: boolean): SearchRes
  * scopes). Errors in the query are bad_request, with what couldn't be read.
  */
 export async function searchWorkspace(env: Env, account: string, ws: string, o: {
-  q: string; sort?: Sort; limit?: number; cursor?: string; canRead?: (topic: string) => boolean;
+  q: string; sort?: WorkspaceSort; limit?: number; cursor?: string; canRead?: (topic: string) => boolean;
 }): Promise<SearchPageView> {
   const query = readQuery(o.q);
   const sort = o.sort ?? "recent";
@@ -89,6 +91,13 @@ export async function searchWorkspace(env: Env, account: string, ws: string, o: 
   const scope: Scope = unwrap(await scopeOf(env, account, ws, query, places, false));
   if (query.in.length && scope.off.length) throw new ApiError("mechanism_off", `search is off in ${scope.off.map((n) => `#${n}`).join(", ")}`);
   const rooms = scope.rooms.filter((r) => !o.canRead || o.canRead(`@${ws}/${r.room}`));
+  if (sort === "semantic") {
+    const may = new Set(unwrap(await workspaceStub(env, ws).semanticRooms()));
+    const near = unwrap(await searchStub(env, ws).semantic({
+      rooms: rooms.map((r) => r.room).filter((r) => may.has(r)), query: resolved(query, scope), ...(scope.to ? { to: scope.to } : {}), sort: "relevant", limit: o.limit ?? 20, ...(o.cursor ? { cursor: o.cursor } : {}), payer: scope.owner,
+    }));
+    return { results: near.results.map((h) => viewOf(env, ws, h, false)), has_more: near.has_more, sort, query: o.q };
+  }
   const page = unwrap(await searchStub(env, ws).search({
     rooms: rooms.map((r) => r.room), query: resolved(query, scope), ...(scope.to ? { to: scope.to } : {}), sort, limit: o.limit ?? 20, ...(o.cursor ? { cursor: o.cursor } : {}), payer: scope.owner,
   }));
@@ -253,11 +262,11 @@ export async function searchAcross(env: Env, p: Principal, o: {
 export const tokenCanRead = (p: Principal) => (topic: string) => p.kind !== "token" || scopeAllows(p.scopes, "subscribe", topic);
 
 /** `q`, `sort`, `limit` and `cursor` from a search request. */
-function searchParams(c: C): { q: string; sort: Sort; limit: number; cursor?: string } {
+function searchParams<S extends WorkspaceSort>(c: C, sorts: readonly S[]): { q: string; sort: S; limit: number; cursor?: string } {
   const q = c.req.query("q") ?? "";
   if (q.length > 1000) throw new ApiError("bad_request", "q is at most 1000 characters");
-  const sort = c.req.query("sort") ?? "recent";
-  if (sort !== "recent" && sort !== "relevant") throw new ApiError("bad_request", "sort is recent or relevant");
+  const sort = (c.req.query("sort") ?? "recent") as S;
+  if (!sorts.includes(sort)) throw new ApiError("bad_request", `sort is ${sorts.join(" or ")}${c.req.query("sort") === "semantic" ? " across workspaces: search one workspace by meaning at a time" : ""}`);
   const limit = c.req.query("limit") === undefined ? 20 : Number(c.req.query("limit"));
   if (!(Number.isInteger(limit) && limit >= 1 && limit <= MAX_SEARCH_LIMIT)) throw new ApiError("bad_request", `limit must be 1–${MAX_SEARCH_LIMIT}`);
   const cursor = c.req.query("cursor") || undefined;
@@ -273,7 +282,7 @@ export function registerCrossSearchRoute(app: Hono<Vars>, principal: PrincipalFn
     const p = await principal(c);
     const id = chatMember(p, requireAccount(p));
     await meterApiRequest(c.env, id, p, "chat");
-    return c.json(await searchAcross(c.env, p, searchParams(c)));
+    return c.json(await searchAcross(c.env, p, searchParams(c, ["recent", "relevant"])));
   });
 }
 
@@ -283,7 +292,7 @@ export function registerHistoryRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const ws = wsParam(c);
     const id = requireReader(p, ws);
     await meterApiRequest(c.env, id, p, "chat");
-    return c.json(await searchWorkspace(c.env, id, ws, { ...searchParams(c), canRead: tokenCanRead(p) }));
+    return c.json(await searchWorkspace(c.env, id, ws, { ...searchParams(c, ["recent", "relevant", "semantic"]), canRead: tokenCanRead(p) }));
   });
 
   /**

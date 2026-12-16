@@ -894,9 +894,11 @@
             "type": "string",
             "enum": [
               "recent",
-              "relevant"
+              "relevant",
+              "semantic"
             ],
-            "default": "recent"
+            "default": "recent",
+            "description": "semantic finds messages close in meaning to the query's words (one workspace only, and only where its owner turned it on)"
           },
           "limit": {
             "type": "integer",

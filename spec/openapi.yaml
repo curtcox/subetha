@@ -3467,7 +3467,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, properties: { name: { type: string, maxLength: 128 }, description: { type: string, maxLength: 1024 } } }
+            schema: { type: object, properties: { name: { type: string, maxLength: 128 }, description: { type: string, maxLength: 1024 }, semantic_search: { type: boolean, description: "Owner only. Search by meaning (sort=semantic): embeds messages with Cloudflare Workers AI, charged to the owner. Off deletes every embedding." } } }
       responses:
         "200":
           description: Updated.
@@ -5294,9 +5294,11 @@ paths:
         has:file, has:image, has:video, has:audio, has:pdf, is:thread, is:root, is:system, is:dm,
         is:channel. End-to-end encrypted rooms aren't searched.
         Newest first, or by relevance (BM25, 1,000 deep). The workspace owner pays the query.
+        `semantic` gives one page of the messages closest in meaning to the words (no cursor), where
+        the owner turned it on (`403 mechanism_off` otherwise; spec/chat.md §10.2.2).
       parameters:
         - { name: q, in: query, required: true, schema: { type: string, maxLength: 1000 } }
-        - { name: sort, in: query, required: false, schema: { type: string, enum: [recent, relevant], default: recent } }
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [recent, relevant, semantic], default: recent } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
         - { name: cursor, in: query, required: false, schema: { type: string } }
       responses:
@@ -6831,6 +6833,7 @@ components:
         name: { type: string }
         description: { type: string }
         created_at: { type: integer }
+        semantic_search: { type: boolean, description: "The owner turned on search by meaning (absent: never turned on)." }
     ChatLink:
       type: object
       description: "An AI client's connection acting as an existing member in one workspace (docs/chat.md: Linking a client to an existing member)."
@@ -7056,7 +7059,7 @@ components:
         results: { type: array, items: { $ref: "#/components/schemas/ChatSearchResult" } }
         has_more: { type: boolean }
         cursor: { type: string }
-        sort: { type: string, enum: [recent, relevant] }
+        sort: { type: string, enum: [recent, relevant, semantic] }
         query: { type: string }
     ChatSearchAllPage:
       allOf:

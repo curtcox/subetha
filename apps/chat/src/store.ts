@@ -9,7 +9,7 @@ import { bumpReplies, merge, replace, upsert, viewOf as view } from "./messages.
 import { firstMessageOnOrAfter, parseLocalDateMs, ulidFloorForDate } from "./list.ts";
 import { addOutboxItem, isNetworkError, loadOutbox, removeOutboxItem, saveOutbox, type OutboxItem } from "./outbox.ts";
 import { buildSignedChatEnvelope, enrollBrowserSigningDevice, initClerk, loadBrowserDeviceKey, SIGN_POSTS_KEY, type ClerkLike } from "./auth.ts";
-import { parseRoute, roomKey, roomTopic, routePath, sameRoom, withoutSearch, type Route, type SearchRoute } from "./route.ts";
+import { parseRoute, roomKey, roomTopic, routePath, sameRoom, withoutSearch, type Route, type SearchRoute, type SearchSort } from "./route.ts";
 
 export const TOKEN_KEY = "subetha.token";
 /** The console sends people back here after they sign in (apps/site/public/console/console.js). */
@@ -20,7 +20,7 @@ function store(k: string, v: string | null) { try { if (v === null) localStorage
 
 export interface Me { id: string; handle: string | null }
 export interface WorkspaceEntry { workspace: string; handle: string; role: string }
-export interface WorkspaceState { ws: string; name: string; description: string; you: ChatMember; channels: ChatChannel[]; dms: ChatDm[]; members: ChatMember[] }
+export interface WorkspaceState { ws: string; name: string; description: string; you: ChatMember; channels: ChatChannel[]; dms: ChatDm[]; members: ChatMember[]; semantic_search?: boolean }
 export interface RoomState {
   ws: string;
   room: ChatRoom;
@@ -596,7 +596,7 @@ async function openWorkspace(ws: string) {
   const c = api();
   const [info, channels, dms, members, emoji] = await Promise.all([c.workspace(ws), c.channels(ws), c.dms(ws), c.members(ws), c.emoji(ws).catch(() => ({ emoji: [] }))]);
   batch(() => {
-    workspace.value = { ws, name: info.name, description: info.description, you: info.you, channels: channels.channels, dms: dms.dms, members: members.members };
+    workspace.value = { ws, name: info.name, description: info.description, you: info.you, channels: channels.channels, dms: dms.dms, members: members.members, semantic_search: !!info.semantic_search };
     setEmoji(emoji.emoji);
   });
   await refreshUnreads();
@@ -1656,6 +1656,21 @@ export function broadMentions(text: string): string[] {
   return [...out];
 }
 
+export const semanticBusy = signal(false);
+/** Turns search by meaning on or off (the owner's choice, and theirs to pay for). */
+export async function setSemanticSearch(on: boolean) {
+  const w = workspace.value;
+  if (!w || semanticBusy.value) return;
+  if (!on && !confirm("Turn off search by meaning? What it stored is deleted, and turning it on again costs the same as the first time.")) return;
+  semanticBusy.value = true;
+  try {
+    const r = await api().updateWorkspace(w.ws, { semantic_search: on });
+    const now = workspace.value;
+    if (now?.ws === w.ws) workspace.value = { ...now, semantic_search: !!r.semantic_search };
+    say(on ? "Search by meaning is on. Messages already here are being added." : "Search by meaning is off.");
+  } catch (e) { fail(e); } finally { semanticBusy.value = false; }
+}
+
 export async function setMechanism(id: string, state: MechanismState, channel: string | null) {
   const w = workspace.value;
   if (!w) return;
@@ -1900,7 +1915,7 @@ const SCOPE_KEY = "subetha.chat.searchScope";
 function loadScope(): boolean { try { return sessionStorage.getItem(SCOPE_KEY) === "all"; } catch { return false; } }
 
 export const searchQuery = signal("");
-export const searchSort = signal<"recent" | "relevant">("recent");
+export const searchSort = signal<SearchSort>("recent");
 /**
  * Whether searches cover every workspace (CHAT_PLAN.md S4): the panel's toggle, remembered
  * for the browser tab. Search from Home always covers every workspace.
@@ -1963,6 +1978,8 @@ export function closeSearch() {
 export async function runSearch(q = searchQuery.value, sort = searchSort.value, more = false, all = searchAll.value, o: { fromAddress?: boolean } = {}) {
   const w = workspace.value;
   if (route.value.view === "home" || !w) all = true;
+  // By meaning is for one workspace, where its owner turned it on.
+  if (sort === "semantic" && (all || !w?.semantic_search)) sort = "recent";
   const seq = ++searchSeq;
   batch(() => {
     searchQuery.value = q;
@@ -1981,7 +1998,7 @@ export async function runSearch(q = searchQuery.value, sort = searchSort.value, 
   try {
     const cursor = more ? searchCursor.value : null;
     const opts = { sort, limit: 25, ...(cursor ? { cursor } : {}) };
-    const page: ChatSearchPage & Partial<Pick<ChatSearchAllPage, "searched" | "skipped">> = all ? await api().searchAll(q, opts) : await api().search(w!.ws, q, opts);
+    const page: ChatSearchPage & Partial<Pick<ChatSearchAllPage, "searched" | "skipped">> = all ? await api().searchAll(q, { ...opts, sort: sort === "semantic" ? "recent" : sort }) : await api().search(w!.ws, q, opts);
     if (seq !== searchSeq) return;
     searchShown = searchKey(q, sort, all);
     batch(() => {

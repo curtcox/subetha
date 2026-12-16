@@ -321,7 +321,7 @@ describe("mentions and file kinds", () => {
     const query = actionPriceMicros(P, "chat_search_query", tierFor(P, 0));
     expect(b0 - (await balance(owner.token))).toBe(2 * query);
     expect(await runInDurableObject(E.TOPIC.get(E.TOPIC.idFromName("@srch9/c_general")), async (_o, state) =>
-      state.storage.sql.exec<{ k: string; v: string }>("SELECT k, v FROM kv WHERE k LIKE 'search_%' ORDER BY k").toArray())).toEqual([{ k: "search_index_version", v: "2" }]);
+      state.storage.sql.exec<{ k: string; v: string }>("SELECT k, v FROM kv WHERE k LIKE 'search_%' ORDER BY k").toArray())).toEqual([{ k: "search_index_version", v: "3" }]);
     expect((await mentionsOf("srch9")).some((m) => m.startsWith(`${gone.id}:`))).toBe(false);
   });
 

@@ -417,7 +417,7 @@ Tracked as parts of `^chat` in [TASKS.md](TASKS.md); the lists below are the det
     opt-in flag with no classifier.
 - **Encrypted rooms:** *(Done: client-side AES-256-GCM encrypted uploads (`uploadEncrypted` / `downloadEncrypted`) wired in SDK and web app; room & per-device safety number verification UI (`privacy.tsx`); append-only hash-chained key transparency log (`GET /v1/chat/:ws/e2ee/log`) with client head pinning and tamper/fork detection (`verifyKeyLog`).)* Search inside them would have to run on the device (out of scope for the relay).
 - **Editors:** publish the VS Code extension and `subetha-chat-lsp`.
-- **Search:** semantic search **[C8]**. *(Done: feeds across workspaces, F1–F7 below; restoring an export into a new workspace via `POST /v1/chat/:ws/import`.)*
+- **Search:** nothing left. *(Done: semantic search, V1–V11 below; feeds across workspaces, F1–F7 below; restoring an export into a new workspace via `POST /v1/chat/:ws/import`.)*
 
 ## 10. Risks
 
@@ -448,7 +448,7 @@ Tracked as parts of `^chat` in [TASKS.md](TASKS.md); the lists below are the det
 | C5 | Custom emoji scope | Per workspace only. |
 | C6 | Deletion | Purge everywhere the relay controls, immediately, leaving a tombstone. |
 | C7 | Media processing | Cloudflare Images for image thumbnails; audio and video from R2 with range requests and client-made posters; no transcoding (Stream deferred). |
-| C8 | Search | Keyword search with SQLite FTS5 in a per-workspace `SearchDO`; semantic search later. |
+| C8 | Search | Keyword search with SQLite FTS5 in a per-workspace `SearchDO`; search by meaning is opt-in (V1–V11). |
 | C9 | Where it lives | `subetha.us/chat/`, served by the existing Worker, named SubEtha Chat; Preact + signals + CodeMirror 6, built with Vite. |
 | C10 | Consent for opt-in mechanisms | An enabled `deny` mechanism applies only to consenting members, and joining requires accepting the channel's opt-ins; mechanisms that can't be per member need every current member's consent. |
 | C11 | Slack compatibility | Slack-format incoming webhooks and slash-command payloads; no Web API shim for now. |
@@ -482,3 +482,20 @@ Feeds across workspaces (the owner chose "build it, reader pays" on 2026-12-15):
 | F5 | Each workspace still decides: where its `feeds` mechanism is off for the member it's left out, and the feed's description names it and says why. |
 | F6 | At most 50 workspaces, 8 at a time, as in S11. |
 | F7 | The token in the URL extends the approved §5.7/§10.5 deviation (AGENTS.md) to this one route. |
+
+Search by meaning (the owner chose "build it, opt-in per workspace, its own SKU, never encrypted
+rooms" on 2026-12-15; spec/chat.md §10.2.2):
+
+| # | Decision |
+|---|---|
+| V1 | Provider: Cloudflare Workers AI, `@cf/baai/bge-m3`. Cloudflare already stores every message, so no new company sees any; no key to hold (§11.2); it's multilingual; $0.012 per million tokens (2026-12-15). Cloudflare says it neither trains on inputs nor keeps them. Checked against the real model on 2026-12-15: 1,024 dimensions; "the site is down" scores 0.76 against "the server has an outage", "pizza for lunch" 0.53. The DBA broker was the alternative, but its providers would be new processors and each owner would need a provider link. |
+| V2 | Vectors live in the workspace's `SearchDO`, one byte per dimension, compared by a full scan. Vectorize would add a second store to keep in step on every delete and edit, for at most 20,000 vectors. |
+| V3 | At most the newest 20,000 messages (`MAX_VECTORS`), which bounds the scan's CPU. Older ones stay in keyword search. |
+| V4 | Off by default; only the owner may switch it (they pay), not admins. A workspace setting, not a mechanism: mechanisms let channels turn things on with members' consent, and this is the owner's decision alone. |
+| V5 | Members can still refuse: a channel with `search` off or `ai_transforms` forbidden is left out, and so is a message denying either. Encrypted rooms never qualify. |
+| V6 | `semanticRooms` is asked again for every batch and every query, so a room that stops qualifying drops out at once. |
+| V7 | Two SKUs, `chat_semantic_index` and `chat_semantic_query`, reserved before the model call and released if it fails (PRINCIPLES.md §11.3). Storage is the existing `chat_search_mb_day`. |
+| V8 | Embedding runs from the SearchDO's alarm, 50 messages a call, so posting never waits for a model. A failure or an empty balance pauses it for an hour. |
+| V9 | A third order, `sort=semantic`, not mixed into keyword results: people can tell what they asked for and what it cost. One page, no cursor. |
+| V10 | One workspace at a time. Across workspaces, each owner would be charged for a model call someone else made. |
+| V11 | Turning it off deletes every embedding at once. |

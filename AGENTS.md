@@ -74,4 +74,6 @@ when it is fixed.
 
 All rules in `PRINCIPLES.md` have been audited as of 2026-12-14 (§11.2 and §11.3 verified
 conforming: zero AI provider keys stored; DBA broker credentials sealed with AES-256-GCM; all model
-calls set explicit `maxTokens` and charge SubEtha's SKU before invoking the broker).
+calls set explicit `maxTokens` and charge SubEtha's SKU before invoking the broker). Chat search by
+meaning, added 2026-12-15, calls Workers AI through a binding (no key), caps the input at 2,000
+characters a text, and reserves its SKU first.

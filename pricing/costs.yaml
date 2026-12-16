@@ -443,6 +443,21 @@ skus:
     floor_usd: 0.000003
     ceiling_reason: *fixed
 
+  # Semantic chat search (CHAT_PLAN.md V1-V11). Workers AI bge-m3: $0.012 per million input tokens
+  # (checked 2026-12-15); 2,000 characters are at most about 2,000 tokens.
+  chat_semantic_index:
+    description: Embed one chat message for search by meaning (if the workspace owner turned it on)
+    unit: message
+    charge: action
+    components: { embedding: 0.000024, do_rows_written: 0.000004, cpu: 0.000001, overhead: 0.000001 }
+    floor_usd: 0.000001
+  chat_semantic_query:
+    description: Search one workspace by meaning
+    unit: query
+    charge: action
+    components: { embedding: 0.000012, worker_request: 0.0000003, do_request: 0.00000015, do_rows_read: 0.00004, cpu: 0.000005, overhead: 0.000001 }
+    floor_usd: 0.000001
+
   # Global topic names (`subetha.us/doorbell`; workers/api/src/names.ts), bought once and kept. The
   # cost is a few D1 rows; the price is set far above it on purpose, so that buying names to sit on
   # or flip loses money. Owner's decision, 2026-12-15 (TASKS.md ^q6; AGENTS.md deviation §4.2.2).

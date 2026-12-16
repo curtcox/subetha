@@ -2,6 +2,8 @@
 // and roles, invitations, the channel and DM directory and channel membership. It creates each
 // room's topic (owned by the workspace's account, which pays fan-out, D2) and pushes an access
 // snapshot (chat/types.ts) to it whenever who may read or post there changes.
+import { semanticAvailable } from "./search-semantic.ts";
+import { searchStub } from "./search.ts";
 import { DurableObject } from "cloudflare:workers";
 import { CHANNEL_NAME_RE, CHAT_MARKDOWN, dmTopic, memberTopic, MENTION_KEYWORDS, parseNaturalTime, parseSearchQuery, searchIsEmpty, searchPlacesIn, WORKSPACE_RE } from "@subetha/sdk/chat";
 import { actionPriceMicros, tierFor, type PriceTable } from "@subetha/pricing";
@@ -54,7 +56,11 @@ export const CHAT_RETENTION_S = 30 * 86400;
 const MAX_TEXT = { name: 128, description: 1024, topic_line: 256, guidelines: 8192, agent: 256 };
 const ADMIN: ReadonlySet<string> = new Set(["owner", "admin"]);
 
-export interface WorkspaceInfo { workspace: string; owner: string; name: string; description: string; created_at: number }
+export interface WorkspaceInfo {
+  workspace: string; owner: string; name: string; description: string; created_at: number;
+  /** The owner turned on search by meaning (spec/chat.md §10.2.2). */
+  semantic_search?: boolean;
+}
 export interface MemberRecord { account: string; handle: string; name: string | null; role: ChatRole; kind: MemberKind; agent: string | null; joined_at: number; rate_per_min?: number | null; burst?: number | null }
 export interface RoomRecord {
   room: string; kind: "channel" | "dm"; name: string | null; private: boolean; description: string; topic_line: string; guidelines: string;
@@ -323,12 +329,23 @@ export class WorkspaceDO extends DurableObject<Env> {
     });
   }
 
-  async update(actor: string, patch: { name?: unknown; description?: unknown }): Promise<RpcResult<WorkspaceInfo>> {
+  async update(actor: string, patch: { name?: unknown; description?: unknown; semantic_search?: unknown }): Promise<RpcResult<WorkspaceInfo>> {
     return asResult(async () => {
       this.requireAdmin(actor);
       const info = this.info();
       if (patch.name !== undefined) info.name = text("name", patch.name);
       if (patch.description !== undefined) info.description = text("description", patch.description);
+      if (patch.semantic_search !== undefined) {
+        const on = patch.semantic_search;
+        if (typeof on !== "boolean") throw rpcError("bad_request", "semantic_search must be true or false");
+        // It sends members' messages to a model and the owner pays for it: the owner's decision alone.
+        if (this.requireMember(actor).role !== "owner") throw rpcError("forbidden", "only the workspace owner can turn searching by meaning on or off");
+        if (on && !semanticAvailable(this.env)) throw rpcError("unsupported", "this relay doesn't offer searching by meaning");
+        await searchStub(this.env, info.workspace).setSemantic(on, info.owner, info.workspace);
+        const now = this.info();
+        this.putInfo({ ...now, ...(patch.name !== undefined ? { name: info.name } : {}), ...(patch.description !== undefined ? { description: info.description } : {}), semantic_search: on });
+        return this.info();
+      }
       this.putInfo(info);
       return info;
     });
@@ -1933,6 +1950,23 @@ export class WorkspaceDO extends DurableObject<Env> {
     });
   }
 
+  /**
+   * The rooms whose messages may be embedded for searching by meaning: none unless the owner turned
+   * it on; never encrypted rooms, nor those where search is off or AI features are forbidden.
+   */
+  async semanticRooms(): Promise<RpcResult<string[]>> {
+    return asResult(async () => {
+      if (!this.info().semantic_search) return [];
+      const layers = await this.opLayer();
+      return this.sql.exec<RoomRow>("SELECT * FROM rooms").toArray().filter((r) => {
+        if (r.encrypted) return false;
+        const snap = this.policySnap(r.kind === "channel" ? r.room : null);
+        const on = layersOf(layers, snap);
+        return verdict("search", on, snap, null).ok && !effectiveOf("ai_transforms", on).locked;
+      }).map((r) => r.room);
+    });
+  }
+
   // ---------- attention (spec/chat.md §8) ----------
   /** A channel or DM the member can read: `c_<name>` or `d_<id>`. */
   private readableRoom(me: MemberRecord, room: string): RoomRow {
@@ -2539,7 +2573,7 @@ class HookRefused extends Error {}
 export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "previewInvite" | "join" | "joinAsAgent" | "members" | "updateMember" | "addBotDevice" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "publicChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "isEncrypted" | "addChatDevice" | "listChatDevices" | "removeChatDevice" | "addBridgeDevice" | "removeBridgeDevice" | "roomKeys" | "putRoomKeys" | "keyLog" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
   | "onChatEvent" | "unreads" | "markRead" | "setLevel" | "followThread" | "addReminder" | "listReminders" | "updateReminder" | "deleteReminder" | "remindersCalendar"
   | "listLater" | "saveLater" | "updateLater" | "deleteLater" | "listBookmarks" | "addBookmark" | "deleteBookmark"
-  | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms" | "searchScope"
+  | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms" | "searchScope" | "semanticRooms"
   | "setCommand" | "deleteCommand" | "listCommands" | "resolveCommand" | "commandHandler" | "onCommandResponse"
   | "createFeed" | "listFeeds" | "revokeFeed" | "resolveFeed" | "personalFeed" | "createWebhook" | "listWebhooks" | "updateWebhook" | "deleteWebhook" | "resolveIncoming">;
 

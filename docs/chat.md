@@ -477,6 +477,18 @@ matching words, and opens the message in place. **Feed of this search** makes a 
 new matches. A channel, the workspace or the operator can turn search off (`search`); a message
 with `chat.deny: ["search"]` is never indexed. Deleting a message removes it from search.
 
+**By meaning.** A workspace's owner can turn on search by meaning, in **Policy → Workspace**. The search
+panel then has **By meaning**, which finds messages about the same thing in different words: "server
+outage" finds "the site is down". (API: `sort=semantic`; CLI: `--meaning`.)
+- It's off by default. Turning it on sends the workspace's messages to a model run by Cloudflare,
+  which already hosts SubEtha. Everyone in the workspace can see that it's on.
+- End-to-end encrypted rooms are never included, nor channels where search is off or **AI features**
+  are forbidden, nor messages with `chat.deny: ["search"]` or `["ai_transforms"]`.
+- It covers the newest 20,000 messages, one workspace at a time, and always shows the closest it has,
+  even when nothing is very close.
+- The owner pays a little per message and per search ([pricing](../pricing/generated/report.md):
+  `chat_semantic_index`, `chat_semantic_query`), starting with the messages already there. Turning it off deletes what it stored.
+
 **Export.** `GET /v1/chat/{ws}/channels/{c}/export` streams a channel's whole history — archive
 included, threads included, oldest first — as NDJSON, one message per line in the same form as
 history (`?format=json` pages it instead; the SDK's `exportRoom` does that for you).

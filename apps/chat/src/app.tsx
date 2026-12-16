@@ -16,7 +16,7 @@ import { authorName, dayOf, groupsWith } from "./messages.ts";
 import { computeVirtualWindow, findNewMessagesIndex } from "./list.ts";
 import { outboxForRoom } from "./outbox.ts";
 import { collectRoomFiles, filterRoomFiles, type FileFilter } from "./gallery.ts";
-import { routePath } from "./route.ts";
+import { routePath, type SearchSort } from "./route.ts";
 import { addFilter, filterGroups, removeChip, searchChips } from "./search-filters.ts";
 import { t } from "./strings.ts";
 import * as S from "./store.ts";
@@ -1162,6 +1162,24 @@ function PaidEscalation({ m }: { m: ChatMechanismView }) {
 const STATE_LABEL: Record<string, string> = { forbid: "forbidden", deny: "off", allow: "on", inherit: "inherit" };
 const LAYER_LABEL: Record<string, string> = { operator: "the relay", workspace: "the workspace", channel: "this channel", message: "the message" };
 
+/** Search by meaning: everyone sees whether it's on; only the owner can change it. */
+function SemanticSetting() {
+  const w = S.workspace.value;
+  if (!w) return null;
+  const on = !!w.semantic_search;
+  return (
+    <div class="card" id="semanticSetting">
+      <label><input type="checkbox" id="semanticToggle" checked={on} disabled={w.you.role !== "owner" || S.semanticBusy.value}
+        onChange={(e) => { const want = e.currentTarget.checked; e.currentTarget.checked = on; void S.setSemanticSearch(want); }} /> Search by meaning</label>
+      <p class="muted small">
+        Finds messages about the same thing in different words. While it's on, messages outside end-to-end encrypted rooms go to a
+        model run by Cloudflare, which hosts this relay. The workspace's owner pays for each message and search. {w.you.role !== "owner" && "Only the owner can change this. "}
+        <DocLink section="search-and-export">More</DocLink>
+      </p>
+    </div>
+  );
+}
+
 function PolicyPanel() {
   const channel = S.room.value && "channel" in S.room.value.room && S.currentChannel.value?.member ? S.room.value.room.channel : null;
   const [scope, setScope] = useState<"workspace" | "channel">(channel ? "channel" : "workspace");
@@ -1188,6 +1206,7 @@ function PolicyPanel() {
           lower layer can turn it on), <b>off</b> (a lower layer may turn it on, with members' consent) or <b>on</b>. The relay
           enforces them for every app, bot and API.
         </p>
+        {which === "workspace" && <SemanticSetting />}
         {!p ? <p class="muted">Loading…</p> : (
           <>
             <label class="small"><input type="checkbox" checked={all} onChange={(e) => setAll(e.currentTarget.checked)} /> Show every mechanism</label>
@@ -1447,7 +1466,8 @@ function SearchPanel() {
   const [q, setQ] = useState(S.searchQuery.value);
   useEffect(() => setQ(S.searchQuery.value), [S.searchQuery.value]);
   const sort = S.searchSort.value;
-  const run = (text: string, o: { all?: boolean; sort?: "recent" | "relevant" } = {}) => { if (text.trim()) void S.runSearch(text.trim(), o.sort ?? sort, false, o.all ?? all); };
+  const run = (text: string, o: { all?: boolean; sort?: SearchSort } = {}) => { if (text.trim()) void S.runSearch(text.trim(), o.sort ?? sort, false, o.all ?? all); };
+  const sorts: SearchSort[] = !all && w?.semantic_search ? ["recent", "relevant", "semantic"] : ["recent", "relevant"];
   const chips = searchChips(q);
   const groups = filterGroups({
     all, workspaces: S.workspaces.value.map((x) => bare(x.workspace)),
@@ -1500,8 +1520,8 @@ function SearchPanel() {
         <p class="muted small">{SEARCH_HELP}</p>
         <div class="row search-tools">
           <span role="radiogroup" aria-label="Order" class="seg">
-            {(["recent", "relevant"] as const).map((s) => (
-              <button key={s} role="radio" aria-checked={sort === s} class={`link small${sort === s ? " on" : ""}`} onClick={() => run(S.searchQuery.value, { sort: s })}>{s === "recent" ? "Newest" : "Most relevant"}</button>
+            {sorts.map((s) => (
+              <button key={s} role="radio" aria-checked={sort === s} class={`link small${sort === s ? " on" : ""}`} onClick={() => run(S.searchQuery.value, { sort: s })}>{s === "recent" ? "Newest" : s === "relevant" ? "Most relevant" : "By meaning"}</button>
             ))}
           </span>
           <span class="spacer" />

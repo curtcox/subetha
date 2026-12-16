@@ -34,6 +34,9 @@ When you use SubEtha Chat, we additionally store:
   scheduled posts, saved-later items, uploaded files and thumbnails, custom emoji, and — when
   enabled — the per-workspace full-text search index and R2 history archive (`history_archive`),
   plus incoming/outgoing webhook definitions and feed tokens.
+- **Search by meaning (off unless the workspace's owner turns it on):** numeric embeddings of up to
+  20,000 messages, made from their text by a model on Cloudflare Workers AI. Search queries of this
+  kind go to the same model. Never encrypted rooms. Turning it off deletes the embeddings.
 - **Encrypted rooms (what we can and can't see):**
   - *We cannot see:* plaintext message bodies, titles, edits, or the plaintext bytes of encrypted
     attachments in encrypted channels or encrypted DMs. Encrypted rooms are excluded from
@@ -43,12 +46,12 @@ When you use SubEtha Chat, we additionally store:
     rotations), message ids and timestamps, sender account/handle/device ids, ciphertext sizes,
     and attachment ids/sizes.
 - **Deletion and retention:** deleting a message purges its text, edit history, reactions, pin,
-  search index entry, and uploaded files (including from the archive). Deleting a workspace removes
+  search index entry and embedding, and uploaded files (including from the archive). Deleting a workspace removes
   its Durable Objects, search index, and archive. Copies already delivered to external endpoints
   (such as email, SMS, webhooks, or feeds) cannot be recalled.
 
 ## Who processes data for us
-Cloudflare (hosting, storage, email routing), tally (keeps your money and takes card payments through Stripe), devicebasedauth.org (sign-in and device credentials), Clerk (sign-in, where offered), and — only for
+Cloudflare (hosting, storage, email routing, and the model behind search by meaning where a workspace turns it on), tally (keeps your money and takes card payments through Stripe), devicebasedauth.org (sign-in and device credentials), Clerk (sign-in, where offered), and — only for
 transports you enable — Apple/Google push services, Slack, Twilio (SMS/voice), email providers
 (Cloudflare Email Service or Amazon SES), and the Reticulum network via our gateway. [List with
 links to each processor's privacy policy and DPA.]

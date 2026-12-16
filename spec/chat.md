@@ -858,7 +858,7 @@ message can deny either (`chat.deny`).
 ### 10.2 Search
 
 ```
-GET /v1/chat/{ws}/search?q=…&sort=recent|relevant&limit=20&cursor=…
+GET /v1/chat/{ws}/search?q=…&sort=recent|relevant|semantic&limit=20&cursor=…
 → {"results": [{"id", "channel"|"dm", "thread"?, "kind", "time", "from": {"account", "handle"?},
                 "snippet", "marks": [[start, end], …], "permalink"}],
    "has_more", "cursor"?, "sort", "query"}
@@ -905,7 +905,7 @@ feed's query (§9.1) is checked the same way when the feed is made.
   and attachment names; who it mentions (`chat.mentions`, §3.2); and its attachments' kinds. Not
   encrypted messages (§5), deleted ones, or ones that deny `search`. Edits replace a message's
   entry, mentions included, and deletes remove it; archived messages stay searchable. Rooms indexed
-  before mentions and attachment kinds were (index version 2) re-send their messages, hot and
+  before mentions and attachment kinds (index version 2) or `ai_transforms` denials (version 3) were re-send their messages, hot and
   archived, a batch a minute from the room's next activity; until a room finishes, `mentions:`, `to:` and the new `has:` kinds
   may miss its older messages.
   Indexing follows a post within about a second; messages posted while `search` was off aren't
@@ -957,6 +957,34 @@ members, in those members' workspaces too), and merged. Each result names its `w
 
 The `chat_search` MCP tool searches across workspaces when `workspace` is left out, and
 `subetha chat search --all QUERY…` from the CLI.
+
+#### 10.2.2 By meaning
+
+`sort=semantic` finds the messages closest in meaning to the query's words, whatever words they
+use: `GET /v1/chat/{ws}/search?q=server+outage&sort=semantic`.
+
+- **Off by default.** Only the workspace's owner turns it on or off, with `PATCH /v1/chat/{ws}`
+  `{"semantic_search": true}` (`403 forbidden` for anyone else, admins included). Every member sees
+  the setting in the workspace's record. Where it's off, the search answers `403 mechanism_off`. A
+  relay without a model answers `400 unsupported` to turning it on.
+- **What the model sees.** The first 2,000 characters of each indexed message (§10.2) and of each
+  query's words, sent to Cloudflare Workers AI (`@cf/baai/bge-m3`). Never: end-to-end encrypted
+  rooms; rooms where `search` is off; rooms where `ai_transforms` is `forbid`; messages that deny
+  `search` or `ai_transforms`. The `ai_transforms` mechanism's consent isn't asked for: the owner's
+  setting is the decision.
+- **The index.** The newest 20,000 messages that qualify. Turning it on queues the ones already
+  there, newest first; new and edited messages follow within a few seconds, or an hour after the
+  model fails or the owner can't pay. Deleting a message deletes its embedding. Turning it off
+  deletes every embedding at once. A room that stops qualifying isn't searched from then on, and its
+  embeddings are deleted within a day.
+- **Query and results.** Filters and `-exclusions` apply as in §10.2; a query of only filters answers
+  `400`. One page, up to `limit` (100), closest first, with no `cursor` and no `marks`. The closest
+  messages are always returned, even when none is close. One workspace at a time: §10.2.1 refuses
+  `semantic`.
+- **Cost.** The owner pays `chat_semantic_index` per message embedded (an edit embeds again),
+  `chat_semantic_query` per search instead of `chat_search_query`, and the embeddings' part of
+  `chat_search_mb_day` (about 1 KB a message). Each is held before the model is called and
+  returned if the call fails (`503 provider_unavailable` for a query).
 
 ### 10.3 Export
 

@@ -1276,6 +1276,58 @@
       "markup": 1,
       "floor_nanos": 3000
     },
+    "chat_semantic_index": {
+      "description": "Embed one chat message for search by meaning (if the workspace owner turned it on)",
+      "unit": "message",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 30000,
+      "components_nanos": {
+        "embedding": 24000,
+        "do_rows_written": 4000,
+        "cpu": 1000,
+        "overhead": 1000
+      },
+      "price_nanos": {
+        "standard": 61000,
+        "bulk": 54000,
+        "volume": 46000
+      },
+      "margin": {
+        "standard": 0.4654,
+        "bulk": 0.3961,
+        "volume": 0.2911
+      },
+      "markup": 1,
+      "floor_nanos": 1000
+    },
+    "chat_semantic_query": {
+      "description": "Search one workspace by meaning",
+      "unit": "query",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 58450,
+      "components_nanos": {
+        "embedding": 12000,
+        "worker_request": 300,
+        "do_request": 150,
+        "do_rows_read": 40000,
+        "cpu": 5000,
+        "overhead": 1000
+      },
+      "price_nanos": {
+        "standard": 118000,
+        "bulk": 104000,
+        "volume": 89000
+      },
+      "margin": {
+        "standard": 0.4616,
+        "bulk": 0.3891,
+        "volume": 0.2862
+      },
+      "markup": 1,
+      "floor_nanos": 1000
+    },
     "topic_name": {
       "description": "Buy a global topic name of 6 or more characters",
       "unit": "name",

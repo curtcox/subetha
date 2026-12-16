@@ -4,6 +4,11 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **Chat search by meaning** ([spec/chat.md](spec/chat.md) §10.2.2, [CHAT_PLAN.md](CHAT_PLAN.md) V1 to V11). `GET /v1/chat/{ws}/search?sort=semantic` finds messages close in meaning to the query.
+  - Off by default. Only a workspace's owner turns it on (`PATCH /v1/chat/{ws}` `{"semantic_search": true}`, or Policy → Workspace in the app), and the owner pays: `chat_semantic_index` per message, `chat_semantic_query` per search.
+  - The model is `bge-m3` on Cloudflare Workers AI. Encrypted rooms, rooms with search off or AI features forbidden, and messages denying either are never sent to it.
+  - SDK: `search(ws, q, { sort: "semantic" })`, `updateWorkspace(ws, { semantic_search })`. CLI: `chat search WS QUERY --meaning`. MCP: `chat_search` with `sort: "semantic"`.
+  - Tests: relay `chat-semantic.test.ts`.
 - **Global topic names** ([NAMES_PLAN.md](NAMES_PLAN.md), [docs](docs/concepts.md#global-names)). `subetha.us/doorbell` is a topic once someone buys the name: `GET /v1/names/{name}` for its price, `POST /v1/names/{name}/buy` to buy it.
   - **Price:** about $50 for 6 or more characters, $200 for 5, $500 for 4, $1,000 for 3. This is far above cost on purpose, to discourage squatting.
   - **Resale** to another account, with a 25% fee, is built but off on subetha.us for now. The buyer gets an empty topic.
