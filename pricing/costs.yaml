@@ -425,6 +425,14 @@ skus:
     components: { do_storage: 0.0000066, overhead: 0.000001 }
     floor_usd: 0.000002
     ceiling_reason: *fixed
+  # GET /v1/dba/summary: every read is audited (3 D1 rows), since another site may be the reader.
+  account_summary:
+    description: Read an account summary (GET /v1/dba/summary), recorded in the audit log
+    unit: request
+    charge: action
+    components: { worker_request: 0.0000003, kv_read: 0.0000005, d1_read: 0.0000003, overhead: 0.0000002, do_rows_written: 0.000006, d1_rows_written: 0.000005 }
+    markup: 0.28
+    floor_usd: 0.000000001
   # A key upload or a name's sale price: an audit row and up to 3 rows more (one key, or the name).
   record_change:
     description: Upload wrapped keys (the first is included) or change a global name's sale price
@@ -443,6 +451,8 @@ skus:
   # Chat calls that change a workspace, by the rows each writes besides its charge (measured per
   # route, 2026-12-16; the audit row and the topics row are 3 D1 rows each). What a call announces in
   # a channel is a publish and billed as one.
+  # Deleting a channel or workspace also deletes about 7 rows a message (measured with 20 and 200), which
+  # the message paid for when it was sent: they would go at expiry anyway (test/chat-delete-cost.test.ts).
   chat_change:
     description: Small chat change (read marks, levels, invites, members, saved items, feeds, webhooks)
     unit: request

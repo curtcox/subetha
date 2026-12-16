@@ -315,7 +315,9 @@ its deviation from AGENTS.md in the same commit.
 - [x] Cut the rows a device-signed request writes before its charge ^device-signed-rows who:curt needs:decide done:2026-12-16
   Measured 2026-12-16: a request signed by a device writes 2 nonce rows, and some update the device row, so GET /v1/keys from a device costs about 12 µ$ and keeps 11. A nonces table WITHOUT ROWID would write 1.
   Measured in workerd 2026-12-16: GET /v1/keys signed by a device key or a DBA credential writes 6 rows (a token's writes 5) and 2 in D1, about 9 µ$ of the 11 it keeps. Replay keys share rows (replay.ts), entries lost its time index, last_seen_at is hourly.
-- [ ] Cover the audit row each account summary read writes ^summary-audit-row who:curt needs:decide
+- [x] Cover the audit row each account summary read writes ^summary-audit-row who:curt needs:decide done:2026-12-16
   Read from the code and the 2026-12-16 row counts: GET /v1/dba/summary writes a 3-row audit entry per read, so it costs about 12 µ$ and keeps 11. Choose: audit a reader's first read each hour or day, or charge record_change.
-- [ ] Charge for what deleting a large chat workspace or channel writes ^price-chat-deletes who:curt needs:decide
+  account_summary, 16 µ$: every read stays in the audit log. Logging only the first read of an hour would not have helped, since most reads come alone.
+- [x] Charge for what deleting a large chat workspace or channel writes ^price-chat-deletes who:curt needs:decide done:2026-12-16
   Deleting writes rows for everything held, at a fixed 52 µ$ (workspace) or 20 µ$ (channel). Measured only on small ones: 22 to 34 rows for a workspace with one to three members. Measure a large one first.
+  Measured in workerd 2026-12-16: deleting a 200-message channel writes 1,434 rows, about 7 a message. No new price: the rows would go at expiry anyway, and a message's price covers its whole life (in a run, about 37 rows against 67 µ$ kept; alone in a room with search off, estimated near the 15% floor). chat-delete-cost.test.ts checks the first.

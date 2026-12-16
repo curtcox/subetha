@@ -36,8 +36,8 @@ describe("joined read-only summaries (DBA B11 J1)", () => {
   });
   it("shares one monthly budget between direct DBA and attached-key reads", async () => {
     const a = await bootstrap("joined-shared"); const acct = await linkDba(a.account_id);
-    const price = actionPriceMicros(prices as unknown as PriceTable, "api_request", "standard");
-    const device = await dbaDevice(acct, { grants: [{ actions: ["subetha:publish", "subetha:subscribe", "subetha:account:read"], limits: { spend_usd_per_month: 2 * price / 1e6 } }] });
+    const budget = (["account_summary", "api_request"] as const).reduce((n, sku) => n + actionPriceMicros(prices as unknown as PriceTable, sku, "standard"), 0);
+    const device = await dbaDevice(acct, { grants: [{ actions: ["subetha:publish", "subetha:subscribe", "subetha:account:read"], limits: { spend_usd_per_month: budget / 1e6 } }] });
     const key = await deviceKeyFromSeed(new Uint8Array(32).fill(120));
     const attach = () => dbaFetch(device, "/v1/devices/dba", { method: "POST", body: JSON.stringify(enrollment) });
     const enrollment = await enrollmentProof(key);
@@ -56,7 +56,7 @@ describe("joined read-only summaries (DBA B11 J1)", () => {
     const reader = await dbaDevice(acct, { service: true, grants: [{ actions: ["subetha:account:read"] }] });
     const usage = await dbaFetch(reader, `/v1/dba/summary?credentials=${device.credentialId},crd_unused`);
     expect(usage.status).toBe(200);
-    expect(await usage.json()).toMatchObject({ credential_spend_version: 1, spent_month_by_credential: { [device.credentialId]: 2 * price, crd_unused: 0 } });
+    expect(await usage.json()).toMatchObject({ credential_spend_version: 1, spent_month_by_credential: { [device.credentialId]: budget, crd_unused: 0 } });
     expect((await dbaFetch(reader, "/v1/dba/summary?credentials=bad")).status).toBe(400);
   });
   it("carries monthly spend limits into the atomic ledger and refuses zero-budget publishing", async () => {

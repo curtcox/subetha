@@ -564,7 +564,7 @@ paths:
       description: >-
         Requires subetha:account:read on a DBA device/access token, or an account admin.
         Joined-view service tokens are confined to this route and create no device or rent.
-        The normal api_request price, account pause and spend controls apply. Money is integer
+        Each read costs one `account_summary` and is recorded in the audit log; account pause and spend controls apply. Money is integer
         micro-dollars. Refundability is false pending the Terms decision. Returns the ledger's
         reserved amount; daily device/endpoint rent is charged in arrears, not accrued here.
       responses:

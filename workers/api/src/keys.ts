@@ -24,7 +24,7 @@ export const MAX_KEYS_PER_TOPIC = 1000;
  * What a metered call costs. The chat_* three are for calls that change a workspace, by how many
  * rows they write (pricing/costs.yaml); calls that only read are `api_request`.
  */
-export type MeterSku = "api_request" | "attachment_upload" | "chat_link_preview" | "scheduled_publish" | "chat_change" | "chat_setup" | "chat_workspace" | "record_change";
+export type MeterSku = "api_request" | "attachment_upload" | "chat_link_preview" | "scheduled_publish" | "chat_change" | "chat_setup" | "chat_workspace" | "record_change" | "account_summary";
 
 /**
  * Charges one api_request (or `quantity` of another SKU) to the caller's account (PLAN §8 rule 0: no

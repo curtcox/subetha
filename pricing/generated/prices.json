@@ -1213,6 +1213,33 @@
       "markup": 1,
       "floor_nanos": 2000
     },
+    "account_summary": {
+      "description": "Read an account summary (GET /v1/dba/summary), recorded in the audit log",
+      "unit": "request",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 12300,
+      "components_nanos": {
+        "worker_request": 300,
+        "kv_read": 500,
+        "d1_read": 300,
+        "overhead": 200,
+        "do_rows_written": 6000,
+        "d1_rows_written": 5000
+      },
+      "price_nanos": {
+        "standard": 16000,
+        "bulk": 16000,
+        "volume": 16000
+      },
+      "margin": {
+        "standard": 0.1644,
+        "bulk": 0.1644,
+        "volume": 0.1644
+      },
+      "markup": 0.28,
+      "floor_nanos": 1
+    },
     "record_change": {
       "description": "Upload wrapped keys (the first is included) or change a global name's sale price",
       "unit": "request",

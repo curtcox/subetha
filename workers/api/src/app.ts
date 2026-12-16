@@ -393,7 +393,7 @@ app.get("/v1/dba/summary", async (c) => {
   } else requireAdmin(p);
   const acct = await getAccount(c.env, id);
   if (!acct) throw new ApiError("not_found");
-  const cost = await meterApiRequest(c.env, id, p, "summary");
+  const cost = await meterApiRequest(c.env, id, p, "summary", "account_summary");
   const summary = await accountStub(c.env, id).summary(summaryCredentialIds(c.req.query("credentials")));
   const flags = await c.env.DB.prepare("SELECT frozen_since FROM accounts WHERE id = ?").bind(id).first<{ frozen_since: number | null }>();
   await audit(c.env, id, p.kind === "device" && p.dba?.service ? "devicebasedauth.org joined view" : actorOf(p), "account.read", {});
