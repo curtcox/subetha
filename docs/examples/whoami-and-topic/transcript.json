@@ -51,7 +51,7 @@
    "operation": "subetha:op/whoami",
    "status": 200,
    "quoted": null,
-   "charged": 3,
+   "charged": 12,
    "response": {
     "status": 200,
     "body": {
@@ -86,5 +86,5 @@
   "02-topic.http: 201",
   "[table] [{\"handle\":\"joinedowner\",\"topic\":\"@joinedowner/docs-example\",\"daily_cap_micros\":100000}]"
  ],
- "spent_microdollars": 3
+ "spent_microdollars": 12
 }
