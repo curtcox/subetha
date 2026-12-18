@@ -1,3 +1,4 @@
+import type { DomainProofDO } from './domain-proof.ts';
 import type { Envelope, RouteMode, Transport } from "@subetha/sdk/protocol";
 import type { AccountDO } from "./durable/account.ts";
 import type { DbaGrant } from "./dba.ts";
@@ -23,6 +24,8 @@ export interface Env {
   SITE_EVENT_KEYS?: string;
   /** devicebasedauth.org API key (scope events:issue) of the subetha.us audience owner; enables site-event producers. */
   DBA_EVENTS_KEY?: string;
+  DBA_DOMAIN_PROOF_KEY?: string;
+  DOMAIN_PROOFS: DurableObjectNamespace<DomainProofDO>;
   /** Rent billing period in days (default 7; tests use 1). */
   RENT_PERIOD_DAYS?: string;
   /** Minimum rent bill (µ$) before extending a billing cycle past RENT_PERIOD_DAYS (default 100; 0 disables). */

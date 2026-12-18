@@ -4,6 +4,7 @@ import { handleInboundEmail } from "./email-inbound.ts";
 import { runCron } from "./cron.ts";
 import type { DeliveryJob, Env } from "./types.ts";
 
+export { DomainProofDO } from "./domain-proof.ts";
 export { AccountDO } from "./durable/account.ts";
 export { TopicDO } from "./durable/topic.ts";
 export { WorkspaceDO } from "./durable/workspace.ts";

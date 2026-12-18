@@ -20,7 +20,8 @@ describe("API explorer", () => {
   });
 
   it("marks unsupported, streaming, and public operations", () => {
-    expect(ops.filter((o: { unsupported: string | null }) => o.unsupported).every((o: { path: string }) => o.path.startsWith("/v1/hooks/") || o.path.endsWith("/ws"))).toBe(true);
+    expect(ops.filter((o: { unsupported: string | null }) => o.unsupported).every((o: { path: string }) => o.path.startsWith("/v1/hooks/") || o.path.endsWith("/ws") || o.path === "/v1/dba/domain-proof")).toBe(true);
+    expect(op("putDbaDomainProof").unsupported).toMatch(/operator publishing key/i);
     expect(ops.find((o: { path: string }) => o.path === "/{topics}/json").stream).toBe(true);
     expect(ops.find((o: { path: string }) => o.path === "/v1/health").auth).toBe(false);
   });

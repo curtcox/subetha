@@ -1,3 +1,4 @@
+import { domainProof } from "./domain-proof.ts";
 import { summaryCredentialIds } from "./summary-credentials.ts";
 // HTTP API: ntfy-compatible publish/subscribe plus the /v1 control plane (spec §8, PLAN §7).
 import { refuseSensitiveToAgents, runForAgent } from "./agent-traffic";
@@ -379,6 +380,12 @@ app.patch("/v1/account", async (c) => {
   await audit(c.env, id, actorOf(await principal(c)), "account.update", body);
   return c.json(updated);
 });
+
+// DBA domain ownership proof (^dba-domain-proof): public on BASE_URL only, written with the operator key.
+app.get("/.well-known/devicebasedauth.json", (c) => domainProof(c.req.raw, c.env, c.env.BASE_URL));
+app.get("/v1/dba/domain-proof", (c) => domainProof(c.req.raw, c.env, c.env.BASE_URL));
+app.put("/v1/dba/domain-proof", (c) => domainProof(c.req.raw, c.env, c.env.BASE_URL));
+app.delete("/v1/dba/domain-proof", (c) => domainProof(c.req.raw, c.env, c.env.BASE_URL));
 
 // Public halves of subetha's own site-event keys (DBA B11 J7); empty until SITE_EVENT_KEYS is set.
 app.get("/.well-known/jwks.json", (c) => siteEventJwksResponse(c.env));

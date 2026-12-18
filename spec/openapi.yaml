@@ -531,6 +531,57 @@ paths:
               schema: { type: object, additionalProperties: true }
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /.well-known/devicebasedauth.json:
+    get:
+      tags: [meta]
+      operationId: getPublicDbaDomainProof
+      summary: Read the public DBA domain ownership proof
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/DbaDomainProof" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/dba/domain-proof:
+    get:
+      tags: [account]
+      operationId: getDbaDomainProof
+      summary: Inspect this origin's active DBA domain proof
+      security: [{ domainProofPublisher: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/DbaDomainProof" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [account]
+      operationId: putDbaDomainProof
+      summary: Publish an unexpired DBA challenge on this deployment's exact BASE_URL
+      security: [{ domainProofPublisher: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DbaDomainProof" }
+      responses:
+        "200": { $ref: "#/components/responses/DbaDomainProof" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [account]
+      operationId: deleteDbaDomainProof
+      summary: Remove a DBA domain proof without deleting a newer proof
+      security: [{ domainProofPublisher: [] }]
+      parameters:
+        - name: If-Match
+          in: header
+          required: true
+          description: ETag from publication or inspection.
+          schema: { type: string }
+      responses:
+        "204": { description: "Proof removed or already absent." }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "412": { $ref: "#/components/responses/Error" }
+        "428": { $ref: "#/components/responses/Error" }
   /.well-known/jwks.json:
     get:
       tags: [meta]
@@ -6246,6 +6297,10 @@ paths:
 
 components:
   securitySchemes:
+    domainProofPublisher:
+      type: apiKey
+      in: header
+      name: X-DBA-Domain-Proof-Key
     bearerAuth:
       type: http
       scheme: bearer
@@ -6602,6 +6657,14 @@ components:
       schema: { type: string }
 
   responses:
+    DbaDomainProof:
+      description: The active proof. Never cached.
+      headers:
+        ETag:
+          schema: { type: string }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/DbaDomainProof" }
     ChatCommandResult:
       description: What running the command returned.
       content:
@@ -6663,6 +6726,15 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    DbaDomainProof:
+      type: object
+      required: [format, hostname, account, challenge, expires_at]
+      properties:
+        format: { const: dba-domain-proof/1 }
+        hostname: { type: string, description: Exact hostname of this deployment. }
+        account: { type: string }
+        challenge: { type: string }
+        expires_at: { type: integer, description: Unix seconds. }
     ChatCommandArgs:
       type: object
       description: A flat JSON Schema of at most 16 string, integer, number or boolean properties.
@@ -7384,6 +7456,9 @@ components:
           description: Stable machine-readable code (spec/errors.json).
           enum:
             - bad_request
+            - invalid_domain_proof
+            - proof_precondition_required
+            - proof_changed
             - invalid_topic
             - invalid_message
             - message_too_large

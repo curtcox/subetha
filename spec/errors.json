@@ -1,4 +1,16 @@
 {
+  "invalid_domain_proof": {
+    "http": 400,
+    "description": "The DBA domain proof is invalid, expired or for a different hostname."
+  },
+  "proof_precondition_required": {
+    "http": 428,
+    "description": "Send the proof ETag in If-Match."
+  },
+  "proof_changed": {
+    "http": 412,
+    "description": "A newer DBA domain proof is published."
+  },
   "bad_request": {
     "http": 400,
     "description": "Malformed request."

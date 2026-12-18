@@ -91,3 +91,10 @@ The message envelope, canonical JSON, signatures, encryption, dedupe, and topic 
 specified in [`spec/README.md`](https://github.com/curtcox/subetha/blob/main/spec/README.md), with
 a [JSON Schema](https://github.com/curtcox/subetha/blob/main/spec/schema/message.schema.json) and
 cross-SDK [test vectors](https://github.com/curtcox/subetha/tree/main/spec/vectors).
+
+## DBA domain ownership proof
+
+The operator can publish, inspect or remove a DBA proof at `/v1/dba/domain-proof`.
+The resulting `/.well-known/devicebasedauth.json` response is public on the configured
+`BASE_URL`. See [self-hosting](self-hosting.md#automated-dba-domain-ownership-proof)
+for the operator key, proof lifecycle and executable REST and MCP example.

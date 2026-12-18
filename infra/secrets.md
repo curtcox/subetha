@@ -23,6 +23,7 @@ instance, a separate Firebase project) for staging.
 | `CACHE` | KV | Token/account cache, Slack OAuth state, telephony circuit breaker. |
 | `FILES` | R2 | Attachments (`att/<id>`). Without it, `X-Filename` uploads return `unsupported`. |
 | `TOPIC`, `ACCOUNT` | Durable Objects | `TopicDO` (fan-out, buffer, traces), `AccountDO` (balance ledger). |
+| `DOMAIN_PROOFS` | Durable Object | `DomainProofDO`: the one short-lived DBA domain proof served at `/.well-known/devicebasedauth.json` on `BASE_URL` ([self-hosting](../docs/self-hosting.md#automated-dba-domain-ownership-proof)). |
 | `WORKSPACE`, `SEARCH` | Durable Objects | SubEtha Chat: `WorkspaceDO` (members, rooms, policy, notifications, encrypted-room keys), `SearchDO` (per-workspace FTS5 index). See [docs/chat-operations.md](../docs/chat-operations.md). |
 | `IMAGES` | Images (optional) | Chat image thumbnails; without it, images are served full size. |
 | `DELIVERY` | Queue (producer + consumer) | Paid deliveries. Without it, only live transports work. |
@@ -209,6 +210,7 @@ described in [docs/chat-operations.md](../docs/chat-operations.md#configuration)
 |---|---|
 | `SITE_EVENT_KEYS` | `node workers/api/scripts/generate-site-event-keys.mjs \| gh secret set SITE_EVENT_KEYS --env production --repo curtcox/subetha`, one keyring per environment ([site events](../workers/api/docs/site-events.md)). |
 | `DBA_EVENTS_KEY` | A devicebasedauth.org API key of the subetha.us audience owner with scope `events:issue`. |
+| `DBA_DOMAIN_PROOF_KEY` | Optional. A random base64url value of 32–128 characters, different in each environment (e.g. `openssl rand -base64 48 \| tr '+/' '-_' \| tr -d = \| gh secret set DBA_DOMAIN_PROOF_KEY --env production --repo curtcox/subetha`). Sent as `X-DBA-Domain-Proof-Key` to publish DBA domain proofs at `/v1/dba/domain-proof`; without it the route and `/.well-known/devicebasedauth.json` answer 404. |
 
 ## GitHub Actions secrets (not Worker secrets)
 
