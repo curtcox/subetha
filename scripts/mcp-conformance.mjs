@@ -7,7 +7,7 @@
 //
 // Usage:
 //   node scripts/mcp-conformance.mjs [--scenario <name>] [--spec-version 2026-07-28]
-//     [--conformance-pkg @modelcontextprotocol/conformance@0.2.0-alpha.12] [--offline]
+//     [--conformance-pkg @modelcontextprotocol/conformance@0.2.0] [--offline]
 //     [--serve-only] [--port 0]
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
@@ -28,7 +28,7 @@ import {
   SUBETHA_MCP_VERSION,
 } from "../sdk/js/src/mcp/server.ts";
 
-export const DEFAULT_CONFORMANCE_PKG = "@modelcontextprotocol/conformance@0.2.0-alpha.12";
+export const DEFAULT_CONFORMANCE_PKG = "@modelcontextprotocol/conformance@0.2.0";
 export const DEFAULT_SPEC_VERSION = "2026-07-28";
 
 /**
@@ -45,6 +45,7 @@ export const DEFAULT_SCENARIOS = [
   "tools-call-mixed-content",
   "tools-call-error",
   "tools-call-with-progress",
+  "server-sse-multiple-streams",
   "resources-list",
   "resources-read-text",
   "resources-read-binary",
@@ -64,6 +65,10 @@ export const DEFAULT_SCENARIOS = [
   "input-required-result-request-state",
   "input-required-result-tampered-state",
   "input-required-result-result-type",
+  "input-required-result-missing-input-response",
+  "input-required-result-unsupported-methods",
+  "input-required-result-ignore-extra-params",
+  "input-required-result-validate-input",
 ];
 
 // 1x1 transparent PNG and tiny silent WAV payloads for image/audio fixture tools.

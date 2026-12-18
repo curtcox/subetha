@@ -28,7 +28,7 @@ jobs:
           git diff --exit-code -- spec/vectors pricing/generated
 
   # Official MCP 2026-07-28 server conformance suite against @subetha/sdk/mcp (MCP_PLAN.md item 4,
-  # ^mcp-conformance). Pinned to 0.2.0-alpha.12 until the 2026-07-28 stable release lands.
+  # ^mcp-conformance). Pinned to the stable 0.2.0 release.
   mcp-conformance:
     runs-on: ubuntu-latest
     steps:
