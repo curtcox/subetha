@@ -62,7 +62,13 @@ export const DEFAULT_SCENARIOS = [
   "dns-rebinding-protection",
   "json-schema-2020-12",
   "input-required-result-basic-elicitation",
+  "input-required-result-basic-sampling",
+  "input-required-result-basic-list-roots",
   "input-required-result-request-state",
+  "input-required-result-multiple-input-requests",
+  "input-required-result-multi-round",
+  "input-required-result-non-tool-request",
+  "input-required-result-capability-check",
   "input-required-result-tampered-state",
   "input-required-result-result-type",
   "input-required-result-missing-input-response",
@@ -75,6 +81,40 @@ export const DEFAULT_SCENARIOS = [
 const TINY_PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 const TINY_WAV_B64 = "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
 const STATE_SECRET = "subetha-conformance-fixture-secret";
+
+// SEP-2322 input requests other than elicitation (sampling, roots) for the fixture tools below.
+// @subetha/sdk/mcp's inputRequired() builds elicitation only, as SubEtha asks nothing else of a
+// client; these fixtures build the results by hand.
+const askForm = (message, properties, required) => ({
+  method: "elicitation/create",
+  params: { mode: "form", message, requestedSchema: { type: "object", properties, required } },
+});
+const askSampling = (text, maxTokens) => ({
+  method: "sampling/createMessage",
+  params: { messages: [{ role: "user", content: { type: "text", text } }], maxTokens },
+});
+const askRoots = () => ({ method: "roots/list", params: {} });
+
+/** An input_required result; `requestState` is optional for an ephemeral (stateless) ask. */
+function needInput(inputRequests, requestState) {
+  return { resultType: "input_required", inputRequests, ...(requestState === undefined ? {} : { requestState }) };
+}
+
+/** The client's raw answer to input request `key` (any method), or undefined. */
+function rawAnswer(params, key) {
+  const r = params.inputResponses && typeof params.inputResponses === "object" ? params.inputResponses[key] : undefined;
+  return r && typeof r === "object" && !Array.isArray(r) ? r : undefined;
+}
+
+/** The text of a sampling/createMessage answer. */
+function sampledText(answer) {
+  const c = answer?.content;
+  const parts = Array.isArray(c) ? c : c ? [c] : [];
+  return parts.filter((x) => x?.type === "text").map((x) => String(x.text)).join(" ");
+}
+
+/** The URIs of a roots/list answer. */
+const rootUris = (answer) => (Array.isArray(answer?.roots) ? answer.roots.map((r) => String(r?.uri)) : []);
 
 export function parseArgs(argv) {
   const out = {};
@@ -162,6 +202,31 @@ export function createConformanceDefinition() {
       inputSchema: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: {} },
     },
     {
+      name: "test_input_required_result_sampling",
+      description: "Exercises SEP-2322 InputRequiredResult with a sampling/createMessage input request.",
+      inputSchema: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: {} },
+    },
+    {
+      name: "test_input_required_result_list_roots",
+      description: "Exercises SEP-2322 InputRequiredResult with a roots/list input request.",
+      inputSchema: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: {} },
+    },
+    {
+      name: "test_input_required_result_multiple_inputs",
+      description: "Exercises SEP-2322 elicitation, sampling and roots/list input requests in one result.",
+      inputSchema: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: {} },
+    },
+    {
+      name: "test_input_required_result_multi_round",
+      description: "Exercises a three-round SEP-2322 flow with a requestState that changes every round.",
+      inputSchema: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: {} },
+    },
+    {
+      name: "test_input_required_result_capabilities",
+      description: "Asks only for input the client declared it can give (SEP-2322).",
+      inputSchema: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: {} },
+    },
+    {
       name: "json_schema_2020_12_tool",
       description: "Tests JSON Schema 2020-12 keywords ($defs, $anchor, allOf/anyOf, if/then/else, additionalProperties).",
       inputSchema: {
@@ -215,6 +280,7 @@ export function createConformanceDefinition() {
       arguments: [{ name: "resourceUri", description: "URI of resource to embed", required: true }],
     },
     { name: "test_prompt_with_image", description: "A prompt containing image content." },
+    { name: "test_input_required_result_prompt", description: "A prompt that asks the person for context first (SEP-2322)." },
   ];
 
   return {
@@ -367,6 +433,60 @@ export function createConformanceDefinition() {
               },
             }, st);
           }
+          case "test_input_required_result_sampling": {
+            const ans = rawAnswer(p, "capital_question");
+            if (!ans) return needInput({ capital_question: askSampling("What is the capital of France?", 100) });
+            return { content: [{ type: "text", text: `Sampling result: ${sampledText(ans)}` }], isError: false };
+          }
+          case "test_input_required_result_list_roots": {
+            const ans = rawAnswer(p, "client_roots");
+            if (!ans) return needInput({ client_roots: askRoots() });
+            const uris = rootUris(ans);
+            return { content: [{ type: "text", text: `Client roots (${uris.length}): ${uris.join(", ")}` }], isError: false };
+          }
+          case "test_input_required_result_multiple_inputs": {
+            const binding = { method: ctx.method, params: p, principal: "conformance" };
+            const prior = await openRequestState(STATE_SECRET, p.requestState, binding);
+            const keys = ["user_name", "greeting", "client_roots"];
+            if (!prior || !keys.every((k) => rawAnswer(p, k))) {
+              const st = await sealRequestState(STATE_SECRET, binding, { step: "all" });
+              return needInput({
+                user_name: askForm("What is your name?", { name: { type: "string" } }, ["name"]),
+                greeting: askSampling("Generate a greeting", 50),
+                client_roots: askRoots(),
+              }, st);
+            }
+            const userName = String(rawAnswer(p, "user_name").content?.name ?? "world");
+            const greeting = sampledText(rawAnswer(p, "greeting"));
+            const roots = rootUris(rawAnswer(p, "client_roots"));
+            return { content: [{ type: "text", text: `${greeting} ${userName} (${roots.length} roots)` }], isError: false };
+          }
+          case "test_input_required_result_multi_round": {
+            const binding = { method: ctx.method, params: p, principal: "conformance" };
+            const prior = await openRequestState(STATE_SECRET, p.requestState, binding);
+            const step1 = rawAnswer(p, "step1");
+            const step2 = rawAnswer(p, "step2");
+            if (prior?.round === 2 && step2) {
+              return { content: [{ type: "text", text: `${prior.name} likes ${String(step2.content?.color ?? "no colour")}.` }], isError: false };
+            }
+            if (prior?.round === 1 && step1) {
+              const st = await sealRequestState(STATE_SECRET, binding, { round: 2, name: String(step1.content?.name ?? "someone") });
+              return needInput({ step2: askForm("Step 2: What is your favorite color?", { color: { type: "string" } }, ["color"]) }, st);
+            }
+            const st = await sealRequestState(STATE_SECRET, binding, { round: 1 });
+            return needInput({ step1: askForm("Step 1: What is your name?", { name: { type: "string" } }, ["name"]) }, st);
+          }
+          case "test_input_required_result_capabilities": {
+            const caps = ctx.clientCapabilities ?? {};
+            const answered = ["sampling", "elicitation", "roots"].some((k) => rawAnswer(p, k));
+            if (answered) return { content: [{ type: "text", text: "Input received." }], isError: false };
+            const asks = {};
+            if (caps.sampling) asks.sampling = askSampling("Summarize this request.", 50);
+            if (elicitationModes(ctx).form) asks.elicitation = askForm("Anything to add?", { note: { type: "string" } }, []);
+            if (caps.roots) asks.roots = askRoots();
+            if (!Object.keys(asks).length) return { content: [{ type: "text", text: "The client declared nothing to ask for." }], isError: false };
+            return needInput(asks);
+          }
           case "json_schema_2020_12_tool":
             return { content: [{ type: "text", text: JSON.stringify(p.arguments ?? {}) }], isError: false };
           default:
@@ -409,6 +529,15 @@ export function createConformanceDefinition() {
                 { role: "user", content: { type: "resource", resource: { uri, mimeType: "text/plain", text: `Embedded resource content for ${uri}.` } } },
                 { role: "user", content: { type: "text", text: "Please process the embedded resource above." } },
               ],
+            };
+          }
+          case "test_input_required_result_prompt": {
+            const ans = rawAnswer(p, "user_context");
+            if (!ans) return needInput({ user_context: askForm("What context should the prompt use?", { context: { type: "string" } }, ["context"]) });
+            const context = String(ans.content?.context ?? "");
+            return {
+              description: "Prompt built from elicited context",
+              messages: [{ role: "user", content: { type: "text", text: `Use this context: ${context}` } }],
             };
           }
           case "test_prompt_with_image":

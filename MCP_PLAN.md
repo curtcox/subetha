@@ -42,12 +42,11 @@ Tracked as parts of `^mcp` in [TASKS.md](TASKS.md); the items below are the deta
    `tools/call` doesn't make clients drop the connection.
 4. **Smaller gaps:**
    - The official conformance suite in CI, once the stable 2026-07-28 release is published.
-     *(Wired in CI: `scripts/mcp-conformance.mjs` runs 31 of the 37 server scenarios that
+     *(Wired in CI: `scripts/mcp-conformance.mjs` runs all 37 server scenarios that
      `@modelcontextprotocol/conformance@0.2.0` (stable) requires for 2026-07-28, plus
      `http-header-validation` and `json-schema-2020-12`, against `@subetha/sdk/mcp` in
-     `.github/workflows/ci.yml`. The other 6 required ones need sampling, roots, several or
-     repeated input requests, input requests outside `tools/call`, and a client-capability check
-     (`^mcp-conformance-input-required`).)*
+     `.github/workflows/ci.yml`. The sampling and roots input requests some of them need are
+     built by the fixture itself: SubEtha only ever asks a client to elicit.)*
    - Output schemas in DBA's copy of the tool catalog.
    - *(Done: OpenTelemetry `traceparent`/`tracestate` from `_meta` into message traces; `chat_join` opt-ins as an elicitation form; capping a confirmed publish at the confirmed price; `notifications/progress` on streamed SSE responses.)*
 

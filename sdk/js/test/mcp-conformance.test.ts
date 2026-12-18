@@ -118,4 +118,37 @@ describe("scripts/mcp-conformance.mjs", () => {
     expect(ok.status).toBe(200);
     expect(JSON.parse(ok.body)).toMatchObject({ result: { resultType: "complete", content: [{ text: "state-ok" }] } });
   });
+
+  it("runs a three-round MRTR flow and asks only for declared client capabilities", async () => {
+    const def = createConformanceDefinition();
+    type Result = { resultType: string; requestState?: string; inputRequests: Record<string, { method: string }> };
+    const call = async (name: string, params: Record<string, unknown>, meta: Record<string, unknown> = META) => {
+      const r = await handleConformanceHttpRequest(
+        def,
+        "POST",
+        hdrs("tools/call", name),
+        JSON.stringify({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name, arguments: {}, ...params, _meta: meta } }),
+      );
+      expect(r.status).toBe(200);
+      return (JSON.parse(r.body) as { result: Result }).result;
+    };
+
+    const tool = "test_input_required_result_multi_round";
+    const r1 = await call(tool, {});
+    expect(Object.keys(r1.inputRequests)).toEqual(["step1"]);
+    const r2 = await call(tool, { requestState: r1.requestState, inputResponses: { step1: { action: "accept", content: { name: "Alice" } } } });
+    expect(Object.keys(r2.inputRequests)).toEqual(["step2"]);
+    expect(r2.requestState).not.toBe(r1.requestState);
+    // Answering step 2 against the round-1 state starts over rather than completing.
+    const replay = await call(tool, { requestState: r1.requestState, inputResponses: { step2: { action: "accept", content: { color: "blue" } } } });
+    expect(Object.keys(replay.inputRequests)).toEqual(["step1"]);
+    const r3 = await call(tool, { requestState: r2.requestState, inputResponses: { step2: { action: "accept", content: { color: "blue" } } } });
+    expect(r3).toMatchObject({ resultType: "complete", content: [{ text: "Alice likes blue." }] });
+
+    const caps = (c: Record<string, unknown>) => ({ ...META, "io.modelcontextprotocol/clientCapabilities": c });
+    const samplingOnly = await call("test_input_required_result_capabilities", {}, caps({ sampling: {} }));
+    expect(Object.values(samplingOnly.inputRequests).map((r) => r.method)).toEqual(["sampling/createMessage"]);
+    const nothing = await call("test_input_required_result_capabilities", {}, caps({}));
+    expect(nothing.resultType).toBe("complete");
+  });
 });
