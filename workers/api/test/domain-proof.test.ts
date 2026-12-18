@@ -23,6 +23,11 @@ it("publishes on the configured origin and cleans up only the matching proof", a
   }, bindings);
 
   expect((await publish(initial, { token: "wrong" })).status).toBe(401);
+  const otherEnvironment = { ...bindings, DBA_DOMAIN_PROOF_KEY: "another_environment_proof_publishing_key" };
+  expect((await app.request(origin + manage, {
+    method: "PUT", headers: { "X-DBA-Domain-Proof-Key": key }, body: JSON.stringify(initial)
+  }, otherEnvironment)).status).toBe(401);
+  expect((await app.request(origin + manage, {}, { ...bindings, DBA_DOMAIN_PROOF_KEY: undefined })).status).toBe(404);
   expect((await publish(initial, { host: "https://subetha.us" })).status).toBe(404);
   expect((await publish({ ...initial, hostname: "subetha.us" })).status).toBe(400);
   expect((await app.request(origin + manage, {}, bindings)).status).toBe(401);

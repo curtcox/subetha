@@ -94,7 +94,12 @@ cross-SDK [test vectors](https://github.com/curtcox/subetha/tree/main/spec/vecto
 
 ## DBA domain ownership proof
 
-The operator can publish, inspect or remove a DBA proof at `/v1/dba/domain-proof`.
-The resulting `/.well-known/devicebasedauth.json` response is public on the configured
-`BASE_URL`. See [self-hosting](self-hosting.md#automated-dba-domain-ownership-proof)
-for the operator key, proof lifecycle and executable REST and MCP example.
+Use `PUT`, `GET` and `DELETE` on `/v1/dba/domain-proof` with the deployment's
+`X-DBA-Domain-Proof-Key` header. Send the DBA challenge document as the `PUT` body.
+`PUT` and `GET` return the active proof and its `ETag`. Send that tag as `If-Match`
+on `DELETE`. A `412` response means a different proof is active.
+
+The public proof at `/.well-known/devicebasedauth.json` is served on the exact
+configured `BASE_URL`. It returns `404` after removal or expiry. See
+[self-hosting](self-hosting.md#automated-dba-domain-ownership-proof) for key setup and
+the executable REST and MCP example.
