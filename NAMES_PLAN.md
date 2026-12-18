@@ -29,6 +29,7 @@ The grammar is in [spec/README.md](spec/README.md) §1.2.1, the API in
 
 ## Left
 
-- `^names-resale` (owner): whether selling between accounts needs anything more in the terms, and
-  whether credit earned from a sale may be withdrawn from tally. Then set `NAME_RESALE` to `on` in
+- `^names-resale` (owner): decided 2026-12-16 that sale credit can't be withdrawn. The clause is
+  drafted in [terms §2.1](docs/legal/terms.md#selling-a-name) for the owner to approve, and tally
+  must keep that credit from leaving (`^names-resale-tally`). Then set `NAME_RESALE` to `on` in
   production (`workers/api/wrangler.jsonc`).

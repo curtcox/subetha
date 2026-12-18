@@ -41,7 +41,8 @@ doesn't pay: about $50 for 6 or more characters, and up to $1,000 for 3. If you 
 anyone else's `@handle`.
 
 You'll be able to sell a name to another account with `PATCH /v1/names/{name}`
-(`{"ask_usd_micros": …}`). subetha.us keeps 25% and the rest becomes subetha.us credit. The buyer
+(`{"ask_usd_micros": …}`). subetha.us keeps 25% and the rest becomes subetha.us credit, which you can spend here but can't
+withdraw ([terms §2.1](legal/terms.md#selling-a-name)). The buyer
 gets an empty topic: your messages, subscriptions and keys are deleted first. Selling isn't open on
 subetha.us yet.
 

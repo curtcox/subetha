@@ -38,10 +38,33 @@ the organization.
 - You may buy a global topic name. It is a right to use that name on the Service while your account
   is in good standing, not property. The price is set well above cost to discourage squatting, is
   shown before you buy, and is not refunded.
-- Where we allow it, you may sell a name to another account. We keep the fee shown when you list it
-  and pay you the rest as credit for the Service. A sale deletes the topic's contents.
 - We may refuse, reserve, suspend or take back a name that infringes someone's rights, impersonates
   a person or organization, or breaks the Acceptable Use Policy.
+
+### Selling a name
+Where we allow it, you may sell a name you hold to another account.
+- **Listing.** You set the price, from US$1 to US$100,000. You may change it or stop selling at any
+  time until a buyer starts a purchase. We don't show buyers who holds a name, and we don't promise
+  that it will sell.
+- **Our fee.** When a name sells, we keep 25% of the price, rounded up to the next millionth of a
+  dollar. We may change the fee for future sales with notice where we publish it.
+- **Proceeds are credit only.** We add the rest of the price to your subetha.us allowance in tally,
+  as credit for the Service. That credit can be spent on the Service and on nothing else. It is not
+  money you added and has no cash value: neither we nor tally will pay it out, refund it, or let you
+  withdraw it, move it to another service, or exchange it for money, including when you close your
+  account. It earns no interest.
+- **The sale is final.** Before the buyer gets the topic, we delete its messages, subscriptions,
+  keys, transform and attachments; save anything you need first. Once the name has passed to the
+  buyer, neither of you can undo the sale. If a purchase can't be completed, we refund the buyer and you
+  keep the name.
+- **Misuse.** We may withhold or take back the credit from a sale, and take back the name as above,
+  if we reasonably believe the sale was used for fraud, to move money between accounts, or to get
+  around these Terms.
+- **Taxes.** You're responsible for any taxes on what you receive from a sale. [Counsel: whether
+  sale credit is reportable, and whether we act as a marketplace facilitator, in [JURISDICTION].]
+- We may stop resale for new listings at any time. Names already held stay with their holders.
+  [Counsel: confirm that non-withdrawable sale credit is not stored value, or subject to unclaimed
+  property rules, in [JURISDICTION].]
 
 ## 3. Your content
 You keep all rights to messages and attachments you send ("Content"). You grant us the limited
