@@ -1,5 +1,5 @@
 import { SELF } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { deviceKeyFromSeed, hexDecode, signEnvelope, ulid } from "@subetha/sdk/protocol";
 import { testTally } from "./fake-tally.ts";
 import { auth, balance, BASE, bootstrap, clerkJwt, publish, readUntil, price } from "./helpers.ts";
@@ -111,10 +111,16 @@ describe("payment and authorization", () => {
     const put = await SELF.fetch(`${BASE}/v1/topics/@gina/bell`, { method: "PUT", headers: auth(a.token), body: JSON.stringify({ policy: { public_publish: true, anon_rate_per_min: 2 } }) });
     expect(put.status).toBe(201);
     const before = await balance(a.token);
-    expect((await publish("@gina/bell", "ding")).status).toBe(200);
-    expect(await balance(a.token)).toBeLessThan(before);
-    expect((await publish("@gina/bell", "ding")).status).toBe(200);
-    expect((await publish("@gina/bell", "ding")).status).toBe(429);
+    // The limit counts per clock minute: hold the clock, so the minute can't turn between publishes.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      expect((await publish("@gina/bell", "ding")).status).toBe(200);
+      expect(await balance(a.token)).toBeLessThan(before);
+      expect((await publish("@gina/bell", "ding")).status).toBe(200);
+      expect((await publish("@gina/bell", "ding")).status).toBe(429);
+      vi.setSystemTime(Date.now() + 60_000);
+      expect((await publish("@gina/bell", "ding")).status).toBe(200);
+    } finally { vi.useRealTimers(); }
   });
 
   it("enforces token scopes and daily spend caps", async () => {
