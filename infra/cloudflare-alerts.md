@@ -21,7 +21,7 @@ Set explicit per-Worker CPU limits in `workers/api/wrangler.jsonc` (`limits.cpu_
 
 In addition to Twilio's daily pricing check (`checkTwilioPrices`) and daily provider divergence check (`checkProviderDivergence`), the daily cron (`17 3 * * *`) runs `checkRelayDailyCap`:
 
-- Set `RELAY_DAILY_COST_CAP_MICROS` (in micro-dollars; e.g. `25000000` for `$25/day`) as a Worker variable in `staging` and `production`.
+- `RELAY_DAILY_COST_CAP_MICROS` (in micro-dollars) is `25000000`, `$25/day`, in `staging` and `production` (`workers/api/wrangler.jsonc`; owner decision 2026-12-19).
 - When prior-UTC-day net metered spend across all SKUs exceeds `RELAY_DAILY_COST_CAP_MICROS`, the cron trips `circuit:relay` for 48 hours and emits a `circuit` metric (`transport: "relay"`).
 - When `circuit:relay` is open:
   - `GET /v1/status` reports `relay_circuit: "open: …"`.
@@ -56,6 +56,6 @@ For chat-specific spikes (e.g. link unfurling, webhooks, uploads, or `@channel` 
 
 - [x] Owner approves loss budget and reserve targets in [`pricing/reserve.yaml`](../pricing/reserve.yaml) (2026-12-16).
 - [ ] Cloudflare Billing & Usage Notifications configured for `staging` and `production` accounts.
-- [ ] `RELAY_DAILY_COST_CAP_MICROS` set in `staging` and `production` environments.
+- [x] `RELAY_DAILY_COST_CAP_MICROS` set in `staging` and `production` environments.
 - [ ] Emergency `PUT /v1/operator/circuits` trip/clear tested in staging.
 - [ ] First monthly books entry published in [`docs/books.md`](../docs/books.md) and logged in [`docs/review-log.md`](../docs/review-log.md).
