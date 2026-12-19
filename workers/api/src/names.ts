@@ -83,7 +83,7 @@ async function settle(env: Env, row: Row): Promise<boolean> {
   }
   const fee = seller ? Math.ceil(price * RESALE_FEE) : 0;
   // Keyed by the purchase, so a repeat credits nothing more.
-  if (seller) await accountStub(env, seller).adjust(price - fee, `name-sale:${ref}`, `sold the topic name ${name}`);
+  if (seller) await accountStub(env, seller).creditSale(price - fee, `name-sale:${ref}`, `sold the topic name ${name}`);
   await env.DB.batch([
     env.DB.prepare("INSERT OR IGNORE INTO topic_name_sales (ref, name, seller, buyer, price_micros, fee_micros, at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(ref, name, seller, buyer, price, fee, Date.now()),
     env.DB.prepare("UPDATE topic_names SET bought_at = ?, paid_micros = ?, buyer = NULL, purchase_ref = NULL, purchase_micros = NULL, seller = NULL, purchase_at = NULL WHERE name = ? AND purchase_ref = ?").bind(Date.now(), price, name, ref),

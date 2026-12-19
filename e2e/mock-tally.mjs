@@ -41,6 +41,7 @@ export function startMockTally(port) {
     if (path === "/v1/service/credits") {
       const k = `credit:${key}`;
       if (results.has(k)) return [200, results.get(k)];
+      if (body.spend_only && body.into !== "allowance") return [400, { error: "Spend-only credit goes into the allowance", code: "invalid_request" }];
       if (revenue < body.amount_microdollars) return [409, { error: "Revenue cannot go negative", code: "insufficient_revenue" }];
       revenue -= body.amount_microdollars;
       add(body.into === "allowance" ? holds : users, body.account, body.amount_microdollars);

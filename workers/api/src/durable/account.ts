@@ -100,7 +100,7 @@ const PAYER_TTL_MS = 60_000;
 
 export interface Balance { available: number; reserved: number }
 /** A service credit on its way to tally, kept until tally answers (durable/account.ts drain). */
-type PendingCredit = { account: string; amount: number; key: string };
+type PendingCredit = { account: string | null; amount: number; key: string; spend_only?: true; reason?: string };
 /** Money taken from tally for one action, and who paid it (durable/account.ts draw). */
 type Draw = { micros: number; payer?: string };
 /** An entry's meta, with what was drawn from tally for it. `sku=` stays first: readers match on it. */
@@ -203,6 +203,7 @@ export class AccountDO extends DurableObject<Env> {
     return this.money(async () => {
       if (before) await this.drain();
       this.payerCache = null;
+      if (!before) await this.sendCredits(); // Sale credit that waited for someone to pay.
     });
   }
 
@@ -278,18 +279,22 @@ export class AccountDO extends DurableObject<Env> {
   /**
    * Sends the service credits waiting in storage. Applied: done. Refused (tally answered and posted
    * nothing): back into the pool, spendable here, for a later drain. No answer: kept with its key
-   * for the alarm to send again.
+   * for the alarm to send again. Spend-only credit never enters the pool, since what leaves the pool
+   * is ordinary credit: refused, it waits too (the buyer's charge may not have settled in tally yet).
    */
   private async sendCredits(): Promise<void> {
     const pending = await this.ctx.storage.list<PendingCredit>({ prefix: "credit_pending:" });
     let refreshed = false, retry = false;
     for (const [k, c] of pending) {
-      const r = await serviceCredit(this.env, c.account, c.amount, c.key, "subetha: credit returned to the allowance");
+      const account = c.account ?? (await this.payer());
+      if (!account) continue;
+      const r = await serviceCredit(this.env, account, c.amount, c.key, c.reason ?? "subetha: credit returned to the allowance", c.spend_only);
+      if (r === "refused" && c.spend_only) { retry = true; continue; }
       if (r === "unknown") { retry = true; continue; }
       if (r === "refused") this.ctx.storage.transactionSync(() => this.ledger.adjust(c.amount, `tally-credit-refused:${k.slice("credit_pending:".length)}`, "service credit refused; kept here"));
       await this.ctx.storage.delete(k);
       // The allowance grew in tally; the meter's copy of it is stale until it asks again.
-      if (r === "ok" && !refreshed) { refreshed = true; await this.meter.refresh(c.account).catch(() => {}); }
+      if (r === "ok" && !refreshed) { refreshed = true; await this.meter.refresh(account).catch(() => {}); }
       if (r === "refused") retry = true;
     }
     if (retry) await this.scheduleAlarmAt(Date.now() + 60_000);
@@ -554,6 +559,24 @@ export class AccountDO extends DurableObject<Env> {
     });
   }
 
+  /**
+   * Pays this account for something it sold: credit it can spend here but never take out of tally
+   * (tally T30; terms §2.1). It goes straight to the allowance under the sale's own key instead of
+   * through the pool. Repeating a `ref` credits nothing more.
+   */
+  async creditSale(amount: number, ref: string, reason: string): Promise<void> {
+    return this.money(async () => {
+      const account = await this.payer();
+      const applied = this.tx(() => {
+        const out = this.ledger.adjust(amount, ref, reason);
+        if (out.applied > 0) this.ledger.adjust(-amount, `tally-credit:${ref}`, "paid into the tally allowance as spend-only credit");
+        return out.applied;
+      });
+      if (applied > 0) await this.ctx.storage.put(`credit_pending:${ref}`, { account, amount, key: `subetha-${ref}`, spend_only: true, reason } satisfies PendingCredit);
+      await this.sendCredits();
+    });
+  }
+
   async entries(afterSeq = 0, limit = 100): Promise<Entry[]> {
     return this.ctx.storage.sql
       .exec("SELECT * FROM entries WHERE seq > ? ORDER BY seq LIMIT ?", afterSeq, Math.min(limit, 1000))
@@ -633,7 +656,7 @@ export class AccountDO extends DurableObject<Env> {
   }
 }
 
-export type AccountRpc = Pick<AccountDO, "summary" | "usage" | "balance" | "preTally" | "payerChanged" | "charge" | "hasCharge" | "reserve" | "settle" | "release" | "ensureRentHold" | "settleRentHold" | "releaseRentHold" | "lease" | "returnLease" | "adjust" | "entries" | "setAccountId" | "trackTokenSpend" | "refundTokenSpend" | "setControls" | "claimNonce">;
+export type AccountRpc = Pick<AccountDO, "summary" | "usage" | "balance" | "preTally" | "payerChanged" | "charge" | "hasCharge" | "reserve" | "settle" | "release" | "ensureRentHold" | "settleRentHold" | "releaseRentHold" | "lease" | "returnLease" | "adjust" | "creditSale" | "entries" | "setAccountId" | "trackTokenSpend" | "refundTokenSpend" | "setControls" | "claimNonce">;
 
 export function accountStub(env: Env, accountId: string): AccountRpc {
   return env.ACCOUNT.get(env.ACCOUNT.idFromName(accountId)) as unknown as AccountRpc;

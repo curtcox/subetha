@@ -20,7 +20,7 @@ export function fakeTally({ now = () => Date.now(), policy = { settle_count: 100
     leases.set(a, { leased: Math.min(Math.max(lease(a).leased, Math.min(want, hold)), hold), expires_at: now() + LEASE_TTL });
   };
   const tally = {
-    calls: [] as string[], credits: [] as { account: string; amount_microdollars: number; reason: string; into?: string }[], revenue: 0, down: false,
+    calls: [] as string[], credits: [] as { account: string; amount_microdollars: number; reason: string; into?: string; spend_only?: boolean }[], revenue: 0, down: false,
     /** The user's tally balance outside any allowance (where service credits land). */
     balance: (a: string) => users.get(a) ?? 0,
     /** The user's subetha allowance (hold) in tally. */
@@ -61,11 +61,12 @@ export function fakeTally({ now = () => Date.now(), policy = { settle_count: 100
         // tally's service_credit: from subetha's revenue to the user's balance, or with `into: "allowance"` their subetha allowance.
         const key = `credit:${request.headers.get("Idempotency-Key")}`;
         if (results.has(key)) return Response.json(results.get(key));
+        if (body.spend_only && body.into !== "allowance") return Response.json({ error: "Spend-only credit goes into the allowance", code: "invalid_request" }, { status: 400 });
         if (tally.revenue < body.amount_microdollars) return Response.json({ error: "Revenue cannot go negative", code: "insufficient_revenue" }, { status: 409 });
         tally.revenue -= body.amount_microdollars;
         const to = body.into === "allowance" ? holds : users;
         to.set(body.account, (to.get(body.account) ?? 0) + body.amount_microdollars);
-        tally.credits.push({ account: body.account, amount_microdollars: body.amount_microdollars, reason: body.reason, into: body.into });
+        tally.credits.push({ account: body.account, amount_microdollars: body.amount_microdollars, reason: body.reason, into: body.into, ...(body.spend_only ? { spend_only: true } : {}) });
         const result = { ok: true, account: body.account, credited_microdollars: body.amount_microdollars };
         results.set(key, result);
         return Response.json(result);

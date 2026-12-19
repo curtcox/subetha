@@ -80,9 +80,10 @@ export async function payerOf(env: Pick<Env, "DB" | "ENVIRONMENT">, accountId: s
  * tally's service credit into the allowance: subetha's revenue to `account`'s subetha allowance
  * (money subetha already settled and gives back, or a funded invite's credit), spendable here at
  * once. Keyed by `key`, so a retry with the same key credits once. "unknown" means tally may have
- * posted it: retry with the same key, never a new one.
+ * posted it: retry with the same key, never a new one. `spendOnly` credit can be spent here but
+ * never withdrawn, moved or refunded (tally T30).
  */
-export async function serviceCredit(env: Env, account: string, amount: number, key: string, reason: string): Promise<"ok" | "refused" | "unknown"> {
+export async function serviceCredit(env: Env, account: string, amount: number, key: string, reason: string, spendOnly = false): Promise<"ok" | "refused" | "unknown"> {
   const send = tallyFetch(env);
   const secret = testTransport ? "tly_subetha_test" : env.TALLY_KEY;
   if (!send || !secret) return "refused";
@@ -90,7 +91,7 @@ export async function serviceCredit(env: Env, account: string, amount: number, k
     const r = await send(new Request(`${origin(env)}/v1/service/credits`, {
       method: "POST",
       headers: { Authorization: `Service ${secret}`, "Content-Type": "application/json", "Idempotency-Key": key.slice(0, 200) },
-      body: JSON.stringify({ account, amount_microdollars: amount, reason: reason.slice(0, 200), into: "allowance" }),
+      body: JSON.stringify({ account, amount_microdollars: amount, reason: reason.slice(0, 200), into: "allowance", ...(spendOnly ? { spend_only: true } : {}) }),
     }));
     // A 4xx is tally's answer: nothing was posted. A 5xx or no answer may have been posted.
     return r.ok ? "ok" : r.status < 500 ? "refused" : "unknown";

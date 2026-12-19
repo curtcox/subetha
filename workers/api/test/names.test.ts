@@ -1,11 +1,12 @@
 // Global topic names (NAMES_PLAN.md): buying from subetha.us, resale between accounts, and purchases
 // interrupted half way.
-import { env, SELF } from "cloudflare:test";
+import { env, runDurableObjectAlarm, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import prices from "@subetha/pricing/prices.json";
 import type { Env } from "../src/types.ts";
 import { settleNames } from "../src/names.ts";
 import { accountStub } from "../src/durable/account.ts";
+import { testTally } from "./fake-tally.ts";
 import { auth, balance, BASE, bootstrap, price } from "./helpers.ts";
 
 const E = env as unknown as Env;
@@ -120,6 +121,33 @@ describe("reselling a name", () => {
     expect((await call(s.token, "GET", "/v1/names")).body.names).toEqual([]);
     expect(await E.DB.prepare("SELECT name, seller, buyer, price_micros, fee_micros FROM topic_name_sales WHERE name = 'nm-flip-me' AND seller IS NOT NULL").first())
       .toEqual({ name: "nm-flip-me", seller: s.account_id, buyer: b.account_id, price_micros: 100_000_000, fee_micros: 25_000_000 });
+  });
+
+  it("pays the seller credit that tally never lets out, once per sale", async () => {
+    const s = await bootstrap("nm-spend-only", 5);
+    const seller = accountStub(E, s.account_id), payer = `local_${s.account_id}`;
+    const sent = () => testTally.credits.filter((c) => c.account === payer);
+    testTally.revenue += 1_000_000;
+    const held = testTally.hold(payer);
+    await seller.creditSale(750_000, "name-sale:once", "sold the topic name x");
+    await seller.creditSale(750_000, "name-sale:once", "sold the topic name x");
+    expect(sent()).toEqual([{ account: payer, amount_microdollars: 750_000, reason: "sold the topic name x", into: "allowance", spend_only: true }]);
+    expect(testTally.hold(payer) - held).toBe(750_000);
+  });
+
+  it("keeps the sale's credit spend-only while tally can't post it yet", async () => {
+    const s = await bootstrap("nm-sale-wait", 5);
+    const seller = accountStub(E, s.account_id), payer = `local_${s.account_id}`;
+    const revenue = testTally.revenue, before = await balance(s.token);
+    testTally.revenue = 0; // The buyer's charge hasn't settled in tally.
+    try {
+      await seller.creditSale(750_000, "name-sale:wait", "sold the topic name y");
+      expect(await balance(s.token)).toBe(before); // Not in the pool, which would return it as ordinary credit.
+      expect(testTally.credits.filter((c) => c.account === payer)).toEqual([]);
+    } finally { testTally.revenue = revenue + 750_000; }
+    await runDurableObjectAlarm(E.ACCOUNT.get(E.ACCOUNT.idFromName(s.account_id)));
+    expect(testTally.credits.filter((c) => c.account === payer)).toMatchObject([{ amount_microdollars: 750_000, spend_only: true }]);
+    expect((await balance(s.token)) - before).toBe(750_000);
   });
 
   it("is off where the relay hasn't turned it on", async () => {
