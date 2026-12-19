@@ -1,5 +1,14 @@
 # subetha
 
+## Pushing
+
+Every push to `main` deploys staging, then production (subetha.us) once staging's smoke test
+passes (`.github/workflows/deploy.yml`). Work directly on `main`: commit and push without asking,
+in small commits. There is one real user (the owner), and easy iteration matters more than keeping
+the site up, so fix a broken deploy forward. Run `pnpm typecheck` and `pnpm test` before every
+push. Use a branch or pull request only when the owner asks for one or a change needs their review
+first. Release tags (`v*`) are not covered: ask before pushing one.
+
 ## Work tracking
 
 Work is tracked in [TASKS.md](TASKS.md), a
