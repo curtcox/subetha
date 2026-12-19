@@ -253,7 +253,9 @@ its deviation from AGENTS.md in the same commit.
   - [x] Reserve/loss-budget model, books/review-log CLI & templates, Cloudflare alerts runbook, and relay-wide circuit breaker with tests ^loss-budget-prep who:claude done:2026-12-14
     Added reserve/loss-budget model (pricing/reserve.yaml, pricing/src/books.ts, books-cli.ts), draft docs/books.md, docs/review-log.md, infra/cloudflare-alerts.md, and relay-wide circuit breaker (circuit:relay, GET/PUT /v1/operator/circuits, checkRelayDailyCap, /v1/status relay_circuit, publish & delivery consumer enforcement). Fixed stale rent phrasing in docs/pricing.md. Verified: pricing tests (27/27), workers/api relay-circuit (3/3), operator-metering (2/2), telemetry-circuits (5/5), relay (22/22), apps/site (35/35), tsc.
   Owner 2026-12-16 (asked in session): $300 a year, and DBA's reserve model in place of the $327.94 draft. The draft's $50 a month allows $600 a year, so it must drop to $25
-  - [/] Apply the owner's 2026-12-16 loss budget ($300 a year, $25 a month) and DBA's reserve model to reserve.yaml, the books tool and docs ^loss-budget-apply needs:ts,docs,tests who:claude
+  - [x] Apply the owner's 2026-12-16 loss budget ($300 a year, $25 a month) and DBA's reserve model to reserve.yaml, the books tool and docs ^loss-budget-apply needs:ts,docs,tests who:claude done:2026-12-19
+    reserve.yaml at $25 a month and $300 a year; DBA's reserve model (12 months fixed + prepaid work + $300 incidents = $455.88 before revenue) in books.ts, the books CLI (--trailing-revenue) and docs/books.md; alert thresholds $12.50 and $20. pricing 33/33, pnpm typecheck and pnpm test pass.
+  Left for the owner: infra/cloudflare-alerts.md §4 (Cloudflare notifications, RELAY_DAILY_COST_CAP_MICROS, a circuit trip and clear in staging) and the first month of books and review.
 - [ ] Reconcile meters against the Cloudflare and Twilio invoices; feed gaps into costs.yaml ^invoice-reconcile
   §4.1.7.
   - [x] Operator metering export (GET /v1/operator/metering) and invoice reconciliation CLI (pricing/src/reconcile.ts) ^invoice-reconcile-tool who:claude done:2026-12-13

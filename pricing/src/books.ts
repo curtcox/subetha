@@ -14,8 +14,10 @@ export interface ReservePolicyFile {
   };
   reserve: {
     fixed_cost_months: number;
-    provider_lag_buffer_usd: number;
-    dispute_buffer_usd: number;
+    /** Share of the last twelve months' revenue that prepaid work can still cost. */
+    prepaid_obligation_share: number;
+    chargeback_buffer_usd: number;
+    incident_buffer_usd: number;
     healthy_coverage_ratio: number;
   };
   review: {
@@ -29,8 +31,9 @@ export interface ReserveTarget {
   monthly_fixed_usd: number;
   fixed_cost_months: number;
   fixed_cost_runway_usd: number;
-  provider_lag_buffer_usd: number;
-  dispute_buffer_usd: number;
+  prepaid_obligations_usd: number;
+  chargeback_buffer_usd: number;
+  incident_buffer_usd: number;
   target_usd: number;
 }
 
@@ -44,6 +47,8 @@ export interface MonthlyBooksInput {
   fixedCosts: FixedCostsFile;
   policy: ReservePolicyFile;
   openingReserveUsd: number;
+  /** Revenue over the twelve months ending with this period. Defaults to the period's own revenue. */
+  trailingRevenueUsd?: number;
   /** Unrecovered losses in the period (chargebacks, unbilled provider overages, billing bugs). */
   lossEventsUsd?: number;
   /** Optional owner capital contribution (+) or draw (-) during the period. */
@@ -77,20 +82,22 @@ export interface MonthlyBooksReport {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r4 = (n: number) => Math.round(n * 10_000) / 10_000;
 
-/** Computes the target operating reserve from fixed-costs.yaml and reserve.yaml. */
-export function computeReserveTarget(fixedCosts: FixedCostsFile, policy: ReservePolicyFile): ReserveTarget {
+/** Computes the target operating reserve from fixed-costs.yaml, reserve.yaml and the last twelve months' revenue. */
+export function computeReserveTarget(fixedCosts: FixedCostsFile, policy: ReservePolicyFile, trailingRevenueUsd = 0): ReserveTarget {
   const monthlyFixed = Object.values(fixedCosts.monthly).reduce((sum, v) => sum + (Number.isFinite(v) ? v : 0), 0);
   const months = Math.max(0, policy.reserve.fixed_cost_months);
   const runway = monthlyFixed * months;
-  const lag = Math.max(0, policy.reserve.provider_lag_buffer_usd);
-  const dispute = Math.max(0, policy.reserve.dispute_buffer_usd);
+  const prepaid = Math.max(0, trailingRevenueUsd) * Math.max(0, policy.reserve.prepaid_obligation_share);
+  const chargeback = Math.max(0, policy.reserve.chargeback_buffer_usd);
+  const incident = Math.max(0, policy.reserve.incident_buffer_usd);
   return {
     monthly_fixed_usd: r2(monthlyFixed),
     fixed_cost_months: months,
     fixed_cost_runway_usd: r2(runway),
-    provider_lag_buffer_usd: r2(lag),
-    dispute_buffer_usd: r2(dispute),
-    target_usd: r2(runway + lag + dispute),
+    prepaid_obligations_usd: r2(prepaid),
+    chargeback_buffer_usd: r2(chargeback),
+    incident_buffer_usd: r2(incident),
+    target_usd: r2(runway + prepaid + chargeback + incident),
   };
 }
 
@@ -108,10 +115,10 @@ export function classifyLossBudget(burnUsd: number, policy: ReservePolicyFile): 
 
 /** Compiles one monthly books report from operator metering, provider invoices, fixed costs, and reserve policy. */
 export function compileMonthlyBooks(input: MonthlyBooksInput): MonthlyBooksReport {
-  const target = computeReserveTarget(input.fixedCosts, input.policy);
   const totalRevMicros = input.metering.total_revenue_micros
     ?? Object.values(input.metering.skus ?? {}).reduce((sum, s) => sum + (s.revenue_micros ?? 0), 0);
   const revenueUsd = Math.max(0, totalRevMicros) / 1e6;
+  const target = computeReserveTarget(input.fixedCosts, input.policy, input.trailingRevenueUsd ?? revenueUsd);
 
   const byProvider: Record<string, number> = {};
   let providerCostUsd = 0;
@@ -178,7 +185,7 @@ export function renderBooksMarkdown(r: MonthlyBooksReport): string {
     `| Opening reserve | ${usd(r.opening_reserve_usd)} |`,
     ...(r.reserve_adjustment_usd !== 0 ? [`| Owner reserve adjustment | ${usd(r.reserve_adjustment_usd)} |`] : []),
     `| **Closing reserve** | **${usd(r.closing_reserve_usd)}** |`,
-    `| Reserve target (${r.reserve_target.fixed_cost_months} mo fixed + buffers) | ${usd(r.reserve_target.target_usd)} (${(r.reserve_coverage_ratio * 100).toFixed(1)}% covered) |`,
+    `| Reserve target (${r.reserve_target.fixed_cost_months} mo fixed + prepaid work + buffers) | ${usd(r.reserve_target.target_usd)} (${(r.reserve_coverage_ratio * 100).toFixed(1)}% covered) |`,
   ];
   const providers = Object.entries(r.provider_breakdown_usd);
   if (providers.length) {

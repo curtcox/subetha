@@ -8,7 +8,7 @@ Cloudflare Workers Paid does not enforce a hard automatic dollar shutoff for all
 
 | Product / Metric | Notification type | Suggested warning threshold | Suggested critical threshold |
 |---|---|---|---|
-| **Account billing** | Billing Usage Based | 50% of monthly loss budget (`$25`) | 80% of monthly loss budget (`$40`) |
+| **Account billing** | Billing Usage Based | 50% of monthly loss budget (`$12.50`) | 80% of monthly loss budget (`$20`) |
 | **Workers Paid** | Workers Usage | 5,000,000 requests/day | 15,000,000 requests/day |
 | **Durable Objects** | Usage Based (requests & GB-s) | 2,000,000 requests/day | 10,000,000 requests/day |
 | **D1** | Rows read / written & storage | 50% of included allowance | 80% of included allowance |
@@ -54,7 +54,7 @@ For chat-specific spikes (e.g. link unfurling, webhooks, uploads, or `@channel` 
 
 ## 4. Verification checklist (for `^loss-budget`)
 
-- [ ] Owner approves loss budget and reserve targets in [`pricing/reserve.yaml`](../pricing/reserve.yaml).
+- [x] Owner approves loss budget and reserve targets in [`pricing/reserve.yaml`](../pricing/reserve.yaml) (2026-12-16).
 - [ ] Cloudflare Billing & Usage Notifications configured for `staging` and `production` accounts.
 - [ ] `RELAY_DAILY_COST_CAP_MICROS` set in `staging` and `production` environments.
 - [ ] Emergency `PUT /v1/operator/circuits` trip/clear tested in staging.

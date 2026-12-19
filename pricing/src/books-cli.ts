@@ -4,7 +4,7 @@
 //     --period 2026-12 \
 //     --metering metering.json \
 //     [--invoice cloudflare:cloudflare.csv] \
-//     [--opening-reserve 500] [--losses 0] [--reserve-adjustment 0] \
+//     [--opening-reserve 500] [--trailing-revenue 1200] [--losses 0] [--reserve-adjustment 0] \
 //     [--reviewer curt] [--action "No price changes"] [--json]
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -20,6 +20,7 @@ let period = "";
 let meteringPath = "";
 const invoiceSpecs: string[] = [];
 let openingReserveUsd = 0;
+let trailingRevenueUsd: number | undefined;
 let lossEventsUsd = 0;
 let reserveAdjustmentUsd = 0;
 let reviewer = "owner";
@@ -32,13 +33,14 @@ for (let i = 0; i < args.length; i++) {
   else if (a === "--metering") meteringPath = args[++i] ?? "";
   else if (a === "--invoice") invoiceSpecs.push(args[++i] ?? "");
   else if (a === "--opening-reserve") openingReserveUsd = Number(args[++i] ?? "0");
+  else if (a === "--trailing-revenue") trailingRevenueUsd = Number(args[++i] ?? "0");
   else if (a === "--losses") lossEventsUsd = Number(args[++i] ?? "0");
   else if (a === "--reserve-adjustment") reserveAdjustmentUsd = Number(args[++i] ?? "0");
   else if (a === "--reviewer") reviewer = args[++i] ?? "owner";
   else if (a === "--action") action = args[++i] ?? "Reviewed";
   else if (a === "--json") asJson = true;
   else if (a === "-h" || a === "--help") {
-    console.log("Usage: books-cli.ts --period YYYY-MM --metering <file.json> [--invoice <provider:file.(csv|json)> ...] [--opening-reserve USD] [--losses USD] [--reserve-adjustment USD] [--reviewer NAME] [--action TEXT] [--json]");
+    console.log("Usage: books-cli.ts --period YYYY-MM --metering <file.json> [--invoice <provider:file.(csv|json)> ...] [--opening-reserve USD] [--trailing-revenue USD] [--losses USD] [--reserve-adjustment USD] [--reviewer NAME] [--action TEXT] [--json]");
     process.exit(0);
   }
 }
@@ -75,6 +77,7 @@ const report = compileMonthlyBooks({
   fixedCosts,
   policy,
   openingReserveUsd,
+  ...(trailingRevenueUsd !== undefined ? { trailingRevenueUsd } : {}),
   lossEventsUsd,
   reserveAdjustmentUsd,
 });

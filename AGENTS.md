@@ -64,10 +64,10 @@ when it is fixed.
   owner's approval on 2026-12-15) and `/v1/chat/:ws/hooks/:token`
   (`workers/api/src/chat/integrations.ts`), and Azure `?code=` (`workers/api/src/ingest-azure.ts`).
   They serve ntfy clients, browser WebSockets, feed readers and webhook senders. Don't add others.
-- **§4.3.1, §4.3.3, §4.3.4, §4.3.5** There is no loss budget and no Cloudflare spending cap or
-  billing alert; circuit breakers cover telephony only. There is also no reserve target, no
-  published books and no review log. Plan: state the budget, document caps and alerts, and add a
-  reserve model, books and a review log. Task: `^loss-budget`.
+- **§4.3.1, §4.3.3, §4.3.4, §4.3.5** The loss budget ($300 a year) and reserve target are set
+  (`pricing/reserve.yaml`, [docs/books.md](docs/books.md)), but no Cloudflare billing alert or
+  `RELAY_DAILY_COST_CAP_MICROS` is confirmed in place, and no month of books or review is published.
+  Plan: the checklist in `infra/cloudflare-alerts.md` §4. Task: `^loss-budget`.
 - **§4.1.7** Daily jobs check Twilio's prices and provider divergence, but meters are never
   reconciled against the Cloudflare or Twilio invoice. Plan: reconcile against provider invoices
   and feed any gaps into costs.yaml. Task: `^invoice-reconcile`.

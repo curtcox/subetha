@@ -22,7 +22,7 @@ export const NAV = [
   ["cronly-webhooks", "Cronly job triggers"],
   ["edge", "Edge transports"],
   ["pricing", "Pricing & billing"],
-  ["books", "Books & reserves (draft)"],
+  ["books", "Books & reserves"],
   ["review-log", "Review log (draft)"],
   ["tokens", "Tokens & policies"],
   ["devices", "Devices"],

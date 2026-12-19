@@ -1,13 +1,13 @@
 # Reserve target and loss budget policy (PRINCIPLES.md §4.3.1, §4.3.3, §4.3.4, §4.3.5).
-# DRAFT for owner approval (^loss-budget): adjust target figures and thresholds below before
-# publishing the first live books entry in docs/books.md and removing the §4.3 deviation in AGENTS.md.
-status: draft
-owner_review_required: true
+# Owner decision 2026-12-16: a loss budget of $300 a year, and devicebasedauth.org's reserve model
+# (its docs/business/reserve.md). The first live books entry is still to come (^loss-budget).
+status: approved
+owner_review_required: false
 
 loss_budget:
   # Maximum acceptable unrecovered operating loss (bugs, disputes, unbilled provider drift)
   # before pausing non-essential growth / tripping circuits for review.
-  monthly_usd: 50.00
+  monthly_usd: 25.00
   annual_usd: 300.00
   # Fractions of monthly_usd that trigger review states.
   warn_fraction: 0.50
@@ -15,10 +15,17 @@ loss_budget:
 
 reserve:
   # Target operating reserve = (fixed_cost_months * monthly fixed costs from fixed-costs.yaml)
-  #                          + provider_lag_buffer_usd + dispute_buffer_usd.
-  fixed_cost_months: 6
-  provider_lag_buffer_usd: 150.00
-  dispute_buffer_usd: 100.00
+  #                          + (prepaid_obligation_share * revenue over the last twelve months)
+  #                          + chargeback_buffer_usd + incident_buffer_usd.
+  # Users' unspent balances are theirs, held in tally, and never counted.
+  fixed_cost_months: 12
+  # The most that work already paid for (retention, rent) can still cost: kept_factor 0.92 ×
+  # (1 − min_margin 0.15) in costs.yaml, since every price keeps at least that margin.
+  prepaid_obligation_share: 0.782
+  # tally takes every payment and keeps its own chargeback buffer.
+  chargeback_buffer_usd: 0.00
+  # Incidents and bill spikes: one year's loss budget.
+  incident_buffer_usd: 300.00
   # Coverage ratio below which fixed-cost/margin adjustments are prioritized at review.
   healthy_coverage_ratio: 1.00
 

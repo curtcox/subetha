@@ -4,4 +4,4 @@ _Monthly review log required by PRINCIPLES.md §4.3.5 (`^loss-budget`). Each rev
 
 | Review date | Period | Reviewer | Operating net | Loss budget used | Reserve coverage | Actions / decisions |
 |---|---|---|---:|---|---|---|
-| _(pending first live review)_ | — | — | — | — | — | Confirm targets in `pricing/reserve.yaml`, configure Cloudflare alerts per `infra/cloudflare-alerts.md`, and run first monthly books close. |
+| _(pending first live review)_ | — | — | — | — | — | Configure Cloudflare alerts per `infra/cloudflare-alerts.md`, and run first monthly books close. |
