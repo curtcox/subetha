@@ -15,7 +15,7 @@
     "TALLY_ORIGIN": "http://localhost:8790",
     // Local only: scripted e2e tests post in bursts (chat abuse limits, src/chat/limits.ts).
     "CHAT_RATE_BURST": "200",
-    // Reselling global topic names (src/names.ts). Off in production until TASKS.md ^names-resale.
+    // Reselling global topic names (src/names.ts). On everywhere since the owner approved terms §2.1 (2026-12-19).
     "NAME_RESALE": "on"
   },
   "assets": { "directory": "../../apps/site/public", "binding": "ASSETS", "run_worker_first": true },
@@ -62,7 +62,7 @@
       "name": "subetha-api-production",
       "routes": [{ "pattern": "subetha.us", "custom_domain": true }, { "pattern": "mcp.subetha.us", "custom_domain": true }],
       "vars": {
-        "ENVIRONMENT": "production", "BASE_URL": "https://subetha.us",
+        "ENVIRONMENT": "production", "BASE_URL": "https://subetha.us", "NAME_RESALE": "on",
         // devicebasedauth.org accounts (public ids) that may register subetha.us there (docs/self-hosting.md).
         "DBA_AUDIENCE_ACCOUNTS": "user_3MRjEZyVKhhlPmrK8NyIAgcc9ER",
         // $25 of metered spend in a UTC day opens circuit:relay for 48 hours (infra/cloudflare-alerts.md §2).

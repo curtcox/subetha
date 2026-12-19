@@ -2,8 +2,8 @@
 
 > Names like `subetha.us/doorbell`, bought from subetha.us and sold between accounts.
 
-Status: **built**. Selling between accounts is switched off in production (`NAME_RESALE`) until its
-payment terms are settled (TASKS.md `^names-resale`). The owner decided on 2026-12-15 (`^q6`): users
+Status: **built**. Selling between accounts is on in production (`NAME_RESALE`)
+since 2026-12-19, when the owner approved [terms §2.1](docs/legal/terms.md#selling-a-name). The owner decided on 2026-12-15 (`^q6`): users
 may buy vanity topic names and sell them to each other, and buying one is priced to be highly
 profitable to SubEtha, out of line with the other policies, to discourage squatting.
 
@@ -29,8 +29,7 @@ The grammar is in [spec/README.md](spec/README.md) §1.2.1, the API in
 
 ## Left
 
-- `^names-resale` (owner): decided 2026-12-16 that sale credit can't be withdrawn. The clause is
-  drafted in [terms §2.1](docs/legal/terms.md#selling-a-name) for the owner to approve. tally
-  keeps that credit from leaving: sales are paid with `spend_only` service credit (tally T30,
-  `AccountDO.creditSale`; `^names-resale-tally`). Once the terms are approved, set `NAME_RESALE` to `on` in
-  production (`workers/api/wrangler.jsonc`).
+- Counsel's answers to the two notes in terms §2.1 (tax reporting and marketplace status; stored
+  value and unclaimed property), with the rest of the legal review. Sale credit is `spend_only`
+  in tally (T30, `AccountDO.creditSale`). To stop new sales, remove `NAME_RESALE` in
+  `workers/api/wrangler.jsonc`.

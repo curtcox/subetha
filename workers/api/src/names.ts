@@ -33,7 +33,7 @@ interface Row {
 }
 export type NameStatus = "available" | "for_sale" | "taken" | "reserved";
 
-/** May accounts sell names to each other here? Off in production until its payment terms are settled (TASKS.md ^names-resale). */
+/** May accounts sell names to each other here? Off unless the relay sets NAME_RESALE; on at subetha.us (terms §2.1). */
 const resaleOn = (env: Env) => env.NAME_RESALE === "on";
 
 const rowOf = (env: Env, name: string) => env.DB.prepare("SELECT * FROM topic_names WHERE name = ?").bind(name).first<Row>();

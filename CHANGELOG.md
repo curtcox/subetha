@@ -24,7 +24,7 @@ All notable changes to SubEtha are tracked here.
   - Tests: relay `chat-semantic.test.ts`.
 - **Global topic names** ([NAMES_PLAN.md](NAMES_PLAN.md), [docs](docs/concepts.md#global-names)). `subetha.us/doorbell` is a topic once someone buys the name: `GET /v1/names/{name}` for its price, `POST /v1/names/{name}/buy` to buy it.
   - **Price:** about $50 for 6 or more characters, $200 for 5, $500 for 4, $1,000 for 3. This is far above cost on purpose, to discourage squatting.
-  - **Resale** to another account, with a 25% fee, is built but off on subetha.us for now. The buyer gets an empty topic.
+  - **Resale** to another account, with a 25% fee. The seller is paid in credit that can only be spent at subetha.us. The buyer gets an empty topic.
   - **Topic grammar:** 3 to 64 characters of `a-z 0-9 - _`. Older SDKs reject messages on these topics.
   - SDKs: `name`, `names`, `buyName`, `sellName` (Python `buy_name`, `sell_name`). The console's Topics tab and the account export list them.
   - Tests: relay `names.test.ts`.
