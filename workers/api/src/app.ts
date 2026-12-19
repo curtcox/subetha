@@ -1,4 +1,5 @@
 import { domainProof } from "./domain-proof.ts";
+import { audienceSetup } from "./audience-setup.ts";
 import { summaryCredentialIds } from "./summary-credentials.ts";
 // HTTP API: ntfy-compatible publish/subscribe plus the /v1 control plane (spec §8, PLAN §7).
 import { refuseSensitiveToAgents, runForAgent } from "./agent-traffic";
@@ -383,6 +384,8 @@ app.patch("/v1/account", async (c) => {
 
 // DBA domain ownership proof (^dba-domain-proof): public on BASE_URL only, written with the operator key.
 app.get("/.well-known/devicebasedauth.json", (c) => domainProof(c.req.raw, c.env, c.env.BASE_URL));
+// This site's audience, for one-click registration at devicebasedauth.org.
+app.get("/.well-known/dba-audience.json", (c) => audienceSetup(c.req.raw, c.env, c.env.BASE_URL));
 app.get("/v1/dba/domain-proof", (c) => domainProof(c.req.raw, c.env, c.env.BASE_URL));
 app.put("/v1/dba/domain-proof", (c) => domainProof(c.req.raw, c.env, c.env.BASE_URL));
 app.delete("/v1/dba/domain-proof", (c) => domainProof(c.req.raw, c.env, c.env.BASE_URL));

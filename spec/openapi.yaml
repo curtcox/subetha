@@ -540,6 +540,17 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/DbaDomainProof" }
         "404": { $ref: "#/components/responses/Error" }
+  /.well-known/dba-audience.json:
+    get:
+      tags: [meta]
+      operationId: getDbaAudienceSetup
+      summary: Read the audience setup file devicebasedauth.org registers this site from
+      security: []
+      responses:
+        "200":
+          description: The setup file (dba-audience/1).
+          content: { application/json: { schema: { type: object, required: [format, hostname, accounts, audience] } } }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/dba/domain-proof:
     get:
       tags: [account]

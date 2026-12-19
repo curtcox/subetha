@@ -63,6 +63,8 @@
       "routes": [{ "pattern": "subetha.us", "custom_domain": true }, { "pattern": "mcp.subetha.us", "custom_domain": true }],
       "vars": {
         "ENVIRONMENT": "production", "BASE_URL": "https://subetha.us",
+        // devicebasedauth.org accounts (public ids) that may register subetha.us there (docs/self-hosting.md).
+        "DBA_AUDIENCE_ACCOUNTS": "user_3MRjEZyVKhhlPmrK8NyIAgcc9ER",
         // Money lives in tally; the TALLY_KEY secret is set by the deploy workflow.
         "TALLY_ORIGIN": "https://tally.devicebasedauth.org",
         "CLERK_ISSUER": "https://clerk.subetha.us",

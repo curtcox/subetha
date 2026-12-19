@@ -84,6 +84,17 @@ Tips:
 - Sign messages with the gateway's device key if downstream devices require signatures; E2EE
   messages pass through unreadable, which is the point.
 
+## Registering with devicebasedauth.org
+
+The Worker publishes its actions, redirect URIs and revocation webhook at
+`/.well-known/dba-audience.json`
+([DBA's setup file](https://github.com/curtcox/device-based-auth/blob/main/spec/audience-setup.md)).
+The `DBA_AUDIENCE_ACCOUNTS` variable (comma-separated devicebasedauth.org account ids) names who may
+register it. The owner enters `subetha.us` at <https://devicebasedauth.org/app.html#audiences>,
+chooses Register, and applies the differences shown. Do it again when
+`workers/api/src/audience-setup.ts` changes. Staging accepts credentials issued for `subetha.us`, so
+it answers 404 here and has nothing to register.
+
 ## Automated DBA domain ownership proof
 
 The Worker serves proofs only on its `BASE_URL`. Production, staging, and self-hosted instances have independent proof storage and publishing credentials.
