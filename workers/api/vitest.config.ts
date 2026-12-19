@@ -63,6 +63,7 @@ export default defineConfig(async () => {
         },
       }),
     ],
-    test: { setupFiles: ["./test/setup.ts"] },
+    // Some tests make dozens of requests in turn; a slow CI runner takes over the default 5 s.
+    test: { setupFiles: ["./test/setup.ts"], testTimeout: 20_000 },
   };
 });

@@ -113,6 +113,14 @@ describe("batched rent billing (^rent-billing-ledger-writes)", () => {
     expect((await SELF.fetch(`${BASE}/v1/chat/workspaces`, { method: "POST", headers: auth(owner.token, { "content-type": "application/json" }), body: "{}" })).status).toBe(201);
     expect((await SELF.fetch(`${BASE}/v1/chat/archrent1/channels/general/messages`, { method: "POST", headers: auth(owner.token, { "content-type": "application/json" }), body: JSON.stringify({ message: "archive rent check" }) })).status).toBe(200);
     const topic = E.TOPIC.get(E.TOPIC.idFromName("@archrent1/c_general"));
+    // A publish answers before it indexes the message and tells the workspace. measureDoRows counts
+    // every object's writes, so let both finish first.
+    await vi.waitFor(async () => {
+      expect((await searchStub(E, "archrent1").stats()).docs).toBe(1);
+      const told = await runInDurableObject(E.WORKSPACE.get(E.WORKSPACE.idFromName("archrent1")) as any, (_o, s) =>
+        s.storage.sql.exec<{ n: number }>("SELECT (SELECT COUNT(*) FROM room_log) * (SELECT COUNT(*) FROM read_cursors) * (SELECT COUNT(*) FROM thread_follows) AS n").one().n);
+      expect(told).toBeGreaterThan(0);
+    }, { timeout: 10_000 });
     // Flush pending search outbox first, then housekeeping with NO archive should write 0 rows.
     await runInDurableObject(topic as any, async (o) => {
       await (o as unknown as { chatHousekeepingAt(n: number): Promise<void> }).chatHousekeepingAt(Math.floor(Date.now() / 1000) + 10);
