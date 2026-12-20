@@ -21,6 +21,7 @@
    "cnf": {
     "jkt": "<secret>"
    },
+   "dk": "<secret>",
    "device": {
     "name": "subetha.us docs runner",
     "kind": "server",
