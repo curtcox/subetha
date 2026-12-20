@@ -23,6 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -34,6 +36,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: pnpm install --frozen-lockfile
+      - run: pnpm check:architecture
+        env:
+          ARCHITECTURE_BASE: ${{ github.event.before }}
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test

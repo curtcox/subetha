@@ -1,9 +1,8 @@
 // End-to-end encrypted rooms over REST (spec/chat.md §5.1): a member's chat devices, and the
 // room keys members seal to each other's devices. The relay stores sealed keys it can't open.
 import type { Hono } from "hono";
-import { workspaceStub } from "../durable/workspace.ts";
+import { workspaceStub, MAX_ROOM_KEYS_PER_REQUEST } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
-import { MAX_ROOM_KEYS_PER_REQUEST } from "../durable/workspace-e2ee.ts";
 import { meterApiRequest, type MeterSku } from "../keys.ts";
 import { body, requireReader, roomTopic, wsParam, type C, type PrincipalFn, type Vars } from "./routes.ts";
 

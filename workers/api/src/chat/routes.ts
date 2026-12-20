@@ -8,8 +8,7 @@ import { ULID_RE, ulid, validateEnvelope, type Envelope } from "@subetha/sdk/pro
 import { audit, getAccount } from "../accounts.ts";
 import { actorOf, callerOf, chatMember, isConnector, linkedMember, requireAccount, requireTopics, scopeAllows } from "../auth.ts";
 import { requireDbaGrant } from "../dba.ts";
-import { topicStub } from "../durable/topic.ts";
-import { workspaceStub } from "../durable/workspace.ts";
+import { topicStub, workspaceStub } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
 import type { ParsedPublish } from "../ntfy.ts";

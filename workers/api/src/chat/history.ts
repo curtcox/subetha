@@ -9,10 +9,8 @@ import { CHANNEL_NAME_RE, CHAT_MARKDOWN, channelTopic, parseSearchQuery, searchI
 import type { Envelope } from "@subetha/sdk/protocol";
 import { callerOf, chatMember, requireAccount, scopeAllows } from "../auth.ts";
 import { requireDbaGrant } from "../dba.ts";
-import { MAX_RELEVANT_OFFSET, MAX_SEARCH_LIMIT, searchStub, type SearchHit } from "../durable/search.ts";
-import { topicStub } from "../durable/topic.ts";
-import { workspaceStub } from "../durable/workspace.ts";
-import { messageUrl } from "../durable/workspace-attention.ts";
+import { MAX_RELEVANT_OFFSET, MAX_SEARCH_LIMIT, searchStub, topicStub, workspaceStub, messageUrl } from "./durable.ts";
+import type { SearchHit } from "./durable.ts";
 import { ApiError, unwrap, type RpcResult } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
 import type { Env, Principal } from "../types.ts";

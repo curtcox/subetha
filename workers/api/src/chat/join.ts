@@ -10,9 +10,8 @@
 import type { Hono } from "hono";
 import { audit, createAccount, getAccount, validateHandle } from "../accounts.ts";
 import { actorOf, callerOf, newTokenSecret, requireAdmin, requireTopics } from "../auth.ts";
-import { accountStub } from "../durable/account.ts";
-import { workspaceStub } from "../durable/workspace.ts";
-import type { InvitePayer, InvitePreview } from "../durable/workspace-invites.ts";
+import { accountStub, workspaceStub } from "./durable.ts";
+import type { InvitePayer, InvitePreview } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
 import type { Principal } from "../types.ts";

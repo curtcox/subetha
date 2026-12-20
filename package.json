@@ -14,11 +14,13 @@
     "pricing": "pnpm --filter @subetha/pricing generate",
     "vectors": "pnpm --filter @subetha/spec vectors",
     "check:tally-client": "node scripts/check-tally-client.mjs",
+    "check:architecture": "node scripts/check-architecture.mjs",
     "check:clones": "node scripts/check-source-clones.mjs",
     "check:exports": "knip --workspace @subetha/api --suppressions-location scripts/worker-export-suppressions.json --check-suppressions"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "dependency-cruiser": "18.9.1",
     "esbuild": "0.28.2",
     "jscpd": "5.4.4",
     "knip": "6.57.0",

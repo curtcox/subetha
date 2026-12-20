@@ -2,7 +2,7 @@
 // plain text with ready-to-run curl commands (curl, scripts, terminals), JSON describing how to
 // join (agents), or HTML (browsers: the chat app's join page, with the same instructions in the
 // page itself for link previews, text browsers and agents that read HTML).
-import type { InvitePreview } from "../durable/workspace-invites.ts";
+import type { InvitePreview } from "./durable.ts";
 
 export type LinkFormat = "html" | "json" | "text";
 

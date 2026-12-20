@@ -26,7 +26,7 @@ import { actorOf, isConnector, requireAccount, requireAdmin } from "../auth.ts";
 import { grantsAllow } from "../connector.ts";
 import { randomBase32, sha256Hex } from "../crypto.ts";
 import { attachedCredentialRevoked, type DbaAction } from "../dba.ts";
-import { workspaceStub } from "../durable/workspace.ts";
+import { workspaceStub } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
 import { DEFAULT_OAUTH_DAILY_CAP_MICROS } from "../oauth.ts";

@@ -7,7 +7,7 @@
   "sdk/js/src/client.ts": 724,
   "sdk/python/src/subetha/client.py": 792,
   "workers/api/src/app.ts": 1175,
-  "workers/api/src/chat/routes.ts": 930,
+  "workers/api/src/chat/routes.ts": 929,
   "workers/api/src/control.ts": 889,
   "workers/api/src/durable/account.ts": 663,
   "workers/api/src/durable/topic.ts": 1917,
