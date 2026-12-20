@@ -367,7 +367,7 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     Shared typed ref registry and SKU lookup for account usage and operator metering. Existing tagged delivery reserves and historical rent refs are covered. Mixed rent and untagged variable-transport refs use the report fallback. pnpm typecheck and pnpm test passed.
   - [/] Truncate email and Twilio message bodies by bytes with MAX_MESSAGE_BYTES, not .slice(0, 4096) ^message-limit-const who:claude needs:ts,tests
     email-inbound.ts:142 and control.ts:675 cut at 4096 UTF-16 units, so non-ASCII text can exceed MAX_MESSAGE_BYTES (sdk/js/src/protocol/envelope.ts:60).
-  - [ ] One typed price-table module in the Worker instead of 21 prices.json imports and casts ^price-table-accessor who:claude needs:ts
+  - [/] One typed price-table module in the Worker instead of 21 prices.json imports and casts ^price-table-accessor who:claude needs:ts
   - [ ] Give the accounts and endpoints D1 tables one owning module each for their queries ^table-owners who:claude needs:ts,tests
     On 2026-12-20, 50 Worker files called DB.prepare; accounts is queried in 16 files, endpoints in 14.
   - [ ] Split workspace.ts and topic.ts along their existing workspace-*.ts and topic-*.ts parts ^split-big-durables who:claude needs:ts,tests
