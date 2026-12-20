@@ -379,6 +379,10 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
   - [ ] Add a fix-at-the-source rule to AGENTS.md: move a duplicated fact to its declared place instead of patching one copy ^agents-dry-rule who:curt needs:review
   - [x] Apply the UTF-8 message byte limit to inbound Slack and Telegram ^chat-hook-byte-limit who:claude needs:ts,tests after:message-limit-const done:2026-12-20
     Slack and Telegram use truncateUtf8 with MAX_MESSAGE_BYTES. Both inbound regression cases verify the exact published prefix at a multibyte boundary. Removed both exceptions from the protocol literal check. pnpm typecheck, pnpm test (733 Worker tests), and pnpm check:architecture passed.
+  - [ ] Share attachment deletion across topic, message, and account cleanup ^attachment-cleanup-owner who:claude needs:ts,tests
+  - [ ] Share SQLite JSON key-value storage code across TopicDO and SearchDO ^durable-json-kv who:claude needs:ts,tests
+  - [ ] Share DBA OIDC callback validation and error mapping across sign-in and account linking ^dba-oidc-callback who:claude needs:ts,tests
+  - [ ] Share guarded voice session ownership checks across account routes ^guarded-voice-session-owner who:claude needs:ts,tests
 - [x] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks who:claude done:2026-12-20
   - [x] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs done:2026-12-20
     Candidates: jscpd, dependency-cruiser, eslint-plugin-boundaries, knip, semgrep custom rules. The repo has no JS/TS linter yet; file-size-check.yml checks bytes, not lines. Record the choice and why in the task's note.
