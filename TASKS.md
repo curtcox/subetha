@@ -372,7 +372,7 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     Worker code imports prices.json once, through price-table.ts. The module exposes one PriceTable and SKU keys derived from the generated data. All 22 Worker consumers use it. pnpm typecheck and pnpm test passed.
   - [/] Give the accounts and endpoints D1 tables one owning module each for their queries ^table-owners who:claude needs:ts,tests
     On 2026-12-20, 50 Worker files called DB.prepare; accounts is queried in 16 files, endpoints in 14.
-  - [ ] Split workspace.ts and topic.ts along their existing workspace-*.ts and topic-*.ts parts ^split-big-durables who:claude needs:ts,tests
+  - [/] Split workspace.ts and topic.ts along their existing workspace-*.ts and topic-*.ts parts ^split-big-durables who:claude needs:ts,tests
   - [ ] Add a fix-at-the-source rule to AGENTS.md: move a duplicated fact to its declared place instead of patching one copy ^agents-dry-rule who:curt needs:review
   - [ ] Apply the UTF-8 message byte limit to inbound Slack and Telegram ^chat-hook-byte-limit who:claude needs:ts,tests after:message-limit-const
 - [ ] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks
