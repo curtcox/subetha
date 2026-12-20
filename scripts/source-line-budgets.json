@@ -6,12 +6,12 @@
   "sdk/js/src/chat/bridge.ts": 1062,
   "sdk/js/src/client.ts": 724,
   "sdk/python/src/subetha/client.py": 792,
-  "workers/api/src/app.ts": 1171,
+  "workers/api/src/app.ts": 1163,
   "workers/api/src/chat/routes.ts": 929,
   "workers/api/src/control.ts": 877,
   "workers/api/src/durable/account.ts": 663,
   "workers/api/src/durable/topic.ts": 1857,
   "workers/api/src/durable/workspace.ts": 2498,
   "workers/api/src/guarded-voice.ts": 1119,
-  "workers/api/src/mcp.ts": 808
+  "workers/api/src/mcp.ts": 799
 }

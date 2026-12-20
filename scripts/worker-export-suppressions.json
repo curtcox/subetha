@@ -11,8 +11,7 @@
       "exports": {
         "CORS_ALLOW_HEADERS": {},
         "CORS_EXPOSE_HEADERS": {},
-        "actorOf": {},
-        "parseTraceContext": {}
+        "actorOf": {}
       }
     },
     "workers/api/src/as-me.ts": {

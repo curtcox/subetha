@@ -41,6 +41,7 @@ import { registerConnectorRoutes } from "./connector.ts";
 import { registerPaymentRoutes } from "./payments.ts";
 import { meterApiRequest, registerKeyRoutes } from "./keys.ts";
 import { carriedMessage } from "./device-message.ts";
+import { parseTraceContext } from "./trace-context.ts";
 import { DEVICE_POLICY_FIELDS, registerDbaRoutes, requireDbaGrant } from "./dba.ts";
 import { registerSiteEventRoutes, stageSiteEvent } from "./site-event-producer.ts";
 import { registerLeakedKeyRoutes } from "./leaked-keys.ts";
@@ -884,21 +885,6 @@ app.post("/v1/dev/bootstrap", async (c) => {
 });
 
 // ---------------- ntfy-compatible publish / subscribe ----------------
-const TRACEPARENT_RE = /^[0-9a-f]{2}-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/;
-const TRACESTATE_RE = /^[\x20-\x7e]{1,512}$/;
-
-/** Extracts a valid W3C Trace Context (`traceparent` and optional `tracestate`) from headers or MCP `_meta`. */
-export function parseTraceContext(src: Headers | Record<string, unknown> | undefined): { traceparent: string; tracestate?: string } | undefined {
-  if (!src) return undefined;
-  const get = (k: string) => (src instanceof Headers ? src.get(k) : typeof src[k] === "string" ? (src[k] as string) : null);
-  const tp = get("traceparent")?.trim().toLowerCase();
-  if (!tp) return undefined;
-  const m = TRACEPARENT_RE.exec(tp);
-  if (!m || /^0+$/.test(m[1]!) || /^0+$/.test(m[2]!)) return undefined;
-  const ts = get("tracestate")?.trim();
-  return { traceparent: tp, ...(ts && TRACESTATE_RE.test(ts) ? { tracestate: ts } : {}) };
-}
-
 async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
   const asked = await principal(c);
   // A device message may authorize its own publish; one sent with a credential is just its text.

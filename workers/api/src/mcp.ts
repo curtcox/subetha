@@ -6,6 +6,7 @@ import type { Context, Hono } from "hono";
 import { CONTENT_TYPES, isTopic } from "@subetha/sdk/protocol";
 import { elicitationModes, handleMcp, inputRequired, inputResponse, McpError, MCP_ERRORS, openRequestState, parseErrorAnswer, PROTOCOL_VERSIONS, resourceNotFound, sealRequestState, SUBETHA_MCP_VERSION, type JsonRpcNotification, type McpContext, type McpServerDefinition } from "@subetha/sdk/mcp";
 import { hmacSha256Hex, sha256Hex } from "./crypto.ts";
+import { parseTraceContext } from "./trace-context.ts";
 import { unlinkedConnector } from "./mcp-unlinked.ts";
 import type { Env, Principal } from "./types.ts";
 import { CHAT_RESOURCE_TEMPLATES, CHAT_TOOLS, chatLink, commandTools, isChatTool, listChatResources, mentionAccepts, mentionAnswer, readChatResource, runChatTool, waitOn } from "./mcp-chat.ts";
@@ -538,16 +539,6 @@ const optInsRequest = (mechanisms: OptInMechanism[]) => ({
     required: mechanisms.map((m) => m.id),
   },
 });
-const TRACEPARENT_RE = /^[0-9a-f]{2}-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/;
-const TRACESTATE_RE = /^[\x20-\x7e]{1,512}$/;
-function traceHeadersFromMeta(meta: Record<string, unknown> | undefined): Record<string, string> | undefined {
-  if (!meta) return undefined;
-  const tp = typeof meta.traceparent === "string" ? meta.traceparent.trim().toLowerCase() : "";
-  const m = TRACEPARENT_RE.exec(tp);
-  if (!m || /^0+$/.test(m[1]!) || /^0+$/.test(m[2]!)) return undefined;
-  const ts = typeof meta.tracestate === "string" ? meta.tracestate.trim() : "";
-  return { traceparent: tp, ...(ts && TRACESTATE_RE.test(ts) ? { tracestate: ts } : {}) };
-}
 const confirmed = (p: Record<string, unknown>) => { const r = inputResponse(p, "confirm"); return r?.action === "accept" && r.content?.confirm === true; };
 const usd = (micros: number) => `$${(micros / 1e6).toFixed(micros < 10_000 ? 4 : 2)}`;
 const short = (v: unknown) => { const t = JSON.stringify(v ?? {}); return t.length > 600 ? `${t.slice(0, 599)}…` : t; };
@@ -763,7 +754,7 @@ export function mcpDefinition(
           }
         }
         try {
-          const traceHeaders = traceHeadersFromMeta(meta);
+          const traceHeaders = parseTraceContext(meta);
           const data = await runTool(name, effectiveArgs, call, false, {
             ...(confirmedMaxCostMicros !== undefined ? { confirmedMaxCostMicros } : {}),
             ...(traceHeaders ? { traceHeaders } : {}),
