@@ -50,10 +50,10 @@ import {
 import { ledgerRef } from "../ledger-refs.ts";
 
 /** Every member is in each public channel's access snapshot, so workspaces are bounded. */
-export const MAX_MEMBERS = 1000;
-export const MAX_ROOMS = 500;
+const MAX_MEMBERS = 1000;
+const MAX_ROOMS = 500;
 /** Chat history stays in the channel's topic for the longest retention a topic allows. */
-export const CHAT_RETENTION_S = 30 * 86400;
+const CHAT_RETENTION_S = 30 * 86400;
 const MAX_TEXT = { name: 128, description: 1024, topic_line: 256, guidelines: 8192, agent: 256 };
 const ADMIN: ReadonlySet<string> = new Set(["owner", "admin"]);
 
@@ -82,7 +82,7 @@ export interface ChannelView {
 export interface ChannelChange { private?: boolean; public_read?: boolean; encrypted?: boolean; feeds_revoked?: number; webhooks_disabled?: number }
 
 /** The `system` message announcing a privacy or encryption change (docs/chat-privacy.md). */
-export function channelChangeNotice(by: string, c: ChannelChange, wasPrivate: boolean, docs = "/docs/chat-privacy"): string {
+function channelChangeNotice(by: string, c: ChannelChange, wasPrivate: boolean, docs = "/docs/chat-privacy"): string {
   const parts: string[] = [];
   if (c.encrypted === true) {
     parts.push(`@${by} turned on end-to-end encryption.${wasPrivate ? "" : " The channel is now private: only its members can see it."} From now on messages are encrypted on members' devices and the relay stores only ciphertext. Earlier messages stay as they were: stored in the clear. Search, link previews, feeds, webhooks and commands are off here.`);
@@ -100,7 +100,7 @@ export function channelChangeNotice(by: string, c: ChannelChange, wasPrivate: bo
 export interface DmView { id: string; topic: string; members: string[]; created_at: number; encrypted: boolean }
 export interface EmojiRecord { name: string; file_id: string; file_name: string; type: string; created_by: string | null; created_at: number }
 /** Custom emoji per workspace (CHAT_PLAN §3.5, decision C5). */
-export const MAX_EMOJI = 500;
+const MAX_EMOJI = 500;
 export interface InviteView { id: string; role: ChatRole; kind: MemberKind; max_uses: number | null; uses: number; expires: number | null; created_by: string | null; created_at: number; revoked: boolean; state: InviteState; credit_usd_micros: number }
 
 type RoomRow = { room: string; kind: "channel" | "dm"; name: string | null; private: number; public_read: number; description: string; topic_line: string; guidelines: string; created_by: string; created_at: number; archived: number; encrypted: number; key_reset_at: number | null; encryption_changed_at: number | null; encryption_changed_by: string | null };

@@ -13,4 +13,4 @@ import "./topic.ts";
 import "./webpush.ts";
 import "./fcm.ts";
 import "./apns.ts";
-export { senders, registerSender, PermanentError } from "./senders.ts";
+export { senders, PermanentError } from "./senders.ts";

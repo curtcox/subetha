@@ -26,7 +26,7 @@ export async function syncAccountTopics(env: Env, accountId: string, allow: Tran
 }
 
 /** Propagates the account's pricing tier to all of its topics' Durable Objects (PLAN §8, rule 7). */
-export async function syncAccountTier(env: Env, accountId: string, tier: string) {
+async function syncAccountTier(env: Env, accountId: string, tier: string) {
   const { results } = await env.DB.prepare("SELECT name FROM topics WHERE owner_account_id = ?").bind(accountId).all<{ name: string }>();
   for (const r of results) await topicStub(env, r.name).setTier(tier);
 }

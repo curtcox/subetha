@@ -34,8 +34,8 @@ import type { Env, Principal } from "./types.ts";
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
 type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
-export const REQ_DOMAIN = "subetha-req-v1\n";
-export const ENROLL_DOMAIN = "subetha-enroll-v1\n";
+const REQ_DOMAIN = "subetha-req-v1\n";
+const ENROLL_DOMAIN = "subetha-enroll-v1\n";
 const SKEW_S = 300;
 
 async function ed25519Verify(deviceId: string, sigB64: string, data: string): Promise<boolean> {

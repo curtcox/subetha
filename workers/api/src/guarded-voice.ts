@@ -47,14 +47,14 @@ const E164_RE = /^\+[1-9]\d{7,14}$/;
 const CATEGORY_RE = /^[a-z0-9][a-z0-9_./-]{0,63}$/;
 
 export const MAX_CONCURRENT_SESSIONS = 3;
-export const MAX_SESSIONS_PER_HOUR = 20;
-export const MIN_DURATION_S = 60;
-export const MAX_DURATION_S = 900; // 15-minute ceiling for max-duration prepaid holds
-export const DEFAULT_DURATION_S = 300;
-export const MIN_HOLD_TIMEOUT_S = 10;
-export const MAX_HOLD_TIMEOUT_S = 300;
-export const DEFAULT_HOLD_TIMEOUT_S = 60;
-export const WEBHOOK_REPLAY_TTL_MS = 24 * 3_600_000;
+const MAX_SESSIONS_PER_HOUR = 20;
+const MIN_DURATION_S = 60;
+const MAX_DURATION_S = 900; // 15-minute ceiling for max-duration prepaid holds
+const DEFAULT_DURATION_S = 300;
+const MIN_HOLD_TIMEOUT_S = 10;
+const MAX_HOLD_TIMEOUT_S = 300;
+const DEFAULT_HOLD_TIMEOUT_S = 60;
+const WEBHOOK_REPLAY_TTL_MS = 24 * 3_600_000;
 
 export type SessionState = "created" | "announcing" | "consent_pending" | "screening" | "holding" | "joined" | "ended";
 export type EndReason =
@@ -338,7 +338,7 @@ async function settleSessionHold(env: Env, session: GuardedVoiceSessionRow, bill
  * - Settles or releases the prepaid reservation (capped at reserved_micros)
  * - Records event & publishes a thin alert to the session's topic
  */
-export async function finalizeSession(
+async function finalizeSession(
   env: Env,
   session: GuardedVoiceSessionRow,
   reason: EndReason,
@@ -399,7 +399,7 @@ export async function finalizeSession(
 }
 
 /** Terminate every active session using a revoked or deleted credential. */
-export async function terminateSessionsForCredential(env: Env, credId: string, reason: "credential_revoked" | "cancelled"): Promise<number> {
+async function terminateSessionsForCredential(env: Env, credId: string, reason: "credential_revoked" | "cancelled"): Promise<number> {
   const { results } = await env.DB.prepare("SELECT * FROM guarded_voice_sessions WHERE credential_id = ? AND state != 'ended'")
     .bind(credId).all<GuardedVoiceSessionRow>();
   for (const s of results) await finalizeSession(env, s, reason, "system", { detail: { credential_id: credId } });
@@ -414,7 +414,7 @@ setCredDropHook(terminateSessionsForCredential);
  * - Max duration / prepaid budget cap (`max_ends_at` elapsed) → `budget_exhausted`
  * - DBA credential revoked or expired → `credential_revoked`
  */
-export async function enforceSessionLimits(env: Env, session: GuardedVoiceSessionRow, now = Date.now()): Promise<GuardedVoiceSessionRow> {
+async function enforceSessionLimits(env: Env, session: GuardedVoiceSessionRow, now = Date.now()): Promise<GuardedVoiceSessionRow> {
   if (session.state === "ended") return session;
   if (session.state === "holding" && session.hold_expires_at !== null && now >= session.hold_expires_at) {
     return finalizeSession(env, session, "hold_timeout", "system");

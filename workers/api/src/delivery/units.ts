@@ -49,5 +49,5 @@ export function voiceMinutes(_text: string): number {
   return CALL_TIME_LIMIT_S / 60;
 }
 
-export const SMS_MAX_CHARS = 459; // 3 GSM segments
+const SMS_MAX_CHARS = 459; // 3 GSM segments
 export const smsBody = (m: Parameters<typeof renderText>[0]) => renderText(m, SMS_MAX_CHARS);

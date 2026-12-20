@@ -8,9 +8,9 @@
 //   stored third-party audio.
 import { ApiError } from "./errors.ts";
 
-export const DEFAULT_JURISDICTION = "US-ALL-PARTY";
+const DEFAULT_JURISDICTION = "US-ALL-PARTY";
 
-export const JURISDICTIONS: Readonly<Record<string, { label: string; allPartyConsent: true }>> = Object.freeze({
+const JURISDICTIONS: Readonly<Record<string, { label: string; allPartyConsent: true }>> = Object.freeze({
   "US-ALL-PARTY": { label: "United States (all-party consent default)", allPartyConsent: true },
   "US-ONE-PARTY": { label: "United States (all-party disclosure enforced)", allPartyConsent: true },
   "US-CA": { label: "California (all-party consent)", allPartyConsent: true },
@@ -41,7 +41,7 @@ export function validateJurisdiction(raw: unknown): string {
   return j;
 }
 
-export function defaultAnnouncement(jurisdiction: string): string {
+function defaultAnnouncement(jurisdiction: string): string {
   const region = JURISDICTIONS[jurisdiction]?.label ?? jurisdiction;
   return `This call is routed through a SubEtha guarded-line bridge under ${region} disclosure rules. Automated safety screening may assist once all parties consent. No covert recording, voiceprints, or stored audio are kept. Press 1 to consent and continue, or hang up to decline.`;
 }

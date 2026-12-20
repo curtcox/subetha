@@ -30,13 +30,13 @@ export const LEVELS = ["follow", "mute", "ignore"] as const;
 export type Level = (typeof LEVELS)[number];
 
 /** Why a member is notified, strongest first; a message notifies each member once, for the strongest. */
-export const REASONS = ["dm", "mention", "channel", "thread"] as const;
+const REASONS = ["dm", "mention", "channel", "thread"] as const;
 export type Reason = (typeof REASONS)[number] | "reminder" | "scheduled" | "reaction";
 /** Mentions, DMs and reminders are priority 4 (high), so inbox subscriptions can escalate them on their own. */
 export const REASON_PRIORITY: Record<Reason, number> = { dm: 4, mention: 4, reminder: 4, channel: 3, thread: 3, scheduled: 3, reaction: 2 };
 
 /** Notifications and activity older than the rooms' retention are pruned. */
-export const ATTENTION_KEEP_S = 30 * 86400;
+const ATTENTION_KEEP_S = 30 * 86400;
 export const MAX_REMINDERS = 200;
 export const MAX_SCHEDULED = 100;
 export const MAX_SAVED_LATER = 500;
@@ -73,7 +73,7 @@ export function setFollow(sql: SqlStorage, room: string, root: string, account: 
     room, root, account, on ? "follow" : "unfollow", Math.floor(Date.now() / 1000));
 }
 
-export function threadFollowers(sql: SqlStorage, room: string, root: string): string[] {
+function threadFollowers(sql: SqlStorage, room: string, root: string): string[] {
   return sql.exec<{ account: string }>("SELECT account FROM thread_follows WHERE room = ? AND root = ? AND state != 'unfollow'", room, root).toArray().map((r) => r.account);
 }
 

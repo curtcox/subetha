@@ -135,7 +135,7 @@ export function publicEndpoint(e: EndpointRecord) {
   };
 }
 
-export async function loadDestPrices(env: Env): Promise<DestinationPrices | null> {
+async function loadDestPrices(env: Env): Promise<DestinationPrices | null> {
   return env.CACHE.get<DestinationPrices>(DEST_PRICES_KEY, "json");
 }
 

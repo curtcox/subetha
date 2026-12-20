@@ -9,10 +9,10 @@ import { rpcError } from "../errors.ts";
 import { archivedRow, messageView, row, type ArchivedRow, type ChatRow } from "./topic-chat.ts";
 
 /** Messages and bytes per segment (whichever comes first). */
-export const SEGMENT_MAX_MESSAGES = 500;
-export const SEGMENT_MAX_BYTES = 512 * 1024;
+const SEGMENT_MAX_MESSAGES = 500;
+const SEGMENT_MAX_BYTES = 512 * 1024;
 /** Messages one archive pass looks at; the alarm runs another pass if more are due. */
-export const ARCHIVE_BATCH = 2000;
+const ARCHIVE_BATCH = 2000;
 /** Archived attachments don't expire (D1 files.expires). */
 export const FILE_FOREVER = 253402300799;
 /** Parsed segments each room keeps in memory. */
@@ -21,7 +21,7 @@ const ARCHIVABLE = new Set(["post", "reply", "system"]);
 /** Ids per D1 statement (D1 binds at most 100 parameters). */
 const D1_IDS = 90;
 
-export const segmentKey = (topic: string, seg: number) => `chat-archive/${encodeURIComponent(topic)}/${seg}.ndjson`;
+const segmentKey = (topic: string, seg: number) => `chat-archive/${encodeURIComponent(topic)}/${seg}.ndjson`;
 
 type View = ChatMessageView & { seq: number };
 

@@ -20,7 +20,7 @@ import { Hono, type Context } from "hono";
 import { canonicalize, COVERED_REQUEST_HEADERS, isTopic, validateEnvelope, ulid, type Envelope, type Json } from "@subetha/sdk/protocol";
 import { actionPriceMicros, tierFor } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
-import { accountQueries, accountTier, accountTransportsOf, audit, autoCreateOwnerFor, createAccount, flushAccountTopicLeases, getAccount, invalidateAccount, recomputeAccountTopups12mo, recordTopic, syncAccountPaused, syncAccountTier, syncAccountTopics, validateHandle, validatePolicy } from "./accounts.ts";
+import { accountQueries, accountTier, accountTransportsOf, audit, autoCreateOwnerFor, createAccount, flushAccountTopicLeases, getAccount, invalidateAccount, recomputeAccountTopups12mo, recordTopic, syncAccountPaused, syncAccountTopics, validateHandle, validatePolicy } from "./accounts.ts";
 import { actorOf, authenticate, callerOf, invalidateToken, isPublishableScope, newTokenSecret, requireAccount, requireAdmin, requireTopics, scopeAllows, validateScopes, validateTransports } from "./auth.ts";
 import { EMAIL_RE } from "./delivery/email.ts";
 import { sha256Hex, timingSafeEqual } from "./crypto.ts";
@@ -33,7 +33,7 @@ import "./clerk.ts";
 import { getSignInProvider } from "./signin-provider.ts";
 import { devFund, payerOf, topupUrl } from "./tally.ts";
 import type { Env, Principal, TopicMeta, TopicPolicy } from "./types.ts";
-import { registerControlRoutes, syncAccountEndpoints, syncTopicSubscriptions } from "./control.ts";
+import { registerControlRoutes, syncAccountEndpoints } from "./control.ts";
 import { registerIngestRoutes } from "./ingest.ts";
 import { DEST_PRICES_KEY, INTL_COUNTRIES, parseCountries, type DestinationPrices } from "./delivery/destinations.ts";
 import { mcpInternalSecret, mcpChallenge, registerMcp, takeMcpPrincipal } from "./mcp.ts";
@@ -43,7 +43,7 @@ import { meterApiRequest, registerKeyRoutes } from "./keys.ts";
 import { carriedMessage } from "./device-message.ts";
 import { parseTraceContext } from "./trace-context.ts";
 import { DEVICE_POLICY_FIELDS, registerDbaRoutes, requireDbaGrant } from "./dba.ts";
-import { registerSiteEventRoutes, stageSiteEvent } from "./site-event-producer.ts";
+import { registerSiteEventRoutes } from "./site-event-producer.ts";
 import { registerLeakedKeyRoutes } from "./leaked-keys.ts";
 import { registerTransformRoutes } from "./transforms.ts";
 import { nameOwner, registerNameRoutes } from "./names.ts";
@@ -60,7 +60,7 @@ import { registerExportRoutes } from "./export.ts";
 import { ledgerRef, skuOf } from "./ledger-refs.ts";
 import { leasePublishes, USAGE_LABELS } from "./usage.ts";
 import { streamTopics, type StreamFormat } from "./stream.ts";
-import { CIRCUIT_KEY, RELAY_CIRCUIT_KEY, checkRelayCircuit, checkTelephonyCircuit, clearRelayCircuit, tripAccountTelephonyCircuit, tripRelayCircuit } from "./cron.ts";
+import { CIRCUIT_KEY, RELAY_CIRCUIT_KEY, checkRelayCircuit, checkTelephonyCircuit, clearRelayCircuit, tripRelayCircuit } from "./cron.ts";
 import { emitMetric } from "./telemetry.ts";
 import { siteEventJwksResponse } from "./site-events.ts";
 
@@ -95,13 +95,13 @@ app.onError((err, c) => {
  * devicebasedauth.org frame), device request signatures, and every content or routing header the
  * relay reads (the same set a device signature must cover).
  */
-export const CORS_ALLOW_HEADERS = [...new Set([
+const CORS_ALLOW_HEADERS = [...new Set([
   "authorization", "dpop", "dba-confirmation", "accept", "last-event-id", "if-none-match",
   "x-device-id", "x-device-time", "x-device-nonce", "x-device-signature", "x-device-signed-headers",
   ...COVERED_REQUEST_HEADERS,
 ])].join(", ");
 /** Response headers cross-origin pages (and the devicebasedauth.org frame) may read. */
-export const CORS_EXPOSE_HEADERS = "X-Cost-Microdollars, X-Balance-Microdollars, x-cost-micros, x-message-id, x-duplicate, retry-after, dpop-nonce, www-authenticate";
+const CORS_EXPOSE_HEADERS = "X-Cost-Microdollars, X-Balance-Microdollars, x-cost-micros, x-message-id, x-duplicate, retry-after, dpop-nonce, www-authenticate";
 
 app.use("*", async (c, next) => {
   // CORS: the API is used from web pages with publishable tokens and through the
@@ -565,19 +565,6 @@ app.get("/v1/audit", async (c) => {
   });
   return c.json({ entries, next_before: entries.length === limit ? entries[entries.length - 1]!.id : null });
 });
-
-function assertSafeRedirectUrl(raw: string | undefined, name: string): string | undefined {
-  if (raw === undefined) return undefined;
-  let u: URL;
-  try {
-    u = new URL(raw);
-  } catch {
-    throw new ApiError("bad_request", `${name} must be a valid URL`);
-  }
-  const isLocal = u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1");
-  if (u.protocol !== "https:" && !isLocal) throw new ApiError("bad_request", `${name} must use https://`);
-  return u.toString();
-}
 
 // ---------------- billing ----------------
 // Money moved to tally (tally.devicebasedauth.org): the linked devicebasedauth.org identity adds
@@ -1159,5 +1146,4 @@ app.all("*", async (c) => {
   throw new ApiError("bad_request", `unsupported method ${method}`);
 });
 
-export { actorOf };
 export type { Envelope };

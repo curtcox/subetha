@@ -10,9 +10,9 @@ import { chatMessage } from "./topic-chat.ts";
 export const SEARCH_OUTBOX_SCHEMA = `CREATE TABLE IF NOT EXISTS chat_search_outbox (n INTEGER PRIMARY KEY AUTOINCREMENT, op TEXT NOT NULL, id TEXT NOT NULL, doc TEXT);`;
 export const SEARCH_TABLES = ["chat_search_outbox"];
 /** Outbox rows sent per SearchDO call. */
-export const SEARCH_FLUSH_BATCH = 500;
+const SEARCH_FLUSH_BATCH = 500;
 /** Characters of a message the index keeps. */
-export const SEARCH_TEXT_MAX = 8000;
+const SEARCH_TEXT_MAX = 8000;
 
 export const SEARCH_FLAG_LINK = 1;
 export const SEARCH_FLAG_FILE = 2;
@@ -50,7 +50,7 @@ const KIND_BY_EXT: Record<string, number> = {
 };
 
 /** An attachment's kind flag: from its media type, else from its name's extension. */
-export function attachmentKind(a: { type?: unknown; name?: unknown }): number {
+function attachmentKind(a: { type?: unknown; name?: unknown }): number {
   const type = typeof a.type === "string" ? a.type.toLowerCase().split(";")[0]!.trim() : "";
   if (type.startsWith("image/")) return SEARCH_FLAG_IMAGE;
   if (type.startsWith("video/")) return SEARCH_FLAG_VIDEO;

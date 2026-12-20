@@ -138,7 +138,7 @@ export async function dbaLeakedKeys(env: Env, jws: string): Promise<LeakedKeysPa
 }
 
 /** True when the request presents a DBA credential (scheme DBA, or a Bearer DBA access token). */
-export function hasDbaCredential(req: Request): boolean {
+function hasDbaCredential(req: Request): boolean {
   const h = req.headers.get("authorization");
   if (!h) return false;
   const [scheme, value] = h.split(/\s+/, 2);
@@ -389,7 +389,7 @@ export async function finishDbaOidc(env: Env, callback: OidcCallback, saved: { n
 }
 
 /** The JWT type of devicebasedauth.org's link checks (GET /v1/dba/link-status). */
-export const LINK_CHECK_TYP = "dba-link-check+jwt";
+const LINK_CHECK_TYP = "dba-link-check+jwt";
 /** How long a link check may live, in seconds (DBA mints them for 60 s). */
 const LINK_CHECK_MAX_S = 120;
 
@@ -400,7 +400,7 @@ const LINK_CHECK_MAX_S = 120;
  * issuer signs (typ dba-link-check+jwt, svc "link-check", aud subetha.us, acct the DBA account):
  * no one else can learn which DBA accounts are linked here, and the answer is only the boolean.
  */
-export async function dbaLinkStatus(env: Env, req: Request): Promise<{ site: string; linked: boolean }> {
+async function dbaLinkStatus(env: Env, req: Request): Promise<{ site: string; linked: boolean }> {
   const m = /^Bearer\s+(\S+)$/i.exec(req.headers.get("authorization") ?? "");
   if (!m) throw new ApiError("unauthorized", "a devicebasedauth.org link check is required (Authorization: Bearer <dba-link-check+jwt>)");
   const verifier = siteAuth(env).verifier;

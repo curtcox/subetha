@@ -25,7 +25,7 @@ type App = Hono<{ Bindings: Env; Variables: { principal: Principal } }>;
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
 const topicProp = { type: "string", description: "Topic name: @handle/name or t_<26 base32 chars>" };
-export const TOOLS = [
+const TOOLS = [
   {
     name: "publish",
     title: "Publish",
@@ -131,7 +131,7 @@ export function toolCatalog() {
  * whose _meta holds this key is answered with the publish quote (X-Dry-Run) and nothing is sent.
  * Only tools marked dryRun (publish) honour it; the catalog says so, and other tools refuse it.
  */
-export const DRY_RUN_META = "org.devicebasedauth/dry_run";
+const DRY_RUN_META = "org.devicebasedauth/dry_run";
 
 type Args = Record<string, unknown>;
 export type Call = (path: string, init?: RequestInit) => Promise<Response>;
@@ -290,7 +290,7 @@ export function inProcess(app: App, c: Context<{ Bindings: Env; Variables: { pri
 }
 
 /** Feature gate for RFC 6750 `insufficient_scope` HTTP 403 step-up on `tools/call` (MCP_PLAN.md item 3). */
-export const isMcpStepUpEnabled = (env: Pick<Env, "MCP_STEP_UP_ENABLED">): boolean => env.MCP_STEP_UP_ENABLED === "true";
+const isMcpStepUpEnabled = (env: Pick<Env, "MCP_STEP_UP_ENABLED">): boolean => env.MCP_STEP_UP_ENABLED === "true";
 
 /** OAuth scopes offered by DBA for `/mcp` connectors (matches connector.ts `connectorScopes`). */
 const STEP_UP_SCOPES = new Set(["subetha:publish", "subetha:subscribe", "subetha:notify", "subetha:account:read"]);
@@ -301,7 +301,7 @@ export function mcpChallenge(origin: string, error?: string, scope?: string): st
 }
 
 /** What GET /mcp says: how to connect, where the docs are, and the tools on offer. */
-export function mcpHint(origin: string, env: Env) {
+function mcpHint(origin: string, env: Env) {
   const docs = env.BASE_URL.replace(/\/+$/, "");
   return {
     name: "subetha",
@@ -402,11 +402,11 @@ export function registerMcp(app: App) {
 }
 
 /** The registry name /mcp is listed under (server.json at the repository root carries the same). */
-export const MCP_SERVER_NAME = "io.github.curtcox/subetha";
-export const MCP_SERVER_DESCRIPTION = "Publish to and receive from SubEtha topics, and read and post in SubEtha Chat workspaces.";
+const MCP_SERVER_NAME = "io.github.curtcox/subetha";
+const MCP_SERVER_DESCRIPTION = "Publish to and receive from SubEtha topics, and read and post in SubEtha Chat workspaces.";
 
 /** The server card (experimental-ext-server-card v1): who this server is and where to connect. */
-export function serverCard(env: Env, requestOrigin: string) {
+function serverCard(env: Env, requestOrigin: string) {
   const origin = env.BASE_URL || requestOrigin;
   return {
     $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
@@ -482,7 +482,7 @@ function resultLinks(name: string, args: Args, data: unknown): Record<string, un
  * Publishes quoted above this (micro-dollars) ask the person first, unless the call says
  * confirm: false. The account's mcp_confirm_above_micros (PATCH /v1/account) overrides it.
  */
-export const CONFIRM_ABOVE_MICROS = 50_000;
+const CONFIRM_ABOVE_MICROS = 50_000;
 
 /** Who is calling: the requestState binding key, and the account whose settings apply. */
 export interface McpCaller { key: string; accountId: string | null }
@@ -601,7 +601,7 @@ const canonicalJson = (v: unknown): string => Array.isArray(v) ? `[${v.map(canon
  * The hosted MCP server for one request (its caller's credentials in `call`), on the shared
  * protocol layer (@subetha/sdk/mcp). `blocked`: a connector that can't be served yet.
  */
-export function mcpDefinition(
+function mcpDefinition(
   env: Env,
   call: Call,
   blocked: { message: string; body: Record<string, unknown> } | null,

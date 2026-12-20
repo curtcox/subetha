@@ -11,7 +11,7 @@
 //   with its `validationCode` once the secret checks out.
 import { timingSafeEqual } from "./crypto.ts";
 
-export const AZURE_SECRET_HEADER = "x-ingest-secret";
+const AZURE_SECRET_HEADER = "x-ingest-secret";
 /** Most events one delivery may carry; set the subscription's "max events per batch" at or below it. */
 export const AZURE_MAX_EVENTS = 100;
 const VALIDATION = "Microsoft.EventGrid.SubscriptionValidationEvent";

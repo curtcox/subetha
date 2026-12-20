@@ -9,7 +9,7 @@ export const COMMANDS_SCHEMA = `CREATE TABLE IF NOT EXISTS commands (name TEXT P
   handler TEXT NOT NULL, url TEXT, tool TEXT, token TEXT, secret TEXT NOT NULL, bot TEXT NOT NULL, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);`;
 export const MAX_COMMANDS = 100;
 
-export const HANDLER_TYPES = ["topic", "webhook", "mcp"] as const;
+const HANDLER_TYPES = ["topic", "webhook", "mcp"] as const;
 export type HandlerType = (typeof HANDLER_TYPES)[number];
 /** The mechanism each kind of handler needs where the command runs (spec/chat.md §6). */
 export const HANDLER_MECHANISM: Record<HandlerType, string> = { topic: "user_commands", webhook: "webhook_commands", mcp: "mcp_commands" };

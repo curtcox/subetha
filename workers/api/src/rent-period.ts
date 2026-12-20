@@ -9,7 +9,7 @@ export const DAY_MS = 86_400_000;
 /** Default minimum rent bill (µ$) per hold/settle cycle (TASKS.md ^rent-billing-ledger-writes). */
 export const DEFAULT_RENT_MIN_BILL_MICROS = 100;
 /** Upper bound on an extended rent period (days). */
-export const MAX_RENT_PERIOD_DAYS = 365;
+const MAX_RENT_PERIOD_DAYS = 365;
 
 /** Days per bill: 7 unless RENT_PERIOD_DAYS (an integer 1–31) says otherwise. */
 export function rentPeriodDays(env: Pick<Env, "RENT_PERIOD_DAYS">): number {

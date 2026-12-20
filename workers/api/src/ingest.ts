@@ -33,7 +33,7 @@ import { newWebhookSecret, verifyStandardWebhook } from "./vendor/devicebasedaut
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
 type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
-export const INGEST_PROVIDERS = ["standard", "anthropic", "openai", "github", "azure", "google"] as const;
+const INGEST_PROVIDERS = ["standard", "anthropic", "openai", "github", "azure", "google"] as const;
 type Provider = (typeof INGEST_PROVIDERS)[number];
 const MAX_BODY = 256 * 1024;
 const MAX_SOURCES = 50;
@@ -87,7 +87,7 @@ async function verify(provider: Provider, secrets: string[], headers: Headers, b
 const str = (v: unknown, n = 120) => (typeof v === "string" ? v.slice(0, n) : typeof v === "number" ? String(v) : undefined);
 
 /** The thin event: what happened and to what, by id; the receiver fetches more if it needs it. */
-export function thinEvent(provider: Provider, headers: Headers, payload: Record<string, unknown>): { type: string; fields: Record<string, string> } {
+function thinEvent(provider: Provider, headers: Headers, payload: Record<string, unknown>): { type: string; fields: Record<string, string> } {
   const fields: Record<string, string> = {};
   const put = (k: string, v: unknown) => { const s = str(v); if (s !== undefined) fields[k] = s; };
   if (provider === "github") {

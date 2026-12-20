@@ -11,7 +11,7 @@
 import { createMeter, localMeter, type Meter, type MeterStorage, type Refusal } from "./vendor/tally/index.js";
 import type { Env } from "./types.ts";
 
-export const SERVICE = "subetha";
+const SERVICE = "subetha";
 const DEFAULT_ORIGIN = "https://tally.devicebasedauth.org";
 
 type Send = (request: Request) => Promise<Response>;

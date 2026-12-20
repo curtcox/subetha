@@ -6,7 +6,7 @@ import { httpFailure, loadEndpoint, PermanentError, registerSender, renderText }
 import { CALL_TIME_LIMIT_S, MMS_MAX_BYTES, MMS_MAX_CHARS, MMS_SKU, mmsMedia, smsBody, smsSegments } from "./units.ts";
 import { phoneCountry } from "./destinations.ts";
 
-export { CALL_TIME_LIMIT_S, MMS_SKU, mmsMedia, SMS_MAX_CHARS, smsBody, smsSegments, voiceMinutes } from "./units.ts";
+export { mmsMedia, smsBody, smsSegments, voiceMinutes } from "./units.ts";
 
 
 function twilioAuth(env: Env) {
@@ -17,7 +17,7 @@ function twilioAuth(env: Env) {
 }
 
 /** Ensures a Twilio WhatsApp address has the `whatsapp:` prefix. */
-export const normalizeWhatsApp = (addr: string) => (addr.toLowerCase().startsWith("whatsapp:") ? `whatsapp:${addr.slice(9)}` : `whatsapp:${addr}`);
+const normalizeWhatsApp = (addr: string) => (addr.toLowerCase().startsWith("whatsapp:") ? `whatsapp:${addr.slice(9)}` : `whatsapp:${addr}`);
 
 /** Sends a WhatsApp message (text, or text + image when `mediaUrl` is given) via Twilio. */
 export async function sendWhatsApp(env: Env, to: string, body: string, mediaUrl?: string): Promise<{ sid: string }> {

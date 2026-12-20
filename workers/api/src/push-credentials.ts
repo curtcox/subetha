@@ -53,7 +53,7 @@ import { ledgerRef } from "./ledger-refs.ts";
 const LINK_ID = /^lnk_[0-9A-Z]{16}$/;
 
 /** The DBA access a keyless FCM credential asks for: one link's tokens, within a monthly limit. */
-export function linkAccess(link: string, budget: number, days: number): Access {
+function linkAccess(link: string, budget: number, days: number): Access {
   return { audience: "devicebasedauth.org", action: "dba:links:token", resource: link, budget_usd_per_month: budget, lifetime_seconds: days * 86400 };
 }
 

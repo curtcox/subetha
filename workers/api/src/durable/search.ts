@@ -72,7 +72,7 @@ function rowidOf(id: string): number {
 }
 
 /** Turns FTS5 snippet markers into plain text and [start, end) ranges. */
-export function marksOf(s: string): { snippet: string; marks: [number, number][] } {
+function marksOf(s: string): { snippet: string; marks: [number, number][] } {
   let out = "";
   const marks: [number, number][] = [];
   let open = -1;

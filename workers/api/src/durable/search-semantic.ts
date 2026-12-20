@@ -11,7 +11,7 @@ export const MAX_VECTORS = 20_000;
 export const EMBED_BATCH = 50;
 export const EMBED_CALLS = 10;
 /** Characters of a message (and of a query) the model reads: what the prices allow for. */
-export const EMBED_CHARS = 2000;
+const EMBED_CHARS = 2000;
 /** How long to wait after a call fails or the owner can't pay. */
 export const EMBED_RETRY_MS = 3_600_000;
 

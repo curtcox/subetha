@@ -5,14 +5,13 @@
 // negotiate HTTP/2 with api.push.apple.com. Operators run gateways/apns-relay (HTTP/1.1 in,
 // HTTP/2 out) and set APNS_ENDPOINT to it, with APNS_RELAY_SECRET sent as x-relay-secret; or
 // deliver to iOS through FCM instead (fcm.ts), which talks to APNs on our behalf.
-import type { Env } from "../types.ts";
 import { resolvePushCredential, type ApnsCredentialConfig } from "../push-credentials.ts";
 import { alertText, pemToDer, requireOwnerDevice, retireEndpoint, signJwt, trimEnvelope } from "./push.ts";
 import { httpFailure, loadEndpoint, PermanentError, registerSender } from "./senders.ts";
 
-export const APNS_DEFAULT_ENDPOINT = "https://api.push.apple.com";
-export const APNS_SANDBOX_DEFAULT_ENDPOINT = "https://api.sandbox.push.apple.com";
-export const APNS_MAX_PAYLOAD = 4096;
+const APNS_DEFAULT_ENDPOINT = "https://api.push.apple.com";
+const APNS_SANDBOX_DEFAULT_ENDPOINT = "https://api.sandbox.push.apple.com";
+const APNS_MAX_PAYLOAD = 4096;
 const TOKEN_TTL_S = 50 * 60; // Apple rejects tokens older than 60 min and throttles refreshes under 20 min
 
 const tokenCache = new Map<string, { jwt: string; iat: number }>();
@@ -22,7 +21,7 @@ export function clearApnsTokenCache() {
   tokenCache.clear();
 }
 
-export async function apnsProviderTokenFor(creds: ApnsCredentialConfig, cacheScope = "env", now = Math.floor(Date.now() / 1000)): Promise<string> {
+async function apnsProviderTokenFor(creds: ApnsCredentialConfig, cacheScope = "env", now = Math.floor(Date.now() / 1000)): Promise<string> {
   const cacheKey = `${cacheScope}:${creds.team_id}:${creds.key_id}`;
   const hit = tokenCache.get(cacheKey);
   if (hit && now - hit.iat < TOKEN_TTL_S) return hit.jwt;
@@ -32,12 +31,7 @@ export async function apnsProviderTokenFor(creds: ApnsCredentialConfig, cacheSco
   return jwt;
 }
 
-export async function apnsProviderToken(env: Env, now = Math.floor(Date.now() / 1000)): Promise<string> {
-  if (!env.APNS_KEY_P8 || !env.APNS_KEY_ID || !env.APNS_TEAM_ID || !env.APNS_TOPIC) throw new PermanentError("APNs is not configured");
-  return apnsProviderTokenFor({ key_p8: env.APNS_KEY_P8, key_id: env.APNS_KEY_ID, team_id: env.APNS_TEAM_ID, topic: env.APNS_TOPIC }, "env", now);
-}
-
-export function apnsPayload(m: Parameters<typeof alertText>[0]): string {
+function apnsPayload(m: Parameters<typeof alertText>[0]): string {
   const high = (m.priority ?? 3) >= 4;
   const aps = { alert: alertText(m), sound: high ? "default" : undefined };
   const overhead = JSON.stringify({ aps, subetha: {} }).length + 64;

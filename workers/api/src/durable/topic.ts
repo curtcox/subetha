@@ -18,7 +18,7 @@ import { accountStub } from "./account.ts";
 import { chatWho } from "../member.ts";
 import { DEFAULT_DEAD_LETTER_PER_HOUR, MAX_DRY_RUN_FORWARDS, MAX_FORWARD_DEPTH, type DeadLetterReason, type PlannedDelivery } from "../model.ts";
 import { emitMetric, estimatedCostMicros } from "../telemetry.ts";
-import { applyChatEvent, archivedRow, CHAT_SCHEMA, CHAT_TABLES, chatMessage, CONTENT_KINDS, DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT, prepareChatEvent, type ChatRow } from "./topic-chat.ts";
+import { applyChatEvent, archivedRow, CHAT_SCHEMA, CHAT_TABLES, chatMessage, CONTENT_KINDS, DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT, prepareChatEvent } from "./topic-chat.ts";
 import { exportPage, RoomArchive, roomHistory, roomMessage } from "./topic-archive.ts";
 import { ackSearch, pendingSearch, queueChatSearchChange, queueSearchDel, reindexChatSearch, SEARCH_INDEX_VERSION, SEARCH_OUTBOX_SCHEMA, SEARCH_TABLES, searchBatch } from "./topic-search.ts";
 import { searchStub } from "./search.ts";
@@ -143,7 +143,7 @@ const leaseMeta = (l: Lease, topic: string) => `${l.pub ? `pub=${l.pub} n=${l.n 
 const today = () => new Date().toISOString().slice(0, 10);
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 
-export function matchesFilter(m: Envelope, f: SubscriptionFilter): boolean {
+function matchesFilter(m: Envelope, f: SubscriptionFilter): boolean {
   if (f.priority?.length && !f.priority.includes(m.priority ?? 3)) return false;
   return tagsMatch(f, m.tags);
 }

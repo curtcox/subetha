@@ -6,7 +6,7 @@ import type { Envelope } from "@subetha/sdk/protocol";
 import { rpcError } from "../errors.ts";
 import type { Caller } from "../types.ts";
 import { chatWho, topicWorkspace } from "../member.ts";
-import type { ChatAccess, ChatHistoryParams, ChatMessageView } from "../chat/types.ts";
+import type { ChatAccess, ChatMessageView } from "../chat/types.ts";
 import { layersOf, mediaMechanisms, mentionMechanisms, requireMechanism } from "../chat/policy.ts";
 import type { LayerPolicy } from "@subetha/sdk/chat";
 
@@ -41,10 +41,10 @@ export function archivedRow(sql: SqlStorage, id: string | undefined): ArchivedRo
 const CHANGE_WORDS: Record<string, string> = { edit: "edited", react: "reacted to", unreact: "reacted to", pin: "pinned", unpin: "unpinned" };
 
 /** A command takes responses for this long after it's run, and at most this many (spec/chat.md §3.5). */
-export const RESPONSE_WINDOW_S = 30 * 60;
-export const MAX_RESPONSES = 5;
+const RESPONSE_WINDOW_S = 30 * 60;
+const MAX_RESPONSES = 5;
 /** Distinct emoji one message can carry (CHAT_PLAN.md §10: reactions are the hottest event). */
-export const MAX_REACTION_EMOJI = 50;
+const MAX_REACTION_EMOJI = 50;
 export const DEFAULT_HISTORY_LIMIT = 50;
 export const MAX_HISTORY_LIMIT = 100;
 /** Kinds that carry content and may escalate to paid transports; the rest are delivered live only. */

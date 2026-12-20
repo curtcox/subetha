@@ -12,7 +12,7 @@ async function hmac(key: Uint8Array, data: string): Promise<Uint8Array> {
 }
 
 /** AWS Signature V4 for a JSON POST. */
-export async function sigv4(opts: { method: string; url: string; body: string; region: string; service: string; accessKeyId: string; secretAccessKey: string; now?: Date }): Promise<Record<string, string>> {
+async function sigv4(opts: { method: string; url: string; body: string; region: string; service: string; accessKeyId: string; secretAccessKey: string; now?: Date }): Promise<Record<string, string>> {
   const u = new URL(opts.url);
   const now = opts.now ?? new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");

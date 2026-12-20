@@ -12,7 +12,7 @@ const AUDIENCE = { audience: ["user", "assistant"] };
 export const topicUri = (topic: string) => `${TOPIC_SCHEME}${topic.replace(/^@/, "")}`;
 
 /** The topic a subetha-topic:// URI names, or null. */
-export function topicOfUri(uri: string): string | null {
+function topicOfUri(uri: string): string | null {
   if (!uri.startsWith(TOPIC_SCHEME)) return null;
   const rest = uri.slice(TOPIC_SCHEME.length);
   const topic = rest.includes("/") ? `@${rest}` : rest;

@@ -25,9 +25,9 @@ type Vars = { Bindings: Env; Variables: { principal: Principal } };
 type C = Context<Vars>;
 
 /** Push endpoints one DBA device may own at once (a browser profile normally needs one). */
-export const MAX_DEVICE_ENDPOINTS = 5;
+const MAX_DEVICE_ENDPOINTS = 5;
 /** Topics one endpoint registration may name. */
-export const MAX_NOTIFY_TOPICS = 32;
+const MAX_NOTIFY_TOPICS = 32;
 
 export type DbaDevicePrincipal = Extract<Principal, { kind: "device" }> & { dba: DbaGrant };
 
@@ -39,7 +39,7 @@ export function dbaDevicePrincipal(p: Principal): DbaDevicePrincipal | null {
 const dryRun = (c: C) => ["1", "true", "yes"].includes((c.req.header("x-dry-run") ?? c.req.query("dry_run") ?? "").toLowerCase());
 
 /** Endpoint kinds a device may own. */
-export const DEVICE_PUSH_KINDS = ["webpush", "apns", "fcm"] as const;
+const DEVICE_PUSH_KINDS = ["webpush", "apns", "fcm"] as const;
 type DevicePushKind = (typeof DEVICE_PUSH_KINDS)[number];
 
 /** What a device-owned push endpoint costs the account: each delivery, and rent while it exists. */

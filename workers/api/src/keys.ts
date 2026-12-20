@@ -16,8 +16,8 @@ type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
 const actor = (p: Principal) => (p.kind === "token" ? `token:${p.tokenId}` : p.kind === "user" ? `user:${p.clerkId}` : p.kind);
 
-export const MAX_KEYS_PER_REQUEST = 100;
-export const MAX_KEYS_PER_TOPIC = 1000;
+const MAX_KEYS_PER_REQUEST = 100;
+const MAX_KEYS_PER_TOPIC = 1000;
 
 /**
  * What a metered call costs. The chat_* three are for calls that change a workspace, by how many

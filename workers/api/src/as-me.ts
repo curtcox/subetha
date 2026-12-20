@@ -49,7 +49,7 @@ interface Mode {
 }
 
 /** Each mode: its vendor, the one action and resource the credential is for, and the proxied path. */
-export const AS_ME_MODES: Record<string, Mode> = {
+const AS_ME_MODES: Record<string, Mode> = {
   teams: { vendor: "microsoft", audience: "graph.microsoft.com", action: "ms:teams:send", fields: ["team", "channel"], resource: (t) => `channel:${t.team}/${t.channel}`, path: (t) => `teams/${t.team}/channels/${t.channel}/messages` },
   google_chat: { vendor: "google", audience: "googleapis.com", action: "google:chat:send", fields: ["space"], resource: (t) => `space:${t.space}`, path: (t) => `chat/v1/spaces/${t.space}/messages` },
   github_comment: { vendor: "github", audience: "github.com", action: "github:issues:write", fields: ["repository_id", "issue"], resource: (t) => `repo:${t.repository_id}`, path: (t) => `repositories/${t.repository_id}/issues/${t.issue}/comments` },
@@ -67,7 +67,7 @@ const SPACE_ID = /^[A-Za-z0-9_-]{4,64}$/;
 const bad = (message: string) => new ApiError("bad_request", message);
 
 /** Check a setup request; unknown members are refused. */
-export function validateAsMe(value: unknown, format: "as_me" | "app" = "as_me"): { mode: string; target: Target; name: string; budget_usd_per_month: number; lifetime_days: number } {
+function validateAsMe(value: unknown, format: "as_me" | "app" = "as_me"): { mode: string; target: Target; name: string; budget_usd_per_month: number; lifetime_days: number } {
   const v = value as Record<string, unknown>;
   if (!v || typeof v !== "object" || Array.isArray(v)) throw bad("expected an object");
   const modes = Object.keys(AS_ME_MODES).filter((k) => (AS_ME_MODES[k]!.format ?? "as_me") === format);

@@ -12,7 +12,7 @@ export const POLICY_SCHEMA = `CREATE TABLE IF NOT EXISTS policy (scope TEXT NOT 
 export const POLICY_TABLES = ["policy", "consents", "policy_audit"];
 /** The workspace layer's scope key; a channel's is its room (`c_<name>`). */
 export const WS_SCOPE = "workspace";
-export const MAX_AUDIT_PAGE = 200;
+const MAX_AUDIT_PAGE = 200;
 
 export interface PolicyChange { mechanism: string; from: MechanismState; to: MechanismState }
 export interface PolicyAuditEntry { id: number; time: number; actor: string | null; action: string; scope: string; mechanism: string | null; detail: Record<string, unknown> | null }
@@ -25,7 +25,7 @@ export function layerOf(sql: SqlStorage, scope: string): LayerPolicy {
 }
 
 /** Accounts whose consent at `scope` is for the current version of an `allow` there. */
-export function consentsAt(sql: SqlStorage, scope: string): Record<string, string[]> {
+function consentsAt(sql: SqlStorage, scope: string): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   for (const r of sql.exec<{ mechanism: string; account: string }>(
     "SELECT c.mechanism, c.account FROM consents c JOIN policy p ON p.scope = c.scope AND p.mechanism = c.mechanism AND p.version = c.version WHERE c.scope = ? AND p.state = 'allow' ORDER BY c.time",
@@ -35,7 +35,7 @@ export function consentsAt(sql: SqlStorage, scope: string): Record<string, strin
 }
 
 /** Mechanisms every one of `members` has accepted (none when there are no members). */
-export function unanimousOf(consent: Record<string, string[]>, members: readonly string[]): string[] {
+function unanimousOf(consent: Record<string, string[]>, members: readonly string[]): string[] {
   if (!members.length) return [];
   return Object.entries(consent).filter(([, accts]) => { const s = new Set(accts); return members.every((m) => s.has(m)); }).map(([id]) => id);
 }
@@ -81,7 +81,7 @@ export function applyPatch(sql: SqlStorage, scope: string, patch: Record<string,
 }
 
 /** The current version of an `allow` at `scope`, or null. */
-export function allowVersion(sql: SqlStorage, scope: string, id: string): number | null {
+function allowVersion(sql: SqlStorage, scope: string, id: string): number | null {
   return sql.exec<{ version: number }>("SELECT version FROM policy WHERE scope = ? AND mechanism = ? AND state = 'allow'", scope, id).toArray()[0]?.version ?? null;
 }
 
@@ -103,7 +103,7 @@ export function withdrawConsent(sql: SqlStorage, account: string, scope: string,
   return true;
 }
 
-export function audit(sql: SqlStorage, actor: string | null, action: string, scope: string, mechanism: string | null, detail: Record<string, unknown> | null, now = Date.now()) {
+function audit(sql: SqlStorage, actor: string | null, action: string, scope: string, mechanism: string | null, detail: Record<string, unknown> | null, now = Date.now()) {
   sql.exec("INSERT INTO policy_audit (time, actor, action, scope, mechanism, detail) VALUES (?, ?, ?, ?, ?, ?)", now, actor, action, scope, mechanism, detail ? JSON.stringify(detail) : null);
 }
 

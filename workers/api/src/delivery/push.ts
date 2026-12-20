@@ -76,7 +76,7 @@ export async function retireEndpoint(env: Env, ep: PushEndpoint, reason: string)
 }
 
 /** The push service says this endpoint is gone: stop using it until the client re-registers. */
-export async function unverifyEndpoint(env: Env, id: string): Promise<void> {
+async function unverifyEndpoint(env: Env, id: string): Promise<void> {
   await endpointQueries.unverify(env.DB).bind(id).run();
   try {
     const { results } = await env.DB.prepare("SELECT DISTINCT topic FROM subscriptions WHERE endpoint_id = ?").bind(id).all<{ topic: string }>();

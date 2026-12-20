@@ -29,13 +29,13 @@ import { ledgerRef } from "./ledger-refs.ts";
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
 type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
-export const INSPECT_BODY_MAX = 4096;
+const INSPECT_BODY_MAX = 4096;
 const DEFAULT_TOPIC = "@subetha/inspector";
 
 interface TestBody { topic?: unknown; title?: unknown; message?: unknown; priority?: unknown; tags?: unknown }
 
 /** The sample message a test sends; fields the caller gives replace the defaults. */
-export function testMessage(b: TestBody, now = Date.now()): Envelope {
+function testMessage(b: TestBody, now = Date.now()): Envelope {
   if (b.topic !== undefined && !isTopic(b.topic)) throw new ApiError("bad_request", "topic is not a valid topic name");
   const str = (v: unknown, name: string, max: number) => {
     if (v === undefined) return undefined;

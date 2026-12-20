@@ -87,14 +87,14 @@ export async function vapidAuthorization(endpoint: string, env: Pick<Env, "VAPID
   return `vapid t=${jwt}, k=${env.VAPID_PUBLIC_KEY}`;
 }
 
-export const urgencyFor = (priority = 3) => (priority <= 2 ? "low" : priority === 3 ? "normal" : "high");
+const urgencyFor = (priority = 3) => (priority <= 2 ? "low" : priority === 3 ? "normal" : "high");
 
-export function ttlFor(m: Envelope, now = Math.floor(Date.now() / 1000)): number {
+function ttlFor(m: Envelope, now = Math.floor(Date.now() / 1000)): number {
   if (m.expires) return Math.max(0, Math.min(m.expires - now, 28 * 86400));
   return 86400;
 }
 
-export function parseSubscription(address: string): PushSubscriptionJSON {
+function parseSubscription(address: string): PushSubscriptionJSON {
   try {
     const s = JSON.parse(address) as PushSubscriptionJSON;
     if (/^https:\/\//.test(s.endpoint) && s.keys?.p256dh && s.keys?.auth) return s;

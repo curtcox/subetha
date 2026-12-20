@@ -20,12 +20,12 @@ import type { Env, Principal } from "./types.ts";
 import { newWebhookSecret, signStandardWebhook } from "./vendor/devicebasedauth/standard-webhooks.js";
 
 export const MCP_EVENT_TYPE = "subetha.topic.message";
-export const MCP_EVENT_MAX_BYTES = 256 * 1024;
-export const MCP_SUB_MIN_TTL_S = 300;
-export const MCP_SUB_DEFAULT_TTL_S = 86_400;
-export const MCP_SUB_MAX_TTL_S = 7 * 86_400;
+const MCP_EVENT_MAX_BYTES = 256 * 1024;
+const MCP_SUB_MIN_TTL_S = 300;
+const MCP_SUB_DEFAULT_TTL_S = 86_400;
+const MCP_SUB_MAX_TTL_S = 7 * 86_400;
 /** Subscriptions one connector may hold at once. */
-export const MAX_MCP_SUBSCRIPTIONS = 8;
+const MAX_MCP_SUBSCRIPTIONS = 8;
 /** Clients are told to refresh this long before the end. */
 const REFRESH_MARGIN_S = 3600;
 const CHALLENGE_TIMEOUT_MS = 5000;
@@ -88,7 +88,7 @@ async function cleanTopic(env: Env, p: DbaDevicePrincipal, events: unknown, filt
 }
 
 /** POST the Standard Webhooks-signed challenge; the callback must echo it. Never follows redirects. */
-export async function sendChallenge(id: string, url: string, secret: string, now = Date.now()): Promise<{ ok: true } | { ok: false; reason: string }> {
+async function sendChallenge(id: string, url: string, secret: string, now = Date.now()): Promise<{ ok: true } | { ok: false; reason: string }> {
   const challenge = `chl_${ulid()}`;
   const body = JSON.stringify({ type: "mcp.subscription.challenge", subscription_id: id, challenge });
   const signed = await signStandardWebhook({ secret, id: `msg_${ulid()}`, timestamp: Math.floor(now / 1000), body });
@@ -169,9 +169,6 @@ export function eventMethods(env: Env, p: Principal | undefined) {
     },
   };
 }
-
-/** Is this endpoint config an MCP Events subscription? */
-export const isMcpEvents = (cfg: Record<string, unknown>) => cfg.format === "mcp_events";
 
 /**
  * The request one delivery sends: one message, signed per Standard Webhooks. webhook-id is the

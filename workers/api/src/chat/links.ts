@@ -18,7 +18,7 @@
 //      not fall back to any other identity there until it joins or links again explicitly.
 import type { Hono } from "hono";
 import { ulid } from "@subetha/sdk/protocol";
-import { accountQueries, audit, getAccount } from "../accounts.ts";
+import { accountQueries, audit } from "../accounts.ts";
 import { actorOf, isConnector, requireAccount, requireAdmin } from "../auth.ts";
 import { randomBase32, sha256Hex } from "../crypto.ts";
 import { workspaceStub } from "./durable.ts";

@@ -38,7 +38,7 @@ export async function newTokenSecret(): Promise<{ id: string; token: string; has
 }
 
 /** Extracts a bearer credential: Authorization header (Bearer or Basic), or ntfy's ?auth= parameter. */
-export function extractCredential(req: Request): string | null {
+function extractCredential(req: Request): string | null {
   const h = req.headers.get("authorization");
   if (h) {
     const [scheme, value] = h.split(/\s+/, 2);

@@ -72,8 +72,8 @@ function decodeHeader(v: string | null): string | null {
   });
 }
 
-export const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
-export const MAX_JSON_BODY_BYTES = 16 * 1024;
+const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
+const MAX_JSON_BODY_BYTES = 16 * 1024;
 
 export interface ParsedPublish {
   file?: { name: string; bytes: Uint8Array; type: string };
@@ -268,8 +268,4 @@ export function parseFilter(url: URL): SubscriptionFilter {
   if (any) f.tags_any = any.split(",").map((s) => s.trim()).filter(Boolean);
   if ((f.tags_any?.length ?? 0) > 32) throw new ApiError("bad_request", "tags_any takes at most 32 tags");
   return f;
-}
-
-export function isTopicName(s: string) {
-  return isTopic(s);
 }

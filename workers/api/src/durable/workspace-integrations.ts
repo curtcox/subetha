@@ -11,7 +11,6 @@ export const INTEGRATIONS_SCHEMA = `CREATE TABLE IF NOT EXISTS feeds (id TEXT PR
     url TEXT, secret TEXT, format TEXT, kinds TEXT, triggers TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
     last_at INTEGER, last_status TEXT, failures INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE IF NOT EXISTS hook_queue (id TEXT PRIMARY KEY, hook TEXT NOT NULL, due INTEGER NOT NULL, attempt INTEGER NOT NULL, body TEXT NOT NULL);`;
-export const INTEGRATION_TABLES = ["feeds", "webhooks", "hook_queue"];
 
 export const MAX_FEEDS_PER_MEMBER = 50;
 export const MAX_WEBHOOKS = 100;
@@ -24,9 +23,9 @@ export const FEED_SCOPES = ["room", "thread", "inbox", "search"] as const;
 /** Longest saved search a feed keeps. */
 export const MAX_FEED_QUERY = 500;
 export type FeedScope = (typeof FEED_SCOPES)[number];
-export const OUTGOING_FORMATS = ["subetha", "slack"] as const;
+const OUTGOING_FORMATS = ["subetha", "slack"] as const;
 export type OutgoingFormat = (typeof OUTGOING_FORMATS)[number];
-export const OUTGOING_KINDS = ["post", "reply"] as const;
+const OUTGOING_KINDS = ["post", "reply"] as const;
 
 export type FeedRow = { id: string; hash: string; account: string; scope: FeedScope; room: string | null; thread: string | null; query: string | null; title: string; created_at: number; last_read_at: number | null; revoked: number };
 export type WebhookRow = {
@@ -60,7 +59,7 @@ const nameOf = (v: unknown, fallback: string): string => {
 };
 
 /** Outgoing webhook URLs: https on a public host (the same guard as command handlers). */
-export function outgoingUrl(v: unknown): string {
+function outgoingUrl(v: unknown): string {
   if (typeof v !== "string" || v.length > 2048) throw rpcError("bad_request", "url must be a string");
   const why = unfurlRefusal(v);
   if (why) throw rpcError("bad_request", `url: ${why.replace(/ don't get previews| get previews/, " aren't allowed")}`);

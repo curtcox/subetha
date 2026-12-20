@@ -69,7 +69,7 @@ const KEYS = ["kind", "ask", "provider", "model", "link", "instructions", "langu
 const bad = (message: string) => new ApiError("bad_request", message);
 
 /** Check a transform's settings; unknown members are refused. */
-export function validateTransform(value: unknown): TransformConfig {
+function validateTransform(value: unknown): TransformConfig {
   const v = value as Record<string, unknown>;
   if (!v || typeof v !== "object" || Array.isArray(v)) throw bad("expected a transform object");
   const unknown = Object.keys(v).filter((k) => !KEYS.includes(k));
@@ -112,7 +112,7 @@ const sameAccess = (a: TransformConfig, b: TransformConfig) => JSON.stringify(ac
 const summaryOf = (c: TransformConfig): TransformSummary | null => (c.kind === "none" ? null : { kind: c.kind, provider: c.provider, model: c.model });
 
 /** The public view: never the key, the poll token or the credential. */
-export function transformView(row: TransformRow) {
+function transformView(row: TransformRow) {
   const config = JSON.parse(row.config) as TransformConfig;
   return {
     topic: row.topic, state: row.state, ...config,

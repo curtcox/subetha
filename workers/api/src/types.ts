@@ -5,7 +5,7 @@ import type { DbaGrant } from "./dba.ts";
 import type { TopicDO } from "./durable/topic.ts";
 import type { WorkspaceDO } from "./durable/workspace.ts";
 import type { SearchDO } from "./durable/search.ts";
-import type { PlannedDelivery, QueuedSubscription, SubscriptionFilter, TopicPolicy } from "./model.ts";
+import type { PlannedDelivery, QueuedSubscription, TopicPolicy } from "./model.ts";
 
 export type { PlannedDelivery, QueuedSubscription, SubscriptionFilter, TopicPolicy } from "./model.ts";
 

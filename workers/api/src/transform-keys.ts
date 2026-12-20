@@ -10,7 +10,7 @@ import { dbaFetch, dbaIssuer } from "./dba.ts";
 import { ApiError } from "./errors.ts";
 import type { Env } from "./types.ts";
 
-export const BROKER_AUDIENCE = "devicebasedauth.org";
+const BROKER_AUDIENCE = "devicebasedauth.org";
 const MODELS_ACTION = "dba:models:invoke";
 const JSON_LIMIT = 32 * 1024;
 const enc = new TextEncoder();
@@ -66,7 +66,7 @@ async function keys(secret: TransformSecret) {
   return { privateKey: await importJwk(secret.private_jwk, "sign"), publicJwk: publicJwk(secret.private_jwk) };
 }
 
-export function accessGrants(access: Access) {
+function accessGrants(access: Access) {
   return [{ actions: [access.action ?? MODELS_ACTION], resources: [access.resource], limits: { spend_usd_per_month: access.budget_usd_per_month, ...(access.payers ? { payers: access.payers } : {}) } }];
 }
 

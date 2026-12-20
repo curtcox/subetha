@@ -29,7 +29,7 @@ const GRACE_DAYS = 30;
 export const CIRCUIT_KEY = "circuit:telephony";
 export const RELAY_CIRCUIT_KEY = "circuit:relay";
 /** Minimum daily Twilio spend (µ$) before the divergence breaker evaluates margin (avoids noise on tiny test traffic). */
-export const DIVERGENCE_NOISE_MICROS = 250_000; // $0.25
+const DIVERGENCE_NOISE_MICROS = 250_000; // $0.25
 
 export const accountCircuitKey = (accountId: string) => `circuit:telephony:acct:${accountId}`;
 

@@ -6,7 +6,7 @@
 
 import { refCategory, skuOf } from "./ledger-refs.ts";
 
-export const USAGE_CATEGORIES = ["publish", "deliveries", "live", "rent", "other"] as const;
+const USAGE_CATEGORIES = ["publish", "deliveries", "live", "rent", "other"] as const;
 export type UsageCategory = (typeof USAGE_CATEGORIES)[number];
 
 export const USAGE_LABELS: Record<UsageCategory, string> = {

@@ -17,7 +17,7 @@ type Vars = { Bindings: Env; Variables: { principal: Principal } };
 type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
 const SIGNIN_TTL_MS = 10 * 60_000;
-export const SESSION_TTL_MS = 30 * 86_400_000;
+const SESSION_TTL_MS = 30 * 86_400_000;
 // Pending sign-ins are anonymous, so cap them: the per-IP rate limit already applies.
 const MAX_PENDING = 10_000;
 

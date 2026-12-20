@@ -8,7 +8,7 @@
 import type { Env } from "./types.ts";
 
 const PAGE = 500;
-export const BACKUP_PREFIX = "d1/";
+const BACKUP_PREFIX = "d1/";
 const DEFAULT_RETENTION_DAYS = 35;
 
 export interface BackupManifest {

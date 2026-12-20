@@ -14,13 +14,13 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { ApiError } from "./errors";
 
 /** Agents that sign with Web Bot Auth, by their Signature-Agent origin. */
-export const KNOWN_AGENTS: Readonly<Record<string, string>> = Object.freeze({
+const KNOWN_AGENTS: Readonly<Record<string, string>> = Object.freeze({
   "https://chatgpt.com": "ChatGPT agent",
   "https://agent.bot.goog": "Google agent",
 });
 
 /** Routes refused to agent browsers: [method, path pattern]. */
-export const SENSITIVE_ROUTES: ReadonlyArray<readonly [string, RegExp]> = Object.freeze([
+const SENSITIVE_ROUTES: ReadonlyArray<readonly [string, RegExp]> = Object.freeze([
   ["POST", /^\/v1\/account$/], ["PATCH", /^\/v1\/account$/],
   ["POST", /^\/v1\/billing\/checkout$/],
   ["POST", /^\/v1\/tokens$/],

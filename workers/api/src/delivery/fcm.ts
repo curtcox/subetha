@@ -10,8 +10,8 @@ import { alertText, pemToDer, requireOwnerDevice, retireEndpoint, signJwt, trimE
 import { httpFailure, loadEndpoint, PermanentError, registerSender } from "./senders.ts";
 
 export const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
-export const FCM_TOKEN_URL = "https://oauth2.googleapis.com/token";
-export const FCM_MAX_DATA = 3000; // FCM caps the whole message at 4 KB; leave room for notification fields
+const FCM_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const FCM_MAX_DATA = 3000; // FCM caps the whole message at 4 KB; leave room for notification fields
 
 interface ServiceAccount { project_id: string; client_email: string; private_key: string; private_key_id?: string; token_uri?: string }
 
@@ -22,7 +22,7 @@ export function clearFcmTokenCache() {
   tokenCache.clear();
 }
 
-export function parseServiceAccount(env: Env): ServiceAccount {
+function parseServiceAccount(env: Env): ServiceAccount {
   if (!env.FCM_SERVICE_ACCOUNT) throw new PermanentError("FCM is not configured");
   let sa: ServiceAccount;
   try {
@@ -34,7 +34,7 @@ export function parseServiceAccount(env: Env): ServiceAccount {
   return sa;
 }
 
-export async function fcmAccessToken(sa: ServiceAccount, now = Math.floor(Date.now() / 1000), cacheScope = "env"): Promise<string> {
+async function fcmAccessToken(sa: ServiceAccount, now = Math.floor(Date.now() / 1000), cacheScope = "env"): Promise<string> {
   const cacheKey = `${cacheScope}:${sa.project_id}:${sa.client_email}:${sa.private_key_id ?? ""}`;
   const hit = tokenCache.get(cacheKey);
   if (hit && hit.exp - 300 > now) return hit.token;
@@ -65,7 +65,7 @@ export async function fcmAccessToken(sa: ServiceAccount, now = Math.floor(Date.n
  * link_token fee per batch, not per message). DBA refusals (no approval, monthly limit reached,
  * link not live) are permanent for the message; outages are retried.
  */
-export async function linkAccessToken(env: Env, id: string, cfg: FcmLinkConfig, now = Math.floor(Date.now() / 1000)): Promise<string> {
+async function linkAccessToken(env: Env, id: string, cfg: FcmLinkConfig, now = Math.floor(Date.now() / 1000)): Promise<string> {
   const cacheKey = `dba:${id}:${cfg.dba_link}`;
   const hit = tokenCache.get(cacheKey);
   if (hit && hit.exp - 300 > now) return hit.token;
@@ -88,7 +88,7 @@ export async function linkAccessToken(env: Env, id: string, cfg: FcmLinkConfig, 
 interface FcmError { error?: { code?: number; status?: string; message?: string; details?: { "@type"?: string; errorCode?: string; fieldViolations?: { field?: string }[] }[] } }
 
 /** True when FCM says the registration token itself is dead or invalid. */
-export function isDeadToken(status: number, body: FcmError): boolean {
+function isDeadToken(status: number, body: FcmError): boolean {
   const e = body.error ?? {};
   const codes = (e.details ?? []).map((d) => d.errorCode).filter(Boolean);
   if (status === 404 || e.status === "NOT_FOUND" || codes.includes("UNREGISTERED") || codes.includes("SENDER_ID_MISMATCH")) return true;
@@ -99,7 +99,7 @@ export function isDeadToken(status: number, body: FcmError): boolean {
   return false;
 }
 
-export function fcmMessage(token: string, m: Parameters<typeof alertText>[0]) {
+function fcmMessage(token: string, m: Parameters<typeof alertText>[0]) {
   const high = (m.priority ?? 3) >= 4;
   const ttl = m.expires ? Math.max(0, m.expires - Math.floor(Date.now() / 1000)) : undefined;
   return {

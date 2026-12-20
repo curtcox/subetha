@@ -10,7 +10,7 @@ export const TELEGRAM_ADDR_RE = /^-?\d{5,20}$|^@[A-Za-z][A-Za-z0-9_]{3,31}$/;
 /** Standard Telegram Bot API token shape: `<bot_id>:<secret>`. */
 export const TELEGRAM_BOT_TOKEN_RE = /^\d{5,20}:[A-Za-z0-9_-]{20,100}$/;
 
-export function escapeTelegramHtml(s: string): string {
+function escapeTelegramHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 

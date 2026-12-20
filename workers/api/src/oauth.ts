@@ -18,7 +18,7 @@ import { ApiError } from "./errors.ts";
 import type { Env, Principal } from "./types.ts";
 
 export const DEFAULT_OAUTH_DAILY_CAP_MICROS = 1_000_000;
-export const OAUTH_SCOPES = ["publish", "subscribe", "topics"];
+const OAUTH_SCOPES = ["publish", "subscribe", "topics"];
 
 export interface OAuthToken {
   sub: string;
@@ -32,13 +32,13 @@ export interface OAuthToken {
  * Resource identifiers this server answers to (RFC 8707 / MCP): the MCP endpoint and the API
  * origin, for BASE_URL and for the origin the request arrived on (mcp.subetha.us routes here too).
  */
-export function resourceIds(env: Env, requestOrigin?: string): string[] {
+function resourceIds(env: Env, requestOrigin?: string): string[] {
   const origins = [...new Set([env.BASE_URL.replace(/\/+$/, ""), ...(requestOrigin ? [requestOrigin] : [])])];
   return origins.flatMap((o) => [`${o}/mcp`, o, `${o}/`]);
 }
 
 /** A token that names URL audiences must name this resource; non-URL audiences (client ids) are ignored. */
-export function audienceOk(env: Env, aud: string | string[] | undefined, requestOrigin?: string): boolean {
+function audienceOk(env: Env, aud: string | string[] | undefined, requestOrigin?: string): boolean {
   const list = (Array.isArray(aud) ? aud : aud ? [aud] : []).filter((a) => /^https?:\/\//.test(a));
   if (!list.length) return true;
   const ours = resourceIds(env, requestOrigin);

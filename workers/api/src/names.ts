@@ -21,9 +21,9 @@ import type { C, PrincipalFn, Vars } from "./chat/routes.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 
 /** subetha.us keeps this part of a resale. */
-export const RESALE_FEE = 0.25;
-export const MIN_ASK_MICROS = 1_000_000;
-export const MAX_ASK_MICROS = 100_000_000_000;
+const RESALE_FEE = 0.25;
+const MIN_ASK_MICROS = 1_000_000;
+const MAX_ASK_MICROS = 100_000_000_000;
 /** A purchase with no news for this long was interrupted: whoever looks next settles it. */
 const STALE_MS = 2 * 60_000;
 
@@ -44,7 +44,7 @@ export async function nameOwner(env: Env, name: string): Promise<string | null> 
 }
 
 /** What subetha.us charges for a name: shorter names cost more. */
-export async function firstPrice(env: Env, name: string, buyer: string): Promise<number> {
+async function firstPrice(env: Env, name: string, buyer: string): Promise<number> {
   const sku = name.length >= 6 ? "topic_name" : `topic_name_${name.length}`;
   return actionPriceMicros(PRICES, sku as Parameters<typeof actionPriceMicros>[1], await accountTier(env, buyer));
 }

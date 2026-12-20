@@ -43,19 +43,19 @@ export interface ClerkClaims {
 }
 
 /** Extracts organization id and role from Clerk v1 (`org_id`/`org_role`) or v2 (`o.id`/`o.rol`) claims. */
-export function orgContext(claims: ClerkClaims): { orgId?: string; orgRole?: string } {
+function orgContext(claims: ClerkClaims): { orgId?: string; orgRole?: string } {
   const orgId = claims.org_id ?? claims.o?.id;
   const orgRole = claims.org_role ?? claims.o?.rol;
   return { ...(orgId ? { orgId } : {}), ...(orgRole ? { orgRole } : {}) };
 }
 
 /** Whether a Clerk organization role grants admin rights on the shared org account. */
-export function isOrgAdminRole(role: string | undefined): boolean {
+function isOrgAdminRole(role: string | undefined): boolean {
   return role === "org:admin" || role === "admin";
 }
 
 /** An OAuth access token (for an MCP client or other OAuth app), as opposed to a browser session. */
-export const isOAuthAccessToken = (c: ClerkClaims) => c.typ?.toLowerCase() === "at+jwt" || typeof c.client_id === "string";
+const isOAuthAccessToken = (c: ClerkClaims) => c.typ?.toLowerCase() === "at+jwt" || typeof c.client_id === "string";
 
 /** Returns verified claims, or null if the token is not a valid Clerk session for this instance. */
 export async function verifyClerkJwt(token: string, env: Env, nowSec = Math.floor(Date.now() / 1000)): Promise<ClerkClaims | null> {
@@ -119,7 +119,7 @@ export async function verifyClerkWebhook(
   return sigs.some((s) => timingSafeEqual(s, expected));
 }
 
-export const clerkSignInProvider: SignInProvider = {
+const clerkSignInProvider: SignInProvider = {
   name: "clerk",
   isConfigured: (env) => !!env.CLERK_ISSUER,
   async verifySession(token, env, nowSec): Promise<VerifiedSession | null> {

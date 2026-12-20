@@ -6,7 +6,7 @@
 import type { Envelope } from "@subetha/sdk";
 
 export type StreamFormat = "json" | "sse" | "raw";
-export const KEEPALIVE_MS = 45_000;
+const KEEPALIVE_MS = 45_000;
 
 const TYPES: Record<StreamFormat, string> = { sse: "text/event-stream", json: "application/x-ndjson", raw: "text/plain" };
 

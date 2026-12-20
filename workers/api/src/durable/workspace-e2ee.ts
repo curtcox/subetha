@@ -16,8 +16,8 @@ export const E2EE_SCHEMA = `CREATE TABLE IF NOT EXISTS chat_devices (account TEX
 export const MAX_CHAT_DEVICES = 10;
 /** Wrapped keys per request, and distinct key ids a room keeps (older ones are dropped). */
 export const MAX_ROOM_KEYS_PER_REQUEST = 200;
-export const MAX_ROOM_KIDS = 50;
-export const DEVICE_PROOF_DOMAIN = "subetha-chat-device-v1\n";
+const MAX_ROOM_KIDS = 50;
+const DEVICE_PROOF_DOMAIN = "subetha-chat-device-v1\n";
 
 export type ChatDeviceView = { device: string; name: string; created_at: number };
 export interface RoomKeyView extends WrappedKey { by: string | null; created_at: number }
@@ -35,7 +35,7 @@ export interface RoomKeysView {
 }
 
 /** What a device signs to show the member holds its key: the domain, workspace, account and device id, each on a line. */
-export function deviceProofMessage(workspace: string, account: string, device: string): Uint8Array {
+function deviceProofMessage(workspace: string, account: string, device: string): Uint8Array {
   return utf8.encode(`${DEVICE_PROOF_DOMAIN}${workspace}\n${account}\n${device}`);
 }
 

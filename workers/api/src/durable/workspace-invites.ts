@@ -9,7 +9,7 @@ import type { ChatRole, MemberKind } from "../chat/types.ts";
 import type { OptIn } from "./workspace-policy.ts";
 
 /** The most credit one invite may give each person who joins with it (µ$): $25. */
-export const MAX_INVITE_CREDIT_MICROS = 25_000_000;
+const MAX_INVITE_CREDIT_MICROS = 25_000_000;
 
 /**
  * Gifts owed to members who joined with a funded invite. Written in the same transaction as the

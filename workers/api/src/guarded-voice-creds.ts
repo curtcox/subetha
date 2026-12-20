@@ -23,8 +23,8 @@ import {
 import { chargeSetup, type PrincipalFn, type Vars } from "./transforms.ts";
 import type { Env } from "./types.ts";
 
-export const TWILIO_AUDIENCE = "api.twilio.com";
-export const TWILIO_BRIDGE_ACTION = "twilio:voice:bridge";
+const TWILIO_AUDIENCE = "api.twilio.com";
+const TWILIO_BRIDGE_ACTION = "twilio:voice:bridge";
 const RENEW_WITHIN_S = 7 * 86400;
 const LINK_RE = /^lnk_[0-9A-Z]{16}$/;
 const E164_RE = /^\+[1-9]\d{7,14}$/;
@@ -69,7 +69,7 @@ export const sealedForVoiceCred = (id: string) => `voice-cred:${id}`;
 export const getVoiceCred = (env: Env, id: string) =>
   env.DB.prepare("SELECT * FROM guarded_voice_credentials WHERE id = ?").bind(id).first<VoiceCredRow>();
 
-export function voiceCredView(row: VoiceCredRow) {
+function voiceCredView(row: VoiceCredRow) {
   return {
     id: row.id,
     provider: row.provider,
@@ -88,7 +88,7 @@ import { ledgerRef } from "./ledger-refs.ts";
 
 const bad = (message: string) => new ApiError("bad_request", message);
 
-export function validateVoiceCredSetup(value: unknown): {
+function validateVoiceCredSetup(value: unknown): {
   provider: "twilio";
   link: string;
   from_number: string;
@@ -276,7 +276,7 @@ let onCredDropped: TerminateForCredFn | null = null;
 export function setCredDropHook(fn: TerminateForCredFn) { onCredDropped = fn; }
 
 /** Terminate active sessions, delete one voice credential, and best-effort revoke it at DBA. */
-export async function dropVoiceCredential(env: Env, credId: string, reason: "credential_revoked" | "cancelled" = "credential_revoked"): Promise<boolean> {
+async function dropVoiceCredential(env: Env, credId: string, reason: "credential_revoked" | "cancelled" = "credential_revoked"): Promise<boolean> {
   const row = await getVoiceCred(env, credId);
   if (!row) return false;
   if (onCredDropped) await onCredDropped(env, credId, reason).catch(() => {});

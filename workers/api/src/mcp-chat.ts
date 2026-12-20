@@ -231,7 +231,7 @@ function room(a: Args): string {
   return `${base}/channels/${enc(String(a.channel ?? "general").replace(/^#/, ""))}`;
 }
 /** An invite link (`…/join/@acme/inv_…`, spec/chat.md §3.2) or `@acme/inv_…`: its workspace and code. */
-export function inviteOf(v: unknown): { workspace: string; code: string } {
+function inviteOf(v: unknown): { workspace: string; code: string } {
   const m = /(?:^|\/join\/)@?([a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)\/(inv_[a-z2-7]+)\/?(?:[?#].*)?$/.exec(String(v ?? "").trim());
   if (!m) throw new Error("invite must be an invite link, like https://subetha.us/join/@acme/inv_…");
   return { workspace: m[1]!, code: m[2]! };

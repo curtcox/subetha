@@ -15,7 +15,7 @@ import type { Env } from "./types.ts";
 
 export const TASKS_EXTENSION = "io.modelcontextprotocol/tasks";
 /** Waits longer than a request can hold become tasks; up to this long. */
-export const TASK_WAIT_MAX_S = 3600;
+const TASK_WAIT_MAX_S = 3600;
 export const TASK_WAIT_INLINE_MAX_S = 50;
 /** How long a finished (or timed-out) task can still be read. */
 const KEEP_MS = 10 * 60_000;

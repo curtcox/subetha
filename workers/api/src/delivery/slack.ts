@@ -2,7 +2,7 @@
 import { hmacSha256Hex, timingSafeEqual } from "../crypto.ts";
 import { httpFailure, loadEndpoint, PermanentError, registerSender, renderText } from "./senders.ts";
 
-export async function postSlackMessage(token: string, channel: string, text: string, blocks?: unknown[]): Promise<{ ts: string }> {
+async function postSlackMessage(token: string, channel: string, text: string, blocks?: unknown[]): Promise<{ ts: string }> {
   const r = await fetch("https://slack.com/api/chat.postMessage", {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json; charset=utf-8" },
