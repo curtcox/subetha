@@ -3,6 +3,7 @@ import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
 import PRICES from "@subetha/pricing/prices.json";
+import { MAX_MESSAGE_BYTES } from "@subetha/sdk/protocol";
 import { fetchInboundMedia, twilioSignature } from "../src/delivery/twilio.ts";
 import type { Env } from "../src/types.ts";
 import { auth, balance, BASE, bootstrap, publish } from "./helpers.ts";
@@ -82,6 +83,15 @@ describe("inbound texts", () => {
     expect(m).toMatchObject({ message: "running late", tags: ["sms"] });
     expect(m.attachment).toBeUndefined();
     expect(before - (await balance(a.token))).toBeGreaterThanOrEqual(actionPriceMicros(P, "inbound_sms_us"));
+  });
+
+  it("keeps a multibyte SMS body within the message byte limit", async () => {
+    const { a, ep } = await phoneWithInbox("longsms", "+14155550165");
+    await SELF.fetch(`${BASE}/v1/endpoints/${ep.id}`, { method: "PATCH", headers: auth(a.token), body: JSON.stringify({ inbound_topic: "@longsms/texts" }) });
+    const prefix = "s" + "🙂".repeat(Math.floor((MAX_MESSAGE_BYTES - 1) / 4));
+    const response = await inbound({ From: "+14155550165", Body: prefix + "🙂after the limit", MessageSid: "SMlong", NumSegments: "1" });
+    expect(response.status).toBe(200);
+    expect(await latest("longsms", a.token)).toMatchObject({ message: prefix, tags: ["sms"] });
   });
 
   it("stores an MMS picture as the message's attachment, charged as inbound_mms_us", async () => {

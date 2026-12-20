@@ -365,13 +365,15 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
   - [x] Declare ledger ref kinds once, each with its SKU; derive usage.ts skuOf and app.ts inferSku from it ^ledger-ref-kinds who:claude needs:ts,tests done:2026-12-20
     usage.ts:44 and app.ts:482 (/v1/operator/metering) disagree and name SKUs missing from costs.yaml (deliver_other, verify_endpoint, test_delivery, device_rent_day, endpoint_rent_day); cron.ts:184 writes sku=rent; dlv: refs fall to unattributed. Refs are built as strings in topic.ts, email-inbound.ts, cron.ts, dba-rent.ts.
     Shared typed ref registry and SKU lookup for account usage and operator metering. Existing tagged delivery reserves and historical rent refs are covered. Mixed rent and untagged variable-transport refs use the report fallback. pnpm typecheck and pnpm test passed.
-  - [/] Truncate email and Twilio message bodies by bytes with MAX_MESSAGE_BYTES, not .slice(0, 4096) ^message-limit-const who:claude needs:ts,tests
+  - [x] Truncate email and Twilio message bodies by bytes with MAX_MESSAGE_BYTES, not .slice(0, 4096) ^message-limit-const who:claude needs:ts,tests done:2026-12-20
     email-inbound.ts:142 and control.ts:675 cut at 4096 UTF-16 units, so non-ASCII text can exceed MAX_MESSAGE_BYTES (sdk/js/src/protocol/envelope.ts:60).
+    Email and Twilio use MAX_MESSAGE_BYTES and preserve complete UTF-8 code points. Push shares the truncation helper and still adds its ellipsis. Inbound email and SMS regressions verify the exact published body. pnpm typecheck and pnpm test passed, including 732 Worker tests.
   - [/] One typed price-table module in the Worker instead of 21 prices.json imports and casts ^price-table-accessor who:claude needs:ts
   - [ ] Give the accounts and endpoints D1 tables one owning module each for their queries ^table-owners who:claude needs:ts,tests
     On 2026-12-20, 50 Worker files called DB.prepare; accounts is queried in 16 files, endpoints in 14.
   - [ ] Split workspace.ts and topic.ts along their existing workspace-*.ts and topic-*.ts parts ^split-big-durables who:claude needs:ts,tests
   - [ ] Add a fix-at-the-source rule to AGENTS.md: move a duplicated fact to its declared place instead of patching one copy ^agents-dry-rule who:curt needs:review
+  - [ ] Apply the UTF-8 message byte limit to inbound Slack and Telegram ^chat-hook-byte-limit who:claude needs:ts,tests after:message-limit-const
 - [ ] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks
   - [x] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs done:2026-12-20
     Candidates: jscpd, dependency-cruiser, eslint-plugin-boundaries, knip, semgrep custom rules. The repo has no JS/TS linter yet; file-size-check.yml checks bytes, not lines. Record the choice and why in the task's note.

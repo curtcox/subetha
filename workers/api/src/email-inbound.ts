@@ -1,7 +1,7 @@
 // Inbound email: <handle>.<name>@in.subetha.us, t_…@in.subetha.us or <global name>@in.subetha.us → publish (PLAN §6).
 // Charged to the topic owner as inbound_email + publish; senders must be allowed by the topic's
 // email_senders policy.
-import { isGlobalName, isTopic, utf8 } from "@subetha/sdk/protocol";
+import { isGlobalName, isTopic, MAX_MESSAGE_BYTES, utf8 } from "@subetha/sdk/protocol";
 import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { accountTier } from "./accounts.ts";
@@ -10,6 +10,7 @@ import { topicStub } from "./durable/topic.ts";
 import type { Env } from "./types.ts";
 import { sha256Hex } from "./crypto.ts";
 import { emitMetric, estimatedCostMicros } from "./telemetry.ts";
+import { truncateUtf8 } from "./text.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 
 const PRICES = prices as unknown as PriceTable;
@@ -140,7 +141,7 @@ export async function handleInboundEmail(message: ForwardableEmailMessage, env: 
   if (!charge.ok) return message.setReject("topic owner's balance is empty");
   emitMetric(env, { accountId: meta.owner, event: "inbound_email", transport: "email", sku: "inbound_email", revenueMicros: inPrice, providerCostMicros: estimatedCostMicros("inbound_email"), detail: topic });
   const r = await topicStub(env, topic).publish({
-    envelope: { topic, title: parsed.subject.slice(0, 256) || undefined, message: (parsed.text || "(no text)").slice(0, 4096), tags: ["email"], email_from: from } as never,
+    envelope: { topic, title: parsed.subject.slice(0, 256) || undefined, message: truncateUtf8(parsed.text || "(no text)", MAX_MESSAGE_BYTES), tags: ["email"], email_from: from } as never,
     caller: { accountId: meta.owner, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null },
     autoCreateOwner: null, idempotencyKey: `email:${msgId}`, bodyHash: msgId, dryRun: false,
     route: { mode: "any", maxCost: null, deny: ["email"], allow: null },

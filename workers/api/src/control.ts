@@ -2,7 +2,7 @@ import { cronlyEndpointProblem } from "./delivery/cronly-webhooks.ts";
 // Control plane for endpoints (verified destinations), subscriptions (topic → endpoint), and
 // inbound provider hooks (Twilio, Slack). PLAN §6, §9, §11.
 import type { Context, Hono } from "hono";
-import { isTopic, ulid, type Transport } from "@subetha/sdk/protocol";
+import { isTopic, MAX_MESSAGE_BYTES, ulid, type Transport } from "@subetha/sdk/protocol";
 import { actionPriceMicros, skuForTransport, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { accountTier, audit } from "./accounts.ts";
@@ -32,6 +32,7 @@ import { checkTelephonyCircuit } from "./cron.ts";
 import { emitMetric, estimatedCostMicros } from "./telemetry.ts";
 import { idempotent } from "./idempotency.ts";
 import { dropEndpointCredential } from "./as-me.ts";
+import { truncateUtf8 } from "./text.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 
 const PRICES = prices as unknown as PriceTable;
@@ -673,7 +674,7 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     const stored = media ? await storeAttachment(c.env, media) : null;
     const envelope = {
       topic: cfg.inbound_topic,
-      message: (body || (media ? `You received a file: ${media.name}` : "")).slice(0, 4096),
+      message: truncateUtf8(body || (media ? `You received a file: ${media.name}` : ""), MAX_MESSAGE_BYTES),
       tags: [kind],
       ...(isWhatsapp ? { whatsapp_from: maskAddress("whatsapp", from) } : { sms_from: maskAddress("sms", from) }),
       ...(stored ? { attachment: stored.attachment } : {}),

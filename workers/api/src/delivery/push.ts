@@ -4,6 +4,7 @@ import { base64urlDecode, base64urlEncode, utf8, type Envelope } from "@subetha/
 import { audit } from "../accounts.ts";
 import { removeEndpoint, syncTopicSubscriptions } from "../control.ts";
 import { deleteDeviceEndpoints, ownerDeviceGone } from "../notify.ts";
+import { truncateUtf8 } from "../text.ts";
 import type { Env } from "../types.ts";
 import { PermanentError } from "./senders.ts";
 
@@ -11,21 +12,6 @@ import { PermanentError } from "./senders.ts";
 const KEEP = new Set(["id", "topic", "title", "message", "priority"]);
 
 const size = (v: unknown) => utf8.encode(JSON.stringify(v)).length;
-
-/** Cut a string to at most `max` UTF-8 bytes without splitting a code point, adding "…". */
-export function truncateUtf8(s: string, max: number): string {
-  if (utf8.encode(s).length <= max) return s;
-  let out = "";
-  let n = 0;
-  const budget = Math.max(0, max - 3); // "…" is 3 bytes
-  for (const ch of s) {
-    const b = utf8.encode(ch).length;
-    if (n + b > budget) break;
-    out += ch;
-    n += b;
-  }
-  return out + "…";
-}
 
 /**
  * Shrink an envelope so its JSON is at most `maxBytes`: drop optional fields largest first, then
@@ -64,7 +50,7 @@ export function trimEnvelope(m: Envelope, maxBytes: number): Envelope {
 /** Title/body for an OS notification banner. */
 export function alertText(m: Envelope, maxBody = 512): { title: string; body: string } {
   const body = m.enc ? "[encrypted message — open in a SubEtha app]" : (m.message ?? "");
-  return { title: truncateUtf8(m.title || m.topic, 200), body: truncateUtf8(body, maxBody) };
+  return { title: truncateUtf8(m.title || m.topic, 200, "…"), body: truncateUtf8(body, maxBody, "…") };
 }
 
 type PushEndpoint = { id: string; account_id: string; owner_device?: string | null };

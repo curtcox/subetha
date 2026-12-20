@@ -3,7 +3,7 @@ import { enrollDevice } from "./dba.ts";
 import { describe, expect, it } from "vitest";
 import { rentNanos, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
-import { deviceKeyFromSeed, hexDecode } from "@subetha/sdk/protocol";
+import { deviceKeyFromSeed, hexDecode, MAX_MESSAGE_BYTES } from "@subetha/sdk/protocol";
 import { enrollmentProof, SubEtha } from "@subetha/sdk";
 import { handleInboundEmail, parseEmail, topicFromAddress } from "../src/email-inbound.ts";
 import { meterRent } from "../src/cron.ts";
@@ -85,11 +85,11 @@ describe("inbound email", () => {
   it("publishes allowed senders' mail and rejects others", async () => {
     const a = await bootstrap("mailin", 1);
     await SELF.fetch(`${BASE}/v1/topics/@mailin/box`, { method: "PUT", headers: auth(a.token), body: JSON.stringify({ policy: { email_senders: ["bob@example.com"] } }) });
-    const fake = (from: string) => {
-      const raw = `From: ${from}\r\nSubject: Hi\r\nMessage-ID: <${from}-${Math.random()}>\r\n\r\nhello by mail`;
+    const fake = (from: string, body = "hello by mail") => {
+      const raw = `From: ${from}\r\nSubject: Hi\r\nMessage-ID: <${from}-${Math.random()}>\r\n\r\n${body}`;
       let rejected: string | null = null;
       return {
-        msg: { from, to: "mailin.box@in.subetha.us", rawSize: raw.length, raw: new Response(raw).body!, headers: new Headers({ "message-id": `<${Math.random()}>` }), setReject: (r: string) => { rejected = r; }, forward: async () => ({}), reply: async () => ({}) } as unknown as ForwardableEmailMessage,
+        msg: { from, to: "mailin.box@in.subetha.us", rawSize: new TextEncoder().encode(raw).length, raw: new Response(raw).body!, headers: new Headers({ "message-id": `<${Math.random()}>` }), setReject: (r: string) => { rejected = r; }, forward: async () => ({}), reply: async () => ({}) } as unknown as ForwardableEmailMessage,
         get rejected() { return rejected; },
       };
     };
@@ -98,6 +98,12 @@ describe("inbound email", () => {
     expect(ok.rejected).toBeNull();
     const poll = await SELF.fetch(`${BASE}/@mailin/box/json?poll=1`, { headers: auth(a.token) });
     expect(await poll.text()).toContain('"message":"hello by mail"');
+    const prefix = "e" + "🙂".repeat(Math.floor((MAX_MESSAGE_BYTES - 1) / 4));
+    const long = fake("bob@example.com", prefix + "🙂after the limit");
+    await handleInboundEmail(long.msg, E);
+    expect(long.rejected).toBeNull();
+    const messages = await SELF.fetch(`${BASE}/@mailin/box/json?poll=1`, { headers: auth(a.token) });
+    expect((await messages.text()).trim().split("\n").map((line) => JSON.parse(line).message)).toContain(prefix);
     const no = fake("mallory@example.com");
     await handleInboundEmail(no.msg, E);
     expect(no.rejected).toBe("sender not allowed for this topic");
