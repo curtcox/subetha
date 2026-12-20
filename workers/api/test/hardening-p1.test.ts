@@ -2,7 +2,6 @@ import { env, SELF } from "cloudflare:test";
 import { enrollDevice } from "./dba.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deviceKeyFromSeed, signEnvelope, ulid } from "@subetha/sdk/protocol";
-import { enrollmentProof } from "@subetha/sdk";
 import { assertPublicWebhook } from "../src/control.ts";
 import { processJob } from "../src/delivery/consumer.ts";
 import { handleInboundEmail, parseEmail } from "../src/email-inbound.ts";
@@ -159,7 +158,6 @@ describe("P1 relay flows, MCP, delivery, and policy hardening", () => {
 
     const a = await bootstrap("revdev", 5);
     const kp = await deviceKeyFromSeed(crypto.getRandomValues(new Uint8Array(32)));
-    const proof = await enrollmentProof(kp);
     expect((await enrollDevice(a.account_id, kp, { name: "sensor" })).status).toBe(201);
     expect((await SELF.fetch(`${BASE}/v1/devices/${kp.deviceId}`, { method: "DELETE", headers: auth(a.token) })).status).toBe(200);
 

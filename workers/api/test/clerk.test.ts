@@ -2,7 +2,6 @@ import { env, SELF } from "cloudflare:test";
 import { enrollDevice } from "./dba.ts";
 import { describe, expect, it } from "vitest";
 import { generateDeviceKey } from "@subetha/sdk/protocol";
-import { enrollmentProof } from "@subetha/sdk";
 import { signClerkWebhook, verifyClerkWebhook } from "../src/clerk.ts";
 import { accountStub } from "../src/durable/account.ts";
 import type { Env } from "../src/types.ts";
@@ -77,7 +76,6 @@ describe("Clerk webhooks and organization roles", () => {
 
     // Enroll a device on this account.
     const key = await generateDeviceKey();
-    const proof = await enrollmentProof(key);
     expect((await enrollDevice(a.account_id, key, { name: "laptop" })).status).toBe(201);
 
     // Trigger user.deleted webhook.

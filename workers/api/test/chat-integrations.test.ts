@@ -236,7 +236,7 @@ describe("outgoing webhooks", () => {
   it("retry failures from the workspace's alarm, then disable after too many", async () => {
     const { owner, bob } = await workspace("hook3");
     await operator({ outgoing_webhooks: "allow" });
-    const made = await call(owner.token, "POST", "/v1/chat/hook3/webhooks", { direction: "outgoing", channel: "general", url: "https://out.example.com/flaky" });
+    await call(owner.token, "POST", "/v1/chat/hook3/webhooks", { direction: "outgoing", channel: "general", url: "https://out.example.com/flaky" });
     let calls = 0;
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       if (!String(input instanceof Request ? input.url : input).startsWith("https://out.example.com/")) return realFetch(input, init);

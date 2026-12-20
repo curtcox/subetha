@@ -2,7 +2,7 @@ import { SELF } from "cloudflare:test";
 import { enrollDevice } from "./dba.ts";
 import { describe, expect, it } from "vitest";
 import { deviceKeyFromSeed, wrapTopicKey, type DeviceKey } from "@subetha/sdk/protocol";
-import { enrollmentProof, SubEtha } from "@subetha/sdk";
+import { SubEtha } from "@subetha/sdk";
 import { auth, balance, BASE, bootstrap, price } from "./helpers.ts";
 
 const f = SELF.fetch.bind(SELF) as typeof fetch;

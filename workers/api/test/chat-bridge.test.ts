@@ -371,7 +371,7 @@ describe("chat bridges: ChatGPT as Dot in an encrypted room", () => {
     const s = await scene(ws);
     const { bridge } = await newBridge(ws, s.dot.handle);
     await pairAndApprove(ws, s, bridge);
-    const p = await bridge.pairing();
+    await bridge.pairing();
     const again = await rawTool(s.chatgpt.token, "chat_bridge_pair", { ...(await bridge.pairArgs()) });
     expect(again.text).toContain("bridge_already_paired");
   });

@@ -31,7 +31,7 @@ export const RELAY_CIRCUIT_KEY = "circuit:relay";
 /** Minimum daily Twilio spend (µ$) before the divergence breaker evaluates margin (avoids noise on tiny test traffic). */
 const DIVERGENCE_NOISE_MICROS = 250_000; // $0.25
 
-export const accountCircuitKey = (accountId: string) => `circuit:telephony:acct:${accountId}`;
+const accountCircuitKey = (accountId: string) => `circuit:telephony:acct:${accountId}`;
 
 /** Returns the active telephony circuit-breaker reason (global or per-account), or null if open for business. */
 export async function checkTelephonyCircuit(env: Env, accountId: string): Promise<string | null> {

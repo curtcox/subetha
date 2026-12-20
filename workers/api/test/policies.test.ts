@@ -1,7 +1,7 @@
 import { SELF } from "cloudflare:test";
 import { enrollDevice } from "./dba.ts";
 import { describe, expect, it } from "vitest";
-import { enrollmentProof, signRequest } from "@subetha/sdk";
+import { signRequest } from "@subetha/sdk";
 import { generateDeviceKey, utf8 } from "@subetha/sdk/protocol";
 import { auth, BASE, bootstrap, publish, price } from "./helpers.ts";
 
@@ -117,7 +117,6 @@ describe("account and topic policies", () => {
     await SELF.fetch(`${BASE}/v1/subscriptions`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ topic: "@devpol/alerts", endpoint_id: lxmf.id }) });
 
     const key = await generateDeviceKey();
-    const proof = await enrollmentProof(key);
     const enrolled = await enrollDevice(a.account_id, key, { name: "sensor-1", capabilities: ["ws"] });
     expect(enrolled.status).toBe(201);
 

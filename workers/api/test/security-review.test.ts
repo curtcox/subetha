@@ -7,7 +7,6 @@ import { claimVerifySend } from "../src/control.ts";
 import { requestSigningInput } from "../src/devices.ts";
 import ntfySource from "../src/ntfy.ts?raw";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { accountStub } from "../src/durable/account.ts";
 import type { Env } from "../src/types.ts";
 import { testTally } from "./fake-tally.ts";
 import { auth, BASE, bootstrap, publish, price } from "./helpers.ts";

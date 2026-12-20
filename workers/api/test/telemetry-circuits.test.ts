@@ -1,7 +1,7 @@
 // Analytics Engine telemetry (PLAN §7) and global / per-account telephony circuit breakers (PLAN §8).
 import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { accountCircuitKey, checkProviderDivergence, checkTelephonyCircuit, checkTwilioPrices, CIRCUIT_KEY, tripAccountTelephonyCircuit } from "../src/cron.ts";
+import { checkProviderDivergence, checkTelephonyCircuit, checkTwilioPrices, CIRCUIT_KEY, tripAccountTelephonyCircuit } from "../src/cron.ts";
 import { accountStub } from "../src/durable/account.ts";
 import { processJob } from "../src/delivery/consumer.ts";
 import { emitMetric, estimatedCostMicros } from "../src/telemetry.ts";

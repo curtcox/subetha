@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { rentNanos, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { deviceKeyFromSeed, hexDecode, MAX_MESSAGE_BYTES } from "@subetha/sdk/protocol";
-import { enrollmentProof, SubEtha } from "@subetha/sdk";
+import { SubEtha } from "@subetha/sdk";
 import { handleInboundEmail, parseEmail, topicFromAddress } from "../src/email-inbound.ts";
 import { meterRent } from "../src/cron.ts";
 import type { Env } from "../src/types.ts";

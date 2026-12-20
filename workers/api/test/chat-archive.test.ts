@@ -114,7 +114,7 @@ describe("history archive", () => {
   });
 
   it("deletes archived messages: a tombstone at once, and the text purged from R2", async () => {
-    const { owner, bob } = await workspace("arch3");
+    const { bob } = await workspace("arch3");
     const p = (await post(bob.token, "arch3", { message: "the secret plan" })).body;
     await post(bob.token, "arch3", { message: "harmless" });
     await later("arch3");
