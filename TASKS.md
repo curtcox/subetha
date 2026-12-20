@@ -373,7 +373,7 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
   - [ ] Split workspace.ts and topic.ts along their existing workspace-*.ts and topic-*.ts parts ^split-big-durables who:claude needs:ts,tests
   - [ ] Add a fix-at-the-source rule to AGENTS.md: move a duplicated fact to its declared place instead of patching one copy ^agents-dry-rule who:curt needs:review
 - [ ] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks
-  - [ ] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs
+  - [/] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs
     Candidates: jscpd, dependency-cruiser, eslint-plugin-boundaries, knip, semgrep custom rules. The repo has no JS/TS linter yet; file-size-check.yml checks bytes, not lines. Record the choice and why in the task's note.
   - [ ] Test that every SKU named in Worker code (refs, sku= meta, sku fields) exists in pricing/costs.yaml ^sku-name-check who:claude needs:ts,tests
   - [ ] Enforce module boundaries in CI (dependency-cruiser or eslint-plugin-boundaries): chat/ to durable/, D1 table owners ^boundary-lint who:claude needs:ts after:arch-tools-survey
