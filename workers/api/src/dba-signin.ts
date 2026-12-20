@@ -8,7 +8,7 @@
 import type { Context, Hono } from "hono";
 import { audit, createAccount } from "./accounts.ts";
 import { newTokenSecret } from "./auth.ts";
-import { dropLinkCache, linkedAccount, oidcClient } from "./dba.ts";
+import { beginDbaOidc, dropLinkCache, finishDbaOidc, linkedAccount, readDbaOidcCallback } from "./dba.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, Principal } from "./types.ts";
@@ -27,29 +27,18 @@ export function registerDbaSigninRoutes(app: Hono<Vars>, _principal: PrincipalFn
     await c.env.DB.prepare("DELETE FROM dba_signin_states WHERE expires_at < ?").bind(now).run();
     const pending = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM dba_signin_states").first<{ n: number }>();
     if ((pending?.n ?? 0) >= MAX_PENDING) throw new ApiError("rate_limited", "too many sign-ins in progress; try again in a few minutes");
-    let begun;
-    try { begun = await oidcClient(c.env).begin({ scope: "openid" }); } catch (e) { throw new ApiError("provider_unavailable", `devicebasedauth.org is unavailable: ${(e as Error).message}`); }
+    const begun = await beginDbaOidc(c.env);
     await c.env.DB.prepare("INSERT INTO dba_signin_states (state, nonce, verifier, expires_at) VALUES (?, ?, ?, ?)")
       .bind(begun.state.state, begun.state.nonce, begun.state.verifier, now + SIGNIN_TTL_MS).run();
     return c.json({ url: begun.url, expires_in: SIGNIN_TTL_MS / 1000 }, 200, { "cache-control": "no-store" });
   });
 
   app.post("/v1/dba/signin/finish", async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { code?: unknown; state?: unknown; error?: unknown };
-    if (typeof body.state !== "string" || (typeof body.code !== "string" && typeof body.error !== "string")) throw new ApiError("bad_request", "code and state are required");
+    const callback = await readDbaOidcCallback(c.req);
     // Single use: the state row is gone whatever happens next.
-    const saved = await c.env.DB.prepare("DELETE FROM dba_signin_states WHERE state = ? RETURNING nonce, verifier, expires_at").bind(body.state).first<{ nonce: string; verifier: string; expires_at: number }>();
+    const saved = await c.env.DB.prepare("DELETE FROM dba_signin_states WHERE state = ? RETURNING nonce, verifier, expires_at").bind(callback.state).first<{ nonce: string; verifier: string; expires_at: number }>();
     if (!saved || saved.expires_at < Date.now()) throw new ApiError("bad_request", "unknown or expired sign-in; start again");
-    const params = new URLSearchParams({ state: body.state, ...(typeof body.code === "string" ? { code: body.code } : {}), ...(typeof body.error === "string" ? { error: body.error } : {}) });
-    let claims;
-    try {
-      claims = await oidcClient(c.env).finish(params, { state: body.state, nonce: saved.nonce, verifier: saved.verifier });
-    } catch (e) {
-      const code = (e as { code?: string }).code;
-      if (code === "issuer_unavailable") throw new ApiError("provider_unavailable", "devicebasedauth.org is unavailable; try again");
-      throw new ApiError("unauthorized", `devicebasedauth.org sign-in failed: ${(e as Error).message}`, { dba_code: code ?? null });
-    }
-    const dbaAccount = typeof claims.acct === "string" ? claims.acct : claims.sub;
+    const dbaAccount = await finishDbaOidc(c.env, callback, saved);
     const actor = `dba:${dbaAccount}`;
     let accountId = await linkedAccount(c.env, dbaAccount);
     const created = !accountId;

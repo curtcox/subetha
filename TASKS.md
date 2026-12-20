@@ -383,7 +383,8 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     One deletion path removes R2 objects before D1 rows for topic, account, message and expiry cleanup. A Worker test exercises a second deletion page and preserves another topic’s file. Attachment and chat-media tests passed (16 tests), along with the architecture gate.
   - [x] Share SQLite JSON key-value storage code across TopicDO and SearchDO ^durable-json-kv who:claude needs:ts,tests done:2026-12-20
     TopicDO, SearchDO and WorkspaceDO now share the same SQLite schema and synchronous JSON reads and writes. The existing on-disk keys and values are preserved. Architecture gate, pnpm typecheck and pnpm test passed (734 Worker tests).
-  - [/] Share DBA OIDC callback validation and error mapping across sign-in and account linking ^dba-oidc-callback who:claude needs:ts,tests
+  - [x] Share DBA OIDC callback validation and error mapping across sign-in and account linking ^dba-oidc-callback who:claude needs:ts,tests done:2026-12-20
+    Sign-in and account linking share OIDC start, callback parsing, verification error mapping and claim selection. Each route still consumes its own single-use state with its own authorization checks. Both Worker suites passed (18 tests), along with Worker typecheck.
   - [/] Share guarded voice session ownership checks across account routes ^guarded-voice-session-owner who:claude needs:ts,tests
 - [x] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks who:claude done:2026-12-20
   - [x] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs done:2026-12-20

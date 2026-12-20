@@ -317,8 +317,42 @@ export async function attachedCredentialRevoked(env: Env, uri: string, idx: numb
   return siteAuth(env).verifier.isRevoked({ status: { status_list: { uri, idx } } });
 }
 
-export function oidcClient(env: Env) {
+function oidcClient(env: Env) {
   return createOidcClient({ clientId: DBA_AUDIENCE, redirectUri: `${env.BASE_URL}/auth/dba/callback`, issuer: dbaIssuer(env), fetch: dbaFetch(env) });
+}
+
+export async function beginDbaOidc(env: Env) {
+  try {
+    return await oidcClient(env).begin({ scope: "openid" });
+  } catch (e) {
+    throw new ApiError("provider_unavailable", `devicebasedauth.org is unavailable: ${(e as Error).message}`);
+  }
+}
+
+interface OidcCallback {
+  state: string;
+  params: URLSearchParams;
+}
+
+export async function readDbaOidcCallback(req: Context<Vars>["req"]): Promise<OidcCallback> {
+  const body = (await req.json().catch(() => ({}))) as { code?: unknown; state?: unknown; error?: unknown };
+  if (typeof body.state !== "string" || (typeof body.code !== "string" && typeof body.error !== "string")) throw new ApiError("bad_request", "code and state are required");
+  const params = new URLSearchParams({ state: body.state });
+  if (typeof body.code === "string") params.set("code", body.code);
+  if (typeof body.error === "string") params.set("error", body.error);
+  return { state: body.state, params };
+}
+
+export async function finishDbaOidc(env: Env, callback: OidcCallback, saved: { nonce: string; verifier: string }): Promise<string> {
+  let claims;
+  try {
+    claims = await oidcClient(env).finish(callback.params, { state: callback.state, nonce: saved.nonce, verifier: saved.verifier });
+  } catch (e) {
+    const code = (e as { code?: string }).code;
+    if (code === "issuer_unavailable") throw new ApiError("provider_unavailable", "devicebasedauth.org is unavailable; try again");
+    throw new ApiError("unauthorized", `devicebasedauth.org sign-in failed: ${(e as Error).message}`, { dba_code: code ?? null });
+  }
+  return typeof claims.acct === "string" ? claims.acct : claims.sub;
 }
 
 /** The JWT type of devicebasedauth.org's link checks (GET /v1/dba/link-status). */
@@ -412,8 +446,7 @@ export function registerDbaRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     await c.env.DB.prepare("DELETE FROM dba_link_states WHERE expires_at < ?").bind(now).run();
     const pending = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM dba_link_states WHERE account_id = ?").bind(accountId).first<{ n: number }>();
     if ((pending?.n ?? 0) >= MAX_PENDING_LINKS) throw new ApiError("rate_limited", "too many link attempts in progress; finish one or wait 10 minutes");
-    let begun;
-    try { begun = await oidcClient(c.env).begin({ scope: "openid" }); } catch (e) { throw new ApiError("provider_unavailable", `devicebasedauth.org is unavailable: ${(e as Error).message}`); }
+    const begun = await beginDbaOidc(c.env);
     await c.env.DB.prepare("INSERT INTO dba_link_states (state, account_id, nonce, verifier, expires_at) VALUES (?, ?, ?, ?, ?)")
       .bind(begun.state.state, accountId, begun.state.nonce, begun.state.verifier, now + LINK_TTL_MS).run();
     return c.json({ url: begun.url, expires_in: LINK_TTL_MS / 1000 });
@@ -422,21 +455,11 @@ export function registerDbaRoutes(app: Hono<Vars>, principal: PrincipalFn) {
   app.post("/v1/dba/link/finish", async (c) => {
     const p = await principal(c);
     const accountId = requireAdmin(p);
-    const body = (await c.req.json().catch(() => ({}))) as { code?: unknown; state?: unknown; error?: unknown };
-    if (typeof body.state !== "string" || (typeof body.code !== "string" && typeof body.error !== "string")) throw new ApiError("bad_request", "code and state are required");
+    const callback = await readDbaOidcCallback(c.req);
     // Single use: the state row is gone whatever happens next.
-    const saved = await c.env.DB.prepare("DELETE FROM dba_link_states WHERE state = ? RETURNING account_id, nonce, verifier, expires_at").bind(body.state).first<{ account_id: string; nonce: string; verifier: string; expires_at: number }>();
+    const saved = await c.env.DB.prepare("DELETE FROM dba_link_states WHERE state = ? RETURNING account_id, nonce, verifier, expires_at").bind(callback.state).first<{ account_id: string; nonce: string; verifier: string; expires_at: number }>();
     if (!saved || saved.account_id !== accountId || saved.expires_at < Date.now()) throw new ApiError("bad_request", "unknown or expired link attempt; start again");
-    const params = new URLSearchParams({ state: body.state, ...(typeof body.code === "string" ? { code: body.code } : {}), ...(typeof body.error === "string" ? { error: body.error } : {}) });
-    let claims;
-    try {
-      claims = await oidcClient(c.env).finish(params, { state: body.state, nonce: saved.nonce, verifier: saved.verifier });
-    } catch (e) {
-      const code = (e as { code?: string }).code;
-      if (code === "issuer_unavailable") throw new ApiError("provider_unavailable", "devicebasedauth.org is unavailable; try again");
-      throw new ApiError("unauthorized", `devicebasedauth.org sign-in failed: ${(e as Error).message}`, { dba_code: code ?? null });
-    }
-    const dbaAccount = typeof claims.acct === "string" ? claims.acct : claims.sub;
+    const dbaAccount = await finishDbaOidc(c.env, callback, saved);
     const existing = await c.env.DB.prepare("SELECT account_id FROM dba_links WHERE dba_account = ?").bind(dbaAccount).first<{ account_id: string }>();
     if (existing && existing.account_id !== accountId) throw new ApiError("conflict", "that devicebasedauth.org account is linked to another subetha account; unlink it there first");
     const previous = await c.env.DB.prepare("SELECT dba_account FROM dba_links WHERE account_id = ?").bind(accountId).first<{ dba_account: string }>();
