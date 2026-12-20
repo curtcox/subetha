@@ -1,7 +1,7 @@
 // Notification routing in SubEtha Chat: the viewer's own endpoints, and which of them their
 // workspace inbox topic goes to, including Web Push on this browser.
 import { subscribeWebPush } from "@subetha/sdk";
-import { fail, inboxTopic, relay, say } from "./store.ts";
+import { fail, inboxTopic, relay, say } from "./state.ts";
 
 export interface EndpointRow { id: string; kind: string; address: string; verified: boolean }
 export interface InboxRoute { id: string; endpoint_id: string; after_s: number; min_priority: number | null; paused: boolean }

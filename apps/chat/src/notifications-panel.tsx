@@ -2,21 +2,20 @@
 // and whether paid escalation lets phone endpoints get chat notifications.
 import { useEffect, useState } from "preact/hooks";
 import type { ChatMechanismView } from "@subetha/sdk/chat";
-import * as N from "./notifications.ts";
 import * as S from "./store.ts";
 
 const DELAYS: [number, string][] = [[0, "right away"], [60, "after 1 minute unread"], [300, "after 5 minutes unread"], [900, "after 15 minutes unread"], [3600, "after 1 hour unread"]];
 const PRIORITIES: [number | "", string][] = [["", "everything"], [4, "mentions, DMs and reminders"], [5, "urgent only"]];
 
 export function NotificationsPanel() {
-  const [data, setData] = useState<Awaited<ReturnType<typeof N.loadRouting>> | undefined>(undefined);
+  const [data, setData] = useState<Awaited<ReturnType<typeof S.loadRouting>> | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushStatus, setPushStatus] = useState<string | null>(null);
   const [ep, setEp] = useState("");
   const [delay, setDelay] = useState(300);
   const [minp, setMinp] = useState<number | "">(4);
-  const reload = () => N.loadRouting().then(setData).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+  const reload = () => S.loadRouting().then(setData).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   useEffect(() => { void reload(); }, [S.inboxTopic.value]);
   const kindLabel = (k: string) => ({ sms: "SMS", voice: "Voice call", webpush: "Browser push", email: "Email", whatsapp: "WhatsApp", topic: "Forward to topic" } as Record<string, string>)[k] ?? k;
   const routed = new Set(data?.routes.map((r) => r.endpoint_id));
@@ -30,12 +29,12 @@ export function NotificationsPanel() {
     setPushStatus(null);
     try {
       if (webpushRoute) {
-        if (await N.disableBrowserPush(webpushRoute.id)) {
+        if (await S.disableBrowserPush(webpushRoute.id)) {
           setPushStatus("Browser push turned off for this device.");
           void reload();
         }
       } else {
-        const res = await N.enableBrowserPush();
+        const res = await S.enableBrowserPush();
         setPushStatus(res.message);
         if (res.ok) void reload();
       }
@@ -75,14 +74,14 @@ export function NotificationsPanel() {
                       <span>{e ? `${kindLabel(e.kind)} ${e.address}` : r.endpoint_id}</span>
                       {e && phone(e.kind) && paid && !paid.applies && <span class="warn small" title={paid.reason}> · paused by policy</span>}
                       <span class="muted small"> · {DELAYS.find(([d]) => d === r.after_s)?.[1] ?? `after ${r.after_s} s unread`} · {PRIORITIES.find(([p]) => p === (r.min_priority ?? ""))?.[1] ?? `priority ≥ ${r.min_priority}`}</span>
-                      <button class="link small" onClick={async () => { if (await N.unrouteInbox(r.id)) void reload(); }}>Remove</button>
+                      <button class="link small" onClick={async () => { if (await S.unrouteInbox(r.id)) void reload(); }}>Remove</button>
                     </li>
                   );
                 })}
               </ul>
             ) : <p class="muted">Nowhere yet: you see notifications only while this app is open.</p>}
             {usable.length > 0 ? (
-              <form class="route-form" onSubmit={async (e) => { e.preventDefault(); if (ep && (await N.routeInbox(ep, delay, minp === "" ? null : minp))) { setEp(""); void reload(); } }}>
+              <form class="route-form" onSubmit={async (e) => { e.preventDefault(); if (ep && (await S.routeInbox(ep, delay, minp === "" ? null : minp))) { setEp(""); void reload(); } }}>
                 <label for="routeEndpoint">Also send to</label>
                 <select id="routeEndpoint" value={ep} onChange={(e) => setEp(e.currentTarget.value)} required>
                   <option value="">Choose…</option>
