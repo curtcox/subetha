@@ -1,6 +1,6 @@
 {
-  "apps/chat/src/app.tsx": 1586,
-  "apps/chat/src/store.ts": 2015,
+  "apps/chat/src/app.tsx": 1466,
+  "apps/chat/src/store.ts": 1923,
   "scripts/mcp-conformance.mjs": 700,
   "sdk/js/src/chat-cli.ts": 712,
   "sdk/js/src/chat/bridge.ts": 1062,
