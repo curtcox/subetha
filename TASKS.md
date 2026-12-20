@@ -370,7 +370,7 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     Email and Twilio use MAX_MESSAGE_BYTES and preserve complete UTF-8 code points. Push shares the truncation helper and still adds its ellipsis. Inbound email and SMS regressions verify the exact published body. pnpm typecheck and pnpm test passed, including 732 Worker tests.
   - [x] One typed price-table module in the Worker instead of 21 prices.json imports and casts ^price-table-accessor who:claude needs:ts done:2026-12-20
     Worker code imports prices.json once, through price-table.ts. The module exposes one PriceTable and SKU keys derived from the generated data. All 22 Worker consumers use it. pnpm typecheck and pnpm test passed.
-  - [ ] Give the accounts and endpoints D1 tables one owning module each for their queries ^table-owners who:claude needs:ts,tests
+  - [/] Give the accounts and endpoints D1 tables one owning module each for their queries ^table-owners who:claude needs:ts,tests
     On 2026-12-20, 50 Worker files called DB.prepare; accounts is queried in 16 files, endpoints in 14.
   - [ ] Split workspace.ts and topic.ts along their existing workspace-*.ts and topic-*.ts parts ^split-big-durables who:claude needs:ts,tests
   - [ ] Add a fix-at-the-source rule to AGENTS.md: move a duplicated fact to its declared place instead of patching one copy ^agents-dry-rule who:curt needs:review
