@@ -475,7 +475,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       const row: InviteRow = { id: `invite_${ulid()}`, hash: await sha256Hex(code), role, kind, max_uses: maxUses, uses: 0, expires: Math.floor(Date.now() / 1000) + ttl, created_by: actor, created_at: Date.now(), revoked: 0, fund_micros: credit, settled: credit > 0 ? 0 : 1 };
       if (credit > 0) {
         const total = credit * maxUses!;
-        const r = await accountStub(this.env, memberAccount(actor)).charge(total, ledgerRef("invfund", row.id), payer!.tokenId, payer!.caps, false, `sku=invite_credit workspace=${this.info().workspace}`);
+        const r = await accountStub(this.env, memberAccount(actor)).charge(total, ledgerRef("invfund", row.id), payer!.tokenId, payer!.caps, false, `kind=invite_credit workspace=${this.info().workspace}`);
         if (!r.ok) {
           if (r.code === "insufficient_balance") throw rpcError("insufficient_balance", `this invite holds $${(total / 1e6).toFixed(2)} (${maxUses} × $${(credit / 1e6).toFixed(2)}); your balance is $${(r.available / 1e6).toFixed(2)}`, { required_usd_micros: total, shortfall_usd_micros: r.shortfall });
           if (r.cap === "account_paused") throw rpcError("forbidden", "your account is paused");
