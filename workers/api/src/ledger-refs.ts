@@ -1,7 +1,6 @@
-import prices from "@subetha/pricing/prices.json";
+import { PRICES, type PriceSku } from "./price-table.ts";
 
-type LedgerSku = keyof typeof prices.skus;
-type RefKind = { sku?: LedgerSku; category?: "publish" | "deliveries" | "live" | "rent" | null };
+type RefKind = { sku?: PriceSku; category?: "publish" | "deliveries" | "live" | "rent" | null };
 
 // Some refs cover a variable transport, a combined charge, or a transfer. They only
 // identify a SKU when the entry records one or the ref itself has enough information.
@@ -86,5 +85,5 @@ export function refCategory(ref: string): RefKind["category"] {
 
 export function skuOf(ref: string, meta?: string | null): string | undefined {
   const sku = meta && /(?:^|[,;\s])sku=([a-z0-9_]+)(?=$|[,;\s])/i.exec(meta)?.[1]?.toLowerCase();
-  return sku && Object.hasOwn(prices.skus, sku) ? sku : kindOf(ref)?.sku;
+  return sku && Object.hasOwn(PRICES.skus, sku) ? sku : kindOf(ref)?.sku;
 }

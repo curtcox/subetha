@@ -8,8 +8,8 @@
 // charged whether or not the receiver accepts it: the relay did the work either way).
 import type { Context, Hono } from "hono";
 import { isTopic, ulid, type Envelope } from "@subetha/sdk/protocol";
-import { actionPriceMicros, skuForTransport, type PriceTable } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
+import { actionPriceMicros, skuForTransport } from "@subetha/pricing";
+import { PRICES } from "./price-table.ts";
 import { accountTier, audit } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
@@ -25,7 +25,6 @@ import type { DeliveryJob, Env, Principal } from "./types.ts";
 import { idempotent } from "./idempotency.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 
-const PRICES = prices as unknown as PriceTable;
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
 type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 

@@ -18,8 +18,7 @@
 // and pays DBA's fee from the owner's balance (limits.payers ["balance"]), not a provider link.
 import type { Context, Hono } from "hono";
 import { actionPriceMicros } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
-import type { PriceTable } from "@subetha/pricing";
+import { PRICES } from "./price-table.ts";
 import { isTopic } from "@subetha/sdk/protocol";
 import { accountTier, audit } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
@@ -31,7 +30,6 @@ import type { Env, Principal, TransformSummary } from "./types.ts";
 
 export type Vars = { Bindings: Env; Variables: { principal: Principal } };
 export type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
-const PRICES = prices as unknown as PriceTable;
 const RENEW_WITHIN_S = 7 * 86400;
 
 /** devicebasedauth.org broker routes and grant resource prefixes by provider (DBA's FAMILIES). */

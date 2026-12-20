@@ -2,8 +2,8 @@ import { settleNames } from "./names.ts";
 import { meterDbaRent } from "./dba-rent.ts";
 // Scheduled jobs (PLAN §7, §8, §14): rent metering, freeze/cleanup, reconciliation, Twilio
 // repricing, and the nightly D1 backup.
-import { livePriceMicros, rentNanos, tierFor, type PriceTable, type SkuPrice } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
+import { livePriceMicros, rentNanos, tierFor, type SkuPrice } from "@subetha/pricing";
+import { PRICES } from "./price-table.ts";
 import { audit, invalidateAccount, recomputeAccountTopups12mo } from "./accounts.ts";
 import { deleteAccountAttachments } from "./attachments.ts";
 import { backupDatabase } from "./backup.ts";
@@ -25,7 +25,6 @@ import { sweepExpiredVoiceSessions } from "./guarded-voice.ts";
 import { deleteR2Files } from "./chat/media.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 
-const PRICES = prices as unknown as PriceTable;
 const GRACE_DAYS = 30;
 export const CIRCUIT_KEY = "circuit:telephony";
 export const RELAY_CIRCUIT_KEY = "circuit:relay";

@@ -3,14 +3,13 @@
 // it shows what was paid, the top-up fee, the credit added, and any later refund or dispute. New
 // payments are made and receipted in tally.
 import type { Context, Hono } from "hono";
-import { topupSplit, type PriceTable } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
+import { topupSplit } from "@subetha/pricing";
+import { PRICES } from "./price-table.ts";
 import { getAccount } from "./accounts.ts";
 import { requireAdmin } from "./auth.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, Principal } from "./types.ts";
 
-const PRICES = prices as unknown as PriceTable;
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
 type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 

@@ -1,7 +1,7 @@
 // Delegated devices and their push endpoints keep their approving credential's allowance.
 // Account-owned resources retain the ordinary rent/freeze policy in cron.ts.
-import { rentNanos, tierFor, type PriceTable } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
+import { rentNanos, tierFor } from "@subetha/pricing";
+import { PRICES } from "./price-table.ts";
 import { audit } from "./accounts.ts";
 import { attachedCredentialRevoked } from "./dba.ts";
 import { closeDeviceStreams } from "./devices.ts";
@@ -12,7 +12,6 @@ import type { Env } from "./types.ts";
 import { billedThrough, daysDue, DAY_MS, effectiveRentPeriodDays, rentMinBillMicros, rentPeriodDays, unitDaysSql } from "./rent-period.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 
-const PRICES = prices as unknown as PriceTable;
 type Device = { id: string; account_id: string; logical_id: string; created_at: number; rent_billed_through: number | null; dba_credential: string | null; dba_status_uri: string | null; dba_status_idx: number | null; dba_monthly_cap_micros: number | null; dba_expires_at: number | null; topups_12mo_micros: number; endpoints: number };
 type Result = { failure?: Extract<ReserveResult, { ok: false }> };
 

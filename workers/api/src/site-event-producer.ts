@@ -3,8 +3,8 @@
 // and delivery that publishes in-process through a short-lived DBA publish token.
 import { dropRevokedMcpSubscriptions } from "./mcp-events.ts";
 import type { Hono } from "hono";
-import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
+import { actionPriceMicros } from "@subetha/pricing";
+import { PRICES } from "./price-table.ts";
 import { accountStub } from "./durable/account.ts";
 import { connectorEvent } from "./connector.ts";
 import { dbaEvent, dbaIssuer } from "./dba.ts";
@@ -13,7 +13,6 @@ import { recordPushedRevocations } from "./transform-keys.ts";
 import type { Env } from "./types.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 
-const PRICES = prices as unknown as PriceTable;
 export const SITE_EVENT_TYPES = new Set(["balance.low", "balance.deposited", "account.frozen", "account.link_removed", "endpoint.failed", "credential.revoked"]);
 /** Account events also go to DBA as receipts, so its joined view refreshes its cached summary. */
 const ACCOUNT_TYPES = new Set(["balance.low", "balance.deposited", "account.frozen", "account.link_removed", "credential.revoked"]);

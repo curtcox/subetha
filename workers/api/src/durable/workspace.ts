@@ -6,8 +6,8 @@ import { semanticAvailable } from "./search-semantic.ts";
 import { searchStub } from "./search.ts";
 import { DurableObject } from "cloudflare:workers";
 import { CHANNEL_NAME_RE, CHAT_MARKDOWN, dmTopic, memberTopic, MENTION_KEYWORDS, parseNaturalTime, parseSearchQuery, searchIsEmpty, searchPlacesIn, WORKSPACE_RE } from "@subetha/sdk/chat";
-import { actionPriceMicros, tierFor, type PriceTable } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
+import { actionPriceMicros, tierFor } from "@subetha/pricing";
+import { PRICES } from "../price-table.ts";
 import { ULID_RE, ulid, type Envelope } from "@subetha/sdk/protocol";
 import { asResult, rpcError, type RpcResult } from "../errors.ts";
 import { accountTier, accountTransportsOf, getAccount, recordTopic } from "../accounts.ts";
@@ -48,7 +48,6 @@ import {
 } from "./workspace-e2ee.ts";
 import { ledgerRef } from "../ledger-refs.ts";
 
-const PRICES = prices as unknown as PriceTable;
 /** Every member is in each public channel's access snapshot, so workspaces are bounded. */
 export const MAX_MEMBERS = 1000;
 export const MAX_ROOMS = 500;

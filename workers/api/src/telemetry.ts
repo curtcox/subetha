@@ -1,10 +1,7 @@
 // Usage metering and cost telemetry via Cloudflare Analytics Engine (PLAN §7).
 // Zero-throw: telemetry must never fail a publish, delivery, or webhook.
-import type { PriceTable } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
+import { PRICES } from "./price-table.ts";
 import type { Env } from "./types.ts";
-
-const PRICES = prices as unknown as PriceTable;
 
 export interface MetricEvent {
   /** Primary index: account id (or "system" / "anonymous"). */

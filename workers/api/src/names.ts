@@ -5,8 +5,8 @@
 // purchase's ref, charge the buyer once under that ref, then hand the name over. `settle` finishes
 // or undoes a purchase from the row alone, so a retry, the next reader or the nightly cron can.
 import type { Hono } from "hono";
-import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
+import { actionPriceMicros } from "@subetha/pricing";
+import { PRICES } from "./price-table.ts";
 import { isGlobalName, ulid } from "@subetha/sdk/protocol";
 import { accountTier, accountTransportsOf, audit, getAccount, isReservedHandle, recordTopic } from "./accounts.ts";
 import { actorOf, callerOf, requireAccount, requireAdmin } from "./auth.ts";
@@ -20,7 +20,6 @@ import type { Env, Principal, TopicMeta } from "./types.ts";
 import type { C, PrincipalFn, Vars } from "./chat/routes.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 
-const PRICES = prices as unknown as PriceTable;
 /** subetha.us keeps this part of a resale. */
 export const RESALE_FEE = 0.25;
 export const MIN_ASK_MICROS = 1_000_000;

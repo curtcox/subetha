@@ -10,8 +10,8 @@
 // DBA, or when the push service says the subscription or token is gone.
 import type { Context } from "hono";
 import { isTopic, ulid } from "@subetha/sdk/protocol";
-import { actionPriceMicros, rentNanos, skuForTransport, type PriceTable } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
+import { actionPriceMicros, rentNanos, skuForTransport } from "@subetha/pricing";
+import { PRICES } from "./price-table.ts";
 import { accountTier, accountTransportsOf, audit, autoCreateOwnerFor, getAccount, recordTopic } from "./accounts.ts";
 import { actorOf } from "./auth.ts";
 import { assertPublicWebhook, publicEndpoint, removeEndpoint, syncTopicSubscriptions, validateAddress, type EndpointRecord } from "./control.ts";
@@ -20,7 +20,6 @@ import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, Principal, TopicMeta } from "./types.ts";
 
-const PRICES = prices as unknown as PriceTable;
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
 type C = Context<Vars>;
 

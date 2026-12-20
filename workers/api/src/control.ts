@@ -3,8 +3,8 @@ import { cronlyEndpointProblem } from "./delivery/cronly-webhooks.ts";
 // inbound provider hooks (Twilio, Slack). PLAN §6, §9, §11.
 import type { Context, Hono } from "hono";
 import { isTopic, MAX_MESSAGE_BYTES, ulid, type Transport } from "@subetha/sdk/protocol";
-import { actionPriceMicros, skuForTransport, type PriceTable } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
+import { actionPriceMicros, skuForTransport } from "@subetha/pricing";
+import { PRICES } from "./price-table.ts";
 import { accountTier, audit } from "./accounts.ts";
 import { discardAttachment, recordAttachment, storeAttachment } from "./attachments.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
@@ -35,7 +35,6 @@ import { dropEndpointCredential } from "./as-me.ts";
 import { truncateUtf8 } from "./text.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 
-const PRICES = prices as unknown as PriceTable;
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
 type App = Hono<Vars>;
 type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;

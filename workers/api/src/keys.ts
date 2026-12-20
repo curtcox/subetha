@@ -2,8 +2,8 @@
 // enrolled devices; each device fetches the ones addressed to it. The relay can't open them.
 import { memberAccount } from "./member.ts";
 import type { Context, Hono } from "hono";
-import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
+import { actionPriceMicros } from "@subetha/pricing";
+import { PRICES } from "./price-table.ts";
 import { isTopic, isWrappedKey, ulid, type WrappedKey } from "@subetha/sdk/protocol";
 import { accountTier, audit } from "./accounts.ts";
 import { callerOf, requireAccount, requireAdmin } from "./auth.ts";
@@ -11,7 +11,6 @@ import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, Principal } from "./types.ts";
 
-const PRICES = prices as unknown as PriceTable;
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
 type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 

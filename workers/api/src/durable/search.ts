@@ -6,8 +6,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { searchMatch, type ChatSearchQuery } from "@subetha/sdk/chat";
 import { ulidTime } from "@subetha/sdk/protocol";
-import { actionPriceMicros, rentNanos, tierFor, type PriceTable } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
+import { actionPriceMicros, rentNanos, tierFor } from "@subetha/pricing";
+import { PRICES } from "../price-table.ts";
 import { asResult, rpcError, type RpcResult } from "../errors.ts";
 import { accountTier } from "../accounts.ts";
 import { accountStub } from "./account.ts";
@@ -19,7 +19,6 @@ import { workspaceStub } from "./workspace.ts";
 import type { Env } from "../types.ts";
 import { ledgerRef } from "../ledger-refs.ts";
 
-const PRICES = prices as unknown as PriceTable;
 const DAY_MS = 86_400_000;
 /** Minimum search-index rent (µ$) accrued before charging the owner (TASKS.md ^rent-billing-ledger-writes). */
 export const SEARCH_RENT_BATCH_MICROS = 50;

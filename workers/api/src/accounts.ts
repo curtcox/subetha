@@ -1,16 +1,14 @@
 // Account directory (D1) helpers.
 import { memberAccount } from "./member.ts";
 import { HANDLE_RE, isTopic, TRANSPORTS, ulid, type Transport } from "@subetha/sdk/protocol";
-import { tierFor, type PriceTable } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
+import { tierFor } from "@subetha/pricing";
+import { PRICES } from "./price-table.ts";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, TopicMeta, TopicPolicy } from "./types.ts";
 import { DEAD_LETTER_REASONS } from "./model.ts";
 import { agentVia } from "./agent-traffic.ts";
 import { accountView, payerOf } from "./tally.ts";
-
-const PRICES = prices as unknown as PriceTable;
 
 export interface AccountRow { id: string; handle: string | null; clerk_id: string | null; email: string | null; topups_12mo_micros: number; daily_cap_micros: number | null; monthly_cap_micros?: number | null; allow_transports?: string | null; deny_transports?: string | null; oauth_daily_cap_micros?: number | null; mcp_confirm_above_micros?: number | null; telephony_countries?: string | null; stripe_customer_id?: string | null; auto_recharge?: string | null; paused: number; created_at: number }
 

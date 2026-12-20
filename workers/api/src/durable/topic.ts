@@ -3,8 +3,8 @@
 // owner's AccountDO (PLAN §5, §7).
 import { DurableObject } from "cloudflare:workers";
 import { ulid, verifyEnvelope, type Envelope, type Transport } from "@subetha/sdk/protocol";
-import { actionPriceMicros, rentNanos, type PriceTable } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
+import { actionPriceMicros, rentNanos } from "@subetha/pricing";
+import { PRICES } from "../price-table.ts";
 import { asResult, rpcError, type RpcResult } from "../errors.ts";
 import { planDeliveries, tagsMatch, transportAllowed, type Plan } from "../routing.ts";
 import { mmsMedia, smsBody, smsSegments, voiceMinutes } from "../delivery/twilio.ts";
@@ -27,7 +27,6 @@ import { Buckets, chatLimits } from "../chat/limits.ts";
 import type { LayerPolicy } from "@subetha/sdk/chat";
 import { ledgerRef } from "../ledger-refs.ts";
 
-const PRICES = prices as unknown as PriceTable;
 const LEASE_MICROS = 10_000; // 1¢
 const LEASE_IDLE_MS = 60_000;
 /** The owner's messages, or reads, in a row (none LEASE_IDLE_MS after the last) charged directly before a lease is opened. */

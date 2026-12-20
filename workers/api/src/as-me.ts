@@ -18,8 +18,8 @@
 //   GET  /v1/endpoints/:id/as-me             its credential's state
 //   DELETE /v1/endpoints/:id                 (control.ts) removes it and revokes the credential
 import type { Context, Hono } from "hono";
-import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
+import { actionPriceMicros } from "@subetha/pricing";
+import { PRICES } from "./price-table.ts";
 import { ulid, type Envelope } from "@subetha/sdk/protocol";
 import { accountTier, audit } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
@@ -35,7 +35,6 @@ import { chargeSetup, type PrincipalFn, type Vars } from "./transforms.ts";
 import type { DeliveryJob, Env } from "./types.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 
-const PRICES = prices as unknown as PriceTable;
 const RENEW_WITHIN_S = 7 * 86400;
 // Path-safe without encoding (Teams channel ids are like 19:abc@thread.tacv2), so the grant's
 // resource and the proxied path name the same thing.

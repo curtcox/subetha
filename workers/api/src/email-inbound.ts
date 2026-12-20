@@ -2,8 +2,8 @@
 // Charged to the topic owner as inbound_email + publish; senders must be allowed by the topic's
 // email_senders policy.
 import { isGlobalName, isTopic, MAX_MESSAGE_BYTES, utf8 } from "@subetha/sdk/protocol";
-import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
+import { actionPriceMicros } from "@subetha/pricing";
+import { PRICES } from "./price-table.ts";
 import { accountTier } from "./accounts.ts";
 import { accountStub } from "./durable/account.ts";
 import { topicStub } from "./durable/topic.ts";
@@ -13,7 +13,6 @@ import { emitMetric, estimatedCostMicros } from "./telemetry.ts";
 import { truncateUtf8 } from "./text.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 
-const PRICES = prices as unknown as PriceTable;
 const MAX_RAW = 512 * 1024;
 
 export function topicFromAddress(to: string): string | null {

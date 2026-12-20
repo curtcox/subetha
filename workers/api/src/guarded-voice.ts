@@ -15,8 +15,8 @@
 // 6. Abuse limits: concurrent session cap, hourly session cap, max duration ceiling, circuit
 //    breaker, country check, and agent-browser exclusion for sensitive actions.
 import type { Context, Hono } from "hono";
-import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
+import { actionPriceMicros } from "@subetha/pricing";
+import { PRICES } from "./price-table.ts";
 import { isTopic, ulid } from "@subetha/sdk/protocol";
 import { accountTier, audit } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
@@ -43,7 +43,6 @@ import {
 } from "./guarded-voice-twiml.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 
-const PRICES = prices as unknown as PriceTable;
 const E164_RE = /^\+[1-9]\d{7,14}$/;
 const CATEGORY_RE = /^[a-z0-9][a-z0-9_./-]{0,63}$/;
 

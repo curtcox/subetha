@@ -17,8 +17,8 @@ import { registerPersonalFeedRoutes } from "./chat/personal-feeds.ts";
 import { registerE2eeRoutes } from "./chat/e2ee.ts";
 import { Hono, type Context } from "hono";
 import { canonicalize, COVERED_REQUEST_HEADERS, isTopic, validateEnvelope, ulid, type Envelope, type Json } from "@subetha/sdk/protocol";
-import { actionPriceMicros, tierFor, type PriceTable } from "@subetha/pricing";
-import prices from "@subetha/pricing/prices.json";
+import { actionPriceMicros, tierFor } from "@subetha/pricing";
+import { PRICES } from "./price-table.ts";
 import { accountTier, accountTransportsOf, audit, autoCreateOwnerFor, createAccount, flushAccountTopicLeases, getAccount, invalidateAccount, recomputeAccountTopups12mo, recordTopic, syncAccountPaused, syncAccountTier, syncAccountTopics, validateHandle, validatePolicy } from "./accounts.ts";
 import { actorOf, authenticate, callerOf, invalidateToken, isPublishableScope, newTokenSecret, requireAccount, requireAdmin, requireTopics, scopeAllows, validateScopes, validateTransports } from "./auth.ts";
 import { EMAIL_RE } from "./delivery/email.ts";
@@ -61,7 +61,6 @@ import { CIRCUIT_KEY, RELAY_CIRCUIT_KEY, checkRelayCircuit, checkTelephonyCircui
 import { emitMetric } from "./telemetry.ts";
 import { siteEventJwksResponse } from "./site-events.ts";
 
-const PRICES = prices as unknown as PriceTable;
 type C = Context<{ Bindings: Env; Variables: { principal: Principal } }>;
 
 export const app = new Hono<{ Bindings: Env; Variables: { principal: Principal } }>();
