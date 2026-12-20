@@ -12,6 +12,7 @@
 // held to the account's per-client daily cap (accounts.oauth_daily_cap_micros, migration 0007;
 // default $1, 0 turns AI-client access off). DBA keeps one connector record (credential) per
 // client per account, so the credential id is the per-client key for both caps.
+import { accountQueries } from "./accounts.ts";
 import type { Hono } from "hono";
 import { DBA_ACTIONS, DBA_AUDIENCE, DBA_NAMESPACE, dbaFetch, dbaGrant, dbaIssuer, grantChecker, linkedAccount, notLinkedError, verificationError } from "./dba.ts";
 import { activeChatLinks } from "./chat/link-store.ts";
@@ -95,7 +96,7 @@ export async function authenticateConnector(req: Request, env: Env): Promise<Pri
     markUnlinked(req, e);
     return { kind: "anonymous" };
   }
-  const row = await env.DB.prepare("SELECT oauth_daily_cap_micros FROM accounts WHERE id = ?").bind(accountId).first<{ oauth_daily_cap_micros: number | null }>();
+  const row = await accountQueries.oauthDailyCap(env.DB).bind(accountId).first<{ oauth_daily_cap_micros: number | null }>();
   const daily = row?.oauth_daily_cap_micros ?? DEFAULT_OAUTH_DAILY_CAP_MICROS;
   if (daily <= 0) {
     const e = new ApiError("forbidden", "OAuth access (AI clients) is turned off for this SubEtha account. To turn it back on, set a daily cap for AI clients in the console's Billing tab.", {

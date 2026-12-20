@@ -8,7 +8,7 @@ import type { Hono } from "hono";
 import { actionPriceMicros } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
 import { isGlobalName, ulid } from "@subetha/sdk/protocol";
-import { accountTier, accountTransportsOf, audit, getAccount, isReservedHandle, recordTopic } from "./accounts.ts";
+import { accountQueries, accountTier, accountTransportsOf, audit, getAccount, isReservedHandle, recordTopic } from "./accounts.ts";
 import { actorOf, callerOf, requireAccount, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
 import { topicStub } from "./durable/topic.ts";
@@ -52,7 +52,7 @@ export async function firstPrice(env: Env, name: string, buyer: string): Promise
 /** Reserved for everyone, or someone else's @handle (so a name can't pass for that person). */
 async function reserved(env: Env, name: string, account: string): Promise<boolean> {
   if (RESERVED_NAMES.has(name) || isReservedHandle(name)) return true;
-  const holder = await env.DB.prepare("SELECT id FROM accounts WHERE handle = ?").bind(name).first<{ id: string }>();
+  const holder = await accountQueries.idByHandle(env.DB).bind(name).first<{ id: string }>();
   return !!holder && holder.id !== account;
 }
 

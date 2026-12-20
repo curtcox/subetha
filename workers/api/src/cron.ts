@@ -1,10 +1,11 @@
+import { endpointQueries } from "./endpoint-queries.ts";
 import { settleNames } from "./names.ts";
 import { meterDbaRent } from "./dba-rent.ts";
 // Scheduled jobs (PLAN §7, §8, §14): rent metering, freeze/cleanup, reconciliation, Twilio
 // repricing, and the nightly D1 backup.
 import { livePriceMicros, rentNanos, tierFor, type SkuPrice } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
-import { audit, invalidateAccount, recomputeAccountTopups12mo } from "./accounts.ts";
+import { accountQueries, audit, invalidateAccount, recomputeAccountTopups12mo } from "./accounts.ts";
 import { deleteAccountAttachments } from "./attachments.ts";
 import { backupDatabase } from "./backup.ts";
 import { syncAccountEndpoints } from "./control.ts";
@@ -15,7 +16,7 @@ import { sendAccountNotice, WARNING_DAYS_BEFORE } from "./notices.ts";
 import { DEST_PRICES_KEY, INTL_COUNTRIES, type DestinationPrices } from "./delivery/destinations.ts";
 import { emitMetric } from "./telemetry.ts";
 import { stageSiteEvent } from "./site-event-producer.ts";
-import { billedThrough, daysDue, effectiveRentPeriodDays, rentMinBillMicros, rentPeriodDays, unitDaysSql } from "./rent-period.ts";
+import { billedThrough, daysDue, effectiveRentPeriodDays, rentMinBillMicros, rentPeriodDays } from "./rent-period.ts";
 import type { Env } from "./types.ts";
 import { IDEMPOTENCY_TTL_MS } from "./idempotency.ts";
 import { renewTransforms } from "./transforms.ts";
@@ -117,7 +118,7 @@ export async function runCron(cron: string, env: Env, now: number) {
 
 /** Refreshes rolling 12-month top-ups from tally so expired top-ups drop off volume tiers. */
 export async function refreshVolumeTiers(env: Env, now: number) {
-  const { results } = await env.DB.prepare("SELECT account_id FROM dba_links UNION SELECT id FROM accounts WHERE topups_12mo_micros > 0").all<{ account_id: string }>();
+  const { results } = await accountQueries.accountsWithPayerOrTopups(env.DB).all<{ account_id: string }>();
   for (const r of results) await recomputeAccountTopups12mo(env, r.account_id, now);
 }
 
@@ -133,24 +134,20 @@ export async function meterRent(env: Env, now: number) {
   const minBill = rentMinBillMicros(env);
   const delegated = await meterDbaRent(env, now);
   const HOLD_REF = ledgerRef("rent_hold", "acct");
-  const { results } = await env.DB.prepare(
-    `SELECT a.id, a.email, a.frozen_since, a.topups_12mo_micros, a.rent_billed_through,
-      EXISTS (SELECT 1 FROM devices d WHERE d.account_id = a.id AND d.revoked_at IS NULL AND d.dba_device IS NULL AND d.dba_credential IS NULL) AS devices,
-      EXISTS (SELECT 1 FROM endpoints e WHERE e.account_id = a.id AND e.verified_at IS NOT NULL AND e.owner_device IS NULL) AS endpoints
-     FROM accounts a`).all<{ id: string; email: string | null; frozen_since: number | null; topups_12mo_micros: number; rent_billed_through: number | null; devices: number; endpoints: number }>();
+  const { results } = await endpointQueries.rentAccounts(env.DB).all<{ id: string; email: string | null; frozen_since: number | null; topups_12mo_micros: number; rent_billed_through: number | null; devices: number; endpoints: number }>();
   for (const a of results) {
     const hasOwn = !!(a.devices || a.endpoints);
     if (!hasOwn && !delegated.has(a.id)) {
       await accountStub(env, a.id).releaseRentHold(HOLD_REF);
       if (a.frozen_since) {
-        await env.DB.prepare("UPDATE accounts SET frozen_since = NULL WHERE id = ?").bind(a.id).run();
+        await accountQueries.clearFreeze(env.DB).bind(a.id).run();
         await invalidateAccount(env, a.id);
       }
       continue;
     }
     const tier = tierFor(PRICES, a.topups_12mo_micros ?? 0);
     const since = billedThrough(a.rent_billed_through, now);
-    if (a.rent_billed_through === null) await env.DB.prepare("UPDATE accounts SET rent_billed_through = ? WHERE id = ? AND rent_billed_through IS NULL").bind(since, a.id).run();
+    if (a.rent_billed_through === null) await accountQueries.initRentBilledThrough(env.DB).bind(since, a.id).run();
     const due = daysDue(since, now);
     const failure = delegated.get(a.id)?.failure;
     let r: { ok: boolean } | NonNullable<typeof failure> = failure ?? { ok: true };
@@ -160,11 +157,7 @@ export async function meterRent(env: Env, now: number) {
         if (!a.frozen_since) continue;
         r = { ok: false };
       } else {
-        const units = await env.DB.prepare(`SELECT
-          (SELECT COALESCE(SUM(${unitDaysSql("d.created_at")}), 0) FROM devices d WHERE d.account_id = ?4 AND d.revoked_at IS NULL AND d.dba_device IS NULL AND d.dba_credential IS NULL) AS devices,
-          (SELECT COUNT(*) FROM devices d WHERE d.account_id = ?4 AND d.revoked_at IS NULL AND d.dba_device IS NULL AND d.dba_credential IS NULL) AS active_devices,
-          (SELECT COALESCE(SUM(${unitDaysSql("e.verified_at")}), 0) FROM endpoints e WHERE e.account_id = ?4 AND e.verified_at IS NOT NULL AND e.owner_device IS NULL) AS endpoints,
-          (SELECT COUNT(*) FROM endpoints e WHERE e.account_id = ?4 AND e.verified_at IS NOT NULL AND e.owner_device IS NULL) AS active_endpoints`).bind(Math.max(1, due), now, since, a.id).first<{ devices: number; active_devices: number; endpoints: number; active_endpoints: number }>();
+        const units = await endpointQueries.standaloneRentUnits(env.DB).bind(Math.max(1, due), now, since, a.id).first<{ devices: number; active_devices: number; endpoints: number; active_endpoints: number }>();
         const activeDevs = units?.active_devices ?? 0;
         const activeEps = units?.active_endpoints ?? 0;
         const dailyNanos = rentNanos(PRICES, "device_day", activeDevs, tier) + rentNanos(PRICES, "endpoint_day", activeEps, tier);
@@ -183,7 +176,7 @@ export async function meterRent(env: Env, now: number) {
           // Rent bypasses user pause and spend caps (checking balance only) so funded paused accounts aren't frozen/deleted.
           r = micros ? await accountStub(env, a.id).settleRentHold(HOLD_REF, micros, ledgerRef("rent", day), null, {}) : { ok: true };
           if (r.ok) {
-            await env.DB.prepare("UPDATE accounts SET rent_billed_through = ? WHERE id = ?").bind(now, a.id).run();
+            await accountQueries.updateRentBilledThrough(env.DB).bind(now, a.id).run();
             if (effPeriod > 1) {
               const nextMicros = Math.ceil((rentNanos(PRICES, "device_day", activeDevs * effPeriod, tier) + rentNanos(PRICES, "endpoint_day", activeEps * effPeriod, tier)) / 1000);
               if (nextMicros) r = await accountStub(env, a.id).ensureRentHold(nextMicros, HOLD_REF, null, {});
@@ -198,7 +191,7 @@ export async function meterRent(env: Env, now: number) {
       if (devices) emitMetric(env, { accountId: a.id, event: "rent", sku: "device_day", revenueMicros: Math.ceil(devNanos / 1000), units: devices });
       if (endpoints) emitMetric(env, { accountId: a.id, event: "rent", sku: "endpoint_day", revenueMicros: Math.ceil(epNanos / 1000), units: endpoints });
       if (a.frozen_since) {
-        await env.DB.prepare("UPDATE accounts SET frozen_since = NULL WHERE id = ?").bind(a.id).run();
+        await accountQueries.clearFreeze(env.DB).bind(a.id).run();
         await invalidateAccount(env, a.id);
         await syncAccountEndpoints(env, a.id); // endpoints deliver again
       }
@@ -207,7 +200,7 @@ export async function meterRent(env: Env, now: number) {
     if (!a.frozen_since) {
       // Freeze: the account's endpoints drop out of every topic's delivery plan until it pays
       // again (records are kept for the grace period).
-      await env.DB.prepare("UPDATE accounts SET frozen_since = ? WHERE id = ?").bind(now, a.id).run();
+      await accountQueries.freeze(env.DB).bind(now, a.id).run();
       await audit(env, a.id, "cron", "account.frozen", { micros });
       await invalidateAccount(env, a.id);
       await syncAccountEndpoints(env, a.id);
@@ -219,12 +212,12 @@ export async function meterRent(env: Env, now: number) {
       await dropAccountCredentials(env, a.id);
       await dropAccountVoiceCredentials(env, a.id, "cancelled");
       await env.DB.batch([
-        env.DB.prepare("DELETE FROM subscriptions WHERE endpoint_id IN (SELECT id FROM endpoints WHERE account_id = ?)").bind(a.id),
+        endpointQueries.deleteSubscriptionsForAccount(env.DB).bind(a.id),
         env.DB.prepare("DELETE FROM slack_bindings WHERE account_id = ?").bind(a.id),
         env.DB.prepare("DELETE FROM ingest_sources WHERE account_id = ?").bind(a.id),
-        env.DB.prepare("DELETE FROM endpoints WHERE account_id = ?").bind(a.id),
+        endpointQueries.deleteForAccount(env.DB).bind(a.id),
         env.DB.prepare("UPDATE devices SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL").bind(now, a.id),
-        env.DB.prepare("UPDATE accounts SET frozen_since = NULL WHERE id = ?").bind(a.id),
+        accountQueries.clearFreeze(env.DB).bind(a.id),
       ]);
       await invalidateAccount(env, a.id);
       await audit(env, a.id, "cron", "account.resources_deleted", { after_days: GRACE_DAYS });

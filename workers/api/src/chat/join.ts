@@ -8,7 +8,7 @@
 //         so a person, script or agent with no SubEtha account can join with one request.
 //         Takes JSON or a form (`curl -d handle=bob`).
 import type { Hono } from "hono";
-import { audit, createAccount, getAccount, validateHandle } from "../accounts.ts";
+import { accountQueries, audit, createAccount, getAccount, validateHandle } from "../accounts.ts";
 import { actorOf, callerOf, newTokenSecret, requireAdmin, requireTopics } from "../auth.ts";
 import { accountStub, workspaceStub } from "./durable.ts";
 import type { InvitePayer, InvitePreview } from "./durable.ts";
@@ -71,7 +71,7 @@ async function joinAsNewAccount(c: C, ws: string, code: string, b: Record<string
     m = unwrap(await stub.join(acct.id, fields));
   } catch (e) {
     // The invite was used up (or the handle taken) since the check: the new account has nothing in it yet.
-    await c.env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(acct.id).run();
+    await accountQueries.deleteById(c.env.DB).bind(acct.id).run();
     throw e;
   }
   const t = await newTokenSecret();

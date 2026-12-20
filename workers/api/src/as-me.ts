@@ -17,6 +17,7 @@
 //   POST /v1/endpoints/app                   set one up; finish with …/as-me/finish as above
 //   GET  /v1/endpoints/:id/as-me             its credential's state
 //   DELETE /v1/endpoints/:id                 (control.ts) removes it and revokes the credential
+import { endpointQueries } from "./endpoint-queries.ts";
 import type { Context, Hono } from "hono";
 import { actionPriceMicros } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
@@ -129,7 +130,7 @@ async function topicsOf(env: Env, endpointId: string): Promise<string[]> {
 
 /** Verify (or stop) the endpoint and re-plan its topics. */
 async function setVerified(env: Env, endpointId: string, at: number | null) {
-  await env.DB.prepare("UPDATE endpoints SET verified_at = ? WHERE id = ?").bind(at, endpointId).run();
+  await endpointQueries.updateVerifiedAt(env.DB).bind(at, endpointId).run();
   for (const t of await topicsOf(env, endpointId)) await syncTopicSubscriptions(env, t);
 }
 
@@ -203,7 +204,7 @@ export function registerAsMeRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const address = mode.url ? `${dbaIssuer(c.env)}${mode.url(v.target)}` : `${dbaIssuer(c.env)}/api/v1/${mode.vendor}/proxy/${mode.path(v.target)}`;
     const config = { name: v.name, format, mode: v.mode, target: v.target };
     await c.env.DB.batch([
-      c.env.DB.prepare("INSERT INTO endpoints (id, account_id, kind, address, config, verified_at, created_at) VALUES (?, ?, 'webhook', ?, ?, NULL, ?)").bind(id, accountId, address, JSON.stringify(config), now),
+      endpointQueries.insertWebhook(c.env.DB).bind(id, accountId, address, JSON.stringify(config), now),
       c.env.DB.prepare(`INSERT INTO endpoint_credentials (endpoint_id, account_id, dba_account, state, access, jkt, sealed, enrollment_id, approval_url, enrollment_expires, created_at, updated_at)
         VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, accountId, link.dba_account, JSON.stringify(access), jkt, await seal(c.env, sealedFor(id), { ...secret, poll_url: enrollment.poll_url }), enrollment.id, enrollment.approval_url, enrollment.expires_at, now, now),
     ]);

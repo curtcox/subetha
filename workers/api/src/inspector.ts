@@ -6,6 +6,7 @@
 //
 // A test is a real delivery, so it costs one delivery of that transport (paid before sending,
 // charged whether or not the receiver accepts it: the relay did the work either way).
+import { endpointQueries } from "./endpoint-queries.ts";
 import type { Context, Hono } from "hono";
 import { isTopic, ulid, type Envelope } from "@subetha/sdk/protocol";
 import { actionPriceMicros, skuForTransport } from "@subetha/pricing";
@@ -80,7 +81,7 @@ export function registerInspectorRoutes(app: Hono<Vars>, principal: PrincipalFn)
         try { body = JSON.parse(raw) as TestBody; } catch { throw new ApiError("bad_request", "body must be JSON"); }
         if (typeof body !== "object" || body === null || Array.isArray(body)) throw new ApiError("bad_request", "body must be a JSON object");
       }
-      const row = await c.env.DB.prepare("SELECT id, kind, verified_at FROM endpoints WHERE id = ? AND account_id = ?").bind(c.req.param("id"), accountId).first<{ id: string; kind: string; verified_at: number | null }>();
+      const row = await endpointQueries.ownedEndpointState(c.env.DB).bind(c.req.param("id"), accountId).first<{ id: string; kind: string; verified_at: number | null }>();
       if (!row) throw new ApiError("not_found");
       if (!row.verified_at) throw new ApiError("forbidden", "verify the endpoint before testing it");
       const ep = await loadEndpoint(c.env, row.id);

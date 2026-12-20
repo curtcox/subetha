@@ -1,5 +1,6 @@
 // Request authentication: device signatures, devicebasedauth.org credentials (dba.ts) and MCP
 // connector tokens (connector.ts), API tokens, Clerk session JWTs, anonymous (PLAN §9).
+import { accountQueries } from "./accounts.ts";
 import { isTopic, isTopicPattern, TOPIC_WILDCARD_RE, topicPatternMatches, TRANSPORTS, type Transport } from "@subetha/sdk/protocol";
 import "./clerk.ts";
 import { getSignInProvider } from "./signin-provider.ts";
@@ -136,7 +137,7 @@ export async function authenticate(req: Request, env: Env): Promise<Principal> {
     const oauth = fromSession(session);
     if (oauth) return await oauthPrincipal(env, oauth, new URL(req.url).origin);
     const clerkId = session.orgId ?? session.subject;
-    const row = await env.DB.prepare("SELECT id FROM accounts WHERE clerk_id = ?").bind(clerkId).first<{ id: string }>();
+    const row = await accountQueries.idByClerkId(env.DB).bind(clerkId).first<{ id: string }>();
     return {
       kind: "user",
       accountId: row?.id ?? null,

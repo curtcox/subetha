@@ -1,15 +1,16 @@
 // Delegated devices and their push endpoints keep their approving credential's allowance.
 // Account-owned resources retain the ordinary rent/freeze policy in cron.ts.
+import { endpointQueries } from "./endpoint-queries.ts";
 import { rentNanos, tierFor } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
-import { audit } from "./accounts.ts";
+import { accountQueries, audit } from "./accounts.ts";
 import { attachedCredentialRevoked } from "./dba.ts";
 import { closeDeviceStreams } from "./devices.ts";
 import { accountStub } from "./durable/account.ts";
 import type { ReserveResult } from "./ledger.ts";
 import { deleteDeviceEndpoints } from "./notify.ts";
 import type { Env } from "./types.ts";
-import { billedThrough, daysDue, DAY_MS, effectiveRentPeriodDays, rentMinBillMicros, rentPeriodDays, unitDaysSql } from "./rent-period.ts";
+import { billedThrough, daysDue, DAY_MS, effectiveRentPeriodDays, rentMinBillMicros, rentPeriodDays } from "./rent-period.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 
 type Device = { id: string; account_id: string; logical_id: string; created_at: number; rent_billed_through: number | null; dba_credential: string | null; dba_status_uri: string | null; dba_status_idx: number | null; dba_monthly_cap_micros: number | null; dba_expires_at: number | null; topups_12mo_micros: number; endpoints: number };
@@ -22,14 +23,7 @@ type Result = { failure?: Extract<ReserveResult, { ok: false }> };
 export async function meterDbaRent(env: Env, now: number): Promise<Map<string, Result>> {
   const period = rentPeriodDays(env);
   const minBill = rentMinBillMicros(env);
-  const { results } = await env.DB.prepare(`WITH candidates AS (
-    SELECT d.*, COALESCE(d.dba_device, d.id) AS logical_id,
-      ROW_NUMBER() OVER (PARTITION BY d.account_id, COALESCE(d.dba_device, d.id)
-        ORDER BY d.dba_expires_at DESC, d.created_at DESC, d.id) AS rank
-    FROM devices d WHERE d.revoked_at IS NULL AND (d.dba_device IS NOT NULL OR d.dba_credential IS NOT NULL)
-  ) SELECT d.*, a.topups_12mo_micros,
-    0 AS endpoints
-    FROM candidates d JOIN accounts a ON a.id = d.account_id WHERE d.rank = 1`).all<Device>();
+  const { results } = await accountQueries.delegatedRentDevices(env.DB).all<Device>();
   const out = new Map<string, Result>();
   const day = new Date(now).toISOString().slice(0, 10);
   for (const d of results) {
@@ -50,10 +44,7 @@ export async function meterDbaRent(env: Env, now: number): Promise<Map<string, R
       const tokenId = `dba:${d.dba_credential}:${day.slice(0, 7)}`;
       const caps = { tokenTotal: d.dba_monthly_cap_micros };
       const meta = "authority=dba";
-      const epUnits = await env.DB.prepare(
-        `SELECT COALESCE(SUM(${unitDaysSql("e.verified_at")}), 0) AS accrued, COUNT(*) AS active
-         FROM endpoints e WHERE e.account_id = ?4 AND e.owner_device = ?5 AND e.verified_at IS NOT NULL`,
-      ).bind(Math.max(1, due), now, since, d.account_id, d.logical_id).first<{ accrued: number; active: number }>();
+      const epUnits = await endpointQueries.delegatedRentUnits(env.DB).bind(Math.max(1, due), now, since, d.account_id, d.logical_id).first<{ accrued: number; active: number }>();
       const epAccrued = epUnits?.accrued ?? 0;
       const epActive = epUnits?.active ?? 0;
       const dailyNanos = rentNanos(PRICES, "device_day", 1, tier) + rentNanos(PRICES, "endpoint_day", epActive, tier);

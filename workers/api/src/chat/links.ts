@@ -18,7 +18,7 @@
 //      not fall back to any other identity there until it joins or links again explicitly.
 import type { Hono } from "hono";
 import { ulid } from "@subetha/sdk/protocol";
-import { audit, getAccount } from "../accounts.ts";
+import { accountQueries, audit, getAccount } from "../accounts.ts";
 import { actorOf, isConnector, requireAccount, requireAdmin } from "../auth.ts";
 import { randomBase32, sha256Hex } from "../crypto.ts";
 import { workspaceStub } from "./durable.ts";
@@ -48,7 +48,7 @@ function view(r: LinkRow, extra: Record<string, unknown> = {}) {
 
 /** Who pays, in words the approval screen shows. The link changes nothing about it. */
 async function billing(env: Env, sponsor: string) {
-  const row = await env.DB.prepare("SELECT handle, oauth_daily_cap_micros FROM accounts WHERE id = ?").bind(sponsor).first<{ handle: string | null; oauth_daily_cap_micros: number | null }>();
+  const row = await accountQueries.handleAndOAuthDailyCap(env.DB).bind(sponsor).first<{ handle: string | null; oauth_daily_cap_micros: number | null }>();
   const daily = row?.oauth_daily_cap_micros ?? DEFAULT_OAUTH_DAILY_CAP_MICROS;
   const who = row?.handle ? `@${row.handle}` : "the sponsor";
   return {

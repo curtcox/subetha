@@ -1,6 +1,7 @@
 // TopicDO: one per topic. Stores recent messages, holds live connections (WebSocket hibernation
 // plus SSE / JSON / raw streams), plans fan-out, and pays for it from credit leases taken from the
 // owner's AccountDO (PLAN §5, §7).
+import { endpointQueries } from "../endpoint-queries.ts";
 import { DurableObject } from "cloudflare:workers";
 import { ulid, verifyEnvelope, type Envelope, type Transport } from "@subetha/sdk/protocol";
 import { actionPriceMicros, rentNanos } from "@subetha/pricing";
@@ -1121,8 +1122,7 @@ export class TopicDO extends DurableObject<Env> {
     const byId = new Map<string, string>();
     for (let i = 0; i < subs.length; i += 50) {
       const ids = subs.slice(i, i + 50);
-      const { results } = await this.env.DB.prepare(`SELECT s.id, e.address FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id WHERE e.kind = 'topic' AND s.id IN (${ids.map(() => "?").join(",")})`)
-        .bind(...ids).all<{ id: string; address: string }>();
+      const { results } = await endpointQueries.topicForwardDestinations(this.env.DB, ids).bind(...ids).all<{ id: string; address: string }>();
       for (const r of results) byId.set(r.id, r.address);
     }
     return subs.flatMap((s) => byId.get(s) ?? []);

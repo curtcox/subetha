@@ -1,5 +1,6 @@
 // Queue consumer for paid relay transports. Each job carries a reservation that is settled to the
 // actual cost on success and released on permanent failure, so nothing is billed after the fact.
+import { accountQueries } from "../accounts.ts";
 import { accountStub } from "../durable/account.ts";
 import { topicStub } from "../durable/topic.ts";
 import { optedCountries } from "../control.ts";
@@ -38,7 +39,7 @@ export async function processJob(job: DeliveryJob, env: Env): Promise<"delivered
   }
   // Re-check kill switches, freeze, subscription pause/delete, and country opt-out before sending
   // (important for delayed escalation jobs queued up to an hour earlier).
-  const acct = await env.DB.prepare("SELECT paused, frozen_since, telephony_countries FROM accounts WHERE id = ?")
+  const acct = await accountQueries.deliveryControls(env.DB)
     .bind(job.owner).first<{ paused: number; frozen_since: number | null; telephony_countries: string | null }>();
   if (acct?.paused) return skip("account paused", "skipped_paused");
   if (acct?.frozen_since) return skip("account frozen", "skipped_frozen");

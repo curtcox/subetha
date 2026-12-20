@@ -8,6 +8,7 @@
 // exists), signed per Standard Webhooks with X-MCP-Subscription-Id, one message per request, at
 // most 256 KiB. It is checked with a challenge/echo before it is stored, ends at its expiry unless
 // refreshed, and goes when the connector's credential is revoked or the account unlinks DBA.
+import { endpointQueries } from "./endpoint-queries.ts";
 import { isTopic, ulid, type Envelope } from "@subetha/sdk/protocol";
 import { McpError, MCP_ERRORS } from "@subetha/sdk/mcp";
 import { audit, autoCreateOwnerFor } from "./accounts.ts";
@@ -114,7 +115,7 @@ const view = (e: EndpointRecord, cfg: McpEventConfig, topic: string) => ({
 });
 
 async function owned(env: Env, p: DbaDevicePrincipal) {
-  const { results } = await env.DB.prepare("SELECT e.*, s.topic AS topic FROM endpoints e LEFT JOIN subscriptions s ON s.endpoint_id = e.id WHERE e.account_id = ? AND e.owner_device = ? AND e.kind = 'webhook'")
+  const { results } = await endpointQueries.deviceWebhooks(env.DB)
     .bind(p.accountId, p.deviceId).all<EndpointRecord & { topic: string | null }>();
   return results.map((r) => ({ e: r, cfg: JSON.parse(r.config || "{}") as McpEventConfig, topic: r.topic ?? "" })).filter((r) => r.cfg.format === "mcp_events");
 }
@@ -146,7 +147,7 @@ export function eventMethods(env: Env, p: Principal | undefined) {
       const now = Date.now();
       const cfg: McpEventConfig = { format: "mcp_events", name: `MCP events (${c.dba.clientName ?? "connector"})`, secret, subscription_id: id, expires_at: now + ttl * 1000, status: c.dba.status };
       const e: EndpointRecord = { id: `ep_${ulid()}`, account_id: c.accountId, kind: "webhook", address: url, config: JSON.stringify(cfg), verify_code_hash: null, verify_attempts: 0, verified_at: now, created_at: now, owner_device: c.deviceId };
-      await env.DB.prepare("INSERT INTO endpoints (id, account_id, kind, address, config, verified_at, created_at, owner_device) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      await endpointQueries.insertDeviceEndpoint(env.DB)
         .bind(e.id, e.account_id, e.kind, e.address, e.config, e.verified_at, e.created_at, e.owner_device).run();
       await subscribe(env, e.id, [topic], new Set(create ? [topic] : []), c.accountId);
       await audit(env, c.accountId, `device:${c.deviceId}`, "endpoint.create", { id: e.id, kind: "webhook", via: "mcp events", topic });
@@ -156,7 +157,7 @@ export function eventMethods(env: Env, p: Principal | undefined) {
       const c = connectorOf(p);
       const hit = await find(env, c, params.subscriptionId);
       const cfg = { ...hit.cfg, expires_at: Date.now() + cleanTtl(params.ttl_seconds) * 1000 };
-      await env.DB.prepare("UPDATE endpoints SET config = ? WHERE id = ?").bind(JSON.stringify(cfg), hit.e.id).run();
+      await endpointQueries.updateConfig(env.DB).bind(JSON.stringify(cfg), hit.e.id).run();
       return view(hit.e, cfg, hit.topic);
     },
     "events/unsubscribe": async (params: Record<string, unknown>) => {
@@ -192,7 +193,7 @@ export async function mcpEventRequest(url: string, cfg: Record<string, unknown>,
 
 /** Removes MCP event subscriptions that ended, or whose connector credential DBA revoked (daily). */
 export async function sweepMcpSubscriptions(env: Env, now = Date.now()): Promise<number> {
-  const { results } = await env.DB.prepare("SELECT * FROM endpoints WHERE kind = 'webhook' AND owner_device LIKE 'connector:%'").all<EndpointRecord>();
+  const { results } = await endpointQueries.connectorWebhooks(env.DB).all<EndpointRecord>();
   let n = 0;
   for (const e of results) {
     const cfg = JSON.parse(e.config || "{}") as McpEventConfig;
@@ -210,7 +211,7 @@ export async function sweepMcpSubscriptions(env: Env, now = Date.now()): Promise
 /** Removes the MCP event subscriptions of credentials DBA just said were revoked (POST /v1/dba/events). */
 export async function dropRevokedMcpSubscriptions(env: Env, creds: ReadonlyArray<{ status?: { uri?: string; idx?: number } }>): Promise<number> {
   const keys = new Set(creds.map((c) => `${c.status?.uri}#${c.status?.idx}`));
-  const { results } = await env.DB.prepare("SELECT * FROM endpoints WHERE kind = 'webhook' AND owner_device LIKE 'connector:%'").all<EndpointRecord>();
+  const { results } = await endpointQueries.connectorWebhooks(env.DB).all<EndpointRecord>();
   let n = 0;
   for (const e of results) {
     const cfg = JSON.parse(e.config || "{}") as McpEventConfig;

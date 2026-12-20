@@ -193,3 +193,54 @@ export function validatePolicy(p: unknown): TopicPolicy {
   for (const k of Object.keys(x)) if (!known.has(k)) throw new ApiError("bad_request", `unknown policy field: ${k}`);
   return x as TopicPolicy;
 }
+
+// Reusable D1 statements for callers that bind parameters or build a batch.
+export const accountQueries = {
+  updateHandle: (db: D1Database) => db.prepare("UPDATE accounts SET handle = ? WHERE id = ?"),
+  updateDailyCap: (db: D1Database) => db.prepare("UPDATE accounts SET daily_cap_micros = ? WHERE id = ?"),
+  updateMonthlyCap: (db: D1Database) => db.prepare("UPDATE accounts SET monthly_cap_micros = ? WHERE id = ?"),
+  updateAllowedTransports: (db: D1Database) => db.prepare("UPDATE accounts SET allow_transports = ? WHERE id = ?"),
+  updateDeniedTransports: (db: D1Database) => db.prepare("UPDATE accounts SET deny_transports = ? WHERE id = ?"),
+  updatePaused: (db: D1Database) => db.prepare("UPDATE accounts SET paused = ? WHERE id = ?"),
+  updateOAuthDailyCap: (db: D1Database) => db.prepare("UPDATE accounts SET oauth_daily_cap_micros = ? WHERE id = ?"),
+  updateMcpConfirmAbove: (db: D1Database) => db.prepare("UPDATE accounts SET mcp_confirm_above_micros = ? WHERE id = ?"),
+  updateTelephonyCountries: (db: D1Database) => db.prepare("UPDATE accounts SET telephony_countries = ? WHERE id = ?"),
+  controls: (db: D1Database) => db.prepare("SELECT paused, daily_cap_micros, monthly_cap_micros FROM accounts WHERE id = ?"),
+  frozenSince: (db: D1Database) => db.prepare("SELECT frozen_since FROM accounts WHERE id = ?"),
+  clearFreezeIfSet: (db: D1Database) => db.prepare("UPDATE accounts SET frozen_since = NULL WHERE id = ? AND frozen_since IS NOT NULL"),
+  billingByClerkId: (db: D1Database) => db.prepare(
+    "SELECT id, email, daily_cap_micros, monthly_cap_micros FROM accounts WHERE clerk_id = ?"
+  ),
+  updateEmail: (db: D1Database) => db.prepare("UPDATE accounts SET email = ? WHERE id = ?"),
+  pauseAndDisableRecharge: (db: D1Database) => db.prepare("UPDATE accounts SET paused = 1, auto_recharge = NULL WHERE id = ?"),
+  idByClerkId: (db: D1Database) => db.prepare("SELECT id FROM accounts WHERE clerk_id = ?"),
+  oauthDailyCap: (db: D1Database) => db.prepare("SELECT oauth_daily_cap_micros FROM accounts WHERE id = ?"),
+  handleAndOAuthDailyCap: (db: D1Database) => db.prepare("SELECT handle, oauth_daily_cap_micros FROM accounts WHERE id = ?"),
+  deleteById: (db: D1Database) => db.prepare("DELETE FROM accounts WHERE id = ?"),
+  clerkId: (db: D1Database) => db.prepare("SELECT clerk_id FROM accounts WHERE id = ?"),
+  attachClerkId: (db: D1Database) => db.prepare("UPDATE accounts SET clerk_id = ? WHERE id = ? AND clerk_id IS NULL RETURNING id"),
+  telephonyCountries: (db: D1Database) => db.prepare("SELECT telephony_countries FROM accounts WHERE id = ?"),
+  accountsWithPayerOrTopups: (db: D1Database) => db.prepare(
+    "SELECT account_id FROM dba_links UNION SELECT id FROM accounts WHERE topups_12mo_micros > 0"
+  ),
+  clearFreeze: (db: D1Database) => db.prepare("UPDATE accounts SET frozen_since = NULL WHERE id = ?"),
+  initRentBilledThrough: (db: D1Database) => db.prepare(
+    "UPDATE accounts SET rent_billed_through = ? WHERE id = ? AND rent_billed_through IS NULL"
+  ),
+  updateRentBilledThrough: (db: D1Database) => db.prepare("UPDATE accounts SET rent_billed_through = ? WHERE id = ?"),
+  freeze: (db: D1Database) => db.prepare("UPDATE accounts SET frozen_since = ? WHERE id = ?"),
+  delegatedRentDevices: (db: D1Database) => db.prepare(
+    `WITH candidates AS (
+    SELECT d.*, COALESCE(d.dba_device, d.id) AS logical_id,
+    ROW_NUMBER() OVER (PARTITION BY d.account_id, COALESCE(d.dba_device, d.id)
+    ORDER BY d.dba_expires_at DESC, d.created_at DESC, d.id) AS rank
+    FROM devices d WHERE d.revoked_at IS NULL AND (d.dba_device IS NOT NULL OR d.dba_credential IS NOT NULL)
+    ) SELECT d.*, a.topups_12mo_micros,
+    0 AS endpoints
+    FROM candidates d JOIN accounts a ON a.id = d.account_id WHERE d.rank = 1`
+  ),
+  deliveryControls: (db: D1Database) => db.prepare("SELECT paused, frozen_since, telephony_countries FROM accounts WHERE id = ?"),
+  mcpConfirmAbove: (db: D1Database) => db.prepare("SELECT mcp_confirm_above_micros AS v FROM accounts WHERE id = ?"),
+  idByHandle: (db: D1Database) => db.prepare("SELECT id FROM accounts WHERE handle = ?"),
+  oauthByClerkId: (db: D1Database) => db.prepare("SELECT id, oauth_daily_cap_micros FROM accounts WHERE clerk_id = ?"),
+};

@@ -1,3 +1,4 @@
+import { endpointQueries } from "./endpoint-queries.ts";
 import { cronlyEndpointProblem } from "./delivery/cronly-webhooks.ts";
 // Control plane for endpoints (verified destinations), subscriptions (topic → endpoint), and
 // inbound provider hooks (Twilio, Slack). PLAN §6, §9, §11.
@@ -5,7 +6,7 @@ import type { Context, Hono } from "hono";
 import { isTopic, MAX_MESSAGE_BYTES, ulid, type Transport } from "@subetha/sdk/protocol";
 import { actionPriceMicros, skuForTransport } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
-import { accountTier, audit } from "./accounts.ts";
+import { accountQueries, accountTier, audit } from "./accounts.ts";
 import { discardAttachment, recordAttachment, storeAttachment } from "./attachments.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
 import { randomBase32, randomDigits, sha256Hex, timingSafeEqual } from "./crypto.ts";
@@ -151,7 +152,7 @@ export async function telephonyUnitPrice(env: Env, accountId: string, kind: "sms
   if (!country) throw new ApiError("bad_request", "unsupported phone number");
   const tier = await accountTier(env, accountId);
   if (country !== "US") {
-    const row = await env.DB.prepare("SELECT telephony_countries FROM accounts WHERE id = ?").bind(accountId).first<{ telephony_countries: string | null }>();
+    const row = await accountQueries.telephonyCountries(env.DB).bind(accountId).first<{ telephony_countries: string | null }>();
     if (!optedCountries(row?.telephony_countries).includes(country)) {
       throw new ApiError("forbidden", `${INTL_COUNTRIES[country]!.name} (${country}) isn't enabled for this account; add it to telephony_countries with PATCH /v1/account`);
     }
@@ -186,7 +187,7 @@ async function sendCode(env: Env, e: EndpointRecord, code: string, p: Principal)
   const telephony = e.kind === "sms" || e.kind === "voice" || e.kind === "whatsapp";
   // One code per destination per hour, and a few pending verifications per account per day:
   // verification sends go to unverified numbers/addresses, so they're the abuse surface.
-  const pending = await env.DB.prepare("SELECT COUNT(*) AS n FROM endpoints WHERE account_id = ? AND verified_at IS NULL AND created_at > ?").bind(e.account_id, Date.now() - 86_400_000).first<{ n: number }>();
+  const pending = await endpointQueries.countPendingVerifications(env.DB).bind(e.account_id, Date.now() - 86_400_000).first<{ n: number }>();
   if ((pending?.n ?? 0) > MAX_PENDING_VERIFICATIONS) throw new ApiError("rate_limited", "too many unverified endpoints in the last day");
   if (telephony && (await checkTelephonyCircuit(env, e.account_id))) throw new ApiError("provider_unavailable", "SMS, WhatsApp, and voice are temporarily paused");
   const dest = `${e.kind}:${e.address.toLowerCase()}`;
@@ -226,10 +227,7 @@ async function sendCode(env: Env, e: EndpointRecord, code: string, p: Principal)
 
 /** Push the topic's current verified subscriptions into its Durable Object. */
 export async function syncTopicSubscriptions(env: Env, topic: string) {
-  const { results } = await env.DB.prepare(
-    `SELECT s.id, s.filter, s.after_s, s.min_priority, e.id AS endpoint_id, e.kind, e.address, e.account_id, a.telephony_countries
-     FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id JOIN accounts a ON a.id = e.account_id
-     WHERE s.topic = ? AND s.paused = 0 AND e.verified_at IS NOT NULL AND a.frozen_since IS NULL`).bind(topic).all<{ id: string; filter: string; after_s: number; min_priority: number | null; endpoint_id: string; kind: Transport; address: string; account_id: string; telephony_countries: string | null }>();
+  const { results } = await endpointQueries.activeTopicSubscriptions(env.DB).bind(topic).all<{ id: string; filter: string; after_s: number; min_priority: number | null; endpoint_id: string; kind: Transport; address: string; account_id: string; telephony_countries: string | null }>();
   const owner = results.length ? (await topicStub(env, topic).getMeta())?.owner : undefined;
   const subs: QueuedSubscription[] = [];
   for (const r of results) {
@@ -250,7 +248,7 @@ export async function syncTopicSubscriptions(env: Env, topic: string) {
 
 /** Re-plans every topic that delivers to one of `accountId`'s endpoints (after a freeze/unfreeze). */
 export async function syncAccountEndpoints(env: Env, accountId: string) {
-  const { results } = await env.DB.prepare("SELECT DISTINCT s.topic FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id WHERE e.account_id = ?").bind(accountId).all<{ topic: string }>();
+  const { results } = await endpointQueries.topicsForAccount(env.DB).bind(accountId).all<{ topic: string }>();
   for (const r of results) await syncTopicSubscriptions(env, r.topic);
 }
 
@@ -261,13 +259,13 @@ async function topicsForEndpoint(env: Env, endpointId: string): Promise<string[]
 
 /** Deletes an endpoint of the account with its subscriptions, and re-plans the topics it was on. */
 export async function removeEndpoint(env: Env, accountId: string, id: string): Promise<boolean> {
-  if (!(await env.DB.prepare("SELECT 1 AS x FROM endpoints WHERE id = ? AND account_id = ?").bind(id, accountId).first())) return false;
+  if (!(await endpointQueries.ownedExists(env.DB).bind(id, accountId).first())) return false;
   const topics = await topicsForEndpoint(env, id);
   // Subscriptions reference the endpoint, so they go first (one batch is one transaction).
   await env.DB.batch([
     env.DB.prepare("DELETE FROM subscriptions WHERE endpoint_id = ?").bind(id),
     env.DB.prepare("UPDATE slack_bindings SET endpoint_id = NULL WHERE endpoint_id = ? AND account_id = ?").bind(id, accountId),
-    env.DB.prepare("DELETE FROM endpoints WHERE id = ? AND account_id = ?").bind(id, accountId),
+    endpointQueries.deleteOwned(env.DB).bind(id, accountId),
   ]);
   for (const t of topics) await syncTopicSubscriptions(env, t);
   await dropEndpointCredential(env, id);
@@ -284,7 +282,7 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     const device = dbaDevicePrincipal(p);
     if (device) return listDeviceEndpoints(c, device);
     const id = requireAdmin(p);
-    const { results } = await c.env.DB.prepare("SELECT * FROM endpoints WHERE account_id = ? ORDER BY created_at DESC").bind(id).all<EndpointRecord>();
+    const { results } = await endpointQueries.listForAccount(c.env.DB).bind(id).all<EndpointRecord>();
     return c.json({ endpoints: results.map(publicEndpoint) });
   });
 
@@ -379,10 +377,10 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
       // gets its endpoint back, taking the new credential_id and name, rather than a second
       // endpoint that would pay rent and deliver twice.
       if (kind === "apns" || kind === "fcm" || kind === "webpush") {
-        const old = await c.env.DB.prepare("SELECT * FROM endpoints WHERE account_id = ? AND kind = ? AND address = ? AND owner_device IS NULL ORDER BY created_at LIMIT 1").bind(accountId, kind, address).first<EndpointRecord>();
+        const old = await endpointQueries.standaloneDestination(c.env.DB).bind(accountId, kind, address).first<EndpointRecord>();
         if (old) {
           const merged = JSON.stringify({ ...JSON.parse(old.config || "{}"), credential_id: config.credential_id, ...(config.name ? { name: config.name } : {}) });
-          if (merged !== old.config) await c.env.DB.prepare("UPDATE endpoints SET config = ? WHERE id = ?").bind(merged, old.id).run();
+          if (merged !== old.config) await endpointQueries.updateConfig(c.env.DB).bind(merged, old.id).run();
           return c.json({ ...publicEndpoint({ ...old, config: merged }), ...(await withSubscriptions(old.id)) }, 200);
         }
       }
@@ -392,13 +390,13 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
       else if (kind === "webhook") config.secret = secret = `whsec_${randomBase32(20)}`;
       const code = NEEDS_CODE.includes(kind) ? randomDigits(6) : null;
       const e: EndpointRecord = { id, account_id: accountId, kind, address, config: JSON.stringify(config), verify_code_hash: code ? await sha256Hex(`${id}:${code}`) : null, verify_attempts: 0, verified_at: code ? null : now, created_at: now };
-      await c.env.DB.prepare("INSERT INTO endpoints (id, account_id, kind, address, config, verify_code_hash, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      await endpointQueries.insert(c.env.DB)
         .bind(e.id, e.account_id, e.kind, e.address, e.config, e.verify_code_hash, e.verified_at, e.created_at).run();
       if (code) {
         try {
           await sendCode(c.env, e, code, p);
         } catch (err) {
-          await c.env.DB.prepare("DELETE FROM endpoints WHERE id = ?").bind(id).run();
+          await endpointQueries.deleteById(c.env.DB).bind(id).run();
           throw err instanceof ApiError ? err : new ApiError("provider_unavailable", (err as Error).message);
         }
       }
@@ -410,17 +408,17 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
   app.post("/v1/endpoints/:id/verify", async (c) => {
     const p = await principal(c);
     const accountId = requireAdmin(p);
-    const e = await c.env.DB.prepare("SELECT * FROM endpoints WHERE id = ? AND account_id = ?").bind(c.req.param("id"), accountId).first<EndpointRecord>();
+    const e = await endpointQueries.ownedEndpoint(c.env.DB).bind(c.req.param("id"), accountId).first<EndpointRecord>();
     if (!e) throw new ApiError("not_found");
     if (e.verified_at) return c.json(publicEndpoint(e));
     const { code } = (await c.req.json()) as { code?: string };
     const expired = () => new ApiError("forbidden", "verification expired; delete the endpoint and add it again");
     if (Date.now() - e.created_at > VERIFY_TTL_MS) throw expired();
     // Count the attempt atomically, so parallel guesses can't get past the limit of 5.
-    const counted = await c.env.DB.prepare("UPDATE endpoints SET verify_attempts = verify_attempts + 1 WHERE id = ? AND verify_attempts < 5").bind(e.id).run();
+    const counted = await endpointQueries.incrementVerifyAttempts(c.env.DB).bind(e.id).run();
     if (!counted.meta.changes) throw expired();
     if (!code || !e.verify_code_hash || !timingSafeEqual(await sha256Hex(`${e.id}:${code}`), e.verify_code_hash)) throw new ApiError("forbidden", "wrong code");
-    await c.env.DB.prepare("UPDATE endpoints SET verified_at = ?, verify_code_hash = NULL WHERE id = ?").bind(Date.now(), e.id).run();
+    await endpointQueries.verifyAndClearCode(c.env.DB).bind(Date.now(), e.id).run();
     for (const t of await topicsForEndpoint(c.env, e.id)) await syncTopicSubscriptions(c.env, t);
     await audit(c.env, accountId, actorOf(p), "endpoint.verify", { id: e.id, kind: e.kind });
     return c.json({ ...publicEndpoint(e), verified: true });
@@ -430,7 +428,7 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
   app.patch("/v1/endpoints/:id", async (c) => {
     const p = await principal(c);
     const accountId = requireAdmin(p);
-    const e = await c.env.DB.prepare("SELECT * FROM endpoints WHERE id = ? AND account_id = ?").bind(c.req.param("id"), accountId).first<EndpointRecord>();
+    const e = await endpointQueries.ownedEndpoint(c.env.DB).bind(c.req.param("id"), accountId).first<EndpointRecord>();
     if (!e) throw new ApiError("not_found");
     const body = (await c.req.json()) as { name?: unknown; inbound_topic?: unknown; credential_id?: unknown };
     const cfg = JSON.parse(e.config || "{}") as Record<string, unknown>;
@@ -459,7 +457,7 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
       }
     }
     e.config = JSON.stringify(cfg);
-    await c.env.DB.prepare("UPDATE endpoints SET config = ? WHERE id = ?").bind(e.config, e.id).run();
+    await endpointQueries.updateConfig(c.env.DB).bind(e.config, e.id).run();
     await audit(c.env, accountId, actorOf(p), "endpoint.update", { id: e.id, ...(body.inbound_topic !== undefined ? { inbound_topic: cfg.inbound_topic ?? null } : {}) });
     return c.json(publicEndpoint(e));
   });
@@ -498,9 +496,7 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
 
   app.get("/v1/subscriptions", async (c) => {
     const accountId = requireAdmin(await principal(c));
-    const { results } = await c.env.DB.prepare(
-      `SELECT s.id, s.topic, s.endpoint_id, s.filter, s.after_s, s.min_priority, s.paused, s.created_at, e.kind FROM subscriptions s
-       JOIN endpoints e ON e.id = s.endpoint_id WHERE e.account_id = ? ORDER BY s.created_at DESC`).bind(accountId).all();
+    const { results } = await endpointQueries.listSubscriptions(c.env.DB).bind(accountId).all();
     return c.json({ subscriptions: results.map((r) => ({ ...r, filter: JSON.parse(r.filter as string), paused: !!r.paused })) });
   });
 
@@ -512,7 +508,7 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     const body = (await c.req.json()) as { topic?: string; endpoint_id?: string; filter?: SubscriptionFilter; after_s?: number; min_priority?: number; paused?: boolean };
     if (!body.topic || !isTopic(body.topic)) throw new ApiError("invalid_topic");
     await requireSubscribableTopic(c.env, accountId, body.topic);
-    const ep = await c.env.DB.prepare("SELECT id, kind, address FROM endpoints WHERE id = ? AND account_id = ?").bind(body.endpoint_id ?? "", accountId).first<{ id: string; kind: string; address: string }>();
+    const ep = await endpointQueries.ownedDestination(c.env.DB).bind(body.endpoint_id ?? "", accountId).first<{ id: string; kind: string; address: string }>();
     if (!ep) throw new ApiError("not_found", "no such endpoint");
     if (ep.kind === "topic" && ep.address === body.topic) throw new ApiError("bad_request", "a topic can't forward to itself");
     const after = body.after_s ?? 0;
@@ -533,11 +529,7 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     const p = await principal(c);
     const accountId = requireAdmin(p);
     const id = c.req.param("id");
-    const row = await c.env.DB.prepare(
-      `SELECT s.id, s.topic, s.endpoint_id, s.filter, s.after_s, s.min_priority, s.paused, s.created_at, e.kind
-         FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id
-        WHERE s.id = ? AND e.account_id = ?`,
-    ).bind(id, accountId).first<{ id: string; topic: string; endpoint_id: string; filter: string; after_s: number; min_priority: number | null; paused: number; created_at: number; kind: Transport }>();
+    const row = await endpointQueries.ownedSubscription(c.env.DB).bind(id, accountId).first<{ id: string; topic: string; endpoint_id: string; filter: string; after_s: number; min_priority: number | null; paused: number; created_at: number; kind: Transport }>();
     if (!row) throw new ApiError("not_found");
     const body = (await c.req.json()) as { filter?: unknown; after_s?: unknown; min_priority?: unknown; paused?: unknown };
     let filter = JSON.parse(row.filter) as SubscriptionFilter;
@@ -573,7 +565,7 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     const device = dbaDevicePrincipal(p);
     if (device) return deleteOwnSubscription(c, device, subId);
     const accountId = requireAdmin(p);
-    const row = await c.env.DB.prepare("SELECT s.topic FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id WHERE s.id = ? AND e.account_id = ?").bind(subId, accountId).first<{ topic: string }>();
+    const row = await endpointQueries.ownedSubscriptionTopic(c.env.DB).bind(subId, accountId).first<{ topic: string }>();
     if (!row) throw new ApiError("not_found");
     await c.env.DB.prepare("DELETE FROM subscriptions WHERE id = ?").bind(subId).run();
     await syncTopicSubscriptions(c.env, row.topic);
@@ -638,14 +630,14 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
       return twiml(c, "<Response><Message>SubEtha notifications. Manage at subetha.us/console. Reply STOP to opt out. Msg &amp; data rates may apply.</Message></Response>");
     }
     // The same number can be verified on several accounts; the oldest one with an inbound topic wins.
-    const ep = await c.env.DB.prepare("SELECT * FROM endpoints WHERE kind = ? AND address = ? AND verified_at IS NOT NULL ORDER BY json_extract(config, '$.inbound_topic') IS NULL, created_at LIMIT 1").bind(kind, from).first<EndpointRecord>();
+    const ep = await endpointQueries.verifiedPhoneInbox(c.env.DB).bind(kind, from).first<EndpointRecord>();
     if (!ep) return twiml(c);
     if (/^(stop|stopall|unsubscribe|cancel|end|quit)$/i.test(body)) {
       const affected = isWhatsapp
-        ? await c.env.DB.prepare("SELECT DISTINCT s.topic FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id WHERE e.kind = 'whatsapp' AND e.address = ?").bind(from).all<{ topic: string }>()
-        : await c.env.DB.prepare("SELECT DISTINCT s.topic FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id WHERE e.kind IN ('sms','voice') AND e.address = ?").bind(from).all<{ topic: string }>();
-      if (isWhatsapp) await c.env.DB.prepare("UPDATE endpoints SET verified_at = NULL WHERE kind = 'whatsapp' AND address = ?").bind(from).run();
-      else await c.env.DB.prepare("UPDATE endpoints SET verified_at = NULL WHERE kind IN ('sms','voice') AND address = ?").bind(from).run();
+        ? await endpointQueries.whatsappTopics(c.env.DB).bind(from).all<{ topic: string }>()
+        : await endpointQueries.smsVoiceTopics(c.env.DB).bind(from).all<{ topic: string }>();
+      if (isWhatsapp) await endpointQueries.unverifyWhatsApp(c.env.DB).bind(from).run();
+      else await endpointQueries.unverifySmsVoice(c.env.DB).bind(from).run();
       for (const r of affected.results) await syncTopicSubscriptions(c.env, r.topic);
       return twiml(c);
     }
@@ -653,8 +645,8 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     const cfg = JSON.parse(ep.config) as { inbound_topic?: string };
     if (ackMatch) {
       const ackTopics = isWhatsapp
-        ? await c.env.DB.prepare("SELECT DISTINCT s.topic FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id WHERE e.kind = 'whatsapp' AND e.address = ? AND e.verified_at IS NOT NULL").bind(from).all<{ topic: string }>()
-        : await c.env.DB.prepare("SELECT DISTINCT s.topic FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id WHERE e.kind IN ('sms','voice') AND e.address = ? AND e.verified_at IS NOT NULL").bind(from).all<{ topic: string }>();
+        ? await endpointQueries.verifiedWhatsAppTopics(c.env.DB).bind(from).all<{ topic: string }>()
+        : await endpointQueries.verifiedSmsVoiceTopics(c.env.DB).bind(from).all<{ topic: string }>();
       for (const r of ackTopics.results) await topicStub(c.env, r.topic).ack(ackMatch[1]!, kind);
       return twiml(c);
     }
@@ -761,7 +753,7 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     await c.env.DB.prepare("DELETE FROM slack_bindings WHERE team_id = ? AND channel = ? AND account_id = ?").bind(teamId, channel, accountId).run();
     if (row.endpoint_id) {
       await c.env.DB.prepare("DELETE FROM subscriptions WHERE endpoint_id = ?").bind(row.endpoint_id).run();
-      await c.env.DB.prepare("DELETE FROM endpoints WHERE id = ? AND account_id = ?").bind(row.endpoint_id, accountId).run();
+      await endpointQueries.deleteOwned(c.env.DB).bind(row.endpoint_id, accountId).run();
       await syncTopicSubscriptions(c.env, row.topic);
     }
     await audit(c.env, accountId, actorOf(p), "slack.unbind", { team_id: teamId, channel, topic: row.topic });
@@ -783,13 +775,13 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     if (existing && existing.account_id !== accountId) throw new ApiError("conflict", "this channel is bound by another account");
     if (existing?.endpoint_id) {
       await c.env.DB.prepare("DELETE FROM subscriptions WHERE endpoint_id = ?").bind(existing.endpoint_id).run();
-      await c.env.DB.prepare("DELETE FROM endpoints WHERE id = ? AND account_id = ?").bind(existing.endpoint_id, accountId).run();
+      await endpointQueries.deleteOwned(c.env.DB).bind(existing.endpoint_id, accountId).run();
       await syncTopicSubscriptions(c.env, existing.topic);
     }
     let endpointId: string | null = null;
     if (body.outbound !== false) {
       endpointId = `ep_${ulid()}`;
-      await c.env.DB.prepare("INSERT INTO endpoints (id, account_id, kind, address, config, verified_at, created_at) VALUES (?, ?, 'slack', ?, ?, ?, ?)")
+      await endpointQueries.insertSlack(c.env.DB)
         .bind(endpointId, accountId, body.channel, JSON.stringify({ bot_token: team.bot_token, team_id: body.team_id }), Date.now(), Date.now()).run();
       await c.env.DB.prepare("INSERT INTO subscriptions (id, topic, endpoint_id, filter, after_s, created_at) VALUES (?, ?, ?, '{}', 0, ?)").bind(`sub_${ulid()}`, body.topic, endpointId, Date.now()).run();
       await syncTopicSubscriptions(c.env, body.topic);
@@ -850,15 +842,11 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
       }
       return c.json({ ok: true });
     }
-    const ep = await c.env.DB.prepare(
-      "SELECT * FROM endpoints WHERE kind = 'telegram' AND address = ? AND verified_at IS NOT NULL ORDER BY json_extract(config, '$.inbound_topic') IS NULL, created_at LIMIT 1",
-    ).bind(chatId).first<EndpointRecord>();
+    const ep = await endpointQueries.verifiedTelegramInbox(c.env.DB).bind(chatId).first<EndpointRecord>();
     if (!ep) return c.json({ ok: true });
     const ackMatch = /^\/?ack\s+([0-9a-z]{26})$/i.exec(text);
     if (ackMatch) {
-      const topics = await c.env.DB.prepare(
-        "SELECT DISTINCT s.topic FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id WHERE e.kind = 'telegram' AND e.address = ? AND e.verified_at IS NOT NULL",
-      ).bind(chatId).all<{ topic: string }>();
+      const topics = await endpointQueries.verifiedTelegramTopics(c.env.DB).bind(chatId).all<{ topic: string }>();
       for (const r of topics.results) await topicStub(c.env, r.topic).ack(ackMatch[1]!, "telegram");
       return c.json({ ok: true });
     }

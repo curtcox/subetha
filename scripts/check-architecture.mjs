@@ -16,7 +16,7 @@ function run(command, args, baseline) {
 }
 
 run("depcruise", ["--config", ".dependency-cruiser.cjs", "workers/api/src"]);
-run(process.execPath, ["scripts/check-d1-owners.mjs"], "scripts/d1-query-baseline.json");
+run(process.execPath, ["scripts/check-d1-owners.mjs"]);
 run(process.execPath, ["scripts/check-source-lines.mjs"], "scripts/source-line-budgets.json");
 run(process.execPath, ["scripts/check-source-clones.mjs"], "scripts/source-clones.json");
 run("pnpm", ["check:exports"]);

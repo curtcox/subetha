@@ -2,6 +2,7 @@
 // (message + subscription with endpoint id/address) and returns the actual cost if it differs
 // from the reservation (e.g. SMS segments). Throw PermanentError for failures that must not be
 // retried (4xx, unverified endpoint); any other error is retried with backoff.
+import { endpointQueries } from "../endpoint-queries.ts";
 import type { Transport } from "@subetha/sdk/protocol";
 import type { DeliveryJob, Env } from "../types.ts";
 
@@ -24,7 +25,7 @@ export interface EndpointRow {
 }
 
 export async function loadEndpoint(env: Env, id: string): Promise<EndpointRow & { cfg: Record<string, unknown> }> {
-  const row = await env.DB.prepare("SELECT id, account_id, kind, address, config, verified_at, owner_device FROM endpoints WHERE id = ?").bind(id).first<EndpointRow>();
+  const row = await endpointQueries.deliveryDestination(env.DB).bind(id).first<EndpointRow>();
   if (!row) throw new PermanentError(`endpoint ${id} no longer exists`);
   if (!row.verified_at) throw new PermanentError(`endpoint ${id} is not verified`);
   return { ...row, cfg: JSON.parse(row.config || "{}") };

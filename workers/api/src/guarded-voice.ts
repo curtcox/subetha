@@ -18,7 +18,7 @@ import type { Context, Hono } from "hono";
 import { actionPriceMicros } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
 import { isTopic, ulid } from "@subetha/sdk/protocol";
-import { accountTier, audit } from "./accounts.ts";
+import { accountQueries, accountTier, audit } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
 import { checkTelephonyCircuit } from "./cron.ts";
 import { dbaIssuer } from "./dba.ts";
@@ -642,7 +642,7 @@ export function registerGuardedVoiceRoutes(app: Hono<Vars>, principal: Principal
       const v = validateCreateSession(await c.req.json().catch(() => null));
 
       // Account state, country opt-in, circuit breaker, and abuse limits.
-      const acct = await c.env.DB.prepare("SELECT paused, frozen_since, telephony_countries FROM accounts WHERE id = ?")
+      const acct = await accountQueries.deliveryControls(c.env.DB)
         .bind(accountId).first<{ paused: number; frozen_since: number | null; telephony_countries: string | null }>();
       if (!acct) throw new ApiError("not_found", "account not found");
       if (acct.paused) throw new ApiError("topic_paused", "account is paused");

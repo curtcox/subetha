@@ -14,6 +14,7 @@
 // DEVICE_POLICY_FIELDS; subetha:session is for signing in. Devices never manage the account, and
 // linking (which decides whose devices act for the account) needs the account's admin, like
 // enrolling a device did.
+import { endpointQueries } from "./endpoint-queries.ts";
 import type { Context, Hono } from "hono";
 import { ME_PREFIX, resolveMeResource } from "@subetha/sdk/protocol";
 import { audit, getAccount } from "./accounts.ts";
@@ -375,7 +376,7 @@ async function revokeUnlinkedDbaAuthority(env: Env, accountId: string, oldDbaAcc
   }
   for (const ep of asMeRows.results) {
     await env.DB.prepare("UPDATE endpoint_credentials SET state = 'revoked', last_error = 'devicebasedauth.org account unlinked', updated_at = ? WHERE endpoint_id = ? AND dba_account = ?").bind(now, ep.endpoint_id, oldDbaAccount).run();
-    await env.DB.prepare("UPDATE endpoints SET verified_at = NULL WHERE id = ? AND account_id = ?").bind(ep.endpoint_id, accountId).run();
+    await endpointQueries.unverifyOwned(env.DB).bind(ep.endpoint_id, accountId).run();
   }
 }
 

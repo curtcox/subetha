@@ -21,7 +21,7 @@
 import type { Hono } from "hono";
 import { chatBridgeProofMessage, chatBridgeVerificationCode, isChatBridgeHosting, type ChatBridgeHosting } from "@subetha/sdk/chat";
 import { DEVICE_ID_RE, base64urlDecode, publicKeyFromDeviceId, ulid } from "@subetha/sdk/protocol";
-import { audit } from "../accounts.ts";
+import { accountQueries, audit } from "../accounts.ts";
 import { actorOf, isConnector, requireAccount, requireAdmin } from "../auth.ts";
 import { grantsAllow } from "../connector.ts";
 import { randomBase32, sha256Hex } from "../crypto.ts";
@@ -220,7 +220,7 @@ export async function authenticateBridge(req: Request, env: Env, device: string)
   if (!bridgeMayRequest(req.method, url.pathname, r.workspace, r.member_handle)) {
     throw new ApiError("forbidden", `a chat bridge reads and posts in @${r.workspace} only (its rooms, keys, messages and inbox)`, { code: "bridge_chat_only" });
   }
-  const acct = await env.DB.prepare("SELECT oauth_daily_cap_micros FROM accounts WHERE id = ?").bind(r.sponsor_account).first<{ oauth_daily_cap_micros: number | null }>();
+  const acct = await accountQueries.oauthDailyCap(env.DB).bind(r.sponsor_account).first<{ oauth_daily_cap_micros: number | null }>();
   const daily = acct?.oauth_daily_cap_micros ?? DEFAULT_OAUTH_DAILY_CAP_MICROS;
   if (daily <= 0) throw new ApiError("forbidden", "OAuth access (AI clients) is turned off for this account", { code: "oauth_disabled" });
   let grants: unknown = [];
@@ -288,7 +288,7 @@ export function registerChatBridgeRoutes(app: Hono<Vars>, principal: PrincipalFn
       ...(channels.ok ? channels.value.filter((x) => x.encrypted && x.member).map((x) => `#${x.name}`) : []),
       ...(dms.ok ? dms.value.filter((x) => x.encrypted).map((x) => `DM with ${x.members.map((h) => `@${h}`).join(", ")}`) : []),
     ];
-    const sponsor = await c.env.DB.prepare("SELECT handle, oauth_daily_cap_micros FROM accounts WHERE id = ?").bind(r.sponsor_account).first<{ handle: string | null; oauth_daily_cap_micros: number | null }>();
+    const sponsor = await accountQueries.handleAndOAuthDailyCap(c.env.DB).bind(r.sponsor_account).first<{ handle: string | null; oauth_daily_cap_micros: number | null }>();
     const daily = sponsor?.oauth_daily_cap_micros ?? DEFAULT_OAUTH_DAILY_CAP_MICROS;
     const who = sponsor?.handle ? `@${sponsor.handle}` : "the sponsor";
     return {

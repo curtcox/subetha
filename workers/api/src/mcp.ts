@@ -1,6 +1,7 @@
 // Remote MCP server (Streamable HTTP, JSON responses) at /mcp — agents are devices too (PLAN §6).
 // Tools call the public HTTP API in-process with the caller's credentials, so every rule
 // (auth, scopes, policies, prepaid charges) applies exactly as it does to any other client.
+import { accountQueries } from "./accounts.ts";
 import type { Context, Hono } from "hono";
 import { CONTENT_TYPES, isTopic } from "@subetha/sdk/protocol";
 import { elicitationModes, handleMcp, inputRequired, inputResponse, McpError, MCP_ERRORS, openRequestState, parseErrorAnswer, PROTOCOL_VERSIONS, resourceNotFound, sealRequestState, SUBETHA_MCP_VERSION, type JsonRpcNotification, type McpContext, type McpServerDefinition } from "@subetha/sdk/mcp";
@@ -487,8 +488,7 @@ export interface McpCaller { key: string; accountId: string | null }
 
 async function confirmAbove(env: Env, accountId: string | null): Promise<number> {
   if (!accountId) return CONFIRM_ABOVE_MICROS;
-  const row = await env.DB.prepare("SELECT mcp_confirm_above_micros AS v FROM accounts WHERE id = ?").bind(accountId).first<{ v: number | null }>().catch(() => null);
-  return row?.v ?? CONFIRM_ABOVE_MICROS;
+  return (await accountQueries.mcpConfirmAbove(env.DB).bind(accountId).first<{ v: number | null }>().catch(() => null))?.v ?? CONFIRM_ABOVE_MICROS;
 }
 
 async function stateSecret(env: Env): Promise<string | null> {

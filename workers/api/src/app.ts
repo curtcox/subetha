@@ -1,3 +1,4 @@
+import { endpointQueries } from "./endpoint-queries.ts";
 import { domainProof } from "./domain-proof.ts";
 import { audienceSetup } from "./audience-setup.ts";
 import { summaryCredentialIds } from "./summary-credentials.ts";
@@ -19,7 +20,7 @@ import { Hono, type Context } from "hono";
 import { canonicalize, COVERED_REQUEST_HEADERS, isTopic, validateEnvelope, ulid, type Envelope, type Json } from "@subetha/sdk/protocol";
 import { actionPriceMicros, tierFor } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
-import { accountTier, accountTransportsOf, audit, autoCreateOwnerFor, createAccount, flushAccountTopicLeases, getAccount, invalidateAccount, recomputeAccountTopups12mo, recordTopic, syncAccountPaused, syncAccountTier, syncAccountTopics, validateHandle, validatePolicy } from "./accounts.ts";
+import { accountQueries, accountTier, accountTransportsOf, audit, autoCreateOwnerFor, createAccount, flushAccountTopicLeases, getAccount, invalidateAccount, recomputeAccountTopups12mo, recordTopic, syncAccountPaused, syncAccountTier, syncAccountTopics, validateHandle, validatePolicy } from "./accounts.ts";
 import { actorOf, authenticate, callerOf, invalidateToken, isPublishableScope, newTokenSecret, requireAccount, requireAdmin, requireTopics, scopeAllows, validateScopes, validateTransports } from "./auth.ts";
 import { EMAIL_RE } from "./delivery/email.ts";
 import { sha256Hex, timingSafeEqual } from "./crypto.ts";
@@ -327,47 +328,47 @@ app.patch("/v1/account", async (c) => {
   }
   if (body.handle !== undefined) {
     if (acct?.handle) throw new ApiError("conflict", "handle can't be changed once set");
-    await c.env.DB.prepare("UPDATE accounts SET handle = ? WHERE id = ?").bind(validateHandle(body.handle), id).run().catch((e) => {
+    await accountQueries.updateHandle(c.env.DB).bind(validateHandle(body.handle), id).run().catch((e) => {
       throw String(e).includes("UNIQUE") ? new ApiError("conflict", "handle taken") : e;
     });
   }
   if (body.daily_cap_micros !== undefined) {
     const v = body.daily_cap_micros;
     if (v !== null && !(Number.isSafeInteger(v) && v >= 0)) throw new ApiError("bad_request", "daily_cap_micros must be a non-negative integer or null");
-    await c.env.DB.prepare("UPDATE accounts SET daily_cap_micros = ? WHERE id = ?").bind(v, id).run();
+    await accountQueries.updateDailyCap(c.env.DB).bind(v, id).run();
   }
   if (body.monthly_cap_micros !== undefined) {
     const v = body.monthly_cap_micros;
     if (v !== null && !(Number.isSafeInteger(v) && v >= 0)) throw new ApiError("bad_request", "monthly_cap_micros must be a non-negative integer or null");
-    await c.env.DB.prepare("UPDATE accounts SET monthly_cap_micros = ? WHERE id = ?").bind(v, id).run();
+    await accountQueries.updateMonthlyCap(c.env.DB).bind(v, id).run();
   }
   if (body.allow_transports !== undefined) {
     const list = validateTransports(body.allow_transports);
-    await c.env.DB.prepare("UPDATE accounts SET allow_transports = ? WHERE id = ?").bind(list?.length ? JSON.stringify(list) : null, id).run();
+    await accountQueries.updateAllowedTransports(c.env.DB).bind(list?.length ? JSON.stringify(list) : null, id).run();
   }
   if (body.deny_transports !== undefined) {
     const list = validateTransports(body.deny_transports);
-    await c.env.DB.prepare("UPDATE accounts SET deny_transports = ? WHERE id = ?").bind(list?.length ? JSON.stringify(list) : null, id).run();
+    await accountQueries.updateDeniedTransports(c.env.DB).bind(list?.length ? JSON.stringify(list) : null, id).run();
   }
-  if (body.paused !== undefined) await c.env.DB.prepare("UPDATE accounts SET paused = ? WHERE id = ?").bind(body.paused ? 1 : 0, id).run();
+  if (body.paused !== undefined) await accountQueries.updatePaused(c.env.DB).bind(body.paused ? 1 : 0, id).run();
   if (body.oauth_daily_cap_micros !== undefined) {
     const v = body.oauth_daily_cap_micros;
     if (v !== null && !(Number.isInteger(v) && v >= 0)) throw new ApiError("bad_request", "oauth_daily_cap_micros must be a non-negative integer or null");
-    await c.env.DB.prepare("UPDATE accounts SET oauth_daily_cap_micros = ? WHERE id = ?").bind(v, id).run();
+    await accountQueries.updateOAuthDailyCap(c.env.DB).bind(v, id).run();
   }
   if (body.mcp_confirm_above_micros !== undefined) {
     const v = body.mcp_confirm_above_micros;
     if (v !== null && !(Number.isInteger(v) && v >= 0)) throw new ApiError("bad_request", "mcp_confirm_above_micros must be a non-negative integer or null");
-    await c.env.DB.prepare("UPDATE accounts SET mcp_confirm_above_micros = ? WHERE id = ?").bind(v, id).run();
+    await accountQueries.updateMcpConfirmAbove(c.env.DB).bind(v, id).run();
   }
   if (body.telephony_countries !== undefined) {
     const list = parseCountries(body.telephony_countries);
     if (!list) throw new ApiError("bad_request", `telephony_countries must be an array of: ${Object.keys(INTL_COUNTRIES).join(", ")}`);
-    await c.env.DB.prepare("UPDATE accounts SET telephony_countries = ? WHERE id = ?").bind(list.length ? JSON.stringify(list) : null, id).run();
+    await accountQueries.updateTelephonyCountries(c.env.DB).bind(list.length ? JSON.stringify(list) : null, id).run();
     await syncAccountEndpoints(c.env, id); // numbers in countries no longer allowed stop receiving
   }
   if (body.daily_cap_micros !== undefined || body.monthly_cap_micros !== undefined || body.paused !== undefined) {
-    const row = await c.env.DB.prepare("SELECT paused, daily_cap_micros, monthly_cap_micros FROM accounts WHERE id = ?").bind(id).first<{ paused: number; daily_cap_micros: number | null; monthly_cap_micros: number | null }>();
+    const row = await accountQueries.controls(c.env.DB).bind(id).first<{ paused: number; daily_cap_micros: number | null; monthly_cap_micros: number | null }>();
     await accountStub(c.env, id).setControls({ paused: !!row?.paused, dailyCapMicros: row?.daily_cap_micros ?? null, monthlyCapMicros: row?.monthly_cap_micros ?? null });
   }
   await invalidateAccount(c.env, id);
@@ -405,7 +406,7 @@ app.get("/v1/dba/summary", async (c) => {
   if (!acct) throw new ApiError("not_found");
   const cost = await meterApiRequest(c.env, id, p, "summary", "account_summary");
   const summary = await accountStub(c.env, id).summary(summaryCredentialIds(c.req.query("credentials")));
-  const flags = await c.env.DB.prepare("SELECT frozen_since FROM accounts WHERE id = ?").bind(id).first<{ frozen_since: number | null }>();
+  const flags = await accountQueries.frozenSince(c.env.DB).bind(id).first<{ frozen_since: number | null }>();
   await audit(c.env, id, p.kind === "device" && p.dba?.service ? "devicebasedauth.org joined view" : actorOf(p), "account.read", {});
   c.header("X-Cost-Microdollars", String(cost)); c.header("x-cost-micros", String(cost)); c.header("X-Balance-Microdollars", String(summary.available));
   return c.json({ credential_spend_version: 1, credential_spend_month: summary.month, spent_month_by_credential: summary.credentials, site: "subetha.us", account: id, handle: acct.handle, status: flags?.frozen_since ? "frozen" : acct.paused ? "paused" : "active",
@@ -420,7 +421,7 @@ app.get("/v1/dba/summary", async (c) => {
  */
 async function unfreezeIfFunded(env: Env, id: string, available: number): Promise<void> {
   if (available <= 0) return;
-  const r = await env.DB.prepare("UPDATE accounts SET frozen_since = NULL WHERE id = ? AND frozen_since IS NOT NULL").bind(id).run();
+  const r = await accountQueries.clearFreezeIfSet(env.DB).bind(id).run();
   if (!r.meta.changes) return;
   await invalidateAccount(env, id);
   await syncAccountEndpoints(env, id);
@@ -595,7 +596,7 @@ app.post("/v1/hooks/clerk", async (c) => {
     return c.json({ received: true, ignored: true });
   }
 
-  const acct = await c.env.DB.prepare("SELECT id, email, daily_cap_micros, monthly_cap_micros FROM accounts WHERE clerk_id = ?")
+  const acct = await accountQueries.billingByClerkId(c.env.DB)
     .bind(evt.subject)
     .first<{ id: string; email: string | null; daily_cap_micros: number | null; monthly_cap_micros: number | null }>();
   if (!acct) {
@@ -605,7 +606,7 @@ app.post("/v1/hooks/clerk", async (c) => {
 
   if (evt.kind === "email_updated") {
     if (evt.email !== acct.email) {
-      await c.env.DB.prepare("UPDATE accounts SET email = ? WHERE id = ?").bind(evt.email, acct.id).run();
+      await accountQueries.updateEmail(c.env.DB).bind(evt.email, acct.id).run();
       await invalidateAccount(c.env, acct.id);
       await audit(c.env, acct.id, provider.name, "account.email_updated", { via: `${provider.name}_webhook` });
     }
@@ -616,7 +617,7 @@ app.post("/v1/hooks/clerk", async (c) => {
   const now = Date.now();
   const { results: tokRows } = await c.env.DB.prepare("SELECT id FROM tokens WHERE account_id = ? AND revoked_at IS NULL").bind(acct.id).all<{ id: string }>();
   await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE accounts SET paused = 1, auto_recharge = NULL WHERE id = ?").bind(acct.id),
+    accountQueries.pauseAndDisableRecharge(c.env.DB).bind(acct.id),
     c.env.DB.prepare("UPDATE tokens SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL").bind(now, acct.id),
     c.env.DB.prepare("UPDATE devices SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL").bind(now, acct.id),
   ]);
@@ -716,12 +717,7 @@ app.delete("/v1/tokens/:id", async (c) => {
 // ---------------- topics ----------------
 app.get("/v1/topics", async (c) => {
   const id = requireTopics(await principal(c));
-  const { results } = await c.env.DB.prepare(
-    `SELECT t.name, t.policy, t.created_at,
-            (SELECT COUNT(*) FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id
-              WHERE s.topic = t.name AND e.verified_at IS NOT NULL AND s.paused = 0) AS endpoint_subscriptions
-       FROM topics t WHERE t.owner_account_id = ? ORDER BY t.name`,
-  ).bind(id).all();
+  const { results } = await endpointQueries.topicEndpointCounts(c.env.DB).bind(id).all();
   return c.json({ topics: results.map((r) => ({ name: r.name, policy: JSON.parse(r.policy as string), endpoint_subscriptions: Number(r.endpoint_subscriptions ?? 0), created_at: r.created_at })) });
 });
 

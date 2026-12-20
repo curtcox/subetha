@@ -1,5 +1,6 @@
 // Shared helpers for the push transports (Web Push, FCM, APNs): payload trimming, JWT signing
 // with WebCrypto, and retiring endpoints that a push service says are gone.
+import { endpointQueries } from "../endpoint-queries.ts";
 import { base64urlDecode, base64urlEncode, utf8, type Envelope } from "@subetha/sdk/protocol";
 import { audit } from "../accounts.ts";
 import { removeEndpoint, syncTopicSubscriptions } from "../control.ts";
@@ -76,7 +77,7 @@ export async function retireEndpoint(env: Env, ep: PushEndpoint, reason: string)
 
 /** The push service says this endpoint is gone: stop using it until the client re-registers. */
 export async function unverifyEndpoint(env: Env, id: string): Promise<void> {
-  await env.DB.prepare("UPDATE endpoints SET verified_at = NULL WHERE id = ?").bind(id).run();
+  await endpointQueries.unverify(env.DB).bind(id).run();
   try {
     const { results } = await env.DB.prepare("SELECT DISTINCT topic FROM subscriptions WHERE endpoint_id = ?").bind(id).all<{ topic: string }>();
     for (const r of results) await syncTopicSubscriptions(env, r.topic);

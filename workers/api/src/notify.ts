@@ -8,6 +8,7 @@
 // endpoint is deleted when the device deletes it, when the device's DBA credential is revoked (seen
 // at delivery, by the daily sweep, or when the device is revoked here), when the account unlinks
 // DBA, or when the push service says the subscription or token is gone.
+import { endpointQueries } from "./endpoint-queries.ts";
 import type { Context } from "hono";
 import { isTopic, ulid } from "@subetha/sdk/protocol";
 import { actionPriceMicros, rentNanos, skuForTransport } from "@subetha/pricing";
@@ -97,7 +98,7 @@ export async function subscribe(env: Env, endpointId: string, topics: string[], 
 
 /** GET /v1/endpoints for a DBA device: its own endpoints only. */
 export async function listDeviceEndpoints(c: C, p: DbaDevicePrincipal) {
-  const { results } = await c.env.DB.prepare("SELECT * FROM endpoints WHERE account_id = ? AND owner_device = ? ORDER BY created_at DESC").bind(p.accountId, p.deviceId).all<EndpointRecord>();
+  const { results } = await endpointQueries.deviceEndpoints(c.env.DB).bind(p.accountId, p.deviceId).all<EndpointRecord>();
   const out = [];
   for (const e of results) {
     const subs = await c.env.DB.prepare("SELECT id, topic FROM subscriptions WHERE endpoint_id = ? ORDER BY created_at").bind(e.id).all<{ id: string; topic: string }>();
@@ -131,22 +132,22 @@ export async function createDeviceEndpoint(c: C, p: DbaDevicePrincipal) {
   if (dryRun(c)) return c.json({ dry_run: true, kind, topics, estimate_usd_micros: 0, ...price }, 200, { "x-cost-micros": "0" });
 
   const config = JSON.stringify({ name: (body.name as string | undefined) ?? "", ...(body.credential_id ? { credential_id: body.credential_id } : {}) });
-  let e = await c.env.DB.prepare("SELECT * FROM endpoints WHERE account_id = ? AND owner_device = ? AND kind = ? AND address = ?").bind(p.accountId, p.deviceId, kind, address).first<EndpointRecord>();
+  let e = await endpointQueries.deviceDestination(c.env.DB).bind(p.accountId, p.deviceId, kind, address).first<EndpointRecord>();
   const reused = !!e;
   if (e) {
     // Registering again takes the new credential_id and name, as for an account's endpoint.
     const old = JSON.parse(e.config || "{}") as Record<string, unknown>;
     const merged = JSON.stringify({ ...old, credential_id: body.credential_id, ...(body.name ? { name: body.name } : {}) });
     if (merged !== e.config) {
-      await c.env.DB.prepare("UPDATE endpoints SET config = ? WHERE id = ?").bind(merged, e.id).run();
+      await endpointQueries.updateConfig(c.env.DB).bind(merged, e.id).run();
       e = { ...e, config: merged };
     }
   } else {
-    const owned = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM endpoints WHERE owner_device = ?").bind(p.deviceId).first<{ n: number }>();
+    const owned = await endpointQueries.countDeviceEndpoints(c.env.DB).bind(p.deviceId).first<{ n: number }>();
     if ((owned?.n ?? 0) >= MAX_DEVICE_ENDPOINTS) throw new ApiError("conflict", `this device already has ${MAX_DEVICE_ENDPOINTS} push endpoints; delete one first`);
     const now = Date.now();
     e = { id: `ep_${ulid()}`, account_id: p.accountId, kind, address, config, verify_code_hash: null, verify_attempts: 0, verified_at: now, created_at: now, owner_device: p.deviceId };
-    await c.env.DB.prepare("INSERT INTO endpoints (id, account_id, kind, address, config, verified_at, created_at, owner_device) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    await endpointQueries.insertDeviceEndpoint(c.env.DB)
       .bind(e.id, e.account_id, kind, e.address, e.config, e.verified_at, e.created_at, e.owner_device).run();
     await audit(c.env, p.accountId, actorOf(p), "endpoint.create", { id: e.id, kind, via: "subetha:notify", device: p.deviceId });
   }
@@ -157,7 +158,7 @@ export async function createDeviceEndpoint(c: C, p: DbaDevicePrincipal) {
 /** POST /v1/subscriptions for a DBA device: { topic, endpoint_id } on one of its own endpoints. */
 export async function createDeviceSubscription(c: C, p: DbaDevicePrincipal) {
   const body = (await c.req.json().catch(() => ({}))) as { topic?: unknown; endpoint_id?: unknown };
-  const ep = await c.env.DB.prepare("SELECT id, kind FROM endpoints WHERE id = ? AND account_id = ? AND owner_device = ?").bind(typeof body.endpoint_id === "string" ? body.endpoint_id : "", p.accountId, p.deviceId).first<{ id: string; kind: DevicePushKind }>();
+  const ep = await endpointQueries.ownedDeviceEndpointKind(c.env.DB).bind(typeof body.endpoint_id === "string" ? body.endpoint_id : "", p.accountId, p.deviceId).first<{ id: string; kind: DevicePushKind }>();
   if (!ep) throw new ApiError("not_found", "no such endpoint of this device");
   const missing = await checkTopic(c.env, p, body.topic);
   const price = await quote(c.env, p.accountId, ep.kind);
@@ -169,7 +170,7 @@ export async function createDeviceSubscription(c: C, p: DbaDevicePrincipal) {
 
 /** DELETE /v1/endpoints/:id for a DBA device: only an endpoint it owns. */
 export async function deleteOwnEndpoint(c: C, p: DbaDevicePrincipal, id: string) {
-  const ep = await c.env.DB.prepare("SELECT id FROM endpoints WHERE id = ? AND account_id = ? AND owner_device = ?").bind(id, p.accountId, p.deviceId).first();
+  const ep = await endpointQueries.ownedDeviceEndpointId(c.env.DB).bind(id, p.accountId, p.deviceId).first();
   if (!ep) throw new ApiError("not_found");
   await removeEndpoint(c.env, p.accountId, id);
   await audit(c.env, p.accountId, actorOf(p), "endpoint.delete", { id, via: "subetha:notify" });
@@ -178,7 +179,7 @@ export async function deleteOwnEndpoint(c: C, p: DbaDevicePrincipal, id: string)
 
 /** DELETE /v1/subscriptions/:id for a DBA device: only a subscription of an endpoint it owns. */
 export async function deleteOwnSubscription(c: C, p: DbaDevicePrincipal, id: string) {
-  const row = await c.env.DB.prepare("SELECT s.topic FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id WHERE s.id = ? AND e.account_id = ? AND e.owner_device = ?").bind(id, p.accountId, p.deviceId).first<{ topic: string }>();
+  const row = await endpointQueries.deviceSubscriptionTopic(c.env.DB).bind(id, p.accountId, p.deviceId).first<{ topic: string }>();
   if (!row) throw new ApiError("not_found");
   await c.env.DB.prepare("DELETE FROM subscriptions WHERE id = ?").bind(id).run();
   await syncTopicSubscriptions(c.env, row.topic);
@@ -192,8 +193,8 @@ export async function deleteOwnSubscription(c: C, p: DbaDevicePrincipal, id: str
  */
 export async function deleteDeviceEndpoints(env: Env, accountId: string, device: string | null, reason: string): Promise<number> {
   const { results } = device
-    ? await env.DB.prepare("SELECT id FROM endpoints WHERE account_id = ? AND owner_device = ?").bind(accountId, device).all<{ id: string }>()
-    : await env.DB.prepare("SELECT id FROM endpoints WHERE account_id = ? AND (owner_device LIKE 'dba:%' OR owner_device LIKE 'connector:%')").bind(accountId).all<{ id: string }>();
+    ? await endpointQueries.deviceEndpointIds(env.DB).bind(accountId, device).all<{ id: string }>()
+    : await endpointQueries.delegatedEndpointIds(env.DB).bind(accountId).all<{ id: string }>();
   for (const r of results) {
     await removeEndpoint(env, accountId, r.id);
     await audit(env, accountId, "system", "endpoint.delete", { id: r.id, via: "subetha:notify", reason });
@@ -221,7 +222,7 @@ export async function ownerDeviceGone(env: Env, accountId: string, device: strin
 
 /** Daily: deletes push endpoints whose owning device is gone (see ownerDeviceGone). */
 export async function sweepDeviceEndpoints(env: Env): Promise<number> {
-  const { results } = await env.DB.prepare("SELECT DISTINCT account_id, owner_device FROM endpoints WHERE owner_device IS NOT NULL AND owner_device NOT LIKE 'connector:%'").all<{ account_id: string; owner_device: string }>();
+  const { results } = await endpointQueries.notificationOwners(env.DB).all<{ account_id: string; owner_device: string }>();
   let n = 0;
   for (const r of results) {
     if (await ownerDeviceGone(env, r.account_id, r.owner_device)) n += await deleteDeviceEndpoints(env, r.account_id, r.owner_device, "device revoked");
