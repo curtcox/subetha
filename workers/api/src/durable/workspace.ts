@@ -5,6 +5,7 @@
 import { semanticAvailable } from "./search-semantic.ts";
 import { searchStub } from "./search.ts";
 import { DurableObject } from "cloudflare:workers";
+import { JSON_KV_SCHEMA, JsonKv } from "./json-kv.ts";
 import { CHANNEL_NAME_RE, CHAT_MARKDOWN, dmTopic, memberTopic, MENTION_KEYWORDS, parseSearchQuery, searchIsEmpty, searchPlacesIn, WORKSPACE_RE } from "@subetha/sdk/chat";
 import { actionPriceMicros, tierFor } from "@subetha/pricing";
 import { PRICES } from "../price-table.ts";
@@ -119,11 +120,12 @@ function checkMemberHandle(h: unknown): string {
 
 export class WorkspaceDO extends DurableObject<Env> {
   private readonly sql: SqlStorage;
+  private readonly kv = new JsonKv(this.ctx.storage.sql);
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
-    this.sql.exec(`CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+    this.sql.exec(`${JSON_KV_SCHEMA}
       CREATE TABLE IF NOT EXISTS members (account TEXT PRIMARY KEY, handle TEXT UNIQUE NOT NULL, name TEXT, role TEXT NOT NULL, kind TEXT NOT NULL, agent TEXT, joined_at INTEGER NOT NULL, invited_by TEXT);
       CREATE TABLE IF NOT EXISTS rooms (room TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT UNIQUE, private INTEGER NOT NULL, description TEXT NOT NULL DEFAULT '', topic_line TEXT NOT NULL DEFAULT '', guidelines TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL, created_at INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS room_members (room TEXT NOT NULL, account TEXT NOT NULL, added_by TEXT, joined_at INTEGER NOT NULL, PRIMARY KEY (room, account));
@@ -169,13 +171,11 @@ export class WorkspaceDO extends DurableObject<Env> {
 
   // ---------- helpers ----------
   private info(): WorkspaceInfo {
-    const r = this.sql.exec<{ v: string }>("SELECT v FROM kv WHERE k = 'info'").toArray()[0];
-    if (!r) throw rpcError("not_found", "no such workspace");
-    return JSON.parse(r.v) as WorkspaceInfo;
+    const info = this.kv.get<WorkspaceInfo>("info");
+    if (!info) throw rpcError("not_found", "no such workspace");
+    return info;
   }
-  private putInfo(i: WorkspaceInfo) {
-    this.sql.exec("INSERT INTO kv (k, v) VALUES ('info', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", JSON.stringify(i));
-  }
+  private putInfo(info: WorkspaceInfo) { this.kv.put("info", info); }
   private member(account: string): MemberRecord | null {
     return this.sql.exec<MemberRow>("SELECT account, handle, name, role, kind, agent, joined_at, rate_per_min, burst FROM members WHERE account = ?", account).toArray()[0] ?? null;
   }

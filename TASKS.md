@@ -381,7 +381,8 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     Slack and Telegram use truncateUtf8 with MAX_MESSAGE_BYTES. Both inbound regression cases verify the exact published prefix at a multibyte boundary. Removed both exceptions from the protocol literal check. pnpm typecheck, pnpm test (733 Worker tests), and pnpm check:architecture passed.
   - [x] Share attachment deletion across topic, message, and account cleanup ^attachment-cleanup-owner who:claude needs:ts,tests done:2026-12-20
     One deletion path removes R2 objects before D1 rows for topic, account, message and expiry cleanup. A Worker test exercises a second deletion page and preserves another topic’s file. Attachment and chat-media tests passed (16 tests), along with the architecture gate.
-  - [/] Share SQLite JSON key-value storage code across TopicDO and SearchDO ^durable-json-kv who:claude needs:ts,tests
+  - [x] Share SQLite JSON key-value storage code across TopicDO and SearchDO ^durable-json-kv who:claude needs:ts,tests done:2026-12-20
+    TopicDO, SearchDO and WorkspaceDO now share the same SQLite schema and synchronous JSON reads and writes. The existing on-disk keys and values are preserved. Architecture gate, pnpm typecheck and pnpm test passed (734 Worker tests).
   - [/] Share DBA OIDC callback validation and error mapping across sign-in and account linking ^dba-oidc-callback who:claude needs:ts,tests
   - [/] Share guarded voice session ownership checks across account routes ^guarded-voice-session-owner who:claude needs:ts,tests
 - [x] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks who:claude done:2026-12-20

@@ -3,6 +3,7 @@
 // owner's AccountDO (PLAN §5, §7).
 import { endpointQueries } from "../endpoint-queries.ts";
 import { DurableObject } from "cloudflare:workers";
+import { JSON_KV_SCHEMA, JsonKv } from "./json-kv.ts";
 import { ulid, verifyEnvelope, type Envelope, type Transport } from "@subetha/sdk/protocol";
 import { actionPriceMicros, rentNanos } from "@subetha/pricing";
 import { PRICES } from "../price-table.ts";
@@ -154,6 +155,7 @@ function idMatch(list: string[] | undefined, c: Caller): boolean {
 
 export class TopicDO extends DurableObject<Env> {
   private readonly sql: SqlStorage;
+  private readonly kv = new JsonKv(this.ctx.storage.sql);
   private meta: TopicMeta | null = null;
   // Kept apart from meta so PUT /v1/topics (configure) never drops it.
   private transform: TransformSummary | null = null;
@@ -184,37 +186,30 @@ export class TopicDO extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS acks (id TEXT PRIMARY KEY, time INTEGER NOT NULL, via TEXT);
       CREATE TABLE IF NOT EXISTS subs (id TEXT PRIMARY KEY, json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS traces (id TEXT PRIMARY KEY, json TEXT NOT NULL, expires INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+      ${JSON_KV_SCHEMA}
       CREATE TABLE IF NOT EXISTS sent (ref TEXT PRIMARY KEY, at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, until INTEGER NOT NULL);
       ${CHAT_SCHEMA}
       ${SEARCH_OUTBOX_SCHEMA}`);
     ctx.blockConcurrencyWhile(async () => {
-      this.meta = this.kvGet<TopicMeta>("meta");
-      this.transform = this.kvGet<TransformSummary>("transform");
-      this.accountTransports = this.kvGet<{ allow: Transport[] | null; deny: Transport[] | null }>("account_transports") ?? { allow: null, deny: null };
-      this.accountPaused = this.kvGet<boolean>("account_paused") ?? false;
-      this.leases = this.kvGet<Lease[]>("leases") ?? [];
-      this.nanoDebt = this.kvGet<number>("nano_debt") ?? 0;
-      this.chatAccess = this.kvGet<ChatAccess>("chat_access");
+      this.meta = this.kv.get<TopicMeta>("meta");
+      this.transform = this.kv.get<TransformSummary>("transform");
+      this.accountTransports = this.kv.get<{ allow: Transport[] | null; deny: Transport[] | null }>("account_transports") ?? { allow: null, deny: null };
+      this.accountPaused = this.kv.get<boolean>("account_paused") ?? false;
+      this.leases = this.kv.get<Lease[]>("leases") ?? [];
+      this.nanoDebt = this.kv.get<number>("nano_debt") ?? 0;
+      this.chatAccess = this.kv.get<ChatAccess>("chat_access");
     });
   }
 
   // ---------- small storage helpers ----------
-  private kvGet<T>(k: string): T | null {
-    const r = this.sql.exec<{ v: string }>("SELECT v FROM kv WHERE k = ?", k).toArray()[0];
-    return r ? (JSON.parse(r.v) as T) : null;
-  }
-  private kvPut(k: string, v: unknown) {
-    this.sql.exec("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", k, JSON.stringify(v));
-  }
   /** Adds to a numeric kv counter synchronously (no await between read and write). */
   private bump(k: string, delta: number) {
-    this.kvPut(k, Math.max(0, (this.kvGet<number>(k) ?? 0) + delta));
+    this.kv.put(k, Math.max(0, (this.kv.get<number>(k) ?? 0) + delta));
   }
   private persistMoney() {
-    this.kvPut("leases", this.leases);
-    this.kvPut("nano_debt", this.nanoDebt);
+    this.kv.put("leases", this.leases);
+    this.kv.put("nano_debt", this.nanoDebt);
   }
   private async ensureAlarm() {
     // The alarm may be set for a message's expiry, hours away: leases and connections need it sooner.
@@ -228,10 +223,10 @@ export class TopicDO extends DurableObject<Env> {
       this.rateBucket = null;
     }
     this.meta = meta;
-    this.kvPut("meta", meta);
+    this.kv.put("meta", meta);
     if (accountTransports) {
       this.accountTransports = accountTransports;
-      this.kvPut("account_transports", accountTransports);
+      this.kv.put("account_transports", accountTransports);
     }
     if (meta.policy.paused) this.closeAll(4403, "topic paused");
   }
@@ -261,12 +256,12 @@ export class TopicDO extends DurableObject<Env> {
 
   async setAccountTransports(allow: Transport[] | null, deny: Transport[] | null): Promise<void> {
     this.accountTransports = { allow, deny };
-    this.kvPut("account_transports", this.accountTransports);
+    this.kv.put("account_transports", this.accountTransports);
   }
 
   async setAccountPaused(paused: boolean): Promise<void> {
     this.accountPaused = paused;
-    this.kvPut("account_paused", paused);
+    this.kv.put("account_paused", paused);
     if (paused) {
       this.closeAll(4403, "account paused");
       await this.returnLeases(true);
@@ -276,13 +271,13 @@ export class TopicDO extends DurableObject<Env> {
   async setTier(tier: string): Promise<void> {
     if (!this.meta) return;
     this.meta = { ...this.meta, tier };
-    this.kvPut("meta", this.meta);
+    this.kv.put("meta", this.meta);
   }
 
   /** Turn the topic's model transform on (an approved one, transforms.ts) or off (null). */
   async setTransform(transform: TransformSummary | null): Promise<void> {
     this.transform = transform;
-    if (transform) this.kvPut("transform", transform);
+    if (transform) this.kv.put("transform", transform);
     else this.sql.exec("DELETE FROM kv WHERE k = 'transform'");
   }
 
@@ -292,7 +287,7 @@ export class TopicDO extends DurableObject<Env> {
    */
   async setChatAccess(access: ChatAccess): Promise<void> {
     this.chatAccess = access;
-    this.kvPut("chat_access", access);
+    this.kv.put("chat_access", access);
     const allowed = (a: string | null | undefined) => !!a && ((access.kind !== "member" && a === this.meta?.owner) || !!access.members[a]);
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment() as WsAttachment | null;
@@ -307,7 +302,7 @@ export class TopicDO extends DurableObject<Env> {
   }
   /** Reads past retention need the archive's rent paid. */
   private readonly allowArchive = () => {
-    if (this.kvGet<boolean>("archive_unpaid")) throw rpcError("insufficient_balance", "the workspace owner's balance doesn't cover the history archive");
+    if (this.kv.get<boolean>("archive_unpaid")) throw rpcError("insufficient_balance", "the workspace owner's balance doesn't cover the history archive");
   };
 
   /**
@@ -407,13 +402,13 @@ export class TopicDO extends DurableObject<Env> {
   private topicSpend(): { day: string; today: number; month: string; thisMonth: number } {
     const day = today(), month = thisMonth();
     // Until 2026-12-16 each day and month had a row of its own.
-    const t = this.kvGet<{ day: string; today: number; month: string; thisMonth: number }>("topic_spend")
-      ?? { day, today: this.kvGet<number>(`topic_spend:${day}`) ?? 0, month, thisMonth: this.kvGet<number>(`topic_spend_month:${month}`) ?? 0 };
+    const t = this.kv.get<{ day: string; today: number; month: string; thisMonth: number }>("topic_spend")
+      ?? { day, today: this.kv.get<number>(`topic_spend:${day}`) ?? 0, month, thisMonth: this.kv.get<number>(`topic_spend_month:${month}`) ?? 0 };
     return { day, today: t.day === day ? t.today : 0, month, thisMonth: t.month === month ? t.thisMonth : 0 };
   }
   private addTopicSpend(micros: number) {
     const t = this.topicSpend();
-    this.kvPut("topic_spend", { ...t, today: Math.max(0, t.today + micros), thisMonth: Math.max(0, t.thisMonth + micros) });
+    this.kv.put("topic_spend", { ...t, today: Math.max(0, t.today + micros), thisMonth: Math.max(0, t.thisMonth + micros) });
   }
 
   /**
@@ -510,7 +505,7 @@ export class TopicDO extends DurableObject<Env> {
       if (failed) this.nanoDebt -= nanos;
       else {
         this.nanoDebt -= fromNanos * 1000;
-        if (nanos || fromNanos) this.kvPut("nano_debt", this.nanoDebt);
+        if (nanos || fromNanos) this.kv.put("nano_debt", this.nanoDebt);
       }
       return failed ?? "ok";
     }
@@ -922,7 +917,7 @@ export class TopicDO extends DurableObject<Env> {
     const anonKey = `anon_spend:${today()}`;
     if (anonymous) {
       this.anonRateLimit(nowMs, meta);
-      const spent = this.kvGet<number>(anonKey) ?? 0;
+      const spent = this.kv.get<number>(anonKey) ?? 0;
       const cap = meta.policy.anon_daily_cap_micros ?? 1_000_000;
       if (spent + ownerAll > cap) throw rpcError("spend_cap_exceeded", "anonymous daily cap reached for this topic");
     }
@@ -1289,20 +1284,20 @@ export class TopicDO extends DurableObject<Env> {
     const hour = Math.floor(Date.now() / 3_600_000);
     const cap = meta.policy.dead_letter_per_hour ?? DEFAULT_DEAD_LETTER_PER_HOUR;
     const key = `dead_letter:${d.sub ?? d.reason}`;
-    const st = this.kvGet<DeadLetterCount>(key) ?? { hour, n: 0, suppressed: 0 };
+    const st = this.kv.get<DeadLetterCount>(key) ?? { hour, n: 0, suppressed: 0 };
     if (st.hour !== hour) Object.assign(st, { hour, n: 0 });
     if (st.n >= cap) {
       const { held: _, ...open } = st;
-      this.kvPut(key, { ...open, suppressed: st.suppressed + 1, ...(d.sub ? { sub: d.sub, endpoint: d.endpoint, transport: d.transport } : {}) });
+      this.kv.put(key, { ...open, suppressed: st.suppressed + 1, ...(d.sub ? { sub: d.sub, endpoint: d.endpoint, transport: d.transport } : {}) });
       await this.ensureAlarm();
       await this.recordDelivery(d.id, { sub: d.sub, result: "dead letter suppressed", error: `more than ${cap} this hour` });
       return;
     }
     const suppressed = st.suppressed;
-    this.kvPut(key, { hour: st.hour, n: st.n + 1, suppressed: 0 });
+    this.kv.put(key, { hour: st.hour, n: st.n + 1, suppressed: 0 });
     const giveBack = () => {
-      const cur = this.kvGet<DeadLetterCount>(key);
-      if (cur && suppressed) this.kvPut(key, { ...cur, suppressed: cur.suppressed + suppressed, held: true });
+      const cur = this.kv.get<DeadLetterCount>(key);
+      if (cur && suppressed) this.kv.put(key, { ...cur, suppressed: cur.suppressed + suppressed, held: true });
     };
     const stub = topicStub(this.env, target);
     const tm = await stub.getMeta();
@@ -1345,10 +1340,10 @@ export class TopicDO extends DurableObject<Env> {
     for (const { k, v } of this.sql.exec<{ k: string; v: string }>("SELECT k, v FROM kv WHERE k LIKE 'dead_letter:%'").toArray()) {
       const st = JSON.parse(v) as DeadLetterCount;
       if (!st.suppressed || st.held || st.hour >= hour) continue;
-      this.kvPut(k, { ...st, suppressed: 0 });
+      this.kv.put(k, { ...st, suppressed: 0 });
       const restore = () => {
-        const cur = this.kvGet<DeadLetterCount>(k);
-        if (cur) this.kvPut(k, { ...cur, suppressed: cur.suppressed + st.suppressed, held: true });
+        const cur = this.kv.get<DeadLetterCount>(k);
+        if (cur) this.kv.put(k, { ...cur, suppressed: cur.suppressed + st.suppressed, held: true });
       };
       try {
         const stub = topicStub(this.env, target);
@@ -1634,7 +1629,7 @@ export class TopicDO extends DurableObject<Env> {
       if (pendingSearch(this.sql) || this.reindexDue() || this.sql.exec("SELECT 1 FROM chat_archive_segments WHERE dirty = 1 LIMIT 1").toArray().length) next = Math.min(next, now + ALARM_MS);
       if (this.archive.has()) {
         const daily = rentNanos(PRICES, "chat_archive_mb_day", Math.max(this.archive.bytes(), 4096) / 1_048_576, this.tier());
-        const days = this.kvGet<boolean>("archive_unpaid") ? 1 : Math.max(1, Math.min(30, Math.ceil(ARCHIVE_RENT_BATCH_NANOS / Math.max(1, daily))));
+        const days = this.kv.get<boolean>("archive_unpaid") ? 1 : Math.max(1, Math.min(30, Math.ceil(ARCHIVE_RENT_BATCH_NANOS / Math.max(1, daily))));
         next = Math.min(next, now + days * 86_400_000);
       }
     }
@@ -1675,7 +1670,7 @@ export class TopicDO extends DurableObject<Env> {
 
   /** The version of what this room has sent the index: 0 never, 1 before mentions and file kinds. */
   private searchIndexVersion(): number {
-    return this.kvGet<number>("search_index_version") ?? (this.kvGet<boolean>("search_backfilled") ? 1 : 0);
+    return this.kv.get<number>("search_index_version") ?? (this.kv.get<boolean>("search_backfilled") ? 1 : 0);
   }
 
   private reindexDue(): boolean {
@@ -1696,34 +1691,34 @@ export class TopicDO extends DurableObject<Env> {
     if (room && topic) await reindexChatSearch({
       storage: this.ctx.storage, topic, room: a!.room, version: this.searchIndexVersion(),
       canIndex: (deny) => this.roomAllows("search", operator, deny), archive: () => this.archive,
-      read: (key) => this.kvGet(key), write: (key, value) => this.kvPut(key, value),
+      read: (key) => this.kv.get(key), write: (key, value) => this.kv.put(key, value),
     }).catch((e) => console.error("chat search reindex", this.meta?.name, e));
     // Rent first: an unpaid archive takes nothing new (messages stay hot until it's paid).
     // Batch small archive rent to ARCHIVE_RENT_BATCH_NANOS (50 µ$) so billing never writes more rows than it bills.
     if (this.archive.has()) {
-      const last = this.kvGet<number>("archive_rent_at");
+      const last = this.kv.get<number>("archive_rent_at");
       if (last === null) {
-        this.kvPut("archive_rent_at", nowSec);
+        this.kv.put("archive_rent_at", nowSec);
       } else {
         const days = Math.max(0, nowSec - last) / 86400;
         const nanos = days > 0 ? rentNanos(PRICES, "chat_archive_mb_day", (this.archive.bytes() / 1_048_576) * days, this.tier()) : 0;
-        const unpaid = !!this.kvGet<boolean>("archive_unpaid");
+        const unpaid = !!this.kv.get<boolean>("archive_unpaid");
         if (nanos >= ARCHIVE_RENT_BATCH_NANOS || (unpaid && days >= 1)) {
           const paid = nanos > 0 ? await this.spendOwner(0, nanos, undefined, 0, true) : "ok";
           const nowUnpaid = paid !== "ok";
-          if (nowUnpaid !== unpaid) this.kvPut("archive_unpaid", nowUnpaid);
-          if (!nowUnpaid) this.kvPut("archive_rent_at", nowSec);
+          if (nowUnpaid !== unpaid) this.kv.put("archive_unpaid", nowUnpaid);
+          if (!nowUnpaid) this.kv.put("archive_rent_at", nowSec);
         }
       }
-    } else if (this.kvGet<number>("archive_rent_at") !== null) {
+    } else if (this.kv.get<number>("archive_rent_at") !== null) {
       this.sql.exec("DELETE FROM kv WHERE k = 'archive_rent_at'");
     }
-    if (!this.kvGet<boolean>("archive_unpaid")) {
+    if (!this.kv.get<boolean>("archive_unpaid")) {
       for (let i = 0; i < 5; i++) {
         const r = await this.archive.archiveDue({
           now: nowSec, db: this.env.DB, storage: this.ctx.storage,
           archivable: (row) => !!room && this.roomAllows("history_archive", operator, (JSON.parse(row.body ?? "{}") as { deny?: string[] }).deny),
-          nextSeg: () => { const n = (this.kvGet<number>("archive_seg") ?? 0) + 1; this.kvPut("archive_seg", n); return n; },
+          nextSeg: () => { const n = (this.kv.get<number>("archive_seg") ?? 0) + 1; this.kv.put("archive_seg", n); return n; },
         });
         if (r.dropped.length && room) this.ctx.storage.transactionSync(() => { for (const id of r.dropped) queueSearchDel(this.sql, id); });
         if (!r.more) break;
@@ -1748,7 +1743,7 @@ export class TopicDO extends DurableObject<Env> {
   // last billed (`rent_at`). Billing writes about a dozen rows, so it waits until a topic's connections
   // owe RENT_FLUSH_MICROS together: ten connection-hours, the most an owner with no balance can run up
   // unpaid. What a closing connection owes joins the topic's nano-dollar debt, paid with its next spend.
-  private rentOwed(ws: WebSocket, now: number, billedAt = this.kvGet<number>("rent_at") ?? 0): number {
+  private rentOwed(ws: WebSocket, now: number, billedAt = this.kv.get<number>("rent_at") ?? 0): number {
     const since = (ws.deserializeAttachment() as WsAttachment | null)?.since ?? now;
     return Math.max(0, now - Math.max(since, billedAt));
   }
@@ -1758,7 +1753,7 @@ export class TopicDO extends DurableObject<Env> {
   private rentDueAt(now: number): number {
     const all = this.ctx.getWebSockets();
     if (!all.length) return Infinity;
-    const billedAt = this.kvGet<number>("rent_at") ?? 0;
+    const billedAt = this.kv.get<number>("rent_at") ?? 0;
     const owed = this.rentNanosOf(all.reduce((n, ws) => n + this.rentOwed(ws, now, billedAt), 0));
     const perMs = this.rentNanosOf(all.length * 3_600_000) / 3_600_000;
     return now + Math.max(ALARM_MS, Math.ceil((RENT_FLUSH_MICROS * 1000 - owed) / perMs) + 1);
@@ -1768,11 +1763,11 @@ export class TopicDO extends DurableObject<Env> {
   private async billRent(now: number, all = false): Promise<number> {
     const open = this.ctx.getWebSockets();
     if (!open.length) return Infinity;
-    const billedAt = this.kvGet<number>("rent_at") ?? 0;
+    const billedAt = this.kv.get<number>("rent_at") ?? 0;
     const owed = open.map((ws) => ({ ms: this.rentOwed(ws, now, billedAt), token: (ws.deserializeAttachment() as WsAttachment | null)?.rentToken }));
     const nanos = this.rentNanosOf(owed.reduce((n, o) => n + o.ms, 0));
     if (nanos >= RENT_FLUSH_MICROS * 1000 || all) {
-      this.kvPut("rent_at", now); // before paying: a connection closing meanwhile owes only what comes after
+      this.kv.put("rent_at", now); // before paying: a connection closing meanwhile owes only what comes after
       const paid = await this.spendOwner(0, nanos, undefined, 0, true);
       if (paid !== "ok") this.closeAll(paid === "paused" ? 4403 : 4402, paid === "paused" ? "account paused" : "topic owner's balance is empty");
       else await this.capConnectionRent(owed);
@@ -1789,7 +1784,7 @@ export class TopicDO extends DurableObject<Env> {
     if (nanos < 1000) return;
     await this.withMoney(async () => {
       this.nanoDebt += Math.ceil(nanos);
-      this.kvPut("nano_debt", this.nanoDebt);
+      this.kv.put("nano_debt", this.nanoDebt);
     });
     if (this.nanoDebt >= RENT_FLUSH_MICROS * 1000) await this.spendOwner(0, 0, undefined, 0, true);
     await this.capConnectionRent([{ ms, token: a.rentToken }]);
@@ -1805,13 +1800,13 @@ export class TopicDO extends DurableObject<Env> {
     for (const { ms, token } of owed) if (token) { const g = byToken.get(token.id) ?? { token, ms: 0 }; g.ms += ms; byToken.set(token.id, g); }
     for (const { token, ms } of byToken.values()) {
       const key = `rent_nanos:${token.id}`;
-      const carry = (this.kvGet<number>(key) ?? 0) + this.rentNanosOf(ms);
+      const carry = (this.kv.get<number>(key) ?? 0) + this.rentNanosOf(ms);
       const micros = Math.floor(carry / 1000);
       // Batched like the rent itself: one counter update (≈2.15 µ$) per 30 µ$, which bounds a cap overrun.
-      if (micros < RENT_FLUSH_MICROS) { this.kvPut(key, carry); continue; }
+      if (micros < RENT_FLUSH_MICROS) { this.kv.put(key, carry); continue; }
       const r = await accountStub(this.env, token.account).trackTokenSpend(token.id, micros, { tokenDaily: token.daily, tokenTotal: token.total }).catch(() => null);
-      if (r && !r.ok) { this.kvPut(key, 0); this.closeRentToken(token.id); continue; }
-      this.kvPut(key, carry - (r ? micros * 1000 : 0));
+      if (r && !r.ok) { this.kv.put(key, 0); this.closeRentToken(token.id); continue; }
+      this.kv.put(key, carry - (r ? micros * 1000 : 0));
     }
   }
 

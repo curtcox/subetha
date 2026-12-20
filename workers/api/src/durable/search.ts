@@ -4,6 +4,7 @@
 // relay passes the rooms the searcher can read, and only those are searched. Rowids follow
 // message time (from the ULID), so "newest first" walks the index backwards without sorting.
 import { DurableObject } from "cloudflare:workers";
+import { JSON_KV_SCHEMA, JsonKv } from "./json-kv.ts";
 import { searchMatch, type ChatSearchQuery } from "@subetha/sdk/chat";
 import { ulidTime } from "@subetha/sdk/protocol";
 import { actionPriceMicros, rentNanos, tierFor } from "@subetha/pricing";
@@ -36,7 +37,7 @@ const SCHEMA = `CREATE TABLE IF NOT EXISTS docs (rowid INTEGER PRIMARY KEY, id T
   CREATE INDEX IF NOT EXISTS docs_room ON docs(room, rowid);
   CREATE INDEX IF NOT EXISTS docs_handle ON docs(handle, rowid);
   CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(text, content='docs', content_rowid='rowid', tokenize='unicode61 remove_diacritics 2');
-  CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+  ${JSON_KV_SCHEMA}
   CREATE TABLE IF NOT EXISTS doc_mentions (rowid INTEGER NOT NULL, handle TEXT NOT NULL, PRIMARY KEY (handle, rowid)) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS doc_mentions_rowid ON doc_mentions(rowid);`;
 
@@ -91,20 +92,13 @@ function head(text: string): string {
 
 export class SearchDO extends DurableObject<Env> {
   private readonly sql: SqlStorage;
+  private readonly kv = new JsonKv(this.ctx.storage.sql);
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec(SCHEMA);
     this.sql.exec(SEMANTIC_SCHEMA);
-  }
-
-  private kvGet<T>(k: string): T | null {
-    const r = this.sql.exec<{ v: string }>("SELECT v FROM kv WHERE k = ?", k).toArray()[0];
-    return r ? (JSON.parse(r.v) as T) : null;
-  }
-  private kvPut(k: string, v: unknown) {
-    this.sql.exec("INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", k, JSON.stringify(v));
   }
 
   /**
@@ -122,7 +116,7 @@ export class SearchDO extends DurableObject<Env> {
           if (r !== "skipped") put++;
           if (r === "added") added++;
         }
-        this.kvPut("owner", owner);
+        this.kv.put("owner", owner);
       });
       await this.schedule();
       return { put, added, deleted };
@@ -150,7 +144,7 @@ export class SearchDO extends DurableObject<Env> {
     const old = this.sql.exec<{ rowid: number; text: string }>("SELECT rowid, text FROM docs WHERE id = ?", id).toArray()[0];
     if (!old && onlyIfThere) return "skipped";
     let rowid = old?.rowid;
-    const embeddable = !!this.kvGet<boolean>("semantic") && !(d.flags & SEARCH_FLAG_NO_AI);
+    const embeddable = !!this.kv.get<boolean>("semantic") && !(d.flags & SEARCH_FLAG_NO_AI);
     // The same text keeps its embedding: a refresh isn't charged again.
     const vec = old && embeddable && old.text === d.text ? this.sql.exec<{ v: ArrayBuffer }>("SELECT v FROM vecs WHERE rowid = ?", old.rowid).toArray()[0]?.v : undefined;
     if (old) {
@@ -189,13 +183,13 @@ export class SearchDO extends DurableObject<Env> {
   }
 
   async stats(): Promise<{ docs: number; bytes: number; unpaid: boolean }> {
-    return { docs: this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM docs").one().n, bytes: this.sql.databaseSize, unpaid: !!this.kvGet<boolean>("unpaid") };
+    return { docs: this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM docs").one().n, bytes: this.sql.databaseSize, unpaid: !!this.kv.get<boolean>("unpaid") };
   }
 
   /** One page of results, newest first or by relevance (BM25). */
   async search(p: SearchParams): Promise<RpcResult<{ results: SearchHit[]; has_more: boolean; cursor?: string }>> {
     return asResult(async () => {
-      if (this.kvGet<boolean>("unpaid")) throw rpcError("insufficient_balance", "the workspace owner's balance doesn't cover the search index");
+      if (this.kv.get<boolean>("unpaid")) throw rpcError("insufficient_balance", "the workspace owner's balance doesn't cover the search index");
       const price = actionPriceMicros(PRICES, "chat_search_query", await accountTier(this.env, p.payer));
       const c = await accountStub(this.env, p.payer).charge(price, ledgerRef("chat_search", crypto.randomUUID()), null, { tokenDaily: null, tokenTotal: null });
       if (!c.ok) throw rpcError(c.code === "insufficient_balance" ? "insufficient_balance" : "spend_cap_exceeded", c.code === "insufficient_balance" ? "the workspace owner's balance is too low to search" : "the workspace owner's spending is capped or paused");
@@ -209,10 +203,10 @@ export class SearchDO extends DurableObject<Env> {
    */
   async setSemantic(on: boolean, owner: string, workspace: string): Promise<void> {
     this.ctx.storage.transactionSync(() => {
-      this.kvPut("workspace", workspace);
-      this.kvPut("owner", owner);
-      this.kvPut("semantic", on);
-      this.kvPut("embed_after", 0);
+      this.kv.put("workspace", workspace);
+      this.kv.put("owner", owner);
+      this.kv.put("semantic", on);
+      this.kv.put("embed_after", 0);
       if (on) this.queueMissing();
       else { this.sql.exec("DELETE FROM vecs"); this.sql.exec("DELETE FROM vec_todo"); }
     });
@@ -221,12 +215,12 @@ export class SearchDO extends DurableObject<Env> {
 
   async semanticStats(): Promise<{ on: boolean; embedded: number; waiting: number }> {
     const n = (t: string) => this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${t}`).one().n;
-    return { on: !!this.kvGet<boolean>("semantic"), embedded: n("vecs"), waiting: n("vec_todo") };
+    return { on: !!this.kv.get<boolean>("semantic"), embedded: n("vecs"), waiting: n("vec_todo") };
   }
 
   /** Queues the newest messages that have no embedding, all of them if the model changed. */
   private queueMissing() {
-    if (this.kvGet<string>("embed_model") !== EMBED_MODEL) { this.sql.exec("DELETE FROM vecs"); this.kvPut("embed_model", EMBED_MODEL); }
+    if (this.kv.get<string>("embed_model") !== EMBED_MODEL) { this.sql.exec("DELETE FROM vecs"); this.kv.put("embed_model", EMBED_MODEL); }
     this.sql.exec(`INSERT OR IGNORE INTO vec_todo (doc) SELECT rowid FROM (SELECT rowid FROM docs WHERE (flags & ${SEARCH_FLAG_NO_AI}) = 0 ORDER BY rowid DESC LIMIT ?) WHERE rowid NOT IN (SELECT rowid FROM vecs) ORDER BY rowid DESC`, MAX_VECTORS);
   }
 
@@ -234,19 +228,19 @@ export class SearchDO extends DurableObject<Env> {
   private async schedule() {
     const now = Date.now();
     const docs = this.sql.exec("SELECT 1 FROM docs LIMIT 1").toArray().length > 0;
-    const waiting = this.kvGet<boolean>("semantic") && this.sql.exec("SELECT 1 FROM vec_todo LIMIT 1").toArray().length > 0;
+    const waiting = this.kv.get<boolean>("semantic") && this.sql.exec("SELECT 1 FROM vec_todo LIMIT 1").toArray().length > 0;
     let at: number | null = null;
-    if (docs || this.kvGet<string>("owner")) {
-      const last = this.kvGet<number>("rent_at") ?? now;
+    if (docs || this.kv.get<string>("owner")) {
+      const last = this.kv.get<number>("rent_at") ?? now;
       let days = 1;
-      if (!this.kvGet<boolean>("unpaid")) {
-        const accrued = this.kvGet<number>("rent_nanos") ?? 0;
+      if (!this.kv.get<boolean>("unpaid")) {
+        const accrued = this.kv.get<number>("rent_nanos") ?? 0;
         const daily = rentNanos(PRICES, "chat_search_mb_day", Math.max(this.sql.databaseSize, 4096) / 1_048_576, "standard");
         days = Math.max(1, Math.min(SEARCH_RENT_MAX_DAYS, Math.ceil(Math.max(0, SEARCH_RENT_BATCH_MICROS * 1000 - accrued) / Math.max(1, daily))));
       }
       at = last + days * DAY_MS;
     }
-    if (waiting) at = Math.min(at ?? Infinity, Math.max(now + 2000, this.kvGet<number>("embed_after") ?? 0));
+    if (waiting) at = Math.min(at ?? Infinity, Math.max(now + 2000, this.kv.get<number>("embed_after") ?? 0));
     if (at === null) return;
     const cur = await this.ctx.storage.getAlarm();
     if (cur === null || at < cur) await this.ctx.storage.setAlarm(Math.max(at, now + 1));
@@ -257,10 +251,10 @@ export class SearchDO extends DurableObject<Env> {
    * before the model sees it, and gets it back if the model fails.
    */
   private async embedWaiting(): Promise<void> {
-    const owner = this.kvGet<string>("owner");
-    const ws = this.kvGet<string>("workspace");
-    if (!this.kvGet<boolean>("semantic") || !owner || !ws || Date.now() < (this.kvGet<number>("embed_after") ?? 0)) return;
-    const later = () => this.kvPut("embed_after", Date.now() + EMBED_RETRY_MS);
+    const owner = this.kv.get<string>("owner");
+    const ws = this.kv.get<string>("workspace");
+    if (!this.kv.get<boolean>("semantic") || !owner || !ws || Date.now() < (this.kv.get<number>("embed_after") ?? 0)) return;
+    const later = () => this.kv.put("embed_after", Date.now() + EMBED_RETRY_MS);
     const allowed = await workspaceStub(this.env, ws).semanticRooms().catch(() => null);
     if (!allowed?.ok) return later();
     const rooms = JSON.stringify(allowed.value);
@@ -303,8 +297,8 @@ export class SearchDO extends DurableObject<Env> {
       const words = p.query.terms.filter((t) => !t.negate).map((t) => t.text).join(" ").trim();
       if (!words) throw rpcError("bad_request", "searching by meaning needs some words, not only filters");
       if (p.cursor) throw rpcError("bad_request", "searching by meaning gives one page: raise limit instead");
-      if (!this.kvGet<boolean>("semantic")) throw rpcError("mechanism_off", "searching by meaning is off in this workspace");
-      if (this.kvGet<boolean>("unpaid")) throw rpcError("insufficient_balance", "the workspace owner's balance doesn't cover the search index");
+      if (!this.kv.get<boolean>("semantic")) throw rpcError("mechanism_off", "searching by meaning is off in this workspace");
+      if (this.kv.get<boolean>("unpaid")) throw rpcError("insufficient_balance", "the workspace owner's balance doesn't cover the search index");
       const price = actionPriceMicros(PRICES, "chat_semantic_query", await accountTier(this.env, p.payer));
       const ref = ledgerRef("chat_semantic_query", crypto.randomUUID());
       const account = accountStub(this.env, p.payer);
@@ -409,42 +403,42 @@ export class SearchDO extends DurableObject<Env> {
 
   /** Embeds waiting messages; and daily, the index's storage rent, paid by the workspace owner. */
   override async alarm() {
-    await this.embedWaiting().catch((e) => { console.error("semantic index", e); this.kvPut("embed_after", Date.now() + EMBED_RETRY_MS); });
+    await this.embedWaiting().catch((e) => { console.error("semantic index", e); this.kv.put("embed_after", Date.now() + EMBED_RETRY_MS); });
     const now = Date.now();
-    const last = this.kvGet<number>("rent_at");
-    if (last === null) this.kvPut("rent_at", now);
+    const last = this.kv.get<number>("rent_at");
+    if (last === null) this.kv.put("rent_at", now);
     else if (now - last >= DAY_MS - 60_000) await this.chargeRent(now, last);
     const docs = this.sql.exec("SELECT 1 FROM docs LIMIT 1").toArray().length > 0;
-    if (docs || this.kvGet<boolean>("semantic")) await this.schedule();
+    if (docs || this.kv.get<boolean>("semantic")) await this.schedule();
   }
 
   private async chargeRent(now: number, last: number) {
-    const owner = this.kvGet<string>("owner");
+    const owner = this.kv.get<string>("owner");
     const docs = this.sql.exec("SELECT 1 FROM docs LIMIT 1").toArray().length > 0;
     if (owner && docs) {
       const tier = await accountTier(this.env, owner).catch(() => tierFor(PRICES, 0));
       const elapsed = Math.max(0, now - last);
-      const accrued = (this.kvGet<number>("rent_nanos") ?? 0) + rentNanos(PRICES, "chat_search_mb_day", (this.sql.databaseSize / 1_048_576) * (elapsed / DAY_MS), tier);
-      const unpaid = !!this.kvGet<boolean>("unpaid");
+      const accrued = (this.kv.get<number>("rent_nanos") ?? 0) + rentNanos(PRICES, "chat_search_mb_day", (this.sql.databaseSize / 1_048_576) * (elapsed / DAY_MS), tier);
+      const unpaid = !!this.kv.get<boolean>("unpaid");
       const batchNanos = SEARCH_RENT_BATCH_MICROS * 1000;
       if (accrued >= batchNanos || (unpaid && accrued >= 1000)) {
         const micros = Math.floor(accrued / 1000);
         const c = await accountStub(this.env, owner).charge(micros, ledgerRef("chat_search_rent", this.ctx.id.toString(), now), null, { tokenDaily: null, tokenTotal: null });
-        if (unpaid !== !c.ok) this.kvPut("unpaid", !c.ok);
+        if (unpaid !== !c.ok) this.kv.put("unpaid", !c.ok);
         if (c.ok) {
-          this.kvPut("rent_nanos", Math.max(0, accrued - micros * 1000));
-          this.kvPut("rent_at", now);
+          this.kv.put("rent_nanos", Math.max(0, accrued - micros * 1000));
+          this.kv.put("rent_at", now);
         }
       } else if (elapsed >= SEARCH_RENT_MAX_DAYS * DAY_MS) {
         // Checkpoint size-weighted accrual monthly without writing a ledger entry.
-        this.kvPut("rent_nanos", accrued);
-        this.kvPut("rent_at", now);
+        this.kv.put("rent_nanos", accrued);
+        this.kv.put("rent_at", now);
       }
     } else {
-      this.kvPut("rent_at", now);
+      this.kv.put("rent_at", now);
     }
     // Rooms whose search came back, and whatever else was missed.
-    if (this.kvGet<boolean>("semantic")) this.queueMissing();
+    if (this.kv.get<boolean>("semantic")) this.queueMissing();
   }
 }
 
