@@ -3,6 +3,8 @@
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { accountStub } from "../src/durable/account.ts";
+import type { TopicDO } from "../src/durable/topic.ts";
+import { topicSpend } from "../src/durable/topic/money.ts";
 import type { Env } from "../src/types.ts";
 import { auth, balance, BASE, bootstrap, price, publish } from "./helpers.ts";
 
@@ -47,7 +49,7 @@ describe("polls", () => {
   it("holds reads and publishes together to the topic's daily cap", async () => {
     const a = await bootstrap("pollcap", 1), t = "@pollcap/x";
     await publish(t, "hi", auth(a.token));
-    const spent = () => runInDurableObject(topicOf(t), (o) => (o as unknown as { topicSpend(): { today: number; thisMonth: number } }).topicSpend());
+    const spent = () => runInDurableObject(topicOf(t), (o) => topicSpend(o as unknown as TopicDO));
     const before = (await spent()).today;
     expect(before).toBeGreaterThanOrEqual(price("publish"));
     expect((await setPolicy(t, a.token, { daily_cap_micros: before + 2 * one() })).status).toBe(200);
@@ -62,7 +64,7 @@ describe("polls", () => {
     const a = await bootstrap("pollold", 1), t = "@pollold/x";
     await publish(t, "hi", auth(a.token));
     const day = new Date().toISOString().slice(0, 10);
-    const read = (o: unknown) => (o as { topicSpend(): { today: number; thisMonth: number } }).topicSpend();
+    const read = (o: unknown) => topicSpend(o as TopicDO);
     await runInDurableObject(topicOf(t), (o, st) => {
       const sql = st.storage.sql;
       sql.exec("DELETE FROM kv WHERE k = 'topic_spend'");

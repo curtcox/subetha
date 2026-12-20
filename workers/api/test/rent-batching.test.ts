@@ -9,7 +9,7 @@ import { deviceKeyFromSeed } from "@subetha/sdk/protocol";
 import { meterRent } from "../src/cron.ts";
 import { accountStub } from "../src/durable/account.ts";
 import { SEARCH_RENT_BATCH_MICROS, searchStub } from "../src/durable/search.ts";
-import { ARCHIVE_RENT_BATCH_NANOS } from "../src/durable/topic.ts";
+import { ARCHIVE_RENT_BATCH_NANOS } from "../src/durable/topic/model.ts";
 import { DEFAULT_RENT_MIN_BILL_MICROS, effectiveRentPeriodDays } from "../src/rent-period.ts";
 import type { Env } from "../src/types.ts";
 import { enrollDevice } from "./dba.ts";

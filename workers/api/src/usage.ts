@@ -26,7 +26,7 @@ export function categorize(ref: string): UsageCategory | null {
 /** The topic a live-delivery lease or charge was for (`lease:<topic>:<ulid>`, `live:<topic>:<ulid>`). */
 export const leaseTopic = (ref: string) => /^(?:lease|live):(.+):[^:]*$/.exec(ref)?.[1] ?? null;
 
-/** What a returned lease spent on the owner's own publishes, from its meta (durable/topic.ts leaseMeta). */
+/** What a returned lease spent on the owner's own publishes, from its meta (durable/topic/model.ts leaseMeta). */
 export function leasePublishes(meta?: string | null): { micros: number; count: number } {
   const m = /^pub=(\d+) n=(\d+) /.exec(meta ?? "");
   return m ? { micros: Number(m[1]), count: Number(m[2]) } : { micros: 0, count: 0 };

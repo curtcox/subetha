@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ulid } from "@subetha/sdk/protocol";
 import { processJob } from "../src/delivery/consumer.ts";
 import { ackToken, twilioSignature } from "../src/delivery/twilio.ts";
-import { deliveryState } from "../src/durable/topic.ts";
+import { deliveryState } from "../src/durable/topic/model.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
 import { auth, balance, BASE, bootstrap, publish } from "./helpers.ts";
 import { reserve } from "./reserve.ts";
