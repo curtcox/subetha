@@ -6,7 +6,7 @@ import { meterDbaRent } from "./dba-rent.ts";
 import { livePriceMicros, rentNanos, tierFor, type SkuPrice } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
 import { accountQueries, audit, invalidateAccount, recomputeAccountTopups12mo } from "./accounts.ts";
-import { deleteAccountAttachments } from "./attachments.ts";
+import { deleteAccountAttachments, deleteExpiredAttachments } from "./attachments.ts";
 import { backupDatabase } from "./backup.ts";
 import { syncAccountEndpoints } from "./control.ts";
 import { sweepDeviceEndpoints } from "./notify.ts";
@@ -23,7 +23,6 @@ import { renewTransforms } from "./transforms.ts";
 import { dropAccountCredentials, renewEndpointCredentials } from "./as-me.ts";
 import { dropAccountVoiceCredentials, renewVoiceCredentials } from "./guarded-voice-creds.ts";
 import { sweepExpiredVoiceSessions } from "./guarded-voice.ts";
-import { deleteR2Files } from "./chat/media.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 
 const GRACE_DAYS = 30;
@@ -96,7 +95,7 @@ export async function runCron(cron: string, env: Env, now: number) {
     await checkProviderDivergence(env, now);
     await checkRelayDailyCap(env, now);
     await repriceDestinations(env, now);
-    await deleteExpiredFiles(env, now);
+    await deleteExpiredAttachments(env, now);
     // Push endpoints of devicebasedauth.org devices whose credential was revoked (subetha:notify).
     await sweepDeviceEndpoints(env).catch((e) => console.error("sweepDeviceEndpoints", e));
     // MCP event subscriptions that ended or whose connector was revoked.
@@ -398,15 +397,4 @@ export async function repriceDestinations(env: Env, now: number) {
   // Twilio unreachable: keep yesterday's table until it expires rather than replacing it with nothing.
   if (!reached) return;
   await env.CACHE.put(DEST_PRICES_KEY, JSON.stringify(table), { expirationTtl: 3 * 86_400 });
-}
-
-export async function deleteExpiredFiles(env: Env, now: number) {
-  if (!env.FILES) return;
-  for (let round = 0; round < 50; round++) {
-    const { results } = await env.DB.prepare("SELECT id FROM files WHERE expires < ? LIMIT 1000").bind(Math.floor(now / 1000)).all<{ id: string }>();
-    if (!results.length) return;
-    await deleteR2Files(env.FILES, results.map((r) => r.id));
-    await env.DB.batch(results.map((r) => env.DB.prepare("DELETE FROM files WHERE id = ?").bind(r.id)));
-    if (results.length < 1000) return;
-  }
 }

@@ -52,8 +52,7 @@
     },
     "workers/api/src/cron.ts": {
       "exports": {
-        "DIVERGENCE_NOISE_MICROS": {},
-        "deleteExpiredFiles": {}
+        "DIVERGENCE_NOISE_MICROS": {}
       }
     },
     "workers/api/src/dba-signin.ts": {

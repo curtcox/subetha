@@ -30,18 +30,29 @@ export async function recordAttachment(env: Env, fileId: string, file: Attachmen
     .bind(fileId, topic, meta!.owner, file.name, file.type, file.bytes.length, result.message.id, expires, Date.now()).run();
 }
 
-/** Deletes all R2 attachments and D1 metadata rows for a deleted topic. */
-export async function deleteTopicAttachments(env: Env, topic: string): Promise<number> {
+const DELETE_PAGE_SIZE = 1000;
+
+async function deleteAttachmentRows(env: Env, rows: { id: string }[]): Promise<number> {
+  if (!rows.length) return 0;
+  if (env.FILES) await deleteR2Files(env.FILES, rows.map((row) => row.id));
+  const remove = env.DB.prepare("DELETE FROM files WHERE id = ?");
+  await env.DB.batch(rows.map((row) => remove.bind(row.id)));
+  return rows.length;
+}
+
+async function deleteAttachmentPages(env: Env, select: D1PreparedStatement): Promise<number> {
   let deleted = 0;
   for (let round = 0; round < 50; round++) {
-    const { results } = await env.DB.prepare("SELECT id FROM files WHERE topic = ? LIMIT 1000").bind(topic).all<{ id: string }>();
-    if (!results.length) break;
-    if (env.FILES) await deleteR2Files(env.FILES, results.map((r) => r.id));
-    await env.DB.batch(results.map((r) => env.DB.prepare("DELETE FROM files WHERE id = ?").bind(r.id)));
-    deleted += results.length;
-    if (results.length < 1000) break;
+    const { results } = await select.all<{ id: string }>();
+    deleted += await deleteAttachmentRows(env, results);
+    if (results.length < DELETE_PAGE_SIZE) break;
   }
   return deleted;
+}
+
+/** Deletes all R2 attachments and D1 metadata rows for a deleted topic. */
+export function deleteTopicAttachments(env: Env, topic: string): Promise<number> {
+  return deleteAttachmentPages(env, env.DB.prepare("SELECT id FROM files WHERE topic = ? LIMIT ?").bind(topic, DELETE_PAGE_SIZE));
 }
 
 /** Deletes the attachments uploaded with specific messages of a topic (chat deletes purge them). */
@@ -49,22 +60,16 @@ export async function deleteMessageAttachments(env: Env, topic: string, messageI
   if (!messageIds.length) return 0;
   const marks = messageIds.map(() => "?").join(", ");
   const { results } = await env.DB.prepare(`SELECT id FROM files WHERE topic = ? AND upper(message_id) IN (${marks})`).bind(topic, ...messageIds.map((m) => m.toUpperCase())).all<{ id: string }>();
-  if (!results.length) return 0;
-  if (env.FILES) await deleteR2Files(env.FILES, results.map((r) => r.id));
-  await env.DB.batch(results.map((r) => env.DB.prepare("DELETE FROM files WHERE id = ?").bind(r.id)));
-  return results.length;
+  return deleteAttachmentRows(env, results);
 }
 
 /** Deletes all R2 attachments and D1 metadata rows owned by an account (e.g. after freeze grace period). */
-export async function deleteAccountAttachments(env: Env, accountId: string): Promise<number> {
-  let deleted = 0;
-  for (let round = 0; round < 50; round++) {
-    const { results } = await env.DB.prepare("SELECT id FROM files WHERE owner_account_id = ? LIMIT 1000").bind(accountId).all<{ id: string }>();
-    if (!results.length) break;
-    if (env.FILES) await deleteR2Files(env.FILES, results.map((r) => r.id));
-    await env.DB.batch(results.map((r) => env.DB.prepare("DELETE FROM files WHERE id = ?").bind(r.id)));
-    deleted += results.length;
-    if (results.length < 1000) break;
-  }
-  return deleted;
+export function deleteAccountAttachments(env: Env, accountId: string): Promise<number> {
+  return deleteAttachmentPages(env, env.DB.prepare("SELECT id FROM files WHERE owner_account_id = ? LIMIT ?").bind(accountId, DELETE_PAGE_SIZE));
+}
+
+export async function deleteExpiredAttachments(env: Env, now: number): Promise<void> {
+  if (!env.FILES) return;
+  const select = env.DB.prepare("SELECT id FROM files WHERE expires < ? LIMIT ?").bind(Math.floor(now / 1000), DELETE_PAGE_SIZE);
+  await deleteAttachmentPages(env, select);
 }

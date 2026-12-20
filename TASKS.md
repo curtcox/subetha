@@ -379,7 +379,8 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
   - [ ] Add a fix-at-the-source rule to AGENTS.md: move a duplicated fact to its declared place instead of patching one copy ^agents-dry-rule who:curt needs:review
   - [x] Apply the UTF-8 message byte limit to inbound Slack and Telegram ^chat-hook-byte-limit who:claude needs:ts,tests after:message-limit-const done:2026-12-20
     Slack and Telegram use truncateUtf8 with MAX_MESSAGE_BYTES. Both inbound regression cases verify the exact published prefix at a multibyte boundary. Removed both exceptions from the protocol literal check. pnpm typecheck, pnpm test (733 Worker tests), and pnpm check:architecture passed.
-  - [/] Share attachment deletion across topic, message, and account cleanup ^attachment-cleanup-owner who:claude needs:ts,tests
+  - [x] Share attachment deletion across topic, message, and account cleanup ^attachment-cleanup-owner who:claude needs:ts,tests done:2026-12-20
+    One deletion path removes R2 objects before D1 rows for topic, account, message and expiry cleanup. A Worker test exercises a second deletion page and preserves another topic’s file. Attachment and chat-media tests passed (16 tests), along with the architecture gate.
   - [/] Share SQLite JSON key-value storage code across TopicDO and SearchDO ^durable-json-kv who:claude needs:ts,tests
   - [/] Share DBA OIDC callback validation and error mapping across sign-in and account linking ^dba-oidc-callback who:claude needs:ts,tests
   - [/] Share guarded voice session ownership checks across account routes ^guarded-voice-session-owner who:claude needs:ts,tests
