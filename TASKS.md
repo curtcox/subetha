@@ -384,6 +384,7 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
   - [ ] Enforce module boundaries in CI (dependency-cruiser or eslint-plugin-boundaries): chat/ to durable/, D1 table owners ^boundary-lint who:claude needs:ts after:arch-tools-survey
   - [ ] Detect copied code in CI (jscpd or similar) with a baseline that may only shrink ^duplication-scan who:claude needs:ts after:arch-tools-survey
   - [/] Flag literals that repeat a declared protocol or pricing constant (4096 and others) ^magic-literal-check who:claude needs:ts,tests after:arch-tools-survey
-  - [/] Line-count budget for source files, ratcheting down from today's sizes ^source-size-budget who:claude needs:ts after:arch-tools-survey
+  - [x] Line-count budget for source files, ratcheting down from today's sizes ^source-size-budget who:claude needs:ts after:arch-tools-survey done:2026-12-20
+    Added a 600-line source budget and an exact per-file baseline for the 15 existing larger sources. The checker requires shrinking stale caps and can compare against a Git base to reject increases. Verified current sources and fixture cases for growth, a raised cap, and removing a retired cap. CI wiring is tracked under ^arch-checks-wiring.
   - [ ] Find unused and duplicate exports in CI (knip or similar) ^unused-exports who:claude needs:ts after:arch-tools-survey
   - [ ] Run the chosen checks in ci.yml, deploy.yml and release.yml ^arch-checks-wiring who:claude needs:ts after:arch-tools-survey

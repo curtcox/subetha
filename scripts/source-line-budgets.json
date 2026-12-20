@@ -1,0 +1,17 @@
+{
+  "apps/chat/src/app.tsx": 1586,
+  "apps/chat/src/store.ts": 2015,
+  "scripts/mcp-conformance.mjs": 700,
+  "sdk/js/src/chat-cli.ts": 712,
+  "sdk/js/src/chat/bridge.ts": 1062,
+  "sdk/js/src/client.ts": 724,
+  "sdk/python/src/subetha/client.py": 792,
+  "workers/api/src/app.ts": 1175,
+  "workers/api/src/chat/routes.ts": 930,
+  "workers/api/src/control.ts": 889,
+  "workers/api/src/durable/account.ts": 663,
+  "workers/api/src/durable/topic.ts": 1917,
+  "workers/api/src/durable/workspace.ts": 2582,
+  "workers/api/src/guarded-voice.ts": 1122,
+  "workers/api/src/mcp.ts": 808
+}
