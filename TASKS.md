@@ -387,5 +387,5 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     AST tests flag repeated message/attachment limits and kept-revenue/margin defaults in their Worker contexts. Topic transforms now import MAX_MESSAGE_BYTES. The two existing Slack/Telegram expressions are explicitly tracked by ^chat-hook-byte-limit. pnpm typecheck and pnpm test passed, including positive and negative rule fixtures.
   - [x] Line-count budget for source files, ratcheting down from today's sizes ^source-size-budget who:claude needs:ts after:arch-tools-survey done:2026-12-20
     Added a 600-line source budget and an exact per-file baseline for the 15 existing larger sources. The checker requires shrinking stale caps and can compare against a Git base to reject increases. Verified current sources and fixture cases for growth, a raised cap, and removing a retired cap. CI wiring is tracked under ^arch-checks-wiring.
-  - [ ] Find unused and duplicate exports in CI (knip or similar) ^unused-exports who:claude needs:ts after:arch-tools-survey
+  - [/] Find unused and duplicate exports in CI (knip or similar) ^unused-exports who:claude needs:ts after:arch-tools-survey
   - [ ] Run the chosen checks in ci.yml, deploy.yml and release.yml ^arch-checks-wiring who:claude needs:ts after:arch-tools-survey
