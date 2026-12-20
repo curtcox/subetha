@@ -1,0 +1,11 @@
+{
+  "$schema": "https://unpkg.com/knip@6.57.0/schema.json",
+  "include": ["exports", "duplicates"],
+  "workspaces": {
+    "workers/api": {
+      "entry": ["test/setup.ts", "test/**/*.test.ts", "test-scale/**/*.scale.ts", "scripts/*.mjs"],
+      "project": ["src/**/*.ts", "!src/vendor/**"],
+      "vitest": false
+    }
+  }
+}
