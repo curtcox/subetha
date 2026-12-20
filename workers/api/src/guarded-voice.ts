@@ -130,6 +130,18 @@ interface SessionEventRow {
 const getSession = (env: Env, id: string) =>
   env.DB.prepare("SELECT * FROM guarded_voice_sessions WHERE id = ?").bind(id).first<GuardedVoiceSessionRow>();
 
+async function requireOwnedSession(env: Env, id: string, accountId: string): Promise<GuardedVoiceSessionRow> {
+  const session = await getSession(env, id);
+  if (session?.account_id !== accountId) throw new ApiError("not_found", "no such guarded-voice session");
+  return session;
+}
+
+async function requireActiveOwnedSession(env: Env, id: string, accountId: string): Promise<GuardedVoiceSessionRow> {
+  const session = await enforceSessionLimits(env, await requireOwnedSession(env, id, accountId));
+  if (session.state === "ended") throw new ApiError("conflict", `session already ended (${session.end_reason ?? "ended"})`);
+  return session;
+}
+
 const maskPhone = (n: string) => (n.length > 6 ? `${n.slice(0, 3)}…${n.slice(-4)}` : "…");
 
 async function recordEvent(env: Env, sessionId: string, event: string, actor: string, detail?: Record<string, unknown>) {
@@ -757,9 +769,7 @@ export function registerGuardedVoiceRoutes(app: Hono<Vars>, principal: Principal
 
   app.get("/v1/voice/sessions/:id", async (c) => {
     requireGuardedVoiceEnabled(c.env);
-    const accountId = requireAdmin(await principal(c));
-    const row = await getSession(c.env, c.req.param("id"));
-    if (!row || row.account_id !== accountId) throw new ApiError("not_found", "no such guarded-voice session");
+    const row = await requireOwnedSession(c.env, c.req.param("id"), requireAdmin(await principal(c)));
     const fresh = await enforceSessionLimits(c.env, row);
     return c.json(sessionView(fresh, await listEvents(c.env, fresh.id)));
   });
@@ -768,9 +778,7 @@ export function registerGuardedVoiceRoutes(app: Hono<Vars>, principal: Principal
   app.post("/v1/voice/sessions/:id/connect", async (c) => {
     requireGuardedVoiceEnabled(c.env);
     const p = await principal(c);
-    const accountId = requireAdmin(p);
-    const row = await getSession(c.env, c.req.param("id"));
-    if (!row || row.account_id !== accountId) throw new ApiError("not_found", "no such guarded-voice session");
+    const row = await requireOwnedSession(c.env, c.req.param("id"), requireAdmin(p));
     const { session, duplicate } = await connectSession(c.env, row, actorOf(p));
     return c.json(sessionView(session, await listEvents(c.env, session.id)), 200, duplicate ? { "x-duplicate": "1" } : {});
   });
@@ -780,10 +788,7 @@ export function registerGuardedVoiceRoutes(app: Hono<Vars>, principal: Principal
     requireGuardedVoiceEnabled(c.env);
     const p = await principal(c);
     const accountId = requireAdmin(p);
-    const row = await getSession(c.env, c.req.param("id"));
-    if (!row || row.account_id !== accountId) throw new ApiError("not_found", "no such guarded-voice session");
-    const current = await enforceSessionLimits(c.env, row);
-    if (current.state === "ended") throw new ApiError("conflict", `session already ended (${current.end_reason ?? "ended"})`);
+    const current = await requireActiveOwnedSession(c.env, c.req.param("id"), accountId);
 
     // HARD INVARIANT: both parties must hear the announcement AND grant consent BEFORE any
     // transcription, model processing, or screening can begin.
@@ -881,9 +886,7 @@ export function registerGuardedVoiceRoutes(app: Hono<Vars>, principal: Principal
   app.post("/v1/voice/sessions/:id/hold", async (c) => {
     requireGuardedVoiceEnabled(c.env);
     const p = await principal(c);
-    const accountId = requireAdmin(p);
-    const row = await getSession(c.env, c.req.param("id"));
-    if (!row || row.account_id !== accountId) throw new ApiError("not_found", "no such guarded-voice session");
+    const row = await requireOwnedSession(c.env, c.req.param("id"), requireAdmin(p));
     const body = (await c.req.json().catch(() => ({}))) as { reason?: string; hold_timeout_s?: number };
     let holdTimeoutS: number | undefined;
     if (body.hold_timeout_s !== undefined) {
@@ -901,11 +904,7 @@ export function registerGuardedVoiceRoutes(app: Hono<Vars>, principal: Principal
   app.post("/v1/voice/sessions/:id/join", async (c) => {
     requireGuardedVoiceEnabled(c.env);
     const p = await principal(c);
-    const accountId = requireAdmin(p);
-    const row = await getSession(c.env, c.req.param("id"));
-    if (!row || row.account_id !== accountId) throw new ApiError("not_found", "no such guarded-voice session");
-    const current = await enforceSessionLimits(c.env, row);
-    if (current.state === "ended") throw new ApiError("conflict", `session already ended (${current.end_reason ?? "ended"})`);
+    const current = await requireActiveOwnedSession(c.env, c.req.param("id"), requireAdmin(p));
     if (current.state === "joined") {
       return c.json(sessionView(current, await listEvents(c.env, current.id)), 200, { "x-duplicate": "1" });
     }
@@ -950,9 +949,7 @@ export function registerGuardedVoiceRoutes(app: Hono<Vars>, principal: Principal
   // ---------------- end (idempotent; always allowed even if feature flag is off) ----------------
   app.post("/v1/voice/sessions/:id/end", async (c) => {
     const p = await principal(c);
-    const accountId = requireAdmin(p);
-    const row = await getSession(c.env, c.req.param("id"));
-    if (!row || row.account_id !== accountId) throw new ApiError("not_found", "no such guarded-voice session");
+    const row = await requireOwnedSession(c.env, c.req.param("id"), requireAdmin(p));
     const alreadyEnded = row.state === "ended";
     const body = (await c.req.json().catch(() => ({}))) as { reason?: string };
     const reason: EndReason = body.reason === "completed" ? "completed" : "cancelled";

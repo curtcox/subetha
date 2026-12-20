@@ -112,6 +112,21 @@ async function createAndConnect(token: string, topic?: string, extra: Record<str
 }
 
 describe("guarded-line voice bridge", () => {
+  it("returns 404 on every session operation for a different account", async () => {
+    const owner = await bootstrap("gvowner", 5);
+    const other = await bootstrap("gvother", 5);
+    const session = await createAndConnect(owner.token, undefined, { auto_connect: false });
+    const path = `/v1/voice/sessions/${session.id}`;
+
+    expect((await callEnabled(path, { headers: auth(other.token) })).status).toBe(404);
+    for (const action of ["connect", "screen", "hold", "join", "end"]) {
+      expect((await callEnabled(`${path}/${action}`, { method: "POST", headers: auth(other.token) })).status).toBe(404);
+    }
+    const owned = await callEnabled(path, { headers: auth(owner.token) });
+    expect(owned.status).toBe(200);
+    expect(await owned.json()).toMatchObject({ id: session.id, state: "created" });
+  });
+
   it("is feature-gated off by default until legal review completes", async () => {
     const a = await bootstrap("gvoff", 5);
     const before = await balance(a.token);

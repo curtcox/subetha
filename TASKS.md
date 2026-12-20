@@ -385,7 +385,8 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     TopicDO, SearchDO and WorkspaceDO now share the same SQLite schema and synchronous JSON reads and writes. The existing on-disk keys and values are preserved. Architecture gate, pnpm typecheck and pnpm test passed (734 Worker tests).
   - [x] Share DBA OIDC callback validation and error mapping across sign-in and account linking ^dba-oidc-callback who:claude needs:ts,tests done:2026-12-20
     Sign-in and account linking share OIDC start, callback parsing, verification error mapping and claim selection. Each route still consumes its own single-use state with its own authorization checks. Both Worker suites passed (18 tests), along with Worker typecheck.
-  - [/] Share guarded voice session ownership checks across account routes ^guarded-voice-session-owner who:claude needs:ts,tests
+  - [x] Share guarded voice session ownership checks across account routes ^guarded-voice-session-owner who:claude needs:ts,tests done:2026-12-20
+    Six account routes share the session-owner check. Screening and joining also share the active-session guard. A Worker regression verifies that another account receives 404 on all six routes. Architecture gate reports zero Worker clones. pnpm typecheck and pnpm test passed (735 Worker tests).
 - [x] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks who:claude done:2026-12-20
   - [x] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs done:2026-12-20
     Candidates: jscpd, dependency-cruiser, eslint-plugin-boundaries, knip, semgrep custom rules. The repo has no JS/TS linter yet; file-size-check.yml checks bytes, not lines. Record the choice and why in the task's note.
