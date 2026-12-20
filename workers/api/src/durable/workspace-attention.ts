@@ -4,6 +4,9 @@
 // keeps all of it (one object per workspace, capped at 1,000 members) so a single call can work
 // out who to notify about a message. These are its tables and the queries over them.
 
+import { parseNaturalTime } from "@subetha/sdk/chat";
+import type { Envelope } from "@subetha/sdk/protocol";
+import { rpcError } from "../errors.ts";
 import type { ChatActivity } from "../chat/types.ts";
 
 export const ATTENTION_SCHEMA = `
@@ -38,7 +41,7 @@ export const MAX_REMINDERS = 200;
 export const MAX_SCHEDULED = 100;
 export const MAX_SAVED_LATER = 500;
 /** Reminders and scheduled posts are at most a year ahead. */
-export const MAX_AHEAD_S = 366 * 86400;
+const MAX_AHEAD_S = 366 * 86400;
 
 export function levelOf(sql: SqlStorage, account: string, room: string): Level {
   return (sql.exec<{ level: Level }>("SELECT level FROM room_prefs WHERE account = ? AND room = ?", account, room).toArray()[0]?.level) ?? "follow";
@@ -229,4 +232,44 @@ export function remindersIcs(ws: string, list: ReminderView[], link: (r: Reminde
   }
   lines.push("END:VCALENDAR");
   return lines.map(fold).join("\r\n") + "\r\n";
+}
+
+export function scheduledTime(o: { at?: unknown; in_s?: unknown }): number {
+  const now = Math.floor(Date.now() / 1000);
+  let at: number;
+  if (o.in_s !== undefined && o.at !== undefined) throw rpcError("bad_request", "pass at or in_s, not both");
+  if (o.in_s !== undefined) {
+    if (!Number.isInteger(o.in_s) || (o.in_s as number) < 0) throw rpcError("bad_request", "in_s must be a whole number of seconds ≥ 0");
+    at = now + (o.in_s as number);
+  } else if (typeof o.at === "number" && Number.isInteger(o.at)) at = o.at;
+  else if (typeof o.at === "string") {
+    const natural = parseNaturalTime(o.at, now * 1000);
+    if (natural !== null) at = natural;
+    else if (!Number.isNaN(Date.parse(o.at))) at = Math.floor(Date.parse(o.at) / 1000);
+    else throw rpcError("bad_request", "at must be Unix seconds, an RFC 3339 time, or a natural-language time (e.g. 'tomorrow at 9am', 'in 20m')");
+  } else throw rpcError("bad_request", "at (Unix seconds, RFC 3339, or natural-language time) or in_s is required");
+  if (at < now - 60) throw rpcError("bad_request", "that time has passed");
+  if (at > now + MAX_AHEAD_S) throw rpcError("bad_request", "at most a year ahead");
+  return Math.max(at, now);
+}
+
+export function reminderView(r: Record<string, SqlStorageValue>): ReminderView {
+  return { id: r.id as string, at: r.at as number, text: r.text as string, room: (r.room as string | null) ?? null, message_id: (r.message_id as string | null) ?? null, target: (r.target === "channel" ? "channel" : "inbox"), created_at: r.created_at as number, state: r.state as ReminderView["state"], fired_at: (r.fired_at as number | null) ?? null };
+}
+
+export function laterView(r: Record<string, SqlStorageValue>): SavedLaterView {
+  return {
+    id: r.id as string,
+    room: r.room as string,
+    message_id: r.message_id as string,
+    text: (r.text as string | null) ?? null,
+    status: (r.status === "done" ? "done" : "open"),
+    created_at: r.created_at as number,
+    updated_at: r.updated_at as number,
+  };
+}
+
+export function scheduledView(r: Record<string, SqlStorageValue>): ScheduledView {
+  const body = JSON.parse(r.body as string) as Envelope;
+  return { id: r.id as string, room: r.room as string, at: r.at as number, message: body.message ?? "", created_at: r.created_at as number, state: r.state as ScheduledView["state"], message_id: (r.message_id as string | null) ?? null, error: (r.error as string | null) ?? null };
 }

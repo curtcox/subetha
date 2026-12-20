@@ -2,9 +2,9 @@
 // in each WorkspaceDO (spec/chat.md §6, CHAT_PLAN.md §7). A layer row keeps a version that moves
 // whenever its state changes, and a consent counts only for the version it was given at, so
 // turning a mechanism off and on again asks everyone afresh.
-import { validateLayer, type LayerPolicy, type MechanismState } from "@subetha/sdk/chat";
+import { validateLayer, type LayerPolicy, type MechanismState, type Effective } from "@subetha/sdk/chat";
 import { rpcError } from "../errors.ts";
-import { REGISTRY, isState, type ChatPolicySnapshot, type ConsentScope } from "../chat/policy.ts";
+import { REGISTRY, effectiveOf, isState, layersOf, verdict, type ChatPolicySnapshot, type ConsentScope } from "../chat/policy.ts";
 
 export const POLICY_SCHEMA = `CREATE TABLE IF NOT EXISTS policy (scope TEXT NOT NULL, mechanism TEXT NOT NULL, state TEXT NOT NULL, version INTEGER NOT NULL, set_by TEXT NOT NULL, set_at INTEGER NOT NULL, PRIMARY KEY (scope, mechanism));
   CREATE TABLE IF NOT EXISTS consents (account TEXT NOT NULL, scope TEXT NOT NULL, mechanism TEXT NOT NULL, version INTEGER NOT NULL, time INTEGER NOT NULL, PRIMARY KEY (account, scope, mechanism));
@@ -118,4 +118,61 @@ export function auditPage(sql: SqlStorage, limit: number, before?: number | null
     `SELECT * FROM policy_audit ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY id DESC LIMIT ?`, ...args, n + 1,
   ).toArray();
   return { entries: rows.slice(0, n).map((r) => ({ ...r, detail: r.detail ? JSON.parse(r.detail) : null })), has_more: rows.length > n };
+}
+
+/** One mechanism as a member sees it in a workspace or channel (GET …/policy). */
+export interface MechanismView {
+  id: string; title: string; description: string; risk: string; default: MechanismState; consent: "member" | "unanimous";
+  operator: MechanismState | null; workspace: MechanismState | null; channel?: MechanismState | null;
+  effective: Effective;
+  /** Whether it applies to you here; `reason` says why not. */
+  applies: boolean; reason?: string;
+  /** When it needs consent: whether you accepted, and how many of the scope's members have. */
+  accepted?: boolean; accepted_count?: number; of?: number;
+}
+export interface PolicyView { workspace: string; channel: string | null; can_edit: boolean; mechanisms: MechanismView[] }
+/** A mechanism to accept when joining. */
+export interface OptIn { id: string; title: string; description: string; risk: string; consent: "member" | "unanimous" }
+
+export function policyOptIns(operator: LayerPolicy, snapshot: ChatPolicySnapshot, scope: ConsentScope): OptIn[] {
+  const layers = layersOf(operator, snapshot);
+  if (scope === "workspace") layers.channel = {};
+  return REGISTRY.mechanisms.filter((m) => effectiveOf(m.id, layers).consent_scope === scope)
+    .map((m) => ({ id: m.id, title: m.title, description: m.description, risk: m.risk, consent: m.consent }));
+}
+
+/** Checks that a joiner accepted every opt-in at the scope; returns them to record. */
+export function requireAccepted(list: OptIn[], room: string | null, accept: unknown): string[] {
+  if (!list.length) return [];
+  const got = Array.isArray(accept) ? new Set(accept.filter((x) => typeof x === "string")) : new Set<string>();
+  const missing = list.filter((o) => !got.has(o.id));
+  if (missing.length) {
+    throw rpcError("consent_required", `joining ${room ? `#${room.slice(2)}` : "this workspace"} means accepting: ${missing.map((o) => o.id).join(", ")} (pass "accept": [...])`, { mechanisms: list });
+  }
+  return list.map((o) => o.id);
+}
+
+export function memberPolicyView(operator: LayerPolicy, snap: ChatPolicySnapshot, account: string, scope: {
+  workspace: string; channel: string | null; inChannel: boolean; canEdit: boolean; members: Record<ConsentScope, string[]>;
+}): PolicyView {
+  const layers = layersOf(operator, snap);
+  if (!scope.inChannel) layers.channel = {};
+  const mechanisms = REGISTRY.mechanisms.map((def): MechanismView => {
+    const v = verdict(def.id, layers, snap, account);
+    const s = v.effective.consent_scope;
+    const view: MechanismView = {
+      id: def.id, title: def.title, description: def.description, risk: def.risk, default: def.default, consent: def.consent,
+      operator: operator[def.id] ?? null, workspace: snap.workspace[def.id] ?? null,
+      ...(scope.inChannel ? { channel: snap.channel[def.id] ?? null } : {}),
+      effective: v.effective, applies: v.ok, ...(v.ok ? {} : { reason: v.reason }),
+    };
+    if (s) {
+      const accepted = new Set(snap.consent[s][def.id] ?? []);
+      view.accepted = accepted.has(account);
+      view.accepted_count = scope.members[s].filter((a) => accepted.has(a)).length;
+      view.of = scope.members[s].length;
+    }
+    return view;
+  });
+  return { workspace: scope.workspace, channel: scope.channel, can_edit: scope.canEdit, mechanisms };
 }

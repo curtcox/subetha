@@ -2,7 +2,10 @@
 // queued in an outbox inside the publish transaction so nothing is lost, and sent to the
 // workspace's SearchDO after (and from the alarm, until it gets through).
 import { parse, toPlainText } from "@subetha/sdk/chat";
-import type { ChatMessageView } from "../chat/types.ts";
+import type { Envelope } from "@subetha/sdk/protocol";
+import type { ChatAccess, ChatMessageView } from "../chat/types.ts";
+import type { RoomArchive } from "./topic-archive.ts";
+import { chatMessage } from "./topic-chat.ts";
 
 export const SEARCH_OUTBOX_SCHEMA = `CREATE TABLE IF NOT EXISTS chat_search_outbox (n INTEGER PRIMARY KEY AUTOINCREMENT, op TEXT NOT NULL, id TEXT NOT NULL, doc TEXT);`;
 export const SEARCH_TABLES = ["chat_search_outbox"];
@@ -85,7 +88,7 @@ export function queueSearchPut(sql: SqlStorage, doc: SearchDoc) {
   sql.exec("INSERT INTO chat_search_outbox (op, id, doc) VALUES ('put', ?, ?)", doc.id, JSON.stringify(doc));
 }
 /** A refresh for a message the index may already have (the version 2 backfill). */
-export function queueSearchReput(sql: SqlStorage, doc: SearchDoc) {
+function queueSearchReput(sql: SqlStorage, doc: SearchDoc) {
   sql.exec("INSERT INTO chat_search_outbox (op, id, doc) VALUES ('reput', ?, ?)", doc.id, JSON.stringify(doc));
 }
 export function queueSearchDel(sql: SqlStorage, id: string) {
@@ -108,4 +111,80 @@ export function searchBatch(sql: SqlStorage): { last: number; ops: SearchOp[] } 
 
 export function ackSearch(sql: SqlStorage, last: number) {
   sql.exec("DELETE FROM chat_search_outbox WHERE n <= ?", last);
+}
+
+const REINDEX_HOT = 2000;
+const REINDEX_SEGMENTS = 4;
+
+interface ReindexChatSearch {
+  storage: DurableObjectStorage;
+  topic: string;
+  room: string;
+  version: number;
+  canIndex(deny?: readonly string[]): boolean;
+  archive(): RoomArchive;
+  read<T>(key: string): T | null;
+  write(key: string, value: unknown): void;
+}
+
+/** Queues the index change a stored chat event makes (inside the publish transaction). */
+export function queueChatSearchChange(
+  sql: SqlStorage, topic: string, a: ChatAccess | null, env: Envelope, canIndex: (deny?: readonly string[]) => boolean,
+) {
+  const c = env.chat;
+  if (!c || !a || (a.kind !== "channel" && a.kind !== "dm")) return;
+  if (c.kind === "delete") { if (c.target) queueSearchDel(sql, c.target.toUpperCase()); return; }
+  const id = c.kind === "edit" ? c.target?.toUpperCase() : c.kind === "post" || c.kind === "reply" || c.kind === "system" ? env.id!.toUpperCase() : null;
+  if (!id) return;
+  const v = chatMessage(sql, topic, id);
+  if (!v) return;
+  const doc = canIndex(v.deny) ? searchDocOf(a.room, v) : null;
+  if (doc) queueSearchPut(sql, doc);
+  else if (c.kind === "edit") queueSearchDel(sql, id);
+}
+
+/**
+ * Brings the room's part of the index up to SEARCH_INDEX_VERSION, a batch per alarm: hot messages
+ * by id, then archive segments. A room never indexed puts its hot messages (charged as new); one
+ * indexed before re-puts them, and its archived messages, which the index takes only where it
+ * already has them, without charge. Deleted messages are skipped.
+ */
+export async function reindexChatSearch(options: ReindexChatSearch): Promise<void> {
+  const { storage, topic, room, version, canIndex, read, write } = options;
+  const { sql } = storage;
+  if (version >= SEARCH_INDEX_VERSION) return;
+  const queue = (v: ChatMessageView | null) => {
+    const doc = v && canIndex(v.deny) ? searchDocOf(room, v) : null;
+    if (doc) (version === 0 ? queueSearchPut : queueSearchReput)(sql, doc);
+  };
+  let hot = read<string>("search_reindex_hot") ?? "";
+  if (hot !== "~") {
+    storage.transactionSync(() => {
+      const ids = sql.exec<{ id: string }>("SELECT id FROM chat_messages WHERE kind IN ('post', 'reply', 'system') AND deleted_at IS NULL AND id > ? ORDER BY id LIMIT ?", hot, REINDEX_HOT).toArray();
+      for (const { id } of ids) queue(chatMessage(sql, topic, id));
+      hot = ids.length < REINDEX_HOT ? "~" : ids[ids.length - 1]!.id;
+      write("search_reindex_hot", hot);
+    });
+    if (hot !== "~") return;
+  }
+  const archive = version === 0 ? null : options.archive();
+  let done = !archive?.available || !archive.has();
+  if (archive && !done) {
+    const after = read<number>("search_reindex_seg") ?? 0;
+    const segs = sql.exec<{ seg: number }>("SELECT seg FROM chat_archive_segments WHERE seg > ? ORDER BY seg LIMIT ?", after, REINDEX_SEGMENTS).toArray().map((r) => r.seg);
+    for (const seg of segs) {
+      // A segment that can't be read is passed over: its messages keep what the index had.
+      const views = await archive.segment(seg).catch((e) => { console.error("chat search reindex segment", topic, seg, e); return new Map<string, ChatMessageView>(); });
+      storage.transactionSync(() => {
+        const deleted = new Set(sql.exec<{ id: string }>("SELECT id FROM chat_archive WHERE seg = ? AND deleted_at IS NOT NULL", seg).toArray().map((r) => r.id));
+        for (const v of views.values()) if (!deleted.has(v.id)) queue(v);
+        write("search_reindex_seg", seg);
+      });
+    }
+    done = segs.length < REINDEX_SEGMENTS;
+  }
+  if (done) {
+    write("search_index_version", SEARCH_INDEX_VERSION);
+    sql.exec("DELETE FROM kv WHERE k IN ('search_reindex_hot', 'search_reindex_seg', 'search_backfilled')");
+  }
 }

@@ -5,7 +5,7 @@
 import { semanticAvailable } from "./search-semantic.ts";
 import { searchStub } from "./search.ts";
 import { DurableObject } from "cloudflare:workers";
-import { CHANNEL_NAME_RE, CHAT_MARKDOWN, dmTopic, memberTopic, MENTION_KEYWORDS, parseNaturalTime, parseSearchQuery, searchIsEmpty, searchPlacesIn, WORKSPACE_RE } from "@subetha/sdk/chat";
+import { CHANNEL_NAME_RE, CHAT_MARKDOWN, dmTopic, memberTopic, MENTION_KEYWORDS, parseSearchQuery, searchIsEmpty, searchPlacesIn, WORKSPACE_RE } from "@subetha/sdk/chat";
 import { actionPriceMicros, tierFor } from "@subetha/pricing";
 import { PRICES } from "../price-table.ts";
 import { ULID_RE, ulid, type Envelope } from "@subetha/sdk/protocol";
@@ -31,14 +31,14 @@ import {
   type CommandRow, type CommandView, type ResolvedCommand,
 } from "./workspace-commands.ts";
 import {
-  ATTENTION_SCHEMA, ATTENTION_TABLES, LEVELS, MAX_AHEAD_S, MAX_REMINDERS, MAX_SAVED_LATER, MAX_SCHEDULED, REASON_PRIORITY, autoFollow, isFollowing, levelOf, logActivity, markRead,
+  ATTENTION_SCHEMA, ATTENTION_TABLES, LEVELS, MAX_REMINDERS, MAX_SAVED_LATER, MAX_SCHEDULED, REASON_PRIORITY, autoFollow, laterView, reminderView, scheduledTime, scheduledView, isFollowing, levelOf, logActivity, markRead,
   messageUrl, nextDue, notificationTitle, recipients, remindersIcs, setFollow, unreadFor,
   type Level, type Reason, type ReminderView, type RoomUnread, type SavedLaterView, type ScheduledView,
 } from "./workspace-attention.ts";
-import { effectiveOf, layersOf, mechanismDef, operatorPolicy, REGISTRY, requireMechanism, verdict, type ChatPolicySnapshot, type ConsentScope } from "../chat/policy.ts";
-import type { Effective, LayerPolicy, MechanismState } from "@subetha/sdk/chat";
+import { effectiveOf, layersOf, mechanismDef, operatorPolicy, requireMechanism, verdict, type ChatPolicySnapshot, type ConsentScope } from "../chat/policy.ts";
+import type { LayerPolicy } from "@subetha/sdk/chat";
 import {
-  POLICY_SCHEMA, POLICY_TABLES, WS_SCOPE, applyPatch, auditPage, checkPatch, layerOf, recordConsent, snapshotOf, withdrawConsent,
+  POLICY_SCHEMA, POLICY_TABLES, WS_SCOPE, applyPatch, auditPage, checkPatch, layerOf, recordConsent, snapshotOf, withdrawConsent, memberPolicyView, policyOptIns, requireAccepted, type OptIn, type PolicyView,
   type PolicyAuditEntry, type PolicyChange,
 } from "./workspace-policy.ts";
 import { chatLimits } from "../chat/limits.ts";
@@ -96,19 +96,6 @@ export function channelChangeNotice(by: string, c: ChannelChange, wasPrivate: bo
   return `${parts.join(" ")} Details: ${docs}`;
 }
 
-/** One mechanism as a member sees it in a workspace or channel (GET …/policy). */
-export interface MechanismView {
-  id: string; title: string; description: string; risk: string; default: MechanismState; consent: "member" | "unanimous";
-  operator: MechanismState | null; workspace: MechanismState | null; channel?: MechanismState | null;
-  effective: Effective;
-  /** Whether it applies to you here; `reason` says why not. */
-  applies: boolean; reason?: string;
-  /** When it needs consent: whether you accepted, and how many of the scope's members have. */
-  accepted?: boolean; accepted_count?: number; of?: number;
-}
-export interface PolicyView { workspace: string; channel: string | null; can_edit: boolean; mechanisms: MechanismView[] }
-/** A mechanism to accept when joining. */
-export interface OptIn { id: string; title: string; description: string; risk: string; consent: "member" | "unanimous" }
 export interface DmView { id: string; topic: string; members: string[]; created_at: number; encrypted: boolean }
 export interface EmojiRecord { name: string; file_id: string; file_name: string; type: string; created_by: string | null; created_at: number }
 /** Custom emoji per workspace (CHAT_PLAN §3.5, decision C5). */
@@ -584,7 +571,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       const name = o.name === undefined || o.name === null ? null : text("name", o.name);
       const agent = o.agent === undefined || o.agent === null ? null : text("agent", o.agent);
       // Joining a workspace whose policy has opt-ins means accepting them (spec/chat.md §6).
-      const accepted = this.requireAccepted(null, o.accept);
+      const accepted = requireAccepted(this.optIns(null), null, o.accept);
       const rec: MemberRecord = { account, handle, name, role: inv.role, kind: o.asAgent ? "agent" : inv.kind, agent, joined_at: Date.now() };
       if (o.check) return { ...rec, credit_usd_micros: inv.fund_micros };
       this.ctx.storage.transactionSync(() => {
@@ -629,7 +616,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       if (this.sql.exec("SELECT 1 FROM members WHERE handle = ?", handle).toArray().length) throw rpcError("conflict", `@${handle} is taken in this workspace; pass another handle`);
       const name = o.name === undefined || o.name === null ? null : text("name", o.name);
       const agent = o.agent === undefined || o.agent === null ? null : text("agent", o.agent);
-      const accepted = this.requireAccepted(null, o.accept);
+      const accepted = requireAccepted(this.optIns(null), null, o.accept);
       const rec: MemberRecord = { account: key, handle, name, role: "member", kind: "agent", agent, joined_at: Date.now() };
       this.ctx.storage.transactionSync(() => {
         for (const id of accepted) recordConsent(this.sql, key, WS_SCOPE, id, rec.joined_at);
@@ -959,7 +946,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       if (who.role === "guest") await this.need("guests", actor, r.room);
       await this.opLayer();
       // Joining a channel yourself means accepting its opt-ins; someone added by others accepts later, or not.
-      const accepted = self && !this.inRoom(r.room, actor) ? this.requireAccepted(r.room, accept) : [];
+      const accepted = self && !this.inRoom(r.room, actor) ? requireAccepted(this.optIns(r.room), r.room, accept) : [];
       const now = Date.now();
       this.ctx.storage.transactionSync(() => {
         this.sql.exec("INSERT OR IGNORE INTO room_members (room, account, added_by, joined_at) VALUES (?, ?, ?, ?)", r.room, who.account, actor, now);
@@ -1705,24 +1692,10 @@ export class WorkspaceDO extends DurableObject<Env> {
     const snap = this.policySnap(room);
     return verdict("paid_escalation", layersOf(await this.opLayer(), snap), snap, account).ok;
   }
-  /** Mechanisms that ask for consent at a scope (a channel's room, or the workspace), using the last operator layer read. */
   private optIns(room: string | null): OptIn[] {
-    const kind: ConsentScope = room ? "channel" : "workspace";
-    const layers = layersOf(this.op, this.policySnap(room));
-    if (!room) layers.channel = {};
-    return REGISTRY.mechanisms.filter((m) => effectiveOf(m.id, layers).consent_scope === kind).map((m) => ({ id: m.id, title: m.title, description: m.description, risk: m.risk, consent: m.consent }));
+    return policyOptIns(this.op, this.policySnap(room), room ? "channel" : "workspace");
   }
-  /** Checks that a joiner accepted every opt-in at the scope; returns them to record. */
-  private requireAccepted(room: string | null, accept: unknown): string[] {
-    const list = this.optIns(room);
-    if (!list.length) return [];
-    const got = Array.isArray(accept) ? new Set(accept.filter((x) => typeof x === "string")) : new Set<string>();
-    const missing = list.filter((o) => !got.has(o.id));
-    if (missing.length) {
-      throw rpcError("consent_required", `joining ${room ? `#${room.slice(2)}` : "this workspace"} means accepting: ${missing.map((o) => o.id).join(", ")} (pass "accept": [...])`, { mechanisms: list });
-    }
-    return list.map((o) => o.id);
-  }
+
   /** Re-pushes snapshots after consent at a scope changed. */
   private async syncScope(room: string | null) {
     if (room) await this.syncRoom(room);
@@ -1747,28 +1720,11 @@ export class WorkspaceDO extends DurableObject<Env> {
   }
 
   private policyView(me: MemberRecord, r: RoomRow | null): PolicyView {
-    const snap = this.policySnap(r?.room ?? null);
-    const layers = layersOf(this.op, snap);
-    if (!r) layers.channel = {};
-    const scopeMembers: Record<ConsentScope, string[]> = { workspace: this.allAccounts(), channel: r ? this.joinedAccounts(r.room) : [] };
-    const mechanisms = REGISTRY.mechanisms.map((def): MechanismView => {
-      const v = verdict(def.id, layers, snap, me.account);
-      const s = v.effective.consent_scope;
-      const view: MechanismView = {
-        id: def.id, title: def.title, description: def.description, risk: def.risk, default: def.default, consent: def.consent,
-        operator: this.op[def.id] ?? null, workspace: snap.workspace[def.id] ?? null, ...(r ? { channel: snap.channel[def.id] ?? null } : {}),
-        effective: v.effective, applies: v.ok, ...(v.ok ? {} : { reason: v.reason }),
-      };
-      if (s) {
-        const accepted = new Set(snap.consent[s][def.id] ?? []);
-        view.accepted = accepted.has(me.account);
-        view.accepted_count = scopeMembers[s].filter((a) => accepted.has(a)).length;
-        view.of = scopeMembers[s].length;
-      }
-      return view;
+    return memberPolicyView(this.op, this.policySnap(r?.room ?? null), me.account, {
+      workspace: this.info().workspace, channel: r?.name ?? null, inChannel: !!r,
+      canEdit: ADMIN.has(me.role) || (!!r && r.created_by === me.account),
+      members: { workspace: this.allAccounts(), channel: r ? this.joinedAccounts(r.room) : [] },
     });
-    const can_edit = ADMIN.has(me.role) || (!!r && r.created_by === me.account);
-    return { workspace: this.info().workspace, channel: r?.name ?? null, can_edit, mechanisms };
   }
 
   /** The workspace's (or a channel's) policy as the member sees it. */
@@ -2199,25 +2155,6 @@ export class WorkspaceDO extends DurableObject<Env> {
   }
 
   // ---------- reminders and scheduled posts ----------
-  private when(o: { at?: unknown; in_s?: unknown }): number {
-    const now = Math.floor(Date.now() / 1000);
-    let at: number;
-    if (o.in_s !== undefined && o.at !== undefined) throw rpcError("bad_request", "pass at or in_s, not both");
-    if (o.in_s !== undefined) {
-      if (!Number.isInteger(o.in_s) || (o.in_s as number) < 0) throw rpcError("bad_request", "in_s must be a whole number of seconds ≥ 0");
-      at = now + (o.in_s as number);
-    } else if (typeof o.at === "number" && Number.isInteger(o.at)) at = o.at;
-    else if (typeof o.at === "string") {
-      const natural = parseNaturalTime(o.at, now * 1000);
-      if (natural !== null) at = natural;
-      else if (!Number.isNaN(Date.parse(o.at))) at = Math.floor(Date.parse(o.at) / 1000);
-      else throw rpcError("bad_request", "at must be Unix seconds, an RFC 3339 time, or a natural-language time (e.g. 'tomorrow at 9am', 'in 20m')");
-    } else throw rpcError("bad_request", "at (Unix seconds, RFC 3339, or natural-language time) or in_s is required");
-    if (at < now - 60) throw rpcError("bad_request", "that time has passed");
-    if (at > now + MAX_AHEAD_S) throw rpcError("bad_request", "at most a year ahead");
-    return Math.max(at, now);
-  }
-
   private async rearm() {
     const now = Math.floor(Date.now() / 1000);
     // Funded invites expire (their unclaimed credit goes back), and unpaid gifts are retried in a minute.
@@ -2231,14 +2168,10 @@ export class WorkspaceDO extends DurableObject<Env> {
     else await this.ctx.storage.setAlarm(Math.max(due * 1000, Date.now()));
   }
 
-  private reminderView(r: Record<string, SqlStorageValue>): ReminderView {
-    return { id: r.id as string, at: r.at as number, text: r.text as string, room: (r.room as string | null) ?? null, message_id: (r.message_id as string | null) ?? null, target: (r.target === "channel" ? "channel" : "inbox"), created_at: r.created_at as number, state: r.state as ReminderView["state"], fired_at: (r.fired_at as number | null) ?? null };
-  }
-
   async addReminder(actor: string, o: { at?: unknown; in_s?: unknown; text?: unknown; room?: string | null; message_id?: string | null; target?: unknown }): Promise<RpcResult<ReminderView>> {
     return asResult(async () => {
       const me = this.requireMember(actor);
-      const at = this.when(o);
+      const at = scheduledTime(o);
       if (typeof o.text !== "string" || !o.text.trim() || [...o.text].length > 1000) throw rpcError("bad_request", "text must be 1–1000 characters");
       const target: "inbox" | "channel" = o.target === undefined || o.target === "inbox" ? "inbox" : o.target === "channel" ? "channel" : (() => { throw rpcError("bad_request", "target must be inbox or channel"); })();
       if (o.room) this.readableRoom(me, o.room);
@@ -2254,14 +2187,14 @@ export class WorkspaceDO extends DurableObject<Env> {
       const now = Math.floor(Date.now() / 1000);
       this.sql.exec("INSERT INTO reminders (id, account, at, text, room, message_id, target, created_at, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')", id, actor, at, o.text, o.room ?? null, o.message_id?.toUpperCase() ?? null, target, now);
       await this.rearm();
-      return this.reminderView(this.sql.exec("SELECT * FROM reminders WHERE id = ?", id).one());
+      return reminderView(this.sql.exec("SELECT * FROM reminders WHERE id = ?", id).one());
     });
   }
 
   async listReminders(actor: string, all = false): Promise<RpcResult<ReminderView[]>> {
     return asResult(async () => {
       this.requireMember(actor);
-      return this.sql.exec(`SELECT * FROM reminders WHERE account = ? ${all ? "" : "AND state = 'pending'"} ORDER BY at`, actor).toArray().map((r) => this.reminderView(r));
+      return this.sql.exec(`SELECT * FROM reminders WHERE account = ? ${all ? "" : "AND state = 'pending'"} ORDER BY at`, actor).toArray().map(reminderView);
     });
   }
 
@@ -2272,11 +2205,11 @@ export class WorkspaceDO extends DurableObject<Env> {
       const r = this.sql.exec("SELECT * FROM reminders WHERE id = ? AND account = ?", id, actor).toArray()[0];
       if (!r) throw rpcError("not_found", "no such reminder");
       if (patch.text !== undefined && (typeof patch.text !== "string" || !patch.text.trim() || [...patch.text].length > 1000)) throw rpcError("bad_request", "text must be 1–1000 characters");
-      const at = patch.at !== undefined || patch.in_s !== undefined ? this.when(patch) : (r.at as number);
+      const at = patch.at !== undefined || patch.in_s !== undefined ? scheduledTime(patch) : (r.at as number);
       const state = patch.at !== undefined || patch.in_s !== undefined ? "pending" : (r.state as string);
       this.sql.exec("UPDATE reminders SET at = ?, text = ?, state = ?, fired_at = CASE WHEN ? = 'pending' THEN NULL ELSE fired_at END WHERE id = ?", at, (patch.text as string | undefined) ?? (r.text as string), state, state, id);
       await this.rearm();
-      return this.reminderView(this.sql.exec("SELECT * FROM reminders WHERE id = ?", id).one());
+      return reminderView(this.sql.exec("SELECT * FROM reminders WHERE id = ?", id).one());
     });
   }
 
@@ -2295,24 +2228,12 @@ export class WorkspaceDO extends DurableObject<Env> {
     return asResult(async () => {
       this.requireMember(actor);
       const ws = this.info().workspace;
-      const list = this.sql.exec("SELECT * FROM reminders WHERE account = ? AND state = 'pending' ORDER BY at", actor).toArray().map((r) => this.reminderView(r));
+      const list = this.sql.exec("SELECT * FROM reminders WHERE account = ? AND state = 'pending' ORDER BY at", actor).toArray().map(reminderView);
       return remindersIcs(ws, list, (r) => (r.room && r.message_id ? messageUrl(this.env.BASE_URL, ws, r.room, r.message_id) : r.room ? `${this.env.BASE_URL}/chat/@${ws}/${r.room.startsWith("c_") ? r.room.slice(2) : `~${r.room.slice(2)}`}` : null));
     });
   }
 
   // ---------- server-side "Later" list (^chat-app-compose) ----------
-
-  private laterView(r: Record<string, SqlStorageValue>): SavedLaterView {
-    return {
-      id: r.id as string,
-      room: r.room as string,
-      message_id: r.message_id as string,
-      text: (r.text as string | null) ?? null,
-      status: (r.status === "done" ? "done" : "open"),
-      created_at: r.created_at as number,
-      updated_at: r.updated_at as number,
-    };
-  }
 
   async listLater(actor: string, all = false): Promise<RpcResult<SavedLaterView[]>> {
     return asResult(async () => {
@@ -2320,7 +2241,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       return this.sql.exec(
         `SELECT * FROM saved_later WHERE account = ? ${all ? "" : "AND status = 'open'"} ORDER BY created_at DESC`,
         actor,
-      ).toArray().map((r) => this.laterView(r));
+      ).toArray().map(laterView);
     });
   }
 
@@ -2334,14 +2255,14 @@ export class WorkspaceDO extends DurableObject<Env> {
       const existing = this.sql.exec("SELECT * FROM saved_later WHERE account = ? AND room = ? AND message_id = ?", actor, o.room, mid).toArray()[0];
       if (existing) {
         this.sql.exec("UPDATE saved_later SET status = 'open', text = COALESCE(?, text), updated_at = ? WHERE id = ?", text, now, existing.id);
-        return this.laterView(this.sql.exec("SELECT * FROM saved_later WHERE id = ?", existing.id).one());
+        return laterView(this.sql.exec("SELECT * FROM saved_later WHERE id = ?", existing.id).one());
       }
       if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM saved_later WHERE account = ?", actor).one().n >= MAX_SAVED_LATER) {
         throw rpcError("conflict", `at most ${MAX_SAVED_LATER} saved items`);
       }
       const id = `lat_${ulid().toLowerCase()}`;
       this.sql.exec("INSERT INTO saved_later (id, account, room, message_id, text, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?)", id, actor, o.room, mid, text, now, now);
-      return this.laterView(this.sql.exec("SELECT * FROM saved_later WHERE id = ?", id).one());
+      return laterView(this.sql.exec("SELECT * FROM saved_later WHERE id = ?", id).one());
     });
   }
 
@@ -2363,7 +2284,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       }
       const now = Math.floor(Date.now() / 1000);
       this.sql.exec("UPDATE saved_later SET status = ?, text = ?, updated_at = ? WHERE id = ?", status, text, now, id);
-      return this.laterView(this.sql.exec("SELECT * FROM saved_later WHERE id = ?", id).one());
+      return laterView(this.sql.exec("SELECT * FROM saved_later WHERE id = ?", id).one());
     });
   }
 
@@ -2435,30 +2356,25 @@ export class WorkspaceDO extends DurableObject<Env> {
     });
   }
 
-  private scheduledView(r: Record<string, SqlStorageValue>): ScheduledView {
-    const body = JSON.parse(r.body as string) as Envelope;
-    return { id: r.id as string, room: r.room as string, at: r.at as number, message: body.message ?? "", created_at: r.created_at as number, state: r.state as ScheduledView["state"], message_id: (r.message_id as string | null) ?? null, error: (r.error as string | null) ?? null };
-  }
-
   /** Holds a post (already checked by a dry run) to publish as its author at `at`. */
   async schedulePost(actor: string, o: { room: string; at?: unknown; in_s?: unknown; envelope: Envelope }): Promise<RpcResult<ScheduledView>> {
     return asResult(async () => {
       const me = this.requireMember(actor);
       this.readableRoom(me, o.room);
       await this.need("scheduled_messages", actor, o.room);
-      const at = this.when(o);
+      const at = scheduledTime(o);
       if (this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM scheduled WHERE account = ? AND state = 'pending'", actor).one().n >= MAX_SCHEDULED) throw rpcError("conflict", `at most ${MAX_SCHEDULED} scheduled messages`);
       const id = `sched_${ulid()}`;
       this.sql.exec("INSERT INTO scheduled (id, account, room, at, body, created_at, state) VALUES (?, ?, ?, ?, ?, ?, 'pending')", id, actor, o.room, at, JSON.stringify(o.envelope), Math.floor(Date.now() / 1000));
       await this.rearm();
-      return this.scheduledView(this.sql.exec("SELECT * FROM scheduled WHERE id = ?", id).one());
+      return scheduledView(this.sql.exec("SELECT * FROM scheduled WHERE id = ?", id).one());
     });
   }
 
   async listScheduled(actor: string, all = false): Promise<RpcResult<ScheduledView[]>> {
     return asResult(async () => {
       this.requireMember(actor);
-      return this.sql.exec(`SELECT * FROM scheduled WHERE account = ? ${all ? "" : "AND state = 'pending'"} ORDER BY at`, actor).toArray().map((r) => this.scheduledView(r));
+      return this.sql.exec(`SELECT * FROM scheduled WHERE account = ? ${all ? "" : "AND state = 'pending'"} ORDER BY at`, actor).toArray().map(scheduledView);
     });
   }
 
@@ -2470,7 +2386,7 @@ export class WorkspaceDO extends DurableObject<Env> {
       if (r.state !== "pending") throw rpcError("conflict", `already ${r.state as string}`);
       this.sql.exec("UPDATE scheduled SET state = 'canceled' WHERE id = ?", id);
       await this.rearm();
-      return this.scheduledView(this.sql.exec("SELECT * FROM scheduled WHERE id = ?", id).one());
+      return scheduledView(this.sql.exec("SELECT * FROM scheduled WHERE id = ?", id).one());
     });
   }
 
