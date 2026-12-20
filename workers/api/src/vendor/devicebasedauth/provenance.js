@@ -1,5 +1,5 @@
 /**
- * Provenance statements (STATUS B17 VX12, spec/provenance.md): devicebasedauth.org's signed record
+ * Provenance statements (task B17 VX12, spec/provenance.md): devicebasedauth.org's signed record
  * that a publisher put content with a given hash on a site, saying where it came from (a GitHub
  * commit, a Claude artifact, a OneDrive file at a version, …) and how DBA knows that. One format
  * for every vendor source (GH5, AN11, OA11, MS13, GO12), checked the same way by the JS, Python

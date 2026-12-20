@@ -718,6 +718,7 @@ export class TopicDO extends DurableObject<Env> {
     // `from` is relay-attested (spec §2.1) and outside the signature, so a publisher's own is dropped.
     let env = { ...input.envelope };
     delete env.from;
+    if (input.attestedFrom && !meta.policy.chat) env.from = { ...input.attestedFrom };
     // Signatures (spec §4).
     if (env.sig !== undefined || meta.policy.require_signature) {
       if (env.sig === undefined) throw rpcError("signature_required");

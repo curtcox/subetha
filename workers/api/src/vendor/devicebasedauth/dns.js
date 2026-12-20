@@ -1,5 +1,5 @@
 /**
- * The DNS source of `net.client.addresses` (todo/network_constraints.md §3.2, §10): host names
+ * The DNS source of `net.client.addresses` (done/network_constraints.md §3.2, §10): host names
  * resolved over DNS-over-HTTPS (the JSON API of RFC 8484 resolvers such as 1.1.1.1), cached for
  * the answer's TTL bounded to 30–300 s. An answer counts as DNSSEC-validated only when the
  * resolver set the AD bit on both the A and the AAAA answer. A name that cannot be resolved is

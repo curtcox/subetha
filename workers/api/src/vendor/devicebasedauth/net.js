@@ -1,5 +1,5 @@
 /**
- * The `net` grant constraint (spec/evaluation.md §3.10, todo/network_constraints.md): rules about
+ * The `net` grant constraint (spec/evaluation.md §3.10, done/network_constraints.md): rules about
  * the connection a request arrives on, rather than the place it comes from.
  *
  * Everything that needs I/O (address lists, DNS answers, relay hops, a timed round trip, a

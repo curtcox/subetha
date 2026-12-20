@@ -36,6 +36,8 @@ export interface DbaDevice {
   deviceId: string;
   credentialId: string;
   credential: string;
+  /** Its key pair, for signing device messages. */
+  keys: { privateKey: CryptoKey; publicJwk: JsonWebKey };
   /** Authorization and DPoP headers for one request. */
   headers(method: string, url: string): Promise<Record<string, string>>;
   revoke(): Promise<void>;
@@ -57,7 +59,7 @@ export async function dbaDevice(dbaAccount: string, opts: { grants?: unknown[]; 
     grants: opts.grants ?? ALL_TOPICS, status: { status_list: { idx: 0, uri } }, ver: 1,
   }, await dbaSigner(), opts.service ? "dba-access+jwt" : "dba-device+jwt");
   return {
-    deviceId, credentialId, credential,
+    deviceId, credentialId, credential, keys: { privateKey: keys.privateKey, publicJwk },
     headers: async (method, url): Promise<Record<string, string>> => opts.service ? { authorization: `Bearer ${credential}` } : ({ authorization: `DBA ${credential}`, dpop: await createProof({ privateKey: keys.privateKey, publicJwk, method, url, credential }) }),
     revoke: () => publishStatus(uri, true),
   };

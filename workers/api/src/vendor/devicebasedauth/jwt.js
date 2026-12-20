@@ -1,5 +1,5 @@
 /**
- * JWTs from other issuers (STATUS B17, VX5/VX14): verify ES256 or RS256 tokens against a JWKS, and
+ * JWTs from other issuers (task B17, VX5/VX14): verify ES256 or RS256 tokens against a JWKS, and
  * sign them for DBA's workload issuer and for tests. Device credentials stay ES256-only (jose.js);
  * this module exists because GitHub Actions, Google and Entra sign with RS256, and Entra trusts
  * only RS256 federated issuers.

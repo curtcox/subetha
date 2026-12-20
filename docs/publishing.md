@@ -120,6 +120,21 @@ Signed and encrypted messages must carry their own `id` and `time` (the SDKs set
 exactly as sent apart from `event` (and, on chat topics, the relay-attested `from`), which are
 outside the signature, so they still verify on the way out.
 
+## Messages that carry their own permission
+
+A devicebasedauth.org device can sign a request to another device, and let that one signature pay for
+its delivery too. Name the topic when signing, then anyone can post it, with no token:
+
+```sh
+dba message sign --act portal:login:request --to portal.example --via subetha.us/@alice/portal > message.json
+curl --data-binary @message.json https://subetha.us/@alice/portal
+```
+
+The device needs a credential for `subetha.us` that allows `subetha:publish` on that topic. The message
+can be posted there once, within 10 minutes, as plain text with no other headers. Your account pays, and
+subscribers see the device's id in `from.device`. Without `--via` it is ordinary text, published by
+whoever posts it. Rules: [spec §8.3](https://github.com/curtcox/subetha/blob/main/spec/README.md).
+
 ## End-to-end encryption
 
 With a 32-byte topic key shared out of band, the SDK encrypts `title`, `message`, `attachment`,

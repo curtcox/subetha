@@ -1,5 +1,5 @@
 /**
- * Organisation requirements in grants (STATUS B17 VX7, spec/evaluation.md §3.6a): `require.github`,
+ * Organisation requirements in grants (task B17 VX7, spec/evaluation.md §3.6a): `require.github`,
  * `require.entra`, `require.google`, `require.claude_org` and `require.openai_org`. One evaluator
  * for all five: a grant counts only while the account's linked identity at that vendor is a member
  * of the organisation (and group, and role, when named).

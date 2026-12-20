@@ -29,6 +29,8 @@ import { stageSiteEvent } from "./site-event-producer.ts";
 import { createOidcClient, createSiteAuth, type DbaPayload, type SiteAuth, type SiteAuthResult } from "./vendor/devicebasedauth/site.js";
 import { verifyLeakedKeys, type LeakedKeysPayload } from "./vendor/devicebasedauth/leaked-keys.js";
 import { verifyJwt } from "./vendor/devicebasedauth/jwt.js";
+import { verifyMessage, type DbaMessage } from "./vendor/devicebasedauth/message.js";
+import { VerificationError } from "./vendor/devicebasedauth/credential.js";
 
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
 type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
@@ -50,6 +52,8 @@ const MAX_PENDING_LINKS = 10;
 // A DPoP proof is accepted for 60 s either side of now (plus clock skew); remember it for longer.
 const PROOF_REPLAY_MS = 4 * 60_000;
 const LINK_CACHE_S = 60;
+/** Verification failures that say DBA couldn't be asked, not that the credential is bad. */
+const UNAVAILABLE = new Set(["jwks_unavailable", "status_unavailable"]);
 
 /** What a DBA credential lets its device do here, carried on the device principal. */
 export interface DbaGrant {
@@ -204,6 +208,35 @@ export async function authenticateDba(req: Request, env: Env): Promise<Principal
     return { kind: "device", accountId, deviceId: `service:${r.credentialId}`, transports: null, denyTransports: null,
       dba: { ...dbaGrant(r, await grantChecker(env, auth, r, accountId)), service: "joined-view" } };
   }
+  return await devicePrincipal(env, auth, r, accountId);
+}
+
+/**
+ * The device that signed a device message (DBA spec/messages.md), as a principal: its credential
+ * verified like a request's, then the message's signature and time. Its addressee is for the
+ * receiver to check, not the relay.
+ */
+export async function messageDevice(env: Env, jws: string, credential: string) {
+  const auth = siteAuth(env);
+  let payload: DbaPayload, message: DbaMessage;
+  try {
+    ({ payload } = await auth.verifier.verify(credential));
+    const to = (JSON.parse(atob(jws.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/"))) as { to?: unknown }).to;
+    ({ payload: message } = await verifyMessage(jws, { credential: payload, names: [String(to)] }));
+  } catch (e) {
+    const code = (e as { code?: unknown })?.code;
+    if (!(e instanceof VerificationError) || typeof code !== "string") throw e;
+    throw verificationError({ ok: false, status: UNAVAILABLE.has(code) ? 503 : 401, code, message: e.message });
+  }
+  if (payload.svc !== undefined) throw new ApiError("forbidden", "only a device's own credential can authorize a message");
+  const accountId = await linkedAccount(env, payload.acct);
+  if (!accountId) throw notLinkedError(env, payload.acct);
+  const r: Authenticated = { ok: true, userId: payload.acct, dbaAccount: payload.acct, deviceId: payload.sub, credentialId: payload.cid, kind: "device", session: false, scopes: [], caveats: {}, payload, proof: null };
+  return { principal: await devicePrincipal(env, auth, r, accountId), payload, message };
+}
+
+/** The listed device for a verified credential, refused while it is paused or revoked here. */
+async function devicePrincipal(env: Env, auth: SiteAuth, r: Authenticated, accountId: string): Promise<Extract<Principal, { kind: "device" }>> {
   const id = `dba:${r.deviceId}`;
   const now = Date.now();
   // The latest credential's revocation entry, so the device's push endpoints (notify.ts) can be

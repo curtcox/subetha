@@ -1,4 +1,4 @@
-// Leaked-key notices (STATUS B12 GH8; todo/github_integration.md §12): devicebasedauth.org receives
+// Leaked-key notices (task B12 GH8; todo/github_integration.md §12): devicebasedauth.org receives
 // GitHub's secret scanning reports and forwards each sibling's keys to that site in a bounded JWS
 // signed with DBA's issuer key. The site revokes a key it finds live and answers one label per key.
 // Keys come from trusted receiver config; this module makes no HTTP calls.

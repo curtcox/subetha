@@ -3,7 +3,7 @@
  * and DPoP proofs (RFC 9449, typ "dpop+jwt"). See spec/credential.md.
  */
 import { decodeJws, verifyJws, jwkThumbprint, sha256b64u, signJws, publicJwk, b64u } from './jose.js';
-import { validateGrants, VOCABULARY_VERSIONS, grantsNeedVersion2 } from './grants.js';
+import { validateGrants, VOCABULARY_VERSIONS, grantsUseNet, grantsWaitLong, grantsUsePolygons, grantsUseNamedLists } from './grants.js';
 import { validateSubjectClaims } from './subjects.js';
 
 export const CREDENTIAL_TYP = 'dba-device+jwt';
@@ -41,7 +41,10 @@ export function validateCredentialPayload(payload, { typ = CREDENTIAL_TYP } = {}
   if (!Array.isArray(payload.aud) || payload.aud.length === 0 || payload.aud.some(a => typeof a !== 'string')) errors.push('aud must be a list of audiences');
   if (payload.exp <= payload.nbf) errors.push('exp must be after nbf');
   if (!VOCABULARY_VERSIONS.includes(payload.ver)) errors.push('ver must be 1 or 2');
-  else if (payload.ver === 1 && grantsNeedVersion2(payload.grants)) errors.push('ver must be 2 when a grant uses net');
+  else if (payload.ver === 1 && grantsUseNet(payload.grants)) errors.push('ver must be 2 when a grant uses net');
+  else if (payload.ver === 1 && grantsWaitLong(payload.grants)) errors.push('ver must be 2 when a gate entry waits over a day');
+  else if (payload.ver === 1 && grantsUsePolygons(payload.grants)) errors.push('ver must be 2 when an area is a polygon');
+  else if (payload.ver === 1 && grantsUseNamedLists(payload.grants)) errors.push('ver must be 2 when a grant names an area or hours list');
   const status = payload.status?.status_list;
   if (!status || !Number.isSafeInteger(status.idx) || status.idx < 0 || status.idx > MAX_STATUS_INDEX || typeof status.uri !== 'string') errors.push('status.status_list must have idx (0 to 2^31-1) and uri');
   if (typ === CREDENTIAL_TYP && typeof payload.cnf?.jkt !== 'string') errors.push('cnf.jkt is required');
@@ -146,7 +149,7 @@ export class ReplayCache {
  * Verify a DPoP proof for a request.
  * options: { method, url, credential (compact string; checks ath), jkt (expected thumbprint),
  *            now, nonce (the required value, or a check `value => ({ ok, rtt_ms? })` such as a
- *            stateless timed nonce, todo/network_constraints.md §7.1.1), replay (ReplayCache or { check(key, now) → boolean | Promise<boolean> }) }
+ *            stateless timed nonce, done/network_constraints.md §7.1.1), replay (ReplayCache or { check(key, now) → boolean | Promise<boolean> }) }
  * Returns the proof payload (including any device-reported loc, and rtt_ms from a nonce check).
  */
 export async function verifyProof(proof, { method, url, credential, jkt, now = Math.floor(Date.now() / 1000), nonce, replay }) {

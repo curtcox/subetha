@@ -115,7 +115,9 @@ JSON. Rules beyond the schema:
 | `device` | The device or token that published, when the account chooses to show it. |
 
 - Publishers never set `from`. A relay **removes** any `from` it receives on publish, and sets its
-  own on chat topics ([chat.md](chat.md) §2); other topics carry none.
+  own on chat topics ([chat.md](chat.md) §2) and for a device message that authorized its own
+  publish (§8.3: `account`, `kind: "bot"`, and `device`, the device's `dk_…` key id); other
+  messages carry none.
 - `from` is outside the canonical form (§3) and the E2EE associated data (§5), so the relay can
   add it to signed and encrypted envelopes without breaking them.
 - Because it isn't signed, `from` is trustworthy only on an envelope received from the relay
@@ -317,6 +319,28 @@ topic attaches an Ed25519 key with `POST /v1/devices/dba`, authenticated with it
 `proof` is base64url(Ed25519(`"subetha-enroll-v1\n" + device_id + "\n" + time`)) by the key named
 in `device_id`, with `time` within 300 s of the relay's clock. Revoking the DBA credential stops
 the key too.
+
+### 8.3 Device messages that authorize their own publish
+
+A devicebasedauth.org [device message](https://github.com/curtcox/device-based-auth/blob/main/spec/messages.md)
+is a request one device signs for another, carried as a message's text:
+`{"message": "<JWS>", "credential": "<JWS>"}`. Anyone may publish one on their own account; the relay
+delivers it unchanged and the receiver checks it.
+
+If the publish carries **no** credential and the message's signed `via` claim starts with
+`subetha.us/`, the message authorizes the publish itself:
+
+- `via` must be `subetha.us/` and the topic, exactly (else `403`, `code: "wrong_via"`).
+- The message credential must be a valid, unrevoked device credential for `subetha.us`, from a linked
+  account, whose grants allow `subetha:publish` on the topic. The message must be signed by its
+  device and current (else `401` or `403`, with DBA's code in `dba_code`).
+- It is published as plain text. A title, priority, file, routing or any other field is refused
+  (`400`), since the device did not sign it.
+- It works once (`409`, `dba_code: "replayed_message"`). Once accepted it is used up even if the publish
+  then fails, so sign another to try again. A dry run doesn't use it.
+
+The device is the publisher: its account pays, within its credential's spending limit. The relay sets
+`from` (§2.1). It does not check `act`, `res` or `to`, which are for the receiver.
 
 ## 9. Errors
 

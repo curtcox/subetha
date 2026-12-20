@@ -232,6 +232,8 @@ export interface PublishInput {
    * §3.5): `from` is theirs, checked by the workspace. Only internal code sets this.
    */
   chatCommand?: { from: Record<string, unknown> };
+  /** The device whose signed message authorized this publish (device-message.ts), shown as `from` outside chat. */
+  attestedFrom?: { account: string; kind: "bot"; device: string };
   idempotencyKey: string | null;
   bodyHash: string;
   dryRun: boolean;

@@ -3,40 +3,35 @@
  * The normative description is spec/evaluation.md; spec/vectors/*.json must pass.
  */
 import { parseCidr, ipInCidr } from './ip.js';
+import { validateAreas, areaMatches, describeArea } from './places.js';
+import { DAYS, validTimeZone, validateWindows, localTime, inWindow } from './windows.js';
+import { roleCovers, unavailableRoles } from './roles.js';
+import { validateListRefs, areaListsMatch, hoursListsMatch, unavailableAreaLists, unavailableHoursLists } from './named-lists.js';
 import { validateNet, netUnknownKeys, checkNetClient, describeNet } from './net.js';
 import { ORG_REQUIRE_KEYS, validateOrgRequirements, checkOrgRequirements, describeOrgRequirements, validateWorkspaceRequirement, checkWorkspaceRequirement, describeWorkspaceRequirement } from './org-requirements.js';
 import { validateSubjectRequirement, describeSubjectRequirement } from './subjects.js';
 import { MODEL_LIMIT_KEYS, validateModelLimits, grantCaveats, describeModelLimits } from './model-limits.js';
 
+import { GATE_LIMITS, STEP_UP_GATES } from './vocabulary.js';
+export { VOCABULARY_VERSION, VOCABULARY_VERSIONS, GATE_LIMITS, GATE_KINDS, STEP_UP_GATES, grantsUseNet, grantsWaitLong, grantsUsePolygons, grantsUseNamedLists, grantsNeedVersion2 } from './vocabulary.js';
 export { parseIp, parseCidr, ipInCidr, sameIp } from './ip.js';
+export { distanceMeters, AREA_LIMITS } from './places.js';
+export { DAYS, validTimeZone, localTime, inWindow } from './windows.js';
+export { AREA_LIST_ID, HOURS_LIST_ID, AREA_LIST_TYP, HOURS_LIST_TYP, NAMED_LIST_LIMITS, areaListErrors, hoursListErrors, grantNamedLists, createAreaListResolver, createHoursListResolver } from './named-lists.js';
 export { validateNet, describeNet, validHostName, NET_LIMITS, ADDRESS_LIST_ID } from './net.js';
 export { ORG_REQUIREMENTS, ORG_REQUIRE_KEYS, orgRequirements, membershipSatisfies } from './org-requirements.js';
 export { SUBJECT_PROVIDERS, requestedSubjects, subjectClaims } from './subjects.js';
 export { BROKER_PAYERS, BROKER_SERVER_TOOLS, MAX_OUTPUT_TOKENS, MAX_GRANT_LINKS, MAX_GRANT_TOOLS, GRANT_LINK_ID, GRANT_TOOL_FUNCTION, CAVEAT_KEYS, grantCaveats, validGrantTool, toolAllowedByGrant } from './model-limits.js';
-/** Vocabulary 1, or 2 when a grant uses `net` (spec/credential.md). */
-export const VOCABULARY_VERSION = 1;
-export const VOCABULARY_VERSIONS = Object.freeze([1, 2]);
-/** True when any grant needs vocabulary 2. */
-export const grantsNeedVersion2 = grants => Array.isArray(grants) && grants.some(g => isObject(g) && g.net !== undefined);
-export const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 export const USE_PERIODS = ['minute', 'hour', 'day', 'month', 'total'];
 const PERIOD_SECONDS = { minute: 60, hour: 3600, day: 86400, month: 2592000 };
 const GRANT_KEYS = new Set(['actions', 'resources', 'when', 'where', 'net', 'limits', 'require']);
-const WHEN_KEYS = new Set(['tz', 'windows', 'not_before', 'not_after']);
-const WINDOW_KEYS = new Set(['days', 'from', 'to']);
-const WHERE_KEYS = new Set(['source', 'countries', 'regions', 'areas', 'networks']);
-const AREA_KEYS = new Set(['lat', 'lon', 'radius_m']);
+const WHEN_KEYS = new Set(['tz', 'windows', 'lists', 'not_before', 'not_after']);
+const WHERE_KEYS = new Set(['source', 'countries', 'regions', 'areas', 'lists', 'networks']);
 const LIMIT_KEYS = new Set(['uses', 'spend_usd_per_month', ...MODEL_LIMIT_KEYS]);
 const USES_KEYS = new Set(['count', 'per']);
 const REQUIRE_KEYS = new Set(['online', 'step_up', 'attestation', 'verified_boot', 'app_ids', 'gates', 'gates_reuse_s', 'confirmation', 'subject', 'chatgpt_workspace', ...ORG_REQUIRE_KEYS]);
-const GATE_ENTRY_KEYS = new Set(['any', 'timeout_s', 'on_timeout']);
+const GATE_ENTRY_KEYS = new Set(['any', 'timeout_s', 'on_timeout', 'min_wait_s']);
 const GATE_ID = /^gate_[A-Za-z0-9]{8,64}$/;
-/** Bounds on gate entries (spec/evaluation.md §3.6). */
-export const GATE_LIMITS = Object.freeze({ entries: 3, gates: 5, minTimeout: 10, maxTimeout: 86400, defaultTimeout: 300, maxReuse: 3600 });
-/** The gate kinds an audience policy can name. `owner` is the built-in step-up approver. */
-export const GATE_KINDS = Object.freeze(['owner', 'dba-device', 'totp', 'webauthn', 'webhook', 'duo', 'okta-verify', 'group']);
-/** `require.step_up: true` is exactly this gate list. */
-export const STEP_UP_GATES = Object.freeze([Object.freeze({ any: Object.freeze(['owner']), timeout_s: 600, on_timeout: 'deny' })]);
 // Confirmations (spec/credential.md §9) get the same clock skew as credentials.
 const CONFIRMATION_SKEW = 60;
 const ATTESTATION_LEVELS = { hardware: ['tee', 'strongbox', 'secure_enclave', 'tpm'], strongbox: ['strongbox'] };
@@ -45,25 +40,10 @@ const APP_ID = /^[A-Z0-9]{10}\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*$/;
 const ANDROID_APP_ID = /^android:[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+:[0-9a-f]{64}$/;
 const MAX_APP_IDS = 16;
 const ACTION = /^[a-z0-9-]{1,32}(?::[a-z0-9_.-]{1,64})*:(?:[a-z0-9_.-]{1,64}|\*)$/;
-const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$|^24:00$/;
 const DEVICE_LOCATION_MAX_AGE = 300;
 export const LIMITS = Object.freeze({ grants: 32, actions: 64, resources: 64, windows: 16, places: 64, networks: 64, resourceLength: 256 });
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const minutes = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
-
-/** True when the IANA zone is known to this runtime. */
-export function validTimeZone(tz) {
-  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return typeof tz === 'string' && tz.length > 0; } catch { return false; }
-}
-
-/** Great-circle distance in meters. */
-export function distanceMeters(a, b) {
-  const rad = d => (d * Math.PI) / 180; const R = 6371008.8;
-  const dLat = rad(b.lat - a.lat); const dLon = rad(b.lon - a.lon);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
-}
 
 /** Does an action pattern (exact, or ending in ":*") match an action? */
 export function actionMatches(pattern, action) {
@@ -106,17 +86,9 @@ export function validateGrant(grant, path = 'grant') {
     const { tz, windows, not_before: nb, not_after: na } = grant.when;
     if (windows !== undefined) {
       if (!validTimeZone(tz)) errors.push(`${path}.when.tz must be an IANA time zone when windows are given`);
-      if (!Array.isArray(windows) || windows.length === 0 || windows.length > LIMITS.windows) errors.push(`${path}.when.windows must be a list of 1–${LIMITS.windows} windows`);
-      else windows.forEach((w, i) => {
-        const wp = `${path}.when.windows[${i}]`;
-        if (!checkKeys(w, WINDOW_KEYS, wp, errors)) return;
-        if (w.days !== undefined && (!Array.isArray(w.days) || w.days.length === 0 || w.days.some(d => !DAYS.includes(d)))) errors.push(`${wp}.days must list days from ${DAYS.join(', ')}`);
-        // typeof first: RegExp.test would coerce ["08:00"] to "08:00".
-        if (typeof w.from !== 'string' || !TIME.test(w.from) || w.from === '24:00') errors.push(`${wp}.from must be HH:MM (00:00–23:59)`);
-        if (typeof w.to !== 'string' || !TIME.test(w.to)) errors.push(`${wp}.to must be HH:MM (00:00–24:00)`);
-        if (w.from === w.to) errors.push(`${wp} from and to must differ`);
-      });
+      validateWindows(windows, `${path}.when.windows`, errors, LIMITS.windows);
     } else if (tz !== undefined && !validTimeZone(tz)) errors.push(`${path}.when.tz must be an IANA time zone`);
+    if (grant.when.lists !== undefined) validateListRefs(grant.when.lists, 'hours', `${path}.when.lists`, errors);
     for (const [k, v] of [['not_before', nb], ['not_after', na]]) if (v !== undefined && !Number.isSafeInteger(v)) errors.push(`${path}.when.${k} must be a NumericDate (seconds)`);
     if (Number.isSafeInteger(nb) && Number.isSafeInteger(na) && nb >= na) errors.push(`${path}.when.not_before must be earlier than not_after`);
   }
@@ -127,17 +99,12 @@ export function validateGrant(grant, path = 'grant') {
     if (w.regions !== undefined) checkStringList(w.regions, `${path}.where.regions`, errors, LIMITS.places, r => /^[A-Z]{2}-[A-Z0-9]{1,3}$/.test(r), 'must be an ISO 3166-2 code like "US-MO"');
     if (w.areas !== undefined) {
       if (!Array.isArray(w.areas) || w.areas.length === 0 || w.areas.length > LIMITS.places) errors.push(`${path}.where.areas must be a list of 1–${LIMITS.places} areas`);
-      else w.areas.forEach((a, i) => {
-        const ap = `${path}.where.areas[${i}]`;
-        if (!checkKeys(a, AREA_KEYS, ap, errors)) return;
-        if (!(Number.isFinite(a.lat) && a.lat >= -90 && a.lat <= 90)) errors.push(`${ap}.lat must be between -90 and 90`);
-        if (!(Number.isFinite(a.lon) && a.lon >= -180 && a.lon <= 180)) errors.push(`${ap}.lon must be between -180 and 180`);
-        if (!(Number.isFinite(a.radius_m) && a.radius_m >= 10 && a.radius_m <= 20037508)) errors.push(`${ap}.radius_m must be between 10 and 20,037,508`);
-      });
+      else validateAreas(w.areas, `${path}.where.areas`, errors);
     }
+    if (w.lists !== undefined) validateListRefs(w.lists, 'area', `${path}.where.lists`, errors);
     if (w.networks !== undefined) checkStringList(w.networks, `${path}.where.networks`, errors, LIMITS.networks, n => !!parseCidr(n), 'must be a CIDR range like "203.0.113.0/24"');
-    if (w.countries === undefined && w.regions === undefined && w.areas === undefined && w.networks === undefined) errors.push(`${path}.where needs at least one of countries, regions, areas or networks`);
-    if (w.source === 'device' && (w.countries || w.regions || w.networks)) errors.push(`${path}.where with source "device" can only use areas (a device reports coordinates, not countries or networks)`);
+    if (w.countries === undefined && w.regions === undefined && w.areas === undefined && w.lists === undefined && w.networks === undefined) errors.push(`${path}.where needs at least one of countries, regions, areas, lists or networks`);
+    if (w.source === 'device' && (w.countries || w.regions || w.networks)) errors.push(`${path}.where with source "device" can only use areas and area lists (a device reports coordinates, not countries or networks)`);
   }
   if (grant.net !== undefined) errors.push(...netUnknownKeys(grant.net).map(k => `${path}.${k} is not allowed`), ...validateNet(grant.net, `${path}.net`));
   if (grant.limits !== undefined && checkKeys(grant.limits, LIMIT_KEYS, `${path}.limits`, errors)) {
@@ -172,7 +139,8 @@ function validateGates(require, path, errors) {
       if (!checkKeys(entry, GATE_ENTRY_KEYS, ep, errors)) return;
       const any = entry.any;
       if (!(Array.isArray(any) && any.length >= 1 && any.length <= GATE_LIMITS.gates && any.every(g => typeof g === 'string' && (g === 'owner' || GATE_ID.test(g))) && new Set(any).size === any.length)) errors.push(`${ep}.any must list 1–${GATE_LIMITS.gates} different gates ("owner" or gate ids like "gate_01JE…")`);
-      if (entry.timeout_s !== undefined && !(Number.isSafeInteger(entry.timeout_s) && entry.timeout_s >= GATE_LIMITS.minTimeout && entry.timeout_s <= GATE_LIMITS.maxTimeout)) errors.push(`${ep}.timeout_s must be an integer from ${GATE_LIMITS.minTimeout} to ${GATE_LIMITS.maxTimeout}`);
+      if (entry.timeout_s !== undefined && !(Number.isSafeInteger(entry.timeout_s) && entry.timeout_s >= GATE_LIMITS.minTimeout && entry.timeout_s <= GATE_LIMITS.maxWebhookTimeout)) errors.push(`${ep}.timeout_s must be an integer from ${GATE_LIMITS.minTimeout} to ${GATE_LIMITS.maxWebhookTimeout} (over ${GATE_LIMITS.maxTimeout} only for webhook gates)`);
+      if (entry.min_wait_s !== undefined && !(Number.isSafeInteger(entry.min_wait_s) && entry.min_wait_s >= 0 && entry.min_wait_s <= (Number.isSafeInteger(entry.timeout_s) ? entry.timeout_s : GATE_LIMITS.defaultTimeout))) errors.push(`${ep}.min_wait_s must be an integer from 0 to timeout_s`);
       if (entry.on_timeout !== undefined && entry.on_timeout !== 'deny' && entry.on_timeout !== 'allow') errors.push(`${ep}.on_timeout must be "deny" or "allow"`);
     });
     if (require.step_up === true) errors.push(`${path} has both step_up and gates; step_up means gates [{ "any": ["owner"] }], so list "owner" in gates instead`);
@@ -189,7 +157,7 @@ function validateGates(require, path, errors) {
  */
 export function grantGates(grant) {
   const require = isObject(grant) ? grant.require : undefined;
-  if (Array.isArray(require?.gates)) return require.gates.map(e => ({ any: [...e.any], timeout_s: e.timeout_s ?? GATE_LIMITS.defaultTimeout, on_timeout: e.on_timeout ?? 'deny' }));
+  if (Array.isArray(require?.gates)) return require.gates.map(e => ({ any: [...e.any], timeout_s: e.timeout_s ?? GATE_LIMITS.defaultTimeout, on_timeout: e.on_timeout ?? 'deny', ...(e.min_wait_s ? { min_wait_s: e.min_wait_s } : {}) }));
   if (require?.step_up === true) return STEP_UP_GATES.map(e => ({ ...e, any: [...e.any] }));
   return null;
 }
@@ -205,41 +173,26 @@ export function validateGrants(grants) {
   return grants.flatMap((grant, i) => validateGrant(grant, `grants[${i}]`));
 }
 
-/** Local weekday and minutes since midnight at an instant in a zone. */
-export function localTime(nowSeconds, tz) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-    .formatToParts(new Date(nowSeconds * 1000)).map(p => [p.type, p.value]));
-  return { day: DAYS.indexOf(parts.weekday.toLowerCase().slice(0, 3)), minutes: Number(parts.hour) * 60 + Number(parts.minute) };
-}
-
-/** Is an instant inside a window? Overnight windows (from > to) belong to the day they start on. */
-export function inWindow(window, local) {
-  const days = window.days || DAYS;
-  const from = minutes(window.from); const to = window.to === '24:00' ? 1440 : minutes(window.to);
-  const today = DAYS[local.day]; const yesterday = DAYS[(local.day + 6) % 7];
-  if (from < to) return days.includes(today) && local.minutes >= from && local.minutes < to;
-  return (days.includes(today) && local.minutes >= from) || (days.includes(yesterday) && local.minutes < to);
-}
-
-function placeMatches(where, loc, kind) {
+function placeMatches(where, loc, kind, context) {
   if (kind === 'network') {
     if (where.countries?.includes(loc.country)) return true;
     if (where.regions?.includes(loc.region)) return true;
   }
-  if (where.areas && Number.isFinite(loc.lat) && Number.isFinite(loc.lon)) {
+  if ((where.areas || where.lists) && Number.isFinite(loc.lat) && Number.isFinite(loc.lon)) {
     // Accuracy is held against the device: unknown or negative accuracy (which would shrink the
     // distance and match anywhere) never matches.
     const slack = kind === 'device' ? (Number.isFinite(loc.acc_m) && loc.acc_m >= 0 ? loc.acc_m : Infinity) : 0;
-    return where.areas.some(area => distanceMeters(area, loc) + slack <= area.radius_m);
+    const at = { lat: loc.lat, lon: loc.lon };
+    return (where.areas || []).some(area => areaMatches(area, at, slack)) || areaListsMatch(where.lists, context, at, slack);
   }
   return false;
 }
 
-function checkSource(where, loc, kind, now, reasons) {
+function checkSource(where, loc, kind, context, reasons) {
   if (!loc) { reasons.push(`location_unavailable:${kind}`); return; }
-  if (kind === 'device' && !(Number.isFinite(loc.t) && Math.abs(now - loc.t) <= DEVICE_LOCATION_MAX_AGE)) { reasons.push('location_stale:device'); return; }
-  const places = where.countries || where.regions || where.areas;
-  if (places && !placeMatches(where, loc, kind)) reasons.push(`outside_location:${kind}`);
+  if (kind === 'device' && !(Number.isFinite(loc.t) && Math.abs(context.now - loc.t) <= DEVICE_LOCATION_MAX_AGE)) { reasons.push('location_stale:device'); return; }
+  const places = where.countries || where.regions || where.areas || where.lists;
+  if (places && !placeMatches(where, loc, kind, context)) reasons.push(`outside_location:${kind}`, ...unavailableAreaLists(where.lists, context));
   if (kind === 'network' && where.networks && !where.networks.some(n => ipInCidr(loc.ip, n))) reasons.push('network_not_allowed');
 }
 
@@ -261,21 +214,21 @@ export function evaluateGrant(grant, context) {
   if (validateGrant(grant).length) return { ok: false, reasons: ['invalid_grant'], online };
   const now = context.now;
   if (!grant.actions.some(p => actionMatches(p, context.action))) reasons.push('action_not_granted');
-  if (!(grant.resources || ['*']).some(p => resourceMatches(p, context.resource))) reasons.push('resource_not_granted');
+  if (!(grant.resources || ['*']).some(p => resourceMatches(p, context.resource) || roleCovers(p, context.resource, context.roles))) reasons.push('resource_not_granted', ...unavailableRoles(grant.resources, context.resource, context.roles));
   const when = grant.when;
   if (when) {
     if (when.not_before !== undefined && now < when.not_before) reasons.push('before_not_before');
     if (when.not_after !== undefined && now >= when.not_after) reasons.push('after_not_after');
-    if (when.windows) {
-      const local = localTime(now, when.tz);
-      if (!when.windows.some(w => inWindow(w, local))) reasons.push('outside_time_window');
+    if (when.windows || when.lists) {
+      const inside = (when.windows && when.windows.some(w => inWindow(w, localTime(now, when.tz)))) || hoursListsMatch(when.lists, context, now);
+      if (!inside) reasons.push('outside_time_window', ...unavailableHoursLists(when.lists, context));
     }
   }
   const where = grant.where;
   if (where) {
     const location = context.location || {};
-    if (where.source === 'network' || where.source === 'both') checkSource(where, location.network, 'network', now, reasons);
-    if (where.source === 'device' || where.source === 'both') checkSource(where, location.device, 'device', now, reasons);
+    if (where.source === 'network' || where.source === 'both') checkSource(where, location.network, 'network', context, reasons);
+    if (where.source === 'device' || where.source === 'both') checkSource(where, location.device, 'device', context, reasons);
   }
   checkNetClient(grant.net?.client, context, reasons, online);
   // Key attestation is a fact about the credential (device.attestation, signed by the issuer),
@@ -420,9 +373,10 @@ export function describeSeconds(seconds) {
 export function describeGateEntry(entry) {
   const who = list(entry.any.map(g => g === 'owner' ? 'the account owner' : `gate ${g}`));
   const wait = describeSeconds(entry.timeout_s ?? GATE_LIMITS.defaultTimeout);
-  return entry.on_timeout === 'allow'
+  const approval = entry.on_timeout === 'allow'
     ? `approved by ${who}, or allowed anyway if nobody answers within ${wait}`
     : `approved by ${who} within ${wait}`;
+  return entry.min_wait_s ? `${approval}, and never before ${describeSeconds(entry.min_wait_s)} have passed` : approval;
 }
 
 /** Describe a grant in plain English. */
@@ -432,12 +386,13 @@ export function describeGrant(grant) {
   const resources = grant.resources || ['*'];
   parts.push(resources.length === 1 && resources[0] === '*' ? 'on any resource' : `on ${list(resources.map(r => r.endsWith('*') ? `resources starting with "${r.slice(0, -1)}"` : `"${r}"`))}`);
   const when = grant.when;
-  if (when?.windows) parts.push(`${list(when.windows.map(w => `${describeDays(w.days)} ${w.from}–${w.to}`))} (${when.tz} time)`);
+  const times = [...(when?.windows ? [`${list(when.windows.map(w => `${describeDays(w.days)} ${w.from}–${w.to}`))} (${when.tz} time)`] : []), ...(when?.lists || []).map(l => `the hours in list ${l.id}`)];
+  if (times.length) parts.push(times.join(' or '));
   if (when?.not_before !== undefined) parts.push(`from ${iso(when.not_before)}`);
   if (when?.not_after !== undefined) parts.push(`until ${iso(when.not_after)}`);
   const where = grant.where;
   if (where) {
-    const places = [...(where.countries || []), ...(where.regions || []), ...(where.areas || []).map(a => `within ${a.radius_m >= 1000 ? `${+(a.radius_m / 1000).toFixed(1)} km` : `${a.radius_m} m`} of ${a.lat},${a.lon}`)];
+    const places = [...(where.countries || []), ...(where.regions || []), ...(where.areas || []).map(describeArea), ...(where.lists || []).map(l => `an area in list ${l.id}`)];
     const source = { network: 'as seen from its network connection', device: 'as reported by the device', both: 'both as seen from its network and as reported by the device' }[where.source] || '';
     if (places.length) parts.push(`only from ${list(places)} (${source})`);
     if (where.networks) parts.push(`only from network ${list(where.networks)}`);

@@ -1,5 +1,5 @@
 /**
- * Round-trip-time challenges for `net.client.latency` (todo/network_constraints.md §7.1).
+ * Round-trip-time challenges for `net.client.latency` (done/network_constraints.md §7.1).
  *
  * The verifier answers a request it cannot yet allow with a DPoP nonce (RFC 9449 §8) that encodes
  * its own clock reading; the device re-sends at once with a proof carrying that nonce, and the
@@ -33,7 +33,8 @@ function sameBytes(a, b) {
  *              the verifier; every instance that may see the retry needs the same one.
  *   now      — milliseconds clock (default Date.now). On Workers it advances between requests.
  * Returns { issue({ jkt, peer, samples, best_ms }) → nonce, check(nonce, { jkt, peer }) → result | null }.
- * check gives { rtt_ms (the best so far, this one included), samples (taken, this one included) },
+ * check gives { rtt_ms (the best so far, this one included), samples (taken, this one included),
+ * issued_at (ms, when this nonce was issued) },
  * or null when the nonce is not one of ours, not for this key and address, or too old.
  */
 export function createRttChallenger({ secret, now = () => Date.now(), maxAgeMs = RTT_NONCE_MAX_AGE_MS } = {}) {
@@ -69,7 +70,7 @@ export function createRttChallenger({ secret, now = () => Date.now(), maxAgeMs =
       const rtt = now() - issued;
       if (rtt < 0 || rtt > maxAgeMs) return null;
       const best = view.getUint16(7);
-      return { rtt_ms: best === NO_SAMPLE ? rtt : Math.min(best, rtt), samples: b[6] + 1 };
+      return { rtt_ms: best === NO_SAMPLE ? rtt : Math.min(best, rtt), samples: b[6] + 1, issued_at: issued };
     }
   };
 }

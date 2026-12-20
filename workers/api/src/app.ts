@@ -40,6 +40,7 @@ import { mcpInternalSecret, mcpChallenge, registerMcp, takeMcpPrincipal } from "
 import { registerConnectorRoutes } from "./connector.ts";
 import { registerPaymentRoutes } from "./payments.ts";
 import { meterApiRequest, registerKeyRoutes } from "./keys.ts";
+import { carriedMessage } from "./device-message.ts";
 import { DEVICE_POLICY_FIELDS, registerDbaRoutes, requireDbaGrant } from "./dba.ts";
 import { registerSiteEventRoutes, stageSiteEvent } from "./site-event-producer.ts";
 import { registerLeakedKeyRoutes } from "./leaked-keys.ts";
@@ -899,7 +900,10 @@ export function parseTraceContext(src: Headers | Record<string, unknown> | undef
 }
 
 async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
-  const p = await principal(c);
+  const asked = await principal(c);
+  // A device message may authorize its own publish; one sent with a credential is just its text.
+  const carried = asked.kind === "anonymous" ? await carriedMessage(c.env, parsed) : null;
+  const p = carried ? carried.principal : asked;
   const env = parsed.envelope;
   if (!isTopic(env.topic)) throw new ApiError("invalid_topic");
   if (p.kind === "token" && !scopeAllows(p.scopes, "publish", env.topic)) throw new ApiError("forbidden", "token lacks publish scope for this topic");
@@ -950,6 +954,7 @@ async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
     fileId = stored.fileId;
     env.attachment = stored.attachment;
   }
+  if (carried && !parsed.dryRun) await carried.claim();
   const bodyHash = await sha256Hex(canonicalize({ ...env, route: parsed.route, file: parsed.file ? await sha256Hex(parsed.file.bytes) : undefined } as unknown as Json));
   let result;
   let transform: Record<string, unknown> | null = null;
@@ -974,6 +979,7 @@ async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
       attachmentBytes: parsed.file?.bytes.length ?? (parsed.uploads?.bytes || undefined),
       attachmentCount: parsed.uploads?.ids.length,
       route: parsed.route,
+      ...(carried ? { attestedFrom: carried.from } : {}),
       ...(parseTraceContext(c.req.raw.headers) ? { traceContext: parseTraceContext(c.req.raw.headers) } : {}),
     };
     const stub = topicStub(c.env, env.topic);

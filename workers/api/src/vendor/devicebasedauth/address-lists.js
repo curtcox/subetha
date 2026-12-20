@@ -1,5 +1,5 @@
 /**
- * The named-list source of `net.client.addresses` (todo/network_constraints.md §4): lists are
+ * The named-list source of `net.client.addresses` (done/network_constraints.md §4): lists are
  * published by the issuer as signed `dba-addresses+jwt` documents at the URI the grant names.
  *
  * - A copy is used for at most `maxAge` seconds (the publisher's Cache-Control is 60 s).
@@ -24,44 +24,61 @@ export function grantAddressLists(grants) {
 }
 
 /**
- * Check one fetched list document. `keys` is the issuer's JWKS ({ keys: [...] }).
- * Returns the payload, or null when it is not a valid list for this id and URI.
+ * Check one fetched list document of a kind (`typ`): signature by an issuer key, `iss`, `sub` (the
+ * URI fetched), `id`, `ver` and `exp`. `keys` is the issuer's JWKS ({ keys: [...] }). Returns the
+ * payload, or null. The caller checks the body.
  */
-export async function verifyAddressList(jwt, { id, uri, issuer, keys, now, clockSkew = ADDRESS_LIST_DEFAULTS.clockSkew }) {
+export async function verifyPublishedList(jwt, { typ, id, uri, issuer, keys, now, clockSkew = ADDRESS_LIST_DEFAULTS.clockSkew }) {
   let header;
   try { ({ header } = decodeJws(jwt, ADDRESS_LIST_DEFAULTS.maxBytes)); } catch { return null; }
   const key = keys?.keys?.find(k => k.kid === header.kid);
-  if (!key || header.typ !== ADDRESS_LIST_TYP) return null;
+  if (!key || header.typ !== typ) return null;
   let payload;
   try { ({ payload } = await verifyJws(jwt, key, ADDRESS_LIST_DEFAULTS.maxBytes)); } catch { return null; }
   if (payload.iss !== issuer || payload.sub !== uri || payload.id !== id) return null;
   if (!Number.isSafeInteger(payload.ver) || !Number.isSafeInteger(payload.exp) || payload.exp < now - clockSkew) return null;
-  if (!Array.isArray(payload.cidrs) || payload.cidrs.some(c => typeof c !== 'string')) return null;
   return payload;
 }
 
+/** An address list's body ({ cidrs, ver }), or null when it is not one. */
+const addressBody = payload => Array.isArray(payload.cidrs) && payload.cidrs.every(c => typeof c === 'string') ? { cidrs: payload.cidrs, ver: payload.ver } : null;
+
 /**
- * createAddressListResolver({ issuer, fetch, now, jwks, maxAge, staleFor })
- * `jwks(force)` returns the issuer's key set (the verifier's cached one); `now` is a seconds clock.
- * Returns { resolveAll(refs) → { id: { cidrs, ver } | 'unavailable' } }.
+ * Check one fetched address list document. `keys` is the issuer's JWKS ({ keys: [...] }).
+ * Returns the payload, or null when it is not a valid list for this id and URI.
  */
-export function createAddressListResolver(options) {
+export async function verifyAddressList(jwt, options) {
+  const payload = await verifyPublishedList(jwt, { ...options, typ: ADDRESS_LIST_TYP });
+  return payload && addressBody(payload) ? payload : null;
+}
+
+/**
+ * createPublishedListResolver({ typ, body, tombstone, issuer, fetch, now, jwks, maxAge, staleFor })
+ * A resolver for one kind of published list (spec/lists.md). `body(payload)` returns what a
+ * verifier keeps of a live list ({ ..., ver }), or null when the document's body is not valid;
+ * `tombstone(payload)` says whether a deleted list's document is well formed (default: body).
+ * `jwks(force)` returns the issuer's key set (the verifier's cached one); `now` is a seconds clock.
+ * Returns { resolveAll(refs) → { id: body | 'unavailable' } }.
+ */
+export function createPublishedListResolver(options) {
   const o = { ...ADDRESS_LIST_DEFAULTS, ...options };
   const fetcher = options.fetch || ((...args) => globalThis.fetch(...args));
   const now = options.now || (() => Math.floor(Date.now() / 1000));
-  // id -> { list: { cidrs, ver } | null (deleted), ver, fresh_until, good_until, failed_until }
+  // id -> { list: body | null (deleted), ver, fresh_until, good_until, failed_until }
   const cache = new Map();
+  const check = async (text, ref, t, force) => {
+    const payload = await verifyPublishedList(text, { typ: o.typ, id: ref.id, uri: ref.uri, issuer: o.issuer, keys: await options.jwks(force), now: t, clockSkew: o.clockSkew });
+    return payload && (payload.deleted ? (o.tombstone || o.body)(payload) : o.body(payload)) ? payload : null;
+  };
 
-  async function fetchList({ id, uri }, t) {
+  async function fetchList(ref, t) {
     let response;
-    try { response = await fetcher(uri, { headers: { Accept: 'application/jwt' } }); } catch { return undefined; }
+    try { response = await fetcher(ref.uri, { headers: { Accept: 'application/jwt' } }); } catch { return undefined; }
     if (!response.ok) return undefined;
     const text = (await response.text()).trim();
     if (text.length > o.maxBytes) return undefined;
-    let payload = await verifyAddressList(text, { id, uri, issuer: o.issuer, keys: await options.jwks(false), now: t, clockSkew: o.clockSkew });
     // A key the cached JWKS does not hold yet: ask once more with a refreshed set.
-    if (!payload) payload = await verifyAddressList(text, { id, uri, issuer: o.issuer, keys: await options.jwks(true), now: t, clockSkew: o.clockSkew });
-    return payload || undefined;
+    return (await check(text, ref, t, false)) || (await check(text, ref, t, true)) || undefined;
   }
 
   async function resolve(ref) {
@@ -70,7 +87,7 @@ export function createAddressListResolver(options) {
     if (cached && cached.uri === ref.uri && cached.failed_until > t) return cached;
     const payload = await fetchList(ref, t);
     if (payload && (!cached || cached.uri !== ref.uri || payload.ver >= cached.ver)) {
-      const entry = { uri: ref.uri, ver: payload.ver, list: payload.deleted ? null : { cidrs: payload.cidrs, ver: payload.ver }, exp: payload.exp, fresh_until: t + o.maxAge, good_until: t + o.maxAge + o.staleFor, failed_until: 0 };
+      const entry = { uri: ref.uri, ver: payload.ver, list: payload.deleted ? null : o.body(payload), exp: payload.exp, fresh_until: t + o.maxAge, good_until: t + o.maxAge + o.staleFor, failed_until: 0 };
       if (!cache.has(ref.id) && cache.size >= o.maxEntries) cache.delete(cache.keys().next().value);
       cache.set(ref.id, entry);
       return entry;
@@ -96,4 +113,9 @@ export function createAddressListResolver(options) {
   }
 
   return { resolveAll };
+}
+
+/** createAddressListResolver({ issuer, fetch, now, jwks, maxAge, staleFor }): address lists (spec/lists.md §1). */
+export function createAddressListResolver(options) {
+  return createPublishedListResolver({ ...options, typ: ADDRESS_LIST_TYP, body: addressBody });
 }
