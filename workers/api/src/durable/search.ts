@@ -17,6 +17,7 @@ import {
 import { embed, EMBED_BATCH, EMBED_CALLS, EMBED_MODEL, EMBED_RETRY_MS, MAX_VECTORS, SEMANTIC_SCHEMA, similarity } from "./search-semantic.ts";
 import { workspaceStub } from "./workspace.ts";
 import type { Env } from "../types.ts";
+import { ledgerRef } from "../ledger-refs.ts";
 
 const PRICES = prices as unknown as PriceTable;
 const DAY_MS = 86_400_000;
@@ -197,7 +198,7 @@ export class SearchDO extends DurableObject<Env> {
     return asResult(async () => {
       if (this.kvGet<boolean>("unpaid")) throw rpcError("insufficient_balance", "the workspace owner's balance doesn't cover the search index");
       const price = actionPriceMicros(PRICES, "chat_search_query", await accountTier(this.env, p.payer));
-      const c = await accountStub(this.env, p.payer).charge(price, `chat_search:${crypto.randomUUID()}`, null, { tokenDaily: null, tokenTotal: null });
+      const c = await accountStub(this.env, p.payer).charge(price, ledgerRef("chat_search", crypto.randomUUID()), null, { tokenDaily: null, tokenTotal: null });
       if (!c.ok) throw rpcError(c.code === "insufficient_balance" ? "insufficient_balance" : "spend_cap_exceeded", c.code === "insufficient_balance" ? "the workspace owner's balance is too low to search" : "the workspace owner's spending is capped or paused");
       return this.query(p);
     });
@@ -272,7 +273,7 @@ export class SearchDO extends DurableObject<Env> {
       const batch = this.sql.exec<{ n: number; doc: number; text: string }>("SELECT t.n, t.doc, d.text FROM vec_todo t JOIN docs d ON d.rowid = t.doc ORDER BY t.n LIMIT ?", EMBED_BATCH).toArray();
       if (!batch.length) break;
       const price = batch.length * actionPriceMicros(PRICES, "chat_semantic_index", await accountTier(this.env, owner));
-      const ref = `chat_semantic_index:${crypto.randomUUID()}`;
+      const ref = ledgerRef("chat_semantic_index", crypto.randomUUID());
       const account = accountStub(this.env, owner);
       if (!(await account.reserve(price, ref, null, {}, null, "sku=chat_semantic_index")).ok) return later();
       let vectors: Int8Array[];
@@ -306,7 +307,7 @@ export class SearchDO extends DurableObject<Env> {
       if (!this.kvGet<boolean>("semantic")) throw rpcError("mechanism_off", "searching by meaning is off in this workspace");
       if (this.kvGet<boolean>("unpaid")) throw rpcError("insufficient_balance", "the workspace owner's balance doesn't cover the search index");
       const price = actionPriceMicros(PRICES, "chat_semantic_query", await accountTier(this.env, p.payer));
-      const ref = `chat_semantic_query:${crypto.randomUUID()}`;
+      const ref = ledgerRef("chat_semantic_query", crypto.randomUUID());
       const account = accountStub(this.env, p.payer);
       const paid = await account.reserve(price, ref, null, {}, null, "sku=chat_semantic_query");
       if (!paid.ok) throw rpcError(paid.code, paid.code === "insufficient_balance" ? "the workspace owner's balance is too low to search" : "the workspace owner's spending is capped or paused");
@@ -429,7 +430,7 @@ export class SearchDO extends DurableObject<Env> {
       const batchNanos = SEARCH_RENT_BATCH_MICROS * 1000;
       if (accrued >= batchNanos || (unpaid && accrued >= 1000)) {
         const micros = Math.floor(accrued / 1000);
-        const c = await accountStub(this.env, owner).charge(micros, `chat_search_rent:${this.ctx.id.toString()}:${now}`, null, { tokenDaily: null, tokenTotal: null });
+        const c = await accountStub(this.env, owner).charge(micros, ledgerRef("chat_search_rent", this.ctx.id.toString(), now), null, { tokenDaily: null, tokenTotal: null });
         if (unpaid !== !c.ok) this.kvPut("unpaid", !c.ok);
         if (c.ok) {
           this.kvPut("rent_nanos", Math.max(0, accrued - micros * 1000));

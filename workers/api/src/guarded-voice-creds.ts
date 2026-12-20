@@ -84,6 +84,7 @@ export function voiceCredView(row: VoiceCredRow) {
     updated_at: row.updated_at,
   };
 }
+import { ledgerRef } from "./ledger-refs.ts";
 
 const bad = (message: string) => new ApiError("bad_request", message);
 
@@ -334,7 +335,7 @@ export function registerVoiceCredRoutes(app: Hono<Vars>, principal: PrincipalFn)
     if (!link) throw new ApiError("forbidden", "link this account to devicebasedauth.org first (POST /v1/dba/link): guarded-voice credentials use your own DBA provider link");
     const now = Date.now();
     const id = `gvc_${ulid()}`;
-    const cost = await chargeSetup(c.env, p, accountId, `gvcs:${id}`);
+    const cost = await chargeSetup(c.env, p, accountId, ledgerRef("gvcs", id));
     const access: Access = {
       audience: TWILIO_AUDIENCE,
       action: TWILIO_BRIDGE_ACTION,
@@ -368,7 +369,7 @@ export function registerVoiceCredRoutes(app: Hono<Vars>, principal: PrincipalFn)
     const row = await getVoiceCred(c.env, c.req.param("id"));
     if (!row || row.account_id !== accountId) throw new ApiError("not_found", "no such guarded-voice credential");
     if (row.state !== "pending") return c.json({ ...voiceCredView(row), cost_microdollars: 0 });
-    const cost = await chargeSetup(c.env, p, accountId, `gvcf:${row.id}:${Date.now()}`);
+    const cost = await chargeSetup(c.env, p, accountId, ledgerRef("gvcf", row.id, Date.now()));
     const secret = await unseal(c.env, sealedForVoiceCred(row.id), row.sealed);
     const polled = await pollEnrollment(c.env, secret.poll_url!);
     if (polled.status === "pending") return c.json({ ...voiceCredView(row), cost_microdollars: cost });

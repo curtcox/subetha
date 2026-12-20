@@ -11,6 +11,7 @@ import { dbaEvent, dbaIssuer } from "./dba.ts";
 import { signSubethaEvent, siteEventSigningReady } from "./site-events.ts";
 import { recordPushedRevocations } from "./transform-keys.ts";
 import type { Env } from "./types.ts";
+import { ledgerRef } from "./ledger-refs.ts";
 
 const PRICES = prices as unknown as PriceTable;
 export const SITE_EVENT_TYPES = new Set(["balance.low", "balance.deposited", "account.frozen", "account.link_removed", "endpoint.failed", "credential.revoked"]);
@@ -80,7 +81,7 @@ export async function stageSiteEvent(env: Env, accountId: string, ev: { type: st
     const micros = siteEventPrice();
     // `once`: a repeated cause charges nothing more; controls are bypassed (a frozen or paused account
     // still hears why) but the balance must cover the event.
-    const paid = await (charge ? charge(micros, `site-event:${jti}`) : accountStub(env, accountId).charge(micros, `site-event:${jti}`, null, {}, true, "sku=site_event", true));
+    const paid = await (charge ? charge(micros, ledgerRef("site-event", jti)) : accountStub(env, accountId).charge(micros, ledgerRef("site-event", jti), null, {}, true, "sku=site_event", true));
     if (!paid.ok || (paid as { duplicate?: boolean }).duplicate) return null;
     const job: SiteEventJob = { kind: "site-event", account: accountId, dba_account: dbaAccount, type: ev.type, jti, receipt: ACCOUNT_TYPES.has(ev.type), data: { ...ev.data, charged_microdollars: micros } };
     await (env.DELIVERY as unknown as Queue<SiteEventJob>).send(job);

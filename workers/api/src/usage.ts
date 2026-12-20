@@ -4,6 +4,8 @@
 // is counted on the day it started; open ones (in-flight deliveries, leases topics still hold)
 // are reported as pending.
 
+import { refCategory, skuOf } from "./ledger-refs.ts";
+
 export const USAGE_CATEGORIES = ["publish", "deliveries", "live", "rent", "other"] as const;
 export type UsageCategory = (typeof USAGE_CATEGORIES)[number];
 
@@ -17,16 +19,8 @@ export const USAGE_LABELS: Record<UsageCategory, string> = {
 
 /** What a ledger ref was for, by its prefix (see the charge/reserve/lease call sites). */
 export function categorize(ref: string): UsageCategory | null {
-  const p = ref.slice(0, ref.indexOf(":"));
-  switch (p) {
-    case "pub": return "publish";
-    case "dlv": case "gv": return "deliveries";
-    case "lease": case "live": return "live";
-    case "rent": return "rent";
-    case "topup": case "refund": case "dispute": case "adjust": case "recharge": return null; // money in/out, not usage
-    case "invfund": return null; // credit held for a chat invite: given to whoever joins, not spent
-    default: return "other"; // dry, dup, dl, verify, inmail, insms, …
-  }
+  const category = refCategory(ref);
+  return category === undefined ? "other" : category;
 }
 
 /** The topic a live-delivery lease or charge was for (`lease:<topic>:<ulid>`, `live:<topic>:<ulid>`). */
@@ -39,25 +33,6 @@ export function leasePublishes(meta?: string | null): { micros: number; count: n
 }
 
 export type RefRow = { ref: string; start: number; net: number; closed: number; meta?: string | null };
-
-/** Infers the SKU identifier from a ledger ref + optional `sku=...` metadata tag. */
-export function skuOf(ref: string, meta?: string | null): string {
-  const m = meta ? /(?:^|\s)sku=([a-z0-9_]+)/.exec(meta) : null;
-  if (m) return m[1]!;
-  const p = ref.slice(0, ref.indexOf(":"));
-  switch (p) {
-    case "pub": return "publish";
-    case "lease": case "live": return "deliver_live";
-    case "rent": return "device_day";
-    case "inmail": return "inbound_email";
-    case "insms": return "inbound_sms_us";
-    case "dlv": return "deliver_other";
-    case "verify": return "verify_endpoint";
-    case "test": return "test_delivery";
-    case "dry": case "dup": case "idem": case "keys": case "dl": case "whoami": return "api_request";
-    default: return "other";
-  }
-}
 
 export interface Usage {
   since: number;
@@ -99,7 +74,7 @@ export function aggregateUsage(rows: RefRow[], nowMs: number, days: number): Usa
       skus.set(sku, (skus.get(sku) ?? 0) + micros);
     };
     add("publish", "publish", published);
-    add(cat, skuOf(r.ref, r.meta), spent - published);
+    add(cat, skuOf(r.ref, r.meta) ?? "other", spent - published);
     if (t && spent > published) topics.set(t, (topics.get(t) ?? 0) + spent - published);
   }
   return {

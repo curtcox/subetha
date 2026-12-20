@@ -23,6 +23,7 @@ import { isChatFormat, maskChatUrl } from "./delivery/chat-webhooks.ts";
 import { renderText, smsBody, smsSegments, voiceMinutes } from "./delivery/units.ts";
 import type { DeliveryJob, Env, Principal } from "./types.ts";
 import { idempotent } from "./idempotency.ts";
+import { ledgerRef } from "./ledger-refs.ts";
 
 const PRICES = prices as unknown as PriceTable;
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
@@ -96,7 +97,7 @@ export function registerInspectorRoutes(app: Hono<Vars>, principal: PrincipalFn)
       const price = ep.kind === "sms" || ep.kind === "voice" || ep.kind === "whatsapp"
         ? (await telephonyUnitPrice(c.env, accountId, ep.kind, ep.address)) * units(ep.kind, message)
         : actionPriceMicros(PRICES, sku, tier, units(ep.kind, message));
-      const ref = `test:${ep.id}:${message.id}`;
+      const ref = ledgerRef("test", ep.id, message.id);
       const account = accountStub(c.env, accountId);
       const tokenId = p.kind === "token" ? p.tokenId : null;
       const caps = p.kind === "token" ? { tokenDaily: p.caps.daily, tokenTotal: p.caps.total } : {};

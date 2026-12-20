@@ -10,6 +10,7 @@ import { topicStub } from "./durable/topic.ts";
 import type { Env } from "./types.ts";
 import { sha256Hex } from "./crypto.ts";
 import { emitMetric, estimatedCostMicros } from "./telemetry.ts";
+import { ledgerRef } from "./ledger-refs.ts";
 
 const PRICES = prices as unknown as PriceTable;
 const MAX_RAW = 512 * 1024;
@@ -135,7 +136,7 @@ export async function handleInboundEmail(message: ForwardableEmailMessage, env: 
   // Message-ID is sender-controlled, so scope it to the sender and topic.
   const msgId = await sha256Hex(`${topic}\n${from}\n${message.headers.get("message-id") ?? `${Date.now()}`}`);
   const inPrice = actionPriceMicros(PRICES, "inbound_email", await accountTier(env, meta.owner));
-  const charge = await accountStub(env, meta.owner).charge(inPrice, `inmail:${msgId}`, null, {}, true, "sku=inbound_email");
+  const charge = await accountStub(env, meta.owner).charge(inPrice, ledgerRef("inmail", msgId), null, {}, true, "sku=inbound_email");
   if (!charge.ok) return message.setReject("topic owner's balance is empty");
   emitMetric(env, { accountId: meta.owner, event: "inbound_email", transport: "email", sku: "inbound_email", revenueMicros: inPrice, providerCostMicros: estimatedCostMicros("inbound_email"), detail: topic });
   const r = await topicStub(env, topic).publish({

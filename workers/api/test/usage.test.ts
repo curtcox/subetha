@@ -1,6 +1,7 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { aggregateUsage, categorize, leasePublishes, leaseTopic, skuOf } from "../src/usage.ts";
+import { ledgerRef, skuOf } from "../src/ledger-refs.ts";
+import { aggregateUsage, categorize, leasePublishes, leaseTopic } from "../src/usage.ts";
 import { auth, balance, BASE, bootstrap, publish } from "./helpers.ts";
 
 const NOW = Date.UTC(2026, 10, 21, 15);
@@ -15,6 +16,18 @@ describe("usage aggregation", () => {
     expect(categorize("dry:01JD")).toBe("other");
     expect(categorize("topup:cs_123")).toBeNull();
     expect(leaseTopic("lease:@me/door:01JD")).toBe("@me/door");
+  });
+
+  it("attributes typed refs and historical tags without inventing SKUs", () => {
+    expect(ledgerRef("dlv", "a", "sub_1", "attempt")).toBe("dlv:a:sub_1:attempt");
+    expect(skuOf("dlv:a:sub_1:attempt", "tally=4;sku=deliver_webhook,authority=dba")).toBe("deliver_webhook");
+    expect(skuOf("dlv:a:sub_1:attempt")).toBeUndefined();
+    expect(skuOf("verify:e:a", "sku=verify_endpoint")).toBeUndefined();
+    expect(skuOf("test:e:a", "sku=deliver_email")).toBe("deliver_email");
+    expect(skuOf("rent:dev:today", "sku=rent")).toBe("device_day");
+    expect(skuOf("eprent:today")).toBe("endpoint_day");
+    expect(skuOf("rent:2026-11-21", "sku=rent;authority=dba")).toBeUndefined();
+    expect(categorize("rent_hold:acct")).toBe("rent");
   });
 
   it("counts closed refs on their first day, open ones as pending, and skips earlier refs", () => {

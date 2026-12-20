@@ -33,6 +33,7 @@ import { ApiError } from "./errors.ts";
 import { enrollmentRequest, newIdentity, pollEnrollment, renewCredential, requireTransformKeys, revokeCredential, seal, signedFetch, startEnrollment, unseal, verifyCredential, type Access, type CredentialPayload } from "./transform-keys.ts";
 import { chargeSetup, type PrincipalFn, type Vars } from "./transforms.ts";
 import type { DeliveryJob, Env } from "./types.ts";
+import { ledgerRef } from "./ledger-refs.ts";
 
 const PRICES = prices as unknown as PriceTable;
 const RENEW_WITHIN_S = 7 * 86400;
@@ -196,7 +197,7 @@ export function registerAsMeRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     if (!link) throw new ApiError("forbidden", `link this account to devicebasedauth.org first (POST /v1/dba/link): ${format} endpoints post with your own devicebasedauth.org account`);
     const now = Date.now();
     const id = `ep_${ulid()}`;
-    const cost = await chargeSetup(c.env, p, accountId, `asms:${id}`);
+    const cost = await chargeSetup(c.env, p, accountId, ledgerRef("asms", id));
     const access: Access = { audience: mode.audience, action: mode.action, resource: mode.resource(v.target), budget_usd_per_month: v.budget_usd_per_month, lifetime_seconds: v.lifetime_days * 86400 };
     const { jkt, secret } = await newIdentity();
     const enrollment = await startEnrollment(c.env, await enrollmentRequest(secret, access, link.dba_account, id, `subetha.us endpoint ${v.name || id} (${v.mode})`));
@@ -220,7 +221,7 @@ export function registerAsMeRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const row = await getCred(c.env, c.req.param("id"));
     if (!row || row.account_id !== accountId) throw new ApiError("not_found", "no such as_me endpoint");
     if (row.state !== "pending") return c.json({ ...credView(row), cost_microdollars: 0 });
-    const cost = await chargeSetup(c.env, p, accountId, `asmf:${row.endpoint_id}:${Date.now()}`);
+    const cost = await chargeSetup(c.env, p, accountId, ledgerRef("asmf", row.endpoint_id, Date.now()));
     const payload = await completeEnrollment(c.env, row);
     if (!payload) return c.json({ ...credView((await getCred(c.env, row.endpoint_id))!), cost_microdollars: cost });
     await setVerified(c.env, row.endpoint_id, Date.now());
@@ -290,7 +291,7 @@ export async function sendAsMe(job: DeliveryJob, env: Env, ep: EndpointRow & { c
   // Built first: a message the mode cannot use (a check run without its commit) costs no surcharge.
   const body = JSON.stringify(asMeBody(String(ep.cfg.mode), ep.cfg.target as Target, job.topic, job.message));
   const price = actionPriceMicros(PRICES, "as_me_send", await accountTier(env, row.account_id));
-  const paid = await accountStub(env, row.account_id).charge(price, `asme:${job.reservation.ref}`, null, {}, true, "sku=as_me_send", true);
+  const paid = await accountStub(env, row.account_id).charge(price, ledgerRef("asme", job.reservation.ref), null, {}, true, "sku=as_me_send", true);
   if (!paid.ok) throw new PermanentError("the balance cannot cover the as_me delivery");
   const secret = await unseal(env, sealedFor(ep.id), row.sealed);
   let response: Response;
@@ -317,7 +318,7 @@ export async function renewEndpointCredentials(env: Env, now = Date.now(), limit
   for (const row of results) {
     if (row.exp !== null && row.exp * 1000 <= now) { await stop(row, "expired", "the credential ended before it could be renewed"); continue; }
     const price = actionPriceMicros(PRICES, "transform_setup", await accountTier(env, row.account_id));
-    const paid = await accountStub(env, row.account_id).charge(price, `asmr:${row.endpoint_id}:${row.exp}`, null, {}, true);
+    const paid = await accountStub(env, row.account_id).charge(price, ledgerRef("asmr", row.endpoint_id, row.exp), null, {}, true);
     if (!paid.ok) { await note(row, "renewal waits for funds"); continue; }
     const secret = await unseal(env, sealedFor(row.endpoint_id), row.sealed);
     const result = await renewCredential(env, secret, row.cid!);

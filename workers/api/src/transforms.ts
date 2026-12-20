@@ -65,6 +65,7 @@ export interface TransformRow {
   cid: string | null; exp: number | null; status_uri: string | null; status_idx: number | null;
   last_error: string | null; created_at: number; updated_at: number;
 }
+import { ledgerRef } from "./ledger-refs.ts";
 
 const KEYS = ["kind", "ask", "provider", "model", "link", "instructions", "language", "labels", "priorities", "on_failure", "budget_usd_per_month", "lifetime_days"];
 const bad = (message: string) => new ApiError("bad_request", message);
@@ -174,7 +175,7 @@ export function registerTransformRoutes(app: Hono<Vars>, principal: PrincipalFn)
     if (!link) throw new ApiError("forbidden", "link this account to devicebasedauth.org first (POST /v1/dba/link): transforms run on your own devicebasedauth.org account");
     const existing = await getRow(c.env, topic);
     const now = Date.now();
-    const cost = await chargeSetup(c.env, p, id, `xfs:${topic}:${now}:${crypto.randomUUID()}`);
+    const cost = await chargeSetup(c.env, p, id, ledgerRef("xfs", topic, now, crypto.randomUUID()));
     // Settings that do not change what the credential allows apply at once.
     if (existing?.state === "active" && existing.dba_account === link.dba_account && sameAccess(JSON.parse(existing.config) as TransformConfig, config)) {
       await c.env.DB.prepare("UPDATE topic_transforms SET config = ?, updated_at = ? WHERE topic = ?").bind(JSON.stringify(config), now, topic).run();
@@ -201,7 +202,7 @@ export function registerTransformRoutes(app: Hono<Vars>, principal: PrincipalFn)
     const row = await getRow(c.env, topic);
     if (!row) throw new ApiError("not_found", "this topic has no transform");
     if (row.state !== "pending") return c.json({ ...transformView(row), cost_microdollars: 0 });
-    const cost = await chargeSetup(c.env, p, id, `xff:${topic}:${row.enrollment_id}:${Date.now()}`);
+    const cost = await chargeSetup(c.env, p, id, ledgerRef("xff", topic, row.enrollment_id, Date.now()));
     const secret = await unseal(c.env, topic, row.sealed);
     const polled = await pollEnrollment(c.env, secret.poll_url!);
     if (polled.status === "pending") return c.json({ ...transformView(row), cost_microdollars: cost });
@@ -253,7 +254,7 @@ export async function renewTransforms(env: Env, now = Date.now(), limit = 50): P
   for (const row of results) {
     if (row.exp !== null && row.exp * 1000 <= now) { await stop(row, "expired", "the credential ended before it could be renewed"); continue; }
     const price = actionPriceMicros(PRICES, "transform_setup", await accountTier(env, row.account_id));
-    const paid = await accountStub(env, row.account_id).charge(price, `xfr:${row.topic}:${row.exp}`, null, {}, true);
+    const paid = await accountStub(env, row.account_id).charge(price, ledgerRef("xfr", row.topic, row.exp), null, {}, true);
     if (!paid.ok) { await env.DB.prepare("UPDATE topic_transforms SET last_error = ?, updated_at = ? WHERE topic = ?").bind("renewal waits for funds", now, row.topic).run(); continue; }
     const secret = await unseal(env, row.topic, row.sealed);
     const result = await renewCredential(env, secret, row.cid!);

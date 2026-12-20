@@ -362,8 +362,9 @@ its deviation from AGENTS.md in the same commit.
 From the review of 2026-12-20: facts kept in more than one place, and the checks that would have caught them.
 
 - [ ] Keep each fact in one declared place ^arch-dry
-  - [/] Declare ledger ref kinds once, each with its SKU; derive usage.ts skuOf and app.ts inferSku from it ^ledger-ref-kinds who:claude needs:ts,tests
+  - [x] Declare ledger ref kinds once, each with its SKU; derive usage.ts skuOf and app.ts inferSku from it ^ledger-ref-kinds who:claude needs:ts,tests done:2026-12-20
     usage.ts:44 and app.ts:482 (/v1/operator/metering) disagree and name SKUs missing from costs.yaml (deliver_other, verify_endpoint, test_delivery, device_rent_day, endpoint_rent_day); cron.ts:184 writes sku=rent; dlv: refs fall to unattributed. Refs are built as strings in topic.ts, email-inbound.ts, cron.ts, dba-rent.ts.
+    Shared typed ref registry and SKU lookup for account usage and operator metering. Existing tagged delivery reserves and historical rent refs are covered. Mixed rent and untagged variable-transport refs use the report fallback. pnpm typecheck and pnpm test passed.
   - [/] Truncate email and Twilio message bodies by bytes with MAX_MESSAGE_BYTES, not .slice(0, 4096) ^message-limit-const who:claude needs:ts,tests
     email-inbound.ts:142 and control.ts:675 cut at 4096 UTF-16 units, so non-ASCII text can exceed MAX_MESSAGE_BYTES (sdk/js/src/protocol/envelope.ts:60).
   - [ ] One typed price-table module in the Worker instead of 21 prices.json imports and casts ^price-table-accessor who:claude needs:ts

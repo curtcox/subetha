@@ -25,6 +25,7 @@ import { CHAT_MARKDOWN, commandOf, parse, toPlainText, validateChatEvent } from 
 import { layersOf, operatorPolicy, verdict } from "../chat/policy.ts";
 import { Buckets, chatLimits } from "../chat/limits.ts";
 import type { LayerPolicy } from "@subetha/sdk/chat";
+import { ledgerRef } from "../ledger-refs.ts";
 
 const PRICES = prices as unknown as PriceTable;
 const LEASE_MICROS = 10_000; // 1¢
@@ -545,7 +546,7 @@ export class TopicDO extends DurableObject<Env> {
 
   /** One charge for owner spend no lease covers: about 8 rows, where a lease takes about 25. */
   private async chargeOwner(meta: TopicMeta, micros: number): Promise<"paused" | "account_daily" | "account_monthly" | "broke" | null> {
-    const r = await accountStub(this.env, meta.owner).charge(micros, `live:${meta.name}:${ulid()}`, null, { tokenDaily: null, tokenTotal: null });
+    const r = await accountStub(this.env, meta.owner).charge(micros, ledgerRef("live", meta.name, ulid()), null, { tokenDaily: null, tokenTotal: null });
     if (r.ok) return null;
     if (r.code === "insufficient_balance") return "broke";
     return r.cap === "account_paused" ? "paused" : r.cap === "account_daily" ? "account_daily" : "account_monthly";
@@ -568,7 +569,7 @@ export class TopicDO extends DurableObject<Env> {
     const owner = ownerOverride ?? this.meta?.owner;
     const name = this.meta?.name ?? "new";
     if (!owner) return "broke";
-    const ref = `lease:${name}:${ulid()}`;
+    const ref = ledgerRef("lease", name, ulid());
     const r = await accountStub(this.env, owner).lease(min, Math.max(min, LEASE_MICROS), ref);
     if (r.granted === 0) {
       if (r.reason === "paused") return "paused";
@@ -765,7 +766,7 @@ export class TopicDO extends DurableObject<Env> {
             const paid = await this.spendOwnerCapped(price);
             if (paid !== "ok") throw this.spendFailureError(paid, true, price);
           } else {
-            await this.chargeCaller(caller, price, `idem:${row.message_id}:${ulid()}`);
+            await this.chargeCaller(caller, price, ledgerRef("idem", row.message_id, ulid()));
           }
           return { message: msg, created_topic: false, duplicate: true, cost_micros: anonymous ? 0 : price, plan: [], dry_run: input.dryRun };
         }
@@ -812,7 +813,7 @@ export class TopicDO extends DurableObject<Env> {
           const paid = await this.spendOwnerCapped(apiPrice);
           if (paid !== "ok") throw this.spendFailureError(paid, true, apiPrice);
         } else {
-          await this.chargeCaller(caller, apiPrice, `dup:${idKey}:${ulid()}`);
+          await this.chargeCaller(caller, apiPrice, ledgerRef("dup", idKey, ulid()));
         }
         return { message: dup, created_topic: false, duplicate: true, cost_micros: anonymous ? 0 : apiPrice, plan: [], dry_run: input.dryRun, store_until: storeUntil };
       }
@@ -904,7 +905,7 @@ export class TopicDO extends DurableObject<Env> {
 
     if (input.dryRun) {
       if (anonymous) throw rpcError("unauthorized", "dry runs need an account (they're charged as an API request)");
-      await this.chargeCaller(caller, apiPrice, forward ? `dry:${idKey}:${meta.name}` : `dry:${idKey}`);
+      await this.chargeCaller(caller, apiPrice, forward ? ledgerRef("dry", idKey, meta.name) : ledgerRef("dry", idKey));
       // The topics this would be forwarded to are the owner's too, so they're planned and priced here.
       const fwd = callerOwns && !forward ? await this.planForwards(env, plan, input, caller) : null;
       const forwardCost = fwd ? fwd.plans.reduce((n, f) => n + f.cost_micros, 0) : 0;
@@ -961,7 +962,7 @@ export class TopicDO extends DurableObject<Env> {
     if (!anonymous && !paidTogether) {
       try {
         // The owner's token already counted the publish above.
-        await this.chargeCaller(callerOwns ? { ...caller, tokenId: null } : caller, publishPrice, `pub:${idKey}`);
+        await this.chargeCaller(callerOwns ? { ...caller, tokenId: null } : caller, publishPrice, ledgerRef("pub", idKey));
       } catch (e) {
         this.refundOwner(ownerCost, retentionNanos);
         throw e;
@@ -1042,7 +1043,7 @@ export class TopicDO extends DurableObject<Env> {
       for (const d of queued) {
         const sub = subs.get(d.subscriber);
         if (!sub || !this.env.DELIVERY) continue;
-        const ref = `dlv:${idKey}:${sub.id}:${ulid()}`;
+        const ref = ledgerRef("dlv", idKey, sub.id, ulid());
         const payer = sub.payer ?? meta.owner;
         const r = await accountStub(this.env, payer).reserve(d.cost_micros, ref, null, {}, d.transport === "sms" || d.transport === "voice" || d.transport === "whatsapp" ? "telephony" : null, d.sku ? `sku=${d.sku}` : undefined);
         if (!r.ok) {
@@ -1411,9 +1412,9 @@ export class TopicDO extends DurableObject<Env> {
       const d = plan.deliveries[0];
       if (!d) throw rpcError("conflict", `this subscription wouldn't get the message now: ${plan.dropped[0]?.reason ?? "filtered"}`);
       const apiPrice = actionPriceMicros(PRICES, "api_request", tier);
-      await this.chargeCaller(caller, apiPrice, `redeliver:${id.toUpperCase()}:${ulid()}`);
+      await this.chargeCaller(caller, apiPrice, ledgerRef("redeliver", id.toUpperCase(), ulid()));
       const payer = sub.payer ?? meta.owner;
-      const ref = `dlv:${id.toUpperCase()}:${sub.id}:${ulid()}`;
+      const ref = ledgerRef("dlv", id.toUpperCase(), sub.id, ulid());
       const r = await accountStub(this.env, payer).reserve(d.cost_micros, ref, null, {}, PAID_PHONE.has(d.transport) ? "telephony" : null, d.sku ? `sku=${d.sku}` : undefined);
       if (!r.ok) throw rpcError(r.code === "insufficient_balance" ? "insufficient_balance" : "spend_cap_exceeded", `the delivery couldn't be paid for: ${r.code}`);
       const job: DeliveryJob = { topic: meta.name, owner: payer, message: env, sub: { ...sub, after_s: 0 }, reservation: { ref, micros: d.cost_micros }, attempt: 0, sku: d.sku, mode: "any" };
@@ -1530,7 +1531,7 @@ export class TopicDO extends DurableObject<Env> {
   private async chargeReader(account: string, messages: number) {
     const tier = await accountTier(this.env, account);
     const cost = actionPriceMicros(PRICES, "api_request", tier) + messages * actionPriceMicros(PRICES, "deliver_live", tier);
-    const r = await accountStub(this.env, account).charge(cost, `chat_feed:${ulid()}`, null, { tokenDaily: null, tokenTotal: null });
+    const r = await accountStub(this.env, account).charge(cost, ledgerRef("chat_feed", ulid()), null, { tokenDaily: null, tokenTotal: null });
     if (r.ok) return;
     if (r.code === "insufficient_balance") throw rpcError("insufficient_balance", "your balance is too low to read this feed", { payer: "reader", shortfall_usd_micros: r.shortfall, required_microdollars: cost });
     if (r.cap === "account_paused") throw rpcError("topic_paused", "account is paused");

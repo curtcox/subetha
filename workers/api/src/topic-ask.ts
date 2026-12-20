@@ -33,6 +33,7 @@ const MAX_MESSAGES = 100;
 const MAX_DATA_BYTES = 48 * 1024;
 const MAX_ANSWER = 4000;
 const utf8 = new TextEncoder();
+import { ledgerRef } from "./ledger-refs.ts";
 
 const SCHEMA = {
   type: "object", required: ["answer", "message_ids"], additionalProperties: false,
@@ -112,7 +113,7 @@ export function registerAskRoute(app: Hono<Vars>, principal: PrincipalFn) {
     if (!used.length) return c.json({ ...base, answer: null, message_ids: [], note: "no readable messages to answer from", cost_microdollars: 0 });
 
     const price = actionPriceMicros(PRICES, "ask", await accountTier(c.env, row.account_id));
-    const paid = await accountStub(c.env, row.account_id).charge(price, `ask:${topic}:${crypto.randomUUID()}`, null, {});
+    const paid = await accountStub(c.env, row.account_id).charge(price, ledgerRef("ask", topic, crypto.randomUUID()), null, {});
     if (!paid.ok) throw new ApiError("provider_unavailable", "the topic's owner cannot pay for answers right now", { ask: { ok: false, reason: paid.code === "insufficient_balance" ? "owner_balance" : "owner_spend_cap" } });
     const call = await brokerCall(c.env, row, config, askRequest(config, question, used));
     const charged = { subetha_microdollars: price, ...call.paid };

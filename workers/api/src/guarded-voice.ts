@@ -41,6 +41,7 @@ import {
   announcementTwiml, hangupTwiml, holdTwiml, joinConferenceTwiml, validateAnnouncement,
   validateJurisdiction, waitingScreenTwiml,
 } from "./guarded-voice-twiml.ts";
+import { ledgerRef } from "./ledger-refs.ts";
 
 const PRICES = prices as unknown as PriceTable;
 const E164_RE = /^\+[1-9]\d{7,14}$/;
@@ -700,7 +701,7 @@ export function registerGuardedVoiceRoutes(app: Hono<Vars>, principal: Principal
       const maxMinutes = Math.ceil(v.max_duration_s / 60);
       const reserveMicros = perMinuteMicros * maxMinutes;
       const id = `gv_${ulid()}`;
-      const reservationRef = `gv:${id}`;
+      const reservationRef = ledgerRef("gv", id);
       const token = p.kind === "token" ? p : null;
       const res = await accountStub(c.env, accountId).reserve(
         reserveMicros,
@@ -815,7 +816,7 @@ export function registerGuardedVoiceRoutes(app: Hono<Vars>, principal: Principal
     const token = p.kind === "token" ? p : null;
     const charge = await accountStub(c.env, accountId).charge(
       screenPrice,
-      `gvscr:${current.id}:${ulid()}`,
+      ledgerRef("gvscr", current.id, ulid()),
       token?.tokenId ?? null,
       token ? { tokenDaily: token.caps.daily, tokenTotal: token.caps.total } : {},
       false,

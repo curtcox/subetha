@@ -32,6 +32,7 @@ import { checkTelephonyCircuit } from "./cron.ts";
 import { emitMetric, estimatedCostMicros } from "./telemetry.ts";
 import { idempotent } from "./idempotency.ts";
 import { dropEndpointCredential } from "./as-me.ts";
+import { ledgerRef } from "./ledger-refs.ts";
 
 const PRICES = prices as unknown as PriceTable;
 type Vars = { Bindings: Env; Variables: { principal: Principal } };
@@ -198,7 +199,7 @@ async function sendCode(env: Env, e: EndpointRecord, code: string, p: Principal)
   const price = e.kind === "sms" || e.kind === "voice" || e.kind === "whatsapp"
     ? await telephonyUnitPrice(env, e.account_id, e.kind, e.address)
     : actionPriceMicros(PRICES, sku, await accountTier(env, e.account_id));
-  const ref = `verify:${e.id}:${ulid()}`;
+  const ref = ledgerRef("verify", e.id, ulid());
   const account = accountStub(env, e.account_id);
   const tokenId = p.kind === "token" ? p.tokenId : null;
   const caps = p.kind === "token" ? { tokenDaily: p.caps.daily, tokenTotal: p.caps.total } : {};
@@ -666,7 +667,7 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
       : 1;
     const sku = isWhatsapp ? "inbound_whatsapp" : media ? "inbound_mms_us" : "inbound_sms_us";
     const price = actionPriceMicros(PRICES, sku, await accountTier(c.env, ep.account_id)) * segments;
-    const charge = await accountStub(c.env, ep.account_id).charge(price, `insms:${params.MessageSid}`, null, {}, true, `sku=${sku}`);
+    const charge = await accountStub(c.env, ep.account_id).charge(price, ledgerRef("insms", params.MessageSid), null, {}, true, `sku=${sku}`);
     if (!charge.ok) return twiml(c);
     emitMetric(c.env, { accountId: ep.account_id, event: isWhatsapp ? "inbound_whatsapp" : "inbound_sms", transport: kind, sku, revenueMicros: price, providerCostMicros: estimatedCostMicros(sku, segments), units: segments });
     const stored = media ? await storeAttachment(c.env, media) : null;
@@ -865,7 +866,7 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     if (!cfg.inbound_topic) return c.json({ ok: true });
     const price = actionPriceMicros(PRICES, "inbound_telegram", await accountTier(c.env, ep.account_id));
     const updateKey = String(upd.update_id ?? msg?.message_id ?? ulid());
-    const charge = await accountStub(c.env, ep.account_id).charge(price, `intg:${updateKey}`, null, {}, true, "sku=inbound_telegram");
+    const charge = await accountStub(c.env, ep.account_id).charge(price, ledgerRef("intg", updateKey), null, {}, true, "sku=inbound_telegram");
     if (!charge.ok) return c.json({ ok: true });
     emitMetric(c.env, { accountId: ep.account_id, event: "inbound_telegram", transport: "telegram", sku: "inbound_telegram", revenueMicros: price, providerCostMicros: estimatedCostMicros("inbound_telegram", 1), units: 1 });
     const r = await topicStub(c.env, cfg.inbound_topic).publish({

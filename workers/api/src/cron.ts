@@ -23,6 +23,7 @@ import { dropAccountCredentials, renewEndpointCredentials } from "./as-me.ts";
 import { dropAccountVoiceCredentials, renewVoiceCredentials } from "./guarded-voice-creds.ts";
 import { sweepExpiredVoiceSessions } from "./guarded-voice.ts";
 import { deleteR2Files } from "./chat/media.ts";
+import { ledgerRef } from "./ledger-refs.ts";
 
 const PRICES = prices as unknown as PriceTable;
 const GRACE_DAYS = 30;
@@ -132,7 +133,7 @@ export async function meterRent(env: Env, now: number) {
   const period = rentPeriodDays(env);
   const minBill = rentMinBillMicros(env);
   const delegated = await meterDbaRent(env, now);
-  const HOLD_REF = "rent_hold:acct";
+  const HOLD_REF = ledgerRef("rent_hold", "acct");
   const { results } = await env.DB.prepare(
     `SELECT a.id, a.email, a.frozen_since, a.topups_12mo_micros, a.rent_billed_through,
       EXISTS (SELECT 1 FROM devices d WHERE d.account_id = a.id AND d.revoked_at IS NULL AND d.dba_device IS NULL AND d.dba_credential IS NULL) AS devices,
@@ -174,19 +175,19 @@ export async function meterRent(env: Env, now: number) {
           const holdDevDays = (due > 0 ? (units?.devices ?? 0) : 0) + activeDevs * remaining;
           const holdEpDays = (due > 0 ? (units?.endpoints ?? 0) : 0) + activeEps * remaining;
           micros = Math.ceil((rentNanos(PRICES, "device_day", holdDevDays, tier) + rentNanos(PRICES, "endpoint_day", holdEpDays, tier)) / 1000);
-          r = micros ? await accountStub(env, a.id).ensureRentHold(micros, HOLD_REF, null, {}, "sku=rent") : { ok: true };
+          r = micros ? await accountStub(env, a.id).ensureRentHold(micros, HOLD_REF, null, {}) : { ok: true };
         } else {
           devices = units?.devices ?? 0; endpoints = units?.endpoints ?? 0;
           devNanos = rentNanos(PRICES, "device_day", devices, tier);
           epNanos = rentNanos(PRICES, "endpoint_day", endpoints, tier);
           micros = Math.ceil((devNanos + epNanos) / 1000);
           // Rent bypasses user pause and spend caps (checking balance only) so funded paused accounts aren't frozen/deleted.
-          r = micros ? await accountStub(env, a.id).settleRentHold(HOLD_REF, micros, `rent:${day}`, null, {}, "sku=rent") : { ok: true };
+          r = micros ? await accountStub(env, a.id).settleRentHold(HOLD_REF, micros, ledgerRef("rent", day), null, {}) : { ok: true };
           if (r.ok) {
             await env.DB.prepare("UPDATE accounts SET rent_billed_through = ? WHERE id = ?").bind(now, a.id).run();
             if (effPeriod > 1) {
               const nextMicros = Math.ceil((rentNanos(PRICES, "device_day", activeDevs * effPeriod, tier) + rentNanos(PRICES, "endpoint_day", activeEps * effPeriod, tier)) / 1000);
-              if (nextMicros) r = await accountStub(env, a.id).ensureRentHold(nextMicros, HOLD_REF, null, {}, "sku=rent");
+              if (nextMicros) r = await accountStub(env, a.id).ensureRentHold(nextMicros, HOLD_REF, null, {});
             }
           }
         }

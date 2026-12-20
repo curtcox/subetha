@@ -48,6 +48,7 @@ export interface FcmLinkConfig {
   project_id: string;
   dba_link: string;
 }
+import { ledgerRef } from "./ledger-refs.ts";
 
 const LINK_ID = /^lnk_[0-9A-Z]{16}$/;
 
@@ -202,7 +203,7 @@ export function registerPushCredentialRoutes(app: App, principal: PrincipalFn) {
     const isDefault = body.is_default === undefined ? (existing?.n ?? 0) === 0 : Boolean(body.is_default);
     const id = `pcred_${ulid()}`;
     const now = Date.now();
-    const cost = linked ? await chargeSetup(c.env, p, accountId, `pcrs:${id}`) : 0;
+    const cost = linked ? await chargeSetup(c.env, p, accountId, ledgerRef("pcrs", id)) : 0;
     const row: PushCredentialRow = { id, account_id: accountId, kind, name, config: JSON.stringify(config), is_default: isDefault ? 1 : 0, created_at: now };
     const stmts: D1PreparedStatement[] = [];
     if (isDefault) {
@@ -229,7 +230,7 @@ export function registerPushCredentialRoutes(app: App, principal: PrincipalFn) {
     const cred = existing ? await getCred(c.env, id) : null;
     if (!existing || !cred) throw new ApiError("not_found", "no such keyless FCM credential");
     if (cred.state !== "pending") return c.json({ ...(await publicCredential(c.env, existing)), cost_microdollars: 0 });
-    const cost = await chargeSetup(c.env, p, accountId, `pcrf:${id}:${Date.now()}`);
+    const cost = await chargeSetup(c.env, p, accountId, ledgerRef("pcrf", id, Date.now()));
     const payload = await completeEnrollment(c.env, cred);
     if (payload) await audit(c.env, accountId, actorOf(p), "push_credential.verify", { id, credential: payload.cid });
     return c.json({ ...(await publicCredential(c.env, existing)), cost_microdollars: cost });

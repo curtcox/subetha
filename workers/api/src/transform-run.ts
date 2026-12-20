@@ -14,6 +14,7 @@ import { ApiError } from "./errors.ts";
 import { credentialRevoked, signedFetch, unseal } from "./transform-keys.ts";
 import { FAMILIES, MODERATION, type TransformConfig, type TransformRow } from "./transforms.ts";
 import type { Env, PublishResult, TransformSummary } from "./types.ts";
+import { ledgerRef } from "./ledger-refs.ts";
 
 const PRICES = prices as unknown as PriceTable;
 const ANSWER_LIMIT = 128 * 1024;
@@ -181,7 +182,7 @@ export async function runTransform(env: Env, topic: string, message: Envelope, a
     return { envelope: message.sig === undefined ? { ...message, tags: withTag(message, "transform-failed") } : message, note };
   };
   const price = actionPriceMicros(PRICES, "transform", asked.tier);
-  const paid = await accountStub(env, asked.owner).charge(price, `xf:${topic}:${message.id}`, null, {});
+  const paid = await accountStub(env, asked.owner).charge(price, ledgerRef("xf", topic, message.id), null, {});
   if (!paid.ok) return fail(paid.code === "insufficient_balance" ? "owner_balance" : "owner_spend_cap");
   const charged = { subetha_microdollars: price };
   if (config.kind === "moderate") return moderate(env, row, config, message, { base, started, charged, fail });

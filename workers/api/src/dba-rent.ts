@@ -10,6 +10,7 @@ import type { ReserveResult } from "./ledger.ts";
 import { deleteDeviceEndpoints } from "./notify.ts";
 import type { Env } from "./types.ts";
 import { billedThrough, daysDue, DAY_MS, effectiveRentPeriodDays, rentMinBillMicros, rentPeriodDays, unitDaysSql } from "./rent-period.ts";
+import { ledgerRef } from "./ledger-refs.ts";
 
 const PRICES = prices as unknown as PriceTable;
 type Device = { id: string; account_id: string; logical_id: string; created_at: number; rent_billed_through: number | null; dba_credential: string | null; dba_status_uri: string | null; dba_status_idx: number | null; dba_monthly_cap_micros: number | null; dba_expires_at: number | null; topups_12mo_micros: number; endpoints: number };
@@ -33,7 +34,7 @@ export async function meterDbaRent(env: Env, now: number): Promise<Map<string, R
   const out = new Map<string, Result>();
   const day = new Date(now).toISOString().slice(0, 10);
   for (const d of results) {
-    const holdRef = `rent_hold:dba:${d.logical_id}`;
+    const holdRef = ledgerRef("rent_hold", "dba", d.logical_id);
     let stopped = !d.dba_credential || !d.dba_expires_at || d.dba_expires_at <= now || !d.dba_status_uri || d.dba_status_idx === null;
     const since = billedThrough(d.rent_billed_through, now);
     if (d.rent_billed_through === null) await env.DB.prepare("UPDATE devices SET rent_billed_through = ? WHERE account_id = ? AND COALESCE(dba_device, id) = ? AND rent_billed_through IS NULL").bind(since, d.account_id, d.logical_id).run();
@@ -49,7 +50,7 @@ export async function meterDbaRent(env: Env, now: number): Promise<Map<string, R
       const tier = tierFor(PRICES, d.topups_12mo_micros ?? 0);
       const tokenId = `dba:${d.dba_credential}:${day.slice(0, 7)}`;
       const caps = { tokenTotal: d.dba_monthly_cap_micros };
-      const meta = "sku=rent;authority=dba";
+      const meta = "authority=dba";
       const epUnits = await env.DB.prepare(
         `SELECT COALESCE(SUM(${unitDaysSql("e.verified_at")}), 0) AS accrued, COUNT(*) AS active
          FROM endpoints e WHERE e.account_id = ?4 AND e.owner_device = ?5 AND e.verified_at IS NOT NULL`,
@@ -70,7 +71,7 @@ export async function meterDbaRent(env: Env, now: number): Promise<Map<string, R
       } else {
         const deviceDays = Math.min(due, Math.max(1, Math.ceil((now - Math.max(d.created_at, since)) / DAY_MS)));
         const amount = Math.ceil((rentNanos(PRICES, "device_day", deviceDays, tier) + rentNanos(PRICES, "endpoint_day", epAccrued, tier)) / 1000);
-        const r = await accountStub(env, d.account_id).settleRentHold(holdRef, amount, `rent:${day}:dba:${d.logical_id}`, tokenId, caps, meta);
+        const r = await accountStub(env, d.account_id).settleRentHold(holdRef, amount, ledgerRef("rent", day, "dba", d.logical_id), tokenId, caps, meta);
         if (r.ok) {
           await env.DB.prepare("UPDATE devices SET rent_billed_through = ? WHERE account_id = ? AND COALESCE(dba_device, id) = ?").bind(now, d.account_id, d.logical_id).run();
           if (effPeriod > 1) {

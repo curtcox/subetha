@@ -54,6 +54,7 @@ import { registerAskRoute } from "./topic-ask.ts";
 import { registerDbaSigninRoutes } from "./dba-signin.ts";
 import { registerClerkLinkRoutes } from "./clerk-link.ts";
 import { registerExportRoutes } from "./export.ts";
+import { ledgerRef, skuOf } from "./ledger-refs.ts";
 import { leasePublishes, USAGE_LABELS } from "./usage.ts";
 import { streamTopics, type StreamFormat } from "./stream.ts";
 import { CIRCUIT_KEY, RELAY_CIRCUIT_KEY, checkRelayCircuit, checkTelephonyCircuit, clearRelayCircuit, tripAccountTelephonyCircuit, tripRelayCircuit } from "./cron.ts";
@@ -470,30 +471,14 @@ app.get("/v1/operator/metering", async (c) => {
 
   const { results } = await c.env.DB.prepare(
     `SELECT j.kind, j.amount, j.ref,
-            COALESCE(
-              CASE WHEN j.meta LIKE 'sku=%' THEN j.meta ELSE NULL END,
-              (SELECT r.meta FROM ledger_journal r WHERE r.account_id = j.account_id AND r.ref = j.ref AND r.kind = 'reserve' LIMIT 1),
+            CASE WHEN j.kind IN ('settle', 'release') THEN COALESCE(
+              (SELECT r.meta FROM ledger_journal r WHERE r.account_id = j.account_id AND r.ref = j.ref
+                 AND r.kind = 'reserve' AND r.seq < j.seq ORDER BY r.seq DESC LIMIT 1),
               j.meta
-            ) AS sku_meta
+            ) ELSE j.meta END AS sku_meta
        FROM ledger_journal j
       WHERE j.time >= ? AND j.time < ? AND j.kind IN ('charge', 'reserve', 'settle', 'release', 'lease', 'lease_return')`,
   ).bind(from, to).all<{ kind: string; amount: number; ref: string; sku_meta: string | null }>();
-
-  const inferSku = (ref: string, meta: string | null): string => {
-    if (meta) {
-      const m = /(?:^|[,;\s])sku=([a-z0-9_]+)/i.exec(meta);
-      if (m) return m[1]!;
-    }
-    if (ref.startsWith("pub:")) return "publish";
-    if (ref.startsWith("live:")) return "deliver_live";
-    if (ref.startsWith("dry:") || ref.startsWith("api:")) return "api_request";
-    if (ref.startsWith("ask:")) return "ask";
-    if (ref.startsWith("rent:dev:") || ref.startsWith("devrent:")) return "device_rent_day";
-    if (ref.startsWith("rent:ep:") || ref.startsWith("eprent:")) return "endpoint_rent_day";
-    if (ref.startsWith("up:")) return "attachment_upload";
-    if (ref.startsWith("ret:")) return "retention_message_day";
-    return "unattributed";
-  };
 
   const skus: Record<string, { events: number; revenue_micros: number }> = {};
   let totalRevenueMicros = 0;
@@ -511,7 +496,7 @@ app.get("/v1/operator/metering", async (c) => {
       totalRevenueMicros += -row.amount;
       continue;
     }
-    const sku = inferSku(row.ref, row.sku_meta);
+    const sku = skuOf(row.ref, row.sku_meta) ?? "unattributed";
     const entry = (skus[sku] ??= { events: 0, revenue_micros: 0 });
     if (row.kind === "reserve" || row.kind === "charge") entry.events++;
     else if (row.kind === "release") entry.events = Math.max(0, entry.events - 1);
@@ -1035,7 +1020,7 @@ app.get("/file/:id/:name?", async (c) => {
   // Downloads are metered like any other request, paid by the topic owner.
   const dlTier = await accountTier(c.env, row.owner_account_id);
   const dlPrice = actionPriceMicros(PRICES, "api_request", dlTier);
-  const charge = await accountStub(c.env, row.owner_account_id).charge(dlPrice, `dl:${row.id}:${ulid()}`, null, {});
+  const charge = await accountStub(c.env, row.owner_account_id).charge(dlPrice, ledgerRef("dl", row.id, ulid()), null, {});
   if (!charge.ok) {
     if (charge.code === "spend_cap_exceeded") {
       if (charge.cap === "account_paused") throw new ApiError("topic_paused", "account is paused");
@@ -1058,7 +1043,7 @@ app.get("/file/:id/:name?", async (c) => {
   if (w) {
     const thumb = await thumbnail(c.env, row.id, row.type, w, async () => {
       const price = actionPriceMicros(PRICES, "chat_thumbnail", dlTier);
-      const ref = `thumb:${row.id}:${w}:${ulid()}`;
+      const ref = ledgerRef("thumb", row.id, String(w), ulid());
       const acct = accountStub(c.env, row.owner_account_id);
       const r = await acct.reserve(price, ref, null, {}, null, "sku=chat_thumbnail");
       if (!r.ok) {

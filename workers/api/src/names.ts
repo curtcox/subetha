@@ -18,6 +18,7 @@ import { RESERVED_NAMES } from "./reserved-names.ts";
 import { deleteTopic } from "./topic-admin.ts";
 import type { Env, Principal, TopicMeta } from "./types.ts";
 import type { C, PrincipalFn, Vars } from "./chat/routes.ts";
+import { ledgerRef } from "./ledger-refs.ts";
 
 const PRICES = prices as unknown as PriceTable;
 /** subetha.us keeps this part of a resale. */
@@ -140,7 +141,7 @@ async function buy(env: Env, p: Principal, account: string, name: string, max: n
       price = await firstPrice(env, name, account);
     }
     if (price > max) throw new ApiError("conflict", "the price is above max_price_usd_micros", { price_usd_micros: price });
-    ref = `topic_name:${name}:${ulid()}`;
+    ref = ledgerRef("topic_name", name, ulid());
     // Only one buyer gets the lock; a resale also needs the same seller and price as just read.
     const lock = row
       ? await env.DB.prepare("UPDATE topic_names SET buyer = ?, purchase_ref = ?, purchase_micros = ?, seller = owner_account_id, purchase_at = ? WHERE name = ? AND purchase_ref IS NULL AND owner_account_id = ? AND ask_micros = ?")
