@@ -72,11 +72,6 @@ describe("Worker literals", () => {
   });
 
   it("uses declared constants for protocol limits and price defaults", () => {
-    // Remove these two existing expressions when ^chat-hook-byte-limit lands.
-    const grandfathered = new Set([
-      "control.ts: message: e.text!.slice(0, 4096)",
-      "control.ts: message: text.slice(0, 4096)",
-    ]);
     const failures: string[] = [];
     for (const entry of readdirSync(worker, { recursive: true, withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".ts") || entry.name.endsWith(".d.ts")) continue;
@@ -84,11 +79,9 @@ describe("Worker literals", () => {
       const path = relative(worker, file);
       if (path.startsWith("vendor/")) continue;
       for (const { expression, line, constant } of repeatedLimits(path, readFileSync(file, "utf8"))) {
-        if (grandfathered.delete(`${path}: ${expression}`)) continue;
-        failures.push(`${path}:${line}: use ${constant}`);
+        failures.push(`${path}:${line}: use ${constant} in ${expression}`);
       }
     }
     expect(failures.sort()).toEqual([]);
-    expect([...grandfathered]).toEqual([]);
   });
 });

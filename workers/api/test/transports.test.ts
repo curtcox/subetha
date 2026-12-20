@@ -1,10 +1,11 @@
-import { createExecutionContext, createMessageBatch, env, getQueueResult, SELF } from "cloudflare:test";
+import { createExecutionContext, createMessageBatch, env, getQueueResult, SELF, waitOnExecutionContext } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index.ts";
 import { processJob } from "../src/delivery/consumer.ts";
 import { checkTwilioPrices, CIRCUIT_KEY, providerCeilingUsd } from "../src/cron.ts";
 import type { PriceTable } from "@subetha/pricing";
 import PRICES from "@subetha/pricing/prices.json";
+import { MAX_MESSAGE_BYTES } from "@subetha/sdk/protocol";
 import { signWebhook } from "../src/delivery/webhook.ts";
 import { smsSegments, twilioSignature, verifyTwilioSignature, voiceTwiml } from "../src/delivery/twilio.ts";
 import { verifySlackSignature } from "../src/delivery/slack.ts";
@@ -175,6 +176,34 @@ describe("inbound hooks", () => {
     const r = await SELF.fetch(`${BASE}/v1/hooks/slack/events`, { method: "POST", body, headers: { "x-slack-request-timestamp": ts, "x-slack-signature": sig } });
     expect(await r.json()).toEqual({ challenge: "abc" });
     expect((await SELF.fetch(`${BASE}/v1/hooks/slack/events`, { method: "POST", body, headers: { "x-slack-request-timestamp": ts, "x-slack-signature": "v0=00" } })).status).toBe(401);
+  });
+
+  it("keeps an inbound Slack message within the UTF-8 byte limit", async () => {
+    const a = await bootstrap("slackin", 1);
+    const topic = "@slackin/inbox";
+    expect((await publish(topic, "init", auth(a.token))).status).toBe(200);
+    const team = "T1234567";
+    const channel = "C1234567";
+    await E.DB.prepare("INSERT INTO slack_bindings (team_id, channel, topic, account_id, created_at) VALUES (?, ?, ?, ?, ?)")
+      .bind(team, channel, topic, a.account_id, Date.now()).run();
+
+    const prefix = "s" + "🙂".repeat(Math.floor((MAX_MESSAGE_BYTES - 1) / 4));
+    const body = JSON.stringify({
+      type: "event_callback", team_id: team, event_id: "Ev1234567",
+      event: { type: "message", channel, user: "U1234567", text: prefix + "🙂after the limit" },
+    });
+    const ts = String(Math.floor(Date.now() / 1000));
+    const sig = `v0=${await hmacSha256Hex("slack-secret", `v0:${ts}:${body}`)}`;
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(new Request(`${BASE}/v1/hooks/slack/events`, {
+      method: "POST", body, headers: { "x-slack-request-timestamp": ts, "x-slack-signature": sig },
+    }), E, ctx);
+    expect(response.status).toBe(200);
+    await waitOnExecutionContext(ctx);
+
+    const poll = await SELF.fetch(`${BASE}/${topic}/json?poll=1`, { headers: auth(a.token) });
+    const messages = (await poll.text()).trim().split("\n").map((line) => JSON.parse(line));
+    expect(messages).toContainEqual(expect.objectContaining({ message: prefix, tags: ["slack"], slack_user: "U1234567" }));
   });
 
   it("rejects Twilio hooks without a valid signature", async () => {

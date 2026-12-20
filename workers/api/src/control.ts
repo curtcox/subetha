@@ -801,12 +801,13 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     const evt = JSON.parse(raw) as { type: string; challenge?: string; team_id?: string; event_id?: string; event?: { type: string; subtype?: string; bot_id?: string; channel?: string; text?: string; user?: string } };
     if (evt.type === "url_verification") return c.json({ challenge: evt.challenge });
     const e = evt.event;
-    if (evt.type !== "event_callback" || !e || e.type !== "message" || e.subtype || e.bot_id || !e.text) return c.json({ ok: true });
+    const text = e?.text;
+    if (evt.type !== "event_callback" || !e || e.type !== "message" || e.subtype || e.bot_id || !text) return c.json({ ok: true });
     const binding = await c.env.DB.prepare("SELECT topic, account_id FROM slack_bindings WHERE team_id = ? AND channel = ?").bind(evt.team_id ?? "", e.channel ?? "").first<{ topic: string; account_id: string }>();
     if (!binding) return c.json({ ok: true });
     c.executionCtx.waitUntil((async () => {
       const r = await topicStub(c.env, binding.topic).publish({
-        envelope: { topic: binding.topic, message: e.text!.slice(0, 4096), tags: ["slack"], slack_user: e.user } as never,
+        envelope: { topic: binding.topic, message: truncateUtf8(text, MAX_MESSAGE_BYTES), tags: ["slack"], slack_user: e.user } as never,
         caller: { accountId: binding.account_id, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null },
         autoCreateOwner: null, idempotencyKey: `slack:${evt.event_id}`, bodyHash: evt.event_id ?? "", dryRun: false,
         // Don't echo the message back into the channel it came from.
@@ -817,7 +818,6 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     return c.json({ ok: true });
   });
 
-  // ---------------- Telegram inbound webhook ----------------
   app.post("/v1/hooks/telegram", async (c) => {
     if (!verifyTelegramSecret(c.env.TELEGRAM_WEBHOOK_SECRET, c.req.header("x-telegram-bot-api-secret-token") ?? null)) {
       throw new ApiError("unauthorized", "bad Telegram webhook secret");
@@ -860,7 +860,7 @@ export function registerControlRoutes(app: App, principal: PrincipalFn) {
     const r = await topicStub(c.env, cfg.inbound_topic).publish({
       envelope: {
         topic: cfg.inbound_topic,
-        message: text.slice(0, 4096),
+        message: truncateUtf8(text, MAX_MESSAGE_BYTES),
         tags: ["telegram"],
         telegram_from: msg?.from?.username ? `@${msg.from.username}` : chatId,
       } as never,

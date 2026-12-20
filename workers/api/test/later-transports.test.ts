@@ -1,5 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MAX_MESSAGE_BYTES } from "@subetha/sdk/protocol";
 import { processJob } from "../src/delivery/consumer.ts";
 import { signWebhook } from "../src/delivery/webhook.ts";
 import { discordPayload, discordUrlProblem, maskDiscordUrl } from "../src/delivery/discord.ts";
@@ -211,17 +212,18 @@ describe("Telegram transport and inbound webhook", () => {
 
       // Inbound message publishes to inbound_topic and bills inbound_telegram
       const balBefore = await balance(a.token);
+      const prefix = "t" + "🙂".repeat(Math.floor((MAX_MESSAGE_BYTES - 1) / 4));
       const inRes = await SELF.fetch(`${BASE}/v1/hooks/telegram`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "tg-secret-xyz" },
-        body: JSON.stringify({ update_id: 4, message: { message_id: 4, chat: { id: -1009876543210 }, from: { username: "curt" }, text: "from telegram" } }),
+        body: JSON.stringify({ update_id: 4, message: { message_id: 4, chat: { id: -1009876543210 }, from: { username: "curt" }, text: prefix + "🙂after the limit" } }),
       });
       expect(inRes.status).toBe(200);
       expect(await balance(a.token)).toBeLessThan(balBefore);
 
       const poll = await SELF.fetch(`${BASE}/@tguser/inbox/json?poll=1`, { headers: auth(a.token) });
       const lines = (await poll.text()).trim().split("\n").map((l) => JSON.parse(l) as { message?: string; telegram_from?: string; tags?: string[] });
-      expect(lines.some((m) => m.message === "from telegram" && m.telegram_from === "@curt" && m.tags?.includes("telegram"))).toBe(true);
+      expect(lines).toContainEqual(expect.objectContaining({ message: prefix, telegram_from: "@curt", tags: ["telegram"] }));
     } finally {
       E.TELEGRAM_WEBHOOK_SECRET = origSecret;
       E.TELEGRAM_BOT_TOKEN = origBot;

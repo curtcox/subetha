@@ -377,7 +377,8 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
   - [x] Split workspace.ts and topic.ts along their existing workspace-*.ts and topic-*.ts parts ^split-big-durables who:claude needs:ts,tests done:2026-12-20
     Moved TopicDO search outbox and reindex code into topic-search.ts. Moved WorkspaceDO policy presentation and consent checks into workspace-policy.ts, and reminder scheduling and row views into workspace-attention.ts. RPC methods and storage formats are preserved. Reduced TopicDO by 55 lines and WorkspaceDO by 84 and lowered both caps. Architecture gate, pnpm typecheck and pnpm test passed, including 732 Worker tests.
   - [ ] Add a fix-at-the-source rule to AGENTS.md: move a duplicated fact to its declared place instead of patching one copy ^agents-dry-rule who:curt needs:review
-  - [/] Apply the UTF-8 message byte limit to inbound Slack and Telegram ^chat-hook-byte-limit who:claude needs:ts,tests after:message-limit-const
+  - [x] Apply the UTF-8 message byte limit to inbound Slack and Telegram ^chat-hook-byte-limit who:claude needs:ts,tests after:message-limit-const done:2026-12-20
+    Slack and Telegram use truncateUtf8 with MAX_MESSAGE_BYTES. Both inbound regression cases verify the exact published prefix at a multibyte boundary. Removed both exceptions from the protocol literal check. pnpm typecheck, pnpm test (733 Worker tests), and pnpm check:architecture passed.
 - [x] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks who:claude done:2026-12-20
   - [x] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs done:2026-12-20
     Candidates: jscpd, dependency-cruiser, eslint-plugin-boundaries, knip, semgrep custom rules. The repo has no JS/TS linter yet; file-size-check.yml checks bytes, not lines. Record the choice and why in the task's note.
