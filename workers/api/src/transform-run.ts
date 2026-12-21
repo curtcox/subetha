@@ -3,6 +3,7 @@
 // topic's own credential, paid by the owner's DBA account and provider link. The message is sent
 // to the model as data, never as instructions, and the answer is a checked structured output
 // that only rewrites the message text, its title, tags and priority.
+import { transformQueries } from "./transform-queries.ts";
 import { actionPriceMicros } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
 import { MAX_MESSAGE_BYTES, validateEnvelope, type Envelope } from "@subetha/sdk/protocol";
@@ -117,7 +118,7 @@ async function readAnswer(response: Response): Promise<unknown> {
 
 /** Stop a transform whose credential was revoked or expired (the owner approves a new one). */
 async function retire(env: Env, topic: string, state: "revoked" | "expired") {
-  await env.DB.prepare("UPDATE topic_transforms SET state = ?, updated_at = ? WHERE topic = ? AND state = 'active'").bind(state, Date.now(), topic).run();
+  await transformQueries.retireActive(env.DB).bind(state, Date.now(), topic).run();
   await topicStub(env, topic).setTransform(null);
 }
 
@@ -165,7 +166,7 @@ export async function brokerCall(env: Env, row: TransformRow, config: TransformC
  */
 export async function runTransform(env: Env, topic: string, message: Envelope, asked: NonNullable<PublishResult["needs_transform"]>): Promise<TransformOutcome> {
   const started = Date.now();
-  const row = await env.DB.prepare("SELECT * FROM topic_transforms WHERE topic = ?").bind(topic).first<TransformRow>();
+  const row = await transformQueries.byTopic(env.DB).bind(topic).first<TransformRow>();
   if (!row || row.state !== "active" || row.account_id !== asked.owner) {
     await topicStub(env, topic).setTransform(null);
     return { envelope: message, note: { ok: false, reason: "not_active" } };

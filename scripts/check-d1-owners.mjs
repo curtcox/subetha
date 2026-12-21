@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 import ts from "typescript";
 
 const root = "workers/api/src";
-const owners = { accounts: "accounts.ts", dba_links: "dba-links.ts", devices: "device-queries.ts", endpoints: "endpoint-queries.ts", subscriptions: "endpoint-queries.ts", tokens: "token-queries.ts", topics: "topic-queries.ts" };
+const owners = { accounts: "accounts.ts", dba_links: "dba-links.ts", devices: "device-queries.ts", endpoints: "endpoint-queries.ts", subscriptions: "endpoint-queries.ts", tokens: "token-queries.ts", topics: "topic-queries.ts", topic_transforms: "transform-queries.ts" };
 const queryTables = new RegExp(`\\b(?:FROM|JOIN|UPDATE(?:\\s+OR\\s+\\w+)?|INTO)\\s+(?:main\\.)?["\`\\[]?(${Object.keys(owners).join("|")})\\b`, "gi");
 const errors = [];
 

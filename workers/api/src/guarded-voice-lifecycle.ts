@@ -1,4 +1,5 @@
 // Guarded-voice session lifecycle: cost-hold settlement, finalization, limits, connect, hold and screening.
+import { transformQueries } from "./transform-queries.ts";
 import { ulid } from "@subetha/sdk/protocol";
 import { audit } from "./accounts.ts";
 import { dbaIssuer } from "./dba.ts";
@@ -292,7 +293,7 @@ export async function runDbaScreeningSnippet(env: Env, session: GuardedVoiceSess
   // Prefer the topic's active moderation transform credential if configured; otherwise fall back to the session's DBA credential.
   let secret: { private_jwk: JsonWebKey; credential?: string } | null = null;
   if (session.topic) {
-    const xf = await env.DB.prepare("SELECT * FROM topic_transforms WHERE topic = ? AND state = 'active'").bind(session.topic).first<TransformRow>();
+    const xf = await transformQueries.activeByTopic(env.DB).bind(session.topic).first<TransformRow>();
     if (xf) {
       try { secret = await unseal(env, session.topic, xf.sealed); } catch { secret = null; }
     }

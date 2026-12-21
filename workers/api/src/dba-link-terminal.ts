@@ -1,5 +1,6 @@
 // DBA account linking routes (console OIDC, terminal OIDC polling, and DBA device-credential
 // linking with `subetha:account:link`, ^dba-link-terminal).
+import { transformQueries } from "./transform-queries.ts";
 import type { Hono } from "hono";
 import { base64urlEncode } from "@subetha/sdk/protocol";
 import { audit, createAccount, getAccount, handleAvailable, validateHandle } from "./accounts.ts";
@@ -33,7 +34,7 @@ async function revokeUnlinkedDbaAuthority(env: Env, accountId: string, oldDbaAcc
   const [topics, dbaDevices, transforms, asMeRows] = await Promise.all([
     topicQueries.namesByOwner(env.DB).bind(accountId).all<{ name: string }>(),
     deviceQueries.activeDbaIdsForAccount(env.DB).bind(accountId).all<{ id: string }>(),
-    env.DB.prepare("SELECT topic FROM topic_transforms WHERE account_id = ? AND dba_account = ? AND state = 'active'").bind(accountId, oldDbaAccount).all<{ topic: string }>(),
+    transformQueries.activeTopicsForDbaAccount(env.DB).bind(accountId, oldDbaAccount).all<{ topic: string }>(),
     env.DB.prepare("SELECT endpoint_id FROM endpoint_credentials WHERE account_id = ? AND dba_account = ? AND state = 'active'").bind(accountId, oldDbaAccount).all<{ endpoint_id: string }>(),
   ]);
   for (const t of topics.results) {
@@ -43,7 +44,7 @@ async function revokeUnlinkedDbaAuthority(env: Env, accountId: string, oldDbaAcc
   }
   const now = Date.now();
   for (const tr of transforms.results) {
-    await env.DB.prepare("UPDATE topic_transforms SET state = 'revoked', last_error = 'devicebasedauth.org account unlinked', updated_at = ? WHERE topic = ? AND dba_account = ?").bind(now, tr.topic, oldDbaAccount).run();
+    await transformQueries.revokeForUnlinkedDba(env.DB).bind(now, tr.topic, oldDbaAccount).run();
     await topicStub(env, tr.topic).setTransform(null);
   }
   for (const ep of asMeRows.results) {

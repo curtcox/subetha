@@ -467,7 +467,8 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     Shared tokenizeSearchQuery from @subetha/sdk/chat with apps/chat/src/search-filters.ts, extracted pricing/src/invoice-io.ts for books-cli and reconcile-cli, and extended scripts/check-source-clones.mjs to scan all 10 TS/TSX workspace src/ trees (313 files, 0 clones). Verified: pnpm check:architecture, pnpm typecheck, pnpm test.
   - [x] Clear unused exports across the remaining TS workspaces and extend check:exports (Knip) beyond @subetha/api ^knip-all-workspaces needs:ts who:claude done:2026-12-21
     Un-exported 28 module-internal symbols, removed two dead functions (apps/chat reactionCode and removeCustomEmoji), and extended knip.json and check:exports across all 10 TS workspaces with zero issues and zero suppressions. Verified: pnpm check:architecture, pnpm typecheck, pnpm test.
-  - [/] Give the topic_transforms D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-topic-transforms needs:ts,tests who:claude
+  - [x] Give the topic_transforms D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-topic-transforms needs:ts,tests who:claude done:2026-12-21
+    All 18 topic_transforms statements (6 files) moved verbatim into workers/api/src/transform-queries.ts; callers keep their binds; check-d1-owners.mjs enforces it (probe rejected). Verified: pnpm check:architecture, pnpm typecheck, pnpm test (756 Worker tests).
   - [ ] Give the files D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-files needs:ts,tests
   - [ ] Give the chat_members D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-chat-members needs:ts,tests
 - [x] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks who:claude done:2026-12-20

@@ -16,6 +16,7 @@
 // moderation in devicebasedauth.org's own OpenAI organization (DBA OA8,
 // POST /api/v1/openai/moderations) and refuses what it flags; its credential names only that model
 // and pays DBA's fee from the owner's balance (limits.payers ["balance"]), not a provider link.
+import { transformQueries } from "./transform-queries.ts";
 import type { Hono } from "hono";
 import { actionPriceMicros } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
@@ -141,13 +142,13 @@ async function ownedTopic(env: Env, account: string, topic: string | undefined):
   return topic;
 }
 
-const getRow = (env: Env, topic: string) => env.DB.prepare("SELECT * FROM topic_transforms WHERE topic = ?").bind(topic).first<TransformRow>();
+const getRow = (env: Env, topic: string) => transformQueries.byTopic(env.DB).bind(topic).first<TransformRow>();
 
 /** Stop a topic's transform and revoke its credential (also when the topic is deleted). */
 export async function dropTransform(env: Env, topic: string, wait: (p: Promise<unknown>) => void = () => {}): Promise<boolean> {
   const row = await getRow(env, topic);
   if (!row) return false;
-  await env.DB.prepare("DELETE FROM topic_transforms WHERE topic = ?").bind(topic).run();
+  await transformQueries.deleteByTopic(env.DB).bind(topic).run();
   await topicStub(env, topic).setTransform(null);
   if (row.cid) wait(unseal(env, topic, row.sealed).then((s) => revokeCredential(env, s)).catch(() => false));
   return true;
@@ -157,7 +158,7 @@ async function activate(env: Env, row: TransformRow, credential: string, payload
   const secret = await unseal(env, row.topic, row.sealed);
   const sealed = await seal(env, row.topic, { private_jwk: secret.private_jwk, credential });
   const s = payload.status.status_list;
-  await env.DB.prepare("UPDATE topic_transforms SET state = 'active', sealed = ?, enrollment_id = NULL, approval_url = NULL, enrollment_expires = NULL, cid = ?, exp = ?, status_uri = ?, status_idx = ?, last_error = NULL, updated_at = ? WHERE topic = ?")
+  await transformQueries.activate(env.DB)
     .bind(sealed, payload.cid, payload.exp, s.uri, s.idx, Date.now(), row.topic).run();
   await topicStub(env, row.topic).setTransform(summaryOf(config));
 }
@@ -176,7 +177,7 @@ export function registerTransformRoutes(app: Hono<Vars>, principal: PrincipalFn)
     const cost = await chargeSetup(c.env, p, id, ledgerRef("xfs", topic, now, crypto.randomUUID()));
     // Settings that do not change what the credential allows apply at once.
     if (existing?.state === "active" && existing.dba_account === link.dba_account && sameAccess(JSON.parse(existing.config) as TransformConfig, config)) {
-      await c.env.DB.prepare("UPDATE topic_transforms SET config = ?, updated_at = ? WHERE topic = ?").bind(JSON.stringify(config), now, topic).run();
+      await transformQueries.setConfig(c.env.DB).bind(JSON.stringify(config), now, topic).run();
       await topicStub(c.env, topic).setTransform(summaryOf(config));
       await audit(c.env, id, actorOf(p), "transform.update", { topic, kind: config.kind, model: config.model });
       return c.json({ ...transformView((await getRow(c.env, topic))!), cost_microdollars: cost });
@@ -186,8 +187,7 @@ export function registerTransformRoutes(app: Hono<Vars>, principal: PrincipalFn)
     const enrollment = await startEnrollment(c.env, await enrollmentRequest(secret, access, link.dba_account, topic));
     // The old credential (if any) stops now; a new one needs the owner's approval.
     if (existing) await dropTransform(c.env, topic, (w) => c.executionCtx.waitUntil(w));
-    await c.env.DB.prepare(`INSERT INTO topic_transforms (topic, account_id, dba_account, state, config, jkt, sealed, enrollment_id, approval_url, enrollment_expires, created_at, updated_at)
-      VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`)
+    await transformQueries.insertPending(c.env.DB)
       .bind(topic, id, link.dba_account, JSON.stringify(config), jkt, await seal(c.env, topic, { ...secret, poll_url: enrollment.poll_url }), enrollment.id, enrollment.approval_url, enrollment.expires_at, now, now).run();
     await audit(c.env, id, actorOf(p), "transform.request", { topic, kind: config.kind, provider: config.provider, model: config.model, budget_usd_per_month: config.budget_usd_per_month });
     return c.json({ ...transformView((await getRow(c.env, topic))!), cost_microdollars: cost, next: "Approve on devicebasedauth.org (approval_url), then POST /v1/transforms/finish?topic=…" }, 202);
@@ -205,7 +205,7 @@ export function registerTransformRoutes(app: Hono<Vars>, principal: PrincipalFn)
     const polled = await pollEnrollment(c.env, secret.poll_url!);
     if (polled.status === "pending") return c.json({ ...transformView(row), cost_microdollars: cost });
     if (polled.status !== "approved") {
-      await c.env.DB.prepare("UPDATE topic_transforms SET state = ?, updated_at = ? WHERE topic = ?").bind(polled.status, Date.now(), topic).run();
+      await transformQueries.setState(c.env.DB).bind(polled.status, Date.now(), topic).run();
       return c.json({ ...transformView((await getRow(c.env, topic))!), cost_microdollars: cost });
     }
     const config = JSON.parse(row.config) as TransformConfig;
@@ -223,7 +223,7 @@ export function registerTransformRoutes(app: Hono<Vars>, principal: PrincipalFn)
       if (!row) throw new ApiError("not_found", "this topic has no transform");
       return c.json(transformView(row));
     }
-    const { results } = await c.env.DB.prepare("SELECT * FROM topic_transforms WHERE account_id = ? ORDER BY topic").bind(id).all<TransformRow>();
+    const { results } = await transformQueries.listForAccount(c.env.DB).bind(id).all<TransformRow>();
     return c.json({ transforms: results.map(transformView) });
   });
 
@@ -242,10 +242,10 @@ export function registerTransformRoutes(app: Hono<Vars>, principal: PrincipalFn)
  * stop transforms whose credential ended or was refused renewal; the owner approves again.
  */
 export async function renewTransforms(env: Env, now = Date.now(), limit = 50): Promise<{ renewed: number; stopped: number }> {
-  const { results } = await env.DB.prepare("SELECT * FROM topic_transforms WHERE state = 'active' AND exp < ? ORDER BY exp LIMIT ?").bind(Math.floor(now / 1000) + RENEW_WITHIN_S, limit).all<TransformRow>();
+  const { results } = await transformQueries.dueForRenewal(env.DB).bind(Math.floor(now / 1000) + RENEW_WITHIN_S, limit).all<TransformRow>();
   let renewed = 0; let stopped = 0;
   const stop = async (row: TransformRow, state: string, error: string) => {
-    await env.DB.prepare("UPDATE topic_transforms SET state = ?, last_error = ?, updated_at = ? WHERE topic = ?").bind(state, error, now, row.topic).run();
+    await transformQueries.stop(env.DB).bind(state, error, now, row.topic).run();
     await topicStub(env, row.topic).setTransform(null);
     stopped++;
   };
@@ -253,11 +253,11 @@ export async function renewTransforms(env: Env, now = Date.now(), limit = 50): P
     if (row.exp !== null && row.exp * 1000 <= now) { await stop(row, "expired", "the credential ended before it could be renewed"); continue; }
     const price = actionPriceMicros(PRICES, "transform_setup", await accountTier(env, row.account_id));
     const paid = await accountStub(env, row.account_id).charge(price, ledgerRef("xfr", row.topic, row.exp), null, {}, true);
-    if (!paid.ok) { await env.DB.prepare("UPDATE topic_transforms SET last_error = ?, updated_at = ? WHERE topic = ?").bind("renewal waits for funds", now, row.topic).run(); continue; }
+    if (!paid.ok) { await transformQueries.setLastError(env.DB).bind("renewal waits for funds", now, row.topic).run(); continue; }
     const secret = await unseal(env, row.topic, row.sealed);
     const result = await renewCredential(env, secret, row.cid!);
     if (result.status === "refused") { await stop(row, "needs_approval", "devicebasedauth.org refused the renewal; set the transform up again"); continue; }
-    if (result.status !== "renewed") { await env.DB.prepare("UPDATE topic_transforms SET last_error = ?, updated_at = ? WHERE topic = ?").bind("renewal failed; retrying tomorrow", now, row.topic).run(); continue; }
+    if (result.status !== "renewed") { await transformQueries.setLastError(env.DB).bind("renewal failed; retrying tomorrow", now, row.topic).run(); continue; }
     try {
       const config = JSON.parse(row.config) as TransformConfig;
       const payload = await verifyCredential(env, result.credential, { jkt: row.jkt, dbaAccount: row.dba_account, access: accessOf(config) }, { cid: row.cid!, exp: row.exp! });

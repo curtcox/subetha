@@ -1,5 +1,6 @@
 // Self-serve whole-account data export (GET /v1/export; PRINCIPLES.md §3.1.1, §10.4).
 // Always free (no metering), admin-only, and redacts all write-only secrets and password/token hashes.
+import { transformQueries } from "./transform-queries.ts";
 import { dbaLinkQueries } from "./dba-links.ts";
 import { deviceQueries } from "./device-queries.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
@@ -60,7 +61,7 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
       endpointQueries.exportSubscriptions(db).bind(id).all(),
       tokenQueries.listForAccount(db).bind(id).all(),
       db.prepare("SELECT topic, kid, device_id, wrapped, created_at FROM topic_keys WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),
-      db.prepare("SELECT topic, dba_account, state, config, jkt, cid, exp, last_error, created_at, updated_at FROM topic_transforms WHERE account_id = ? ORDER BY topic").bind(id).all(),
+      transformQueries.exportForAccount(db).bind(id).all(),
       db.prepare("SELECT id, provider, topic, name, created_at, last_delivery_at FROM ingest_sources WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),
       db.prepare("SELECT id, kind, name, is_default, created_at FROM push_credentials WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),
       db.prepare("SELECT endpoint_id, dba_account, state, access, jkt, cid, exp, last_error, created_at, updated_at FROM endpoint_credentials WHERE account_id = ? ORDER BY endpoint_id").bind(id).all(),

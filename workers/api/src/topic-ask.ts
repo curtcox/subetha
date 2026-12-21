@@ -7,6 +7,7 @@
 // answer is a checked structured output that cites message ids from the data it was given.
 //
 //   POST /v1/ask?topic=…   { question, since? }  →  { answer, message_ids, messages_used, … }
+import { transformQueries } from "./transform-queries.ts";
 import type { Hono } from "hono";
 import { actionPriceMicros } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
@@ -93,7 +94,7 @@ export function registerAskRoute(app: Hono<Vars>, principal: PrincipalFn) {
     if (!question || question.length > MAX_QUESTION) throw new ApiError("bad_request", `question must be 1–${MAX_QUESTION} characters`);
     if (body.since !== undefined && typeof body.since !== "string") throw new ApiError("bad_request", "since is a message id, a unix time, a duration like 1h, or all");
 
-    const row = await c.env.DB.prepare("SELECT * FROM topic_transforms WHERE topic = ?").bind(topic).first<TransformRow>();
+    const row = await transformQueries.byTopic(c.env.DB).bind(topic).first<TransformRow>();
     const config = row ? JSON.parse(row.config) as TransformConfig : null;
     if (!row || !config?.ask) throw new ApiError("not_found", "this topic does not answer questions (its owner turns it on with ask in PUT /v1/transforms)");
     const caller = callerOf(p);
