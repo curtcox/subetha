@@ -16,6 +16,7 @@ import { COVERED_REQUEST_HEADERS } from "@subetha/sdk/protocol";
 import { PRICES } from "./price-table.ts";
 import { createAccount, validateHandle } from "./accounts.ts";
 import { authenticate, newTokenSecret } from "./auth.ts";
+import { tokenQueries } from "./token-queries.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError, reviveError } from "./errors.ts";
 import "./clerk.ts";
@@ -279,7 +280,7 @@ app.post("/v1/dev/bootstrap", async (c) => {
     if (!payer || !(await devFund(c.env, payer, Math.round(body.credit_usd * 100) * 10_000, `bootstrap-${acct.id}`))) throw new ApiError("provider_unavailable", "the local tally did not take the starting credit");
   }
   const t = await newTokenSecret();
-  await c.env.DB.prepare("INSERT INTO tokens (id, account_id, secret_hash, name, scopes, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(t.id, acct.id, t.hash, "dev", JSON.stringify(["admin"]), Date.now()).run();
+  await tokenQueries.insertBootstrap(c.env.DB).bind(t.id, acct.id, t.hash, "dev", JSON.stringify(["admin"]), Date.now()).run();
   return c.json({ account_id: acct.id, handle: acct.handle, token: t.token }, 201);
 });
 

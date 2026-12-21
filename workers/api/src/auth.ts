@@ -11,6 +11,7 @@ import { authenticateConnector } from "./connector.ts";
 import { randomBase32, sha256Hex, timingSafeEqual } from "./crypto.ts";
 import { ApiError } from "./errors.ts";
 import { ipAllowed } from "./ip.ts";
+import { tokenQueries } from "./token-queries.ts";
 import type { Caller, Env, Principal } from "./types.ts";
 
 export const TOKEN_RE = /^se_([a-z2-7]{16})_([a-z2-7]{32})$/;
@@ -69,7 +70,7 @@ async function loadToken(env: Env, id: string): Promise<TokenRow | null> {
   const cacheKey = `tok:${id}`;
   const cached = await env.CACHE.get<TokenRow>(cacheKey, "json");
   if (cached) return cached;
-  const row = await env.DB.prepare("SELECT * FROM tokens WHERE id = ?").bind(id).first<TokenRow>();
+  const row = await tokenQueries.byId(env.DB).bind(id).first<TokenRow>();
   if (row) await env.CACHE.put(cacheKey, JSON.stringify(row), { expirationTtl: 60 });
   return row;
 }

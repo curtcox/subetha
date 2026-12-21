@@ -7,6 +7,7 @@
 import type { Hono } from "hono";
 import type { Env } from "./types.ts";
 import { TOKEN_RE, invalidateToken } from "./auth.ts";
+import { tokenQueries } from "./token-queries.ts";
 import { sha256Hex, timingSafeEqual } from "./crypto.ts";
 import { dbaLeakedKeys } from "./dba.ts";
 import { stageSiteEvent } from "./site-event-producer.ts";
@@ -17,10 +18,10 @@ type Label = "true_positive" | "false_positive";
 async function judge(env: Env, entry: LeakedKey): Promise<Label> {
   const m = TOKEN_RE.exec(entry.token);
   if (!m) return "false_positive";
-  const row = await env.DB.prepare("SELECT id, account_id, secret_hash, revoked_at FROM tokens WHERE id = ?").bind(m[1]).first<{ id: string; account_id: string; secret_hash: string; revoked_at: number | null }>();
+  const row = await tokenQueries.leakedLookupById(env.DB).bind(m[1]).first<{ id: string; account_id: string; secret_hash: string; revoked_at: number | null }>();
   if (!row || !timingSafeEqual(row.secret_hash, await sha256Hex(m[2]!))) return "false_positive";
   if (row.revoked_at) return "true_positive";
-  const changed = await env.DB.prepare("UPDATE tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").bind(Date.now(), row.id).run();
+  const changed = await tokenQueries.revokeById(env.DB).bind(Date.now(), row.id).run();
   await invalidateToken(env, row.id);
   if (changed.meta.changes > 0) {
     const url = typeof entry.url === "string" && entry.url.startsWith("https://github.com/") ? entry.url.slice(0, 300) : undefined;

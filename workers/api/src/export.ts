@@ -4,6 +4,7 @@ import { dbaLinkQueries } from "./dba-links.ts";
 import { deviceQueries } from "./device-queries.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import { topicQueries } from "./topic-queries.ts";
+import { tokenQueries } from "./token-queries.ts";
 import type { Context, Hono } from "hono";
 import type { Envelope } from "@subetha/sdk/protocol";
 import { audit, getAccount } from "./accounts.ts";
@@ -57,7 +58,7 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
       deviceQueries.exportForAccount(db).bind(id).all(),
       endpointQueries.exportEndpoints(db).bind(id).all<{ id: string; kind: string; address: string; config: string; verified_at: number | null; created_at: number }>(),
       endpointQueries.exportSubscriptions(db).bind(id).all(),
-      db.prepare("SELECT id, name, scopes, transports, deny_transports, daily_cap_micros, total_cap_micros, origins, ips, expires_at, created_at, revoked_at FROM tokens WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),
+      tokenQueries.listForAccount(db).bind(id).all(),
       db.prepare("SELECT topic, kid, device_id, wrapped, created_at FROM topic_keys WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),
       db.prepare("SELECT topic, dba_account, state, config, jkt, cid, exp, last_error, created_at, updated_at FROM topic_transforms WHERE account_id = ? ORDER BY topic").bind(id).all(),
       db.prepare("SELECT id, provider, topic, name, created_at, last_delivery_at FROM ingest_sources WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),

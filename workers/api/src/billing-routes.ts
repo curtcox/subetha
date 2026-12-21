@@ -1,6 +1,7 @@
 // HTTP routes for billing: checkout, and the sign-in provider's account webhook.
 import { accountQueries, audit, invalidateAccount, syncAccountPaused } from "./accounts.ts";
 import { deviceQueries } from "./device-queries.ts";
+import { tokenQueries } from "./token-queries.ts";
 import { invalidateToken, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
@@ -46,10 +47,10 @@ export function registerBillingRoutes(app: App) {
     }
 
     const now = Date.now();
-    const { results: tokRows } = await c.env.DB.prepare("SELECT id FROM tokens WHERE account_id = ? AND revoked_at IS NULL").bind(acct.id).all<{ id: string }>();
+    const { results: tokRows } = await tokenQueries.activeIdsForAccount(c.env.DB).bind(acct.id).all<{ id: string }>();
     await c.env.DB.batch([
       accountQueries.pauseAndDisableRecharge(c.env.DB).bind(acct.id),
-      c.env.DB.prepare("UPDATE tokens SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL").bind(now, acct.id),
+      tokenQueries.revokeForAccount(c.env.DB).bind(now, acct.id),
       deviceQueries.revokeForAccount(c.env.DB).bind(now, acct.id),
     ]);
     for (const r of tokRows) await invalidateToken(c.env, r.id);

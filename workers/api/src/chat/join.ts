@@ -10,6 +10,7 @@
 import type { Hono } from "hono";
 import { accountQueries, audit, createAccount, getAccount, validateHandle } from "../accounts.ts";
 import { actorOf, callerOf, newTokenSecret, requireAdmin, requireTopics } from "../auth.ts";
+import { tokenQueries } from "../token-queries.ts";
 import { accountStub, workspaceStub } from "./durable.ts";
 import type { InvitePayer, InvitePreview } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
@@ -76,8 +77,8 @@ async function joinAsNewAccount(c: C, ws: string, code: string, b: Record<string
     throw e;
   }
   const t = await newTokenSecret();
-  await c.env.DB.prepare("INSERT INTO tokens (id, account_id, secret_hash, name, scopes, expires_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)")
-    .bind(t.id, acct.id, t.hash, `Joined @${ws} by invite link`, JSON.stringify(["admin"]), Date.now()).run();
+  await tokenQueries.insertSession(c.env.DB)
+    .bind(t.id, acct.id, t.hash, `Joined @${ws} by invite link`, JSON.stringify(["admin"]), null, Date.now()).run();
   const actor = `invite:${ws}`;
   await audit(c.env, acct.id, actor, "account.create", { via: "invite", workspace: ws, handle });
   await audit(c.env, acct.id, actor, "token.create", { id: t.id, scopes: ["admin"] });

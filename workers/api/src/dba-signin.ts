@@ -8,6 +8,7 @@
 import type { Hono } from "hono";
 import { audit, createAccount } from "./accounts.ts";
 import { newTokenSecret } from "./auth.ts";
+import { tokenQueries } from "./token-queries.ts";
 import { dbaLinkQueries } from "./dba-links.ts";
 import { beginDbaOidc, dropLinkCache, finishDbaOidc, linkedAccount, readDbaOidcCallback } from "./dba.ts";
 import { accountStub } from "./durable/account.ts";
@@ -57,7 +58,7 @@ export function registerDbaSigninRoutes(app: Hono<Vars>, _principal: PrincipalFn
     }
     const t = await newTokenSecret();
     const now = Date.now();
-    await c.env.DB.prepare("INSERT INTO tokens (id, account_id, secret_hash, name, scopes, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    await tokenQueries.insertSession(c.env.DB)
       .bind(t.id, accountId, t.hash, "Console sign-in (devicebasedauth.org)", JSON.stringify(["admin"]), now + SESSION_TTL_MS, now).run();
     await audit(c.env, accountId, actor, "account.signin", { via: "devicebasedauth.org", token: t.id });
     return c.json({ token: t.token, expires_at: now + SESSION_TTL_MS, account_id: accountId, dba_account: dbaAccount, created }, 200, { "cache-control": "no-store" });

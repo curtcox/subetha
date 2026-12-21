@@ -4,13 +4,14 @@ import { actorOf, invalidateToken, isPublishableScope, newTokenSecret, requireAd
 import { parseCidr } from "./ip.ts";
 import { topicStub } from "./durable/topic.ts";
 import { topicQueries } from "./topic-queries.ts";
+import { tokenQueries } from "./token-queries.ts";
 import { ApiError } from "./errors.ts";
 import { principal, type App } from "./http.ts";
 
 export function registerTokenRoutes(app: App) {
   app.get("/v1/tokens", async (c) => {
     const id = requireAdmin(await principal(c));
-    const { results } = await c.env.DB.prepare("SELECT id, name, scopes, transports, deny_transports, daily_cap_micros, total_cap_micros, origins, ips, expires_at, created_at, revoked_at FROM tokens WHERE account_id = ? ORDER BY created_at DESC").bind(id).all();
+    const { results } = await tokenQueries.listForAccount(c.env.DB).bind(id).all();
     return c.json({ tokens: results.map((r) => ({ ...r, scopes: JSON.parse(r.scopes as string), transports: r.transports ? JSON.parse(r.transports as string) : null, deny_transports: r.deny_transports ? JSON.parse(r.deny_transports as string) : null, origins: r.origins ? JSON.parse(r.origins as string) : null, ips: r.ips ? JSON.parse(r.ips as string) : null })) });
   });
 
@@ -71,7 +72,7 @@ export function registerTokenRoutes(app: App) {
       }
     }
     const t = await newTokenSecret();
-    await c.env.DB.prepare("INSERT INTO tokens (id, account_id, secret_hash, name, scopes, transports, deny_transports, daily_cap_micros, total_cap_micros, origins, ips, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    await tokenQueries.insertFull(c.env.DB)
       .bind(t.id, id, t.hash, (body.name as string | undefined) ?? "", JSON.stringify(scopes), transports ? JSON.stringify(transports) : null, denyTransports ? JSON.stringify(denyTransports) : null, dailyCapMicros, totalCapMicros, body.origins?.length ? JSON.stringify(body.origins) : null, body.ips?.length ? JSON.stringify(body.ips.map((e) => e.trim())) : null, expiresAt, Date.now()).run();
     await audit(c.env, id, actorOf(p), "token.create", { id: t.id, scopes });
     return c.json({ id: t.id, token: t.token, scopes, note: "The token is shown once. Store it securely." }, 201);
@@ -81,7 +82,7 @@ export function registerTokenRoutes(app: App) {
     const p = await principal(c);
     const id = requireAdmin(p);
     const tokenId = c.req.param("id");
-    const r = await c.env.DB.prepare("UPDATE tokens SET revoked_at = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL").bind(Date.now(), tokenId, id).run();
+    const r = await tokenQueries.revokeOwnedById(c.env.DB).bind(Date.now(), tokenId, id).run();
     if (!r.meta.changes) throw new ApiError("not_found");
     await invalidateToken(c.env, tokenId);
     // Promptly close any live WebSocket/SSE streams opened with this token (PRINCIPLES.md §10.2).
