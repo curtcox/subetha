@@ -446,7 +446,7 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     Consolidated all Worker devices queries into workers/api/src/device-queries.ts and enforced devices ownership in scripts/check-d1-owners.mjs. Verified: pnpm check:architecture, pnpm typecheck, pnpm test (741 Worker tests).
   - [x] Give the subscriptions D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-subscriptions needs:ts,tests who:claude done:2026-12-21
     Consolidated all remaining Worker subscriptions queries into workers/api/src/endpoint-queries.ts and enforced subscriptions ownership in scripts/check-d1-owners.mjs. Verified: pnpm check:architecture, pnpm typecheck, pnpm test (741 Worker tests).
-  - [ ] Give the topics D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-topics needs:ts,tests
+  - [/] Give the topics D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-topics needs:ts,tests who:claude
   - [ ] Give the tokens D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-tokens needs:ts,tests
   - [ ] Deduplicate the two non-Worker TS clones and extend check:clones (jscpd) across all TS/TSX workspaces ^clones-all-workspaces needs:ts,tests
   - [ ] Clear unused exports across the remaining TS workspaces and extend check:exports (Knip) beyond @subetha/api ^knip-all-workspaces needs:ts
