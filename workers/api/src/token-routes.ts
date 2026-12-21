@@ -3,6 +3,7 @@ import { audit } from "./accounts.ts";
 import { actorOf, invalidateToken, isPublishableScope, newTokenSecret, requireAdmin, scopeAllows, validateScopes, validateTransports } from "./auth.ts";
 import { parseCidr } from "./ip.ts";
 import { topicStub } from "./durable/topic.ts";
+import { topicQueries } from "./topic-queries.ts";
 import { ApiError } from "./errors.ts";
 import { principal, type App } from "./http.ts";
 
@@ -84,7 +85,7 @@ export function registerTokenRoutes(app: App) {
     if (!r.meta.changes) throw new ApiError("not_found");
     await invalidateToken(c.env, tokenId);
     // Promptly close any live WebSocket/SSE streams opened with this token (PRINCIPLES.md §10.2).
-    const topics = await c.env.DB.prepare("SELECT name FROM topics WHERE owner_account_id = ?").bind(id).all<{ name: string }>();
+    const topics = await topicQueries.namesByOwner(c.env.DB).bind(id).all<{ name: string }>();
     for (const t of topics.results) await topicStub(c.env, t.name).closeToken(tokenId, 4403, "token revoked");
     await audit(c.env, id, actorOf(p), "token.revoke", { id: tokenId });
     return c.json({ revoked: true });

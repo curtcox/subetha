@@ -22,6 +22,7 @@ import type { Context, Hono } from "hono";
 import { base64urlDecode, COVERED_REQUEST_HEADERS, DEVICE_ID_RE, parseSignedHeaders, publicKeyFromDeviceId, requestSigningInputV2, utf8, type Transport } from "@subetha/sdk/protocol";
 import { audit } from "./accounts.ts";
 import { deviceQueries } from "./device-queries.ts";
+import { topicQueries } from "./topic-queries.ts";
 import { actorOf, requireAccount, requireAdmin, validateTransports } from "./auth.ts";
 import { attachedCredentialRevoked, seenLongAgo } from "./dba.ts";
 import { authenticateBridge } from "./chat/bridges.ts";
@@ -160,7 +161,7 @@ function publicDevice(d: Record<string, unknown>) {
 
 /** Close active streams when a device loses its local authority. */
 export async function closeDeviceStreams(env: Env, accountId: string, deviceId: string, reason: string) {
-  const { results } = await env.DB.prepare("SELECT name FROM topics WHERE owner_account_id = ?").bind(accountId).all<{ name: string }>();
+  const { results } = await topicQueries.namesByOwner(env.DB).bind(accountId).all<{ name: string }>();
   for (const r of results) await topicStub(env, r.name).closeDevice(deviceId, 4403, reason);
 }
 

@@ -17,6 +17,7 @@
 import { dbaLinkQueries } from "./dba-links.ts";
 import { deviceQueries } from "./device-queries.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
+import { topicQueries } from "./topic-queries.ts";
 import type { Context, Hono } from "hono";
 import { ME_PREFIX, resolveMeResource } from "@subetha/sdk/protocol";
 import { audit, getAccount } from "./accounts.ts";
@@ -427,7 +428,7 @@ export async function dropLinkCache(env: Env, dbaAccount: string) {
  */
 async function revokeUnlinkedDbaAuthority(env: Env, accountId: string, oldDbaAccount: string): Promise<void> {
   const [topics, dbaDevices, transforms, asMeRows] = await Promise.all([
-    env.DB.prepare("SELECT name FROM topics WHERE owner_account_id = ?").bind(accountId).all<{ name: string }>(),
+    topicQueries.namesByOwner(env.DB).bind(accountId).all<{ name: string }>(),
     deviceQueries.activeDbaIdsForAccount(env.DB).bind(accountId).all<{ id: string }>(),
     env.DB.prepare("SELECT topic FROM topic_transforms WHERE account_id = ? AND dba_account = ? AND state = 'active'").bind(accountId, oldDbaAccount).all<{ topic: string }>(),
     env.DB.prepare("SELECT endpoint_id FROM endpoint_credentials WHERE account_id = ? AND dba_account = ? AND state = 'active'").bind(accountId, oldDbaAccount).all<{ endpoint_id: string }>(),

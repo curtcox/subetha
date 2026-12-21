@@ -9,6 +9,7 @@ import type { Env, TopicMeta, TopicPolicy } from "./types.ts";
 import { DEAD_LETTER_REASONS } from "./model.ts";
 import { agentVia } from "./agent-traffic.ts";
 import { accountView, payerOf } from "./tally.ts";
+import { topicQueries } from "./topic-queries.ts";
 
 export interface AccountRow { id: string; handle: string | null; clerk_id: string | null; email: string | null; topups_12mo_micros: number; daily_cap_micros: number | null; monthly_cap_micros?: number | null; allow_transports?: string | null; deny_transports?: string | null; oauth_daily_cap_micros?: number | null; mcp_confirm_above_micros?: number | null; telephony_countries?: string | null; stripe_customer_id?: string | null; auto_recharge?: string | null; paused: number; created_at: number }
 
@@ -21,25 +22,25 @@ export function accountTransportsOf(acct: AccountRow | null): { allow: Transport
 
 /** Propagates the account's transport allow/deny lists to all of its topics' Durable Objects. */
 export async function syncAccountTopics(env: Env, accountId: string, allow: Transport[] | null, deny: Transport[] | null) {
-  const { results } = await env.DB.prepare("SELECT name FROM topics WHERE owner_account_id = ?").bind(accountId).all<{ name: string }>();
+  const { results } = await topicQueries.namesByOwner(env.DB).bind(accountId).all<{ name: string }>();
   for (const r of results) await topicStub(env, r.name).setAccountTransports(allow, deny);
 }
 
 /** Propagates the account's pricing tier to all of its topics' Durable Objects (PLAN §8, rule 7). */
 async function syncAccountTier(env: Env, accountId: string, tier: string) {
-  const { results } = await env.DB.prepare("SELECT name FROM topics WHERE owner_account_id = ?").bind(accountId).all<{ name: string }>();
+  const { results } = await topicQueries.namesByOwner(env.DB).bind(accountId).all<{ name: string }>();
   for (const r of results) await topicStub(env, r.name).setTier(tier);
 }
 
 /** Propagates the account kill-switch state to all of its topics' Durable Objects and closes streams / returns leases when paused. */
 export async function syncAccountPaused(env: Env, accountId: string, paused: boolean) {
-  const { results } = await env.DB.prepare("SELECT name FROM topics WHERE owner_account_id = ?").bind(accountId).all<{ name: string }>();
+  const { results } = await topicQueries.namesByOwner(env.DB).bind(accountId).all<{ name: string }>();
   for (const r of results) await topicStub(env, r.name).setAccountPaused(paused);
 }
 
 /** Flushes active credit leases on all topics owned by an account (e.g. after tightening account spend caps). */
 export async function flushAccountTopicLeases(env: Env, accountId: string) {
-  const { results } = await env.DB.prepare("SELECT name FROM topics WHERE owner_account_id = ?").bind(accountId).all<{ name: string }>();
+  const { results } = await topicQueries.namesByOwner(env.DB).bind(accountId).all<{ name: string }>();
   for (const r of results) await topicStub(env, r.name).flushLeases();
 }
 
@@ -130,7 +131,7 @@ export async function autoCreateOwnerFor(env: Env, accountId: string | null, top
 }
 
 export async function recordTopic(env: Env, meta: TopicMeta) {
-  await env.DB.prepare("INSERT INTO topics (name, owner_account_id, policy, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET policy = excluded.policy")
+  await topicQueries.upsert(env.DB)
     .bind(meta.name, meta.owner, JSON.stringify(meta.policy), meta.created_at).run();
 }
 

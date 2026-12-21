@@ -3,6 +3,7 @@
 import { dbaLinkQueries } from "./dba-links.ts";
 import { deviceQueries } from "./device-queries.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
+import { topicQueries } from "./topic-queries.ts";
 import type { Context, Hono } from "hono";
 import type { Envelope } from "@subetha/sdk/protocol";
 import { audit, getAccount } from "./accounts.ts";
@@ -52,7 +53,7 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
       balance, ledgerEntries,
     ] = await Promise.all([
       dbaLinkQueries.linkByAccountId(db).bind(id).first<{ dba_account: string; linked_at: number }>(),
-      db.prepare("SELECT name, policy, created_at FROM topics WHERE owner_account_id = ? ORDER BY name").bind(id).all<{ name: string; policy: string; created_at: number }>(),
+      topicQueries.exportForOwner(db).bind(id).all<{ name: string; policy: string; created_at: number }>(),
       deviceQueries.exportForAccount(db).bind(id).all(),
       endpointQueries.exportEndpoints(db).bind(id).all<{ id: string; kind: string; address: string; config: string; verified_at: number | null; created_at: number }>(),
       endpointQueries.exportSubscriptions(db).bind(id).all(),

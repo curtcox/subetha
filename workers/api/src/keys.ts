@@ -6,6 +6,7 @@ import { actionPriceMicros } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
 import { isTopic, isWrappedKey, ulid, type WrappedKey } from "@subetha/sdk/protocol";
 import { accountTier, audit } from "./accounts.ts";
+import { topicQueries } from "./topic-queries.ts";
 import { callerOf, requireAccount, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
@@ -57,7 +58,7 @@ export async function meterApiRequest(env: Env, accountId: string, p: Principal,
 
 async function ownedTopics(env: Env, accountId: string, topics: string[]): Promise<Set<string>> {
   if (!topics.length) return new Set();
-  const { results } = await env.DB.prepare(`SELECT name FROM topics WHERE owner_account_id = ? AND name IN (${topics.map(() => "?").join(",")})`)
+  const { results } = await topicQueries.ownedInList(env.DB, topics.length)
     .bind(accountId, ...topics).all<{ name: string }>();
   return new Set(results.map((r) => r.name));
 }
@@ -112,8 +113,8 @@ export function registerKeyRoutes(app: Hono<Vars>, principal: PrincipalFn) {
       const id = requireAdmin(p);
       await meterApiRequest(c.env, id, p, "keys:get");
       const q = topic
-        ? c.env.DB.prepare("SELECT k.wrapped, k.created_at FROM topic_keys k JOIN topics t ON t.name = k.topic WHERE t.owner_account_id = ? AND k.topic = ? ORDER BY k.created_at").bind(id, topic)
-        : c.env.DB.prepare("SELECT k.wrapped, k.created_at FROM topic_keys k JOIN topics t ON t.name = k.topic WHERE t.owner_account_id = ? ORDER BY k.created_at LIMIT 1000").bind(id);
+        ? topicQueries.wrappedKeysForTopic(c.env.DB).bind(id, topic)
+        : topicQueries.wrappedKeysForOwner(c.env.DB).bind(id);
       rows = (await q.all<{ wrapped: string; created_at: number }>()).results;
     }
     return c.json({ keys: rows.map((r) => ({ ...(JSON.parse(r.wrapped) as WrappedKey), created_at: r.created_at })) });
