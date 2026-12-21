@@ -430,7 +430,8 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     client.py 792 -> 106 (Client: init, lifecycle, _json) + _auth 44, _wire 77, _publish 220, _receive 169, _topic_keys 64, _control 188 as mixins; method bodies unchanged; 191 Python SDK and gateway tests pass
   - [x] Split sdk/js/src/client.ts (724 lines): SubEtha becomes a chain of classes by area (base, publish, receive, control plane) with the same public API ^split-js-client who:claude done:2026-12-21
     client.ts 724 -> 40 + client-base 247, client-publish 115, client-receive 165, client-control 194 as a class chain; SubEtha's public members and the index exports are unchanged (compared in the declarations); SDK build, 176 SDK tests and the full e2e suite (51 passed, 1 skipped) pass
-  - [/] Split sdk/js/src/chat-cli.ts (712 lines): a shared context plus command-group modules (workspace, messages, attention, slash commands, admin) ^split-chat-cli who:claude
+  - [x] Split sdk/js/src/chat-cli.ts (712 lines): a shared context plus command-group modules (workspace, messages, attention, slash commands, admin) ^split-chat-cli who:claude done:2026-12-21
+    chat-cli.ts 712 -> 105 (help, chatCommand) + chat-cli-shared 127, -workspace 104, -messages 142, -attention 79, -slash 60, -admin 188; case bodies unchanged; 176 SDK and 740 Worker tests (both chat-cli suites) pass
 - [x] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks who:claude done:2026-12-20
   - [x] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs done:2026-12-20
     Candidates: jscpd, dependency-cruiser, eslint-plugin-boundaries, knip, semgrep custom rules. The repo has no JS/TS linter yet; file-size-check.yml checks bytes, not lines. Record the choice and why in the task's note.

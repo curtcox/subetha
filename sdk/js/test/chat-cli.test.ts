@@ -1,7 +1,7 @@
 // `subetha chat` and ChatClient: the REST calls they make and what they print.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { main, type Config } from "../src/cli.ts";
-import { formatMessage, parseRoom, parseWhen } from "../src/chat-cli.ts";
+import { formatMessage, parseRoom, parseWhen } from "../src/chat-cli-shared.ts";
 import { ChatClient } from "../src/chat/index.ts";
 
 afterEach(() => vi.unstubAllGlobals());

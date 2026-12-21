@@ -1,5 +1,4 @@
 {
   "scripts/mcp-conformance.mjs": 700,
-  "sdk/js/src/chat-cli.ts": 712,
   "workers/api/src/durable/account.ts": 663
 }
