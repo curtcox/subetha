@@ -467,6 +467,9 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     Shared tokenizeSearchQuery from @subetha/sdk/chat with apps/chat/src/search-filters.ts, extracted pricing/src/invoice-io.ts for books-cli and reconcile-cli, and extended scripts/check-source-clones.mjs to scan all 10 TS/TSX workspace src/ trees (313 files, 0 clones). Verified: pnpm check:architecture, pnpm typecheck, pnpm test.
   - [x] Clear unused exports across the remaining TS workspaces and extend check:exports (Knip) beyond @subetha/api ^knip-all-workspaces needs:ts who:claude done:2026-12-21
     Un-exported 28 module-internal symbols, removed two dead functions (apps/chat reactionCode and removeCustomEmoji), and extended knip.json and check:exports across all 10 TS workspaces with zero issues and zero suppressions. Verified: pnpm check:architecture, pnpm typecheck, pnpm test.
+  - [/] Give the topic_transforms D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-topic-transforms needs:ts,tests who:claude
+  - [ ] Give the files D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-files needs:ts,tests
+  - [ ] Give the chat_members D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-chat-members needs:ts,tests
 - [x] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks who:claude done:2026-12-20
   - [x] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs done:2026-12-20
     Candidates: jscpd, dependency-cruiser, eslint-plugin-boundaries, knip, semgrep custom rules. The repo has no JS/TS linter yet; file-size-check.yml checks bytes, not lines. Record the choice and why in the task's note.
