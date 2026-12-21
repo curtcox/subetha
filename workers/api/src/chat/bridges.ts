@@ -22,6 +22,7 @@ import type { Hono } from "hono";
 import { chatBridgeProofMessage, chatBridgeVerificationCode, isChatBridgeHosting, type ChatBridgeHosting } from "@subetha/sdk/chat";
 import { DEVICE_ID_RE, base64urlDecode, publicKeyFromDeviceId, ulid } from "@subetha/sdk/protocol";
 import { accountQueries, audit } from "../accounts.ts";
+import { deviceQueries } from "../device-queries.ts";
 import { actorOf, isConnector, requireAccount, requireAdmin } from "../auth.ts";
 import { grantsAllow } from "../connector.ts";
 import { randomBase32, sha256Hex } from "../crypto.ts";
@@ -255,7 +256,7 @@ export function registerChatBridgeRoutes(app: Hono<Vars>, principal: PrincipalFn
     await verifyProof(workspace, link.member_handle!, device, endpoint, hosting, b.proof);
     const name = b.name === undefined || b.name === null ? "bridge" : String(b.name).replace(/[\u0000-\u001f]/g, "").trim().slice(0, 64) || "bridge";
     const now = Date.now();
-    if (await c.env.DB.prepare("SELECT 1 FROM devices WHERE id = ? AND revoked_at IS NULL").bind(device).first()) {
+    if (await deviceQueries.activeExistsById(c.env.DB).bind(device).first()) {
       throw new ApiError("conflict", "this key is enrolled as an account device: give the bridge a key of its own", { code: "bridge_already_paired" });
     }
     const taken = await c.env.DB.prepare("SELECT link_id FROM chat_bridges WHERE device = ? AND status = 'active'").bind(device).first<{ link_id: string }>();

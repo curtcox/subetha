@@ -1,6 +1,7 @@
 // Self-serve whole-account data export (GET /v1/export; PRINCIPLES.md §3.1.1, §10.4).
 // Always free (no metering), admin-only, and redacts all write-only secrets and password/token hashes.
 import { dbaLinkQueries } from "./dba-links.ts";
+import { deviceQueries } from "./device-queries.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import type { Context, Hono } from "hono";
 import type { Envelope } from "@subetha/sdk/protocol";
@@ -52,7 +53,7 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
     ] = await Promise.all([
       dbaLinkQueries.linkByAccountId(db).bind(id).first<{ dba_account: string; linked_at: number }>(),
       db.prepare("SELECT name, policy, created_at FROM topics WHERE owner_account_id = ? ORDER BY name").bind(id).all<{ name: string; policy: string; created_at: number }>(),
-      db.prepare("SELECT id, name, capabilities, dba_device, dba_credential, created_at, last_seen_at, revoked_at FROM devices WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),
+      deviceQueries.exportForAccount(db).bind(id).all(),
       endpointQueries.exportEndpoints(db).bind(id).all<{ id: string; kind: string; address: string; config: string; verified_at: number | null; created_at: number }>(),
       endpointQueries.exportSubscriptions(db).bind(id).all(),
       db.prepare("SELECT id, name, scopes, transports, deny_transports, daily_cap_micros, total_cap_micros, origins, ips, expires_at, created_at, revoked_at FROM tokens WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),

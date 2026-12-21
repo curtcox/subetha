@@ -8,6 +8,7 @@
 // endpoint is deleted when the device deletes it, when the device's DBA credential is revoked (seen
 // at delivery, by the daily sweep, or when the device is revoked here), when the account unlinks
 // DBA, or when the push service says the subscription or token is gone.
+import { deviceQueries } from "./device-queries.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import { isTopic, ulid } from "@subetha/sdk/protocol";
 import { actionPriceMicros, rentNanos, skuForTransport } from "@subetha/pricing";
@@ -207,13 +208,13 @@ export async function deleteDeviceEndpoints(env: Env, accountId: string, device:
  * counts as present (delivery goes on; the daily sweep tries again).
  */
 export async function ownerDeviceGone(env: Env, accountId: string, device: string): Promise<boolean> {
-  const row = await env.DB.prepare("SELECT account_id, revoked_at, dba_status_uri, dba_status_idx FROM devices WHERE id = ?").bind(device).first<{ account_id: string; revoked_at: number | null; dba_status_uri: string | null; dba_status_idx: number | null }>();
+  const row = await deviceQueries.ownerStatusById(env.DB).bind(device).first<{ account_id: string; revoked_at: number | null; dba_status_uri: string | null; dba_status_idx: number | null }>();
   if (!row || row.revoked_at || row.account_id !== accountId) return true;
   if (row.dba_status_uri === null || row.dba_status_idx === null) return false;
   let revoked: boolean;
   try { revoked = await attachedCredentialRevoked(env, row.dba_status_uri, row.dba_status_idx); } catch { return false; }
   if (!revoked) return false;
-  const r = await env.DB.prepare("UPDATE devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").bind(Date.now(), device).run();
+  const r = await deviceQueries.revokeById(env.DB).bind(Date.now(), device).run();
   if (r.meta.changes) await audit(env, accountId, `device:${device}`, "device.revoke", { id: device, via: "devicebasedauth.org" });
   return true;
 }

@@ -442,7 +442,8 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     mcp-conformance.mjs 700 -> 226 (CLI, HTTP server, runner) + mcp-conformance/{catalog 149, inputs 40, content-tools 62, input-tools 141, resources-prompts 71, definition 48}; tools/call switch became handler maps with bodies unchanged; conformance 0.2.0 39/39, mcp-conformance.test 4/4, full tests pass; no source-line caps remain
   - [x] Give the dba_links D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-dba-links needs:ts,tests who:claude done:2026-12-21
     Consolidated all 11 Worker dba_links callers into workers/api/src/dba-links.ts and enforced dba_links ownership in scripts/check-d1-owners.mjs. Verified: pnpm check:architecture, pnpm typecheck, pnpm test (741 Worker tests).
-  - [/] Give the devices D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-devices needs:ts,tests who:claude
+  - [x] Give the devices D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-devices needs:ts,tests who:claude done:2026-12-21
+    Consolidated all Worker devices queries into workers/api/src/device-queries.ts and enforced devices ownership in scripts/check-d1-owners.mjs. Verified: pnpm check:architecture, pnpm typecheck, pnpm test (741 Worker tests).
   - [ ] Give the subscriptions D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-subscriptions needs:ts,tests
   - [ ] Give the topics D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-topics needs:ts,tests
   - [ ] Give the tokens D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-tokens needs:ts,tests

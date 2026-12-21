@@ -15,6 +15,7 @@
 // linking (which decides whose devices act for the account) needs the account's admin, like
 // enrolling a device did.
 import { dbaLinkQueries } from "./dba-links.ts";
+import { deviceQueries } from "./device-queries.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import type { Context, Hono } from "hono";
 import { ME_PREFIX, resolveMeResource } from "@subetha/sdk/protocol";
@@ -244,12 +245,12 @@ async function devicePrincipal(env: Env, auth: SiteAuth, r: Authenticated, accou
   const status = r.payload.status.status_list;
   const grant = dbaGrant(r, await grantChecker(env, auth, r, accountId));
   const credential = { dba_credential: r.credentialId, dba_status_uri: status.uri, dba_status_idx: status.idx, dba_monthly_cap_micros: grant.monthlySpendMicros ?? null, dba_expires_at: grant.expiresAt ?? null };
-  let row = await env.DB.prepare("SELECT account_id, paused, allow_transports, deny_transports, revoked_at, last_seen_at, dba_credential, dba_status_uri, dba_status_idx, dba_monthly_cap_micros, dba_expires_at FROM devices WHERE id = ?").bind(id).first<DeviceRow>();
+  let row = await deviceQueries.dbaRecordById(env.DB).bind(id).first<DeviceRow>();
   const name = typeof r.payload.device?.name === "string" ? r.payload.device.name.slice(0, 64) : "";
   if (!row || row.account_id !== accountId) {
     // First use here, or the DBA account was linked to another subetha account since: the device
     // starts fresh in this account, with none of the old account's pause or transport settings.
-    await env.DB.prepare("INSERT INTO devices (id, account_id, name, capabilities, created_at, last_seen_at, dba_device, dba_credential, dba_status_uri, dba_status_idx, dba_monthly_cap_micros, dba_expires_at) VALUES (?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET account_id = excluded.account_id, name = excluded.name, paused = 0, allow_transports = NULL, deny_transports = NULL, revoked_at = NULL, created_at = excluded.created_at, dba_credential = excluded.dba_credential, dba_status_uri = excluded.dba_status_uri, dba_status_idx = excluded.dba_status_idx, dba_monthly_cap_micros = excluded.dba_monthly_cap_micros, dba_expires_at = excluded.dba_expires_at")
+    await deviceQueries.upsertDbaDevice(env.DB)
       .bind(id, accountId, name, now, now, id, r.credentialId, status.uri, status.idx, grant.monthlySpendMicros, grant.expiresAt).run();
     await audit(env, accountId, `device:${id}`, "device.enroll", { id, via: "devicebasedauth.org", credential: r.credentialId });
     row = { account_id: accountId, paused: 0, allow_transports: null, deny_transports: null, revoked_at: null, last_seen_at: now, ...credential };
@@ -257,10 +258,10 @@ async function devicePrincipal(env: Env, auth: SiteAuth, r: Authenticated, accou
     // Revoked here: only a credential issued after the revocation brings the device back (the
     // owner approved it again at devicebasedauth.org).
     if (r.payload.iat * 1000 <= row.revoked_at) throw new ApiError("unauthorized", "device revoked; approve a new devicebasedauth.org credential for it to use it again");
-    await env.DB.prepare("UPDATE devices SET revoked_at = NULL, paused = 0, dba_credential = ?, dba_status_uri = ?, dba_status_idx = ?, dba_monthly_cap_micros = ?, dba_expires_at = ? WHERE id = ?").bind(r.credentialId, status.uri, status.idx, grant.monthlySpendMicros, grant.expiresAt, id).run();
+    await deviceQueries.reinstateDbaDevice(env.DB).bind(r.credentialId, status.uri, status.idx, grant.monthlySpendMicros, grant.expiresAt, id).run();
     await audit(env, accountId, `device:${id}`, "device.enroll", { id, via: "devicebasedauth.org", credential: r.credentialId, reinstated: true });
   } else if (seenLongAgo(row.last_seen_at, now) || (Object.keys(credential) as (keyof typeof credential)[]).some((k) => row![k] !== credential[k])) {
-    await env.DB.prepare("UPDATE devices SET last_seen_at = ?, dba_credential = ?, dba_status_uri = ?, dba_status_idx = ?, dba_monthly_cap_micros = ?, dba_expires_at = ? WHERE id = ?").bind(now, r.credentialId, status.uri, status.idx, grant.monthlySpendMicros, grant.expiresAt, id).run();
+    await deviceQueries.refreshDbaDevice(env.DB).bind(now, r.credentialId, status.uri, status.idx, grant.monthlySpendMicros, grant.expiresAt, id).run();
   }
   if (row.paused) throw new ApiError("topic_paused", "device is paused");
   return {
@@ -427,7 +428,7 @@ export async function dropLinkCache(env: Env, dbaAccount: string) {
 async function revokeUnlinkedDbaAuthority(env: Env, accountId: string, oldDbaAccount: string): Promise<void> {
   const [topics, dbaDevices, transforms, asMeRows] = await Promise.all([
     env.DB.prepare("SELECT name FROM topics WHERE owner_account_id = ?").bind(accountId).all<{ name: string }>(),
-    env.DB.prepare("SELECT id FROM devices WHERE account_id = ? AND dba_device IS NOT NULL AND revoked_at IS NULL").bind(accountId).all<{ id: string }>(),
+    deviceQueries.activeDbaIdsForAccount(env.DB).bind(accountId).all<{ id: string }>(),
     env.DB.prepare("SELECT topic FROM topic_transforms WHERE account_id = ? AND dba_account = ? AND state = 'active'").bind(accountId, oldDbaAccount).all<{ topic: string }>(),
     env.DB.prepare("SELECT endpoint_id FROM endpoint_credentials WHERE account_id = ? AND dba_account = ? AND state = 'active'").bind(accountId, oldDbaAccount).all<{ endpoint_id: string }>(),
   ]);

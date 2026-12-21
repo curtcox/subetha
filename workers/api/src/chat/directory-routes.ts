@@ -1,6 +1,7 @@
 // Chat REST routes for invites, members, channels, policies and consent, and direct messages.
 import type { Hono } from "hono";
 import { audit } from "../accounts.ts";
+import { deviceQueries } from "../device-queries.ts";
 import { actorOf, chatMember, isConnector, linkedMember, requireTopics } from "../auth.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { invitePayer, joinAsAccount } from "./join.ts";
@@ -97,7 +98,7 @@ export function registerDirectoryRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
     const rawId = typeof b.device_id === "string" ? b.device_id.trim() : typeof b.dba_device_id === "string" ? `dba:${b.dba_device_id.trim()}` : "";
     if (!rawId) throw new ApiError("bad_request", "device_id (or dba_device_id) is required");
     if (!rawId.startsWith("dba:")) {
-      const dev = await c.env.DB.prepare("SELECT id FROM devices WHERE id = ? AND account_id = ? AND revoked_at IS NULL").bind(rawId, id).first<{ id: string }>();
+      const dev = await deviceQueries.activeOwnedId(c.env.DB).bind(rawId, id).first<{ id: string }>();
       if (!dev) throw new ApiError("not_found", "no such active enrolled device on your account (prefix DBA device ids with 'dba:' or pass dba_device_id)");
     }
     await meter(c, id, p, "chat_setup");

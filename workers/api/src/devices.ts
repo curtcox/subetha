@@ -21,6 +21,7 @@
 import type { Context, Hono } from "hono";
 import { base64urlDecode, COVERED_REQUEST_HEADERS, DEVICE_ID_RE, parseSignedHeaders, publicKeyFromDeviceId, requestSigningInputV2, utf8, type Transport } from "@subetha/sdk/protocol";
 import { audit } from "./accounts.ts";
+import { deviceQueries } from "./device-queries.ts";
 import { actorOf, requireAccount, requireAdmin, validateTransports } from "./auth.ts";
 import { attachedCredentialRevoked, seenLongAgo } from "./dba.ts";
 import { authenticateBridge } from "./chat/bridges.ts";
@@ -88,7 +89,7 @@ export async function authenticateDevice(req: Request, env: Env, nowSec = Math.f
   if (!DEVICE_ID_RE.test(id) || !/^\d+$/.test(time) || Math.abs(nowSec - Number(time)) > SKEW_S || !/^[A-Za-z0-9_-]{16,64}$/.test(nonce)) throw new ApiError("unauthorized", "bad device signature headers");
   const body = new Uint8Array(await req.clone().arrayBuffer());
   if (!(await ed25519Verify(id, sig, await signingInput(req, time, nonce, body)))) throw new ApiError("unauthorized", "bad device signature");
-  const row = await env.DB.prepare("SELECT account_id, paused, allow_transports, deny_transports, last_seen_at, dba_status_uri, dba_status_idx, dba_credential, dba_monthly_cap_micros, dba_expires_at FROM devices WHERE id = ? AND revoked_at IS NULL").bind(id).first<{ account_id: string; paused: number; allow_transports: string | null; deny_transports: string | null; last_seen_at: number | null; dba_status_uri: string | null; dba_status_idx: number | null; dba_credential: string | null; dba_monthly_cap_micros: number | null; dba_expires_at: number | null }>();
+  const row = await deviceQueries.activeAuthById(env.DB).bind(id).first<{ account_id: string; paused: number; allow_transports: string | null; deny_transports: string | null; last_seen_at: number | null; dba_status_uri: string | null; dba_status_idx: number | null; dba_credential: string | null; dba_monthly_cap_micros: number | null; dba_expires_at: number | null }>();
   if (!row) {
     // Not an account device: maybe a chat bridge's key (chat/bridges.ts), acting for a linked member.
     const bridge = await authenticateBridge(req, env, id);
@@ -101,7 +102,7 @@ export async function authenticateDevice(req: Request, env: Env, nowSec = Math.f
     let revoked: boolean;
     try { revoked = await attachedCredentialRevoked(env, row.dba_status_uri, row.dba_status_idx); } catch { throw new ApiError("provider_unavailable", "devicebasedauth.org status list is unavailable; try again shortly"); }
     if (revoked) {
-      await env.DB.prepare("UPDATE devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").bind(Date.now(), id).run();
+      await deviceQueries.revokeById(env.DB).bind(Date.now(), id).run();
       await audit(env, row.account_id, `device:${id}`, "device.revoke", { id, via: "devicebasedauth.org" });
       throw new ApiError("unauthorized", "device credential was revoked at devicebasedauth.org");
     }
@@ -110,7 +111,7 @@ export async function authenticateDevice(req: Request, env: Env, nowSec = Math.f
     throw new ApiError("unauthorized", "attach this signing key again with a current DBA credential to confirm its budget and expiry", { reason: "dba_reapproval_required" });
   }
   if (!(await accountStub(env, row.account_id).claimNonce(`sig:${await sha256Hex(sig)}`, 2 * SKEW_S * 1000))) throw new ApiError("unauthorized", "replayed device signature");
-  if (seenLongAgo(row.last_seen_at)) env.DB.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?").bind(Date.now(), id).run().catch(() => {});
+  if (seenLongAgo(row.last_seen_at)) deviceQueries.updateLastSeen(env.DB).bind(Date.now(), id).run().catch(() => {});
   return {
     kind: "device",
     accountId: row.account_id,
@@ -166,7 +167,7 @@ export async function closeDeviceStreams(env: Env, accountId: string, deviceId: 
 export function registerDeviceRoutes(app: Hono<Vars>, principal: PrincipalFn) {
   app.get("/v1/devices", async (c) => {
     const id = requireAdmin(await principal(c));
-    const { results } = await c.env.DB.prepare("SELECT id, name, capabilities, paused, allow_transports, deny_transports, created_at, last_seen_at, revoked_at FROM devices WHERE account_id = ? ORDER BY created_at DESC").bind(id).all();
+    const { results } = await deviceQueries.listForAccount(c.env.DB).bind(id).all();
     return c.json({ devices: results.map(publicDevice) });
   });
 
@@ -174,34 +175,34 @@ export function registerDeviceRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const p = await principal(c);
     const accountId = requireAdmin(p);
     const id = c.req.param("id");
-    const existing = await c.env.DB.prepare("SELECT id FROM devices WHERE id = ? AND account_id = ? AND revoked_at IS NULL").bind(id, accountId).first();
+    const existing = await deviceQueries.activeOwnedId(c.env.DB).bind(id, accountId).first();
     if (!existing) throw new ApiError("not_found");
     const body = (await c.req.json()) as { name?: unknown; capabilities?: unknown; paused?: unknown; allow_transports?: unknown; deny_transports?: unknown };
     if (body.name !== undefined) {
       if (typeof body.name !== "string" || body.name.length > 64) throw new ApiError("bad_request", "name must be a string of up to 64 characters");
-      await c.env.DB.prepare("UPDATE devices SET name = ? WHERE id = ?").bind(body.name, id).run();
+      await deviceQueries.updateName(c.env.DB).bind(body.name, id).run();
     }
     if (body.capabilities !== undefined) {
       if (!Array.isArray(body.capabilities) || !body.capabilities.every((x) => typeof x === "string" && x.length <= 32)) {
         throw new ApiError("bad_request", "capabilities must be an array of strings");
       }
-      await c.env.DB.prepare("UPDATE devices SET capabilities = ? WHERE id = ?").bind(JSON.stringify(body.capabilities.slice(0, 16)), id).run();
+      await deviceQueries.updateCapabilities(c.env.DB).bind(JSON.stringify(body.capabilities.slice(0, 16)), id).run();
     }
     if (body.paused !== undefined) {
       if (typeof body.paused !== "boolean") throw new ApiError("bad_request", "paused must be a boolean");
-      await c.env.DB.prepare("UPDATE devices SET paused = ? WHERE id = ?").bind(body.paused ? 1 : 0, id).run();
+      await deviceQueries.updatePaused(c.env.DB).bind(body.paused ? 1 : 0, id).run();
       if (body.paused) await closeDeviceStreams(c.env, accountId, id, "device paused");
     }
     if (body.allow_transports !== undefined) {
       const list = validateTransports(body.allow_transports);
-      await c.env.DB.prepare("UPDATE devices SET allow_transports = ? WHERE id = ?").bind(list?.length ? JSON.stringify(list) : null, id).run();
+      await deviceQueries.updateAllowTransports(c.env.DB).bind(list?.length ? JSON.stringify(list) : null, id).run();
     }
     if (body.deny_transports !== undefined) {
       const list = validateTransports(body.deny_transports);
-      await c.env.DB.prepare("UPDATE devices SET deny_transports = ? WHERE id = ?").bind(list?.length ? JSON.stringify(list) : null, id).run();
+      await deviceQueries.updateDenyTransports(c.env.DB).bind(list?.length ? JSON.stringify(list) : null, id).run();
     }
     await audit(c.env, accountId, actorOf(p), "device.update", { id, ...body });
-    const updated = await c.env.DB.prepare("SELECT id, name, capabilities, paused, allow_transports, deny_transports, created_at, last_seen_at, revoked_at FROM devices WHERE id = ?").bind(id).first();
+    const updated = await deviceQueries.publicById(c.env.DB).bind(id).first();
     return c.json(publicDevice(updated!));
   });
 
@@ -217,7 +218,7 @@ export function registerDeviceRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const f = deviceFields(body);
     const { uri, idx } = p.dba.status;
     // Re-attaching (a renewed or new credential) is fine; taking over another account's active key is not.
-    const r = await c.env.DB.prepare("INSERT INTO devices (id, account_id, name, capabilities, created_at, dba_device, dba_credential, dba_status_uri, dba_status_idx, dba_monthly_cap_micros, dba_expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET account_id = excluded.account_id, revoked_at = NULL, name = excluded.name, capabilities = excluded.capabilities, dba_device = excluded.dba_device, dba_credential = excluded.dba_credential, dba_status_uri = excluded.dba_status_uri, dba_status_idx = excluded.dba_status_idx, dba_monthly_cap_micros = excluded.dba_monthly_cap_micros, dba_expires_at = excluded.dba_expires_at WHERE devices.revoked_at IS NOT NULL OR devices.account_id = excluded.account_id")
+    const r = await deviceQueries.attachDbaSigningKey(c.env.DB)
       .bind(id, accountId, f.name, f.capabilities, Date.now(), p.deviceId, p.dba.credentialId, uri, idx, p.dba.monthlySpendMicros, p.dba.expiresAt).run();
     if (!r.meta.changes) throw new ApiError("conflict", "this signing key is enrolled in another account; revoke it there first");
     await audit(c.env, accountId, actorOf(p), "device.enroll", { id, via: "devicebasedauth.org", dba_device: p.deviceId, credential: p.dba.credentialId });
@@ -235,7 +236,7 @@ export function registerDeviceRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const p = await principal(c);
     const accountId = requireAdmin(p);
     const id = c.req.param("id");
-    const r = await c.env.DB.prepare("UPDATE devices SET revoked_at = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL").bind(Date.now(), id, accountId).run();
+    const r = await deviceQueries.revokeOwnedById(c.env.DB).bind(Date.now(), id, accountId).run();
     if (!r.meta.changes) throw new ApiError("not_found");
     await closeDeviceStreams(c.env, accountId, id, "device revoked");
     await deleteDeviceEndpoints(c.env, accountId, id, "device revoked");

@@ -8,6 +8,7 @@ import { canonicalize, isTopic, validateEnvelope, ulid, type Envelope, type Json
 import { actionPriceMicros, tierFor } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
 import { accountTier, accountTransportsOf, autoCreateOwnerFor, getAccount, recordTopic } from "./accounts.ts";
+import { deviceQueries } from "./device-queries.ts";
 import { callerOf, scopeAllows } from "./auth.ts";
 import { sha256Hex } from "./crypto.ts";
 import { accountStub } from "./durable/account.ts";
@@ -44,7 +45,7 @@ export async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> 
   }
   // If the message carries an enrolled device signature, ensure that device has not been revoked or paused.
   if (env.sig && typeof env.sender === "string") {
-    const dev = await c.env.DB.prepare("SELECT paused, revoked_at FROM devices WHERE id = ?").bind(env.sender).first<{ paused: number; revoked_at: number | null }>();
+    const dev = await deviceQueries.senderStatusById(c.env.DB).bind(env.sender).first<{ paused: number; revoked_at: number | null }>();
     if (dev?.revoked_at) throw new ApiError("forbidden", "sender device has been revoked");
     if (dev?.paused) throw new ApiError("topic_paused", "sender device is paused");
   }

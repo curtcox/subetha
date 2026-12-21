@@ -1,5 +1,6 @@
 // Delegated devices and their push endpoints keep their approving credential's allowance.
 // Account-owned resources retain the ordinary rent/freeze policy in cron.ts.
+import { deviceQueries } from "./device-queries.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import { rentNanos, tierFor } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
@@ -30,7 +31,7 @@ export async function meterDbaRent(env: Env, now: number): Promise<Map<string, R
     const holdRef = ledgerRef("rent_hold", "dba", d.logical_id);
     let stopped = !d.dba_credential || !d.dba_expires_at || d.dba_expires_at <= now || !d.dba_status_uri || d.dba_status_idx === null;
     const since = billedThrough(d.rent_billed_through, now);
-    if (d.rent_billed_through === null) await env.DB.prepare("UPDATE devices SET rent_billed_through = ? WHERE account_id = ? AND COALESCE(dba_device, id) = ? AND rent_billed_through IS NULL").bind(since, d.account_id, d.logical_id).run();
+    if (d.rent_billed_through === null) await deviceQueries.initRentBilledThrough(env.DB).bind(since, d.account_id, d.logical_id).run();
     const due = daysDue(since, now);
     if (!stopped && period === 1 && minBill === 0 && due < 1) { out.set(d.account_id, out.get(d.account_id) ?? {}); continue; }
     if (!stopped) {
@@ -63,7 +64,7 @@ export async function meterDbaRent(env: Env, now: number): Promise<Map<string, R
         const amount = Math.ceil((rentNanos(PRICES, "device_day", deviceDays, tier) + rentNanos(PRICES, "endpoint_day", epAccrued, tier)) / 1000);
         const r = await accountStub(env, d.account_id).settleRentHold(holdRef, amount, ledgerRef("rent", day, "dba", d.logical_id), tokenId, caps, meta);
         if (r.ok) {
-          await env.DB.prepare("UPDATE devices SET rent_billed_through = ? WHERE account_id = ? AND COALESCE(dba_device, id) = ?").bind(now, d.account_id, d.logical_id).run();
+          await deviceQueries.setRentBilledThrough(env.DB).bind(now, d.account_id, d.logical_id).run();
           if (effPeriod > 1) {
             const nextHold = Math.ceil((rentNanos(PRICES, "device_day", effPeriod, tier) + rentNanos(PRICES, "endpoint_day", epActive * effPeriod, tier)) / 1000);
             const next = await accountStub(env, d.account_id).ensureRentHold(nextHold, holdRef, tokenId, caps, meta);
@@ -84,9 +85,9 @@ export async function meterDbaRent(env: Env, now: number): Promise<Map<string, R
       await accountStub(env, d.account_id).releaseRentHold(holdRef);
       // A grant's exhausted cap must not freeze unrelated owner resources. Revoking these local
       // rows stops their storage rent and requires a newly issued approval before they return.
-      const keys = await env.DB.prepare("SELECT id FROM devices WHERE account_id = ? AND COALESCE(dba_device, id) = ? AND revoked_at IS NULL").bind(d.account_id, d.logical_id).all<{ id: string }>();
+      const keys = await deviceQueries.activeLogicalIds(env.DB).bind(d.account_id, d.logical_id).all<{ id: string }>();
       for (const key of keys.results) await closeDeviceStreams(env, d.account_id, key.id, "creating credential expired, revoked or exhausted");
-      await env.DB.prepare("UPDATE devices SET revoked_at = ? WHERE account_id = ? AND COALESCE(dba_device, id) = ? AND revoked_at IS NULL").bind(now, d.account_id, d.logical_id).run();
+      await deviceQueries.revokeLogical(env.DB).bind(now, d.account_id, d.logical_id).run();
       await deleteDeviceEndpoints(env, d.account_id, d.logical_id, "creating credential expired, revoked or exhausted");
       await audit(env, d.account_id, "cron", "device.delegated_rent_stopped", { id: d.logical_id, credential: d.dba_credential });
     }

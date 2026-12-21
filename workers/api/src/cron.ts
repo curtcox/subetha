@@ -1,3 +1,4 @@
+import { deviceQueries } from "./device-queries.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import { settleNames } from "./names.ts";
 import { meterDbaRent } from "./dba-rent.ts";
@@ -215,7 +216,7 @@ export async function meterRent(env: Env, now: number) {
         env.DB.prepare("DELETE FROM slack_bindings WHERE account_id = ?").bind(a.id),
         env.DB.prepare("DELETE FROM ingest_sources WHERE account_id = ?").bind(a.id),
         endpointQueries.deleteForAccount(env.DB).bind(a.id),
-        env.DB.prepare("UPDATE devices SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL").bind(now, a.id),
+        deviceQueries.revokeForAccount(env.DB).bind(now, a.id),
         accountQueries.clearFreeze(env.DB).bind(a.id),
       ]);
       await invalidateAccount(env, a.id);
