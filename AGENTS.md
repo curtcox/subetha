@@ -58,7 +58,7 @@ when it is fixed.
   `PRINCIPLES.md §14` is finalized. Task: `^export-bundle`.
 - **§5.7, §10.5** (permanent, approved by the owner on 2026-12-15) Bearer or capability tokens appear
   in URLs where the other side can't send a header: `?auth=` (`workers/api/src/auth.ts`,
-  `sdk/js/src/client.ts` WebSocket URLs, `apps/chat/src/store.ts` iCal feed URL),
+  `sdk/js/src/client-receive.ts` WebSocket URLs, `apps/chat/src/store/attention.ts` iCal feed URL),
   `/v1/chat/:ws/feeds/:token/:format` (also in `<link rel="self">`),
   `/v1/chat/me/feeds/:token/:format` (`workers/api/src/chat/personal-feeds.ts`; added with the
   owner's approval on 2026-12-15) and `/v1/chat/:ws/hooks/:token`
