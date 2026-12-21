@@ -119,6 +119,36 @@ missing credentials fail the run.
 Migrations run before the new code is deployed, so they must be backward compatible with the
 running version (add columns and tables; don't rename or drop in the same release).
 
+## Staging money
+
+Staging spends test money from tally's preview (`tally-preview.devicebasedauth.org`: its own book,
+Stripe in test mode). Until its `TALLY_KEY` is set, staging's paid work fails closed. Once, as the
+owner:
+
+1. Register subetha with the preview, and store the key it shows once as staging's secret. This is
+   not the production key: the two books know different ones.
+
+   ```bash
+   dba --profile tally-operator curl --dba-wait=345600 -sS -X POST https://tally-preview.devicebasedauth.org/v1/admin/services -H "X-Operator-Key: $TALLY_OPERATOR_KEY" -H "Content-Type: application/json" -d '{"id":"subetha","name":"subetha.us staging"}' | jq -er .service_key | gh secret set TALLY_KEY --env staging --repo curtcox/subetha
+   ```
+
+2. Deploy: Actions → Deploy → Run workflow, or push to `main`.
+3. Sign in with devicebasedauth.org at <https://staging.subetha.us/console/> and choose the handle
+   `samples`. That makes an account linked to the identity that pays.
+4. Follow the console's Billing link to the preview tally, add $5 with Stripe's test card
+   (4242 4242 4242 4242, any future date and CVC), and move it to the subetha.us allowance.
+5. In the staging console, make a token with the scope `admin`, and store it for the nightly jobs:
+
+   ```bash
+   gh secret set SAMPLES_TOKEN --env staging --repo curtcox/subetha
+   ```
+
+6. Run the nightly checks: the docs samples and the escalation end-to-end test.
+
+   ```bash
+   gh workflow run nightly.yml --repo curtcox/subetha
+   ```
+
 ## Backups and restore
 
 Two layers protect D1, which holds everything except live Durable Object state:

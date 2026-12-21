@@ -73,8 +73,9 @@ applications in the Clerk dashboard, so clients can register themselves.
 ### Money (tally)
 
 subetha.us keeps no money and talks to no card processor: tally (`../tally`,
-tally.devicebasedauth.org) does both. `TALLY_ORIGIN` is a var in `wrangler.jsonc` (production only;
-staging has none, so its paid work fails closed rather than spend real money).
+tally.devicebasedauth.org) does both. `TALLY_ORIGIN` is a var in `wrangler.jsonc`:
+the real tally in production, and in staging `tally-preview.devicebasedauth.org`, which has its own
+book and takes only Stripe test payments ([setup](README.md#staging-money)).
 
 | Name | Where to get it |
 |---|---|

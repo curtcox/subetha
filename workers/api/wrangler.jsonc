@@ -43,7 +43,11 @@
     "staging": {
       "name": "subetha-api-staging",
       "routes": [{ "pattern": "staging.subetha.us", "custom_domain": true }],
-      "vars": { "ENVIRONMENT": "staging", "BASE_URL": "https://staging.subetha.us", "NAME_RESALE": "on", "RELAY_DAILY_COST_CAP_MICROS": "25000000" },
+      "vars": {
+        "ENVIRONMENT": "staging", "BASE_URL": "https://staging.subetha.us", "NAME_RESALE": "on", "RELAY_DAILY_COST_CAP_MICROS": "25000000",
+        // tally's preview: its own book, and Stripe test money only. Never the production tally.
+        "TALLY_ORIGIN": "https://tally-preview.devicebasedauth.org"
+      },
       "durable_objects": { "bindings": [{ "name": "TOPIC", "class_name": "TopicDO" }, { "name": "ACCOUNT", "class_name": "AccountDO" }, { "name": "WORKSPACE", "class_name": "WorkspaceDO" }, { "name": "SEARCH", "class_name": "SearchDO" }, { "name": "DOMAIN_PROOFS", "class_name": "DomainProofDO" }] },
       "d1_databases": [{ "binding": "DB", "database_name": "subetha-staging", "database_id": "396d3919-b694-442a-a3f4-015fdc77b273", "migrations_dir": "migrations" }],
       "kv_namespaces": [{ "binding": "CACHE", "id": "cc90544a059f4288a77d22e3a294ca66" }],

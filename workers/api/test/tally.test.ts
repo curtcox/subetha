@@ -8,6 +8,7 @@ import { memoryStorage } from "../src/vendor/tally/index.js";
 import type { Env } from "../src/types.ts";
 import { testTally } from "./fake-tally.ts";
 import { balance, bootstrap } from "./helpers.ts";
+import wranglerConfig from "../wrangler.jsonc?raw";
 
 const E = env as unknown as Env;
 
@@ -22,6 +23,15 @@ describe("who pays", () => {
     expect(await payerOf(prod, a.account_id)).toBe("acct_dba_payer");
     // Local mode pays from the local tally's play account, linked or not.
     expect(await payerOf(E, a.account_id)).toBe(`local_${a.account_id}`);
+  });
+});
+
+describe("each deployment's tally", () => {
+  it("is the real one in production only: staging spends the preview's test money", () => {
+    const origins = [...wranglerConfig.matchAll(/^\s*"TALLY_ORIGIN": "([^"]+)"/gm)].map((m) => m[1]);
+    expect(origins).toEqual(["http://localhost:8790", "https://tally-preview.devicebasedauth.org", "https://tally.devicebasedauth.org"]);
+    expect(wranglerConfig.indexOf("tally-preview")).toBeGreaterThan(wranglerConfig.indexOf('"staging": {'));
+    expect(wranglerConfig.indexOf("tally-preview")).toBeLessThan(wranglerConfig.indexOf('"production": {'));
   });
 });
 

@@ -4,10 +4,12 @@ name: Nightly samples
 # works against `wrangler dev` but not a real deployment (TLS, custom domains, R2, real Durable
 # Objects) is caught. Also checks /v1/status.
 #
-# Needs, in the "staging" GitHub Environment: secret SAMPLES_TOKEN (an admin API token for a
-# dedicated account with a few dollars of balance, e.g. handle "samples") and optionally
-# variable SAMPLES_TOPIC (default @samples/nightly). Until SAMPLES_TOKEN is set, the job only
-# reports that it's skipped.
+# The escalation job runs scripts/escalation-e2e.mjs there too (^escalation-e2e-staging).
+#
+# Both need, in the "staging" GitHub Environment: secret SAMPLES_TOKEN (an admin API token for a
+# dedicated account with a few dollars of test money, e.g. handle "samples"; infra/README.md,
+# "Staging money") and optionally variable SAMPLES_TOPIC (default @samples/nightly). Until
+# SAMPLES_TOKEN is set, they only report that they're skipped.
 
 on:
   schedule:
@@ -52,6 +54,34 @@ jobs:
       - if: steps.preflight.outputs.ready == 'true'
         name: Docs samples against staging
         run: pnpm --filter @subetha/samples test:live
+
+  escalation:
+    # Dry run, early acknowledgement, exhaustion with a dead letter, and expiry on staging's real queue
+    # (docs/alerts.md). It makes its own topics and endpoints and deletes them.
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      SUBETHA_URL: ${{ vars.STAGING_URL || 'https://staging.subetha.us' }}
+      SUBETHA_TOKEN: ${{ secrets.SAMPLES_TOKEN }}
+    steps:
+      - name: Preflight
+        id: preflight
+        run: |
+          if [ -z "$SUBETHA_TOKEN" ]; then
+            echo "::warning title=Escalation check skipped::set the SAMPLES_TOKEN secret in the staging environment (infra/README.md, Staging money)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.preflight.outputs.ready == 'true'
+        uses: actions/checkout@v4
+      - if: steps.preflight.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - if: steps.preflight.outputs.ready == 'true'
+        name: Escalation end to end on staging
+        run: node scripts/escalation-e2e.mjs
 
   mcp-double-refresh:
     # Verifies DBA's 120s refresh-token grace window against staging (MCP_PLAN.md item 2, ^mcp-nightly).
