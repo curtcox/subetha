@@ -22,7 +22,7 @@ import { IDEMPOTENCY_TTL_MS } from "./idempotency.ts";
 import { renewTransforms } from "./transforms.ts";
 import { dropAccountCredentials, renewEndpointCredentials } from "./as-me.ts";
 import { dropAccountVoiceCredentials, renewVoiceCredentials } from "./guarded-voice-creds.ts";
-import { sweepExpiredVoiceSessions } from "./guarded-voice.ts";
+import { sweepExpiredVoiceSessions } from "./guarded-voice-lifecycle.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 
 const GRACE_DAYS = 30;

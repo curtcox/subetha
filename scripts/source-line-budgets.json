@@ -7,6 +7,5 @@
   "workers/api/src/chat/routes.ts": 929,
   "workers/api/src/control.ts": 877,
   "workers/api/src/durable/account.ts": 663,
-  "workers/api/src/guarded-voice.ts": 1119,
   "workers/api/src/mcp.ts": 799
 }
