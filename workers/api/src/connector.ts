@@ -26,7 +26,7 @@ import type { App } from "./http.ts";
 /** OAuth scopes a client may ask DBA for on subetha's behalf: subetha's DBA actions, sign-in excluded. */
 // A function, not a constant: auth.ts, dba.ts and this module import each other.
 // Device-only setup/routing actions stay off MCP connectors until ^mcp-alert-setup wires their tools.
-const NON_CONNECTOR_ACTIONS = new Set(["topics:setup", "routing:read", "routing:write"]);
+const NON_CONNECTOR_ACTIONS = new Set(["topics:setup", "routing:read", "routing:write", "tokens:write"]);
 const connectorScopes = () => DBA_ACTIONS.filter((a) => !NON_CONNECTOR_ACTIONS.has(a)).map((a) => `${DBA_NAMESPACE}:${a}`);
 
 /** True when the request carries what looks like a DBA connector token (the verifier decides). */

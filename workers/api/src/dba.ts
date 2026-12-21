@@ -41,7 +41,7 @@ import type { PrincipalFn, Vars } from "./http.ts";
 
 export const DBA_AUDIENCE = "subetha.us";
 export const DBA_NAMESPACE = "subetha";
-export const DBA_ACTIONS = ["publish", "subscribe", "notify", "account:read", "topics:setup", "routing:read", "routing:write"] as const;
+export const DBA_ACTIONS = ["publish", "subscribe", "notify", "account:read", "topics:setup", "routing:read", "routing:write", "tokens:write"] as const;
 /**
  * What subetha:topics:setup lets a device set on topics its grant names: whether anyone may read them,
  * how long they are kept, spending caps, rate limits, and alert-routing policy (min_priority,
@@ -92,7 +92,7 @@ export interface DbaGrant {
   /** True when the grant allows this action on `topic` either offline or via an online DBA decision. */
   canRequestOnline(action: DbaAction, topic?: string): boolean;
   /** Resource string to send to DBA's online /api/v1/authorize (preserving "@me/..." when matched via @me). */
-  onlineResource(action: DbaAction, topic: string): string;
+  onlineResource(action: DbaAction, topic?: string): string | undefined;
   /** Does some grant allow one of these actions on some resource (whatever the resource)? */
   holdsAny(actions: readonly DbaAction[]): boolean;
 }
@@ -369,6 +369,7 @@ export async function grantChecker(env: Env, auth: SiteAuth, r: Authenticated, a
     allows: (action, topic) => auth.allows(resolved, action, topic),
     canRequestOnline: (action, topic) => { const d = decide(resolved.payload, action, topic); return d.allow || !!d.online_required; },
     onlineResource: (action, topic) => {
+      if (topic === undefined) return undefined;
       const raw = decide(r.payload, action, topic);
       if (raw.allow || raw.online_required) return topic;
       if (handlePrefix && topic.startsWith(handlePrefix)) return `${ME_PREFIX}${topic.slice(handlePrefix.length)}`;

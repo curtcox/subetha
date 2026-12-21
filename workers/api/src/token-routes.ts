@@ -1,24 +1,74 @@
 // HTTP routes for API tokens: listing, minting and revoking them.
+//
+// Admins may mint any token (narrowed by the creator token when called with a token).
+// A devicebasedauth.org device with `subetha:tokens:write` (^device-token-approval) may:
+// - list non-admin tokens whose scopes fall within its grant (`GET /v1/tokens`, offline);
+// - mint a scoped, daily-capped, expiring `publish`/`subscribe` token (never `admin`/`*`/`topics`,
+//   never wider than its grant) after an online DBA gate-approved decision (`POST /v1/tokens`),
+//   returning the secret sealed to the caller's P-256 public key (`seal_to`, compact JWE);
+// - revoke non-admin tokens within its grant without gate approval (`DELETE /v1/tokens/:id`, offline).
 import { audit } from "./accounts.ts";
 import { actorOf, invalidateToken, isPublishableScope, newTokenSecret, requireAdmin, scopeAllows, validateScopes, validateTransports } from "./auth.ts";
+import { authorizeDbaOnline, parseRawJson, sha256Base64url } from "./dba-online.ts";
 import { parseCidr } from "./ip.ts";
 import { topicStub } from "./durable/topic.ts";
+import { dbaDevicePrincipal, type DbaDevicePrincipal } from "./notify.ts";
+import { checkSealingKey, sealTo, type SealingPublicJwk } from "./sealed.ts";
 import { topicQueries } from "./topic-queries.ts";
 import { tokenQueries } from "./token-queries.ts";
 import { ApiError } from "./errors.ts";
 import { principal, type App } from "./http.ts";
 
+function parseDeviceTokenScope(scope: string): { action: "publish" | "subscribe"; resource?: string } | null {
+  if (scope === "publish" || scope === "subscribe") return { action: scope };
+  const m = /^(publish|subscribe):(.+)$/.exec(scope);
+  return m ? { action: m[1] as "publish" | "subscribe", resource: m[2]! } : null;
+}
+
+function scopesCoveredByDevice(
+  device: DbaDevicePrincipal,
+  scopes: string[],
+  requireActionGrant: boolean,
+): { ok: true; resources: (string | undefined)[] } | { ok: false; reason: string } {
+  if (!scopes.length) return { ok: false, reason: "scopes must be non-empty" };
+  const resources: (string | undefined)[] = [];
+  for (const s of scopes) {
+    const parsed = parseDeviceTokenScope(s);
+    if (!parsed) return { ok: false, reason: "a devicebasedauth.org device can only manage publish or subscribe tokens, never admin or topics" };
+    if (!device.dba.canRequestOnline("tokens:write", parsed.resource)) {
+      return { ok: false, reason: `this devicebasedauth.org credential has no grant for subetha:tokens:write on ${parsed.resource ?? "*"}` };
+    }
+    if (requireActionGrant && !device.dba.canRequestOnline(parsed.action, parsed.resource)) {
+      return { ok: false, reason: `token scope ${s} is wider than this devicebasedauth.org credential's subetha:${parsed.action} grant` };
+    }
+    resources.push(parsed.resource);
+  }
+  return { ok: true, resources };
+}
+
 export function registerTokenRoutes(app: App) {
   app.get("/v1/tokens", async (c) => {
-    const id = requireAdmin(await principal(c));
+    const p = await principal(c);
+    const device = dbaDevicePrincipal(p);
+    if (device && !device.dba.holdsAny(["tokens:write"])) {
+      throw new ApiError("forbidden", "this devicebasedauth.org credential has no grant for subetha:tokens:write", { required_scope: "subetha:tokens:write" });
+    }
+    const id = device ? device.accountId : requireAdmin(p);
     const { results } = await tokenQueries.listForAccount(c.env.DB).bind(id).all();
-    return c.json({ tokens: results.map((r) => ({ ...r, scopes: JSON.parse(r.scopes as string), transports: r.transports ? JSON.parse(r.transports as string) : null, deny_transports: r.deny_transports ? JSON.parse(r.deny_transports as string) : null, origins: r.origins ? JSON.parse(r.origins as string) : null, ips: r.ips ? JSON.parse(r.ips as string) : null })) });
+    const mapped = results.map((r) => ({ ...r, scopes: JSON.parse(r.scopes as string) as string[], transports: r.transports ? JSON.parse(r.transports as string) : null, deny_transports: r.deny_transports ? JSON.parse(r.deny_transports as string) : null, origins: r.origins ? JSON.parse(r.origins as string) : null, ips: r.ips ? JSON.parse(r.ips as string) : null }));
+    const visible = device ? mapped.filter((r) => scopesCoveredByDevice(device, r.scopes, false).ok) : mapped;
+    return c.json({ tokens: visible });
   });
 
   app.post("/v1/tokens", async (c) => {
     const p = await principal(c);
-    const id = requireAdmin(p);
-    const body = (await c.req.json()) as { name?: unknown; scopes?: unknown; transports?: unknown; deny_transports?: unknown; daily_cap_usd?: unknown; total_cap_usd?: unknown; origins?: string[]; ips?: string[]; expires_in_s?: unknown };
+    const device = dbaDevicePrincipal(p);
+    if (device && !device.dba.holdsAny(["tokens:write"])) {
+      throw new ApiError("forbidden", "this devicebasedauth.org credential has no grant for subetha:tokens:write", { required_scope: "subetha:tokens:write" });
+    }
+    const id = device ? device.accountId : requireAdmin(p);
+    const rawBody = await c.req.text();
+    const body = parseRawJson<{ name?: unknown; scopes?: unknown; transports?: unknown; deny_transports?: unknown; daily_cap_usd?: unknown; total_cap_usd?: unknown; origins?: string[]; ips?: string[]; expires_in_s?: unknown; seal_to?: unknown }>(rawBody);
     if (body.name !== undefined && (typeof body.name !== "string" || body.name.length > 120)) throw new ApiError("bad_request", "name must be a string up to 120 chars");
     const parseCapUsd = (v: unknown, field: string): number | null => {
       if (v === undefined || v === null) return null;
@@ -43,6 +93,11 @@ export function registerTokenRoutes(app: App) {
       throw new ApiError("bad_request", "ips must be up to 32 IPv4/IPv6 addresses or CIDR ranges, like 203.0.113.0/24");
     }
     if (body.origins?.length && dailyCapMicros === null) throw new ApiError("bad_request", "publishable tokens need a daily_cap_usd");
+    let sealToJwk: SealingPublicJwk | null = null;
+    if (device || body.seal_to !== undefined) {
+      try { sealToJwk = await checkSealingKey(body.seal_to); }
+      catch (e) { throw new ApiError("bad_request", `seal_to must be a P-256 public JWK: ${(e as Error).message}`); }
+    }
     // A token can't grant more than its creator has (scopes, spend caps, expiry, transports, origins, IPs).
     if (p.kind === "token") {
       if (!scopeAllows(p.scopes, "admin")) throw new ApiError("forbidden");
@@ -71,17 +126,61 @@ export function registerTokenRoutes(app: App) {
         throw new ApiError("forbidden", "token ips must be a subset of its creator's ips");
       }
     }
+    let decisionCost = 0;
+    if (device) {
+      if (dailyCapMicros === null) throw new ApiError("bad_request", "a devicebasedauth.org device must set daily_cap_usd on tokens it creates");
+      if (expiresAt === null) throw new ApiError("bad_request", "a devicebasedauth.org device must set expires_in_s on tokens it creates");
+      if (expiresAt > device.dba.expiresAt) throw new ApiError("forbidden", "token cannot outlive this devicebasedauth.org credential");
+      if (device.dba.dailySpendMicros != null && dailyCapMicros > device.dba.dailySpendMicros) {
+        throw new ApiError("forbidden", "token daily_cap_usd cannot exceed this credential's daily spend cap");
+      }
+      if (device.dba.monthlySpendMicros != null) {
+        if (dailyCapMicros > device.dba.monthlySpendMicros) throw new ApiError("forbidden", "token daily_cap_usd cannot exceed this credential's monthly spend cap");
+        if (totalCapMicros !== null && totalCapMicros > device.dba.monthlySpendMicros) throw new ApiError("forbidden", "token total_cap_usd cannot exceed this credential's monthly spend cap");
+      }
+      if (device.transports && (!transports || !transports.every((x) => device.transports!.includes(x)))) {
+        throw new ApiError("forbidden", "token transports must be a subset of this device's transports");
+      }
+      if (device.denyTransports?.length) {
+        const childDenied = new Set(denyTransports ?? []);
+        if (!device.denyTransports.every((x) => childDenied.has(x))) {
+          throw new ApiError("forbidden", "token must inherit this device's deny_transports");
+        }
+      }
+      const checked = scopesCoveredByDevice(device, scopes, true);
+      if (!checked.ok) throw new ApiError("forbidden", checked.reason, { required_scope: "subetha:tokens:write" });
+      const uniqueResources = [...new Set(checked.resources)];
+      if (uniqueResources.length !== 1) {
+        throw new ApiError("bad_request", "a devicebasedauth.org device creating a token must target one topic or topic pattern");
+      }
+      decisionCost = await authorizeDbaOnline(c, device, "tokens:write", uniqueResources[0], await sha256Base64url(rawBody));
+    }
     const t = await newTokenSecret();
     await tokenQueries.insertFull(c.env.DB)
       .bind(t.id, id, t.hash, (body.name as string | undefined) ?? "", JSON.stringify(scopes), transports ? JSON.stringify(transports) : null, denyTransports ? JSON.stringify(denyTransports) : null, dailyCapMicros, totalCapMicros, body.origins?.length ? JSON.stringify(body.origins) : null, body.ips?.length ? JSON.stringify(body.ips.map((e) => e.trim())) : null, expiresAt, Date.now()).run();
-    await audit(c.env, id, actorOf(p), "token.create", { id: t.id, scopes });
-    return c.json({ id: t.id, token: t.token, scopes, note: "The token is shown once. Store it securely." }, 201);
+    await audit(c.env, id, actorOf(p), "token.create", { id: t.id, scopes, ...(sealToJwk ? { sealed: true } : {}) });
+    const costHeaders = decisionCost ? { "x-cost-micros": String(decisionCost) } : undefined;
+    if (sealToJwk) {
+      const sealed_token = await sealTo(sealToJwk, t.token);
+      return c.json({ id: t.id, sealed_token, scopes, note: "The token secret is sealed to your seal_to public key (JWE ECDH-ES/A256GCM). Shown once." }, 201, costHeaders);
+    }
+    return c.json({ id: t.id, token: t.token, scopes, note: "The token is shown once. Store it securely." }, 201, costHeaders);
   });
 
   app.delete("/v1/tokens/:id", async (c) => {
     const p = await principal(c);
-    const id = requireAdmin(p);
+    const device = dbaDevicePrincipal(p);
     const tokenId = c.req.param("id");
+    if (device) {
+      if (!device.dba.holdsAny(["tokens:write"])) {
+        throw new ApiError("forbidden", "this devicebasedauth.org credential has no grant for subetha:tokens:write", { required_scope: "subetha:tokens:write" });
+      }
+      const existing = await tokenQueries.ownedScopesById(c.env.DB).bind(tokenId, device.accountId).first<{ scopes: string; revoked_at: number | null }>();
+      if (!existing || existing.revoked_at !== null) throw new ApiError("not_found");
+      const checked = scopesCoveredByDevice(device, JSON.parse(existing.scopes) as string[], false);
+      if (!checked.ok) throw new ApiError("forbidden", checked.reason, { required_scope: "subetha:tokens:write" });
+    }
+    const id = device ? device.accountId : requireAdmin(p);
     const r = await tokenQueries.revokeOwnedById(c.env.DB).bind(Date.now(), tokenId, id).run();
     if (!r.meta.changes) throw new ApiError("not_found");
     await invalidateToken(c.env, tokenId);

@@ -1030,7 +1030,7 @@ paths:
       operationId: listTokens
       responses:
         "200":
-          description: Tokens (secrets are never returned).
+          description: Tokens (secrets are never returned). A devicebasedauth.org device with `subetha:tokens:write` sees only non-admin tokens whose scopes fall within its grant.
           content:
             application/json:
               schema:
@@ -1048,6 +1048,14 @@ paths:
         Scopes: `admin`, `*`, `publish`, `subscribe`, or `publish:<pattern>` / `subscribe:<pattern>`
         where the pattern is `*`, an exact topic, or `@handle/*`. **Publishable tokens** (for web
         pages) set `origins`, exactly one non-wildcard topic scope, and a `daily_cap_usd`.
+
+        A devicebasedauth.org device with `subetha:tokens:write` (whose DBA catalog entry requires an
+        owner gate) may create a `publish`/`subscribe` token (never `admin`, `*`, or `topics`, and
+        never wider than its grant, caps, expiry, or transports) for one topic or pattern. It must
+        supply `daily_cap_usd`, `expires_in_s`, and a P-256 public JWK in `seal_to`; every creation
+        asks DBA online (`POST /api/v1/authorize` with `body_sha256`, billed as `dba_decision`) and
+        returns `sealed_token` (compact JWE `ECDH-ES`/`A256GCM`) instead of plaintext `token`.
+        Admins may also pass `seal_to` to receive `sealed_token`.
       requestBody:
         required: true
         content:
@@ -1080,9 +1088,12 @@ paths:
                   items: { type: string, examples: ["203.0.113.0/24", "2001:db8::/32"] }
                   description: IPv4/IPv6 addresses or CIDR ranges the token may be used from (matched against the client address).
                 expires_in_s: { type: integer }
+                seal_to:
+                  type: object
+                  description: 'Public P-256 EC JWK (`{ kty: "EC", crv: "P-256", x, y }`, never `"d"`). Required for DBA devices; seals the token secret as a compact JWE (`ECDH-ES`, `A256GCM`) in `sealed_token`.'
       responses:
         "201":
-          description: The token secret, shown once.
+          description: The token secret (plaintext `token`, or JWE `sealed_token` when `seal_to` is given), shown once.
           content:
             application/json:
               schema:
@@ -1090,6 +1101,7 @@ paths:
                 properties:
                   id: { type: string }
                   token: { type: string, pattern: "^se_[a-z2-7]{16}_[a-z2-7]{32}$" }
+                  sealed_token: { type: string, description: "Compact JWE (ECDH-ES / A256GCM) sealed to `seal_to`, returned instead of `token`." }
                   scopes: { type: array, items: { type: string } }
                   note: { type: string }
         "400": { $ref: "#/components/responses/Error" }
@@ -1098,6 +1110,7 @@ paths:
     delete:
       tags: [tokens]
       operationId: revokeToken
+      description: Revoke an API token immediately. A devicebasedauth.org device with `subetha:tokens:write` may revoke non-admin tokens within its grant without gate approval.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:

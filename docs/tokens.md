@@ -62,10 +62,12 @@ its granted `subetha:*` actions and topic resources (such as `@me/ops` or `@me/*
 | `subetha:topics:setup` | Create matching topics and set `public_read`, `retention_s`, `daily_cap_micros`, `monthly_cap_micros`, `max_cost_per_message_micros`, `rate_per_min`, `burst`, `min_priority`, `dead_letter` (also covered by the grant), `dead_letter_on`, and `quiet_hours`. Admin-only policy fields (`public_publish`, `allowed_publishers`, `allowed_readers`, `allow_transports`, `deny_transports`, `email_senders`, `paused`, …) stay unchanged. |
 | `subetha:routing:read` | List endpoints and subscriptions bound to matching topics (endpoints and subscriptions for other topics stay hidden). |
 | `subetha:routing:write` | Add, verify, rename, set `inbound_topic` on, and delete endpoints bound exclusively to matching topics; create, edit (`filter`, `after_s`, `min_priority`, `paused`), and delete subscriptions on matching topics. Creating an endpoint, creating a subscription, or setting `inbound_topic` requires an online DBA decision (`POST /api/v1/authorize`, bound to the request's `body_sha256` and billed as `dba_decision`), so owner gates, usage limits, and instant revocation apply; policy edits and reads run offline unless the grant itself requires online approval. |
+| `subetha:tokens:write` | Create scoped, daily-capped, expiring `publish`/`subscribe` API tokens (never `admin`, `*`, or `topics`, and never wider than the device's own grants, caps, expiry, or transports) for a matching topic or pattern, list non-admin tokens within the grant, and revoke them. Creating a token always requires an online DBA decision through an owner gate (`gates: { require: true, fail_open: false }` in the DBA catalog, bound to the request's `body_sha256` and billed as `dba_decision`), and returns the secret sealed to the caller's P-256 public key (`seal_to`, compact JWE `ECDH-ES`/`A256GCM`) so no log, proxy, or MCP transcript holds the plaintext secret. Listing and revoking run offline with no gate approval. |
 
-Opening `subetha:topics:setup`, `subetha:routing:read`, and `subetha:routing:write` intentionally
-relaxes the earlier "devices never manage the account" rule for topic-scoped alert setup. Who may
-publish or read, other topics, billing, account settings, and DBA account links remain admin-only.
+Opening `subetha:topics:setup`, `subetha:routing:read`, `subetha:routing:write`, and `subetha:tokens:write`
+intentionally relaxes the earlier "devices never manage the account" rule for topic-scoped alert
+setup. Admin tokens, who may publish or read, other topics, billing, account settings, and DBA
+account links remain admin-only.
 
 ### Publishable tokens
 

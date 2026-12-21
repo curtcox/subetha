@@ -41,12 +41,12 @@ export async function authorizeDbaOnline(
   c: C,
   p: DbaDevicePrincipal,
   action: DbaAction,
-  topic: string,
+  topic: string | undefined,
   bodySha256: string,
 ): Promise<number> {
   const fullAction = `${DBA_NAMESPACE}:${action}`;
   if (!p.dba.canRequestOnline(action, topic)) {
-    throw new ApiError("forbidden", `this devicebasedauth.org credential has no grant for ${fullAction} on ${topic}`, { required_scope: fullAction });
+    throw new ApiError("forbidden", `this devicebasedauth.org credential has no grant for ${fullAction}${topic ? ` on ${topic}` : ""}`, { required_scope: fullAction });
   }
   if (isDryRun(c)) {
     throw new ApiError("forbidden", `${fullAction} needs a devicebasedauth.org decision, which dry runs do not make; send the request without dry_run`, { code: "online_decision_required" });
@@ -70,9 +70,10 @@ export async function authorizeDbaOnline(
   }
   let result;
   try {
+    const resource = p.dba.onlineResource(action, topic);
     result = await verifier.verifyOnline(c.req.raw, {
       action: fullAction,
-      resource: p.dba.onlineResource(action, topic),
+      ...(resource !== undefined ? { resource } : {}),
       body_sha256: bodySha256,
     });
   } catch {
@@ -93,7 +94,7 @@ export async function authorizeDbaOnline(
   if (result.status === 401) {
     throw new ApiError("unauthorized", result.message ?? "devicebasedauth.org refused the credential", { ...details, dba_code: result.code ?? null });
   }
-  throw new ApiError("forbidden", `devicebasedauth.org did not allow ${fullAction} on ${topic}`, { ...details, code: "dba_denied", dba_code: result.code ?? "forbidden", reasons: result.reasons ?? [] });
+  throw new ApiError("forbidden", `devicebasedauth.org did not allow ${fullAction}${topic ? ` on ${topic}` : ""}`, { ...details, code: "dba_denied", dba_code: result.code ?? "forbidden", reasons: result.reasons ?? [] });
 }
 
 /**

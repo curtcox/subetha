@@ -1,6 +1,7 @@
 // D1 queries for the tokens table (API tokens and console session tokens).
 export const tokenQueries = {
   byId: (db: D1Database) => db.prepare("SELECT * FROM tokens WHERE id = ?"),
+  ownedScopesById: (db: D1Database) => db.prepare("SELECT scopes, revoked_at FROM tokens WHERE id = ? AND account_id = ?"),
   leakedLookupById: (db: D1Database) => db.prepare("SELECT id, account_id, secret_hash, revoked_at FROM tokens WHERE id = ?"),
   activeIdsForAccount: (db: D1Database) => db.prepare("SELECT id FROM tokens WHERE account_id = ? AND revoked_at IS NULL"),
   listForAccount: (db: D1Database) => db.prepare(
