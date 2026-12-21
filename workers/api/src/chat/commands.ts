@@ -11,6 +11,7 @@ import { ULID_RE, ulid, type Envelope } from "@subetha/sdk/protocol";
 import { audit } from "../accounts.ts";
 import { actorOf, callerOf, requireTopics, scopeAllows } from "../auth.ts";
 import { hmacSha256Hex, timingSafeEqual } from "../crypto.ts";
+import { dbaLinkQueries } from "../dba-links.ts";
 import { requireDbaGrant } from "../dba.ts";
 import { topicStub, workspaceStub } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
@@ -138,7 +139,7 @@ export function registerCommandRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     if (!self || (self.role !== "owner" && self.role !== "admin" && cmd.created_by !== self.handle)) {
       throw new ApiError("forbidden", "only workspace admins or the command creator can manage its DBA grant");
     }
-    const link = await c.env.DB.prepare("SELECT dba_account FROM dba_links WHERE account_id = ?").bind(id).first<{ dba_account: string }>();
+    const link = await dbaLinkQueries.dbaAccountByAccountId(c.env.DB).bind(id).first<{ dba_account: string }>();
     if (!link) throw new ApiError("conflict", "link your devicebasedauth.org account first");
     const b = await body(c).catch(() => ({} as Record<string, unknown>));
     const host = new URL(cmd.handler.url).host;

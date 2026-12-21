@@ -11,6 +11,7 @@
 // endpoint_credentials under the push credential's id, so the daily renewal covers it. Uploaded
 // service-account keys stay supported and are marked legacy.
 import { ulid } from "@subetha/sdk/protocol";
+import { dbaLinkQueries } from "./dba-links.ts";
 import { audit } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
 import { pemToDer } from "./delivery/push.ts";
@@ -190,7 +191,7 @@ export function registerPushCredentialRoutes(app: App, principal: PrincipalFn) {
     let dbaAccount = "";
     if (linked) {
       requireTransformKeys(c.env);
-      const link = await c.env.DB.prepare("SELECT dba_account FROM dba_links WHERE account_id = ?").bind(accountId).first<{ dba_account: string }>();
+      const link = await dbaLinkQueries.dbaAccountByAccountId(c.env.DB).bind(accountId).first<{ dba_account: string }>();
       if (!link) throw new ApiError("forbidden", "link this account to devicebasedauth.org first (POST /v1/dba/link): keyless FCM uses a provider link of your own devicebasedauth.org account");
       dbaAccount = link.dba_account;
     }

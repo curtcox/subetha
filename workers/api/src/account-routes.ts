@@ -1,5 +1,6 @@
 // HTTP routes for the account: who am I, the account record, devicebasedauth.org discovery, the
 // balance, ledger and usage, operator metering and circuits, and the audit log.
+import { dbaLinkQueries } from "./dba-links.ts";
 import { domainProof } from "./domain-proof.ts";
 import { audienceSetup } from "./audience-setup.ts";
 import { summaryCredentialIds } from "./summary-credentials.ts";
@@ -59,7 +60,7 @@ export function registerAccountRoutes(app: App) {
     const [bal, telephonyCircuit] = await Promise.all([accountStub(c.env, id).balance(), checkTelephonyCircuit(c.env, id)]);
     await unfreezeIfFunded(c.env, id, bal.available);
     const transports = accountTransportsOf(acct);
-    const linked = await c.env.DB.prepare("SELECT 1 FROM dba_links WHERE account_id = ?").bind(id).first();
+    const linked = await dbaLinkQueries.existsByAccountId(c.env.DB).bind(id).first();
     // Tiers follow the payer's top-ups in tally (T13); refreshed here and nightly.
     const { topups12mo } = await recomputeAccountTopups12mo(c.env, id).catch(() => ({ topups12mo: acct.topups_12mo_micros }));
     return c.json({ id: acct.id, handle: acct.handle, email: acct.email, tier: tierFor(PRICES, topups12mo), balance_usd_micros: bal.available, reserved_usd_micros: bal.reserved, daily_cap_micros: acct.daily_cap_micros, monthly_cap_micros: acct.monthly_cap_micros ?? null, allow_transports: transports.allow, deny_transports: transports.deny, oauth_daily_cap_micros: acct.oauth_daily_cap_micros ?? null, mcp_confirm_above_micros: acct.mcp_confirm_above_micros ?? null, telephony_countries: JSON.parse(acct.telephony_countries ?? "[]") as string[], telephony_circuit: telephonyCircuit, topup_url: topupUrl(c.env), dba_linked: !!linked, pre_tally_balance_usd_micros: await accountStub(c.env, id).preTally(), paused: !!acct.paused, created_at: acct.created_at });

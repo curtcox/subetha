@@ -8,6 +8,7 @@
 import type { Hono } from "hono";
 import { audit, createAccount } from "./accounts.ts";
 import { newTokenSecret } from "./auth.ts";
+import { dbaLinkQueries } from "./dba-links.ts";
 import { beginDbaOidc, dropLinkCache, finishDbaOidc, linkedAccount, readDbaOidcCallback } from "./dba.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
@@ -44,7 +45,7 @@ export function registerDbaSigninRoutes(app: Hono<Vars>, _principal: PrincipalFn
       const acct = await createAccount(c.env, { handle: null, clerkId: null });
       await accountStub(c.env, acct.id).setAccountId(acct.id);
       // INSERT OR IGNORE: if two first sign-ins race, the second account stays unlinked and unused.
-      await c.env.DB.prepare("INSERT OR IGNORE INTO dba_links (dba_account, account_id, linked_at) VALUES (?, ?, ?)").bind(dbaAccount, acct.id, Date.now()).run();
+      await dbaLinkQueries.insertIgnore(c.env.DB).bind(dbaAccount, acct.id, Date.now()).run();
       await dropLinkCache(c.env, dbaAccount);
       await accountStub(c.env, acct.id).payerChanged();
       accountId = await linkedAccount(c.env, dbaAccount);

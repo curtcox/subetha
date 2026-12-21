@@ -11,6 +11,7 @@ import { base64urlEncode, ulid, utf8 } from "@subetha/sdk/protocol";
 import { audit } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
 import { timingSafeEqual } from "./crypto.ts";
+import { dbaLinkQueries } from "./dba-links.ts";
 import { dbaIssuer } from "./dba.ts";
 import { phoneCountry } from "./delivery/destinations.ts";
 import { verifyTwilioSignature } from "./delivery/twilio.ts";
@@ -332,7 +333,7 @@ export function registerVoiceCredRoutes(app: Hono<Vars>, principal: PrincipalFn)
     const accountId = requireAdmin(p);
     requireTransformKeys(c.env);
     const v = validateVoiceCredSetup(await c.req.json().catch(() => null));
-    const link = await c.env.DB.prepare("SELECT dba_account FROM dba_links WHERE account_id = ?").bind(accountId).first<{ dba_account: string }>();
+    const link = await dbaLinkQueries.dbaAccountByAccountId(c.env.DB).bind(accountId).first<{ dba_account: string }>();
     if (!link) throw new ApiError("forbidden", "link this account to devicebasedauth.org first (POST /v1/dba/link): guarded-voice credentials use your own DBA provider link");
     const now = Date.now();
     const id = `gvc_${ulid()}`;

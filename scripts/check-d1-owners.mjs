@@ -3,8 +3,8 @@ import { join, relative } from "node:path";
 import ts from "typescript";
 
 const root = "workers/api/src";
-const owners = { accounts: "accounts.ts", endpoints: "endpoint-queries.ts" };
-const queryTables = /\b(?:FROM|JOIN|UPDATE(?:\s+OR\s+\w+)?|INTO)\s+(?:main\.)?["`\[]?(accounts|endpoints)\b/gi;
+const owners = { accounts: "accounts.ts", dba_links: "dba-links.ts", endpoints: "endpoint-queries.ts" };
+const queryTables = new RegExp(`\\b(?:FROM|JOIN|UPDATE(?:\\s+OR\\s+\\w+)?|INTO)\\s+(?:main\\.)?["\`\\[]?(${Object.keys(owners).join("|")})\\b`, "gi");
 const errors = [];
 
 for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {

@@ -14,6 +14,7 @@
 // DEVICE_POLICY_FIELDS; subetha:session is for signing in. Devices never manage the account, and
 // linking (which decides whose devices act for the account) needs the account's admin, like
 // enrolling a device did.
+import { dbaLinkQueries } from "./dba-links.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import type { Context, Hono } from "hono";
 import { ME_PREFIX, resolveMeResource } from "@subetha/sdk/protocol";
@@ -156,7 +157,7 @@ export async function linkedAccount(env: Env, dbaAccount: string): Promise<strin
   const cacheKey = `dba-link:${dbaAccount}`;
   const cached = await env.CACHE.get(cacheKey);
   if (cached !== null) return cached || null;
-  const row = await env.DB.prepare("SELECT account_id FROM dba_links WHERE dba_account = ?").bind(dbaAccount).first<{ account_id: string }>();
+  const row = await dbaLinkQueries.accountIdByDbaAccount(env.DB).bind(dbaAccount).first<{ account_id: string }>();
   await env.CACHE.put(cacheKey, row?.account_id ?? "", { expirationTtl: LINK_CACHE_S });
   return row?.account_id ?? null;
 }
@@ -468,7 +469,7 @@ export function registerDbaRoutes(app: Hono<Vars>, principal: PrincipalFn) {
 
   app.get("/v1/dba/link", async (c) => {
     const accountId = requireAdmin(await principal(c));
-    const row = await c.env.DB.prepare("SELECT dba_account, linked_at FROM dba_links WHERE account_id = ?").bind(accountId).first<{ dba_account: string; linked_at: number }>();
+    const row = await dbaLinkQueries.linkByAccountId(c.env.DB).bind(accountId).first<{ dba_account: string; linked_at: number }>();
     return c.json({ linked: !!row, dba_account: row?.dba_account ?? null, linked_at: row?.linked_at ?? null, issuer: dbaIssuer(c.env), audience: DBA_AUDIENCE });
   });
 
@@ -492,17 +493,17 @@ export function registerDbaRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const saved = await c.env.DB.prepare("DELETE FROM dba_link_states WHERE state = ? RETURNING account_id, nonce, verifier, expires_at").bind(callback.state).first<{ account_id: string; nonce: string; verifier: string; expires_at: number }>();
     if (!saved || saved.account_id !== accountId || saved.expires_at < Date.now()) throw new ApiError("bad_request", "unknown or expired link attempt; start again");
     const dbaAccount = await finishDbaOidc(c.env, callback, saved);
-    const existing = await c.env.DB.prepare("SELECT account_id FROM dba_links WHERE dba_account = ?").bind(dbaAccount).first<{ account_id: string }>();
+    const existing = await dbaLinkQueries.accountIdByDbaAccount(c.env.DB).bind(dbaAccount).first<{ account_id: string }>();
     if (existing && existing.account_id !== accountId) throw new ApiError("conflict", "that devicebasedauth.org account is linked to another subetha account; unlink it there first");
-    const previous = await c.env.DB.prepare("SELECT dba_account FROM dba_links WHERE account_id = ?").bind(accountId).first<{ dba_account: string }>();
+    const previous = await dbaLinkQueries.dbaAccountByAccountId(c.env.DB).bind(accountId).first<{ dba_account: string }>();
     const replacing = !!previous && previous.dba_account !== dbaAccount;
     // The identity being replaced pays for its own notice, while it still pays for this account.
     if (replacing) await stageSiteEvent(c.env, accountId, { type: "account.link_removed", id: `${previous.dba_account}${Date.now()}`, dbaAccount: previous.dba_account, data: {} });
     // Money in tally belongs to the payer: what this account holds goes back to the old one first.
     await accountStub(c.env, accountId).payerChanged(true);
     await c.env.DB.batch([
-      c.env.DB.prepare("DELETE FROM dba_links WHERE account_id = ?").bind(accountId),
-      c.env.DB.prepare("INSERT INTO dba_links (dba_account, account_id, linked_at) VALUES (?, ?, ?)").bind(dbaAccount, accountId, Date.now()),
+      dbaLinkQueries.deleteByAccountId(c.env.DB).bind(accountId),
+      dbaLinkQueries.insert(c.env.DB).bind(dbaAccount, accountId, Date.now()),
     ]);
     if (previous) await dropLinkCache(c.env, previous.dba_account);
     // Another DBA account's devices no longer act for this account: their push endpoints, streams and credentials go.
@@ -520,12 +521,12 @@ export function registerDbaRoutes(app: Hono<Vars>, principal: PrincipalFn) {
   app.delete("/v1/dba/link", async (c) => {
     const p = await principal(c);
     const accountId = requireAdmin(p);
-    const linked = await c.env.DB.prepare("SELECT dba_account FROM dba_links WHERE account_id = ?").bind(accountId).first<{ dba_account: string }>();
+    const linked = await dbaLinkQueries.dbaAccountByAccountId(c.env.DB).bind(accountId).first<{ dba_account: string }>();
     if (!linked) throw new ApiError("not_found", "no devicebasedauth.org account is linked");
     // Paid by the identity leaving, while it still pays; then its money here goes back to it.
     await stageSiteEvent(c.env, accountId, { type: "account.link_removed", id: `${linked.dba_account}${Date.now()}`, dbaAccount: linked.dba_account, data: {} });
     await accountStub(c.env, accountId).payerChanged(true);
-    const row = await c.env.DB.prepare("DELETE FROM dba_links WHERE account_id = ? RETURNING dba_account").bind(accountId).first<{ dba_account: string }>();
+    const row = await dbaLinkQueries.deleteReturning(c.env.DB).bind(accountId).first<{ dba_account: string }>();
     if (!row) throw new ApiError("not_found", "no devicebasedauth.org account is linked");
     await accountStub(c.env, accountId).payerChanged();
     await dropLinkCache(c.env, row.dba_account);

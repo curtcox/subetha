@@ -8,6 +8,7 @@
 // needs a DBA identity (tally T10), and a Clerk organisation account is paid for by the DBA
 // identity linked to it. In local mode every account pays from `local_<account id>` in the local
 // tally, linked or not: a local issuer's DBA accounts have no money there.
+import { dbaLinkQueries } from "./dba-links.ts";
 import { createMeter, localMeter, type Meter, type MeterStorage, type Refusal } from "./vendor/tally/index.js";
 import type { Env } from "./types.ts";
 
@@ -72,7 +73,7 @@ export function tallyMeter(env: Env, storage: MeterStorage): TallyMeter {
 /** The tally account that pays for subetha account `accountId`, or null (no DBA link). */
 export async function payerOf(env: Pick<Env, "DB" | "ENVIRONMENT">, accountId: string): Promise<string | null> {
   if (env.ENVIRONMENT === "local") return `local_${accountId}`;
-  const row = await env.DB.prepare("SELECT dba_account FROM dba_links WHERE account_id = ?").bind(accountId).first<{ dba_account: string }>();
+  const row = await dbaLinkQueries.dbaAccountByAccountId(env.DB).bind(accountId).first<{ dba_account: string }>();
   return row?.dba_account ?? null;
 }
 

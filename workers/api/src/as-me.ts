@@ -17,6 +17,7 @@
 //   POST /v1/endpoints/app                   set one up; finish with …/as-me/finish as above
 //   GET  /v1/endpoints/:id/as-me             its credential's state
 //   DELETE /v1/endpoints/:id                 (endpoint-routes.ts) removes it and revokes the credential
+import { dbaLinkQueries } from "./dba-links.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import type { Context, Hono } from "hono";
 import { actionPriceMicros } from "@subetha/pricing";
@@ -194,7 +195,7 @@ export function registerAsMeRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     requireTransformKeys(c.env);
     const v = validateAsMe(await c.req.json().catch(() => null), format);
     const mode = AS_ME_MODES[v.mode]!;
-    const link = await c.env.DB.prepare("SELECT dba_account FROM dba_links WHERE account_id = ?").bind(accountId).first<{ dba_account: string }>();
+    const link = await dbaLinkQueries.dbaAccountByAccountId(c.env.DB).bind(accountId).first<{ dba_account: string }>();
     if (!link) throw new ApiError("forbidden", `link this account to devicebasedauth.org first (POST /v1/dba/link): ${format} endpoints post with your own devicebasedauth.org account`);
     const now = Date.now();
     const id = `ep_${ulid()}`;

@@ -20,6 +20,7 @@ import type { Hono } from "hono";
 import { actionPriceMicros } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
 import { isTopic } from "@subetha/sdk/protocol";
+import { dbaLinkQueries } from "./dba-links.ts";
 import { accountTier, audit } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
@@ -168,7 +169,7 @@ export function registerTransformRoutes(app: Hono<Vars>, principal: PrincipalFn)
     requireTransformKeys(c.env);
     const topic = await ownedTopic(c.env, id, c.req.query("topic"));
     const config = validateTransform(await c.req.json().catch(() => null));
-    const link = await c.env.DB.prepare("SELECT dba_account FROM dba_links WHERE account_id = ?").bind(id).first<{ dba_account: string }>();
+    const link = await dbaLinkQueries.dbaAccountByAccountId(c.env.DB).bind(id).first<{ dba_account: string }>();
     if (!link) throw new ApiError("forbidden", "link this account to devicebasedauth.org first (POST /v1/dba/link): transforms run on your own devicebasedauth.org account");
     const existing = await getRow(c.env, topic);
     const now = Date.now();

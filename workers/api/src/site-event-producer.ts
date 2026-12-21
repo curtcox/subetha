@@ -7,6 +7,7 @@ import { actionPriceMicros } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
 import { accountStub } from "./durable/account.ts";
 import { connectorEvent } from "./connector.ts";
+import { dbaLinkQueries } from "./dba-links.ts";
 import { dbaEvent, dbaIssuer } from "./dba.ts";
 import { signSubethaEvent, siteEventSigningReady } from "./site-events.ts";
 import { recordPushedRevocations } from "./transform-keys.ts";
@@ -48,7 +49,7 @@ export function registerSiteEventRoutes(app: Hono<{ Bindings: Env }>) {
 
 /** Apply the newest consent for the subetha account linked to that DBA account; others are ignored. */
 export async function recordConsent(env: Env, { account, types, version }: { account: string; types: string[]; version: number }) {
-  const link = await env.DB.prepare("SELECT account_id FROM dba_links WHERE dba_account = ?").bind(account).first<{ account_id: string }>();
+  const link = await dbaLinkQueries.accountIdByDbaAccount(env.DB).bind(account).first<{ account_id: string }>();
   if (!link) return false;
   const allowed = JSON.stringify(types.filter((t) => SITE_EVENT_TYPES.has(t)));
   const r = await env.DB.prepare(`INSERT INTO site_event_consent (account_id, dba_account, types, version) VALUES (?, ?, ?, ?)
@@ -74,7 +75,7 @@ export async function stageSiteEvent(env: Env, accountId: string, ev: { type: st
   charge?: (micros: number, ref: string) => Promise<{ ok: boolean; duplicate?: boolean }>): Promise<SiteEventJob | null> {
   try {
     if (!SITE_EVENT_TYPES.has(ev.type) || !env.DBA_EVENTS_KEY || !env.DELIVERY || !siteEventSigningReady(env)) return null;
-    const dbaAccount = ev.dbaAccount ?? (await env.DB.prepare("SELECT dba_account FROM dba_links WHERE account_id = ?").bind(accountId).first<{ dba_account: string }>())?.dba_account;
+    const dbaAccount = ev.dbaAccount ?? (await dbaLinkQueries.dbaAccountByAccountId(env.DB).bind(accountId).first<{ dba_account: string }>())?.dba_account;
     if (!dbaAccount || !(await consentedTypes(env, accountId, dbaAccount)).includes(ev.type)) return null;
     const jti = `${ev.type.replace(".", "_")}_${ev.id.replace(/[^A-Za-z0-9]/g, "").slice(0, 100)}`;
     const micros = siteEventPrice();
