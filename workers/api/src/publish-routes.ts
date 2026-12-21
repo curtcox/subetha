@@ -1,5 +1,6 @@
 // ntfy-compatible publish and subscribe (spec §8): publishing, files, streams and polls, and the
 // catch-all topic route, which is registered last.
+import { fileQueries } from "./file-queries.ts";
 import { deleteMessageAttachments, discardAttachment, recordAttachment, storeAttachment } from "./attachments.ts";
 import { bindUploads, parseRange, servesInline, thumbnail } from "./chat/media.ts";
 import { parseChatTopic } from "@subetha/sdk/chat";
@@ -200,7 +201,7 @@ export type { Envelope };
 
 export function registerPublishRoutes(app: App) {
   app.get("/file/:id/:name?", async (c) => {
-    const row = await c.env.DB.prepare("SELECT * FROM files WHERE id = ?").bind(c.req.param("id")).first<{ id: string; owner_account_id: string; name: string; type: string; size: number; expires: number; topic: string }>();
+    const row = await fileQueries.byId(c.env.DB).bind(c.req.param("id")).first<{ id: string; owner_account_id: string; name: string; type: string; size: number; expires: number; topic: string }>();
     if (!row || !c.env.FILES || row.expires < Math.floor(Date.now() / 1000)) throw new ApiError("not_found", "attachment expired or not found");
     // Downloads are metered like any other request, paid by the topic owner.
     const dlTier = await accountTier(c.env, row.owner_account_id);

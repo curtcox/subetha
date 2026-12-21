@@ -4,6 +4,7 @@
 // permalinks, threads and deletes find it without reading R2. Archived messages can be deleted
 // (the index says so at once; the segment is rewritten after) but not edited or reacted to; their
 // threads still take replies. Attachments are kept with them.
+import { fileQueries } from "../file-queries.ts";
 import type { ChatHistoryParams, ChatMessageView } from "../chat/types.ts";
 import { rpcError } from "../errors.ts";
 import { archivedRow, messageView, row, type ArchivedRow, type ChatRow } from "./topic-chat.ts";
@@ -119,9 +120,8 @@ export class RoomArchive {
       let fileBytes = 0;
       for (let i = 0; i < withFiles.length; i += D1_IDS) {
         const part = withFiles.slice(i, i + D1_IDS);
-        const marks = part.map(() => "?").join(", ");
-        const f = await o.db.prepare(`SELECT COALESCE(SUM(size), 0) AS bytes FROM files WHERE topic = ? AND upper(message_id) IN (${marks})`).bind(this.topic, ...part).first<{ bytes: number }>();
-        await o.db.prepare(`UPDATE files SET expires = ? WHERE topic = ? AND upper(message_id) IN (${marks})`).bind(FILE_FOREVER, this.topic, ...part).run();
+        const f = await fileQueries.bytesForMessages(o.db, part.length).bind(this.topic, ...part).first<{ bytes: number }>();
+        await fileQueries.setExpiresForMessages(o.db, part.length).bind(FILE_FOREVER, this.topic, ...part).run();
         fileBytes += f?.bytes ?? 0;
       }
       await this.bucket!.put(key, body, { httpMetadata: { contentType: "application/x-ndjson" } });

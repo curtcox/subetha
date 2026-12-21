@@ -1,6 +1,7 @@
 // SubEtha Chat media (CHAT_PLAN §3.4–§3.5): uploads that become message attachments, image
 // thumbnails, and custom emoji images. Files live in R2 under `att/<id>` with a D1 `files` row,
 // like ntfy-style attachments, so downloads (/file/:id), rent, purges and expiry work the same.
+import { fileQueries } from "../file-queries.ts";
 import { ulid, type Envelope } from "@subetha/sdk/protocol";
 import { hmacSha256Hex, sha256Hex, timingSafeEqual } from "../crypto.ts";
 import { ApiError } from "../errors.ts";
@@ -123,7 +124,7 @@ export async function storeUpload(env: Env, ws: string, account: string, file: {
   const type = sniffType(file.bytes, file.declared || name);
   const expires = Math.floor(Date.now() / 1000) + PENDING_UPLOAD_S;
   await env.FILES.put(`att/${id}`, file.bytes, { httpMetadata: { contentType: type } });
-  await env.DB.prepare("INSERT INTO files (id, topic, owner_account_id, name, type, size, message_id, expires, created_at) VALUES (?, ?, ?, ?, ?, ?, '', ?, ?)")
+  await fileQueries.insertUnbound(env.DB)
     .bind(id, uploadsTopic(ws), account, name, type, file.bytes.length, expires, Date.now()).run();
   const size = type.startsWith("image/") ? imageSize(file.bytes) : null;
   return { id, name, type, size: file.bytes.length, url: fileUrl(env, id, name), expires, ...(size ? size : {}) };
@@ -217,7 +218,7 @@ export async function initPresignedUpload(
   const nowS = Math.floor(Date.now() / 1000);
   const expiresAt = nowS + PRESIGN_TTL_S;
   const fileExpires = nowS + PENDING_UPLOAD_S;
-  await env.DB.prepare("INSERT INTO files (id, topic, owner_account_id, name, type, size, message_id, expires, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+  await fileQueries.insert(env.DB)
     .bind(id, uploadsTopic(ws), account, name, contentType, o.size, PRESIGNED_MARKER, fileExpires, Date.now()).run();
 
   const hasR2 = !!(env.R2_ACCOUNT_ID && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY && env.R2_BUCKET_NAME);
@@ -256,7 +257,7 @@ export async function completePresignedUpload(
   checkMechanisms: (type: string, size: number) => Promise<void>,
 ): Promise<UploadView> {
   if (!env.FILES) throw new ApiError("unsupported", "uploads are not enabled");
-  const row = await env.DB.prepare("SELECT id, name, type, size FROM files WHERE id = ? AND topic = ? AND owner_account_id = ? AND message_id = ?")
+  const row = await fileQueries.pendingPresigned(env.DB)
     .bind(id, uploadsTopic(ws), account, PRESIGNED_MARKER).first<{ id: string; name: string; type: string; size: number }>();
   if (!row) throw new ApiError("not_found", "no such pending presigned upload");
   const key = `att/${id}`;
@@ -264,7 +265,7 @@ export async function completePresignedUpload(
   if (!head || head.size < 1) throw new ApiError("bad_request", "upload bytes not received yet");
   if (head.size > MAX_LARGE_UPLOAD_BYTES) {
     await env.FILES.delete(key);
-    await env.DB.prepare("DELETE FROM files WHERE id = ?").bind(id).run();
+    await fileQueries.deleteById(env.DB).bind(id).run();
     throw new ApiError("message_too_large", `large uploads are limited to ${MAX_LARGE_UPLOAD_BYTES / 1024 / 1024} MB`);
   }
   const sampleObj = await env.FILES.get(key, { range: { offset: 0, length: Math.min(head.size, 512) } });
@@ -274,11 +275,11 @@ export async function completePresignedUpload(
     await checkMechanisms(type, head.size);
   } catch (e) {
     await env.FILES.delete(key);
-    await env.DB.prepare("DELETE FROM files WHERE id = ?").bind(id).run();
+    await fileQueries.deleteById(env.DB).bind(id).run();
     throw e;
   }
   const expires = Math.floor(Date.now() / 1000) + PENDING_UPLOAD_S;
-  await env.DB.prepare("UPDATE files SET type = ?, size = ?, message_id = '', expires = ? WHERE id = ?")
+  await fileQueries.finishPresigned(env.DB)
     .bind(type, head.size, expires, id).run();
   const dims = type.startsWith("image/") ? imageSize(sample) : null;
   return { id, name: row.name, type, size: head.size, url: fileUrl(env, id, row.name), expires, ...(dims ? dims : {}) };
@@ -310,7 +311,7 @@ export async function resolveUploads(env: Env, ws: string, account: string, list
   }
   if (!wanted.size) return { attachments: list as Attachment[], ids: [], bytes: 0 };
   const ids = [...wanted];
-  const { results } = await env.DB.prepare(`SELECT id, name, type, size FROM files WHERE id IN (${ids.map(() => "?").join(",")}) AND topic = ? AND owner_account_id = ? AND message_id = ''`)
+  const { results } = await fileQueries.unboundUploads(env.DB, ids.length)
     .bind(...ids, uploadsTopic(ws), account).all<{ id: string; name: string; type: string; size: number }>();
   const rows = new Map(results.map((r) => [r.id, r]));
   const used: string[] = [];
@@ -337,7 +338,7 @@ export async function resolveUploads(env: Env, ws: string, account: string, list
 /** After the post: the uploads belong to the message (and its topic's owner pays downloads). */
 export async function bindUploads(env: Env, ids: string[], topic: string, owner: string, messageId: string, expires: number) {
   if (!ids.length) return;
-  await env.DB.batch(ids.map((id) => env.DB.prepare("UPDATE files SET topic = ?, owner_account_id = ?, message_id = ?, expires = ? WHERE id = ? AND message_id = ''").bind(topic, owner, messageId, expires, id)));
+  await env.DB.batch(ids.map((id) => fileQueries.bindUpload(env.DB).bind(topic, owner, messageId, expires, id)));
 }
 
 /**

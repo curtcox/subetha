@@ -1,5 +1,6 @@
 // Self-serve whole-account data export (GET /v1/export; PRINCIPLES.md §3.1.1, §10.4).
 // Always free (no metering), admin-only, and redacts all write-only secrets and password/token hashes.
+import { fileQueries } from "./file-queries.ts";
 import { transformQueries } from "./transform-queries.ts";
 import { dbaLinkQueries } from "./dba-links.ts";
 import { deviceQueries } from "./device-queries.ts";
@@ -65,7 +66,7 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
       db.prepare("SELECT id, provider, topic, name, created_at, last_delivery_at FROM ingest_sources WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),
       db.prepare("SELECT id, kind, name, is_default, created_at FROM push_credentials WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),
       db.prepare("SELECT endpoint_id, dba_account, state, access, jkt, cid, exp, last_error, created_at, updated_at FROM endpoint_credentials WHERE account_id = ? ORDER BY endpoint_id").bind(id).all(),
-      db.prepare("SELECT id, topic, name, type, size, message_id, expires, created_at FROM files WHERE owner_account_id = ? ORDER BY created_at DESC LIMIT 1000").bind(id).all<{ id: string; topic: string; name: string; type: string; size: number; message_id: string; expires: number; created_at: number }>(),
+      fileQueries.exportForAccount(db).bind(id).all<{ id: string; topic: string; name: string; type: string; size: number; message_id: string; expires: number; created_at: number }>(),
       db.prepare("SELECT payment_intent, amount_micros, refunded_micros, disputed, created_at FROM stripe_payments WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),
       db.prepare("SELECT handle, created_at FROM chat_workspaces WHERE owner_account_id = ? ORDER BY handle").bind(id).all<{ handle: string; created_at: number }>(),
       db.prepare("SELECT workspace, handle, role, joined_at FROM chat_members WHERE account_id = ? ORDER BY workspace").bind(id).all(),

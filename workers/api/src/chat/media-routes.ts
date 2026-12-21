@@ -1,4 +1,5 @@
 // Chat REST routes for uploads, custom emoji and link previews.
+import { fileQueries } from "../file-queries.ts";
 import type { Hono } from "hono";
 import { CUSTOM_EMOJI_RE, isSystemShortcode } from "@subetha/sdk/chat";
 import { ulid } from "@subetha/sdk/protocol";
@@ -117,14 +118,14 @@ export function registerMediaRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
     const fileName = `${name}.${type.slice(6)}`;
     await c.env.FILES.put(`att/${fileId}`, bytes, { httpMetadata: { contentType: type } });
     try {
-      await c.env.DB.prepare("INSERT INTO files (id, topic, owner_account_id, name, type, size, message_id, expires, created_at) VALUES (?, ?, ?, ?, ?, ?, '', ?, ?)")
+      await fileQueries.insertUnbound(c.env.DB)
         .bind(fileId, emojiTopic(wsParam(c)), owner, fileName, type, bytes.length, EMOJI_EXPIRES, Date.now()).run();
       const e = unwrap(await ws(c).addEmoji(id, { name, file_id: fileId, file_name: fileName, type }));
       await audit(c.env, id, actorOf(p), "chat.emoji.add", { workspace: wsParam(c), name });
       return c.json({ name: e.name, url: fileUrl(c.env, fileId, fileName), type, created_by: e.created_by, created_at: e.created_at }, 201);
     } catch (err) {
       await deleteR2Files(c.env.FILES, [fileId]);
-      await c.env.DB.prepare("DELETE FROM files WHERE id = ?").bind(fileId).run();
+      await fileQueries.deleteById(c.env.DB).bind(fileId).run();
       throw err;
     }
   });
@@ -135,7 +136,7 @@ export function registerMediaRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
     const name = c.req.param("name")!;
     const { file_id } = unwrap(await ws(c).removeEmoji(id, name));
     if (c.env.FILES) await deleteR2Files(c.env.FILES, [file_id]);
-    await c.env.DB.prepare("DELETE FROM files WHERE id = ?").bind(file_id).run();
+    await fileQueries.deleteById(c.env.DB).bind(file_id).run();
     await audit(c.env, id, actorOf(p), "chat.emoji.remove", { workspace: wsParam(c), name });
     return c.json({ removed: true });
   });

@@ -1,5 +1,6 @@
 // Attachment files in R2 (PLAN §4): stored before the publish that charges for them, then
 // recorded in D1 (for downloads and storage rent) once the message exists, or deleted if it doesn't.
+import { fileQueries } from "./file-queries.ts";
 import { ulid, type Envelope } from "@subetha/sdk/protocol";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
@@ -26,7 +27,7 @@ export async function recordAttachment(env: Env, fileId: string, file: Attachmen
   if (result.duplicate) return discardAttachment(env, fileId);
   const meta = await topicStub(env, topic).getMeta();
   const expires = result.store_until ?? result.message.expires ?? (Math.floor(Date.now() / 1000) + 12 * 3600);
-  await env.DB.prepare("INSERT INTO files (id, topic, owner_account_id, name, type, size, message_id, expires, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+  await fileQueries.insert(env.DB)
     .bind(fileId, topic, meta!.owner, file.name, file.type, file.bytes.length, result.message.id, expires, Date.now()).run();
 }
 
@@ -35,7 +36,7 @@ const DELETE_PAGE_SIZE = 1000;
 async function deleteAttachmentRows(env: Env, rows: { id: string }[]): Promise<number> {
   if (!rows.length) return 0;
   if (env.FILES) await deleteR2Files(env.FILES, rows.map((row) => row.id));
-  const remove = env.DB.prepare("DELETE FROM files WHERE id = ?");
+  const remove = fileQueries.deleteById(env.DB);
   await env.DB.batch(rows.map((row) => remove.bind(row.id)));
   return rows.length;
 }
@@ -52,24 +53,23 @@ async function deleteAttachmentPages(env: Env, select: D1PreparedStatement): Pro
 
 /** Deletes all R2 attachments and D1 metadata rows for a deleted topic. */
 export function deleteTopicAttachments(env: Env, topic: string): Promise<number> {
-  return deleteAttachmentPages(env, env.DB.prepare("SELECT id FROM files WHERE topic = ? LIMIT ?").bind(topic, DELETE_PAGE_SIZE));
+  return deleteAttachmentPages(env, fileQueries.idsForTopic(env.DB).bind(topic, DELETE_PAGE_SIZE));
 }
 
 /** Deletes the attachments uploaded with specific messages of a topic (chat deletes purge them). */
 export async function deleteMessageAttachments(env: Env, topic: string, messageIds: string[]): Promise<number> {
   if (!messageIds.length) return 0;
-  const marks = messageIds.map(() => "?").join(", ");
-  const { results } = await env.DB.prepare(`SELECT id FROM files WHERE topic = ? AND upper(message_id) IN (${marks})`).bind(topic, ...messageIds.map((m) => m.toUpperCase())).all<{ id: string }>();
+  const { results } = await fileQueries.idsForMessages(env.DB, messageIds.length).bind(topic, ...messageIds.map((m) => m.toUpperCase())).all<{ id: string }>();
   return deleteAttachmentRows(env, results);
 }
 
 /** Deletes all R2 attachments and D1 metadata rows owned by an account (e.g. after freeze grace period). */
 export function deleteAccountAttachments(env: Env, accountId: string): Promise<number> {
-  return deleteAttachmentPages(env, env.DB.prepare("SELECT id FROM files WHERE owner_account_id = ? LIMIT ?").bind(accountId, DELETE_PAGE_SIZE));
+  return deleteAttachmentPages(env, fileQueries.idsForAccount(env.DB).bind(accountId, DELETE_PAGE_SIZE));
 }
 
 export async function deleteExpiredAttachments(env: Env, now: number): Promise<void> {
   if (!env.FILES) return;
-  const select = env.DB.prepare("SELECT id FROM files WHERE expires < ? LIMIT ?").bind(Math.floor(now / 1000), DELETE_PAGE_SIZE);
+  const select = fileQueries.idsExpiredBefore(env.DB).bind(Math.floor(now / 1000), DELETE_PAGE_SIZE);
   await deleteAttachmentPages(env, select);
 }
