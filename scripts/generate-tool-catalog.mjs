@@ -1,5 +1,5 @@
 // Writes spec/tools.json, subetha's MCP tool catalog (devicebasedauth.org STATUS B17 VX8), from
-// workers/api/src/mcp.ts. workers/api/test/mcp-catalog.test.ts fails on drift.
+// workers/api/src/mcp-tools.ts. workers/api/test/mcp-catalog.test.ts fails on drift.
 // The Worker's source is bundled first, as wrangler does: it imports JSON without import attributes
 // and Workers built-ins, neither of which Node can load itself.
 import { writeFile } from "node:fs/promises";
@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const { outputFiles } = await build({
-  entryPoints: [fileURLToPath(new URL("../workers/api/src/mcp.ts", import.meta.url))],
+  entryPoints: [fileURLToPath(new URL("../workers/api/src/mcp-tools.ts", import.meta.url))],
   bundle: true, write: false, format: "esm", platform: "node", logLevel: "error",
   plugins: [{
     // Only the catalog is read, so the runtime's classes are never used beyond being extended.

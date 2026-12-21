@@ -142,7 +142,7 @@ export interface Env {
   // Seals topic transforms' devicebasedauth.org keys and credentials in D1 (transform-keys.ts);
   // transforms are refused without it outside local development.
   TRANSFORM_KEYS_SECRET?: string;
-  /** Seals MCP requestState for elicitation retries (mcp.ts); else derived from TRANSFORM_KEYS_SECRET. */
+  /** Seals MCP requestState for elicitation retries (mcp-elicit.ts); else derived from TRANSFORM_KEYS_SECRET. */
   MCP_STATE_SECRET?: string;
   /** Feature gate for RFC 6750 / MCP `insufficient_scope` HTTP 403 step-up on `tools/call` (MCP_PLAN.md item 3). Off by default until live clients are verified not to drop connections on 403. */
   MCP_STEP_UP_ENABLED?: string;

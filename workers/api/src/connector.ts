@@ -7,7 +7,7 @@
 // A connector token acts like a DBA access token whose DBA account is linked to a subetha account:
 // its grants decide publish/subscribe per topic exactly as they do for a DBA device, and a grant's
 // monthly spend cap holds atomically per credential. It differs in what it never does: it works on
-// /mcp only (the tools' in-process sub-requests reuse the principal, mcp.ts), creates no device
+// /mcp only (the tools' in-process sub-requests reuse the principal, mcp-inprocess.ts), creates no device
 // row (so no device rent and no console session), and, like Clerk OAuth clients (oauth.ts), it is
 // held to the account's per-client daily cap (accounts.oauth_daily_cap_micros, migration 0007;
 // default $1, 0 turns AI-client access off). DBA keeps one connector record (credential) per

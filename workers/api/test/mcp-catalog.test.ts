@@ -2,7 +2,7 @@
 // (node scripts/generate-tool-catalog.mjs).
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { toolCatalog } from "../src/mcp.ts";
+import { toolCatalog } from "../src/mcp-tools.ts";
 import checkedIn from "../../../spec/tools.json";
 import { auth, BASE, bootstrap } from "./helpers.ts";
 

@@ -1,8 +1,8 @@
 // SubEtha Chat over MCP (CHAT_PLAN.md §8): tools for agents to read and post in workspaces they
 // belong to, wait for mentions and run commands; each registered command is also a tool of its
 // own; channels and threads are resources. Every tool calls the chat REST API in-process as the
-// caller (mcp.ts), so membership, scopes, mechanisms and prices apply as for any client.
-import type { Call } from "./mcp.ts";
+// caller (mcp-inprocess.ts), so membership, scopes, mechanisms and prices apply as for any client.
+import type { Call } from "./mcp-tools.ts";
 
 type Args = Record<string, unknown>;
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };

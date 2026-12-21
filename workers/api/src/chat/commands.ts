@@ -15,7 +15,8 @@ import { requireDbaGrant } from "../dba.ts";
 import { topicStub, workspaceStub } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest, type MeterSku } from "../keys.ts";
-import { inProcess, type Call } from "../mcp.ts";
+import { inProcess } from "../mcp-inprocess.ts";
+import type { Call } from "../mcp-tools.ts";
 import {
   enrollmentRequest, newIdentity, pollEnrollment, requireTransformKeys, revokeCredential, seal, signedAudienceFetch, startEnrollment, unseal, verifyCredential,
   type Access,

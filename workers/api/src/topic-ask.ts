@@ -17,7 +17,7 @@ import { requireDbaGrant } from "./dba.ts";
 import { accountStub } from "./durable/account.ts";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError, unwrap } from "./errors.ts";
-import { mcpInternalSecret } from "./mcp.ts";
+import { mcpInternalSecret } from "./mcp-inprocess.ts";
 import { brokerCall } from "./transform-run.ts";
 import type { TransformConfig, TransformRow } from "./transforms.ts";
 import type { Env, Principal } from "./types.ts";

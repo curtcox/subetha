@@ -14,7 +14,7 @@ import { accountStub } from "./durable/account.ts";
 import { topicStub, type SubscribeParams } from "./durable/topic.ts";
 import { ApiError, reviveError, unwrap } from "./errors.ts";
 import { isBareName, parseFilter, parseHeaderPublish, parseJsonPublish, parseTopicPath, type ParsedPublish } from "./ntfy.ts";
-import { mcpInternalSecret } from "./mcp.ts";
+import { mcpInternalSecret } from "./mcp-inprocess.ts";
 import { carriedMessage } from "./device-message.ts";
 import { parseTraceContext } from "./trace-context.ts";
 import { requireDbaGrant } from "./dba.ts";

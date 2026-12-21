@@ -25,7 +25,7 @@ const createDocsMcp = createKitDocsMcp as (options: { load: Load; siteName: stri
 const SITE_NAME = "subetha.us";
 const kitTool = (docsSearchTool as (siteName: string) => { name: string; title: string; description: string; inputSchema: Record<string, unknown> })(SITE_NAME);
 
-/** The docs_search entry for TOOLS (mcp.ts): the kit's name, schema and wording; free, so no scope. */
+/** The docs_search entry for TOOLS (mcp-tools.ts): the kit's name, schema and wording; free, so no scope. */
 export const DOCS_SEARCH_TOOL = {
   name: "docs_search",
   title: kitTool.title,
