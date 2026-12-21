@@ -434,6 +434,7 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     chat-cli.ts 712 -> 105 (help, chatCommand) + chat-cli-shared 127, -workspace 104, -messages 142, -attention 79, -slash 60, -admin 188; case bodies unchanged; 176 SDK and 740 Worker tests (both chat-cli suites) pass
   - [x] Split workers/api/src/durable/account.ts (663 lines) into durable/account/ modules (tally, charges, rent, history, model), keeping AccountDO's RPC surface ^split-account-do who:claude done:2026-12-21
     account.ts 663 -> 164 lines plus durable/account/{model,tally,charges,rent,history}.ts; RPC surface unchanged; draw stays a method as the test seam; arch, typecheck, tests green
+  - [/] Split scripts/mcp-conformance.mjs (700 lines): fixture catalog, input helpers, tool handlers, resources and prompts, and the definition move to scripts/mcp-conformance/, leaving the CLI, server and runner ^split-mcp-conformance who:claude needs:ts,tests
 - [x] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks who:claude done:2026-12-20
   - [x] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs done:2026-12-20
     Candidates: jscpd, dependency-cruiser, eslint-plugin-boundaries, knip, semgrep custom rules. The repo has no JS/TS linter yet; file-size-check.yml checks bytes, not lines. Record the choice and why in the task's note.
