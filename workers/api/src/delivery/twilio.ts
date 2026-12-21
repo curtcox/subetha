@@ -1,4 +1,5 @@
 // Twilio SMS and voice: US numbers, plus opt-in countries priced per destination (PLAN §6, §8).
+import { escapeXml } from "../markup.ts";
 import { base64urlEncode, utf8 } from "@subetha/sdk/protocol";
 import { timingSafeEqual } from "../crypto.ts";
 import type { Env } from "../types.ts";
@@ -74,12 +75,11 @@ export async function fetchInboundMedia(env: Env, url: string): Promise<{ bytes:
   return bytes.length && bytes.length <= MMS_MAX_BYTES ? { bytes, type, name: `mms.${ext}` } : null;
 }
 
-const xml = (s: string) => s.replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" })[c]!);
 
 export function voiceTwiml(text: string, ackUrl: string | null): string {
-  const say = `<Say voice="Polly.Joanna">${xml(text)}</Say>`;
+  const say = `<Say voice="Polly.Joanna">${escapeXml(text)}</Say>`;
   if (!ackUrl) return `<Response>${say}</Response>`;
-  return `<Response><Gather numDigits="1" timeout="8" action="${xml(ackUrl)}" method="POST">${say}<Say>Press 1 to acknowledge.</Say></Gather>${say}</Response>`;
+  return `<Response><Gather numDigits="1" timeout="8" action="${escapeXml(ackUrl)}" method="POST">${say}<Say>Press 1 to acknowledge.</Say></Gather>${say}</Response>`;
 }
 
 export async function makeCall(env: Env, to: string, twiml: string, statusCallback?: string): Promise<{ sid: string }> {

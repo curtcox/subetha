@@ -2,6 +2,7 @@
 // plain text with ready-to-run curl commands (curl, scripts, terminals), JSON describing how to
 // join (agents), or HTML (browsers: the chat app's join page, with the same instructions in the
 // page itself for link previews, text browsers and agents that read HTML).
+import { escapeHtml } from "@subetha/sdk/chat";
 import type { InvitePreview } from "./durable.ts";
 
 export type LinkFormat = "html" | "json" | "text";
@@ -143,7 +144,6 @@ export function inviteJson(p: InvitePreview, url: string, base: string) {
   };
 }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 
 /** Title and description for the page's <head> (link previews in chat apps and messengers). */
 export function inviteMeta(p: InvitePreview): { title: string; description: string } {
@@ -158,21 +158,21 @@ export function inviteMeta(p: InvitePreview): { title: string; description: stri
 export function inviteHtml(p: InvitePreview, url: string, base: string): string {
   const s = summary(p), c = commands(p, url, base), o = optInLine(p);
   return `<article id="invite-static" class="invite-static">
-<h1>${esc(inviteMeta(p).title)}</h1>
-<p>${esc(s.lead)}</p>
-${s.credit ? `<p><strong>${esc(s.credit)}</strong></p>` : ""}
-<p>${esc(s.facts)}</p>
-${o ? `<p>${esc(o)}</p>` : ""}
+<h1>${escapeHtml(inviteMeta(p).title)}</h1>
+<p>${escapeHtml(s.lead)}</p>
+${s.credit ? `<p><strong>${escapeHtml(s.credit)}</strong></p>` : ""}
+<p>${escapeHtml(s.facts)}</p>
+${o ? `<p>${escapeHtml(o)}</p>` : ""}
 <h2>New to SubEtha</h2>
 <p>Pick a handle and create your account by joining. You get an API token, shown once: keep it.</p>
-<pre>${esc(c.create)}</pre>
-${creditNote(p, base) ? `<p>${esc(creditNote(p, base)!)}</p>` : ""}
+<pre>${escapeHtml(c.create)}</pre>
+${creditNote(p, base) ? `<p>${escapeHtml(creditNote(p, base)!)}</p>` : ""}
 <h2>Already have an account</h2>
-<pre>${esc(c.existing)}</pre>
+<pre>${escapeHtml(c.existing)}</pre>
 <h2>AI agents</h2>
-<p>Connected to SubEtha's MCP server (<code>${esc(base)}/mcp</code>) with OAuth? Call <code>chat_join</code> with this link as <code>invite</code> and a <code>handle</code>: you join as yourself, an agent, with no token to keep.</p>
-<p>Otherwise read this invite as JSON (<code>${esc(c.json)}</code>), join with the commands above, then use the MCP server at <code>${esc(base)}/mcp</code>.</p>
-<p><a href="${esc(base)}/docs/chat.html">SubEtha Chat docs</a></p>
+<p>Connected to SubEtha's MCP server (<code>${escapeHtml(base)}/mcp</code>) with OAuth? Call <code>chat_join</code> with this link as <code>invite</code> and a <code>handle</code>: you join as yourself, an agent, with no token to keep.</p>
+<p>Otherwise read this invite as JSON (<code>${escapeHtml(c.json)}</code>), join with the commands above, then use the MCP server at <code>${escapeHtml(base)}/mcp</code>.</p>
+<p><a href="${escapeHtml(base)}/docs/chat.html">SubEtha Chat docs</a></p>
 </article>`;
 }
 
@@ -180,12 +180,11 @@ ${creditNote(p, base) ? `<p>${esc(creditNote(p, base)!)}</p>` : ""}
 export const DEAD_LINK = "This invite link doesn't work: it's invalid, used up, revoked or expired. Ask whoever sent it for a new one.";
 
 export function deadLinkHtml(base: string): string {
-  return `<article id="invite-static" class="invite-static"><h1>Invite link not valid</h1><p>${esc(DEAD_LINK)}</p><p><a href="${esc(base)}/chat/">Open SubEtha Chat</a></p></article>`;
+  return `<article id="invite-static" class="invite-static"><h1>Invite link not valid</h1><p>${escapeHtml(DEAD_LINK)}</p><p><a href="${escapeHtml(base)}/chat/">Open SubEtha Chat</a></p></article>`;
 }
 
 /** A whole page, for when the chat app's files aren't there to carry the instructions. */
 export function standalonePage(title: string, description: string, body: string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><meta name="description" content="${esc(description)}"><meta name="robots" content="noindex"><link rel="stylesheet" href="/style.css"></head><body>${body}</body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><meta name="description" content="${escapeHtml(description)}"><meta name="robots" content="noindex"><link rel="stylesheet" href="/style.css"></head><body>${body}</body></html>`;
 }
 
-export { esc as escapeHtml };

@@ -1,5 +1,6 @@
 // Telegram delivery via the Bot API (PLAN §6), plus webhook secret verification for inbound
 // messages and /ack commands (handled in slack-routes.ts).
+import { escapeHtml } from "@subetha/sdk/chat";
 import type { Envelope } from "@subetha/sdk/protocol";
 import { timingSafeEqual } from "../crypto.ts";
 import type { Env } from "../types.ts";
@@ -10,22 +11,18 @@ export const TELEGRAM_ADDR_RE = /^-?\d{5,20}$|^@[A-Za-z][A-Za-z0-9_]{3,31}$/;
 /** Standard Telegram Bot API token shape: `<bot_id>:<secret>`. */
 export const TELEGRAM_BOT_TOKEN_RE = /^\d{5,20}:[A-Za-z0-9_-]{20,100}$/;
 
-function escapeTelegramHtml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-
 /** Formats an envelope as Telegram HTML (safe against markup injection). */
 export function telegramHtml(topic: string, m: Envelope): string {
   const parts: string[] = [];
-  if (m.title) parts.push(`<b>${escapeTelegramHtml(m.title.slice(0, 256))}</b>`);
-  parts.push(escapeTelegramHtml(renderText(m, 3400)));
+  if (m.title) parts.push(`<b>${escapeHtml(m.title.slice(0, 256))}</b>`);
+  parts.push(escapeHtml(renderText(m, 3400)));
   const click = typeof m.click === "string" && /^https:\/\/[^\s<>]+$/.test(m.click) ? m.click : null;
-  if (click) parts.push(`<a href="${escapeTelegramHtml(click)}">Open</a>`);
+  if (click) parts.push(`<a href="${escapeHtml(click)}">Open</a>`);
   if (m.attachment && typeof m.attachment.url === "string" && /^https:\/\/[^\s<>]+$/.test(m.attachment.url)) {
-    parts.push(`Attachment: <a href="${escapeTelegramHtml(m.attachment.url)}">${escapeTelegramHtml((m.attachment.name || "file").slice(0, 100))}</a>`);
+    parts.push(`Attachment: <a href="${escapeHtml(m.attachment.url)}">${escapeHtml((m.attachment.name || "file").slice(0, 100))}</a>`);
   }
-  const tagNote = m.tags?.length ? ` · ${escapeTelegramHtml(m.tags.join(", ").slice(0, 120))}` : "";
-  parts.push(`<code>${escapeTelegramHtml(topic)}</code>${tagNote}`);
+  const tagNote = m.tags?.length ? ` · ${escapeHtml(m.tags.join(", ").slice(0, 120))}` : "";
+  parts.push(`<code>${escapeHtml(topic)}</code>${tagNote}`);
   return parts.join("\n").slice(0, 4096);
 }
 

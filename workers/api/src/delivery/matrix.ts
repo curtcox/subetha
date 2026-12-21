@@ -1,15 +1,12 @@
 // Matrix delivery via the Client-Server API v3 (PLAN §6).
 // Uses PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId} with a deterministic
 // transaction id per (message, subscription) so retries are idempotent on the homeserver.
+import { escapeHtml } from "@subetha/sdk/chat";
 import { ulid, type Envelope } from "@subetha/sdk/protocol";
 import { httpFailure, loadEndpoint, PermanentError, registerSender, renderText } from "./senders.ts";
 
 /** Matrix room id: `!localpart:server` (optional port). */
 export const MATRIX_ROOM_RE = /^![A-Za-z0-9._=\/-]{1,200}:[A-Za-z0-9.-]+(?::\d{1,5})?$/;
-
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
 
 /** Validates a Matrix homeserver base URL (HTTPS origin only, no credentials/query/fragment). */
 export function matrixHomeserverOrigin(raw: string): string | null {

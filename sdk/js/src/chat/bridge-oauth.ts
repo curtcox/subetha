@@ -5,7 +5,8 @@ import {
   type ChatBridgeState, ACCESS_TTL_S, REFRESH_TTL_S, REFRESH_GRACE_S, CIMD_TTL_S, CODE_TTL_MS,
   MAX_CLIENTS, sha256Hex, formOf, randomToken, normCode, constantEq,
 } from "./bridge-state.ts";
-import { json, redirect, esc, page } from "./bridge-http.ts";
+import { json, redirect, page } from "./bridge-http.ts";
+import { escapeHtml } from "./html.ts";
 import type { ChatBridge } from "./bridge.ts";
 
 class TooMany extends Error {}
@@ -35,7 +36,7 @@ async function knowClient(br: ChatBridge, client_id: string): Promise<Response |
   try {
     doc = await fetchCimd(client_id, { fetch: br.fetchImpl, hosts: br.redirectHosts, redirectOk: (u) => redirectOk(br, u) });
   } catch (e) {
-    return known ? null : page("Can't connect", `<p>${esc((e as Error).message)}.</p>`, 400);
+    return known ? null : page("Can't connect", `<p>${escapeHtml((e as Error).message)}.</p>`, 400);
   }
   try {
     await br.mutate((s) => {
@@ -101,10 +102,10 @@ export async function authorizePage(br: ChatBridge, p: URLSearchParams): Promise
   if (!a.ok) return a.res;
   const host = new URL(a.redirect_uri).hostname;
   const hidden = ["client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "state", "scope", "resource"]
-    .map((k) => p.get(k) === null ? "" : `<input type="hidden" name="${k}" value="${esc(p.get(k)!)}">`).join("");
+    .map((k) => p.get(k) === null ? "" : `<input type="hidden" name="${k}" value="${escapeHtml(p.get(k)!)}">`).join("");
   return page("Connect an AI client to this SubEtha chat bridge", `
-<p><strong>${esc(a.client.name)}</strong> (returning to <code>${esc(host)}</code>) asks to use this bridge, which acts as <strong>@${esc(br.state.handle)}</strong> in <strong>@${esc(br.state.workspace)}</strong>.</p>
-<p class="warn">This bridge decrypts @${esc(br.state.handle)}'s end-to-end encrypted rooms. The AI client you connect will read their messages in plain text and post as @${esc(br.state.handle)}. The SubEtha relay still sees only ciphertext.</p>
+<p><strong>${escapeHtml(a.client.name)}</strong> (returning to <code>${escapeHtml(host)}</code>) asks to use this bridge, which acts as <strong>@${escapeHtml(br.state.handle)}</strong> in <strong>@${escapeHtml(br.state.workspace)}</strong>.</p>
+<p class="warn">This bridge decrypts @${escapeHtml(br.state.handle)}'s end-to-end encrypted rooms. The AI client you connect will read their messages in plain text and post as @${escapeHtml(br.state.handle)}. The SubEtha relay still sees only ciphertext.</p>
 <form method="post" action="/authorize">${hidden}
 <p><label>Connect code (printed by <code>subetha chat bridge init</code>): <input name="connect_code" autocomplete="off" required></label></p>
 <p><button name="decision" value="approve">Allow</button> <button name="decision" value="deny" formnovalidate>Deny</button></p>

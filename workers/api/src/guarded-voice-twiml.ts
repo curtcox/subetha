@@ -6,6 +6,7 @@
 //   consent before any screening, transcription, model processing, or bridge join can begin.
 // - No covert recording (`record="do-not-record"` on every Conference), no voiceprints, and no
 //   stored third-party audio.
+import { escapeXml } from "./markup.ts";
 import { ApiError } from "./errors.ts";
 
 const DEFAULT_JURISDICTION = "US-ALL-PARTY";
@@ -31,7 +32,6 @@ const JURISDICTIONS: Readonly<Record<string, { label: string; allPartyConsent: t
   UK: { label: "United Kingdom (all-party consent)", allPartyConsent: true },
 });
 
-const xml = (s: string) => s.replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" })[c]!);
 
 export function validateJurisdiction(raw: unknown): string {
   const j = raw === undefined ? DEFAULT_JURISDICTION : raw;
@@ -64,20 +64,20 @@ export function validateAnnouncement(raw: unknown, jurisdiction: string): string
  * If the caller presses nothing (timeout), Twilio redirects to `failUrl` which fails closed.
  */
 export function announcementTwiml(announcement: string, consentUrl: string, failUrl: string): string {
-  return `<Response><Gather numDigits="1" timeout="15" action="${xml(consentUrl)}" method="POST"><Say voice="Polly.Joanna">${xml(announcement)}</Say></Gather><Redirect method="POST">${xml(failUrl)}</Redirect></Response>`;
+  return `<Response><Gather numDigits="1" timeout="15" action="${escapeXml(consentUrl)}" method="POST"><Say voice="Polly.Joanna">${escapeXml(announcement)}</Say></Gather><Redirect method="POST">${escapeXml(failUrl)}</Redirect></Response>`;
 }
 
 /** Neutral waiting TwiML after a party has consented while the other party or screening completes. */
 export function waitingScreenTwiml(waitUrl?: string): string {
   const say = "<Say voice=\"Polly.Joanna\">Thank you for consenting. Please wait while the guarded line completes verification.</Say>";
   return waitUrl
-    ? `<Response>${say}<Pause length="10"/><Redirect method="POST">${xml(waitUrl)}</Redirect></Response>`
+    ? `<Response>${say}<Pause length="10"/><Redirect method="POST">${escapeXml(waitUrl)}</Redirect></Response>`
     : `<Response>${say}<Pause length="30"/></Response>`;
 }
 
 /** Neutral hold TwiML when screening flags/fails closed or the protected party requests a hold. */
 export function holdTwiml(reason = "Please hold while the protected party reviews this call."): string {
-  return `<Response><Say voice="Polly.Joanna">${xml(reason)}</Say><Pause length="30"/></Response>`;
+  return `<Response><Say voice="Polly.Joanna">${escapeXml(reason)}</Say><Pause length="30"/></Response>`;
 }
 
 /**
@@ -85,10 +85,10 @@ export function holdTwiml(reason = "Please hold while the protected party review
  * Explicitly sets `record="do-not-record"` so no covert recording ever occurs.
  */
 export function joinConferenceTwiml(conferenceName: string, statusCallbackUrl: string): string {
-  return `<Response><Say voice="Polly.Joanna">Consent confirmed and safety check passed. Connecting your call now.</Say><Dial><Conference record="do-not-record" beep="true" startConferenceOnEnter="true" endConferenceOnExit="true" statusCallback="${xml(statusCallbackUrl)}" statusCallbackEvent="end leave">${xml(conferenceName)}</Conference></Dial></Response>`;
+  return `<Response><Say voice="Polly.Joanna">Consent confirmed and safety check passed. Connecting your call now.</Say><Dial><Conference record="do-not-record" beep="true" startConferenceOnEnter="true" endConferenceOnExit="true" statusCallback="${escapeXml(statusCallbackUrl)}" statusCallbackEvent="end leave">${escapeXml(conferenceName)}</Conference></Dial></Response>`;
 }
 
 /** Polite termination TwiML. */
 export function hangupTwiml(message: string): string {
-  return `<Response><Say voice="Polly.Joanna">${xml(message)}</Say><Hangup/></Response>`;
+  return `<Response><Say voice="Polly.Joanna">${escapeXml(message)}</Say><Hangup/></Response>`;
 }

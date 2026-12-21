@@ -1,9 +1,10 @@
 // Browser bundle for the site's tools pages (public/tools/*.html), built to public/tools/tools.js
 // by build.mjs. Exposes window.SubEthaTools.
+import { escapeHtml } from "@subetha/sdk/chat";
 import { TRANSPORTS, type RouteMode, type Transport } from "@subetha/sdk/protocol";
 import { calculate, PRICES, RELAY_TRANSPORTS, simulate, usd, type CalcInput, type SimInput, type SimSubscription } from "./tools.ts";
 
-const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const esc = (s: unknown) => escapeHtml(String(s ?? ""));
 const num = (el: HTMLInputElement | null) => (el && el.value.trim() !== "" ? Number(el.value) : 0);
 const list = (v: string) => v.split(",").map((s) => s.trim()).filter(Boolean);
 const plural = (unit: string, n: number) => (n === 1 ? unit : unit.endsWith("y") ? `${unit.slice(0, -1)}ies` : `${unit}s`);

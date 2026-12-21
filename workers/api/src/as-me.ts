@@ -17,6 +17,7 @@
 //   POST /v1/endpoints/app                   set one up; finish with …/as-me/finish as above
 //   GET  /v1/endpoints/:id/as-me             its credential's state
 //   DELETE /v1/endpoints/:id                 (endpoint-routes.ts) removes it and revokes the credential
+import { escapeHtml } from "@subetha/sdk/chat";
 import { dbaLinkQueries } from "./dba-links.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import type { Context, Hono } from "hono";
@@ -239,7 +240,6 @@ export function registerAsMeRoutes(app: Hono<Vars>, principal: PrincipalFn) {
   });
 }
 
-const htmlEscape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const b64url = (s: string) => { let bin = ""; for (const b of new TextEncoder().encode(s)) bin += String.fromCharCode(b); return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
 const CHECK_CONCLUSIONS = ["success", "failure", "neutral", "cancelled", "skipped", "timed_out", "action_required"];
 const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ").slice(0, 200);
@@ -254,7 +254,7 @@ export function asMeBody(mode: string, target: Target, topic: string, m: Envelop
   const subject = oneLine(m.title || `subetha.us ${topic}`);
   if (mode === "google_chat" || mode === "google_chat_app") return chatPayload("google_chat", topic, m);
   if (mode === "teams") {
-    const content = `${m.title ? `<b>${htmlEscape(oneLine(m.title))}</b><br>` : ""}${htmlEscape(text).replace(/\n/g, "<br>")}<br><i>${htmlEscape(topic)}</i>${click ? `<br><a href="${htmlEscape(click)}">Open</a>` : ""}`;
+    const content = `${m.title ? `<b>${escapeHtml(oneLine(m.title))}</b><br>` : ""}${escapeHtml(text).replace(/\n/g, "<br>")}<br><i>${escapeHtml(topic)}</i>${click ? `<br><a href="${escapeHtml(click)}">Open</a>` : ""}`;
     return { body: { contentType: "html", content } };
   }
   // `@name` would notify someone the owner did not choose; a zero-width joiner breaks the mention.

@@ -2,10 +2,7 @@
 // threads and inboxes by token; incoming webhooks that take Slack's payloads; outgoing webhooks;
 // and the lookup API editors use to complete mentions, channels, emoji and commands.
 import type { Hono } from "hono";
-import {
-  CHAT_MARKDOWN, completeCommandArgs, completionAt, markdownToHtml, parse, searchSystemEmoji, slackToMarkdown,
-  SYSTEM_COMMAND_NAMES, SYSTEM_COMMANDS, toPlainText, type SlackPayload,
-} from "@subetha/sdk/chat";
+import { CHAT_MARKDOWN, completeCommandArgs, completionAt, escapeHtml, markdownToHtml, parse, searchSystemEmoji, type SlackPayload, slackToMarkdown, SYSTEM_COMMAND_NAMES, SYSTEM_COMMANDS, toPlainText } from "@subetha/sdk/chat";
 import { ULID_RE, type Envelope } from "@subetha/sdk/protocol";
 import { audit } from "../accounts.ts";
 import { actorOf, requireTopics } from "../auth.ts";
@@ -35,14 +32,14 @@ function chatItem(m: ChatMessageView, f: Pick<ResolvedFeed, "workspace" | "chann
   if (m.enc !== undefined) { html = "<p><em>(encrypted message)</em></p>"; text = "(encrypted message)"; }
   else if (m.content_type === "text/plain") {
     text = m.message ?? "";
-    html = text ? `<p>${text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`).replace(/\n/g, "<br>")}</p>` : "";
+    html = text ? `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>` : "";
   } else {
     text = toPlainText(parse(m.message ?? ""));
     html = markdownToHtml(m.message ?? "", { base, workspace: f.workspace });
   }
   const files = ((m.attachments ?? []) as { name?: string }[]).map((a) => a.name ?? "file");
   if (files.length) {
-    html += `<p>📎 ${files.map((n) => n.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)).join(", ")}</p>`;
+    html += `<p>📎 ${files.map((n) => escapeHtml(n)).join(", ")}</p>`;
     text += `${text ? "\n" : ""}📎 ${files.join(", ")}`;
   }
   const where = f.channel ? `#${f.channel}` : "a direct message";
@@ -59,7 +56,7 @@ export function inboxItem(e: Envelope, base: string): FeedItem {
   const by = (e.chat as { by?: string } | undefined)?.by;
   return {
     id: `${base}/chat/inbox/${e.id}`, url: e.click ?? `${base}/chat/`, title: e.title ?? itemTitle(text, "Notification"),
-    html: text ? `<p>${text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`).replace(/\n/g, "<br>")}</p>` : "", text,
+    html: text ? `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>` : "", text,
     ...(by ? { author: `@${by}` } : {}), published: e.time ?? Math.floor(Date.now() / 1000),
   };
 }
@@ -68,13 +65,12 @@ export function inboxItem(e: Envelope, base: string): FeedItem {
 export function searchItem(r: SearchResultView): FeedItem {
   const where = r.channel ? `#${r.channel}` : "a direct message";
   const author = r.from.handle ? `@${r.from.handle}` : undefined;
-  const esc = (t: string) => t.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
   let html = "", at = 0;
-  for (const [a, b] of r.marks) { html += esc(r.snippet.slice(at, a)) + `<mark>${esc(r.snippet.slice(a, b))}</mark>`; at = b; }
-  html += esc(r.snippet.slice(at));
+  for (const [a, b] of r.marks) { html += escapeHtml(r.snippet.slice(at, a)) + `<mark>${escapeHtml(r.snippet.slice(a, b))}</mark>`; at = b; }
+  html += escapeHtml(r.snippet.slice(at));
   return {
     id: r.permalink, url: r.permalink, title: itemTitle(r.snippet, `${author ?? "Someone"} in ${where}`),
-    html: `<p>${html}</p><p>${esc(`${author ?? "Someone"} in ${where}`)}</p>`, text: r.snippet, ...(author ? { author } : {}), published: r.time,
+    html: `<p>${html}</p><p>${escapeHtml(`${author ?? "Someone"} in ${where}`)}</p>`, text: r.snippet, ...(author ? { author } : {}), published: r.time,
   };
 }
 

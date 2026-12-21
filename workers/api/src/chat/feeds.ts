@@ -1,5 +1,6 @@
 // Feeds (spec/chat.md §9.1): a room, a thread or a member's notifications as RSS 2.0, Atom 1.0 or
 // JSON Feed 1.1. Message text is SubEtha Markdown rendered to escaped HTML (@subetha/sdk/chat).
+import { escapeXml } from "../markup.ts";
 
 export const FEED_FORMATS = { rss: "application/rss+xml; charset=utf-8", atom: "application/atom+xml; charset=utf-8", json: "application/feed+json; charset=utf-8" } as const;
 export type FeedFormat = keyof typeof FEED_FORMATS;
@@ -26,9 +27,6 @@ export interface FeedDoc {
   items: FeedItem[];
 }
 
-const xml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!)
-  // Characters XML 1.0 doesn't allow.
-  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, "");
 const rfc822 = (t: number) => new Date(t * 1000).toUTCString().replace("GMT", "+0000");
 const rfc3339 = (t: number) => new Date(t * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
 const latest = (d: FeedDoc) => d.items.reduce((m, i) => Math.max(m, i.updated ?? i.published), 0) || Math.floor(Date.now() / 1000);
@@ -56,14 +54,14 @@ export function renderFeed(format: FeedFormat, d: FeedDoc): string {
     return [
       `<?xml version="1.0" encoding="utf-8"?>`,
       `<feed xmlns="http://www.w3.org/2005/Atom">`,
-      `<id>${xml(d.self)}</id>`, `<title>${xml(d.title)}</title>`, `<subtitle>${xml(d.description)}</subtitle>`, `<updated>${rfc3339(latest(d))}</updated>`,
-      `<link rel="self" type="application/atom+xml" href="${xml(d.self)}"/>`, `<link rel="alternate" type="text/html" href="${xml(d.home)}"/>`,
+      `<id>${escapeXml(d.self)}</id>`, `<title>${escapeXml(d.title)}</title>`, `<subtitle>${escapeXml(d.description)}</subtitle>`, `<updated>${rfc3339(latest(d))}</updated>`,
+      `<link rel="self" type="application/atom+xml" href="${escapeXml(d.self)}"/>`, `<link rel="alternate" type="text/html" href="${escapeXml(d.home)}"/>`,
       `<author><name>SubEtha Chat</name></author>`, `<generator uri="https://subetha.us/">SubEtha</generator>`,
       ...d.items.map((i) => [
-        `<entry>`, `<id>${xml(i.url)}</id>`, `<title>${xml(i.title)}</title>`, `<link rel="alternate" type="text/html" href="${xml(i.url)}"/>`,
+        `<entry>`, `<id>${escapeXml(i.url)}</id>`, `<title>${escapeXml(i.title)}</title>`, `<link rel="alternate" type="text/html" href="${escapeXml(i.url)}"/>`,
         `<published>${rfc3339(i.published)}</published>`, `<updated>${rfc3339(i.updated ?? i.published)}</updated>`,
-        ...(i.author ? [`<author><name>${xml(i.author)}</name></author>`] : []),
-        `<content type="html">${xml(i.html)}</content>`, `</entry>`,
+        ...(i.author ? [`<author><name>${escapeXml(i.author)}</name></author>`] : []),
+        `<content type="html">${escapeXml(i.html)}</content>`, `</entry>`,
       ].join("\n")),
       `</feed>`, "",
     ].join("\n");
@@ -71,11 +69,11 @@ export function renderFeed(format: FeedFormat, d: FeedDoc): string {
   return [
     `<?xml version="1.0" encoding="utf-8"?>`,
     `<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">`,
-    `<channel>`, `<title>${xml(d.title)}</title>`, `<link>${xml(d.home)}</link>`, `<description>${xml(d.description)}</description>`,
-    `<atom:link href="${xml(d.self)}" rel="self" type="application/rss+xml"/>`, `<lastBuildDate>${rfc822(latest(d))}</lastBuildDate>`, `<generator>SubEtha</generator>`, `<ttl>5</ttl>`,
+    `<channel>`, `<title>${escapeXml(d.title)}</title>`, `<link>${escapeXml(d.home)}</link>`, `<description>${escapeXml(d.description)}</description>`,
+    `<atom:link href="${escapeXml(d.self)}" rel="self" type="application/rss+xml"/>`, `<lastBuildDate>${rfc822(latest(d))}</lastBuildDate>`, `<generator>SubEtha</generator>`, `<ttl>5</ttl>`,
     ...d.items.map((i) => [
-      `<item>`, `<title>${xml(i.title)}</title>`, `<link>${xml(i.url)}</link>`, `<guid isPermaLink="true">${xml(i.url)}</guid>`, `<pubDate>${rfc822(i.published)}</pubDate>`,
-      ...(i.author ? [`<dc:creator>${xml(i.author)}</dc:creator>`] : []), `<description>${xml(i.html)}</description>`, `</item>`,
+      `<item>`, `<title>${escapeXml(i.title)}</title>`, `<link>${escapeXml(i.url)}</link>`, `<guid isPermaLink="true">${escapeXml(i.url)}</guid>`, `<pubDate>${rfc822(i.published)}</pubDate>`,
+      ...(i.author ? [`<dc:creator>${escapeXml(i.author)}</dc:creator>`] : []), `<description>${escapeXml(i.html)}</description>`, `</item>`,
     ].join("\n")),
     `</channel>`, `</rss>`, "",
   ].join("\n");

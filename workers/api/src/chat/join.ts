@@ -7,6 +7,7 @@
 //         creates an account named by `handle`, joins, and returns the account's first API token,
 //         so a person, script or agent with no SubEtha account can join with one request.
 //         Takes JSON or a form (`curl -d handle=bob`).
+import { escapeHtml } from "@subetha/sdk/chat";
 import type { Hono } from "hono";
 import { accountQueries, audit, createAccount, getAccount, validateHandle } from "../accounts.ts";
 import { actorOf, callerOf, newTokenSecret, requireAdmin, requireTopics } from "../auth.ts";
@@ -16,7 +17,7 @@ import type { InvitePayer, InvitePreview } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
 import type { Principal } from "../types.ts";
-import { DEAD_LINK, deadLinkHtml, escapeHtml, inviteHtml, inviteJson, inviteMeta, inviteText, linkFormat, standalonePage, type LinkFormat } from "./invite-link.ts";
+import { DEAD_LINK, deadLinkHtml, inviteHtml, inviteJson, inviteMeta, inviteText, linkFormat, standalonePage, type LinkFormat } from "./invite-link.ts";
 import { wsParam } from "./route-helpers.ts";
 import type { C, PrincipalFn, Vars } from "../http.ts";
 
