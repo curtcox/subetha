@@ -2,7 +2,7 @@
 // rate per room, one message pings a bounded number of people, @channel/@here are rationed, and
 // invites and DMs are capped per member per day. Refusals are 429 with Retry-After.
 import { env, SELF } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Buckets, chatLimits, DEFAULT_CHAT_LIMITS } from "../src/chat/limits.ts";
 import type { Env } from "../src/types.ts";
 import { dbaDevice, linkDba } from "./dba.ts";
@@ -46,11 +46,18 @@ describe("limits", () => {
     const bot = await bootstrap("lim1-bot", 5);
     expect((await call(bot.token, "POST", "/v1/chat/lim1/join", { code: inv.body.code, handle: "robo" })).status).toBe(201);
     const burst = DEFAULT_CHAT_LIMITS.botBurst;
-    for (let i = 0; i < burst; i++) {
-      const r = await call(bot.token, "POST", "/v1/chat/lim1/channels/general/messages", { message: `status ${i}` });
-      expect(r.status, r.text).toBe(200);
+    // Hold the clock still so the bucket can't refill however slowly the runner posts.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    let r: Awaited<ReturnType<typeof call>>;
+    try {
+      for (let i = 0; i < burst; i++) {
+        const sent = await call(bot.token, "POST", "/v1/chat/lim1/channels/general/messages", { message: `status ${i}` });
+        expect(sent.status, sent.text).toBe(200);
+      }
+      r = await call(bot.token, "POST", "/v1/chat/lim1/channels/general/messages", { message: "one too many" });
+    } finally {
+      vi.useRealTimers();
     }
-    const r = await call(bot.token, "POST", "/v1/chat/lim1/channels/general/messages", { message: "one too many" });
     expect(r.status).toBe(429);
     expect(r.body.error).toBe("rate_limited");
     expect(r.body.message).toContain(`${DEFAULT_CHAT_LIMITS.botPerMin} events a minute`);
