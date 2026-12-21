@@ -1,10 +1,9 @@
-// The vendored tally client (src/vendor/tally, client-v0.1.1) double-counts a settlement in its
-// allowance view: flush() sends settlements without the account's lock, so a refresh() that lands
-// while one is in flight applies tally's already-reduced hold and still subtracts `inflight`.
-// No money moves twice, but the balance shown (and the funded-invite test) reads 15M too low.
-// ^invite-hold-flake. When a fixed client is synced, this fails: make it a plain `it`.
+// The tally client counts an in-flight settlement once in its allowance view (client-v0.1.2).
+// client-v0.1.1's flush() sent settlements without the account's lock, so a refresh() landing
+// while one was in flight applied tally's already-reduced hold and still subtracted `inflight`:
+// the balance (and subetha's funded-invite test) read 15M low. ^invite-hold-flake
 import { describe, expect, it } from "vitest";
-import { createMeter } from "../src/vendor/tally/meter.js";
+import { createMeter } from "../src/vendor/tally/index.js";
 
 function fakeTally() {
   let held = 50_000_000, leased = 0;
@@ -35,7 +34,7 @@ function memoryStorage() {
 }
 
 describe("tally client allowance view", () => {
-  it.fails("does not subtract a settlement twice when refreshed while it is in flight", async () => {
+  it("does not subtract a settlement twice when refreshed while it is in flight", async () => {
     const tally = fakeTally();
     const meter = createMeter({ service: "subetha", ledger: { fetch: tally.fetch, key: "k" }, storage: memoryStorage() });
     await meter.refresh("a");
@@ -46,10 +45,11 @@ describe("tally client allowance view", () => {
     tally.hold(new Promise<void>((r) => { release = r; }));
     const flushing = meter.flush("a");
     await new Promise((r) => setTimeout(r, 10));
-    await meter.refresh("a");
-    const during = (await meter.state("a")).allowance_microdollars;
+    // The refresh waits for the settlement's result (client-v0.1.1 did not, and read 20_000_000).
+    const seen = meter.refresh("a").then(() => meter.state("a"));
+    await new Promise((r) => setTimeout(r, 10));
     release();
     await flushing;
-    expect(during).toBe(35_000_000); // client-v0.1.1 shows 20_000_000
+    expect((await seen).allowance_microdollars).toBe(35_000_000);
   });
 });

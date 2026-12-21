@@ -42,6 +42,12 @@ export function createMeter({ service, ledger, storage, policy = {}, now = () =>
     return run;
   }
 
+  /** Runs `fn` holding every account's lock, taken in sorted order so two callers never deadlock. */
+  function lockedAll(accts, fn) {
+    const [first, ...rest] = [...new Set(accts)].sort();
+    return first === undefined ? fn() : locked(first, () => lockedAll(rest, fn));
+  }
+
   const load = acct => rules.load(storage, acct);
   const save = (acct, s) => rules.save(storage, acct, s);
   const { available, due } = rules;
@@ -80,10 +86,12 @@ export function createMeter({ service, ledger, storage, policy = {}, now = () =>
   }
 
   /**
-   * Sends pending settlements (one batch), updating each account from its result. `held` is the
-   * account whose lock the caller already holds (sync), so it is not taken again.
+   * Sends pending settlements (one batch), updating each account from its result. The caller
+   * holds the lock of every account in the batch from before the request until the results are
+   * applied: tally's answer already counts the settlement, so a view read in between (refresh, a
+   * lease renewal) would subtract it again while it is still in `inflight`.
    */
-  async function send(pendings, held = null) {
+  async function send(pendings) {
     if (!pendings.length) return { sent: 0, failed: 0 };
     // Renewal intent is part of the idempotent item, so a retry after restart must preserve it.
     // Records from older clients did not store it; their ordinary flushes requested no renewal.
@@ -103,19 +111,29 @@ export function createMeter({ service, ledger, storage, policy = {}, now = () =>
         await storage.put(PENDING + p.id, { ...p, attempts, next_at: now() + wait + jitter(wait) });
         continue;
       }
-      const apply = async () => {
-        // Another flush may have finished this settlement already; apply each result once.
-        if (!(await storage.get(PENDING + p.id))) return;
-        let s = await load(p.account);
-        s = { ...s, inflight: Math.max(s.inflight - p.amount, 0) };
-        if (settled) s = applyView(s, result);
-        if (p.ack) s = { ...s, withdrawal_pending: settled ? !!result.withdrawal_pending : s.withdrawal_pending };
-        await save(p.account, s);
-        await storage.delete(PENDING + p.id);
-      };
-      await (p.account === held ? apply() : locked(p.account, apply));
+      await applyResult(p, settled ? result : null);
     }
     return { sent: pendings.length - failed, failed };
+  }
+
+  /** Applies one settlement's answer (`result`, or null if refused) once. Caller holds the lock. */
+  async function applyResult(p, result) {
+    // Another flush may have finished this settlement already.
+    if (!(await storage.get(PENDING + p.id))) return;
+    let s = await load(p.account);
+    s = { ...s, inflight: Math.max(s.inflight - p.amount, 0) };
+    if (result) s = applyView(s, result);
+    if (p.ack) s = { ...s, withdrawal_pending: result ? !!result.withdrawal_pending : s.withdrawal_pending };
+    await save(p.account, s);
+    await storage.delete(PENDING + p.id);
+  }
+
+  /** Sends a batch holding its accounts' locks, skipping settlements another call finished meanwhile. */
+  function sendLocked(batch) {
+    return lockedAll(batch.map(p => p.account), async () => {
+      const live = (await Promise.all(batch.map(p => storage.get(PENDING + p.id)))).filter(Boolean);
+      return send(live);
+    });
   }
 
   /**
@@ -130,7 +148,7 @@ export function createMeter({ service, ledger, storage, policy = {}, now = () =>
     for (let round = 0; round < 2; round++) {
       const staged = await stage(acct, await load(acct), want);
       if (!staged.pending) break;
-      await send([staged.pending], acct);
+      await send([staged.pending]);
       const s = await load(acct);
       if (s.inflight > 0) break; // tally unreachable: the lease call below decides
       if (!s.withdrawal_pending && available(s) >= need) return s;
@@ -245,7 +263,7 @@ export function createMeter({ service, ledger, storage, policy = {}, now = () =>
         .filter(p => (!acct || p.account === acct) && p.next_at <= now());
       let sent = 0; let failed = 0;
       for (let i = 0; i < pendings.length; i += 500) {
-        const r = await send(pendings.slice(i, i + 500));
+        const r = await sendLocked(pendings.slice(i, i + 500));
         sent += r.sent; failed += r.failed;
       }
       return { sent, failed, next_at: await this.nextFlushAt() };
