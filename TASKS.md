@@ -29,6 +29,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     - [/] Run escalation E2E script against staging and record results ^escalation-e2e-staging who:curt,claude needs:ops after:escalation-e2e-harness
       Reassigned with --force: Curt handed off this staging operations task in session and authorized using the configured staging token.
       This session has no SUBETHA_TOKEN, and the staging GitHub Environment has no SubEtha admin-token secret. The staging run still needs a funded admin token supplied through an approved secret location.
+      Verified 2026-12-21: subetha-staging D1 has 0 accounts/dba_links and env.staging has no TALLY_ORIGIN or TALLY_KEY (paid work fails closed); needs staging tally (e.g. tally-preview) + funded admin SUBETHA_TOKEN, or running against production.
   - [ ] Turn on subetha's site events in production (DBA joined accounts J7) ^site-events-live who:curt needs:secrets,ops #external
     node workers/api/scripts/generate-site-event-keys.mjs | gh secret set SITE_EVENT_KEYS --env production --repo curtcox/subetha; set DBA_EVENTS_KEY (DBA key, scope events:issue, subetha.us audience); deploy with a v* tag; DBA operator sets the subetha.us audience revocation_webhook; check https://subetha.us/.well-known/jwks.json has a key, then one consented event end to end. workers/api/docs/site-events.md
   - [x] Publish DBA domain proofs for SubEtha-operated hostnames through REST ^dba-domain-proof needs:ts,docs,tests who:claude done:2026-12-18
