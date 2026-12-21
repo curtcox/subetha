@@ -3,8 +3,74 @@ import { asResult, rpcError, type RpcResult } from "../../errors.ts";
 import type { Caller } from "../../types.ts";
 import type { TopicDO } from "../topic.ts";
 import { type TraceRecord, isEscalation, deliveryState } from "./model.ts";
+import * as config from "./config.ts";
 import * as deadletters from "./deadletters.ts";
 import * as subscribe from "./subscribe.ts";
+
+const ADDRESS_KEYS = new Set(["address", "endpoint", "location", "to", "topic", "url"]);
+const URL_RE = /https?:\/\/[^\s"'<>)\]]+/gi;
+const EMAIL_TEXT_RE = /\b[^\s@<>()",;:]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
+const PHONE_TEXT_RE = /(?<![\w+])\+\d{7,15}\b/g;
+
+function redactText(text: string, addresses: readonly string[]): string {
+  let out = text;
+  for (const addr of addresses) {
+    if (addr.length >= 6) out = out.replaceAll(addr, "[redacted]");
+  }
+  return out
+    .replace(URL_RE, "[redacted]")
+    .replace(EMAIL_TEXT_RE, "[redacted]")
+    .replace(PHONE_TEXT_RE, "[redacted]");
+}
+
+function redactDetail(detail: unknown, addresses: readonly string[]): unknown {
+  if (typeof detail === "string") return redactText(detail, addresses);
+  if (Array.isArray(detail)) return detail.map((v) => redactDetail(v, addresses));
+  if (!detail || typeof detail !== "object") return detail;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(detail as Record<string, unknown>)) {
+    if (ADDRESS_KEYS.has(k)) continue;
+    out[k] = redactDetail(v, addresses);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Strips endpoint addresses and raw provider error bodies from a trace returned to non-admin subscribers. */
+function redactTrace(tdo: TopicDO, t: TraceRecord): TraceRecord {
+  const addresses = [...new Set(config.queuedSubs(tdo).map((s) => s.address).filter((a): a is string => typeof a === "string" && a.length > 0))]
+    .sort((a, b) => b.length - a.length);
+  const out: TraceRecord = { ...t };
+  if (t.chain) {
+    const topicName = tdo.meta?.name;
+    out.chain = {
+      max_cost_micros: t.chain.max_cost_micros,
+      claims: topicName && t.chain.claims[topicName] !== undefined ? { [topicName]: t.chain.claims[topicName] } : {},
+    };
+  }
+  if (Array.isArray(t.events)) {
+    out.events = t.events.map((ev) => {
+      const clean: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(ev)) {
+        if (k === "address" || k === "endpoint" || k === "location" || k === "to" || k === "url") continue;
+        if (k === "detail") {
+          const d = redactDetail(v, addresses);
+          if (d !== undefined) clean.detail = d;
+          continue;
+        }
+        if (k === "error" && typeof v === "string") {
+          const http = /^HTTP (\d{3})\b/.exec(v);
+          let err = http ? `HTTP ${http[1]}` : v;
+          if (!http && ev.transport === "topic") err = err.replace(/^[^:\s]+:\s+/, "[redacted]: ");
+          clean.error = redactText(err, addresses);
+          continue;
+        }
+        clean[k] = v;
+      }
+      return clean;
+    });
+  }
+  return out;
+}
 
 export function trace(tdo: TopicDO, id: string, data: Record<string, unknown>, expires: number) {
   const key = id.toUpperCase();
@@ -32,17 +98,19 @@ export async function recordDelivery(tdo: TopicDO, id: string, event: Record<str
   }
 }
 
-export async function getTrace(tdo: TopicDO, id: string, caller: Caller): Promise<RpcResult<Record<string, unknown> | null>> {
-  return asResult(async () => getTraceInner(tdo, id, caller));
+export async function getTrace(tdo: TopicDO, id: string, caller: Caller, admin = true): Promise<RpcResult<Record<string, unknown> | null>> {
+  return asResult(async () => getTraceInner(tdo, id, caller, admin));
 }
 
-function getTraceInner(tdo: TopicDO, id: string, caller: Caller): Record<string, unknown> | null {
+function getTraceInner(tdo: TopicDO, id: string, caller: Caller, admin: boolean): Record<string, unknown> | null {
   if (!tdo.meta || caller.accountId !== tdo.meta.owner) throw rpcError("forbidden", "only the topic owner can see traces");
+  if (!admin && !tdo.canRead(caller)) throw rpcError("forbidden", "not allowed to read this topic");
   const r = tdo.sql.exec<{ json: string }>("SELECT json FROM traces WHERE id = ?", id.toUpperCase()).toArray()[0];
   if (!r) return null;
   const acked = tdo.sql.exec<{ time: number; via: string }>("SELECT time, via FROM acks WHERE id = ?", id.toUpperCase()).toArray()[0];
   const t = JSON.parse(r.json) as TraceRecord;
-  return { id, ...t, ack: acked ?? null, delivery: deliveryState(t, !!acked) };
+  const body = admin ? t : redactTrace(tdo, t);
+  return { id, ...body, ack: acked ?? null, delivery: deliveryState(t, !!acked) };
 }
 
 /** Ack from a subscriber: only callers who can read the topic may stop escalation. */

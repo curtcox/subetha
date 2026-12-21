@@ -156,7 +156,7 @@ export class TopicDO extends DurableObject<Env> {
 
   // ---------- traces & acks ----------
   async recordDelivery(id: string, event: Record<string, unknown>): Promise<void> { return traces.recordDelivery(this, id, event); }
-  async getTrace(id: string, caller: Caller): Promise<RpcResult<Record<string, unknown> | null>> { return traces.getTrace(this, id, caller); }
+  async getTrace(id: string, caller: Caller, admin = true): Promise<RpcResult<Record<string, unknown> | null>> { return traces.getTrace(this, id, caller, admin); }
   async ackAs(id: string, via: string, caller: Caller): Promise<RpcResult<boolean>> { return traces.ackAs(this, id, via, caller); }
   async ack(id: string, via: string): Promise<boolean> { return traces.ack(this, id, via); }
   async markSent(ref: string): Promise<void> { return traces.markSent(this, ref); }

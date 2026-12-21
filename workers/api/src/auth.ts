@@ -249,6 +249,14 @@ export function requireAccount(p: Principal): string {
   return p.accountId;
 }
 
+/** True when the principal has account-admin authority (same rule as requireAdmin). */
+export function isAdmin(p: Principal): boolean {
+  if (p.kind === "anonymous" || !p.accountId) return false;
+  if (p.kind === "device") return false;
+  if (p.kind === "token") return scopeAllows(p.scopes, "admin");
+  return !(p.orgId && !p.orgAdmin);
+}
+
 export function requireAdmin(p: Principal): string {
   const id = requireAccount(p);
   if (p.kind === "device") throw new ApiError("forbidden", "devices can publish and subscribe but not manage the account");

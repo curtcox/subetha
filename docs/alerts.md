@@ -79,8 +79,9 @@ production, US SMS and voice stay off until SubEtha's A2P 10DLC registration is 
 
 ## Delivery and acknowledgement states
 
-`GET /v1/traces/<id>?topic=<topic>` (topic owner, admin credential) returns the plan, one event per
-attempt, the `ack` and a `delivery` summary:
+`GET /v1/traces/<id>?topic=<topic>` (topic owner: an `admin` credential, or a credential with
+`subscribe` on that topic — endpoint addresses and raw provider error bodies are hidden without
+`admin`) returns the plan, one event per attempt, the `ack` and a `delivery` summary:
 
 ```json
 { "ack": null,

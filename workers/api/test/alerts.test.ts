@@ -9,12 +9,13 @@ import { ackToken, twilioSignature } from "../src/delivery/twilio.ts";
 import { deliveryState } from "../src/durable/topic/model.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
 import { auth, balance, BASE, bootstrap, publish } from "./helpers.ts";
+import { dbaDevice, dbaFetch, linkDba } from "./dba.ts";
 import { reserve } from "./reserve.ts";
 
 const E = env as unknown as Env;
 afterEach(() => vi.unstubAllGlobals());
 
-type Trace = { ack: { via: string } | null; delivery: ReturnType<typeof deliveryState>; plan: { subscriber: string; transport: string; after_s: number }[]; events?: { sub?: string; result: string; error?: string }[] };
+type Trace = { ack: { via: string } | null; delivery: ReturnType<typeof deliveryState>; plan: { subscriber: string; transport: string; after_s: number }[]; events?: { sub?: string; transport?: string; result: string; error?: string; detail?: Record<string, unknown> }[] };
 
 /** Outside calls answer `provider`; calls to the relay itself go through. */
 function stubProviders(provider: (url: string) => Response) {
@@ -274,5 +275,82 @@ describe("telephony availability", () => {
     const r = (await (await SELF.fetch(`${BASE}/v1/config`)).json()) as { telephony: Record<string, boolean> };
     // The test environment configures Twilio with an SMS number and a WhatsApp sender; guarded voice is off by default.
     expect(r.telephony).toEqual({ sms: true, voice: true, whatsapp: true, guarded_voice: false });
+  });
+});
+
+describe("subscribe trace access (^device-traces)", () => {
+  it("allows subscribe tokens and DBA devices on their own topic, hiding endpoint addresses from non-admins", async () => {
+    const t = await alertTopic("trsub");
+    const fwdTopic = "@trsub/secret-dest";
+    await publish(fwdTopic, "init", auth(t.a.token));
+    const hookUrl = "https://hooks.example.com/private-alert-hook";
+    const hook = await t.mk({ kind: "webhook", address: hookUrl });
+    const fwd = await t.mk({ kind: "topic", address: fwdTopic });
+    const sHook = await t.subscribe(hook.id, 0);
+    const sFwd = await t.subscribe(fwd.id, 0);
+    // Allow public_read to prove another account still cannot read traces.
+    expect((await SELF.fetch(`${BASE}/v1/topics/${t.topic}`, { method: "PUT", headers: auth(t.a.token), body: JSON.stringify({ policy: { public_read: true } }) })).status).toBe(200);
+
+    stubProviders(() => new Response(`rejected webhook ${hookUrl} for +14155550199 alice@example.com`, { status: 400 }));
+    const msg = (await (await publish(t.topic, "alert", auth(t.a.token, { "X-Priority": "5", "X-Max-Cost": "50000" }))).json()) as { id: string };
+    // Failed webhook (400 body echoes URL, phone, email) + successful topic forward (detail.topic = ep.address).
+    expect(await processJob(await jobFor(t, msg, sHook, "webhook", hook.id, 0), E)).toBe("failed");
+    expect(await processJob(await jobFor(t, msg, sFwd, "topic", fwd.id, 0), E)).toBe("delivered");
+    // Also record a webpush delivery with a push-service location URL and a failed topic forward.
+    const stub = E.TOPIC.get(E.TOPIC.idFromName(t.topic));
+    await stub.recordDelivery(msg.id, { sub: "sub_wp", transport: "webpush", result: "delivered", detail: { status: 201, location: "https://push.example.com/secret-loc" } });
+    await stub.recordDelivery(msg.id, { sub: "sub_fwd_fail", transport: "topic", result: "failed", error: `${fwdTopic}: topic_paused` });
+    expect((await ack(t.a.token, t.topic, msg.id, "http")).status).toBe(200);
+
+    // Admin sees the full unredacted trace.
+    const adminRes = await SELF.fetch(`${BASE}/v1/traces/${msg.id}?topic=${encodeURIComponent(t.topic)}`, { headers: auth(t.a.token) });
+    expect(adminRes.status).toBe(200);
+    const adminText = await adminRes.text();
+    expect(adminText).toContain(hookUrl);
+    expect(adminText).toContain(fwdTopic);
+    expect(adminText).toContain("https://push.example.com/secret-loc");
+
+    // DBA device with subetha:subscribe on this topic sees delivery/ack/events, without endpoint addresses.
+    const dbaAcct = await linkDba(t.a.account_id);
+    const devSub = await dbaDevice(dbaAcct, { grants: [{ actions: ["subetha:subscribe"], resources: [t.topic] }] });
+    const devRes = await dbaFetch(devSub, `/v1/traces/${msg.id}?topic=${encodeURIComponent(t.topic)}`);
+    expect(devRes.status).toBe(200);
+    const devText = await devRes.text();
+    const devTrace = JSON.parse(devText) as Trace;
+    expect(devTrace.ack).toMatchObject({ via: "http" });
+    expect(devTrace.delivery).toMatchObject({ state: "acknowledged", delivered: 1, failed: 1 });
+    expect(devText).not.toContain(hookUrl);
+    expect(devText).not.toContain("+14155550199");
+    expect(devText).not.toContain("alice@example.com");
+    expect(devText).not.toContain(fwdTopic);
+    expect(devText).not.toContain("https://push.example.com/secret-loc");
+    expect(devTrace.events?.find((e) => e.transport === "webhook" && e.result === "failed")?.error).toBe("HTTP 400");
+    expect(devTrace.events?.find((e) => e.transport === "webpush")?.detail).toEqual({ status: 201 });
+    expect(devTrace.events?.find((e) => e.transport === "topic" && e.result === "delivered")?.detail).toEqual({ depth: 1 });
+    expect(devTrace.events?.find((e) => e.transport === "topic" && e.result === "failed")?.error).toBe("[redacted]: topic_paused");
+
+    // Subscribe-scoped API token gets the same redacted trace.
+    const subTok = (await (await SELF.fetch(`${BASE}/v1/tokens`, {
+      method: "POST", headers: auth(t.a.token), body: JSON.stringify({ scopes: [`subscribe:${t.topic}`] }),
+    })).json()) as { token: string };
+    const tokRes = await SELF.fetch(`${BASE}/v1/traces/${msg.id}?topic=${encodeURIComponent(t.topic)}`, { headers: auth(subTok.token) });
+    expect(tokRes.status).toBe(200);
+    const tokText = await tokRes.text();
+    expect(tokText).not.toContain(hookUrl);
+    expect(tokText).not.toContain(fwdTopic);
+    expect(tokText).not.toContain("https://push.example.com/secret-loc");
+
+    // Refusals: publish-only, wrong topic, another account, and anonymous.
+    const devPubOnly = await dbaDevice(dbaAcct, { grants: [{ actions: ["subetha:publish"], resources: [t.topic] }] });
+    expect((await dbaFetch(devPubOnly, `/v1/traces/${msg.id}?topic=${encodeURIComponent(t.topic)}`)).status).toBe(403);
+    const devOtherTopic = await dbaDevice(dbaAcct, { grants: [{ actions: ["subetha:subscribe"], resources: ["@trsub/other"] }] });
+    expect((await dbaFetch(devOtherTopic, `/v1/traces/${msg.id}?topic=${encodeURIComponent(t.topic)}`)).status).toBe(403);
+    const pubTok = (await (await SELF.fetch(`${BASE}/v1/tokens`, {
+      method: "POST", headers: auth(t.a.token), body: JSON.stringify({ scopes: [`publish:${t.topic}`] }),
+    })).json()) as { token: string };
+    expect((await SELF.fetch(`${BASE}/v1/traces/${msg.id}?topic=${encodeURIComponent(t.topic)}`, { headers: auth(pubTok.token) })).status).toBe(403);
+    const otherAcct = await bootstrap("trother", 1);
+    expect((await SELF.fetch(`${BASE}/v1/traces/${msg.id}?topic=${encodeURIComponent(t.topic)}`, { headers: auth(otherAcct.token) })).status).toBe(403);
+    expect((await SELF.fetch(`${BASE}/v1/traces/${msg.id}?topic=${encodeURIComponent(t.topic)}`)).status).toBe(401);
   });
 });

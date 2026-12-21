@@ -1468,7 +1468,8 @@ paths:
     get:
       tags: [traces]
       operationId: getTrace
-      summary: Per-message route and cost trace (topic owner only)
+      summary: Per-message route and cost trace (topic owner; admin or subscribe on the topic)
+      description: Requires an `admin` credential or a credential of the topic's owner with `subscribe` on the topic (an API token with `subscribe`, a DBA device with `subetha:subscribe`, or an enrolled device). Callers without `admin` receive the trace with endpoint addresses and raw provider error bodies hidden.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string }, description: Message id (ULID). }
         - { name: topic, in: query, required: true, schema: { type: string } }
@@ -1498,6 +1499,7 @@ paths:
                       skipped: { type: integer }
                       not_sent: { type: integer, description: Steps refused before sending (for example no funds). }
         "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
   /v1/ack:
     post:

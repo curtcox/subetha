@@ -252,7 +252,9 @@ as `account.notice`).
 ## Traces
 
 Every message has a trace, visible only to the topic owner: the route plan, what was dropped and
-why, each delivery attempt and its result, acks, and the µ$ charged for each step.
+why, each delivery attempt and its result, acks, and the µ$ charged for each step. A credential of
+the owner with `subscribe` on the topic can also read it, with endpoint addresses and raw provider
+error bodies hidden.
 
 <!-- include: samples/ts/trace.ts#snippet -->
 

@@ -6,7 +6,7 @@ import { isTopic } from "@subetha/sdk/protocol";
 import { tierFor } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
 import { accountTransportsOf, audit, autoCreateOwnerFor, getAccount, recordTopic, validatePolicy } from "./accounts.ts";
-import { actorOf, callerOf, requireAccount, requireAdmin, requireTopics, scopeAllows } from "./auth.ts";
+import { actorOf, callerOf, isAdmin, requireAccount, requireAdmin, requireTopics, scopeAllows } from "./auth.ts";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError, unwrap } from "./errors.ts";
 import type { TopicMeta, TopicPolicy } from "./types.ts";
@@ -102,10 +102,15 @@ export function registerTopicRoutes(app: App) {
 
   app.get("/v1/traces/:id", async (c) => {
     const p = await principal(c);
-    requireAdmin(p);
+    requireAccount(p);
     const topic = c.req.query("topic");
     if (!topic || !isTopic(topic)) throw new ApiError("bad_request", "?topic= is required");
-    const t = unwrap(await topicStub(c.env, topic).getTrace(c.req.param("id"), callerOf(p)));
+    const admin = isAdmin(p);
+    if (!admin) {
+      if (p.kind === "token" && !scopeAllows(p.scopes, "subscribe", topic)) throw new ApiError("forbidden", "token lacks subscribe scope for this topic");
+      requireDbaGrant(p, "subscribe", topic);
+    }
+    const t = unwrap(await topicStub(c.env, topic).getTrace(c.req.param("id"), callerOf(p), admin));
     if (!t) throw new ApiError("not_found");
     return c.json(t);
   });
