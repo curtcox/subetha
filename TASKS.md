@@ -440,7 +440,7 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     account.ts 663 -> 164 lines plus durable/account/{model,tally,charges,rent,history}.ts; RPC surface unchanged; draw stays a method as the test seam; arch, typecheck, tests green
   - [x] Split scripts/mcp-conformance.mjs (700 lines): fixture catalog, input helpers, tool handlers, resources and prompts, and the definition move to scripts/mcp-conformance/, leaving the CLI, server and runner ^split-mcp-conformance who:claude needs:ts,tests done:2026-12-21
     mcp-conformance.mjs 700 -> 226 (CLI, HTTP server, runner) + mcp-conformance/{catalog 149, inputs 40, content-tools 62, input-tools 141, resources-prompts 71, definition 48}; tools/call switch became handler maps with bodies unchanged; conformance 0.2.0 39/39, mcp-conformance.test 4/4, full tests pass; no source-line caps remain
-  - [ ] Give the dba_links D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-dba-links needs:ts,tests
+  - [/] Give the dba_links D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-dba-links needs:ts,tests who:claude
   - [ ] Give the devices D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-devices needs:ts,tests
   - [ ] Give the subscriptions D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-subscriptions needs:ts,tests
   - [ ] Give the topics D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-topics needs:ts,tests
