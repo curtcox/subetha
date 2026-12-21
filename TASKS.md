@@ -491,6 +491,7 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
   - [x] Sync the tally client once it stops double-counting in-flight settlements, and make tally-meter-inflight.test.ts a plain test ^tally-client-inflight-sync needs:ts,tests after:invite-hold-flake who:claude done:2026-12-21
     Waits on a tally client release (curtcox/tally packages/client) whose flush() keeps refresh() from applying a view while a settlement is in flight; then npm run client:sync and update the README hashes.
     Synced tally client-v0.1.2 (only meter.js changed); check-tally-client.mjs pins its hash; tally-meter-inflight.test.ts is a plain test that passes on 0.1.2 and fails on 0.1.1 (20M vs 35M). pnpm typecheck, check:architecture, pnpm test (759 Worker tests) pass.
+  - [/] Split the console's console.js (1508 lines) into ES modules by area, and cover apps/site/public with the architecture gate ^split-console needs:js,tests who:claude
 - [x] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks who:claude done:2026-12-20
   - [x] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs done:2026-12-20
     Candidates: jscpd, dependency-cruiser, eslint-plugin-boundaries, knip, semgrep custom rules. The repo has no JS/TS linter yet; file-size-check.yml checks bytes, not lines. Record the choice and why in the task's note.
