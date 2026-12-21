@@ -15,7 +15,8 @@ import { ackToken, fetchInboundMedia, smsSegments, verifyTwilioSignature, voiceM
 import { emitMetric, estimatedCostMicros } from "./telemetry.ts";
 import { truncateUtf8 } from "./text.ts";
 import { ledgerRef } from "./ledger-refs.ts";
-import { type Vars, type App, type EndpointRecord, maskAddress, syncTopicSubscriptions } from "./endpoint-model.ts";
+import { type EndpointRecord, maskAddress, syncTopicSubscriptions } from "./endpoint-model.ts";
+import type { App, Vars } from "./http.ts";
 
 export function registerTwilioHooks(app: App) {
   // ---------------- Twilio inbound ----------------

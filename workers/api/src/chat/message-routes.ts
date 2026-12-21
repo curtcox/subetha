@@ -8,7 +8,8 @@ import { topicStub, workspaceStub } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import type { Principal } from "../types.ts";
 import { resolveUploads } from "./media.ts";
-import { type Vars, type C, wsParam, body, requireReader, roomTopic, messageId, ROUTE, type ChatRouteKit } from "./route-helpers.ts";
+import { wsParam, body, requireReader, roomTopic, messageId, ROUTE, type ChatRouteKit } from "./route-helpers.ts";
+import type { C, Vars } from "../http.ts";
 
 export function registerMessageRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
   const { principal, meter, publishEvent } = kit;

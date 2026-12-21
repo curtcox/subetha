@@ -31,9 +31,8 @@ import { verifyLeakedKeys, type LeakedKeysPayload } from "./vendor/devicebasedau
 import { verifyJwt } from "./vendor/devicebasedauth/jwt.js";
 import { verifyMessage, type DbaMessage } from "./vendor/devicebasedauth/message.js";
 import { VerificationError } from "./vendor/devicebasedauth/credential.js";
+import type { PrincipalFn, Vars } from "./http.ts";
 
-type Vars = { Bindings: Env; Variables: { principal: Principal } };
-type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
 export const DBA_AUDIENCE = "subetha.us";
 export const DBA_NAMESPACE = "subetha";

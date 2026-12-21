@@ -1,6 +1,5 @@
 // Helpers the chat REST route modules share (see routes.ts): route types, path parameters, the
 // caller's workspaces, and the per-request kit (metering, the workspace stub, publishing).
-import type { Context } from "hono";
 import { WORKSPACE_RE } from "@subetha/sdk/chat";
 import { ULID_RE, type Envelope } from "@subetha/sdk/protocol";
 import { chatMember, isConnector, requireAccount, scopeAllows } from "../auth.ts";
@@ -9,10 +8,8 @@ import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
 import type { ParsedPublish } from "../ntfy.ts";
 import type { Env, Principal } from "../types.ts";
+import type { C, PrincipalFn } from "../http.ts";
 
-export type Vars = { Bindings: Env; Variables: { principal: Principal } };
-export type C = Context<Vars>;
-export type PrincipalFn = (c: C) => Promise<Principal>;
 export type PublishFn = (c: C, parsed: ParsedPublish) => Promise<Response>;
 
 /** Is this handle a chat workspace? (D1 index; the WorkspaceDO is the source of truth.) */

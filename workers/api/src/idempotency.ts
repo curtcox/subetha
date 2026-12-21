@@ -2,16 +2,15 @@
 // repeating a request with the same key has one ledger effect and returns the first response
 // (with `X-Duplicate: 1`); reusing a key with another request is `conflict`. Keys are per account
 // and kept a day. Publish has its own per-topic store in TopicDO.
-import type { Context } from "hono";
 import { sha256Hex } from "./crypto.ts";
 import { ApiError } from "./errors.ts";
-import type { Env, Principal } from "./types.ts";
+import type { C } from "./http.ts";
 
 export const IDEMPOTENCY_TTL_MS = 86_400_000;
 const MAX_KEY = 256;
 
 /** Run `handler` at most once per (account, Idempotency-Key); without the header it just runs. */
-export async function idempotent(c: Context<{ Bindings: Env; Variables: { principal: Principal } }>, accountId: string, handler: () => Promise<Response>): Promise<Response> {
+export async function idempotent(c: C, accountId: string, handler: () => Promise<Response>): Promise<Response> {
   const key = c.req.header("idempotency-key");
   if (!key) return handler();
   if (key.length > MAX_KEY) throw new ApiError("bad_request", `Idempotency-Key is limited to ${MAX_KEY} characters`);

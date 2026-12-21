@@ -16,7 +16,8 @@ import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
 import type { Principal } from "../types.ts";
 import { DEAD_LINK, deadLinkHtml, escapeHtml, inviteHtml, inviteJson, inviteMeta, inviteText, linkFormat, standalonePage, type LinkFormat } from "./invite-link.ts";
-import { wsParam, type C, type PrincipalFn, type Vars } from "./route-helpers.ts";
+import { wsParam } from "./route-helpers.ts";
+import type { C, PrincipalFn, Vars } from "../http.ts";
 
 const LINK_HEADERS = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex", vary: "accept" };
 

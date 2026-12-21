@@ -23,7 +23,8 @@ import {
 } from "../transform-keys.ts";
 import type { Caller, Env } from "../types.ts";
 import { callMcp, callWebhook, type HandlerAnswer } from "./command-handlers.ts";
-import { body, requireReader, roomTopic, ROUTE, wsParam, type C, type PrincipalFn, type Vars } from "./route-helpers.ts";
+import { body, requireReader, roomTopic, ROUTE, wsParam } from "./route-helpers.ts";
+import type { C, PrincipalFn, Vars } from "../http.ts";
 
 /** What running a command returns: an id for registered ones, text only you see, what it posted. */
 export interface CommandResult {

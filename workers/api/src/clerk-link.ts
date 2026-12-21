@@ -5,9 +5,9 @@ import { accountQueries, audit, invalidateAccount } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
 import { getSignInProvider } from "./signin-provider.ts";
 import { ApiError } from "./errors.ts";
-import type { Env, Principal } from "./types.ts";
+import type { Principal } from "./types.ts";
+import type { Vars } from "./http.ts";
 
-type Vars = { Bindings: Env; Variables: { principal: Principal } };
 
 export function registerClerkLinkRoutes(app: Hono<Vars>, principal: (c: Context<Vars>) => Promise<Principal>) {
   app.get("/v1/clerk/link", async (c) => {

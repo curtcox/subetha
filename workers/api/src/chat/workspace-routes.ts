@@ -7,7 +7,8 @@ import { ApiError, unwrap } from "../errors.ts";
 import type { Env } from "../types.ts";
 import { forgetOperatorPolicy, isState, mechanismDef, operatorPolicy, REGISTRY } from "./policy.ts";
 import { timingSafeEqual } from "../crypto.ts";
-import { type Vars, wsParam, body, requireReader, memberWorkspaces, workspacesOf, type ChatRouteKit } from "./route-helpers.ts";
+import { wsParam, body, requireReader, memberWorkspaces, workspacesOf, type ChatRouteKit } from "./route-helpers.ts";
+import type { Vars } from "../http.ts";
 
 export function registerWorkspaceRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
   const { principal, meter, ws } = kit;

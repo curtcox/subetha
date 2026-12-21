@@ -9,7 +9,8 @@ import { sha256Hex } from "../crypto.ts";
 import { completePresignedUpload, deleteR2Files, EMOJI_EXPIRES, emojiTopic, fileUrl, imageSize, initPresignedUpload, MAX_EMOJI_BYTES, MAX_EMOJI_SIDE, MAX_LARGE_UPLOAD_BYTES, MAX_UPLOAD_BYTES, sniffType, storeUpload, verifyDirectUpload } from "./media.ts";
 import { fetchPreview, unfurlRefusal, type Preview } from "./unfurl.ts";
 import { mediaMechanisms } from "./policy.ts";
-import { type Vars, wsParam, body, type ChatRouteKit } from "./route-helpers.ts";
+import { wsParam, body, type ChatRouteKit } from "./route-helpers.ts";
+import type { Vars } from "../http.ts";
 
 export function registerMediaRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
   const { meter, ws, rawBody, member } = kit;

@@ -13,7 +13,6 @@
 // default $1, 0 turns AI-client access off). DBA keeps one connector record (credential) per
 // client per account, so the credential id is the per-client key for both caps.
 import { accountQueries } from "./accounts.ts";
-import type { Hono } from "hono";
 import { DBA_ACTIONS, DBA_AUDIENCE, DBA_NAMESPACE, dbaFetch, dbaGrant, dbaIssuer, grantChecker, linkedAccount, notLinkedError, verificationError } from "./dba.ts";
 import { activeChatLinks } from "./chat/link-store.ts";
 import { ApiError } from "./errors.ts";
@@ -21,8 +20,8 @@ import { markUnlinked } from "./mcp-unlinked.ts";
 import { DEFAULT_OAUTH_DAILY_CAP_MICROS } from "./oauth.ts";
 import type { Env, Principal } from "./types.ts";
 import { createSiteAuth, type SiteAuth } from "./vendor/devicebasedauth/site.js";
+import type { App } from "./http.ts";
 
-type App = Hono<{ Bindings: Env; Variables: { principal: Principal } }>;
 
 /** OAuth scopes a client may ask DBA for on subetha's behalf: subetha's DBA actions, sign-in excluded. */
 // A function, not a constant: auth.ts, dba.ts and this module import each other.

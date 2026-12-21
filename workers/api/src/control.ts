@@ -3,11 +3,11 @@
 import { registerDeviceRoutes } from "./devices.ts";
 import { registerInspectorRoutes } from "./inspector.ts";
 import { registerPushCredentialRoutes } from "./push-credentials.ts";
-import { type App, type PrincipalFn } from "./endpoint-model.ts";
 import { registerEndpointRoutes } from "./endpoint-routes.ts";
 import { registerSubscriptionRoutes } from "./subscription-routes.ts";
 import { registerTwilioHooks } from "./twilio-hooks.ts";
 import { registerSlackRoutes } from "./slack-routes.ts";
+import type { App, PrincipalFn } from "./http.ts";
 
 export function registerControlRoutes(app: App, principal: PrincipalFn) {
   registerDeviceRoutes(app, principal);

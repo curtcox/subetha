@@ -14,7 +14,8 @@ import { sendTelegramMessage, verifyTelegramSecret } from "./delivery/telegram.t
 import { emitMetric, estimatedCostMicros } from "./telemetry.ts";
 import { truncateUtf8 } from "./text.ts";
 import { ledgerRef } from "./ledger-refs.ts";
-import { type App, type PrincipalFn, type EndpointRecord, syncTopicSubscriptions } from "./endpoint-model.ts";
+import { type EndpointRecord, syncTopicSubscriptions } from "./endpoint-model.ts";
+import type { App, PrincipalFn } from "./http.ts";
 
 export function registerSlackRoutes(app: App, principal: PrincipalFn) {
   // ---------------- Slack ----------------

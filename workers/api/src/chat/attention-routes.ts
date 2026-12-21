@@ -5,7 +5,8 @@ import { ULID_RE } from "@subetha/sdk/protocol";
 import { callerOf } from "../auth.ts";
 import { topicStub } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
-import { type Vars, type C, wsParam, body, roomTopic, roomName, messageId, type ChatRouteKit } from "./route-helpers.ts";
+import { wsParam, body, roomTopic, roomName, messageId, type ChatRouteKit } from "./route-helpers.ts";
+import type { C, Vars } from "../http.ts";
 
 export function registerAttentionRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
   const { meter, ws, member } = kit;

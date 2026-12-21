@@ -1,7 +1,6 @@
 // Twilio webhooks for guarded-voice sessions (auth + replay + sequence protection).
 import type { Context, Hono } from "hono";
 import { ApiError } from "./errors.ts";
-import { type Vars } from "./transforms.ts";
 import {
   getVoiceCred, verifyGuardedWebhookToken, verifyProviderWebhookSignature,
 } from "./guarded-voice-creds.ts";
@@ -11,6 +10,7 @@ import {
   publishSessionAlert, claimWebhookKey, LEG_ORDER, currentTwimlFor,
 } from "./guarded-voice-sessions.ts";
 import { finalizeSession, enforceSessionLimits } from "./guarded-voice-lifecycle.ts";
+import type { Vars } from "./http.ts";
 
 export function registerGuardedVoiceHooks(app: Hono<Vars>) {
   // ---------------- Twilio webhooks (auth + replay + sequence protection) ----------------

@@ -9,7 +9,6 @@
 // at delivery, by the daily sweep, or when the device is revoked here), when the account unlinks
 // DBA, or when the push service says the subscription or token is gone.
 import { endpointQueries } from "./endpoint-queries.ts";
-import type { Context } from "hono";
 import { isTopic, ulid } from "@subetha/sdk/protocol";
 import { actionPriceMicros, rentNanos, skuForTransport } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
@@ -20,9 +19,8 @@ import { attachedCredentialRevoked, requireDbaGrant, type DbaGrant } from "./dba
 import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, Principal, TopicMeta } from "./types.ts";
+import type { C } from "./http.ts";
 
-type Vars = { Bindings: Env; Variables: { principal: Principal } };
-type C = Context<Vars>;
 
 /** Push endpoints one DBA device may own at once (a browser profile normally needs one). */
 const MAX_DEVICE_ENDPOINTS = 5;

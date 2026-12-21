@@ -2,16 +2,14 @@
 // before money moved to tally: each is a stripe_payments row, and a receipt is rendered from it, so
 // it shows what was paid, the top-up fee, the credit added, and any later refund or dispute. New
 // payments are made and receipted in tally.
-import type { Context, Hono } from "hono";
+import type { Hono } from "hono";
 import { topupSplit } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
 import { getAccount } from "./accounts.ts";
 import { requireAdmin } from "./auth.ts";
 import { ApiError } from "./errors.ts";
-import type { Env, Principal } from "./types.ts";
+import type { PrincipalFn, Vars } from "./http.ts";
 
-type Vars = { Bindings: Env; Variables: { principal: Principal } };
-type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
 interface PaymentRow {
   payment_intent: string;

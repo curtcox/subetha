@@ -7,6 +7,7 @@ import type { Env, Principal } from "./types.ts";
 export type Vars = { Bindings: Env; Variables: { principal: Principal } };
 export type App = Hono<Vars>;
 export type C = Context<Vars>;
+export type PrincipalFn = (c: C) => Promise<Principal>;
 
 export const principal = async (c: C): Promise<Principal> => {
   let p = c.get("principal");

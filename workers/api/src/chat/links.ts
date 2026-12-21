@@ -28,7 +28,8 @@ import { DEFAULT_OAUTH_DAILY_CAP_MICROS } from "../oauth.ts";
 import type { Env, Principal } from "../types.ts";
 import { revokeLinkBridges } from "./bridges.ts";
 import { LINK_REQUEST_TTL_MS, MAX_OPEN_LINK_REQUESTS, linkState, type LinkRow } from "./link-store.ts";
-import { body, isWorkspace, wsParam, type C, type PrincipalFn, type Vars } from "./route-helpers.ts";
+import { body, isWorkspace, wsParam } from "./route-helpers.ts";
+import type { C, PrincipalFn, Vars } from "../http.ts";
 
 const CODE_RE = /^[a-z2-7]{32}$/;
 

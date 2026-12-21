@@ -30,9 +30,8 @@ import { ApiError } from "./errors.ts";
 import { accountStub } from "./durable/account.ts";
 import { topicStub } from "./durable/topic.ts";
 import type { Env, Principal } from "./types.ts";
+import type { PrincipalFn, Vars } from "./http.ts";
 
-type Vars = { Bindings: Env; Variables: { principal: Principal } };
-type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
 const REQ_DOMAIN = "subetha-req-v1\n";
 const ENROLL_DOMAIN = "subetha-enroll-v1\n";

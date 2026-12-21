@@ -7,7 +7,7 @@
 // A test is a real delivery, so it costs one delivery of that transport (paid before sending,
 // charged whether or not the receiver accepts it: the relay did the work either way).
 import { endpointQueries } from "./endpoint-queries.ts";
-import type { Context, Hono } from "hono";
+import type { Hono } from "hono";
 import { isTopic, ulid, type Envelope } from "@subetha/sdk/protocol";
 import { actionPriceMicros, skuForTransport } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
@@ -22,12 +22,11 @@ import { loadEndpoint } from "./delivery/senders.ts";
 import { checkWebhookResponse, sendWebhook, webhookRequest } from "./delivery/webhook.ts";
 import { isChatFormat, maskChatUrl } from "./delivery/chat-webhooks.ts";
 import { renderText, smsBody, smsSegments, voiceMinutes } from "./delivery/units.ts";
-import type { DeliveryJob, Env, Principal } from "./types.ts";
+import type { DeliveryJob } from "./types.ts";
 import { idempotent } from "./idempotency.ts";
 import { ledgerRef } from "./ledger-refs.ts";
+import type { PrincipalFn, Vars } from "./http.ts";
 
-type Vars = { Bindings: Env; Variables: { principal: Principal } };
-type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
 const INSPECT_BODY_MAX = 4096;
 const DEFAULT_TOPIC = "@subetha/inspector";

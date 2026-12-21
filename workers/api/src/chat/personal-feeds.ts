@@ -15,7 +15,8 @@ import type { Caller, Env, Principal } from "../types.ts";
 import { isFeedFormat, type FeedFormat, type FeedItem } from "./feeds.ts";
 import { inPool, MAX_SEARCH_WORKSPACES, searchAcross } from "./history.ts";
 import { FEED_ITEMS, feedResponse, inboxItem, searchItem } from "./integrations.ts";
-import { body, memberWorkspaces, type C, type PrincipalFn, type Vars } from "./route-helpers.ts";
+import { body, memberWorkspaces } from "./route-helpers.ts";
+import type { C, PrincipalFn, Vars } from "../http.ts";
 
 interface Row {
   id: string; hash: string; account_id: string; scope: "inbox" | "search"; query: string | null;

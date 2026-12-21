@@ -1,7 +1,7 @@
 // Wrapped topic keys (spec §5.1, PLAN §9): a topic owner uploads E2EE topic keys sealed to
 // enrolled devices; each device fetches the ones addressed to it. The relay can't open them.
 import { memberAccount } from "./member.ts";
-import type { Context, Hono } from "hono";
+import type { Hono } from "hono";
 import { actionPriceMicros } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
 import { isTopic, isWrappedKey, ulid, type WrappedKey } from "@subetha/sdk/protocol";
@@ -10,9 +10,8 @@ import { callerOf, requireAccount, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, Principal } from "./types.ts";
+import type { PrincipalFn, Vars } from "./http.ts";
 
-type Vars = { Bindings: Env; Variables: { principal: Principal } };
-type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
 const actor = (p: Principal) => (p.kind === "token" ? `token:${p.tokenId}` : p.kind === "user" ? `user:${p.clerkId}` : p.kind);
 

@@ -25,13 +25,11 @@ import { actorOf, requireAdmin } from "./auth.ts";
 import { hmacSha256Hex, timingSafeEqual } from "./crypto.ts";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
-import type { Env, Principal } from "./types.ts";
 import { AZURE_MAX_EVENTS, allowedOrigin, azureEvents, azureSecretMatches, azureThin, azureValidationCode } from "./ingest-azure.ts";
 import { googlePushVerified, googleThin, SERVICE_ACCOUNT } from "./ingest-google.ts";
 import { newWebhookSecret, verifyStandardWebhook } from "./vendor/devicebasedauth/standard-webhooks.js";
+import type { PrincipalFn, Vars } from "./http.ts";
 
-type Vars = { Bindings: Env; Variables: { principal: Principal } };
-type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
 const INGEST_PROVIDERS = ["standard", "anthropic", "openai", "github", "azure", "google"] as const;
 type Provider = (typeof INGEST_PROVIDERS)[number];

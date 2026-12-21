@@ -5,16 +5,14 @@
 //
 // The console's session is an ordinary API token with the admin scope that expires in 30 days,
 // listed under Tokens like any other, so it can be seen and revoked.
-import type { Context, Hono } from "hono";
+import type { Hono } from "hono";
 import { audit, createAccount } from "./accounts.ts";
 import { newTokenSecret } from "./auth.ts";
 import { beginDbaOidc, dropLinkCache, finishDbaOidc, linkedAccount, readDbaOidcCallback } from "./dba.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
-import type { Env, Principal } from "./types.ts";
+import type { PrincipalFn, Vars } from "./http.ts";
 
-type Vars = { Bindings: Env; Variables: { principal: Principal } };
-type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
 const SIGNIN_TTL_MS = 10 * 60_000;
 const SESSION_TTL_MS = 30 * 86_400_000;

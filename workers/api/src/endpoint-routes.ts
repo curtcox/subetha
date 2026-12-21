@@ -12,7 +12,8 @@ import { matrixHomeserverOrigin } from "./delivery/matrix.ts";
 import { chatUrlProblem, isChatFormat, CHAT_FORMATS } from "./delivery/chat-webhooks.ts";
 import { subscribe as subscribeEndpoint, createDeviceEndpoint, dbaDevicePrincipal, deleteOwnEndpoint, listDeviceEndpoints } from "./notify.ts";
 import { idempotent } from "./idempotency.ts";
-import { type App, type PrincipalFn, VERIFY_TTL_MS, NEEDS_CODE, CREATABLE, type EndpointRecord, assertPublicWebhook, validateAddress, requireForwardTarget, requireSubscribableTopic, publicEndpoint, telephonyUnitPrice, sendCode, syncTopicSubscriptions, topicsForEndpoint, removeEndpoint } from "./endpoint-model.ts";
+import { VERIFY_TTL_MS, NEEDS_CODE, CREATABLE, type EndpointRecord, assertPublicWebhook, validateAddress, requireForwardTarget, requireSubscribableTopic, publicEndpoint, telephonyUnitPrice, sendCode, syncTopicSubscriptions, topicsForEndpoint, removeEndpoint } from "./endpoint-model.ts";
+import type { App, PrincipalFn } from "./http.ts";
 
 export function registerEndpointRoutes(app: App, principal: PrincipalFn) {
   // ---------------- endpoints ----------------

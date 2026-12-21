@@ -1,11 +1,10 @@
 // How MCP tools call the relay's own HTTP API in-process as the caller, and the step-up challenge.
-import type { Context, Hono } from "hono";
 import { PROTOCOL_VERSIONS } from "@subetha/sdk/mcp";
 import type { Env, Principal } from "./types.ts";
 import { CHAT_TOOLS } from "./mcp-chat.ts";
 import { TOOLS, type Call } from "./mcp-tools.ts";
+import type { App, C } from "./http.ts";
 
-export type App = Hono<{ Bindings: Env; Variables: { principal: Principal } }>;
 
 /** Per-isolate unspoofable marker so internal MCP sub-calls skip double rate-limiting and bill/check `mcp` transport. */
 // Made on first use: Workers refuse random values at module load ("Disallowed operation called
@@ -26,7 +25,7 @@ export function takeMcpPrincipal(reqId: string | null): Principal | null {
  * Authorization header): every rule applies as for any client. Used by MCP tools and chat's
  * built-in slash commands.
  */
-export function inProcess(app: App, c: Context<{ Bindings: Env; Variables: { principal: Principal } }>, preAuth: Principal | undefined, authz: string | undefined): Call {
+export function inProcess(app: App, c: C, preAuth: Principal | undefined, authz: string | undefined): Call {
   const origin = new URL(c.req.url).origin;
   return async (path, init = {}) => {
     const headers = new Headers(init.headers);

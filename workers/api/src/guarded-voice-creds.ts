@@ -20,7 +20,7 @@ import {
   requireTransformKeys, revokeCredential, seal, signedFetch, startEnrollment, unseal,
   verifyCredential, type Access, type CredentialPayload,
 } from "./transform-keys.ts";
-import { chargeSetup, type PrincipalFn, type Vars } from "./transforms.ts";
+import { chargeSetup } from "./transforms.ts";
 import type { Env } from "./types.ts";
 
 const TWILIO_AUDIENCE = "api.twilio.com";
@@ -85,6 +85,7 @@ function voiceCredView(row: VoiceCredRow) {
   };
 }
 import { ledgerRef } from "./ledger-refs.ts";
+import type { PrincipalFn, Vars } from "./http.ts";
 
 const bad = (message: string) => new ApiError("bad_request", message);
 

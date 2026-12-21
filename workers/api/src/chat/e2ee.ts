@@ -4,7 +4,8 @@ import type { Hono } from "hono";
 import { workspaceStub, MAX_ROOM_KEYS_PER_REQUEST } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest, type MeterSku } from "../keys.ts";
-import { body, requireReader, roomTopic, wsParam, type C, type PrincipalFn, type Vars } from "./route-helpers.ts";
+import { body, requireReader, roomTopic, wsParam } from "./route-helpers.ts";
+import type { C, PrincipalFn, Vars } from "../http.ts";
 
 /** Room keys one `chat_setup` covers. */
 const KEYS_PER_SETUP = 5;

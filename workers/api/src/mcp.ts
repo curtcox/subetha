@@ -14,9 +14,10 @@ import { eventMethods, MCP_EVENT_CAPABILITY } from "./mcp-events.ts";
 import { listTopicResources, readTopicResource, TOPIC_SCHEME } from "./mcp-topics.ts";
 import { docsPrompt, docsPrompts, isDocsPrompt } from "./mcp-docs.ts";
 import { TOOLS, DRY_RUN_META, type Args, type Call, runTool } from "./mcp-tools.ts";
-import { type App, inProcess, isMcpStepUpEnabled, STEP_UP_SCOPES, mcpChallenge, mcpHint } from "./mcp-inprocess.ts";
+import { inProcess, isMcpStepUpEnabled, STEP_UP_SCOPES, mcpChallenge, mcpHint } from "./mcp-inprocess.ts";
 import { MCP_SERVER_DESCRIPTION, serverCard, INSTRUCTIONS, icons, listedPrompts, listedTools, toolResult, runDocsSearch, resultLinks } from "./mcp-server-info.ts";
 import { type McpCaller, confirmAbove, stateSecret, mcpCaller, elicitor, urlRequest, confirmRequest, type OptInMechanism, optInsRequest, confirmed, page, RESOURCE_TEMPLATES, confirmation } from "./mcp-elicit.ts";
+import type { App } from "./http.ts";
 
 export function registerMcp(app: App) {
   // Protected-resource metadata (naming devicebasedauth.org as the authorization server) is

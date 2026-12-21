@@ -10,7 +10,6 @@
 // token per send batch (delivery/fcm.ts). Its sealed key and credential live in
 // endpoint_credentials under the push credential's id, so the daily renewal covers it. Uploaded
 // service-account keys stay supported and are marked legacy.
-import type { Context, Hono } from "hono";
 import { ulid } from "@subetha/sdk/protocol";
 import { audit } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
@@ -20,11 +19,8 @@ import { ApiError } from "./errors.ts";
 import { completeEnrollment, credView, dropEndpointCredential, getCred, pendingCredential } from "./as-me.ts";
 import { requireTransformKeys, type Access } from "./transform-keys.ts";
 import { chargeSetup } from "./transforms.ts";
-import type { Env, Principal } from "./types.ts";
+import type { Env } from "./types.ts";
 
-type Vars = { Bindings: Env; Variables: { principal: Principal } };
-type App = Hono<Vars>;
-type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
 export type PushCredentialKind = "apns" | "fcm";
 
@@ -49,6 +45,7 @@ export interface FcmLinkConfig {
   dba_link: string;
 }
 import { ledgerRef } from "./ledger-refs.ts";
+import type { App, PrincipalFn } from "./http.ts";
 
 const LINK_ID = /^lnk_[0-9A-Z]{16}$/;
 

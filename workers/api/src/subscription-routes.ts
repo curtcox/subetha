@@ -6,7 +6,8 @@ import { actorOf, requireAdmin } from "./auth.ts";
 import { ApiError } from "./errors.ts";
 import type { SubscriptionFilter } from "./types.ts";
 import { createDeviceSubscription, dbaDevicePrincipal, deleteOwnSubscription } from "./notify.ts";
-import { type App, type PrincipalFn, requireSubscribableTopic, syncTopicSubscriptions } from "./endpoint-model.ts";
+import { requireSubscribableTopic, syncTopicSubscriptions } from "./endpoint-model.ts";
+import type { App, PrincipalFn } from "./http.ts";
 
 export function registerSubscriptionRoutes(app: App, principal: PrincipalFn) {
   // ---------------- subscriptions ----------------

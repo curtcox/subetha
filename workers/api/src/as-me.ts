@@ -32,9 +32,10 @@ import { httpFailure, PermanentError, renderText, type EndpointRow } from "./del
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
 import { enrollmentRequest, newIdentity, pollEnrollment, renewCredential, requireTransformKeys, revokeCredential, seal, signedFetch, startEnrollment, unseal, verifyCredential, type Access, type CredentialPayload } from "./transform-keys.ts";
-import { chargeSetup, type PrincipalFn, type Vars } from "./transforms.ts";
+import { chargeSetup } from "./transforms.ts";
 import type { DeliveryJob, Env } from "./types.ts";
 import { ledgerRef } from "./ledger-refs.ts";
+import type { PrincipalFn, Vars } from "./http.ts";
 
 const RENEW_WITHIN_S = 7 * 86400;
 // Path-safe without encoding (Teams channel ids are like 19:abc@thread.tacv2), so the grant's

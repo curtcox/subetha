@@ -4,7 +4,8 @@ import { audit } from "../accounts.ts";
 import { actorOf, chatMember, isConnector, linkedMember, requireTopics } from "../auth.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { invitePayer, joinAsAccount } from "./join.ts";
-import { type Vars, type C, wsParam, body, requireReader, type ChatRouteKit } from "./route-helpers.ts";
+import { wsParam, body, requireReader, type ChatRouteKit } from "./route-helpers.ts";
+import type { C, Vars } from "../http.ts";
 
 export function registerDirectoryRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
   const { principal, meter, ws } = kit;

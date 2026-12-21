@@ -1,7 +1,6 @@
 // Endpoints (verified destinations) and subscriptions: validation, verification codes, telephony prices,
 // and keeping topics' subscription lists in step (see control.ts). PLAN §6, §9, §11.
 import { endpointQueries } from "./endpoint-queries.ts";
-import type { Context, Hono } from "hono";
 import { isTopic, ulid, type Transport } from "@subetha/sdk/protocol";
 import { actionPriceMicros, skuForTransport } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
@@ -23,9 +22,6 @@ import { checkTelephonyCircuit } from "./cron.ts";
 import { dropEndpointCredential } from "./as-me.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 
-export type Vars = { Bindings: Env; Variables: { principal: Principal } };
-export type App = Hono<Vars>;
-export type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 
 export const VERIFY_TTL_MS = 30 * 60_000;
 const MAX_PENDING_VERIFICATIONS = 5;

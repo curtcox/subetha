@@ -16,7 +16,7 @@
 // moderation in devicebasedauth.org's own OpenAI organization (DBA OA8,
 // POST /api/v1/openai/moderations) and refuses what it flags; its credential names only that model
 // and pays DBA's fee from the owner's balance (limits.payers ["balance"]), not a provider link.
-import type { Context, Hono } from "hono";
+import type { Hono } from "hono";
 import { actionPriceMicros } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
 import { isTopic } from "@subetha/sdk/protocol";
@@ -28,8 +28,6 @@ import { ApiError } from "./errors.ts";
 import { enrollmentRequest, newIdentity, requireTransformKeys, pollEnrollment, renewCredential, revokeCredential, seal, startEnrollment, unseal, verifyCredential, type Access, type CredentialPayload } from "./transform-keys.ts";
 import type { Env, Principal, TransformSummary } from "./types.ts";
 
-export type Vars = { Bindings: Env; Variables: { principal: Principal } };
-export type PrincipalFn = (c: Context<Vars>) => Promise<Principal>;
 const RENEW_WITHIN_S = 7 * 86400;
 
 /** devicebasedauth.org broker routes and grant resource prefixes by provider (DBA's FAMILIES). */
@@ -64,6 +62,7 @@ export interface TransformRow {
   last_error: string | null; created_at: number; updated_at: number;
 }
 import { ledgerRef } from "./ledger-refs.ts";
+import type { PrincipalFn, Vars } from "./http.ts";
 
 const KEYS = ["kind", "ask", "provider", "model", "link", "instructions", "language", "labels", "priorities", "on_failure", "budget_usd_per_month", "lifetime_days"];
 const bad = (message: string) => new ApiError("bad_request", message);

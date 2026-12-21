@@ -8,9 +8,9 @@ import { actorOf, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
-import type { Env, Principal } from "./types.ts";
+import type { Principal } from "./types.ts";
+import type { Vars } from "./http.ts";
 
-type Vars = { Bindings: Env; Variables: { principal: Principal } };
 
 const SECRET_KEYS = /secret|token|password|private|key|auth/i;
 

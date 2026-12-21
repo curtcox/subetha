@@ -26,7 +26,6 @@ import { accountStub } from "./durable/account.ts";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
 import { idempotent } from "./idempotency.ts";
-import { type PrincipalFn, type Vars } from "./transforms.ts";
 import {
   checkVoiceCredActive, getVoiceCred, guardedWebhookToken, registerVoiceCredRoutes,
   requireGuardedVoiceEnabled, updateLegTwiml, type VoiceCredRow,
@@ -44,6 +43,7 @@ import {
   runDbaScreeningSnippet,
 } from "./guarded-voice-lifecycle.ts";
 import { registerGuardedVoiceHooks } from "./guarded-voice-hooks.ts";
+import type { PrincipalFn, Vars } from "./http.ts";
 
 export function registerGuardedVoiceRoutes(app: Hono<Vars>, principal: PrincipalFn) {
   registerVoiceCredRoutes(app, principal);
