@@ -3,6 +3,7 @@ import { semanticAvailable } from "../search-semantic.ts";
 import { searchStub } from "../search.ts";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
 import { deleteTopicAttachments } from "../../attachments.ts";
+import { endpointQueries } from "../../endpoint-queries.ts";
 import { emojiTopic, uploadsTopic } from "../../chat/media.ts";
 import { topicStub } from "../topic.ts";
 import { ATTENTION_TABLES } from "../workspace-attention.ts";
@@ -145,7 +146,7 @@ export async function dropTopic(wdo: WorkspaceDO, room: string) {
   await topicStub(wdo.env, name).destroy();
   await deleteTopicAttachments(wdo.env, name);
   await wdo.env.DB.batch([
-    wdo.env.DB.prepare("DELETE FROM subscriptions WHERE topic = ?").bind(name),
+    endpointQueries.deleteSubscriptionsByTopic(wdo.env.DB).bind(name),
     wdo.env.DB.prepare("DELETE FROM topics WHERE name = ?").bind(name),
   ]);
 }

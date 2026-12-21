@@ -1,6 +1,7 @@
 // Queue consumer for paid relay transports. Each job carries a reservation that is settled to the
 // actual cost on success and released on permanent failure, so nothing is billed after the fact.
 import { accountQueries } from "../accounts.ts";
+import { endpointQueries } from "../endpoint-queries.ts";
 import { accountStub } from "../durable/account.ts";
 import { topicStub } from "../durable/topic.ts";
 import { optedCountries } from "../endpoint-model.ts";
@@ -49,7 +50,7 @@ export async function processJob(job: DeliveryJob, env: Env): Promise<"delivered
   const meta = await topic.getMeta();
   if (meta?.policy.paused) return skip("topic paused", "skipped_paused");
   if (job.sub.id.startsWith("sub_")) {
-    const subRow = await env.DB.prepare("SELECT paused FROM subscriptions WHERE id = ?").bind(job.sub.id).first<{ paused: number }>();
+    const subRow = await endpointQueries.subscriptionPausedById(env.DB).bind(job.sub.id).first<{ paused: number }>();
     if (!subRow || subRow.paused) return skip(subRow ? "subscription paused" : "subscription deleted", "skipped_paused");
   }
   const send = senders[job.sub.transport];

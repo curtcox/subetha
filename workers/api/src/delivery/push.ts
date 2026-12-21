@@ -79,7 +79,7 @@ export async function retireEndpoint(env: Env, ep: PushEndpoint, reason: string)
 async function unverifyEndpoint(env: Env, id: string): Promise<void> {
   await endpointQueries.unverify(env.DB).bind(id).run();
   try {
-    const { results } = await env.DB.prepare("SELECT DISTINCT topic FROM subscriptions WHERE endpoint_id = ?").bind(id).all<{ topic: string }>();
+    const { results } = await endpointQueries.subscriptionTopicsByEndpoint(env.DB).bind(id).all<{ topic: string }>();
     for (const r of results) await syncTopicSubscriptions(env, r.topic);
   } catch {
     // Best effort: loadEndpoint already refuses unverified endpoints.

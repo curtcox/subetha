@@ -236,7 +236,7 @@ export async function syncAccountEndpoints(env: Env, accountId: string) {
 }
 
 export async function topicsForEndpoint(env: Env, endpointId: string): Promise<string[]> {
-  const { results } = await env.DB.prepare("SELECT DISTINCT topic FROM subscriptions WHERE endpoint_id = ?").bind(endpointId).all<{ topic: string }>();
+  const { results } = await endpointQueries.subscriptionTopicsByEndpoint(env.DB).bind(endpointId).all<{ topic: string }>();
   return results.map((r) => r.topic);
 }
 
@@ -246,7 +246,7 @@ export async function removeEndpoint(env: Env, accountId: string, id: string): P
   const topics = await topicsForEndpoint(env, id);
   // Subscriptions reference the endpoint, so they go first (one batch is one transaction).
   await env.DB.batch([
-    env.DB.prepare("DELETE FROM subscriptions WHERE endpoint_id = ?").bind(id),
+    endpointQueries.deleteSubscriptionsByEndpoint(env.DB).bind(id),
     env.DB.prepare("UPDATE slack_bindings SET endpoint_id = NULL WHERE endpoint_id = ? AND account_id = ?").bind(id, accountId),
     endpointQueries.deleteOwned(env.DB).bind(id, accountId),
   ]);

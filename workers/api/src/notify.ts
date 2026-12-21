@@ -84,10 +84,10 @@ export async function subscribe(env: Env, endpointId: string, topics: string[], 
   const out: { id: string; topic: string; created: boolean }[] = [];
   for (const topic of topics) {
     if (create.has(topic)) await createTopic(env, accountId, topic);
-    const existing = await env.DB.prepare("SELECT id FROM subscriptions WHERE endpoint_id = ? AND topic = ?").bind(endpointId, topic).first<{ id: string }>();
+    const existing = await endpointQueries.subscriptionByEndpointAndTopic(env.DB).bind(endpointId, topic).first<{ id: string }>();
     const id = existing?.id ?? `sub_${ulid()}`;
     if (!existing) {
-      await env.DB.prepare("INSERT INTO subscriptions (id, topic, endpoint_id, filter, after_s, min_priority, paused, created_at) VALUES (?, ?, ?, '{}', 0, NULL, 0, ?)").bind(id, topic, endpointId, Date.now()).run();
+      await endpointQueries.insertSimpleSubscription(env.DB).bind(id, topic, endpointId, Date.now()).run();
       await syncTopicSubscriptions(env, topic);
     }
     out.push({ id, topic, created: !existing });
@@ -100,7 +100,7 @@ export async function listDeviceEndpoints(c: C, p: DbaDevicePrincipal) {
   const { results } = await endpointQueries.deviceEndpoints(c.env.DB).bind(p.accountId, p.deviceId).all<EndpointRecord>();
   const out = [];
   for (const e of results) {
-    const subs = await c.env.DB.prepare("SELECT id, topic FROM subscriptions WHERE endpoint_id = ? ORDER BY created_at").bind(e.id).all<{ id: string; topic: string }>();
+    const subs = await endpointQueries.subscriptionsByEndpoint(c.env.DB).bind(e.id).all<{ id: string; topic: string }>();
     out.push({ ...publicEndpoint(e), subscriptions: subs.results });
   }
   return c.json({ endpoints: out });
@@ -180,7 +180,7 @@ export async function deleteOwnEndpoint(c: C, p: DbaDevicePrincipal, id: string)
 export async function deleteOwnSubscription(c: C, p: DbaDevicePrincipal, id: string) {
   const row = await endpointQueries.deviceSubscriptionTopic(c.env.DB).bind(id, p.accountId, p.deviceId).first<{ topic: string }>();
   if (!row) throw new ApiError("not_found");
-  await c.env.DB.prepare("DELETE FROM subscriptions WHERE id = ?").bind(id).run();
+  await endpointQueries.deleteSubscriptionById(c.env.DB).bind(id).run();
   await syncTopicSubscriptions(c.env, row.topic);
   await audit(c.env, p.accountId, actorOf(p), "subscription.delete", { id, topic: row.topic, via: "subetha:notify" });
   return c.json({ deleted: true });

@@ -126,7 +126,7 @@ export function credView(row: CredRow) {
 }
 
 async function topicsOf(env: Env, endpointId: string): Promise<string[]> {
-  const { results } = await env.DB.prepare("SELECT DISTINCT topic FROM subscriptions WHERE endpoint_id = ?").bind(endpointId).all<{ topic: string }>();
+  const { results } = await endpointQueries.subscriptionTopicsByEndpoint(env.DB).bind(endpointId).all<{ topic: string }>();
   return results.map((r) => r.topic);
 }
 

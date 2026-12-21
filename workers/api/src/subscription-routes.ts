@@ -55,7 +55,7 @@ export function registerSubscriptionRoutes(app: App, principal: PrincipalFn) {
     const filter = validateSubFilter(body.filter);
     const paused = !!body.paused;
     const id = `sub_${ulid()}`;
-    await c.env.DB.prepare("INSERT INTO subscriptions (id, topic, endpoint_id, filter, after_s, min_priority, paused, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    await endpointQueries.insertSubscription(c.env.DB)
       .bind(id, body.topic, body.endpoint_id, JSON.stringify(filter), after, body.min_priority ?? null, paused ? 1 : 0, Date.now()).run();
     await syncTopicSubscriptions(c.env, body.topic);
     await audit(c.env, accountId, actorOf(p), "subscription.create", { id, topic: body.topic });
@@ -89,7 +89,7 @@ export function registerSubscriptionRoutes(app: App, principal: PrincipalFn) {
       if (typeof body.paused !== "boolean") throw new ApiError("bad_request", "paused must be a boolean");
       paused = body.paused;
     }
-    await c.env.DB.prepare("UPDATE subscriptions SET filter = ?, after_s = ?, min_priority = ?, paused = ? WHERE id = ?")
+    await endpointQueries.updateSubscription(c.env.DB)
       .bind(JSON.stringify(filter), after, minPriority, paused ? 1 : 0, id).run();
     await syncTopicSubscriptions(c.env, row.topic);
     await audit(c.env, accountId, actorOf(p), "subscription.update", { id, topic: row.topic, after_s: after, min_priority: minPriority, paused });
@@ -104,7 +104,7 @@ export function registerSubscriptionRoutes(app: App, principal: PrincipalFn) {
     const accountId = requireAdmin(p);
     const row = await endpointQueries.ownedSubscriptionTopic(c.env.DB).bind(subId, accountId).first<{ topic: string }>();
     if (!row) throw new ApiError("not_found");
-    await c.env.DB.prepare("DELETE FROM subscriptions WHERE id = ?").bind(subId).run();
+    await endpointQueries.deleteSubscriptionById(c.env.DB).bind(subId).run();
     await syncTopicSubscriptions(c.env, row.topic);
     await audit(c.env, accountId, actorOf(p), "subscription.delete", { id: subId, topic: row.topic });
     return c.json({ deleted: true });

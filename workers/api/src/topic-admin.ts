@@ -12,7 +12,7 @@ export async function deleteTopic(env: Env, owner: string, name: string, wait: (
   await topicStub(env, name).destroy();
   await deleteTopicAttachments(env, name);
   await env.DB.batch([
-    env.DB.prepare("DELETE FROM subscriptions WHERE topic = ?").bind(name),
+    endpointQueries.deleteSubscriptionsByTopic(env.DB).bind(name),
     env.DB.prepare("DELETE FROM slack_bindings WHERE topic = ? AND account_id = ?").bind(name, owner),
     env.DB.prepare("DELETE FROM topic_keys WHERE topic = ?").bind(name),
     env.DB.prepare("DELETE FROM topics WHERE name = ? AND owner_account_id = ?").bind(name, owner),

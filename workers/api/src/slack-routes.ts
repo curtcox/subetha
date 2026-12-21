@@ -80,7 +80,7 @@ export function registerSlackRoutes(app: App, principal: PrincipalFn) {
     if (!row) throw new ApiError("not_found");
     await c.env.DB.prepare("DELETE FROM slack_bindings WHERE team_id = ? AND channel = ? AND account_id = ?").bind(teamId, channel, accountId).run();
     if (row.endpoint_id) {
-      await c.env.DB.prepare("DELETE FROM subscriptions WHERE endpoint_id = ?").bind(row.endpoint_id).run();
+      await endpointQueries.deleteSubscriptionsByEndpoint(c.env.DB).bind(row.endpoint_id).run();
       await endpointQueries.deleteOwned(c.env.DB).bind(row.endpoint_id, accountId).run();
       await syncTopicSubscriptions(c.env, row.topic);
     }
@@ -102,7 +102,7 @@ export function registerSlackRoutes(app: App, principal: PrincipalFn) {
       .bind(body.team_id, body.channel).first<{ account_id: string; topic: string; endpoint_id: string | null }>();
     if (existing && existing.account_id !== accountId) throw new ApiError("conflict", "this channel is bound by another account");
     if (existing?.endpoint_id) {
-      await c.env.DB.prepare("DELETE FROM subscriptions WHERE endpoint_id = ?").bind(existing.endpoint_id).run();
+      await endpointQueries.deleteSubscriptionsByEndpoint(c.env.DB).bind(existing.endpoint_id).run();
       await endpointQueries.deleteOwned(c.env.DB).bind(existing.endpoint_id, accountId).run();
       await syncTopicSubscriptions(c.env, existing.topic);
     }
@@ -111,7 +111,7 @@ export function registerSlackRoutes(app: App, principal: PrincipalFn) {
       endpointId = `ep_${ulid()}`;
       await endpointQueries.insertSlack(c.env.DB)
         .bind(endpointId, accountId, body.channel, JSON.stringify({ bot_token: team.bot_token, team_id: body.team_id }), Date.now(), Date.now()).run();
-      await c.env.DB.prepare("INSERT INTO subscriptions (id, topic, endpoint_id, filter, after_s, created_at) VALUES (?, ?, ?, '{}', 0, ?)").bind(`sub_${ulid()}`, body.topic, endpointId, Date.now()).run();
+      await endpointQueries.insertSlackSubscription(c.env.DB).bind(`sub_${ulid()}`, body.topic, endpointId, Date.now()).run();
       await syncTopicSubscriptions(c.env, body.topic);
     }
     if (body.inbound !== false) {

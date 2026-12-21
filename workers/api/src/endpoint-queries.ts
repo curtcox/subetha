@@ -152,4 +152,23 @@ export const endpointQueries = {
   pauseSubscriptionsForTarget: (db: D1Database) => db.prepare(
     "UPDATE subscriptions SET paused = 1 WHERE paused = 0 AND endpoint_id IN (SELECT id FROM endpoints WHERE kind = 'topic' AND address = ? AND account_id = ?)"
   ),
+  subscriptionPausedById: (db: D1Database) => db.prepare("SELECT paused FROM subscriptions WHERE id = ?"),
+  subscriptionTopicsByEndpoint: (db: D1Database) => db.prepare("SELECT DISTINCT topic FROM subscriptions WHERE endpoint_id = ?"),
+  subscriptionByEndpointAndTopic: (db: D1Database) => db.prepare("SELECT id FROM subscriptions WHERE endpoint_id = ? AND topic = ?"),
+  subscriptionsByEndpoint: (db: D1Database) => db.prepare("SELECT id, topic FROM subscriptions WHERE endpoint_id = ? ORDER BY created_at"),
+  insertSubscription: (db: D1Database) => db.prepare(
+    "INSERT INTO subscriptions (id, topic, endpoint_id, filter, after_s, min_priority, paused, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+  ),
+  insertSimpleSubscription: (db: D1Database) => db.prepare(
+    "INSERT INTO subscriptions (id, topic, endpoint_id, filter, after_s, min_priority, paused, created_at) VALUES (?, ?, ?, '{}', 0, NULL, 0, ?)"
+  ),
+  insertSlackSubscription: (db: D1Database) => db.prepare(
+    "INSERT INTO subscriptions (id, topic, endpoint_id, filter, after_s, created_at) VALUES (?, ?, ?, '{}', 0, ?)"
+  ),
+  updateSubscription: (db: D1Database) => db.prepare(
+    "UPDATE subscriptions SET filter = ?, after_s = ?, min_priority = ?, paused = ? WHERE id = ?"
+  ),
+  deleteSubscriptionById: (db: D1Database) => db.prepare("DELETE FROM subscriptions WHERE id = ?"),
+  deleteSubscriptionsByEndpoint: (db: D1Database) => db.prepare("DELETE FROM subscriptions WHERE endpoint_id = ?"),
+  deleteSubscriptionsByTopic: (db: D1Database) => db.prepare("DELETE FROM subscriptions WHERE topic = ?"),
 };
