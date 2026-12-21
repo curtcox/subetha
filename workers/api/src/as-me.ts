@@ -16,7 +16,7 @@
 //
 //   POST /v1/endpoints/app                   set one up; finish with …/as-me/finish as above
 //   GET  /v1/endpoints/:id/as-me             its credential's state
-//   DELETE /v1/endpoints/:id                 (control.ts) removes it and revokes the credential
+//   DELETE /v1/endpoints/:id                 (endpoint-routes.ts) removes it and revokes the credential
 import { endpointQueries } from "./endpoint-queries.ts";
 import type { Context, Hono } from "hono";
 import { actionPriceMicros } from "@subetha/pricing";
@@ -24,7 +24,7 @@ import { PRICES } from "./price-table.ts";
 import { ulid, type Envelope } from "@subetha/sdk/protocol";
 import { accountTier, audit } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
-import { syncTopicSubscriptions } from "./control.ts";
+import { syncTopicSubscriptions } from "./endpoint-model.ts";
 import { dbaIssuer } from "./dba.ts";
 import { chatPayload, neutral } from "./delivery/chat-webhooks.ts";
 import { EMAIL_RE } from "./delivery/email.ts";

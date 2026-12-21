@@ -2,7 +2,7 @@ import { env, SELF } from "cloudflare:test";
 import { enrollDevice } from "./dba.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deviceKeyFromSeed, signEnvelope, ulid } from "@subetha/sdk/protocol";
-import { assertPublicWebhook } from "../src/control.ts";
+import { assertPublicWebhook } from "../src/endpoint-model.ts";
 import { processJob } from "../src/delivery/consumer.ts";
 import { handleInboundEmail, parseEmail } from "../src/email-inbound.ts";
 import { accountStub } from "../src/durable/account.ts";

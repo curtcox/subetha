@@ -2,7 +2,7 @@
 // global name changes hands (names.ts), so a buyer never gets the seller's messages or devices.
 import { endpointQueries } from "./endpoint-queries.ts";
 import { deleteTopicAttachments } from "./attachments.ts";
-import { syncTopicSubscriptions } from "./control.ts";
+import { syncTopicSubscriptions } from "./endpoint-model.ts";
 import { topicStub } from "./durable/topic.ts";
 import { dropTransform } from "./transforms.ts";
 import type { Env } from "./types.ts";

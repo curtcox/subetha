@@ -16,7 +16,7 @@ import { actorOf, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
 import { checkTelephonyCircuit } from "./cron.ts";
-import { telephonyUnitPrice } from "./control.ts";
+import { telephonyUnitPrice } from "./endpoint-model.ts";
 import { senders } from "./delivery/index.ts";
 import { loadEndpoint } from "./delivery/senders.ts";
 import { checkWebhookResponse, sendWebhook, webhookRequest } from "./delivery/webhook.ts";

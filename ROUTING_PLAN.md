@@ -39,7 +39,7 @@ forwarding, so they are listed as next steps in §6.
 | Model | `workers/api/src/model.ts` | `tags_any` on `SubscriptionFilter` |
 | Queued match | `workers/api/src/routing.ts` (the `filtered` check) | add the any-of test |
 | Live match | `workers/api/src/durable/topic.ts` (`matches`, ~line 110) | same test |
-| Parsing | `workers/api/src/ntfy.ts` `parseFilter`; `control.ts` `validateSubFilter` | parse and validate |
+| Parsing | `workers/api/src/ntfy.ts` `parseFilter`; `subscription-routes.ts` `validateSubFilter` | parse and validate |
 | Spec | `spec/README.md` (subscribe parameters), `spec/openapi.yaml` `SubscriptionFilter`, `spec/tools.json` (MCP `poll` / `wait_for_message` arguments) | document the field |
 | SDKs | `sdk/js/src/client.ts` (`query`, subscribe options), `sdk/js/src/cli.ts` (`--tags-any`), `sdk/python/src/subetha/client.py` | pass it through |
 | Console | `apps/site/public/console/console.js` subscription form | an "any of these tags" input |
@@ -188,7 +188,7 @@ their subscribe calls only if they already expose `tags`.
 | Area | File | Change |
 |---|---|---|
 | Transport enum | `spec/schema/message.schema.json`, `sdk/core/src/envelope.rs`, TS SDK protocol types, `pnpm vectors` | add `topic` |
-| Endpoint validation | `control.ts` address check (~line 78) and endpoint create | `kind === "topic"`: a topic name owned by the caller; created verified |
+| Endpoint validation | `endpoint-model.ts` `validateAddress` and endpoint create | `kind === "topic"`: a topic name owned by the caller; created verified |
 | Sender | `delivery/senders.ts`, a new `delivery/topic.ts` | publish to the target; a refused or missing target is a `PermanentError` (so it dead-letters, §3) |
 | Publish input | `types.ts` `PublishInput.forward`; `durable/topic.ts` `publishInner` | keep the id and envelope, skip the transform, enforce depth, write the trace line |
 | Pricing | `pricing/costs.yaml` `deliver_topic`; `pnpm pricing` | new SKU, regenerated table |

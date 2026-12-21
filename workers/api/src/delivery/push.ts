@@ -3,7 +3,7 @@
 import { endpointQueries } from "../endpoint-queries.ts";
 import { base64urlDecode, base64urlEncode, utf8, type Envelope } from "@subetha/sdk/protocol";
 import { audit } from "../accounts.ts";
-import { removeEndpoint, syncTopicSubscriptions } from "../control.ts";
+import { removeEndpoint, syncTopicSubscriptions } from "../endpoint-model.ts";
 import { deleteDeviceEndpoints, ownerDeviceGone } from "../notify.ts";
 import { truncateUtf8 } from "../text.ts";
 import type { Env } from "../types.ts";

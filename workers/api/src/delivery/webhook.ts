@@ -6,7 +6,7 @@ import { hmacSha256Hex } from "../crypto.ts";
 import { httpFailure, loadEndpoint, PermanentError, registerSender } from "./senders.ts";
 import { chatPayload, chatTransportUrl, isChatFormat } from "./chat-webhooks.ts";
 import { sendAsMe } from "../as-me.ts";
-import { removeEndpoint } from "../control.ts";
+import { removeEndpoint } from "../endpoint-model.ts";
 import { mcpEventRequest } from "../mcp-events.ts";
 
 export async function signWebhook(secret: string, body: string, t = Math.floor(Date.now() / 1000)): Promise<string> {

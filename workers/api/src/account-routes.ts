@@ -13,7 +13,7 @@ import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
 import { topupUrl } from "./tally.ts";
 import type { Env } from "./types.ts";
-import { syncAccountEndpoints } from "./control.ts";
+import { syncAccountEndpoints } from "./endpoint-model.ts";
 import { INTL_COUNTRIES, parseCountries } from "./delivery/destinations.ts";
 import { meterApiRequest } from "./keys.ts";
 import { skuOf } from "./ledger-refs.ts";

@@ -1,4 +1,4 @@
-// Slack: chat.postMessage out; Events API in (see hooks in control.ts).
+// Slack: chat.postMessage out; Events API in (see hooks in slack-routes.ts).
 import { hmacSha256Hex, timingSafeEqual } from "../crypto.ts";
 import { httpFailure, loadEndpoint, PermanentError, registerSender, renderText } from "./senders.ts";
 

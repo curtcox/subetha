@@ -42,7 +42,7 @@ describe("openapi.yaml", () => {
   const routes = workerRoutes();
   it("finds the Worker's routes", () => {
     expect(routes.length).toBeGreaterThan(30);
-    expect(routes.some((r) => r.file.endsWith("control.ts"))).toBe(true);
+    expect(routes.some((r) => r.file.endsWith("endpoint-routes.ts"))).toBe(true);
   });
 
   for (const r of routes) {

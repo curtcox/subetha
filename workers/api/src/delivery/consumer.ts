@@ -3,7 +3,7 @@
 import { accountQueries } from "../accounts.ts";
 import { accountStub } from "../durable/account.ts";
 import { topicStub } from "../durable/topic.ts";
-import { optedCountries } from "../control.ts";
+import { optedCountries } from "../endpoint-model.ts";
 import type { DeliveryJob, Env } from "../types.ts";
 import { senders, PermanentError } from "./index.ts";
 import { checkRelayCircuit, checkTelephonyCircuit, tripAccountTelephonyCircuit } from "../cron.ts";

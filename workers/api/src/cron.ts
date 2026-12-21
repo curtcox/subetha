@@ -8,7 +8,7 @@ import { PRICES } from "./price-table.ts";
 import { accountQueries, audit, invalidateAccount, recomputeAccountTopups12mo } from "./accounts.ts";
 import { deleteAccountAttachments, deleteExpiredAttachments } from "./attachments.ts";
 import { backupDatabase } from "./backup.ts";
-import { syncAccountEndpoints } from "./control.ts";
+import { syncAccountEndpoints } from "./endpoint-model.ts";
 import { sweepDeviceEndpoints } from "./notify.ts";
 import { sweepMcpSubscriptions } from "./mcp-events.ts";
 import { accountStub } from "./durable/account.ts";

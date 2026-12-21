@@ -3,7 +3,7 @@ import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { dbaDevice, dbaFetch, enrollDevice, linkDba } from "./dba.ts";
 import { enrollmentProof, signRequest } from "@subetha/sdk";
 import { base64urlEncode, COVERED_REQUEST_HEADERS, deviceKeyFromSeed, hexDecode, signEnvelope, ulid, utf8, type DeviceKey } from "@subetha/sdk/protocol";
-import { claimVerifySend } from "../src/control.ts";
+import { claimVerifySend } from "../src/endpoint-model.ts";
 import { requestSigningInput } from "../src/devices.ts";
 import ntfySource from "../src/ntfy.ts?raw";
 import { afterEach, describe, expect, it, vi } from "vitest";

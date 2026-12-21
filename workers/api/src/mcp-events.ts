@@ -12,7 +12,7 @@ import { endpointQueries } from "./endpoint-queries.ts";
 import { isTopic, ulid, type Envelope } from "@subetha/sdk/protocol";
 import { McpError, MCP_ERRORS } from "@subetha/sdk/mcp";
 import { audit, autoCreateOwnerFor } from "./accounts.ts";
-import { assertPublicWebhook, removeEndpoint, type EndpointRecord } from "./control.ts";
+import { assertPublicWebhook, removeEndpoint, type EndpointRecord } from "./endpoint-model.ts";
 import { attachedCredentialRevoked, requireDbaGrant } from "./dba.ts";
 import { topicStub } from "./durable/topic.ts";
 import { dbaDevicePrincipal, subscribe, type DbaDevicePrincipal } from "./notify.ts";

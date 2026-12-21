@@ -1,5 +1,5 @@
 // Telegram delivery via the Bot API (PLAN §6), plus webhook secret verification for inbound
-// messages and /ack commands (handled in control.ts).
+// messages and /ack commands (handled in slack-routes.ts).
 import type { Envelope } from "@subetha/sdk/protocol";
 import { timingSafeEqual } from "../crypto.ts";
 import type { Env } from "../types.ts";

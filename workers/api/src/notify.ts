@@ -15,7 +15,7 @@ import { actionPriceMicros, rentNanos, skuForTransport } from "@subetha/pricing"
 import { PRICES } from "./price-table.ts";
 import { accountTier, accountTransportsOf, audit, autoCreateOwnerFor, getAccount, recordTopic } from "./accounts.ts";
 import { actorOf } from "./auth.ts";
-import { assertPublicWebhook, publicEndpoint, removeEndpoint, syncTopicSubscriptions, validateAddress, type EndpointRecord } from "./control.ts";
+import { assertPublicWebhook, publicEndpoint, removeEndpoint, syncTopicSubscriptions, validateAddress, type EndpointRecord } from "./endpoint-model.ts";
 import { attachedCredentialRevoked, requireDbaGrant, type DbaGrant } from "./dba.ts";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
