@@ -475,9 +475,10 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     All 7 chat_members statements (6 files, incl. WorkspaceDO) moved verbatim into workers/api/src/chat-member-queries.ts; check-d1-owners.mjs enforces it. Verified: pnpm check:architecture, pnpm typecheck, pnpm test (756 Worker tests).
   - [x] Declare an owning module for every D1 table and make check-d1-owners.mjs reject a migration table without one ^d1-owner-every-table needs:ts,tests who:claude done:2026-12-21
     check-d1-owners.mjs now maps all 40 migration tables to an owner and rejects an unowned or dropped table, a stale entry, and prepare() without literal SQL. Moved 50 stray statements into their owners (new ledger-queries.ts; chat-member-queries.ts became chat-directory-queries.ts). Verified: rule probes, pnpm check:architecture, pnpm typecheck, pnpm test (756 Worker tests).
-  - [/] Decide whether to drop the unused stripe_events table (created in 0001_init.sql, never queried) with a D1 migration ^drop-stripe-events who:curt,claude needs:decide
+  - [x] Decide whether to drop the unused stripe_events table (created in 0001_init.sql, never queried) with a D1 migration ^drop-stripe-events who:curt,claude needs:decide done:2026-12-21
     device_codes (0003_metering.sql) is also never written; only cron.ts deletes expired rows. Drop it in the same migration and remove that cron line.
     Forced: assigned to curt for the decision; the owner said in session on 2026-12-21 to drop both tables.
+    Migration 0039_drop_unused_tables.sql drops stripe_events and device_codes; removed the device_codes cron cleanup and both owner entries (the owner check flagged them stale). Verified: pnpm check:architecture, pnpm typecheck, pnpm test (756 Worker tests apply all migrations).
 - [x] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks who:claude done:2026-12-20
   - [x] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs done:2026-12-20
     Candidates: jscpd, dependency-cruiser, eslint-plugin-boundaries, knip, semgrep custom rules. The repo has no JS/TS linter yet; file-size-check.yml checks bytes, not lines. Record the choice and why in the task's note.

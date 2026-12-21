@@ -107,8 +107,6 @@ export async function runCron(cron: string, env: Env, now: number) {
     await renewEndpointCredentials(env, now).catch((e) => console.error("renewEndpointCredentials", e));
     await renewVoiceCredentials(env, now).catch((e) => console.error("renewVoiceCredentials", e));
     await sweepExpiredVoiceSessions(env, now).catch((e) => console.error("sweepExpiredVoiceSessions", e));
-    // Device codes live 10 minutes; approved ones are kept a day for the device's last poll.
-    await env.DB.prepare("DELETE FROM device_codes WHERE expires_at < ?").bind(now - 86_400_000).run();
     await verifySendQueries.deleteBefore(env.DB).bind(now - 86_400_000).run();
     await idempotencyQueries.deleteBefore(env.DB).bind(now - IDEMPOTENCY_TTL_MS).run();
     await backupDatabase(env, now);
