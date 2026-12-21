@@ -11,6 +11,11 @@ export function session(k, v) { try { v === undefined ? null : v === null ? sess
 
 export const toUsdInput = (micros) => (micros == null ? "" : String(micros / 1e6));
 export const fromUsdInput = (v) => (v.trim() === "" ? null : Math.round(Number(v) * 1e6));
-export const listOrNull = (v) => { const xs = v.split(",").map((s) => s.trim()).filter(Boolean); return xs.length ? xs : null; };
+/** The items of a comma-separated field. */
+export const listOf = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);
+export const listOrNull = (v) => { const xs = listOf(v); return xs.length ? xs : null; };
+
+/** What to show for a failed call: the API's error code and message. */
+export const errorText = (e) => `${e.code ?? "error"}: ${e.message}`;
 
 export const when = (ms) => (ms ? new Date(ms).toLocaleString() : "");

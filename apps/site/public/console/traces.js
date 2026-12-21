@@ -1,5 +1,5 @@
 // The Traces tab, recent messages and redelivery.
-import { $ } from "./dom.js";
+import { $, errorText } from "./dom.js";
 import { esc } from "./html.js";
 import { state } from "./state.js";
 import { showTab } from "./tabs.js";
@@ -29,7 +29,7 @@ $("traceRecent").onchange = () => {
 $("traceBtn").onclick = async () => {
   const out = $("traceOut"); out.hidden = false;
   try { out.innerHTML = renderTrace(await state.client.trace($("traceTopic").value.trim(), $("traceId").value.trim())); }
-  catch (e) { out.innerHTML = `<p class="bad">${esc(e.code ?? "error")}: ${esc(e.message)}</p>`; }
+  catch (e) { out.innerHTML = `<p class="bad">${esc(errorText(e))}</p>`; }
 };
 /** Show another message's trace (a forward's target or source, a dead letter, a dead letter's original). */
 export function openTrace(topic, id) {
@@ -49,7 +49,7 @@ export async function redeliverWith(button, topic, id, subscription) {
   } catch (e) {
     button.disabled = false;
     button.textContent = "Redeliver";
-    alert(`${e.code ?? "error"}: ${e.message}`);
+    alert(errorText(e));
     return false;
   }
 }

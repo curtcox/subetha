@@ -1,5 +1,5 @@
 // The Account tab: audit log and account export.
-import { $, when } from "./dom.js";
+import { $, errorText, when } from "./dom.js";
 import { esc } from "./html.js";
 import { state } from "./state.js";
 import { onTab } from "./tabs.js";
@@ -29,7 +29,7 @@ $("exportBtn").onclick = async () => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     msg.textContent = `Downloaded subetha-export-${slug}.json`;
   } catch (e) {
-    msg.textContent = `${e.code || "error"}: ${e.message}`;
+    msg.textContent = errorText(e);
   }
 };
 

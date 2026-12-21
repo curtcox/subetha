@@ -1,5 +1,5 @@
 // The Topics tab: topics, and global topic names (NAMES_PLAN.md).
-import { $, all, usd, when } from "./dom.js";
+import { $, all, errorText, usd, when } from "./dom.js";
 import { esc } from "./html.js";
 import { deleteEffects, routingCell, topicLinks } from "./routing.js";
 import { state } from "./state.js";
@@ -13,8 +13,8 @@ async function loadTopics() {
     state.client.listEndpoints().catch(() => ({ endpoints: [] })),
     state.client.listSubscriptions().catch(() => ({ subscriptions: [] })),
   ]);
-  loadNames().catch((e) => { $("nameMsg").textContent = `${e.code ?? "error"}: ${e.message}`; });
-  loadKeys(topics).catch((e) => { $("keyMsg").textContent = `${e.code ?? "error"}: ${e.message}`; });
+  loadNames().catch((e) => { $("nameMsg").textContent = errorText(e); });
+  loadKeys(topics).catch((e) => { $("keyMsg").textContent = errorText(e); });
   const links = topicLinks(topics, eps.endpoints, subs.subscriptions);
   // Refresh the dead-letter picker for whatever is in the editor, keeping its policy's choice.
   fillDeadLetterOptions(topics, $("topicName").value.trim());
@@ -29,7 +29,7 @@ async function loadTopics() {
     const name = b.dataset.topicdel;
     const effects = deleteEffects(name, links);
     if (!confirm(`Delete topic ${name}? This closes live connections and deletes its retained messages, subscriptions, and wrapped keys.${effects.length ? `\n\nAlso:\n• ${effects.join("\n• ")}` : ""}`)) return;
-    try { await state.client.deleteTopic(name); loadTopics(); } catch (e) { alert(`${e.code ?? "error"}: ${e.message}`); }
+    try { await state.client.deleteTopic(name); loadTopics(); } catch (e) { alert(errorText(e)); }
   });
   all("[data-edit]").forEach((b) => b.onclick = async () => {
     const t = topics.find((x) => x.name === b.dataset.edit);
@@ -68,16 +68,16 @@ $("nameForm").onsubmit = async (e) => {
       if (!confirm(`Buy the topic name ${name} for ${usd(n.price_usd_micros)} from your balance? This can't be refunded.`)) return;
       buy.disabled = true;
       try { await state.client.buyName(name, n.price_usd_micros); msg.textContent = `${name} is yours. Publish to ${location.host}/${name}.`; buy.hidden = true; loadTopics(); }
-      catch (err) { msg.textContent = `${err.code ?? "error"}: ${err.message}`; }
+      catch (err) { msg.textContent = errorText(err); }
       finally { buy.disabled = false; }
     };
-  } catch (err) { msg.textContent = `${err.code ?? "error"}: ${err.message}`; }
+  } catch (err) { msg.textContent = errorText(err); }
 };
 $("topicSave").onclick = async () => {
   try {
     await state.client.configureTopic($("topicName").value.trim(), JSON.parse($("topicPolicy").value || "{}"));
     $("topicMsg").textContent = "Saved."; loadTopics();
-  } catch (e) { $("topicMsg").textContent = `${e.code ?? "error"}: ${e.message}`; }
+  } catch (e) { $("topicMsg").textContent = errorText(e); }
 };
 
 onTab("topics", loadTopics);

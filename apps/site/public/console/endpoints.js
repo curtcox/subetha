@@ -1,5 +1,5 @@
 // The Endpoints tab: endpoints, subscriptions, push credentials, the webhook inspector and Slack.
-import { $, all } from "./dom.js";
+import { $, all, errorText, listOf } from "./dom.js";
 import { esc } from "./html.js";
 import { renderInspection, verifyWebhookSignature } from "./inspector.js";
 import { missingForwardTarget } from "./routing.js";
@@ -94,14 +94,14 @@ async function loadEndpoints() {
     const id = b.dataset.verify;
     const code = all(`[data-code="${CSS.escape(id)}"]`)[0].value.trim();
     try { await state.client.verifyEndpoint(id, code); loadEndpoints(); }
-    catch (e) { alert(`${e.code}: ${e.message}`); }
+    catch (e) { alert(errorText(e)); }
   });
   all("[data-epinbound]").forEach((b) => b.onclick = async () => {
     const e = endpoints.find((x) => x.id === b.dataset.epinbound);
     const topic = prompt("Topic that texts from this number publish to (one you own). Leave empty to turn texting in off.", e?.inbound_topic ?? $("subTopicNew").value);
     if (topic === null) return;
     try { await state.client.updateEndpoint(b.dataset.epinbound, { inbound_topic: topic.trim() || null }); loadEndpoints(); }
-    catch (err) { alert(`${err.code}: ${err.message}`); }
+    catch (err) { alert(errorText(err)); }
   });
   all("[data-epdel]").forEach((b) => b.onclick = async () => {
     if (!confirm("Delete this endpoint and its subscriptions?")) return;
@@ -118,7 +118,7 @@ async function loadEndpoints() {
       out.innerHTML = renderInspection(r);
       if (r.request) { $("sigHeader").value = r.request.headers["x-subetha-signature"] ?? ""; $("sigBody").value = r.request.body; }
       state.client.account().then((a) => { state.me = a; showBalance(a); }).catch(() => {});
-    } catch (e) { out.innerHTML = `<p class="bad">${esc(e.code)}: ${esc(e.message)}</p>`; }
+    } catch (e) { out.innerHTML = `<p class="bad">${esc(errorText(e))}</p>`; }
     finally { b.disabled = false; $("inspector").scrollIntoView({ block: "nearest" }); }
   });
   all("[data-subedit]").forEach((b) => b.onclick = async () => {
@@ -132,8 +132,8 @@ async function loadEndpoints() {
     if (tagsRaw === null) return;
     const anyRaw = prompt("Any of these tags (comma-separated, blank = no condition):", (s.filter?.tags_any ?? []).join(","));
     if (anyRaw === null) return;
-    const tags = tagsRaw.split(",").map((x) => x.trim()).filter(Boolean);
-    const tagsAny = anyRaw.split(",").map((x) => x.trim()).filter(Boolean);
+    const tags = listOf(tagsRaw);
+    const tagsAny = listOf(anyRaw);
     const filter = { ...(s.filter?.priority?.length ? { priority: s.filter.priority } : {}), ...(tags.length ? { tags } : {}), ...(tagsAny.length ? { tags_any: tagsAny } : {}) };
     try {
       await state.client.updateSubscription(s.id, {
@@ -142,11 +142,11 @@ async function loadEndpoints() {
         filter,
       });
       loadEndpoints();
-    } catch (e) { alert(`${e.code ?? "error"}: ${e.message}`); }
+    } catch (e) { alert(errorText(e)); }
   });
   all("[data-subtoggle]").forEach((b) => b.onclick = async () => {
     try { await state.client.updateSubscription(b.dataset.subtoggle, { paused: !b.dataset.subpaused }); loadEndpoints(); }
-    catch (e) { alert(`${e.code ?? "error"}: ${e.message}`); }
+    catch (e) { alert(errorText(e)); }
   });
   all("[data-subdel]").forEach((b) => b.onclick = async () => {
     await state.client.deleteSubscription(b.dataset.subdel).catch((e) => alert(e.message));
@@ -170,7 +170,7 @@ $("pcAdd").onclick = async () => {
     $("pcServiceAccount").value = "";
     say("Saved.");
     loadEndpoints();
-  } catch (e) { say(`${e.code ?? "error"}: ${e.message}`); }
+  } catch (e) { say(errorText(e)); }
 };
 $("sigCheck").onclick = async () => {
   const r = await verifyWebhookSignature($("sigSecret").value.trim(), $("sigHeader").value.trim(), $("sigBody").value, { toleranceS: null });
@@ -196,11 +196,11 @@ $("epAdd").onclick = async () => {
     $("epBotToken").value = "";
     $("epAccessToken").value = "";
     loadEndpoints();
-  } catch (e) { out.textContent = `${e.code}: ${e.message}`; }
+  } catch (e) { out.textContent = errorText(e); }
 };
 $("subAdd").onclick = async () => {
   const say = (t) => { $("subMsg").textContent = t; };
-  const csv = (id) => $(id).value.split(",").map((x) => x.trim()).filter(Boolean);
+  const csv = (id) => listOf($(id).value);
   const tags = csv("subTags"), tagsAny = csv("subTagsAny");
   const filter = { ...(tags.length ? { tags } : {}), ...(tagsAny.length ? { tags_any: tagsAny } : {}) };
   try {
@@ -212,17 +212,17 @@ $("subAdd").onclick = async () => {
       filter: Object.keys(filter).length ? filter : undefined,
     });
     say("Added."); loadEndpoints();
-  } catch (e) { say(`${e.code}: ${e.message}`); }
+  } catch (e) { say(errorText(e)); }
 };
 $("slackInstall").onclick = async () => {
   try { location.href = (await state.client.request("GET", "/v1/slack/install")).url; }
-  catch (e) { $("slackMsg").textContent = `${e.code}: ${e.message}`; }
+  catch (e) { $("slackMsg").textContent = errorText(e); }
 };
 $("slackBind").onclick = async () => {
   try {
     await state.client.request("POST", "/v1/slack/bindings", { team_id: $("slackTeam").value, channel: $("slackChannel").value.trim(), topic: $("slackTopic").value.trim() });
     $("slackMsg").textContent = "Bound."; loadEndpoints();
-  } catch (e) { $("slackMsg").textContent = `${e.code}: ${e.message}`; }
+  } catch (e) { $("slackMsg").textContent = errorText(e); }
 };
 
 onTab("endpoints", loadEndpoints);

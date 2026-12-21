@@ -1,5 +1,5 @@
 // The live inbox, and Web Push for this browser.
-import { $, all } from "./dom.js";
+import { $, all, errorText, listOf } from "./dom.js";
 import { esc } from "./html.js";
 import { state } from "./state.js";
 import { openTrace, redeliverWith, rememberRecentMessage } from "./traces.js";
@@ -85,9 +85,9 @@ const MAX_INBOX_ITEMS = 200;
 export function subscribe() {
   state.sub?.close();
   $("inbox").replaceChildren();
-  const topics = $("subTopic").value.split(",").map((s) => s.trim()).filter(Boolean);
+  const topics = listOf($("subTopic").value);
   const priority = $("inboxPrio").value.split(",").map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n >= 1 && n <= 5);
-  const tags = $("inboxTags").value.split(",").map((s) => s.trim()).filter(Boolean);
+  const tags = listOf($("inboxTags").value);
   const sinceVal = $("inboxSince")?.value;
   $("subStop").hidden = false;
   state.sub = state.client.subscribe(topics, (m) => {
@@ -117,8 +117,8 @@ $("pushBtn").onclick = async () => {
     await navigator.serviceWorker.ready;
     const address = await SubEtha.subscribeWebPush(reg, cfg.vapid_public_key);
     const ep = await state.client.request("POST", "/v1/endpoints", { kind: "webpush", address, name: navigator.userAgent.slice(0, 60) });
-    const topics = $("subTopic").value.split(",").map((s) => s.trim()).filter(Boolean);
+    const topics = listOf($("subTopic").value);
     for (const topic of topics) await state.client.request("POST", "/v1/subscriptions", { topic, endpoint_id: ep.id });
     say(`This browser will get push notifications for ${topics.join(", ")}.`);
-  } catch (e) { say(`${e.code ?? "error"}: ${e.message}`); }
+  } catch (e) { say(errorText(e)); }
 };

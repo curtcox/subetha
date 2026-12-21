@@ -1,5 +1,5 @@
 // The Billing tab: spending limits, SMS and voice countries, usage, ledger, prices and payments.
-import { $, all, fromUsdInput, listOrNull, toUsdInput, usd } from "./dom.js";
+import { $, all, errorText, fromUsdInput, listOrNull, toUsdInput, usd } from "./dom.js";
 import { esc } from "./html.js";
 import { showBalance, state } from "./state.js";
 import { renderUsageChart } from "./usage-chart.js";
@@ -17,7 +17,7 @@ $("capSave").onclick = async () => {
     });
     state.me = await state.client.account();
     $("capMsg").textContent = "Saved.";
-  } catch (e) { $("capMsg").textContent = `${e.code}: ${e.message}`; }
+  } catch (e) { $("capMsg").textContent = errorText(e); }
 };
 
 const perUnit = (p, tier) => (p ? `$${((p[tier] ?? p.standard) / 1e6).toFixed(4)}` : "—");
@@ -29,7 +29,7 @@ async function loadTelephonyCountries() {
     box.innerHTML = `<table><thead><tr><th></th><th>Country</th><th>SMS / segment</th><th>Voice / min</th></tr></thead><tbody>${Object.entries(countries).map(([iso, c]) =>
       `<tr><td><input type="checkbox" data-country="${esc(iso)}" style="width:auto" ${on.has(iso) ? "checked" : ""} aria-label="${esc(c.name)}"></td><td>${esc(c.name)} <small class="muted">${esc(c.calling_code)}</small></td><td>${perUnit(c.sms_usd_micros, state.me.tier)}</td><td>${perUnit(c.voice_usd_micros_per_minute, state.me.tier)}</td></tr>`).join("")}</tbody></table>` +
       `<small class="muted">${updated_at ? `Prices updated ${new Date(updated_at * 1000).toLocaleString()} (${esc(state.me.tier)} tier).` : "No prices yet today."}</small>`;
-  } catch (e) { box.textContent = `${e.code ?? "error"}: ${e.message}`; }
+  } catch (e) { box.textContent = errorText(e); }
 }
 $("telSave").onclick = async () => {
   try {
@@ -37,7 +37,7 @@ $("telSave").onclick = async () => {
     await state.client.updateAccount({ telephony_countries: list });
     state.me = await state.client.account();
     $("telMsg").textContent = "Saved.";
-  } catch (e) { $("telMsg").textContent = `${e.code}: ${e.message}`; }
+  } catch (e) { $("telMsg").textContent = errorText(e); }
 };
 
 /** Money lives in tally: point at it, and say who pays (the linked devicebasedauth.org identity). */
@@ -65,7 +65,7 @@ function renderLimits(a) {
 let ledgerNextAfter = 0;
 function loadUsage() {
   const days = Number($("usageDays")?.value || 30);
-  state.client.usage(days).then((u) => renderUsageChart($("usageChart"), u)).catch((e) => { $("usageChart").textContent = `${e.code ?? "error"}: ${e.message}`; });
+  state.client.usage(days).then((u) => renderUsageChart($("usageChart"), u)).catch((e) => { $("usageChart").textContent = errorText(e); });
 }
 $("usageDays").onchange = loadUsage;
 async function loadLedgerPage(reset) {
@@ -107,9 +107,9 @@ async function loadPayments() {
       try {
         const url = URL.createObjectURL(new Blob([await state.client.receipt(b.dataset.receipt)], { type: "text/html" }));
         if (win) win.location.href = url; else location.href = url;
-      } catch (e) { if (win) win.close(); alert(`receipt: ${e.code ?? "error"}: ${e.message}`); }
+      } catch (e) { if (win) win.close(); alert(`receipt: ${errorText(e)}`); }
     });
-  } catch (e) { $("paymentRows").innerHTML = `<tr><td colspan="6">${esc(e.code ?? "error")}: ${esc(e.message)}</td></tr>`; }
+  } catch (e) { $("paymentRows").innerHTML = `<tr><td colspan="6">${esc(errorText(e))}</td></tr>`; }
 }
 
 onTab("billing", loadBilling);

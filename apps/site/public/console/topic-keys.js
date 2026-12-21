@@ -1,5 +1,5 @@
 // E2EE topic keys (spec §5.1).
-import { $, all, when } from "./dom.js";
+import { $, all, errorText, when } from "./dom.js";
 import { esc } from "./html.js";
 import { subscribe } from "./inbox.js";
 import { keyring, rememberKeys, saveKeyring, state, syncBrowserDeviceControls } from "./state.js";
@@ -94,7 +94,7 @@ $("keyNew").onclick = async () => {
     renderQrInto($("keyQr"), uri, `Scan to import E2EE key for ${topic}`);
     say(devices.length ? `Wrapped for ${devices.length} device${devices.length > 1 ? "s" : ""}.` : "Not wrapped for any device.");
     loadKeyRows();
-  } catch (e) { say(`${e.code ?? "error"}: ${e.message}`); }
+  } catch (e) { say(errorText(e)); }
 };
 for (const id of ["keyAddTopic", "keyAddKey"]) {
   $(id).addEventListener("input", () => {

@@ -1,5 +1,5 @@
 // The Tokens tab.
-import { $, all, usd, when } from "./dom.js";
+import { $, all, errorText, listOf, usd, when } from "./dom.js";
 import { esc } from "./html.js";
 import { state } from "./state.js";
 import { onTab } from "./tabs.js";
@@ -19,23 +19,22 @@ async function loadTokens() {
   all("[data-revoke]").forEach((b) => b.onclick = async () => { await state.client.revokeToken(b.dataset.revoke); loadTokens(); });
 }
 $("tokCreate").onclick = async () => {
-  const list = (v) => v.split(",").map((s) => s.trim()).filter(Boolean);
   const out = $("tokOut"); out.hidden = false;
   try {
     const expHours = $("tokExpires").value.trim();
     const t = await state.client.createToken({
       name: $("tokName").value || undefined,
-      scopes: list($("tokScopes").value),
+      scopes: listOf($("tokScopes").value),
       daily_cap_usd: $("tokDaily").value ? Number($("tokDaily").value) : undefined,
       total_cap_usd: $("tokTotal").value ? Number($("tokTotal").value) : undefined,
       expires_in_s: expHours ? Math.round(Number(expHours) * 3600) : undefined,
-      transports: $("tokTransports").value ? list($("tokTransports").value) : undefined,
-      deny_transports: $("tokDenyTransports").value ? list($("tokDenyTransports").value) : undefined,
-      origins: $("tokOrigins").value ? list($("tokOrigins").value) : undefined,
-      ips: $("tokIps").value ? list($("tokIps").value) : undefined,
+      transports: $("tokTransports").value ? listOf($("tokTransports").value) : undefined,
+      deny_transports: $("tokDenyTransports").value ? listOf($("tokDenyTransports").value) : undefined,
+      origins: $("tokOrigins").value ? listOf($("tokOrigins").value) : undefined,
+      ips: $("tokIps").value ? listOf($("tokIps").value) : undefined,
     });
     const topicHint = t.scopes[0]?.includes(":") ? t.scopes[0].split(":").slice(1).join(":").replace(/\*$/, "test") : "<topic>";
-    const origins = list($("tokOrigins").value);
+    const origins = listOf($("tokOrigins").value);
     let sdkScript = `<script src="${location.origin}/sdk.js"></script>`;
     if (origins.length) {
       try {
@@ -52,7 +51,7 @@ $("tokCreate").onclick = async () => {
     const sdkJs = `\n\nJavaScript:\nimport { SubEtha } from "@subetha/sdk";\nconst se = new SubEtha({ baseUrl: ${JSON.stringify(location.origin)}, token: ${JSON.stringify(t.token)} });\nawait se.publish(${JSON.stringify(topicHint)}, "hi");`;
     out.textContent = `${t.token}\n\nShown once. Example:\ncurl -H "Authorization: Bearer ${t.token}" -d hi ${location.origin}/${topicHint}${sdkJs}${embed}`;
     loadTokens();
-  } catch (e) { out.textContent = `${e.code}: ${e.message}`; }
+  } catch (e) { out.textContent = errorText(e); }
 };
 
 onTab("tokens", loadTokens);

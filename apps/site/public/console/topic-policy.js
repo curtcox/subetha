@@ -1,5 +1,5 @@
 // The topic policy form, kept in step with the policy's JSON.
-import { $, all } from "./dom.js";
+import { $, all, listOf } from "./dom.js";
 
 export function syncFormFromPolicy(p) {
   $("polPub").checked = !!p.public_publish;
@@ -36,7 +36,7 @@ function syncPolicyFromForm() {
   try { base = JSON.parse($("topicPolicy").value || "{}"); } catch {}
   const p = { ...base };
   const setBool = (k, v) => { if (v) p[k] = true; else delete p[k]; };
-  const setList = (k, raw) => { const xs = raw.split(",").map((s) => s.trim()).filter(Boolean); if (xs.length) p[k] = xs; else delete p[k]; };
+  const setList = (k, raw) => { const xs = listOf(raw); if (xs.length) p[k] = xs; else delete p[k]; };
   setBool("public_publish", $("polPub").checked);
   setBool("public_read", $("polRead").checked);
   setBool("require_signature", $("polSig").checked);
