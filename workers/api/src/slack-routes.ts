@@ -203,3 +203,11 @@ export function registerSlackRoutes(app: App, principal: PrincipalFn) {
     return c.json({ ok: true });
   });
 }
+
+/** Queries on slack_teams and slack_bindings used outside this module. */
+export const slackQueries = {
+  unbindEndpoint: (db: D1Database) => db.prepare("UPDATE slack_bindings SET endpoint_id = NULL WHERE endpoint_id = ? AND account_id = ?"),
+  deleteBindingsForTopic: (db: D1Database) => db.prepare("DELETE FROM slack_bindings WHERE topic = ? AND account_id = ?"),
+  deleteBindingsForAccount: (db: D1Database) => db.prepare("DELETE FROM slack_bindings WHERE account_id = ?"),
+  botToken: (db: D1Database) => db.prepare("SELECT bot_token FROM slack_teams WHERE team_id = ? AND account_id = ?"),
+};

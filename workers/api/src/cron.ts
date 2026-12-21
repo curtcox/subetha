@@ -1,3 +1,6 @@
+import { slackQueries } from "./slack-routes.ts";
+import { ingestSourceQueries } from "./ingest.ts";
+import { ledgerQueries } from "./ledger-queries.ts";
 import { deviceQueries } from "./device-queries.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import { settleNames } from "./names.ts";
@@ -9,7 +12,7 @@ import { PRICES } from "./price-table.ts";
 import { accountQueries, audit, invalidateAccount, recomputeAccountTopups12mo } from "./accounts.ts";
 import { deleteAccountAttachments, deleteExpiredAttachments } from "./attachments.ts";
 import { backupDatabase } from "./backup.ts";
-import { syncAccountEndpoints } from "./endpoint-model.ts";
+import { syncAccountEndpoints, verifySendQueries } from "./endpoint-model.ts";
 import { sweepDeviceEndpoints } from "./notify.ts";
 import { sweepMcpSubscriptions } from "./mcp-events.ts";
 import { accountStub } from "./durable/account.ts";
@@ -19,7 +22,7 @@ import { emitMetric } from "./telemetry.ts";
 import { stageSiteEvent } from "./site-event-producer.ts";
 import { billedThrough, daysDue, effectiveRentPeriodDays, rentMinBillMicros, rentPeriodDays } from "./rent-period.ts";
 import type { Env } from "./types.ts";
-import { IDEMPOTENCY_TTL_MS } from "./idempotency.ts";
+import { IDEMPOTENCY_TTL_MS, idempotencyQueries } from "./idempotency.ts";
 import { renewTransforms } from "./transforms.ts";
 import { dropAccountCredentials, renewEndpointCredentials } from "./as-me.ts";
 import { dropAccountVoiceCredentials, renewVoiceCredentials } from "./guarded-voice-creds.ts";
@@ -74,11 +77,7 @@ export async function checkRelayDailyCap(env: Env, now: number): Promise<{ tripp
   if (!Number.isFinite(capMicros) || capMicros <= 0) return null;
   const todayStart = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate());
   const yestStart = todayStart - 86_400_000;
-  const row = await env.DB.prepare(
-    `SELECT COALESCE(SUM(-amount), 0) AS net
-       FROM ledger_journal
-      WHERE time >= ? AND time < ? AND kind IN ('charge', 'reserve', 'settle', 'release', 'lease', 'lease_return')`,
-  ).bind(yestStart, todayStart).first<{ net: number }>();
+  const row = await ledgerQueries.netChargedBetween(env.DB).bind(yestStart, todayStart).first<{ net: number }>();
   const spendMicros = Math.max(0, Number(row?.net ?? 0));
   if (spendMicros > capMicros) {
     const reason = `daily relay spend cap exceeded ($${(spendMicros / 1e6).toFixed(2)} > cap $${(capMicros / 1e6).toFixed(2)})`;
@@ -110,8 +109,8 @@ export async function runCron(cron: string, env: Env, now: number) {
     await sweepExpiredVoiceSessions(env, now).catch((e) => console.error("sweepExpiredVoiceSessions", e));
     // Device codes live 10 minutes; approved ones are kept a day for the device's last poll.
     await env.DB.prepare("DELETE FROM device_codes WHERE expires_at < ?").bind(now - 86_400_000).run();
-    await env.DB.prepare("DELETE FROM verify_sends WHERE sent_at < ?").bind(now - 86_400_000).run();
-    await env.DB.prepare("DELETE FROM idempotency_keys WHERE created_at < ?").bind(now - IDEMPOTENCY_TTL_MS).run();
+    await verifySendQueries.deleteBefore(env.DB).bind(now - 86_400_000).run();
+    await idempotencyQueries.deleteBefore(env.DB).bind(now - IDEMPOTENCY_TTL_MS).run();
     await backupDatabase(env, now);
   }
 }
@@ -213,8 +212,8 @@ export async function meterRent(env: Env, now: number) {
       await dropAccountVoiceCredentials(env, a.id, "cancelled");
       await env.DB.batch([
         endpointQueries.deleteSubscriptionsForAccount(env.DB).bind(a.id),
-        env.DB.prepare("DELETE FROM slack_bindings WHERE account_id = ?").bind(a.id),
-        env.DB.prepare("DELETE FROM ingest_sources WHERE account_id = ?").bind(a.id),
+        slackQueries.deleteBindingsForAccount(env.DB).bind(a.id),
+        ingestSourceQueries.deleteForAccount(env.DB).bind(a.id),
         endpointQueries.deleteForAccount(env.DB).bind(a.id),
         deviceQueries.revokeForAccount(env.DB).bind(now, a.id),
         accountQueries.clearFreeze(env.DB).bind(a.id),
@@ -308,29 +307,7 @@ export async function checkProviderDivergence(env: Env, now: number): Promise<{ 
     // In ledger_journal: charge and reserve are -amount and settle/release is +released, so SUM(-amount) is net charged.
     // Attribute each settle row to its corresponding reserve row's sku metadata so non-telephony settlements/releases
     // and email verification charges cannot skew telephony revenue.
-    const row = await env.DB.prepare(
-      `WITH tagged AS (
-         SELECT j.amount,
-                COALESCE(
-                  (SELECT r.meta FROM ledger_journal r WHERE r.account_id = j.account_id AND r.ref = j.ref AND r.kind = 'reserve' LIMIT 1),
-                  j.meta
-                ) AS sku_meta
-           FROM ledger_journal j
-          WHERE j.time >= ? AND j.time < ? AND j.kind IN ('charge', 'reserve', 'settle')
-            AND (j.ref LIKE 'dlv:%' OR j.ref LIKE 'verify:%' OR j.ref LIKE 'test:%' OR j.ref LIKE 'insms:%')
-       )
-       SELECT COALESCE(SUM(-amount), 0) AS net
-         FROM tagged
-        WHERE sku_meta IS NULL
-           OR sku_meta NOT LIKE 'sku=%'
-           OR sku_meta LIKE 'sku=deliver_sms%'
-           OR sku_meta LIKE 'sku=deliver_mms%'
-           OR sku_meta LIKE 'sku=deliver_voice%'
-           OR sku_meta LIKE 'sku=deliver_whatsapp%'
-           OR sku_meta LIKE 'sku=inbound_sms%'
-           OR sku_meta LIKE 'sku=inbound_mms%'
-           OR sku_meta LIKE 'sku=inbound_whatsapp%'`,
-    ).bind(yestStart, todayStart).first<{ net: number }>();
+    const row = await ledgerQueries.telephonyNetChargedBetween(env.DB).bind(yestStart, todayStart).first<{ net: number }>();
     const revenueMicros = Math.max(0, Number(row?.net ?? 0));
 
     const maxAllowedSpend = revenueMicros * (1 - PRICES.min_margin);

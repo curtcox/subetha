@@ -6,7 +6,7 @@
 // The class keeps storage, the shared helpers and one line per RPC method; each method's work is
 // in durable/workspace/<section>.ts, a function taking the WorkspaceDO first. Pure helpers with no
 // storage of their own stay in durable/workspace-<section>.ts.
-import { chatMemberQueries } from "../chat-member-queries.ts";
+import { chatMemberQueries } from "../chat-directory-queries.ts";
 import { DurableObject } from "cloudflare:workers";
 import { JSON_KV_SCHEMA, JsonKv } from "./json-kv.ts";
 import { tierFor } from "@subetha/pricing";

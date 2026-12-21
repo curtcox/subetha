@@ -14,10 +14,7 @@ import {
   setCredDropHook, twilioVoiceCall, updateLegTwiml,
 } from "./guarded-voice-creds.ts";
 import { announcementTwiml, holdTwiml } from "./guarded-voice-twiml.ts";
-import {
-  CATEGORY_RE, WEBHOOK_REPLAY_TTL_MS, type EndReason, type Leg, type GuardedVoiceSessionRow,
-  getSession, recordEvent, publishSessionAlert, requireOwnedSession,
-} from "./guarded-voice-sessions.ts";
+import { CATEGORY_RE, type EndReason, getSession, type GuardedVoiceSessionRow, type Leg, publishSessionAlert, recordEvent, requireOwnedSession, sessionQueries, WEBHOOK_REPLAY_TTL_MS } from "./guarded-voice-sessions.ts";
 
 /** Settle (or release if 0 minutes) the session's prepaid cost hold, idempotently. */
 async function settleSessionHold(env: Env, session: GuardedVoiceSessionRow, billedMinutes: number): Promise<number> {
@@ -79,17 +76,13 @@ export async function finalizeSession(
   }
 
   // Atomically mark ended (WHERE state != 'ended') so concurrent webhooks/ends settle once.
-  const upd = await env.DB.prepare(
-    `UPDATE guarded_voice_sessions
-        SET state = 'ended', end_reason = ?, hold_expires_at = NULL, ended_at = ?, updated_at = ?
-      WHERE id = ? AND state != 'ended'`,
-  ).bind(reason, now, now, fresh.id).run();
+  const upd = await sessionQueries.end(env.DB).bind(reason, now, now, fresh.id).run();
   if (!upd.meta.changes) {
     return (await getSession(env, fresh.id)) ?? fresh;
   }
 
   const settled = await settleSessionHold(env, { ...fresh, end_reason: reason }, billedMinutes);
-  await env.DB.prepare("UPDATE guarded_voice_sessions SET settled_micros = ?, billed_minutes = ?, updated_at = ? WHERE id = ?")
+  await sessionQueries.settle(env.DB)
     .bind(settled, billedMinutes, now, fresh.id).run();
 
   const updated = (await getSession(env, fresh.id))!;
@@ -109,7 +102,7 @@ export async function finalizeSession(
 
 /** Terminate every active session using a revoked or deleted credential. */
 async function terminateSessionsForCredential(env: Env, credId: string, reason: "credential_revoked" | "cancelled"): Promise<number> {
-  const { results } = await env.DB.prepare("SELECT * FROM guarded_voice_sessions WHERE credential_id = ? AND state != 'ended'")
+  const { results } = await sessionQueries.openForCredential(env.DB)
     .bind(credId).all<GuardedVoiceSessionRow>();
   for (const s of results) await finalizeSession(env, s, reason, "system", { detail: { credential_id: credId } });
   return results.length;
@@ -148,7 +141,7 @@ export async function requireActiveOwnedSession(env: Env, id: string, accountId:
 
 /** Daily cron helper: sweep overdue guarded-voice sessions and old webhook replay keys. */
 export async function sweepExpiredVoiceSessions(env: Env, now = Date.now()): Promise<number> {
-  const { results } = await env.DB.prepare("SELECT * FROM guarded_voice_sessions WHERE state != 'ended'").all<GuardedVoiceSessionRow>();
+  const { results } = await sessionQueries.open(env.DB).all<GuardedVoiceSessionRow>();
   let ended = 0;
   for (const s of results) {
     const after = await enforceSessionLimits(env, s, now);
@@ -159,7 +152,7 @@ export async function sweepExpiredVoiceSessions(env: Env, now = Date.now()): Pro
       ended++;
     }
   }
-  await env.DB.prepare("DELETE FROM guarded_voice_webhooks WHERE received_at < ?").bind(now - WEBHOOK_REPLAY_TTL_MS).run();
+  await sessionQueries.deleteWebhooksBefore(env.DB).bind(now - WEBHOOK_REPLAY_TTL_MS).run();
   return ended;
 }
 
@@ -222,13 +215,7 @@ export async function connectSession(env: Env, session: GuardedVoiceSessionRow, 
 
   const now = Date.now();
   const maxEndsAt = now + current.max_duration_s * 1000;
-  await env.DB.prepare(
-    `UPDATE guarded_voice_sessions
-        SET state = 'announcing', caller_call_sid = ?, protected_call_sid = ?,
-            caller_leg_status = 'initiated', protected_leg_status = 'initiated',
-            connected_at = ?, max_ends_at = ?, updated_at = ?
-      WHERE id = ? AND state = 'created'`,
-  ).bind(callerSid, protectedSid, now, maxEndsAt, now, current.id).run();
+  await sessionQueries.startAnnouncing(env.DB).bind(callerSid, protectedSid, now, maxEndsAt, now, current.id).run();
 
   const updated = (await getSession(env, current.id))!;
   await recordEvent(env, current.id, "session.connected", actor, {
@@ -268,7 +255,7 @@ export async function holdSession(
     throw new ApiError("provider_unavailable", "voice provider failed while placing call on hold; session terminated");
   }
 
-  await env.DB.prepare("UPDATE guarded_voice_sessions SET state = 'holding', hold_expires_at = ?, updated_at = ? WHERE id = ? AND state != 'ended'")
+  await sessionQueries.hold(env.DB)
     .bind(holdExpiresAt, now, current.id).run();
   const updated = (await getSession(env, current.id))!;
   await recordEvent(env, current.id, opts.eventName ?? "session.held", actor, {

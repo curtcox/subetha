@@ -1,12 +1,13 @@
 // HTTP routes for the account: who am I, the account record, devicebasedauth.org discovery, the
 // balance, ledger and usage, operator metering and circuits, and the audit log.
+import { ledgerQueries } from "./ledger-queries.ts";
 import { dbaLinkQueries } from "./dba-links.ts";
 import { domainProof } from "./domain-proof.ts";
 import { audienceSetup } from "./audience-setup.ts";
 import { summaryCredentialIds } from "./summary-credentials.ts";
 import { tierFor } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
-import { accountQueries, accountTransportsOf, audit, createAccount, flushAccountTopicLeases, getAccount, invalidateAccount, recomputeAccountTopups12mo, syncAccountPaused, syncAccountTopics, validateHandle } from "./accounts.ts";
+import { accountQueries, accountTransportsOf, audit, auditQueries, createAccount, flushAccountTopicLeases, getAccount, invalidateAccount, recomputeAccountTopups12mo, syncAccountPaused, syncAccountTopics, validateHandle } from "./accounts.ts";
 import { actorOf, requireAccount, requireAdmin, validateTransports } from "./auth.ts";
 import { EMAIL_RE } from "./delivery/email.ts";
 import { timingSafeEqual } from "./crypto.ts";
@@ -223,16 +224,7 @@ export function registerAccountRoutes(app: App) {
     if (from >= to) throw new ApiError("bad_request", "from must be earlier than to");
     if (to - from > 400 * 86_400_000) throw new ApiError("bad_request", "range cannot exceed 400 days");
 
-    const { results } = await c.env.DB.prepare(
-      `SELECT j.kind, j.amount, j.ref,
-              CASE WHEN j.kind IN ('settle', 'release') THEN COALESCE(
-                (SELECT r.meta FROM ledger_journal r WHERE r.account_id = j.account_id AND r.ref = j.ref
-                   AND r.kind = 'reserve' AND r.seq < j.seq ORDER BY r.seq DESC LIMIT 1),
-                j.meta
-              ) ELSE j.meta END AS sku_meta
-         FROM ledger_journal j
-        WHERE j.time >= ? AND j.time < ? AND j.kind IN ('charge', 'reserve', 'settle', 'release', 'lease', 'lease_return')`,
-    ).bind(from, to).all<{ kind: string; amount: number; ref: string; sku_meta: string | null }>();
+    const { results } = await ledgerQueries.skuEventsBetween(c.env.DB).bind(from, to).all<{ kind: string; amount: number; ref: string; sku_meta: string | null }>();
 
     const skus: Record<string, { events: number; revenue_micros: number }> = {};
     let totalRevenueMicros = 0;
@@ -308,7 +300,7 @@ export function registerAccountRoutes(app: App) {
     const id = requireAdmin(await principal(c));
     const before = Number(c.req.query("before") ?? 0) || Number.MAX_SAFE_INTEGER;
     const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 50) || 50, 1), 200);
-    const { results } = await c.env.DB.prepare("SELECT id, actor, action, detail, time FROM audit_log WHERE account_id = ? AND id < ? ORDER BY id DESC LIMIT ?")
+    const { results } = await auditQueries.page(c.env.DB)
       .bind(id, before, limit).all<{ id: number; actor: string; action: string; detail: string | null; time: number }>();
     const entries = results.map((r) => {
       let detail: unknown = r.detail;

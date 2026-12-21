@@ -18,6 +18,7 @@
 //      connection's devicebasedauth.org status, and the bridge's own status.
 //   4. The member, the sponsor, the connection or the bridge itself revokes it (unlinking does
 //      too): the device leaves the key directory and the rooms it held keys for rotate.
+import { chatLinkQueries } from "./links.ts";
 import type { Hono } from "hono";
 import { chatBridgeProofMessage, chatBridgeVerificationCode, isChatBridgeHosting, type ChatBridgeHosting } from "@subetha/sdk/chat";
 import { DEVICE_ID_RE, base64urlDecode, publicKeyFromDeviceId, ulid } from "@subetha/sdk/protocol";
@@ -111,7 +112,7 @@ const used = () => new ApiError("conflict", "this bridge request was already ans
 async function activeLink(env: Env, p: Principal, workspace: string): Promise<LinkRow> {
   if (!isConnector(p) || p.dba.bridge) throw new ApiError("forbidden", "only an AI client connected with OAuth (devicebasedauth.org) and linked to a member pairs a bridge", { code: "bridge_needs_link" });
   if (!p.dba.chatLinks?.[workspace]) throw new ApiError("forbidden", `this connection isn't linked to a member of @${workspace}: link first (chat_link), then pair the bridge`, { code: "bridge_needs_link" });
-  const link = await env.DB.prepare("SELECT * FROM chat_links WHERE workspace = ? AND credential_id = ? AND sponsor_account = ? AND dba_account = ? AND status = 'active'")
+  const link = await chatLinkQueries.activeInWorkspace(env.DB)
     .bind(workspace, p.dba.credentialId, p.accountId, p.dba.dbaAccount).first<LinkRow>();
   if (!link?.member_account || !link.member_handle) throw new ApiError("forbidden", `this connection isn't linked to a member of @${workspace}`, { code: "bridge_needs_link" });
   return link;
@@ -330,7 +331,7 @@ export function registerChatBridgeRoutes(app: Hono<Vars>, principal: PrincipalFn
     if (String(b.verification_code ?? "").toUpperCase().replace(/[^A-Z2-7]/g, "") !== (await chatBridgeVerificationCode(r.device)).replace("-", "")) {
       throw new ApiError("bad_request", "verification_code must match the code the bridge shows its operator (subetha chat bridge status): if it doesn't, deny this request", { code: "bridge_code_mismatch" });
     }
-    const link = await c.env.DB.prepare("SELECT status, member_account FROM chat_links WHERE id = ?").bind(r.link_id).first<{ status: string; member_account: string | null }>();
+    const link = await chatLinkQueries.statusById(c.env.DB).bind(r.link_id).first<{ status: string; member_account: string | null }>();
     if (link?.status !== "active" || link.member_account !== approver) throw new ApiError("conflict", "the AI client's link to you was removed: link again (chat_link) and ask for a new bridge request", { code: "bridge_link_removed" });
     const now = Date.now();
     let changes = 0;

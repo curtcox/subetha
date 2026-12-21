@@ -32,12 +32,7 @@ import {
 } from "./guarded-voice-creds.ts";
 import { joinConferenceTwiml } from "./guarded-voice-twiml.ts";
 import { ledgerRef } from "./ledger-refs.ts";
-import {
-  CATEGORY_RE, MAX_CONCURRENT_SESSIONS, MAX_SESSIONS_PER_HOUR, MIN_HOLD_TIMEOUT_S,
-  MAX_HOLD_TIMEOUT_S, type EndReason, type GuardedVoiceSessionRow, getSession, requireOwnedSession,
-  recordEvent, listEvents, sessionView, publishSessionAlert, bad, validateCreateSession,
-  envSetScreening,
-} from "./guarded-voice-sessions.ts";
+import { bad, CATEGORY_RE, type EndReason, envSetScreening, getSession, type GuardedVoiceSessionRow, listEvents, MAX_CONCURRENT_SESSIONS, MAX_HOLD_TIMEOUT_S, MAX_SESSIONS_PER_HOUR, MIN_HOLD_TIMEOUT_S, publishSessionAlert, recordEvent, requireOwnedSession, sessionQueries, sessionView, validateCreateSession } from "./guarded-voice-sessions.ts";
 import {
   finalizeSession, requireActiveOwnedSession, enforceSessionLimits, connectSession, holdSession,
   runDbaScreeningSnippet,
@@ -74,8 +69,8 @@ export function registerGuardedVoiceRoutes(app: Hono<Vars>, principal: Principal
 
       const now = Date.now();
       const [activeCount, hourCount] = await Promise.all([
-        c.env.DB.prepare("SELECT COUNT(*) AS n FROM guarded_voice_sessions WHERE account_id = ? AND state != 'ended'").bind(accountId).first<{ n: number }>(),
-        c.env.DB.prepare("SELECT COUNT(*) AS n FROM guarded_voice_sessions WHERE account_id = ? AND created_at > ?").bind(accountId, now - 3_600_000).first<{ n: number }>(),
+        sessionQueries.countOpenForAccount(c.env.DB).bind(accountId).first<{ n: number }>(),
+        sessionQueries.countCreatedSince(c.env.DB).bind(accountId, now - 3_600_000).first<{ n: number }>(),
       ]);
       if ((activeCount?.n ?? 0) >= MAX_CONCURRENT_SESSIONS) {
         throw new ApiError("rate_limited", `at most ${MAX_CONCURRENT_SESSIONS} concurrent guarded-voice sessions are allowed per account`);
@@ -133,13 +128,7 @@ export function registerGuardedVoiceRoutes(app: Hono<Vars>, principal: Principal
       }
 
       const conferenceName = `subetha-${id}`;
-      await c.env.DB.prepare(
-        `INSERT INTO guarded_voice_sessions
-          (id, account_id, credential_id, topic, state, caller_number, protected_number, from_number, conference_name,
-           jurisdiction, announcement_text, fail_closed_action, max_duration_s, hold_timeout_s,
-           reservation_ref, reserved_micros, sku, per_minute_micros, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(
+      await sessionQueries.insert(c.env.DB).bind(
         id, accountId, v.credential_id, v.topic, v.caller_number, v.protected_number, fromNumber, conferenceName,
         v.jurisdiction, v.announcement, v.fail_closed_action, v.max_duration_s, v.hold_timeout_s,
         reservationRef, reserveMicros, sku, perMinuteMicros, now, now,
@@ -162,10 +151,8 @@ export function registerGuardedVoiceRoutes(app: Hono<Vars>, principal: Principal
     requireGuardedVoiceEnabled(c.env);
     const accountId = requireAdmin(await principal(c));
     const stateFilter = c.req.query("state");
-    const sql = stateFilter === "active"
-      ? "SELECT * FROM guarded_voice_sessions WHERE account_id = ? AND state != 'ended' ORDER BY created_at DESC LIMIT 50"
-      : "SELECT * FROM guarded_voice_sessions WHERE account_id = ? ORDER BY created_at DESC LIMIT 50";
-    const { results } = await c.env.DB.prepare(sql).bind(accountId).all<GuardedVoiceSessionRow>();
+    const list = stateFilter === "active" ? sessionQueries.recentOpenForAccount : sessionQueries.recentForAccount;
+    const { results } = await list(c.env.DB).bind(accountId).all<GuardedVoiceSessionRow>();
     const sessions = await Promise.all(results.map((r) => enforceSessionLimits(c.env, r)));
     return c.json({ sessions: sessions.map((s) => sessionView(s)) });
   });
@@ -341,7 +328,7 @@ export function registerGuardedVoiceRoutes(app: Hono<Vars>, principal: Principal
     }
 
     const now = Date.now();
-    await c.env.DB.prepare("UPDATE guarded_voice_sessions SET state = 'joined', hold_expires_at = NULL, joined_at = ?, updated_at = ? WHERE id = ? AND state != 'ended'")
+    await sessionQueries.join(c.env.DB)
       .bind(now, now, current.id).run();
     const updated = (await getSession(c.env, current.id))!;
     await recordEvent(c.env, current.id, "session.joined", actorOf(p), { conference: current.conference_name, recording: false });

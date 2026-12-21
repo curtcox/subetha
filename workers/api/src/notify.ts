@@ -8,6 +8,7 @@
 // endpoint is deleted when the device deletes it, when the device's DBA credential is revoked (seen
 // at delivery, by the daily sweep, or when the device is revoked here), when the account unlinks
 // DBA, or when the push service says the subscription or token is gone.
+import { pushCredentialQueries } from "./push-credentials.ts";
 import { deviceQueries } from "./device-queries.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import { isTopic, ulid } from "@subetha/sdk/protocol";
@@ -120,7 +121,7 @@ export async function createDeviceEndpoint(c: C, p: DbaDevicePrincipal, parsedBo
   if (body.name !== undefined && (typeof body.name !== "string" || body.name.length > 100)) throw new ApiError("bad_request", "name must be a string of up to 100 characters");
   if (body.credential_id !== undefined) {
     if (kind === "webpush" || typeof body.credential_id !== "string") throw new ApiError("bad_request", "credential_id applies to apns and fcm endpoints only");
-    const cred = await c.env.DB.prepare("SELECT id FROM push_credentials WHERE id = ? AND account_id = ? AND kind = ?").bind(body.credential_id, p.accountId, kind).first();
+    const cred = await pushCredentialQueries.ownedIdOfKind(c.env.DB).bind(body.credential_id, p.accountId, kind).first();
     if (!cred) throw new ApiError("not_found", `no such ${kind} push credential`);
   }
   if (!Array.isArray(body.topics) || body.topics.length === 0 || body.topics.length > MAX_NOTIFY_TOPICS) throw new ApiError("bad_request", `topics must list 1–${MAX_NOTIFY_TOPICS} topics`);

@@ -126,3 +126,10 @@ export function mediaMechanisms(atts: readonly { type?: unknown; size?: unknown 
   }
   return [...out];
 }
+
+/** Queries on chat_operator_policy used outside this module. */
+export const operatorPolicyQueries = {
+  listWithReasons: (db: D1Database) => db.prepare("SELECT mechanism, state, reason, set_at FROM chat_operator_policy"),
+  delete: (db: D1Database) => db.prepare("DELETE FROM chat_operator_policy WHERE mechanism = ?"),
+  upsert: (db: D1Database) => db.prepare("INSERT INTO chat_operator_policy (mechanism, state, reason, set_at) VALUES (?, ?, ?, ?) ON CONFLICT(mechanism) DO UPDATE SET state = excluded.state, reason = excluded.reason, set_at = excluded.set_at"),
+};

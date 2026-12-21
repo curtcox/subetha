@@ -1,4 +1,5 @@
 // Slack: chat.postMessage out; Events API in (see hooks in slack-routes.ts).
+import { slackQueries } from "../slack-routes.ts";
 import { hmacSha256Hex, timingSafeEqual } from "../crypto.ts";
 import { httpFailure, loadEndpoint, PermanentError, registerSender, renderText } from "./senders.ts";
 
@@ -28,7 +29,7 @@ registerSender("slack", async (job, env) => {
   const ep = await loadEndpoint(env, job.sub.endpoint);
   let token = "";
   if (typeof ep.cfg.team_id === "string" && ep.cfg.team_id) {
-    const team = await env.DB.prepare("SELECT bot_token FROM slack_teams WHERE team_id = ? AND account_id = ?").bind(ep.cfg.team_id, ep.account_id).first<{ bot_token: string }>();
+    const team = await slackQueries.botToken(env.DB).bind(ep.cfg.team_id, ep.account_id).first<{ bot_token: string }>();
     if (team?.bot_token) token = team.bot_token;
   }
   if (!token) token = String(ep.cfg.bot_token ?? env.SLACK_BOT_TOKEN ?? "");

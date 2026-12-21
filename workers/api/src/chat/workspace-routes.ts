@@ -5,7 +5,7 @@ import { actorOf, chatMember, isConnector, requireAccount, requireTopics } from 
 import { workspaceStub } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import type { Env } from "../types.ts";
-import { forgetOperatorPolicy, isState, mechanismDef, operatorPolicy, REGISTRY } from "./policy.ts";
+import { forgetOperatorPolicy, isState, mechanismDef, operatorPolicy, operatorPolicyQueries, REGISTRY } from "./policy.ts";
 import { timingSafeEqual } from "../crypto.ts";
 import { wsParam, body, requireReader, memberWorkspaces, workspacesOf, type ChatRouteKit } from "./route-helpers.ts";
 import type { Vars } from "../http.ts";
@@ -47,7 +47,7 @@ export function registerWorkspaceRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
 
   // ---------- the operator's policy layer (spec/chat.md §6) ----------
   const operatorView = async (env: Env) => {
-    const { results } = await env.DB.prepare("SELECT mechanism, state, reason, set_at FROM chat_operator_policy").all<{ mechanism: string; state: string; reason: string | null; set_at: number }>();
+    const { results } = await operatorPolicyQueries.listWithReasons(env.DB).all<{ mechanism: string; state: string; reason: string | null; set_at: number }>();
     const rows = new Map(results.map((r) => [r.mechanism, r]));
     const op = await operatorPolicy(env);
     return {
@@ -78,8 +78,8 @@ export function registerWorkspaceRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
       if (!mechanismDef(id)) throw new ApiError("bad_request", `${id}: unknown mechanism`);
       if (st !== null && (!isState(st) || st === "inherit")) throw new ApiError("bad_request", `${id}: the operator sets forbid, deny or allow (null returns to the default)`);
       stmts.push(st === null
-        ? c.env.DB.prepare("DELETE FROM chat_operator_policy WHERE mechanism = ?").bind(id)
-        : c.env.DB.prepare("INSERT INTO chat_operator_policy (mechanism, state, reason, set_at) VALUES (?, ?, ?, ?) ON CONFLICT(mechanism) DO UPDATE SET state = excluded.state, reason = excluded.reason, set_at = excluded.set_at").bind(id, st, reason, now));
+        ? operatorPolicyQueries.delete(c.env.DB).bind(id)
+        : operatorPolicyQueries.upsert(c.env.DB).bind(id, st, reason, now));
       stmts.push(c.env.DB.prepare("INSERT INTO chat_operator_audit (mechanism, state, reason, time) VALUES (?, ?, ?, ?)").bind(id, st as string | null, reason, now));
     }
     await c.env.DB.batch(stmts);

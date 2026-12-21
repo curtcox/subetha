@@ -1,6 +1,13 @@
 // Self-serve whole-account data export (GET /v1/export; PRINCIPLES.md §3.1.1, §10.4).
 // Always free (no metering), admin-only, and redacts all write-only secrets and password/token hashes.
-import { chatMemberQueries } from "./chat-member-queries.ts";
+import { topicNameQueries } from "./names.ts";
+import { personalFeedQueries } from "./chat/personal-feeds.ts";
+import { paymentQueries } from "./payments.ts";
+import { ingestSourceQueries } from "./ingest.ts";
+import { topicKeyQueries } from "./keys.ts";
+import { pushCredentialQueries } from "./push-credentials.ts";
+import { endpointCredentialQueries } from "./as-me.ts";
+import { chatMemberQueries, chatWorkspaceQueries } from "./chat-directory-queries.ts";
 import { fileQueries } from "./file-queries.ts";
 import { transformQueries } from "./transform-queries.ts";
 import { dbaLinkQueries } from "./dba-links.ts";
@@ -10,7 +17,7 @@ import { topicQueries } from "./topic-queries.ts";
 import { tokenQueries } from "./token-queries.ts";
 import type { Context, Hono } from "hono";
 import type { Envelope } from "@subetha/sdk/protocol";
-import { audit, getAccount } from "./accounts.ts";
+import { audit, auditQueries, getAccount } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
 import { topicStub } from "./durable/topic.ts";
@@ -62,18 +69,18 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
       endpointQueries.exportEndpoints(db).bind(id).all<{ id: string; kind: string; address: string; config: string; verified_at: number | null; created_at: number }>(),
       endpointQueries.exportSubscriptions(db).bind(id).all(),
       tokenQueries.listForAccount(db).bind(id).all(),
-      db.prepare("SELECT topic, kid, device_id, wrapped, created_at FROM topic_keys WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),
+      topicKeyQueries.exportForAccount(db).bind(id).all(),
       transformQueries.exportForAccount(db).bind(id).all(),
-      db.prepare("SELECT id, provider, topic, name, created_at, last_delivery_at FROM ingest_sources WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),
-      db.prepare("SELECT id, kind, name, is_default, created_at FROM push_credentials WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),
-      db.prepare("SELECT endpoint_id, dba_account, state, access, jkt, cid, exp, last_error, created_at, updated_at FROM endpoint_credentials WHERE account_id = ? ORDER BY endpoint_id").bind(id).all(),
+      ingestSourceQueries.exportForAccount(db).bind(id).all(),
+      pushCredentialQueries.exportForAccount(db).bind(id).all(),
+      endpointCredentialQueries.exportForAccount(db).bind(id).all(),
       fileQueries.exportForAccount(db).bind(id).all<{ id: string; topic: string; name: string; type: string; size: number; message_id: string; expires: number; created_at: number }>(),
-      db.prepare("SELECT payment_intent, amount_micros, refunded_micros, disputed, created_at FROM stripe_payments WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),
-      db.prepare("SELECT handle, created_at FROM chat_workspaces WHERE owner_account_id = ? ORDER BY handle").bind(id).all<{ handle: string; created_at: number }>(),
+      paymentQueries.exportForAccount(db).bind(id).all(),
+      chatWorkspaceQueries.exportForOwner(db).bind(id).all<{ handle: string; created_at: number }>(),
       chatMemberQueries.exportForAccount(db).bind(id).all(),
-      db.prepare("SELECT id, scope, query, title, created_at, last_read_at, revoked FROM personal_feeds WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),
-      db.prepare("SELECT name, bought_at, paid_micros, ask_micros FROM topic_names WHERE owner_account_id = ? ORDER BY name").bind(id).all(),
-      db.prepare("SELECT id, actor, action, detail, time FROM audit_log WHERE account_id = ? ORDER BY id DESC LIMIT 5000").bind(id).all<{ id: number; actor: string; action: string; detail: string | null; time: number }>(),
+      personalFeedQueries.exportForAccount(db).bind(id).all(),
+      topicNameQueries.exportForOwner(db).bind(id).all(),
+      auditQueries.exportForAccount(db).bind(id).all<{ id: number; actor: string; action: string; detail: string | null; time: number }>(),
       accountStub(c.env, id).balance().catch(() => null),
       accountStub(c.env, id).entries(0, 1000).catch(() => []),
     ]);

@@ -305,3 +305,10 @@ function linkPage(code: string | null): string {
 })();
 </script></body></html>`;
 }
+
+/** Queries on chat_links used outside this module. */
+export const chatLinkQueries = {
+  activeMemberForCredential: (db: D1Database) => db.prepare("SELECT workspace, member_account, client_id FROM chat_links WHERE credential_id = ? AND status = 'active' AND sponsor_account = ? AND dba_account = ?"),
+  activeInWorkspace: (db: D1Database) => db.prepare("SELECT * FROM chat_links WHERE workspace = ? AND credential_id = ? AND sponsor_account = ? AND dba_account = ? AND status = 'active'"),
+  statusById: (db: D1Database) => db.prepare("SELECT status, member_account FROM chat_links WHERE id = ?"),
+};

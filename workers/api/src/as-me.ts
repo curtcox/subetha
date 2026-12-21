@@ -336,3 +336,10 @@ export async function renewEndpointCredentials(env: Env, now = Date.now(), limit
   }
   return { renewed, stopped };
 }
+
+/** Queries on endpoint_credentials used outside this module. */
+export const endpointCredentialQueries = {
+  activeIdsForDbaAccount: (db: D1Database) => db.prepare("SELECT endpoint_id FROM endpoint_credentials WHERE account_id = ? AND dba_account = ? AND state = 'active'"),
+  revokeForUnlinkedDba: (db: D1Database) => db.prepare("UPDATE endpoint_credentials SET state = 'revoked', last_error = 'devicebasedauth.org account unlinked', updated_at = ? WHERE endpoint_id = ? AND dba_account = ?"),
+  exportForAccount: (db: D1Database) => db.prepare("SELECT endpoint_id, dba_account, state, access, jkt, cid, exp, last_error, created_at, updated_at FROM endpoint_credentials WHERE account_id = ? ORDER BY endpoint_id"),
+};

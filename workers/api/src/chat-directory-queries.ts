@@ -1,5 +1,5 @@
-// D1 queries for the chat_members table: the cross-workspace index of who is in which SubEtha Chat
-// workspace. WorkspaceDO's own storage is the source of truth; it writes this index through.
+// D1 queries for SubEtha Chat's cross-workspace directory: chat_workspaces and chat_members.
+// WorkspaceDO's own storage is the source of truth; it writes this index through.
 export const chatMemberQueries = {
   workspacesForAccount: (db: D1Database) => db.prepare("SELECT workspace FROM chat_members WHERE account_id = ?"),
   /** Only workspaces that still exist (joined against chat_workspaces). */
@@ -11,4 +11,11 @@ export const chatMemberQueries = {
   upsert: (db: D1Database) => db.prepare("INSERT INTO chat_members (workspace, account_id, handle, role, joined_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(workspace, account_id) DO UPDATE SET handle = excluded.handle, role = excluded.role"),
   delete: (db: D1Database) => db.prepare("DELETE FROM chat_members WHERE workspace = ? AND account_id = ?"),
   deleteForWorkspace: (db: D1Database) => db.prepare("DELETE FROM chat_members WHERE workspace = ?"),
+};
+
+export const chatWorkspaceQueries = {
+  exportForOwner: (db: D1Database) => db.prepare("SELECT handle, created_at FROM chat_workspaces WHERE owner_account_id = ? ORDER BY handle"),
+  exists: (db: D1Database) => db.prepare("SELECT 1 FROM chat_workspaces WHERE handle = ?"),
+  insert: (db: D1Database) => db.prepare("INSERT INTO chat_workspaces (handle, owner_account_id, created_at) VALUES (?, ?, ?)"),
+  delete: (db: D1Database) => db.prepare("DELETE FROM chat_workspaces WHERE handle = ?"),
 };

@@ -1,6 +1,6 @@
 // Request authentication: device signatures, devicebasedauth.org credentials (dba.ts) and MCP
 // connector tokens (connector.ts), API tokens, Clerk session JWTs, anonymous (PLAN §9).
-import { chatMemberQueries } from "./chat-member-queries.ts";
+import { chatMemberQueries } from "./chat-directory-queries.ts";
 import { accountQueries } from "./accounts.ts";
 import { isTopic, isTopicPattern, TOPIC_WILDCARD_RE, topicPatternMatches, TRANSPORTS, type Transport } from "@subetha/sdk/protocol";
 import "./clerk.ts";

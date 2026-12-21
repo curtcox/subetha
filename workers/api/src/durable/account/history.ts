@@ -1,5 +1,6 @@
 // AccountDO operations on the ledger's history: adjustments and sale credits, entries and usage,
 // and the alarm that settles with tally and journals entries to D1.
+import { ledgerQueries } from "../../ledger-queries.ts";
 import { type Entry } from "../../ledger.ts";
 import { aggregateUsage, type RefRow, type Usage } from "../../usage.ts";
 import type { AccountDO } from "../account.ts";
@@ -81,7 +82,7 @@ export async function alarm(ado: AccountDO) {
   let failed = false;
   try {
     await ado.env.DB.batch(batch.map((e) =>
-      ado.env.DB.prepare("INSERT OR IGNORE INTO ledger_journal (account_id, seq, kind, amount, ref, available_after, reserved_after, time, meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      ledgerQueries.insert(ado.env.DB)
         .bind(accountId, e.seq, e.kind, e.amount, e.ref, e.available_after, e.reserved_after, e.time, e.meta ?? null)));
     await ado.ctx.storage.put("journaled_seq", batch[batch.length - 1]!.seq);
   } catch (err) {

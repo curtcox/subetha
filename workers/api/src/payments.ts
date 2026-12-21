@@ -107,3 +107,8 @@ export function registerPaymentRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     return c.html(html, 200, { "cache-control": "private, no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" });
   });
 }
+
+/** Queries on stripe_payments used outside this module. */
+export const paymentQueries = {
+  exportForAccount: (db: D1Database) => db.prepare("SELECT payment_intent, amount_micros, refunded_micros, disputed, created_at FROM stripe_payments WHERE account_id = ? ORDER BY created_at DESC"),
+};

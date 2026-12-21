@@ -223,3 +223,9 @@ export function registerNameRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     return c.json(await view(c.env, name, id));
   });
 }
+
+/** Queries on topic_names used outside this module. */
+export const topicNameQueries = {
+  exportForOwner: (db: D1Database) => db.prepare("SELECT name, bought_at, paid_micros, ask_micros FROM topic_names WHERE owner_account_id = ? ORDER BY name"),
+  ownerOf: (db: D1Database) => db.prepare("SELECT owner_account_id FROM topic_names WHERE name = ?"),
+};

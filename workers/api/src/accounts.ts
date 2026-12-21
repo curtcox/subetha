@@ -1,4 +1,5 @@
 // Account directory (D1) helpers.
+import { topicNameQueries } from "./names.ts";
 import { memberAccount } from "./member.ts";
 import { HANDLE_RE, isTopic, TRANSPORTS, ulid, type Transport } from "@subetha/sdk/protocol";
 import { tierFor } from "@subetha/pricing";
@@ -127,7 +128,7 @@ export async function autoCreateOwnerFor(env: Env, accountId: string | null, top
   if (!accountId) return null;
   if (topic.startsWith("t_")) return accountId;
   if (!topic.startsWith("@")) {
-    const row = await env.DB.prepare("SELECT owner_account_id FROM topic_names WHERE name = ?").bind(topic).first<{ owner_account_id: string | null }>();
+    const row = await topicNameQueries.ownerOf(env.DB).bind(topic).first<{ owner_account_id: string | null }>();
     return row?.owner_account_id === accountId ? accountId : null;
   }
   const acct = await getAccount(env, accountId);
@@ -249,4 +250,10 @@ export const accountQueries = {
   mcpConfirmAbove: (db: D1Database) => db.prepare("SELECT mcp_confirm_above_micros AS v FROM accounts WHERE id = ?"),
   idByHandle: (db: D1Database) => db.prepare("SELECT id FROM accounts WHERE handle = ?"),
   oauthByClerkId: (db: D1Database) => db.prepare("SELECT id, oauth_daily_cap_micros FROM accounts WHERE clerk_id = ?"),
+};
+
+/** Reads of audit_log (audit() writes it). */
+export const auditQueries = {
+  page: (db: D1Database) => db.prepare("SELECT id, actor, action, detail, time FROM audit_log WHERE account_id = ? AND id < ? ORDER BY id DESC LIMIT ?"),
+  exportForAccount: (db: D1Database) => db.prepare("SELECT id, actor, action, detail, time FROM audit_log WHERE account_id = ? ORDER BY id DESC LIMIT 5000"),
 };

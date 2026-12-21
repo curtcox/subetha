@@ -138,3 +138,9 @@ export function registerKeyRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     return c.json({ deleted: r.meta.changes });
   });
 }
+
+/** Queries on topic_keys used outside this module. */
+export const topicKeyQueries = {
+  exportForAccount: (db: D1Database) => db.prepare("SELECT topic, kid, device_id, wrapped, created_at FROM topic_keys WHERE account_id = ? ORDER BY created_at DESC"),
+  deleteForTopic: (db: D1Database) => db.prepare("DELETE FROM topic_keys WHERE topic = ?"),
+};

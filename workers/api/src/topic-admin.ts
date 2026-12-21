@@ -1,5 +1,7 @@
 // Deleting a topic and everything attached to it: for its owner (DELETE /v1/topics/…), and when a
 // global name changes hands (names.ts), so a buyer never gets the seller's messages or devices.
+import { slackQueries } from "./slack-routes.ts";
+import { topicKeyQueries } from "./keys.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import { topicQueries } from "./topic-queries.ts";
 import { deleteTopicAttachments } from "./attachments.ts";
@@ -14,8 +16,8 @@ export async function deleteTopic(env: Env, owner: string, name: string, wait: (
   await deleteTopicAttachments(env, name);
   await env.DB.batch([
     endpointQueries.deleteSubscriptionsByTopic(env.DB).bind(name),
-    env.DB.prepare("DELETE FROM slack_bindings WHERE topic = ? AND account_id = ?").bind(name, owner),
-    env.DB.prepare("DELETE FROM topic_keys WHERE topic = ?").bind(name),
+    slackQueries.deleteBindingsForTopic(env.DB).bind(name, owner),
+    topicKeyQueries.deleteForTopic(env.DB).bind(name),
     topicQueries.deleteOwned(env.DB).bind(name, owner),
   ]);
   // Forwards into the deleted topic (topic endpoints, ROUTING_PLAN.md §4) are paused, not deleted.

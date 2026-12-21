@@ -64,3 +64,8 @@ export function registerDbaSigninRoutes(app: Hono<Vars>, _principal: PrincipalFn
     return c.json({ token: t.token, expires_at: now + SESSION_TTL_MS, account_id: accountId, dba_account: dbaAccount, created }, 200, { "cache-control": "no-store" });
   });
 }
+
+/** Queries on dba_signin_states used outside this module. */
+export const signinStateQueries = {
+  exists: (db: D1Database) => db.prepare("SELECT 1 AS x FROM dba_signin_states WHERE state = ?"),
+};

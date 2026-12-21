@@ -1,11 +1,66 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
 
 const root = "workers/api/src";
-const owners = { accounts: "accounts.ts", dba_links: "dba-links.ts", devices: "device-queries.ts", endpoints: "endpoint-queries.ts", subscriptions: "endpoint-queries.ts", tokens: "token-queries.ts", topics: "topic-queries.ts", topic_transforms: "transform-queries.ts", files: "file-queries.ts", chat_members: "chat-member-queries.ts" };
+// Every D1 table in workers/api/migrations has one module that holds its queries.
+const owners = {
+  accounts: "accounts.ts",
+  audit_log: "accounts.ts",
+  chat_bridges: "chat/bridges.ts",
+  chat_links: "chat/links.ts",
+  chat_members: "chat-directory-queries.ts",
+  chat_operator_audit: "chat/workspace-routes.ts",
+  chat_operator_policy: "chat/policy.ts",
+  chat_workspaces: "chat-directory-queries.ts",
+  command_credentials: "chat/commands.ts",
+  dba_link_states: "dba-link-terminal.ts",
+  dba_links: "dba-links.ts",
+  dba_signin_states: "dba-signin.ts",
+  device_codes: "cron.ts",
+  devices: "device-queries.ts",
+  endpoint_credentials: "as-me.ts",
+  endpoints: "endpoint-queries.ts",
+  files: "file-queries.ts",
+  guarded_voice_credentials: "guarded-voice-creds.ts",
+  guarded_voice_events: "guarded-voice-sessions.ts",
+  guarded_voice_sessions: "guarded-voice-sessions.ts",
+  guarded_voice_webhooks: "guarded-voice-sessions.ts",
+  idempotency_keys: "idempotency.ts",
+  ingest_sources: "ingest.ts",
+  ledger_journal: "ledger-queries.ts",
+  mcp_task_cancels: "mcp-tasks.ts",
+  personal_feeds: "chat/personal-feeds.ts",
+  push_credentials: "push-credentials.ts",
+  site_event_consent: "site-event-producer.ts",
+  slack_bindings: "slack-routes.ts",
+  slack_teams: "slack-routes.ts",
+  stripe_events: "payments.ts",
+  stripe_payments: "payments.ts",
+  subscriptions: "endpoint-queries.ts",
+  tokens: "token-queries.ts",
+  topic_keys: "keys.ts",
+  topic_name_sales: "names.ts",
+  topic_names: "names.ts",
+  topic_transforms: "transform-queries.ts",
+  topics: "topic-queries.ts",
+  verify_sends: "endpoint-model.ts",
+};
 const queryTables = new RegExp(`\\b(?:FROM|JOIN|UPDATE(?:\\s+OR\\s+\\w+)?|INTO)\\s+(?:main\\.)?["\`\\[]?(${Object.keys(owners).join("|")})\\b`, "gi");
 const errors = [];
+
+const migrations = "workers/api/migrations";
+const created = new Set();
+for (const name of readdirSync(migrations).filter((f) => f.endsWith(".sql")).sort()) {
+  const sql = readFileSync(join(migrations, name), "utf8");
+  for (const [, table] of sql.matchAll(/\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`\[]?(\w+)/gi)) created.add(table.toLowerCase());
+  for (const [, table] of sql.matchAll(/\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?["`\[]?(\w+)/gi)) created.delete(table.toLowerCase());
+}
+for (const table of created) if (!owners[table]) errors.push(`${migrations}: table ${table} has no owning module in scripts/check-d1-owners.mjs`);
+for (const [table, owner] of Object.entries(owners)) {
+  if (!created.has(table)) errors.push(`scripts/check-d1-owners.mjs: ${table} is not a table in ${migrations}`);
+  if (!existsSync(join(root, owner))) errors.push(`scripts/check-d1-owners.mjs: ${table}'s owner ${owner} does not exist`);
+}
 
 for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
   if (!entry.isFile() || !entry.name.endsWith(".ts") || entry.name.endsWith(".d.ts")) continue;
@@ -15,7 +70,12 @@ for (const entry of readdirSync(root, { recursive: true, withFileTypes: true }))
   const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
   const visit = (node) => {
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "prepare") {
-      const sql = node.arguments[0]?.getText(source) ?? "";
+      const arg = node.arguments[0];
+      if (arg && !ts.isStringLiteral(arg) && !ts.isNoSubstitutionTemplateLiteral(arg) && !ts.isTemplateExpression(arg)) {
+        const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+        errors.push(`${file}:${line}: pass prepare() its SQL as a literal so its tables can be checked`);
+      }
+      const sql = arg?.getText(source) ?? "";
       const tables = new Set([...sql.matchAll(queryTables)].map((match) => match[1].toLowerCase()));
       // A join touching both tables belongs with either table owner so it can stay atomic.
       if (tables.size && ![...tables].some((table) => path === owners[table])) {

@@ -1,6 +1,6 @@
 // Helpers the chat REST route modules share (see routes.ts): route types, path parameters, the
 // caller's workspaces, and the per-request kit (metering, the workspace stub, publishing).
-import { chatMemberQueries } from "../chat-member-queries.ts";
+import { chatMemberQueries, chatWorkspaceQueries } from "../chat-directory-queries.ts";
 import { WORKSPACE_RE } from "@subetha/sdk/chat";
 import { ULID_RE, type Envelope } from "@subetha/sdk/protocol";
 import { chatMember, isConnector, requireAccount, scopeAllows } from "../auth.ts";
@@ -15,7 +15,7 @@ export type PublishFn = (c: C, parsed: ParsedPublish) => Promise<Response>;
 
 /** Is this handle a chat workspace? (D1 index; the WorkspaceDO is the source of truth.) */
 export async function isWorkspace(env: Env, handle: string): Promise<boolean> {
-  return !!(await env.DB.prepare("SELECT 1 FROM chat_workspaces WHERE handle = ?").bind(handle).first());
+  return !!(await chatWorkspaceQueries.exists(env.DB).bind(handle).first());
 }
 
 export function wsParam(c: C): string {

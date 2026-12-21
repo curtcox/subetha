@@ -297,3 +297,46 @@ export async function envSetScreening(env: Env, sessionId: string, status: "pass
   await env.DB.prepare("UPDATE guarded_voice_sessions SET screening_status = ?, screening_categories = ?, updated_at = ? WHERE id = ?")
     .bind(status, JSON.stringify(categories), now, sessionId).run();
 }
+
+/** Queries on guarded_voice_sessions and guarded_voice_webhooks used outside this module. */
+export const sessionQueries = {
+  end: (db: D1Database) => db.prepare(`UPDATE guarded_voice_sessions
+        SET state = 'ended', end_reason = ?, hold_expires_at = NULL, ended_at = ?, updated_at = ?
+      WHERE id = ? AND state != 'ended'`),
+  settle: (db: D1Database) => db.prepare("UPDATE guarded_voice_sessions SET settled_micros = ?, billed_minutes = ?, updated_at = ? WHERE id = ?"),
+  openForCredential: (db: D1Database) => db.prepare("SELECT * FROM guarded_voice_sessions WHERE credential_id = ? AND state != 'ended'"),
+  open: (db: D1Database) => db.prepare("SELECT * FROM guarded_voice_sessions WHERE state != 'ended'"),
+  startAnnouncing: (db: D1Database) => db.prepare(`UPDATE guarded_voice_sessions
+        SET state = 'announcing', caller_call_sid = ?, protected_call_sid = ?,
+            caller_leg_status = 'initiated', protected_leg_status = 'initiated',
+            connected_at = ?, max_ends_at = ?, updated_at = ?
+      WHERE id = ? AND state = 'created'`),
+  hold: (db: D1Database) => db.prepare("UPDATE guarded_voice_sessions SET state = 'holding', hold_expires_at = ?, updated_at = ? WHERE id = ? AND state != 'ended'"),
+  advanceConsentState: (db: D1Database) => db.prepare("UPDATE guarded_voice_sessions SET state = ?, updated_at = ? WHERE id = ? AND state IN ('announcing', 'consent_pending')"),
+  countOpenForAccount: (db: D1Database) => db.prepare("SELECT COUNT(*) AS n FROM guarded_voice_sessions WHERE account_id = ? AND state != 'ended'"),
+  countCreatedSince: (db: D1Database) => db.prepare("SELECT COUNT(*) AS n FROM guarded_voice_sessions WHERE account_id = ? AND created_at > ?"),
+  insert: (db: D1Database) => db.prepare(`INSERT INTO guarded_voice_sessions
+          (id, account_id, credential_id, topic, state, caller_number, protected_number, from_number, conference_name,
+           jurisdiction, announcement_text, fail_closed_action, max_duration_s, hold_timeout_s,
+           reservation_ref, reserved_micros, sku, per_minute_micros, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+  recentForAccount: (db: D1Database) => db.prepare("SELECT * FROM guarded_voice_sessions WHERE account_id = ? ORDER BY created_at DESC LIMIT 50"),
+  recentOpenForAccount: (db: D1Database) => db.prepare("SELECT * FROM guarded_voice_sessions WHERE account_id = ? AND state != 'ended' ORDER BY created_at DESC LIMIT 50"),
+  join: (db: D1Database) => db.prepare("UPDATE guarded_voice_sessions SET state = 'joined', hold_expires_at = NULL, joined_at = ?, updated_at = ? WHERE id = ? AND state != 'ended'"),
+  deleteWebhooksBefore: (db: D1Database) => db.prepare("DELETE FROM guarded_voice_webhooks WHERE received_at < ?"),
+  /** One leg's answer to the consent prompt (any leg but the caller's is the protected one). */
+  setConsent: (db: D1Database, callerLeg: boolean, consent: "granted" | "rejected") => {
+    const col = legColumns(callerLeg);
+    return db.prepare(`UPDATE guarded_voice_sessions SET ${col.announced} = 1, ${col.consent} = '${consent}', updated_at = ? WHERE id = ? AND state != 'ended'`);
+  },
+  setLegStatus: (db: D1Database, callerLeg: boolean) => {
+    const col = legColumns(callerLeg);
+    return db.prepare(`UPDATE guarded_voice_sessions SET ${col.seq} = ?, ${col.status} = ?, updated_at = ? WHERE id = ?`);
+  },
+};
+
+function legColumns(callerLeg: boolean) {
+  return callerLeg
+    ? { announced: "announcement_caller_done", consent: "consent_caller", seq: "caller_seq", status: "caller_leg_status" }
+    : { announced: "announcement_protected_done", consent: "consent_protected", seq: "protected_seq", status: "protected_leg_status" };
+}

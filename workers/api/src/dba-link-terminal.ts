@@ -1,5 +1,7 @@
 // DBA account linking routes (console OIDC, terminal OIDC polling, and DBA device-credential
 // linking with `subetha:account:link`, ^dba-link-terminal).
+import { signinStateQueries } from "./dba-signin.ts";
+import { endpointCredentialQueries } from "./as-me.ts";
 import { transformQueries } from "./transform-queries.ts";
 import type { Hono } from "hono";
 import { base64urlEncode } from "@subetha/sdk/protocol";
@@ -35,7 +37,7 @@ async function revokeUnlinkedDbaAuthority(env: Env, accountId: string, oldDbaAcc
     topicQueries.namesByOwner(env.DB).bind(accountId).all<{ name: string }>(),
     deviceQueries.activeDbaIdsForAccount(env.DB).bind(accountId).all<{ id: string }>(),
     transformQueries.activeTopicsForDbaAccount(env.DB).bind(accountId, oldDbaAccount).all<{ topic: string }>(),
-    env.DB.prepare("SELECT endpoint_id FROM endpoint_credentials WHERE account_id = ? AND dba_account = ? AND state = 'active'").bind(accountId, oldDbaAccount).all<{ endpoint_id: string }>(),
+    endpointCredentialQueries.activeIdsForDbaAccount(env.DB).bind(accountId, oldDbaAccount).all<{ endpoint_id: string }>(),
   ]);
   for (const t of topics.results) {
     const stub = topicStub(env, t.name);
@@ -48,7 +50,7 @@ async function revokeUnlinkedDbaAuthority(env: Env, accountId: string, oldDbaAcc
     await topicStub(env, tr.topic).setTransform(null);
   }
   for (const ep of asMeRows.results) {
-    await env.DB.prepare("UPDATE endpoint_credentials SET state = 'revoked', last_error = 'devicebasedauth.org account unlinked', updated_at = ? WHERE endpoint_id = ? AND dba_account = ?").bind(now, ep.endpoint_id, oldDbaAccount).run();
+    await endpointCredentialQueries.revokeForUnlinkedDba(env.DB).bind(now, ep.endpoint_id, oldDbaAccount).run();
     await endpointQueries.unverifyOwned(env.DB).bind(ep.endpoint_id, accountId).run();
   }
 }
@@ -113,7 +115,7 @@ export function registerDbaLinkTerminalRoutes(app: Hono<Vars>, principal: Princi
     const keep = new URLSearchParams();
     for (const k of ["code", "state", "error", "error_description"]) { const v = u.searchParams.get(k); if (v !== null) keep.set(k, v); }
     const state = u.searchParams.get("state");
-    const signin = state ? await c.env.DB.prepare("SELECT 1 AS x FROM dba_signin_states WHERE state = ?").bind(state).first() : null;
+    const signin = state ? await signinStateQueries.exists(c.env.DB).bind(state).first() : null;
     if (signin) {
       return new Response(null, { status: 302, headers: { location: `/console/#dba-signin=1&${keep.toString()}`, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
     }

@@ -5,10 +5,7 @@ import {
   getVoiceCred, verifyGuardedWebhookToken, verifyProviderWebhookSignature,
 } from "./guarded-voice-creds.ts";
 import { hangupTwiml, waitingScreenTwiml } from "./guarded-voice-twiml.ts";
-import {
-  type SessionState, type EndReason, type GuardedVoiceSessionRow, getSession, recordEvent,
-  publishSessionAlert, claimWebhookKey, LEG_ORDER, currentTwimlFor,
-} from "./guarded-voice-sessions.ts";
+import { claimWebhookKey, currentTwimlFor, type EndReason, getSession, type GuardedVoiceSessionRow, LEG_ORDER, publishSessionAlert, recordEvent, sessionQueries, type SessionState } from "./guarded-voice-sessions.ts";
 import { finalizeSession, enforceSessionLimits } from "./guarded-voice-lifecycle.ts";
 import type { Vars } from "./http.ts";
 
@@ -64,17 +61,13 @@ export function registerGuardedVoiceHooks(app: Hono<Vars>) {
     const digits = (params.Digits ?? "").trim();
     const now = Date.now();
     if (digits !== "1") {
-      const col = leg === "caller" ? "consent_caller" : "consent_protected";
-      const annCol = leg === "caller" ? "announcement_caller_done" : "announcement_protected_done";
-      await c.env.DB.prepare(`UPDATE guarded_voice_sessions SET ${annCol} = 1, ${col} = 'rejected', updated_at = ? WHERE id = ? AND state != 'ended'`)
+      await sessionQueries.setConsent(c.env.DB, leg === "caller", "rejected")
         .bind(now, current.id).run();
       await finalizeSession(c.env, (await getSession(c.env, current.id))!, "consent_rejected", `webhook:${leg}`, { detail: { leg, digits: digits || "none" } });
       return twimlResp(c, hangupTwiml("Consent was not granted. Ending this call now. Goodbye."));
     }
 
-    const annCol = leg === "caller" ? "announcement_caller_done" : "announcement_protected_done";
-    const conCol = leg === "caller" ? "consent_caller" : "consent_protected";
-    await c.env.DB.prepare(`UPDATE guarded_voice_sessions SET ${annCol} = 1, ${conCol} = 'granted', updated_at = ? WHERE id = ? AND state != 'ended'`)
+    await sessionQueries.setConsent(c.env.DB, leg === "caller", "granted")
       .bind(now, current.id).run();
     const after = (await getSession(c.env, current.id))!;
     const bothConsented =
@@ -84,7 +77,7 @@ export function registerGuardedVoiceHooks(app: Hono<Vars>) {
       after.consent_protected === "granted";
     const nextState: SessionState = bothConsented ? "screening" : "consent_pending";
     if (after.state === "announcing" || after.state === "consent_pending") {
-      await c.env.DB.prepare("UPDATE guarded_voice_sessions SET state = ?, updated_at = ? WHERE id = ? AND state IN ('announcing', 'consent_pending')")
+      await sessionQueries.advanceConsentState(c.env.DB)
         .bind(nextState, now, current.id).run();
     }
     const updated = (await getSession(c.env, current.id))!;
@@ -135,10 +128,8 @@ export function registerGuardedVoiceHooks(app: Hono<Vars>) {
       return twimlResp(c);
     }
 
-    const seqCol = leg === "caller" ? "caller_seq" : "protected_seq";
-    const statusCol = leg === "caller" ? "caller_leg_status" : "protected_leg_status";
     const nextSeq = seq !== null ? seq : prevSeq + 1;
-    await c.env.DB.prepare(`UPDATE guarded_voice_sessions SET ${seqCol} = ?, ${statusCol} = ?, updated_at = ? WHERE id = ?`)
+    await sessionQueries.setLegStatus(c.env.DB, leg === "caller")
       .bind(nextSeq, status || prevStatus, Date.now(), current.id).run();
 
     if (current.state === "ended") return twimlResp(c);

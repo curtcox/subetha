@@ -32,3 +32,8 @@ export async function idempotent(c: C, accountId: string, handler: () => Promise
   await db.prepare("UPDATE idempotency_keys SET status = ?, response = ? WHERE account_id = ? AND key = ?").bind(res.status, await res.clone().text(), accountId, key).run();
   return res;
 }
+
+/** Queries on idempotency_keys used outside this module. */
+export const idempotencyQueries = {
+  deleteBefore: (db: D1Database) => db.prepare("DELETE FROM idempotency_keys WHERE created_at < ?"),
+};

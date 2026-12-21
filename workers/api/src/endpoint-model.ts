@@ -1,5 +1,6 @@
 // Endpoints (verified destinations) and subscriptions: validation, verification codes, telephony prices,
 // and keeping topics' subscription lists in step (see control.ts). PLAN §6, §9, §11.
+import { slackQueries } from "./slack-routes.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import { isTopic, ulid, type Transport } from "@subetha/sdk/protocol";
 import { actionPriceMicros, skuForTransport } from "@subetha/pricing";
@@ -248,10 +249,15 @@ export async function removeEndpoint(env: Env, accountId: string, id: string): P
   // Subscriptions reference the endpoint, so they go first (one batch is one transaction).
   await env.DB.batch([
     endpointQueries.deleteSubscriptionsByEndpoint(env.DB).bind(id),
-    env.DB.prepare("UPDATE slack_bindings SET endpoint_id = NULL WHERE endpoint_id = ? AND account_id = ?").bind(id, accountId),
+    slackQueries.unbindEndpoint(env.DB).bind(id, accountId),
     endpointQueries.deleteOwned(env.DB).bind(id, accountId),
   ]);
   for (const t of topics) await syncTopicSubscriptions(env, t);
   await dropEndpointCredential(env, id);
   return true;
 }
+
+/** Queries on verify_sends used outside this module. */
+export const verifySendQueries = {
+  deleteBefore: (db: D1Database) => db.prepare("DELETE FROM verify_sends WHERE sent_at < ?"),
+};

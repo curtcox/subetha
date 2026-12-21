@@ -1,4 +1,5 @@
 // Control-plane routes for endpoints (verified destinations): list, create, verify, rename and delete.
+import { pushCredentialQueries } from "./push-credentials.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import { cronlyEndpointProblem } from "./delivery/cronly-webhooks.ts";
 import { isTopic, ulid, type Transport } from "@subetha/sdk/protocol";
@@ -134,7 +135,7 @@ export function registerEndpointRoutes(app: App, principal: PrincipalFn) {
       if (body.credential_id !== undefined) {
         if (kind !== "apns" && kind !== "fcm") throw new ApiError("bad_request", "credential_id applies to apns and fcm endpoints only");
         if (typeof body.credential_id !== "string" || !body.credential_id) throw new ApiError("bad_request", "invalid credential_id");
-        const cred = await c.env.DB.prepare("SELECT id FROM push_credentials WHERE id = ? AND account_id = ? AND kind = ?").bind(body.credential_id, accountId, kind).first();
+        const cred = await pushCredentialQueries.ownedIdOfKind(c.env.DB).bind(body.credential_id, accountId, kind).first();
         if (!cred) throw new ApiError("not_found", `no such ${kind} push credential`);
         config.credential_id = body.credential_id;
       }
@@ -229,7 +230,7 @@ export function registerEndpointRoutes(app: App, principal: PrincipalFn) {
       if (body.credential_id === null) delete cfg.credential_id;
       else {
         if (typeof body.credential_id !== "string" || !body.credential_id) throw new ApiError("bad_request", "invalid credential_id");
-        const cred = await c.env.DB.prepare("SELECT id FROM push_credentials WHERE id = ? AND account_id = ? AND kind = ?").bind(body.credential_id, accountId, e.kind).first();
+        const cred = await pushCredentialQueries.ownedIdOfKind(c.env.DB).bind(body.credential_id, accountId, e.kind).first();
         if (!cred) throw new ApiError("not_found", `no such ${e.kind} push credential`);
         cfg.credential_id = body.credential_id;
       }

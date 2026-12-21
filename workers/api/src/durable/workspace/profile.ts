@@ -1,5 +1,5 @@
 // WorkspaceDO operations: the workspace record (create, read, update, destroy) and its custom emoji.
-import { chatMemberQueries } from "../../chat-member-queries.ts";
+import { chatMemberQueries, chatWorkspaceQueries } from "../../chat-directory-queries.ts";
 import { semanticAvailable } from "../search-semantic.ts";
 import { searchStub } from "../search.ts";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
@@ -27,7 +27,7 @@ export async function create(wdo: WorkspaceDO, init: { workspace: string; owner:
       wdo.sql.exec("INSERT INTO rooms (room, kind, name, private, created_by, created_at, description) VALUES ('c_general', 'channel', 'general', 0, ?, ?, 'Everyone in the workspace')", init.owner, now);
       wdo.sql.exec("INSERT INTO room_members (room, account, added_by, joined_at) VALUES ('c_general', ?, ?, ?)", init.owner, init.owner, now);
     });
-    await wdo.env.DB.prepare("INSERT INTO chat_workspaces (handle, owner_account_id, created_at) VALUES (?, ?, ?)").bind(info.workspace, info.owner, now).run();
+    await chatWorkspaceQueries.insert(wdo.env.DB).bind(info.workspace, info.owner, now).run();
     await wdo.d1Member(wdo.member(init.owner)!);
     await wdo.createTopic("c_general", "channel");
     await wdo.syncRoom("c_general");
@@ -86,7 +86,7 @@ export async function destroy(wdo: WorkspaceDO, actor: string): Promise<RpcResul
     await deleteTopicAttachments(wdo.env, uploadsTopic(info.workspace));
     await wdo.env.DB.batch([
       chatMemberQueries.deleteForWorkspace(wdo.env.DB).bind(info.workspace),
-      wdo.env.DB.prepare("DELETE FROM chat_workspaces WHERE handle = ?").bind(info.workspace),
+      chatWorkspaceQueries.delete(wdo.env.DB).bind(info.workspace),
     ]);
     wdo.storage.transactionSync(() => {
       for (const t of ["kv", "members", "rooms", "room_members", "invites", "invite_gifts", "emoji", "bookmarks", "commands", "chat_devices", "room_keys", "key_log", ...ATTENTION_TABLES, ...POLICY_TABLES]) wdo.sql.exec(`DELETE FROM ${t}`);

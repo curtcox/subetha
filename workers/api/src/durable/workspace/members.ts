@@ -1,5 +1,5 @@
 // WorkspaceDO operations: invitations (funded ones included), joining, and the member directory.
-import { chatMemberQueries } from "../../chat-member-queries.ts";
+import { chatMemberQueries } from "../../chat-directory-queries.ts";
 import { MENTION_KEYWORDS, WORKSPACE_RE } from "@subetha/sdk/chat";
 import { ulid } from "@subetha/sdk/protocol";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
