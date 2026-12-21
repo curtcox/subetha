@@ -126,9 +126,28 @@ export class SubEthaControl extends SubEthaReceiver {
   }
   /** The account's link to a devicebasedauth.org account. */
   dbaLink() { return this.request<{ linked: boolean; dba_account: string | null; linked_at: number | null; issuer: string; audience: string }>("GET", "/v1/dba/link"); }
-  /** Start linking (signed-in console sessions only): open `url`; devicebasedauth.org returns to /auth/dba/callback. */
-  startDbaLink() { return this.request<{ url: string; expires_in: number }>("POST", "/v1/dba/link/start", {}); }
+  /** Start linking to devicebasedauth.org: `"console"` (default browser redirect), `"terminal"` (server-captured callback for CLI polling), or `"device"` (one-time `link_code` for a DBA device). */
+  startDbaLink(): Promise<{ url: string; expires_in: number }>;
+  startDbaLink(opts: { mode?: "console" }): Promise<{ url: string; expires_in: number }>;
+  startDbaLink(opts: { mode: "terminal" }): Promise<{ url: string; state: string; mode: "terminal"; expires_in: number }>;
+  startDbaLink(opts: { mode: "device" }): Promise<{ link_code: string; mode: "device"; expires_in: number }>;
+  startDbaLink(opts: { mode?: "console" | "terminal" | "device" } = {}) {
+    return this.request<Record<string, unknown>>("POST", "/v1/dba/link/start", opts) as Promise<never>;
+  }
   finishDbaLink(code: string, state: string) { return this.request<{ linked: true; dba_account: string }>("POST", "/v1/dba/link/finish", { code, state }); }
+  /** Poll a terminal-mode OIDC link (`startDbaLink({ mode: "terminal" })`) until the owner approves at devicebasedauth.org. */
+  pollDbaLink(state: string) {
+    return this.request<{ linked: true; dba_account: string } | { linked: false; pending: true; retry_after: number; expires_in: number }>("POST", "/v1/dba/link/finish", { state });
+  }
+  /**
+   * Link this device's devicebasedauth.org account from a terminal (requires a DBA device credential
+   * holding `subetha:account:link` with gate approval at DBA): creates a new SubEtha account (with
+   * optional `handle`), or links an existing one when given a one-time `link_code` from
+   * `startDbaLink({ mode: "device" })`.
+   */
+  linkDbaDevice(body: { link_code?: string; handle?: string } = {}) {
+    return this.request<{ linked: true; created: boolean; account_id: string; handle: string | null; dba_account: string }>("POST", "/v1/dba/link", body);
+  }
   unlinkDba() { return this.request<{ linked: false }>("DELETE", "/v1/dba/link"); }
   listEndpoints() { return this.request<{ endpoints: Record<string, unknown>[] }>("GET", "/v1/endpoints"); }
   createEndpoint(body: { kind: string; address: string; name?: string; credential_id?: string; topics?: string[]; format?: string; secret?: string; bot_token?: string; homeserver?: string; access_token?: string; qos?: number; retain?: boolean; config?: Record<string, unknown>; inbound_topic?: string | null }, opts: { idempotencyKey?: string } = {}) {

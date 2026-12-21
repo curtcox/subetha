@@ -154,4 +154,63 @@ describe("SDK sealing and CLI alert setup (^cli-alert-setup)", () => {
     // Each retry obtained a fresh DPoP proof from dba headers.
     expect(dpopSeen).toEqual(["proof_1", "proof_2", "proof_3"]);
   });
+
+  it("subetha dba link supports terminal OIDC polling, --dba new account, and admin+dba link_code", async () => {
+    // 1. Terminal OIDC polling (admin token only, no --dba)
+    let pollN = 0;
+    const oidcFetch = vi.fn(async (url: string, init: RequestInit = {}) => {
+      const body = init.body ? JSON.parse(String(init.body)) : {};
+      if (url.endsWith("/v1/dba/link/start")) {
+        expect(body).toEqual({ mode: "terminal" });
+        return new Response(JSON.stringify({ url: "https://dba.test/approve?s=1", state: "st_1", mode: "terminal", expires_in: 600 }));
+      }
+      if (url.endsWith("/v1/dba/link/finish")) {
+        expect(body).toEqual({ state: "st_1" });
+        pollN++;
+        if (pollN < 2) return new Response(JSON.stringify({ linked: false, pending: true, retry_after: 1, expires_in: 590 }), { status: 202 });
+        return new Response(JSON.stringify({ linked: true, dba_account: "acct_dba_1" }));
+      }
+      return new Response(JSON.stringify({ linked: true, dba_account: "acct_dba_1" }));
+    });
+    const t1 = makeIo({ SUBETHA_URL: "https://x.test", SUBETHA_TOKEN: "se_admin" });
+    expect(await main(["dba", "link", "--wait", "10"], { ...t1.io, fetch: oidcFetch as unknown as typeof fetch }, async () => "")).toBe(0);
+    expect(t1.err[0]).toContain("https://dba.test/approve?s=1");
+    expect(t1.out).toEqual(["linked acct_dba_1"]);
+
+    // 2. DBA device creates & links a new account (no token, --dba --handle)
+    let devN = 0;
+    const devNewFetch = vi.fn(async (url: string, init: RequestInit = {}) => {
+      expect(url).toBe("https://x.test/v1/dba/link");
+      expect(new Headers(init.headers).get("authorization")).toBe("DBA cred_test");
+      expect(JSON.parse(String(init.body))).toEqual({ handle: "alice" });
+      devN++;
+      if (devN === 1) return new Response(JSON.stringify({ error: "forbidden", code: "gate_pending", gate_request: { id: "gr_new" } }), { status: 403 });
+      return new Response(JSON.stringify({ linked: true, created: true, account_id: "acct_1", handle: "alice", dba_account: "acct_dba_2" }), { status: 201 });
+    });
+    const t2 = makeIo({ SUBETHA_URL: "https://x.test" });
+    expect(await main(["dba", "link", "--dba", "--handle", "alice", "--wait", "10"], { ...t2.io, fetch: devNewFetch as unknown as typeof fetch }, async () => "")).toBe(0);
+    expect(t2.out[0]).toContain("created and linked @alice");
+    expect(t2.err[0]).toContain("gr_new");
+
+    // 3. Existing account + --dba mints one-time link_code with admin token and redeems with DBA device
+    let codeN = 0;
+    const devCodeFetch = vi.fn(async (url: string, init: RequestInit = {}) => {
+      const authH = new Headers(init.headers).get("authorization");
+      const body = JSON.parse(String(init.body));
+      if (url.endsWith("/v1/dba/link/start")) {
+        expect(authH).toBe("Bearer se_admin");
+        expect(body).toEqual({ mode: "device" });
+        return new Response(JSON.stringify({ link_code: "lnk_abc", mode: "device", expires_in: 600 }));
+      }
+      expect(url).toBe("https://x.test/v1/dba/link");
+      expect(authH).toBe("DBA cred_test");
+      expect(body).toEqual({ link_code: "lnk_abc" });
+      codeN++;
+      if (codeN === 1) return new Response(JSON.stringify({ error: "forbidden", code: "gate_pending", gate_request: { id: "gr_code" } }), { status: 403 });
+      return new Response(JSON.stringify({ linked: true, created: false, account_id: "acct_2", handle: "bob", dba_account: "acct_dba_3" }));
+    });
+    const t3 = makeIo({ SUBETHA_URL: "https://x.test", SUBETHA_TOKEN: "se_admin" });
+    expect(await main(["dba", "link", "--dba", "--wait", "10"], { ...t3.io, fetch: devCodeFetch as unknown as typeof fetch }, async () => "")).toBe(0);
+    expect(t3.out).toEqual(["linked acct_dba_3 to @bob"]);
+  });
 });

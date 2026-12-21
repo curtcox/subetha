@@ -239,7 +239,7 @@ sanctioned path instead.
 
 | Step | Why it stays with a person |
 |---|---|
-| **First sign-in linking a DBA account** | Decides which DBA account's devices may act for this SubEtha account. |
+| **Approving the DBA account link** | Decides which DBA account's devices may act for this SubEtha account. You can start the link from a terminal (`subetha dba link`, `POST /v1/dba/link/start` with `mode: "terminal"`, or a DBA device holding `subetha:account:link` at `POST /v1/dba/link`), without opening the SubEtha console, while the owner still approves the link at devicebasedauth.org. |
 | **Allowing Web Push** | The browser asks the person for notification permission on that phone or laptop before creating a push subscription. |
 | **Reading a phone or email verification code** | Proves who controls the inbox or phone number; once read, the 6-digit code itself can be submitted via CLI, API, or MCP `verify_endpoint`. |
 | **Adding money** | The cardholder authorizes payment and allowances in tally. |

@@ -63,11 +63,12 @@ its granted `subetha:*` actions and topic resources (such as `@me/ops` or `@me/*
 | `subetha:routing:read` | List endpoints and subscriptions bound to matching topics (endpoints and subscriptions for other topics stay hidden). |
 | `subetha:routing:write` | Add, verify, rename, set `inbound_topic` on, and delete endpoints bound exclusively to matching topics; create, edit (`filter`, `after_s`, `min_priority`, `paused`), and delete subscriptions on matching topics. Creating an endpoint, creating a subscription, or setting `inbound_topic` requires an online DBA decision (`POST /api/v1/authorize`, bound to the request's `body_sha256` and billed as `dba_decision`), so owner gates, usage limits, and instant revocation apply; policy edits and reads run offline unless the grant itself requires online approval. |
 | `subetha:tokens:write` | Create scoped, daily-capped, expiring `publish`/`subscribe` API tokens (never `admin`, `*`, or `topics`, and never wider than the device's own grants, caps, expiry, or transports) for a matching topic or pattern, list non-admin tokens within the grant, and revoke them. Creating a token always requires an online DBA decision through an owner gate (`gates: { require: true, fail_open: false }` in the DBA catalog, bound to the request's `body_sha256` and billed as `dba_decision`), and returns the secret sealed to the caller's P-256 public key (`seal_to`, compact JWE `ECDH-ES`/`A256GCM`) so no log, proxy, or MCP transcript holds the plaintext secret. Listing and revoking run offline with no gate approval. |
+| `subetha:account:link` | Link the device's DBA account from a terminal (`POST /v1/dba/link`) without opening the SubEtha console: either create and link a new SubEtha account (optional `handle`), or link an existing SubEtha account with a single-use `link_code` minted by its admin (`POST /v1/dba/link/start` with `mode: "device"`). Requires a device-bound DBA credential and an online DBA gate decision (`gates: { require: true, fail_open: false }`, bound to `request.body_sha256`) so the owner approves the link at DBA each time. |
 
-Opening `subetha:topics:setup`, `subetha:routing:read`, `subetha:routing:write`, and `subetha:tokens:write`
-intentionally relaxes the earlier "devices never manage the account" rule for topic-scoped alert
-setup. Admin tokens, who may publish or read, other topics, billing, account settings, and DBA
-account links remain admin-only.
+Opening `subetha:topics:setup`, `subetha:routing:read`, `subetha:routing:write`, `subetha:tokens:write`,
+and `subetha:account:link` intentionally relaxes the earlier "devices never manage the account" rule
+for topic-scoped alert setup and DBA-approved terminal linking. Admin tokens, who may publish or read,
+other topics, billing, account settings, and unlinking remain admin-only.
 
 ### Publishable tokens
 

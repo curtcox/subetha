@@ -1,5 +1,5 @@
-// `subetha` CLI: pub | sub | tail | poll | cost | route | trace | ack | login | logout | whoami | lan | balance | prices | token | topics | endpoints | subscriptions | devices | chat
-import { endpointsCommand, subscriptionsCommand, tokenCommand, topicsCommand } from "./alert-cli.ts";
+// `subetha` CLI: pub | sub | tail | poll | cost | route | trace | ack | login | logout | whoami | lan | balance | prices | token | topics | endpoints | subscriptions | devices | dba | chat
+import { dbaCommand, endpointsCommand, subscriptionsCommand, tokenCommand, topicsCommand } from "./alert-cli.ts";
 import { chatCommand } from "./chat-cli.ts";
 import { SubEtha, SubEthaError, type PublishOptions } from "./client.ts";
 import { GossipNode } from "./edge/gossip.ts";
@@ -71,6 +71,7 @@ Usage:
                                [--priority 4,5] [--tags a,b] [--tags-any a,b] [--paused]
                              | subscriptions update <id> [options] | subscriptions delete <id>
   subetha devices list | devices revoke <device_id>
+  subetha dba status | dba link [--handle NAME] [--wait SECONDS] | dba unlink
   subetha token create --scopes publish:@me/* [--daily-cap USD] [--total-cap USD] [--expires-hours H|--expires-s S]
                        [--transports a,b] [--deny-transports a,b] [--origins URL] [--ips CIDR] [--name NAME]
                        [--sealed] [--wait SECONDS]
@@ -169,7 +170,8 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
   const baseUrl = io.env.SUBETHA_URL ?? (typeof flags.url === "string" ? flags.url : cfg.baseUrl);
   const dbaProfile = typeof flags["dba-profile"] === "string" ? flags["dba-profile"] : io.env.SUBETHA_DBA_PROFILE;
   const explicitDba = !!flags.dba || !!dbaProfile || ["1", "true", "yes"].includes((io.env.SUBETHA_DBA ?? "").toLowerCase());
-  const token = explicitDba ? undefined : (io.env.SUBETHA_TOKEN ?? cfg.token);
+  const savedToken = io.env.SUBETHA_TOKEN ?? cfg.token;
+  const token = explicitDba ? undefined : savedToken;
   const dbaControlCmd = new Set(["topics", "endpoints", "endpoint", "subscriptions", "subscription", "subs", "token"]).has(cmd);
   const useDba = explicitDba || (!token && dbaControlCmd && !!io.dbaHeaders);
   if (useDba && !io.dbaHeaders) throw new Error("--dba needs the dba CLI (https://devicebasedauth.org)");
@@ -359,6 +361,13 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
       }
       case "token":
         return await tokenCommand(client, pos, flags, io, useDba);
+      case "dba": {
+        const wantDba = explicitDba || (!savedToken && pos[0] === "link" && !!io.dbaHeaders);
+        if (wantDba && !io.dbaHeaders) throw new Error("--dba needs the dba CLI (https://devicebasedauth.org)");
+        const adminClient = savedToken ? new SubEtha({ baseUrl, token: savedToken, fetch: io.fetch }) : undefined;
+        const dbaClient = wantDba ? new SubEtha({ baseUrl, dba: { headers: (m, u) => io.dbaHeaders!(m, u, dbaProfile) }, fetch: io.fetch }) : undefined;
+        return await dbaCommand({ admin: adminClient, dba: dbaClient }, pos, flags, io);
+      }
       case "chat":
         return await chatCommand(client, pos, flags, {
           ...io,

@@ -18,19 +18,12 @@
 // or read, other topics, billing, account settings, and DBA links with an account admin.
 import { dbaLinkQueries } from "./dba-links.ts";
 import { deviceQueries } from "./device-queries.ts";
-import { endpointQueries } from "./endpoint-queries.ts";
-import { topicQueries } from "./topic-queries.ts";
 import type { Context, Hono } from "hono";
 import { ME_PREFIX, resolveMeResource } from "@subetha/sdk/protocol";
 import { audit, getAccount } from "./accounts.ts";
-import { actorOf, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
-import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
-import { deleteDeviceEndpoints } from "./notify.ts";
-import { dropAccountVoiceCredentials } from "./guarded-voice-creds.ts";
 import type { Env, Principal } from "./types.ts";
-import { stageSiteEvent } from "./site-event-producer.ts";
 import { createOidcClient, createSiteAuth, type DbaPayload, type SiteAuth, type SiteAuthResult } from "./vendor/devicebasedauth/site.js";
 import { verifyLeakedKeys, type LeakedKeysPayload } from "./vendor/devicebasedauth/leaked-keys.js";
 import { verifyJwt } from "./vendor/devicebasedauth/jwt.js";
@@ -41,7 +34,7 @@ import type { PrincipalFn, Vars } from "./http.ts";
 
 export const DBA_AUDIENCE = "subetha.us";
 export const DBA_NAMESPACE = "subetha";
-export const DBA_ACTIONS = ["publish", "subscribe", "notify", "account:read", "topics:setup", "routing:read", "routing:write", "tokens:write"] as const;
+export const DBA_ACTIONS = ["publish", "subscribe", "notify", "account:read", "account:link", "topics:setup", "routing:read", "routing:write", "tokens:write"] as const;
 /**
  * What subetha:topics:setup lets a device set on topics its grant names: whether anyone may read them,
  * how long they are kept, spending caps, rate limits, and alert-routing policy (min_priority,
@@ -55,10 +48,8 @@ export const DEVICE_POLICY_FIELDS = [
 ] as const;
 export type DbaAction = (typeof DBA_ACTIONS)[number];
 const DEFAULT_ISSUER = "https://devicebasedauth.org";
-const LINK_TTL_MS = 10 * 60_000;
-const MAX_PENDING_LINKS = 10;
 // A DPoP proof is accepted for 60 s either side of now (plus clock skew); remember it for longer.
-const PROOF_REPLAY_MS = 4 * 60_000;
+export const PROOF_REPLAY_MS = 4 * 60_000;
 const LINK_CACHE_S = 60;
 /** Verification failures that say DBA couldn't be asked, not that the credential is bad. */
 const UNAVAILABLE = new Set(["jwks_unavailable", "status_unavailable"]);
@@ -136,9 +127,15 @@ function siteAuth(env: Env): SiteAuth {
   return site.auth;
 }
 
-/** The isolate's DBA verifier (used by dba-online.ts for online /api/v1/authorize checks). */
+/** The isolate's DBA verifier (used by dba-online.ts and dba-link-terminal.ts). */
 export function siteVerifier(env: Env) {
   return siteAuth(env).verifier;
+}
+
+/** Verifies a request's DBA credential without checking whether its DBA account is linked yet. */
+export async function authenticateDbaCredential(req: Request, env: Env): Promise<SiteAuthResult | null> {
+  if (!hasDbaCredential(req)) return null;
+  return siteAuth(env).authenticate(req);
 }
 
 /** Verify and apply a devicebasedauth.org webhook (spec/events.md): revocations at once, events.consent returned. */
@@ -460,121 +457,10 @@ export async function dropLinkCache(env: Env, dbaAccount: string) {
   await env.CACHE.delete(`dba-link:${dbaAccount}`);
 }
 
-/**
- * Immediately revoke active DBA-backed authority when a DBA account is unlinked or replaced
- * (PRINCIPLES.md §10.2): close open DBA device streams (including enrolled DBA-attached keys)
- * and stop active transforms and as-me endpoint credentials belonging to the old DBA account.
- */
-async function revokeUnlinkedDbaAuthority(env: Env, accountId: string, oldDbaAccount: string): Promise<void> {
-  const [topics, dbaDevices, transforms, asMeRows] = await Promise.all([
-    topicQueries.namesByOwner(env.DB).bind(accountId).all<{ name: string }>(),
-    deviceQueries.activeDbaIdsForAccount(env.DB).bind(accountId).all<{ id: string }>(),
-    env.DB.prepare("SELECT topic FROM topic_transforms WHERE account_id = ? AND dba_account = ? AND state = 'active'").bind(accountId, oldDbaAccount).all<{ topic: string }>(),
-    env.DB.prepare("SELECT endpoint_id FROM endpoint_credentials WHERE account_id = ? AND dba_account = ? AND state = 'active'").bind(accountId, oldDbaAccount).all<{ endpoint_id: string }>(),
-  ]);
-  for (const t of topics.results) {
-    const stub = topicStub(env, t.name);
-    await stub.closeDbaDevices(4403, "devicebasedauth.org account unlinked");
-    for (const d of dbaDevices.results) await stub.closeDevice(d.id, 4403, "devicebasedauth.org account unlinked");
-  }
-  const now = Date.now();
-  for (const tr of transforms.results) {
-    await env.DB.prepare("UPDATE topic_transforms SET state = 'revoked', last_error = 'devicebasedauth.org account unlinked', updated_at = ? WHERE topic = ? AND dba_account = ?").bind(now, tr.topic, oldDbaAccount).run();
-    await topicStub(env, tr.topic).setTransform(null);
-  }
-  for (const ep of asMeRows.results) {
-    await env.DB.prepare("UPDATE endpoint_credentials SET state = 'revoked', last_error = 'devicebasedauth.org account unlinked', updated_at = ? WHERE endpoint_id = ? AND dba_account = ?").bind(now, ep.endpoint_id, oldDbaAccount).run();
-    await endpointQueries.unverifyOwned(env.DB).bind(ep.endpoint_id, accountId).run();
-  }
-}
-
-export function registerDbaRoutes(app: Hono<Vars>, principal: PrincipalFn) {
-  // devicebasedauth.org redirects here after the owner approves; the code moves into the fragment
-  // (never sent to a server again) and the signed-in console finishes the link.
-  // The state says which flow it was: signing in (dba-signin.ts) or linking a signed-in account.
-  app.get("/auth/dba/callback", async (c) => {
-    const u = new URL(c.req.url);
-    const keep = new URLSearchParams();
-    for (const k of ["code", "state", "error", "error_description"]) { const v = u.searchParams.get(k); if (v !== null) keep.set(k, v); }
-    const state = u.searchParams.get("state");
-    const signin = state ? await c.env.DB.prepare("SELECT 1 AS x FROM dba_signin_states WHERE state = ?").bind(state).first() : null;
-    const flow = signin ? "dba-signin" : "dba-callback";
-    return new Response(null, { status: 302, headers: { location: `/console/#${flow}=1&${keep.toString()}`, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
-  });
-
+export function registerDbaRoutes(app: Hono<Vars>, _principal: PrincipalFn) {
   // devicebasedauth.org asks while approving an AI client; rate-limited per IP (app.ts).
   app.get("/v1/dba/link-status", async (c) => {
     const r = await dbaLinkStatus(c.env, c.req.raw);
     return c.json(r, 200, { "cache-control": "no-store" });
-  });
-
-  app.get("/v1/dba/link", async (c) => {
-    const accountId = requireAdmin(await principal(c));
-    const row = await dbaLinkQueries.linkByAccountId(c.env.DB).bind(accountId).first<{ dba_account: string; linked_at: number }>();
-    return c.json({ linked: !!row, dba_account: row?.dba_account ?? null, linked_at: row?.linked_at ?? null, issuer: dbaIssuer(c.env), audience: DBA_AUDIENCE });
-  });
-
-  app.post("/v1/dba/link/start", async (c) => {
-    const accountId = requireAdmin(await principal(c));
-    const now = Date.now();
-    await c.env.DB.prepare("DELETE FROM dba_link_states WHERE expires_at < ?").bind(now).run();
-    const pending = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM dba_link_states WHERE account_id = ?").bind(accountId).first<{ n: number }>();
-    if ((pending?.n ?? 0) >= MAX_PENDING_LINKS) throw new ApiError("rate_limited", "too many link attempts in progress; finish one or wait 10 minutes");
-    const begun = await beginDbaOidc(c.env);
-    await c.env.DB.prepare("INSERT INTO dba_link_states (state, account_id, nonce, verifier, expires_at) VALUES (?, ?, ?, ?, ?)")
-      .bind(begun.state.state, accountId, begun.state.nonce, begun.state.verifier, now + LINK_TTL_MS).run();
-    return c.json({ url: begun.url, expires_in: LINK_TTL_MS / 1000 });
-  });
-
-  app.post("/v1/dba/link/finish", async (c) => {
-    const p = await principal(c);
-    const accountId = requireAdmin(p);
-    const callback = await readDbaOidcCallback(c.req);
-    // Single use: the state row is gone whatever happens next.
-    const saved = await c.env.DB.prepare("DELETE FROM dba_link_states WHERE state = ? RETURNING account_id, nonce, verifier, expires_at").bind(callback.state).first<{ account_id: string; nonce: string; verifier: string; expires_at: number }>();
-    if (!saved || saved.account_id !== accountId || saved.expires_at < Date.now()) throw new ApiError("bad_request", "unknown or expired link attempt; start again");
-    const dbaAccount = await finishDbaOidc(c.env, callback, saved);
-    const existing = await dbaLinkQueries.accountIdByDbaAccount(c.env.DB).bind(dbaAccount).first<{ account_id: string }>();
-    if (existing && existing.account_id !== accountId) throw new ApiError("conflict", "that devicebasedauth.org account is linked to another subetha account; unlink it there first");
-    const previous = await dbaLinkQueries.dbaAccountByAccountId(c.env.DB).bind(accountId).first<{ dba_account: string }>();
-    const replacing = !!previous && previous.dba_account !== dbaAccount;
-    // The identity being replaced pays for its own notice, while it still pays for this account.
-    if (replacing) await stageSiteEvent(c.env, accountId, { type: "account.link_removed", id: `${previous.dba_account}${Date.now()}`, dbaAccount: previous.dba_account, data: {} });
-    // Money in tally belongs to the payer: what this account holds goes back to the old one first.
-    await accountStub(c.env, accountId).payerChanged(true);
-    await c.env.DB.batch([
-      dbaLinkQueries.deleteByAccountId(c.env.DB).bind(accountId),
-      dbaLinkQueries.insert(c.env.DB).bind(dbaAccount, accountId, Date.now()),
-    ]);
-    if (previous) await dropLinkCache(c.env, previous.dba_account);
-    // Another DBA account's devices no longer act for this account: their push endpoints, streams and credentials go.
-    if (replacing && previous) {
-      await deleteDeviceEndpoints(c.env, accountId, null, "devicebasedauth.org account unlinked");
-      await dropAccountVoiceCredentials(c.env, accountId, "credential_revoked");
-      await revokeUnlinkedDbaAuthority(c.env, accountId, previous.dba_account);
-    }
-    await accountStub(c.env, accountId).payerChanged();
-    await dropLinkCache(c.env, dbaAccount);
-    await audit(c.env, accountId, actorOf(p), "dba.link", { dba_account: dbaAccount, replaced: previous?.dba_account ?? null });
-    return c.json({ linked: true, dba_account: dbaAccount });
-  });
-
-  app.delete("/v1/dba/link", async (c) => {
-    const p = await principal(c);
-    const accountId = requireAdmin(p);
-    const linked = await dbaLinkQueries.dbaAccountByAccountId(c.env.DB).bind(accountId).first<{ dba_account: string }>();
-    if (!linked) throw new ApiError("not_found", "no devicebasedauth.org account is linked");
-    // Paid by the identity leaving, while it still pays; then its money here goes back to it.
-    await stageSiteEvent(c.env, accountId, { type: "account.link_removed", id: `${linked.dba_account}${Date.now()}`, dbaAccount: linked.dba_account, data: {} });
-    await accountStub(c.env, accountId).payerChanged(true);
-    const row = await dbaLinkQueries.deleteReturning(c.env.DB).bind(accountId).first<{ dba_account: string }>();
-    if (!row) throw new ApiError("not_found", "no devicebasedauth.org account is linked");
-    await accountStub(c.env, accountId).payerChanged();
-    await dropLinkCache(c.env, row.dba_account);
-    await deleteDeviceEndpoints(c.env, accountId, null, "devicebasedauth.org account unlinked");
-    await dropAccountVoiceCredentials(c.env, accountId, "credential_revoked");
-    await revokeUnlinkedDbaAuthority(c.env, accountId, row.dba_account);
-    await audit(c.env, accountId, actorOf(p), "dba.unlink", { dba_account: row.dba_account });
-    return c.json({ linked: false });
   });
 }

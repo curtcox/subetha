@@ -23,9 +23,9 @@ import { createSiteAuth, type SiteAuth } from "./vendor/devicebasedauth/site.js"
 import type { App } from "./http.ts";
 
 
-/** OAuth scopes a client may ask DBA for on subetha's behalf: subetha's DBA actions, sign-in excluded. */
+/** OAuth scopes a client may ask DBA for on subetha's behalf: subetha's DBA actions, sign-in and device linking excluded. */
 // A function, not a constant: auth.ts, dba.ts and this module import each other.
-const connectorScopes = () => DBA_ACTIONS.map((a) => `${DBA_NAMESPACE}:${a}`);
+const connectorScopes = () => DBA_ACTIONS.filter((a) => a !== "account:link").map((a) => `${DBA_NAMESPACE}:${a}`);
 
 /** True when the request carries what looks like a DBA connector token (the verifier decides). */
 function hasConnectorToken(req: Request): boolean {

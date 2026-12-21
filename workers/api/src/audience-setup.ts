@@ -9,6 +9,7 @@ import type { Env } from "./types.ts";
 export const DBA_CATALOG: Record<string, string> = {
   "session": "Sign in to subetha.us.",
   "account:read": "Read balance, reservations, caps, account status and usage totals.",
+  "account:link": "Link this devicebasedauth.org account to a SubEtha account (new or via a one-time link code) from a terminal, with your gate approval each time.",
   "publish": "Publish messages to topics (resources: topic names or \"@handle/*\"), paid from your subetha balance.",
   "subscribe": "Receive messages from topics (resources: topic names or \"@handle/*\").",
   "notify": "Register Web Push endpoints owned by this device and subscribe them to topics (resources: topic names or patterns such as \"@me/pages_*\", as for subetha:subscribe; each topic must pass both). Deleted when the device's credential is revoked.",
@@ -19,6 +20,7 @@ export const DBA_CATALOG: Record<string, string> = {
 };
 
 const DBA_GATED_ACTIONS: Record<string, { require: true; fail_open: false }> = {
+  "account:link": { require: true, fail_open: false },
   "tokens:write": { require: true, fail_open: false },
 };
 

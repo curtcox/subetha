@@ -25,7 +25,7 @@ export async function sha256Base64url(text: string): Promise<string> {
   return base64urlEncode(hash);
 }
 
-const isDryRun = (c: C) => ["1", "true", "yes"].includes((c.req.header("x-dry-run") ?? c.req.query("dry_run") ?? "").toLowerCase());
+export const isDryRun = (c: C) => ["1", "true", "yes"].includes((c.req.header("x-dry-run") ?? c.req.query("dry_run") ?? "").toLowerCase());
 
 /** Maps an in-process MCP sub-request back to its outer /mcp Request (holding Authorization & DPoP). */
 const outerAuthRequests = new WeakMap<Request, Request>();
@@ -90,7 +90,18 @@ export async function authorizeDbaOnline(
   if (decided) await acct.settle(ref, unitPrice);
   else await acct.release(ref).catch(() => {});
   if (result.allow) return unitPrice;
-  const details = { cost_microdollars: decided ? unitPrice : 0 };
+  throwOnlineDenial(result, fullAction, topic, decided ? unitPrice : 0);
+}
+
+/** Maps a non-allowing result from DBA's `/api/v1/authorize` to an ApiError (401/403/503). */
+export function throwOnlineDenial(
+  result: { status: number; code?: string; message?: string; reasons?: unknown[]; gate_request?: unknown },
+  fullAction: string,
+  resource: string | undefined,
+  costMicros: number,
+): never {
+  const decided = result.status === 200 || result.status === 401 || result.status === 403;
+  const details = { cost_microdollars: costMicros };
   if (result.code === "gate_pending") {
     throw new ApiError("forbidden", "waiting for this grant's devicebasedauth.org gate to approve; retry with a fresh DPoP proof", { ...details, code: "gate_pending", gate_request: result.gate_request });
   }
@@ -100,7 +111,7 @@ export async function authorizeDbaOnline(
   if (result.status === 401) {
     throw new ApiError("unauthorized", result.message ?? "devicebasedauth.org refused the credential", { ...details, dba_code: result.code ?? null });
   }
-  throw new ApiError("forbidden", `devicebasedauth.org did not allow ${fullAction}${topic ? ` on ${topic}` : ""}`, { ...details, code: "dba_denied", dba_code: result.code ?? "forbidden", reasons: result.reasons ?? [] });
+  throw new ApiError("forbidden", `devicebasedauth.org did not allow ${fullAction}${resource ? ` on ${resource}` : ""}`, { ...details, code: "dba_denied", dba_code: result.code ?? "forbidden", reasons: result.reasons ?? [] });
 }
 
 /**

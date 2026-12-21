@@ -105,6 +105,11 @@ export function validateHandle(h: unknown): string {
   return h;
 }
 
+export async function handleAvailable(env: Env, handle: string): Promise<boolean> {
+  const row = await env.DB.prepare("SELECT 1 AS x FROM accounts WHERE handle = ?").bind(handle).first();
+  return !row;
+}
+
 export async function createAccount(env: Env, opts: { handle: string | null; clerkId: string | null; email?: string | null }): Promise<AccountRow> {
   const id = `acct_${ulid()}`;
   const row: AccountRow = { id, handle: opts.handle, clerk_id: opts.clerkId, email: opts.email ?? null, topups_12mo_micros: 0, daily_cap_micros: null, paused: 0, created_at: Date.now() };

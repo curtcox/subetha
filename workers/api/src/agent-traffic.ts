@@ -28,7 +28,7 @@ const SENSITIVE_ROUTES: ReadonlyArray<readonly [string, RegExp]> = Object.freeze
   // Approving a chat bridge makes it a device that decrypts the member's encrypted rooms (chat/bridges.ts).
   ["POST", /^\/v1\/chat\/bridge-requests\/[^/]+\/approve$/],
   ["POST", /^\/v1\/dba\/signin\/(start|finish)$/],
-  ["POST", /^\/v1\/dba\/link\/(start|finish)$/],
+  ["POST", /^\/v1\/dba\/link(\/(start|finish))?$/],
   ["POST", /^\/v1\/clerk\/link$/],
   ["POST", /^\/v1\/endpoints$/], ["POST", /^\/v1\/endpoints\/[^/]+\/verify$/], ["PATCH", /^\/v1\/endpoints\/[^/]+$/],
   ["POST", /^\/v1\/slack\/bindings$/],

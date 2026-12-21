@@ -87,7 +87,9 @@ attaches a fresh signing key through this machine's DBA device (enroll it first 
 so the CLI signs requests without storing a bearer token. Pass `--dba` or `--dba-profile NAME`
 (or set `SUBETHA_DBA=1` / `SUBETHA_DBA_PROFILE`) to authenticate directly as an enrolled DBA device
 via `dba headers`: `topics set`/`get`/`list`, `endpoints add`/`verify`/`update`/`delete`,
-`subscriptions add`/`update`/`delete`, and `token create --sealed` (which generates a P-256 key,
+`subscriptions add`/`update`/`delete`, `dba status`/`link`/`unlink` (link an existing account from a
+terminal via DBA OIDC polling or a one-time `--dba` `link_code`, or create and link a new account
+with `subetha dba link --dba --handle NAME`), and `token create --sealed` (which generates a P-256 key,
 sends `seal_to`, waits through `gate_pending` while the owner approves at DBA, unseals, and writes
 only the secret to stdout so it pipes cleanly into a secret store). `subetha pub --file PATH`
 uploads an attachment, and `subetha trace` / `subetha ack` inspect or acknowledge messages.

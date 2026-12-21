@@ -2502,6 +2502,57 @@ paths:
                   linked_at: { type: [integer, "null"], description: Unix milliseconds. }
                   issuer: { type: string, format: uri }
                   audience: { const: subetha.us }
+    post:
+      tags: [devices]
+      operationId: linkDbaDevice
+      summary: Link a devicebasedauth.org account from a terminal using a DBA device credential
+      description: >-
+        Links the caller's devicebasedauth.org account without opening the SubEtha console. Requires
+        a device-bound DBA credential (`Authorization: DBA …` + `DPoP: …`) holding
+        `subetha:account:link`. Always asks DBA online (`POST /api/v1/authorize`, bound to
+        `request.body_sha256`), where the catalog requires owner gate approval each time. Omit
+        `link_code` to create and link a new SubEtha account (optionally setting `handle`), or pass
+        a one-time `link_code` from `POST /v1/dba/link/start` (`mode: "device"`) to link an existing
+        SubEtha account. Refused to agent browsers.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                link_code: { type: string, description: Single-use link code from `POST /v1/dba/link/start` with `mode` `"device"`. Cannot be combined with `handle`. }
+                handle: { type: string, description: Optional handle for a newly created SubEtha account (when `link_code` is omitted). }
+      responses:
+        "200":
+          description: Linked to an existing SubEtha account (or already linked).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  linked: { const: true }
+                  created: { const: false }
+                  account_id: { type: string }
+                  handle: { type: [string, "null"] }
+                  dba_account: { type: string }
+        "201":
+          description: Created and linked a new SubEtha account.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  linked: { const: true }
+                  created: { const: true }
+                  account_id: { type: string }
+                  handle: { type: [string, "null"] }
+                  dba_account: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
     delete:
       tags: [devices]
       operationId: unlinkDba
@@ -2520,22 +2571,32 @@ paths:
       operationId: startDbaLink
       summary: Start linking a devicebasedauth.org account (admin)
       description: >-
-        Returns the devicebasedauth.org sign-in URL (OpenID Connect, authorization code with PKCE).
-        After sign-in it returns to `/auth/dba/callback`. Attempts last 10 minutes; at most 10 at
-        once per account.
+        Starts linking this SubEtha account to devicebasedauth.org. `mode` defaults to `"console"`
+        (returns an OIDC URL redirecting back to `/console/#dba-callback=1`). Use `mode: "terminal"`
+        for CLI/terminal linking without the console (returns `url` and `state`; `/auth/dba/callback`
+        captures the approval and displays a standalone page while the terminal polls
+        `POST /v1/dba/link/finish` with `{ state }`). Use `mode: "device"` to mint a single-use
+        `link_code` redeemed via `POST /v1/dba/link` by a DBA device holding `subetha:account:link`.
+        Attempts last 10 minutes; at most 10 at once per account.
       requestBody:
         content:
           application/json:
-            schema: { type: object }
+            schema:
+              type: object
+              properties:
+                mode: { type: string, enum: [console, terminal, device], default: console }
       responses:
         "200":
-          description: Sign-in URL.
+          description: Sign-in URL (console/terminal) or one-time device link code.
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   url: { type: string, format: uri }
+                  state: { type: string, description: Returned for `mode` `"terminal"` for polling `POST /v1/dba/link/finish`. }
+                  link_code: { type: string, description: Returned for `mode` `"device"` for redemption at `POST /v1/dba/link`. }
+                  mode: { type: string, enum: [terminal, device] }
                   expires_in: { type: integer }
         "429": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
@@ -2543,10 +2604,13 @@ paths:
     post:
       tags: [devices]
       operationId: finishDbaLink
-      summary: Finish linking with the callback's code and state (admin)
+      summary: Finish linking with the callback's code and state, or poll a terminal link (admin)
       description: >-
-        Single use. One devicebasedauth.org account links to at most one subetha account; linking
-        another replaces this account's previous link.
+        Single use once completed. For `mode: "console"`, pass `code` (or `error`) and `state`. For
+        `mode: "terminal"`, poll with `{ state }` alone: returns `202` `{ linked: false, pending: true }`
+        until the owner approves at devicebasedauth.org, then completes the link and returns `200`.
+        One devicebasedauth.org account links to at most one subetha account; linking another
+        replaces this account's previous link.
       requestBody:
         required: true
         content:
@@ -2568,6 +2632,17 @@ paths:
                 properties:
                   linked: { const: true }
                   dba_account: { type: string }
+        "202":
+          description: 'Waiting for owner approval at devicebasedauth.org (`mode: "terminal"`).'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  linked: { const: false }
+                  pending: { const: true }
+                  retry_after: { type: integer }
+                  expires_in: { type: integer }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }

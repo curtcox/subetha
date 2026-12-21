@@ -260,3 +260,60 @@ export async function tokenCommand(client: SubEtha, pos: string[], flags: Flags,
   }
   throw new Error("usage: subetha token create|list|revoke <id>");
 }
+
+export async function dbaCommand(
+  clients: { admin?: SubEtha; dba?: SubEtha },
+  pos: string[],
+  flags: Flags,
+  io: AlertCliIo,
+): Promise<number> {
+  const sub = pos.shift();
+  if (!sub || sub === "status") {
+    if (!clients.admin) throw new Error("subetha dba status needs an admin API token (run `subetha login <token>` or set SUBETHA_TOKEN)");
+    io.out(JSON.stringify(await clients.admin.dbaLink(), null, 2));
+    return 0;
+  }
+  if (sub === "unlink") {
+    if (!clients.admin) throw new Error("subetha dba unlink needs an admin API token");
+    await clients.admin.unlinkDba();
+    io.out("unlinked");
+    return 0;
+  }
+  if (sub === "link") {
+    const waitS = waitSeconds(flags);
+    const handle = typeof flags.handle === "string" ? flags.handle : undefined;
+    // Device-credential path: new account (no admin token) or existing account (admin token + --dba).
+    if (clients.dba) {
+      if (clients.admin) {
+        if (handle) throw new Error("--handle is only used when creating a new SubEtha account (without an admin token)");
+        const started = await clients.admin.startDbaLink({ mode: "device" });
+        const linked = await withGateWait(() => clients.dba!.linkDbaDevice({ link_code: started.link_code }), io, waitS);
+        io.out(flags.json ? JSON.stringify(linked) : `linked ${linked.dba_account} to ${linked.handle ? "@" + linked.handle : linked.account_id}`);
+        return 0;
+      }
+      const linked = await withGateWait(() => clients.dba!.linkDbaDevice(handle ? { handle } : {}), io, waitS);
+      io.out(flags.json ? JSON.stringify(linked) : `${linked.created ? "created and linked" : "linked"} ${linked.handle ? "@" + linked.handle : linked.account_id} (${linked.dba_account})`);
+      return 0;
+    }
+    // Terminal OIDC path: admin token without --dba (no SubEtha console login needed).
+    if (!clients.admin) throw new Error("subetha dba link needs an admin token (or --dba with the dba CLI installed)");
+    if (handle) throw new Error("--handle is only used with --dba when creating a new SubEtha account");
+    const started = await clients.admin.startDbaLink({ mode: "terminal" });
+    io.err(`open in your browser to approve linking at devicebasedauth.org:\n  ${started.url}`);
+    const sleep = io.sleep ?? defaultSleep;
+    const deadline = Date.now() + waitS * 1000;
+    for (;;) {
+      const res = await clients.admin.pollDbaLink(started.state);
+      if (res.linked) {
+        io.out(flags.json ? JSON.stringify(res) : `linked ${res.dba_account}`);
+        return 0;
+      }
+      if (waitS <= 0 || Date.now() >= deadline) {
+        throw new Error("timed out waiting for devicebasedauth.org approval");
+      }
+      const delay = io.gatePollMs ?? Math.max(1000, res.retry_after * 1000);
+      await sleep(Math.min(delay, Math.max(1, deadline - Date.now())));
+    }
+  }
+  throw new Error("usage: subetha dba status|link [--handle NAME] [--wait SECONDS]|unlink");
+}

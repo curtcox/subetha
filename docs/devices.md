@@ -25,9 +25,17 @@ Devices can also sign *messages* so receivers know who sent them: see
 
 ## Enrolling a device
 
-1. **Link DBA once.** In the console, **Devices → Link devicebasedauth.org** signs you in there
-   and links that account to this one (`POST /v1/dba/link/start`, then `/finish`). One DBA account
-   links to one SubEtha account.
+1. **Link DBA once.** One DBA account links to one SubEtha account. You can link either in the
+   console (**Devices → Link devicebasedauth.org**, `POST /v1/dba/link/start` then `/finish`) or
+   entirely from a terminal without opening the console:
+   - **Existing SubEtha account (browser approval at DBA):** run `subetha dba link` with your
+     SubEtha admin token (`POST /v1/dba/link/start` with `mode: "terminal"`), open the printed DBA
+     URL to approve, and the CLI polls `/v1/dba/link/finish` until linked.
+   - **From a DBA device (`subetha:account:link`):** enroll a device with `subetha:account:link`
+     (gated at DBA), then run `subetha dba link --dba --handle alice` to create and link a new
+     SubEtha account (`POST /v1/dba/link`), or `subetha dba link --dba` alongside an admin token to
+     link an existing account using a one-time `link_code` (`mode: "device"`). The owner approves
+     each link at DBA.
 2. **Enroll the device at DBA** for the audience `subetha.us`, with grants for
    `subetha:publish` and `subetha:subscribe`. Resources limit them to topics: a topic name
    (`@me/doorbell`), every topic of the account (`@me/*`), or a namespace (`@me/pages_*`); none

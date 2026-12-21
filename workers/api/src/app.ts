@@ -30,6 +30,7 @@ import { registerConnectorRoutes } from "./connector.ts";
 import { registerPaymentRoutes } from "./payments.ts";
 import { registerKeyRoutes } from "./keys.ts";
 import { registerDbaRoutes } from "./dba.ts";
+import { registerDbaLinkTerminalRoutes } from "./dba-link-terminal.ts";
 import { registerSiteEventRoutes } from "./site-event-producer.ts";
 import { registerLeakedKeyRoutes } from "./leaked-keys.ts";
 import { registerTransformRoutes } from "./transforms.ts";
@@ -146,9 +147,9 @@ app.use("*", async (c, next) => {
   if (isAssetRequest(c.req.method, path)) return next();
   // The dev bootstrap only exists locally behind its secret; test suites make many accounts at once.
   if (path === "/v1/dev/bootstrap" && c.env.ENVIRONMENT === "local") return next();
-  // devicebasedauth.org's link checks carry its own JWT, and Google Pub/Sub pushes Google's OIDC
-  // token, neither a credential for this site (dba.ts, ingest-google.ts).
-  if (path === "/v1/dba/link-status" || path.startsWith("/v1/ingest/google/")) {
+  // devicebasedauth.org's link checks carry its own JWT, Google Pub/Sub pushes Google's OIDC
+  // token, and POST /v1/dba/link verifies an unlinked DBA device credential directly (dba.ts, ingest-google.ts).
+  if (path === "/v1/dba/link-status" || (path === "/v1/dba/link" && c.req.method === "POST") || path.startsWith("/v1/ingest/google/")) {
     const { success } = c.env.RL_ANON ? await c.env.RL_ANON.limit({ key: `ip:${c.req.header("cf-connecting-ip") ?? "unknown"}` }) : { success: true };
     if (!success) throw new ApiError("rate_limited", "too many requests");
     return next();
@@ -255,6 +256,7 @@ registerIngestRoutes(app, principal);
 registerPaymentRoutes(app, principal);
 registerKeyRoutes(app, principal);
 registerDbaRoutes(app, principal);
+registerDbaLinkTerminalRoutes(app, principal);
 registerTransformRoutes(app, principal);
 registerAsMeRoutes(app, principal);
 registerGuardedVoiceRoutes(app, principal);
