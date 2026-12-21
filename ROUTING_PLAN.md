@@ -41,7 +41,7 @@ forwarding, so they are listed as next steps in §6.
 | Live match | `workers/api/src/durable/topic.ts` (`matches`, ~line 110) | same test |
 | Parsing | `workers/api/src/ntfy.ts` `parseFilter`; `subscription-routes.ts` `validateSubFilter` | parse and validate |
 | Spec | `spec/README.md` (subscribe parameters), `spec/openapi.yaml` `SubscriptionFilter`, `spec/tools.json` (MCP `poll` / `wait_for_message` arguments) | document the field |
-| SDKs | `sdk/js/src/client.ts` (`query`, subscribe options), `sdk/js/src/cli.ts` (`--tags-any`), `sdk/python/src/subetha/client.py` | pass it through |
+| SDKs | `sdk/js/src/client.ts` (`query`, subscribe options), `sdk/js/src/cli.ts` (`--tags-any`), `sdk/python/src/subetha/_receive.py` | pass it through |
 | Console | `apps/site/public/console/console.js` subscription form | an "any of these tags" input |
 | Docs | `docs/subscribing.md` filter table, `docs/transports.md` recipe step 2 | one row, one clause |
 
