@@ -9,6 +9,11 @@ the site up, so fix a broken deploy forward. Run `pnpm typecheck` and `pnpm test
 push. Use a branch or pull request only when the owner asks for one or a change needs their review
 first. Release tags (`v*`) are not covered: ask before pushing one.
 
+## Fix at the source
+
+When a fact (a limit, price, SQL query, type, escaper) turns up in two places, move it to its
+declared place and import it. Don't patch one copy.
+
 ## Work tracking
 
 Work is tracked in [TASKS.md](TASKS.md), a

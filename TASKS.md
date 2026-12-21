@@ -26,10 +26,11 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Escalation E2E in staging
     - [x] Staging escalation E2E runner script and tests ^escalation-e2e-harness who:claude done:2026-12-14
       Added scripts/escalation-e2e.mjs exercising dry-run + X-Deadline pruning, idempotent early-ack cancellation, unacknowledged exhaustion + dead-lettering, and X-Expires cancellation via self-contained topic-forwarding endpoints with automatic cleanup. Verified: sdk/js/test/escalation-e2e.test.ts (4/4) and tsc.
-    - [/] Run escalation E2E script against staging and record results ^escalation-e2e-staging who:curt,claude needs:ops after:escalation-e2e-harness
+    - [ ] Run escalation E2E script against staging and record results ^escalation-e2e-staging who:curt needs:ops after:escalation-e2e-harness,staging-money
       Reassigned with --force: Curt handed off this staging operations task in session and authorized using the configured staging token.
       This session has no SUBETHA_TOKEN, and the staging GitHub Environment has no SubEtha admin-token secret. The staging run still needs a funded admin token supplied through an approved secret location.
       Verified 2026-12-21: subetha-staging D1 has 0 accounts/dba_links and env.staging has no TALLY_ORIGIN or TALLY_KEY (paid work fails closed); needs staging tally (e.g. tally-preview) + funded admin SUBETHA_TOKEN, or running against production.
+      Curt chose staging tally on 2026-12-21. nightly.yml now runs the script on staging once SAMPLES_TOKEN is set (^staging-money); then record the run here.
   - [ ] Turn on subetha's site events in production (DBA joined accounts J7) ^site-events-live who:curt needs:secrets,ops #external
     node workers/api/scripts/generate-site-event-keys.mjs | gh secret set SITE_EVENT_KEYS --env production --repo curtcox/subetha; set DBA_EVENTS_KEY (DBA key, scope events:issue, subetha.us audience); deploy with a v* tag; DBA operator sets the subetha.us audience revocation_webhook; check https://subetha.us/.well-known/jwks.json has a key, then one consented event end to end. workers/api/docs/site-events.md
   - [x] Publish DBA domain proofs for SubEtha-operated hostnames through REST ^dba-domain-proof needs:ts,docs,tests who:claude done:2026-12-18
@@ -194,7 +195,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     ROUTING_PLAN.md R14-R18. Chain cap kept in the first topic's trace (chainLeft/chainClaim), dry-run forwards, hourly suppressed event. Verified: forwarding 12, dead-letter 14, full pnpm test (workers/api 670), typecheck.
   Every part built: filters, dead letters and forwarding (ROUTING_PLAN.md), and the §7 questions settled (^routing-questions).
 - [/] Docs and tools ^docs-tools
-  - [ ] `SAMPLES_TOKEN` for nightly samples against staging needs:secrets who:curt
+  - [ ] `SAMPLES_TOKEN` for nightly samples against staging needs:secrets who:curt after:staging-money
   - [x] Document existing routes missing from OpenAPI ^openapi-existing-routes needs:docs who:claude done:2026-12-14
     Found while validating tally-funded-sharing: current main fails sixteen OpenAPI coverage checks for existing operator-metering and chat routes. The funded-sharing diff adds no routes. Await owner authorization before fixing this discovered work.
     Documented the sixteen existing metering and chat operations with request fields, access requirements, status codes and response schemas. All 459 specification tests pass; no runtime routes were changed.
@@ -216,7 +217,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Load tests ^load-tests
     - [x] Load-test runner SLO gates, WS/JSON transports, chat mode, and unit tests ^load-tests-harness who:claude done:2026-12-14
       Enhanced scripts/loadtest.mjs with WebSocket + NDJSON transports, chat channel mode, delivery_pct reporting, and SLO pass/fail gates (--max-p95-ms, --max-delivery-p95-ms, --min-rps, --max-errors, --min-delivery-pct). Verified: loadtest.test.ts (2/2), tsc.
-    - [ ] Run load tests against staging and record baseline numbers ^load-tests-staging who:curt needs:ops
+    - [ ] Run load tests against staging and record baseline numbers ^load-tests-staging who:curt needs:ops after:staging-money
   - [ ] Abuse tuning ^abuse-tuning
     - [ ] Tune RL_AUTH/RL_ANON and CHAT_* abuse limits from staging/live telemetry ^abuse-tuning-ops who:curt needs:ops,decide
   - [ ] Legal review needs:legal who:curt
@@ -242,6 +243,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   Vendored docs kit v1.0.7 (apps/site/public/docs-kit); apps/site/docs-index.mjs builds the dba-docs/1 manifest (275 operations, 23 errors, 49 prices, 25 tools, 27 guides, 11 concepts) and a 6-shard search index, committed in apps/site/docs-index/ and written by build.mjs to public/docs/ with generated /docs/api/ and /docs/concepts/ pages; Worker serves them with ACAO *; operationIds for the 6 DBA routes; NAV gains books and review-log (build was failing). Verified: site tests 40/40, rate-limits 6/6, spec 465/465, site+api tsc, site build and --pages build
 - [x] Vanity topic names: purchase from SubEtha, resale between users, reserved names, deliberate ceiling exception ^vanity-names who:claude done:2026-12-15
   Built (NAMES_PLAN.md N1–N12): /v1/names, names.ts, migration 0037, SKUs topic_name*, spec §1.2.1, SDKs, console card. names.test.ts 9/9, relay 685/685, console e2e 10/10 in Chrome; Python tests left to CI. Resale is off in production until ^names-resale.
+- [ ] Give staging test money: register subetha with tally's preview and set TALLY_KEY and SAMPLES_TOKEN (infra/README.md, Staging money) ^staging-money who:curt needs:ops,secrets
+  Staging already points at tally-preview.devicebasedauth.org; without TALLY_KEY it fails closed. Unblocks ^escalation-e2e-staging, nightly samples and load tests.
 
 ## Open questions
 
@@ -396,7 +399,7 @@ its deviation from AGENTS.md in the same commit.
 
 From the review of 2026-12-20: facts kept in more than one place, and the checks that would have caught them.
 
-- [ ] Keep each fact in one declared place ^arch-dry
+- [x] Keep each fact in one declared place ^arch-dry done:2026-12-21
   - [x] Declare ledger ref kinds once, each with its SKU; derive usage.ts skuOf and app.ts inferSku from it ^ledger-ref-kinds who:claude needs:ts,tests done:2026-12-20
     usage.ts:44 and app.ts:482 (/v1/operator/metering) disagree and name SKUs missing from costs.yaml (deliver_other, verify_endpoint, test_delivery, device_rent_day, endpoint_rent_day); cron.ts:184 writes sku=rent; dlv: refs fall to unattributed. Refs are built as strings in topic.ts, email-inbound.ts, cron.ts, dba-rent.ts.
     Shared typed ref registry and SKU lookup for account usage and operator metering. Existing tagged delivery reserves and historical rent refs are covered. Mixed rent and untagged variable-transport refs use the report fallback. pnpm typecheck and pnpm test passed.
@@ -410,7 +413,8 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     Accounts and endpoint SQL now live in accounts.ts and endpoint-queries.ts. Call sites retain the same parameter bindings, result shapes and batches. All 92 distinct statements match the originals after whitespace normalization. Removed the D1 ownership baseline. Architecture gate, pnpm typecheck and pnpm test passed.
   - [x] Split workspace.ts and topic.ts along their existing workspace-*.ts and topic-*.ts parts ^split-big-durables who:claude needs:ts,tests done:2026-12-20
     Moved TopicDO search outbox and reindex code into topic-search.ts. Moved WorkspaceDO policy presentation and consent checks into workspace-policy.ts, and reminder scheduling and row views into workspace-attention.ts. RPC methods and storage formats are preserved. Reduced TopicDO by 55 lines and WorkspaceDO by 84 and lowered both caps. Architecture gate, pnpm typecheck and pnpm test passed, including 732 Worker tests.
-  - [ ] Add a fix-at-the-source rule to AGENTS.md: move a duplicated fact to its declared place instead of patching one copy ^agents-dry-rule who:curt needs:review
+  - [x] Add a fix-at-the-source rule to AGENTS.md: move a duplicated fact to its declared place instead of patching one copy ^agents-dry-rule who:curt needs:review done:2026-12-21
+    Curt approved the wording in session on 2026-12-21, so this is ticked with --force. AGENTS.md, Fix at the source
   - [x] Apply the UTF-8 message byte limit to inbound Slack and Telegram ^chat-hook-byte-limit who:claude needs:ts,tests after:message-limit-const done:2026-12-20
     Slack and Telegram use truncateUtf8 with MAX_MESSAGE_BYTES. Both inbound regression cases verify the exact published prefix at a multibyte boundary. Removed both exceptions from the protocol literal check. pnpm typecheck, pnpm test (733 Worker tests), and pnpm check:architecture passed.
   - [x] Share attachment deletion across topic, message, and account cleanup ^attachment-cleanup-owner who:claude needs:ts,tests done:2026-12-20
@@ -493,6 +497,7 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     Synced tally client-v0.1.2 (only meter.js changed); check-tally-client.mjs pins its hash; tally-meter-inflight.test.ts is a plain test that passes on 0.1.2 and fails on 0.1.1 (20M vs 35M). pnpm typecheck, check:architecture, pnpm test (759 Worker tests) pass.
   - [x] Split the console's console.js (1508 lines) into ES modules by area, and cover apps/site/public with the architecture gate ^split-console needs:js,tests who:claude done:2026-12-21
     console.js 1508 -> 129 lines (sign-in, refresh, deep links) plus 18 modules by tab (largest 228); shared state in state.js, one escaper (was 5 copies) in html.js. Console now covered by line, clone, escaper, unused-export and new no-cycles gates and by tsc against the SDK's types (tsconfig.console.json), each probed with a violation. New e2e/tests/console-tabs.spec.ts opens all nine tabs. pnpm check:architecture, typecheck, test (759 Worker tests) and 31 console E2E tests pass
+  Every part is done; pnpm check:architecture guards them
 - [x] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks who:claude done:2026-12-20
   - [x] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs done:2026-12-20
     Candidates: jscpd, dependency-cruiser, eslint-plugin-boundaries, knip, semgrep custom rules. The repo has no JS/TS linter yet; file-size-check.yml checks bytes, not lines. Record the choice and why in the task's note.
