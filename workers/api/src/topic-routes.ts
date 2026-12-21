@@ -1,0 +1,136 @@
+// HTTP routes for topics: listing and configuring them, traces, acks and redelivery.
+import { endpointQueries } from "./endpoint-queries.ts";
+import { parseChatTopic } from "@subetha/sdk/chat";
+import { isWorkspace } from "./chat/routes.ts";
+import { isTopic } from "@subetha/sdk/protocol";
+import { tierFor } from "@subetha/pricing";
+import { PRICES } from "./price-table.ts";
+import { accountTransportsOf, audit, autoCreateOwnerFor, getAccount, recordTopic, validatePolicy } from "./accounts.ts";
+import { actorOf, callerOf, requireAccount, requireAdmin, requireTopics, scopeAllows } from "./auth.ts";
+import { topicStub } from "./durable/topic.ts";
+import { ApiError, unwrap } from "./errors.ts";
+import type { TopicMeta, TopicPolicy } from "./types.ts";
+import { DEVICE_POLICY_FIELDS, requireDbaGrant } from "./dba.ts";
+import { deleteTopic } from "./topic-admin.ts";
+import { principal, type App, type C } from "./http.ts";
+
+/** A device's policy change: only DEVICE_POLICY_FIELDS, with every other field of the current policy kept. */
+function devicePolicy(asked: TopicPolicy, current: TopicPolicy | undefined): TopicPolicy {
+  const allowed = new Set<string>(DEVICE_POLICY_FIELDS);
+  const refused = Object.keys(asked).filter((k) => !allowed.has(k));
+  if (refused.length) throw new ApiError("forbidden", `a devicebasedauth.org device may set only ${DEVICE_POLICY_FIELDS.join(", ")} (not ${refused.join(", ")})`);
+  const kept = Object.fromEntries(Object.entries(current ?? {}).filter(([k]) => !allowed.has(k)));
+  return { ...kept, ...asked } as TopicPolicy;
+}
+
+/** A dead-letter topic (ROUTING_PLAN.md §3): another existing topic of the same owner, not a chat room. */
+async function checkDeadLetterTopic(c: C, owner: string, name: string, target: string) {
+  if (target === name) throw new ApiError("bad_request", "a topic can't be its own dead_letter topic");
+  const meta = await topicStub(c.env, target).getMeta();
+  if (!meta || meta.owner !== owner) throw new ApiError("bad_request", "dead_letter must be an existing topic of yours (create it first)");
+  if (meta.policy.chat) throw new ApiError("bad_request", "dead_letter can't be a chat topic");
+}
+
+/** Chat rooms are managed through /v1/chat (their policy carries the workspace's access rules). */
+async function refuseChatTopic(c: C, name: string, existing: TopicMeta | null) {
+  const room = parseChatTopic(name);
+  if (existing?.policy.chat || (room && (await isWorkspace(c.env, room.workspace)))) {
+    throw new ApiError("conflict", "this topic belongs to a chat workspace; manage it with /v1/chat");
+  }
+}
+
+export function registerTopicRoutes(app: App) {
+  app.get("/v1/topics", async (c) => {
+    const id = requireTopics(await principal(c));
+    const { results } = await endpointQueries.topicEndpointCounts(c.env.DB).bind(id).all();
+    return c.json({ topics: results.map((r) => ({ name: r.name, policy: JSON.parse(r.policy as string), endpoint_subscriptions: Number(r.endpoint_subscriptions ?? 0), created_at: r.created_at })) });
+  });
+
+  app.get("/v1/topics/:topic{.+}", async (c) => {
+    const p = await principal(c);
+    const name = c.req.param("topic");
+    // A scoped DBA subscriber may inspect its own topic's policy for safe app setup.
+    // It cannot enumerate topics, inspect another owner's policy or change any settings.
+    const id = p.kind === "device" && p.dba
+      ? (requireDbaGrant(p, "subscribe", name), requireAccount(p))
+      : requireTopics(p);
+    const stub = topicStub(c.env, name);
+    const meta = await stub.getMeta();
+    if (!meta || meta.owner !== id) throw new ApiError("not_found");
+    const subscribers = await stub.subscriberCounts();
+    return c.json({ ...meta, subscribers });
+  });
+
+  app.put("/v1/topics/:topic{.+}", async (c) => {
+    const p = await principal(c);
+    const name = c.req.param("topic");
+    // A DBA device with subetha:topics:setup on this topic may create it and set the fields in
+    // DEVICE_POLICY_FIELDS; the rest of an existing policy is kept. Other callers need topics or admin.
+    const device = p.kind === "device" && Boolean(p.dba);
+    const id = device ? (requireDbaGrant(p, "topics:setup", name), requireAccount(p)) : requireTopics(p);
+    if (!isTopic(name)) throw new ApiError("invalid_topic");
+    const body = (await c.req.json().catch(() => ({}))) as { policy?: unknown };
+    const asked = validatePolicy(body.policy ?? {});
+    const stub = topicStub(c.env, name);
+    const existing = await stub.getMeta();
+    if (existing && existing.owner !== id) throw new ApiError("forbidden", "topic belongs to another account");
+    const policy = device ? devicePolicy(asked, existing?.policy) : asked;
+    await refuseChatTopic(c, name, existing);
+    if (!existing && (await autoCreateOwnerFor(c.env, id, name)) !== id) throw new ApiError("forbidden", "you can only create topics in your own @handle namespace, secret t_ topics, or global names you own (GET /v1/names/{name})");
+    if (policy.dead_letter !== undefined) await checkDeadLetterTopic(c, id, name, policy.dead_letter);
+    const acct = await getAccount(c.env, id);
+    const meta: TopicMeta & { tier: string } = { name, owner: id, policy, created_at: existing?.created_at ?? Date.now(), tier: tierFor(PRICES, acct?.topups_12mo_micros ?? 0) };
+    await stub.configure(meta, accountTransportsOf(acct));
+    await recordTopic(c.env, meta);
+    await audit(c.env, id, actorOf(p), existing ? "topic.update" : "topic.create", { name, policy });
+    return c.json(meta, existing ? 200 : 201);
+  });
+
+  app.delete("/v1/topics/:topic{.+}", async (c) => {
+    const p = await principal(c);
+    const id = requireAdmin(p);
+    const name = c.req.param("topic");
+    if (!isTopic(name)) throw new ApiError("invalid_topic");
+    const stub = topicStub(c.env, name);
+    const existing = await stub.getMeta();
+    if (!existing || existing.owner !== id) throw new ApiError("not_found");
+    await refuseChatTopic(c, name, existing);
+    await deleteTopic(c.env, id, name, (w) => c.executionCtx.waitUntil(w));
+    await audit(c.env, id, actorOf(p), "topic.delete", { name });
+    return c.json({ deleted: true });
+  });
+
+  app.get("/v1/traces/:id", async (c) => {
+    const p = await principal(c);
+    requireAdmin(p);
+    const topic = c.req.query("topic");
+    if (!topic || !isTopic(topic)) throw new ApiError("bad_request", "?topic= is required");
+    const t = unwrap(await topicStub(c.env, topic).getTrace(c.req.param("id"), callerOf(p)));
+    if (!t) throw new ApiError("not_found");
+    return c.json(t);
+  });
+
+  app.post("/v1/ack", async (c) => {
+    const p = await principal(c);
+    const body = (await c.req.json()) as { topic?: string; id?: string; via?: string };
+    if (!body.topic || !isTopic(body.topic) || !body.id) throw new ApiError("bad_request", "topic and id are required");
+    if (p.kind === "token" && !scopeAllows(p.scopes, "subscribe", body.topic)) throw new ApiError("forbidden", "token lacks subscribe scope for this topic");
+    requireDbaGrant(p, "subscribe", body.topic);
+    const known = unwrap(await topicStub(c.env, body.topic).ackAs(body.id, String(body.via ?? "http").slice(0, 16), callerOf(p)));
+    if (!known) throw new ApiError("not_found", "no such message on this topic (unknown or expired)");
+    return c.json({ acked: true });
+  });
+
+  /** One new delivery of a stored message to one endpoint subscription (ROUTING_PLAN.md §3, dead-letter replay). */
+  app.post("/v1/redeliver", async (c) => {
+    const p = await principal(c);
+    requireAdmin(p);
+    const body = (await c.req.json().catch(() => ({}))) as { topic?: unknown; id?: unknown; subscription?: unknown };
+    if (typeof body.topic !== "string" || !isTopic(body.topic) || typeof body.id !== "string" || !body.id || typeof body.subscription !== "string" || !body.subscription) {
+      throw new ApiError("bad_request", "topic, id and subscription are required");
+    }
+    const r = unwrap(await topicStub(c.env, body.topic).redeliver(body.id.slice(0, 64), body.subscription.slice(0, 64), callerOf(p)));
+    c.header("X-Cost-Micros", String(r.cost_micros));
+    return c.json(r, 202);
+  });
+}

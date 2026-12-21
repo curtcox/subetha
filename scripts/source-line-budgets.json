@@ -4,7 +4,6 @@
   "sdk/js/src/chat/bridge.ts": 1062,
   "sdk/js/src/client.ts": 724,
   "sdk/python/src/subetha/client.py": 792,
-  "workers/api/src/app.ts": 1149,
   "workers/api/src/chat/routes.ts": 929,
   "workers/api/src/control.ts": 877,
   "workers/api/src/durable/account.ts": 663,

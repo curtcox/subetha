@@ -1,6 +1,6 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { isAssetRequest, isChatPage, isDocsIndexPath, isImmutableSdkPath } from "../src/app.ts";
+import { isAssetRequest, isChatPage, isDocsIndexPath, isImmutableSdkPath } from "../src/site-paths.ts";
 import { BASE } from "./helpers.ts";
 
 // The anonymous limiter is 60 requests a minute per IP (wrangler.jsonc). Each test uses its own
