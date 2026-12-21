@@ -12,8 +12,12 @@
 //
 // The timed phases (steady, burst) run up to ATTEMPTS times, and the test passes on the first
 // attempt that meets the targets. A shared CI runner sometimes stalls for a second, which wrecks
-// one attempt's p95; a real regression misses the targets on every attempt. Loss and ordering are
-// checked on every attempt, and every attempt's numbers are in the report.
+// one attempt's p95, and now and then stays slow for most of a minute; a real regression misses
+// the targets on every attempt. So an unmeasured warm-up comes first (setup leaves work behind:
+// fan-out, and an alarm on every new account 5 s on), and a steady retry waits for the workspace
+// to settle and then STEADY_BACKOFF_S, longer each time, to get past a slow spell rather than
+// land in it again. Loss and ordering are checked on every attempt, and every attempt's numbers
+// are in the report.
 //
 //   pnpm --filter @subetha/api test:scale -- chat-load
 //   CHAT_LOAD_MEMBERS=300 CHAT_LOAD_SUBSCRIBERS=200 pnpm --filter @subetha/api test:scale -- chat-load
@@ -32,7 +36,10 @@ const SUBSCRIBERS = Math.min(MEMBERS, Number(E.LOAD_SUBSCRIBERS ?? 50));
 const PER_MEMBER = Number(E.LOAD_MESSAGES ?? 10);
 const RATE = Number(E.LOAD_RATE ?? 25);
 const STEADY_S = 10;
-const ATTEMPTS = 3;
+const ATTEMPTS = 5;
+/** Seconds a steady attempt waits first: 100 in all, past the longest slow spell CI has shown (~40). */
+const STEADY_BACKOFF_S = [0, 10, 20, 30, 40];
+const WARMUP_S = 2;
 
 /** Targets (milliseconds; messages a second) — CHAT_PLAN.md Phase 9. */
 export const TARGETS = {
@@ -139,24 +146,38 @@ describe(`a busy channel: ${MEMBERS} members, ${SUBSCRIBERS} watching`, () => {
       for (const w of watchers) expect(w.order).toEqual(watchers[0]!.order);
     };
 
+    // An open loop at RATE a second for `seconds`: when each post went out and how long it took.
+    const openLoop = async (seconds: number) => {
+      const ids: string[] = [];
+      const publishMs: number[] = [];
+      const t0 = performance.now();
+      const inflight: Promise<void>[] = [];
+      for (let i = 0; i < RATE * seconds; i++) {
+        const due = t0 + (i * 1000) / RATE;
+        const wait = due - performance.now();
+        if (wait > 0) await sleep(wait);
+        inflight.push(post(members[i % MEMBERS]!, i).then(({ id, ms }) => { ids.push(id); publishMs.push(ms); }));
+      }
+      await Promise.all(inflight);
+      await drain();
+      return { ids, publishMs };
+    };
+
+    // ---- warm-up: unmeasured, so the first timed attempt doesn't pay for setup ----
+    await openLoop(WARMUP_S);
+    await settle("load", [...sent.keys()], mentioned);
+
     // ---- steady: an open loop at RATE a second ----
     const total = RATE * STEADY_S;
     type Latency = { publish_p50_ms: number; publish_p95_ms: number; delivery_p50_ms: number; delivery_p95_ms: number };
     const latencyKeys = ["publish_p50_ms", "publish_p95_ms", "delivery_p50_ms", "delivery_p95_ms"] as const;
     const steadyRuns: Latency[] = [];
     for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-      const steadyIds: string[] = [];
-      const publishMs: number[] = [];
-      const t0 = performance.now();
-      const inflight: Promise<void>[] = [];
-      for (let i = 0; i < total; i++) {
-        const due = t0 + (i * 1000) / RATE;
-        const wait = due - performance.now();
-        if (wait > 0) await sleep(wait);
-        inflight.push(post(members[i % MEMBERS]!, i).then(({ id, ms }) => { steadyIds.push(id); publishMs.push(ms); }));
+      if (attempt > 0) {
+        await settle("load", [...sent.keys()], mentioned);
+        await sleep(STEADY_BACKOFF_S[attempt]! * 1000);
       }
-      await Promise.all(inflight);
-      await drain();
+      const { ids: steadyIds, publishMs } = await openLoop(STEADY_S);
       const deliveryMs: number[] = [];
       for (const w of watchers) for (const id of steadyIds) deliveryMs.push(w.seen.get(id)! - sent.get(id)!);
       steadyRuns.push({
