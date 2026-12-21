@@ -471,7 +471,8 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     All 18 topic_transforms statements (6 files) moved verbatim into workers/api/src/transform-queries.ts; callers keep their binds; check-d1-owners.mjs enforces it (probe rejected). Verified: pnpm check:architecture, pnpm typecheck, pnpm test (756 Worker tests).
   - [x] Give the files D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-files needs:ts,tests who:claude done:2026-12-21
     All 21 files statements (6 files, incl. durable/topic-archive) moved into workers/api/src/file-queries.ts; the four IN (...) lists take a count and build the same placeholders; check-d1-owners.mjs enforces it. Verified: pnpm check:architecture, pnpm typecheck, pnpm test (756 Worker tests).
-  - [/] Give the chat_members D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-chat-members needs:ts,tests who:claude
+  - [x] Give the chat_members D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-chat-members needs:ts,tests who:claude done:2026-12-21
+    All 7 chat_members statements (6 files, incl. WorkspaceDO) moved verbatim into workers/api/src/chat-member-queries.ts; check-d1-owners.mjs enforces it. Verified: pnpm check:architecture, pnpm typecheck, pnpm test (756 Worker tests).
 - [x] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks who:claude done:2026-12-20
   - [x] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs done:2026-12-20
     Candidates: jscpd, dependency-cruiser, eslint-plugin-boundaries, knip, semgrep custom rules. The repo has no JS/TS linter yet; file-size-check.yml checks bytes, not lines. Record the choice and why in the task's note.

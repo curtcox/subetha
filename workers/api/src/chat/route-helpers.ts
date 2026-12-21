@@ -1,5 +1,6 @@
 // Helpers the chat REST route modules share (see routes.ts): route types, path parameters, the
 // caller's workspaces, and the per-request kit (metering, the workspace stub, publishing).
+import { chatMemberQueries } from "../chat-member-queries.ts";
 import { WORKSPACE_RE } from "@subetha/sdk/chat";
 import { ULID_RE, type Envelope } from "@subetha/sdk/protocol";
 import { chatMember, isConnector, requireAccount, scopeAllows } from "../auth.ts";
@@ -71,9 +72,7 @@ export interface MemberWorkspace { workspace: string; handle: string; role: stri
 
 /** The workspaces a member account is in (D1 index), by name. */
 export async function workspacesOf(env: Env, member: string): Promise<MemberWorkspace[]> {
-  const { results } = await env.DB.prepare(
-    "SELECT m.workspace, m.handle, m.role, m.joined_at FROM chat_members m JOIN chat_workspaces w ON w.handle = m.workspace WHERE m.account_id = ? ORDER BY m.workspace",
-  ).bind(member).all<MemberWorkspace>();
+  const { results } = await chatMemberQueries.membershipsForAccount(env.DB).bind(member).all<MemberWorkspace>();
   return results.map((r) => ({ workspace: r.workspace, handle: r.handle, role: r.role, joined_at: r.joined_at }));
 }
 
@@ -91,7 +90,7 @@ export async function memberWorkspaces(env: Env, p: Principal): Promise<MemberWo
       : [];
   const seen = new Set(workspaces.map((w) => w.workspace));
   for (const [w, member] of links) {
-    const r = await env.DB.prepare("SELECT workspace, handle, role, joined_at FROM chat_members WHERE workspace = ? AND account_id = ?").bind(w, member).first<MemberWorkspace>();
+    const r = await chatMemberQueries.membership(env.DB).bind(w, member).first<MemberWorkspace>();
     if (r) {
       if (seen.has(w)) {
         const idx = workspaces.findIndex((x) => x.workspace === w);

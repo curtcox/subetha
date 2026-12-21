@@ -6,6 +6,7 @@
 // The class keeps storage, the shared helpers and one line per RPC method; each method's work is
 // in durable/workspace/<section>.ts, a function taking the WorkspaceDO first. Pure helpers with no
 // storage of their own stay in durable/workspace-<section>.ts.
+import { chatMemberQueries } from "../chat-member-queries.ts";
 import { DurableObject } from "cloudflare:workers";
 import { JSON_KV_SCHEMA, JsonKv } from "./json-kv.ts";
 import { tierFor } from "@subetha/pricing";
@@ -193,7 +194,7 @@ export class WorkspaceDO extends DurableObject<Env> {
 
   async d1Member(m: MemberRecord) {
     const ws = this.info().workspace;
-    await this.env.DB.prepare("INSERT INTO chat_members (workspace, account_id, handle, role, joined_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(workspace, account_id) DO UPDATE SET handle = excluded.handle, role = excluded.role")
+    await chatMemberQueries.upsert(this.env.DB)
       .bind(ws, m.account, m.handle, m.role, m.joined_at).run();
   }
 

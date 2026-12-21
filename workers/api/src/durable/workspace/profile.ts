@@ -1,4 +1,5 @@
 // WorkspaceDO operations: the workspace record (create, read, update, destroy) and its custom emoji.
+import { chatMemberQueries } from "../../chat-member-queries.ts";
 import { semanticAvailable } from "../search-semantic.ts";
 import { searchStub } from "../search.ts";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
@@ -84,7 +85,7 @@ export async function destroy(wdo: WorkspaceDO, actor: string): Promise<RpcResul
     await deleteTopicAttachments(wdo.env, emojiTopic(info.workspace));
     await deleteTopicAttachments(wdo.env, uploadsTopic(info.workspace));
     await wdo.env.DB.batch([
-      wdo.env.DB.prepare("DELETE FROM chat_members WHERE workspace = ?").bind(info.workspace),
+      chatMemberQueries.deleteForWorkspace(wdo.env.DB).bind(info.workspace),
       wdo.env.DB.prepare("DELETE FROM chat_workspaces WHERE handle = ?").bind(info.workspace),
     ]);
     wdo.storage.transactionSync(() => {

@@ -1,5 +1,6 @@
 // Request authentication: device signatures, devicebasedauth.org credentials (dba.ts) and MCP
 // connector tokens (connector.ts), API tokens, Clerk session JWTs, anonymous (PLAN §9).
+import { chatMemberQueries } from "./chat-member-queries.ts";
 import { accountQueries } from "./accounts.ts";
 import { isTopic, isTopicPattern, TOPIC_WILDCARD_RE, topicPatternMatches, TRANSPORTS, type Transport } from "@subetha/sdk/protocol";
 import "./clerk.ts";
@@ -82,7 +83,7 @@ export async function invalidateToken(env: Env, id: string) {
 async function attachDeviceBots(p: Principal, env: Env): Promise<Principal> {
   if (p.kind !== "device" || isConnector(p)) return p;
   const botKey = `${p.accountId}:dev:${p.deviceId}`;
-  const { results } = await env.DB.prepare("SELECT workspace FROM chat_members WHERE account_id = ?").bind(botKey).all<{ workspace: string }>();
+  const { results } = await chatMemberQueries.workspacesForAccount(env.DB).bind(botKey).all<{ workspace: string }>();
   if (!results.length) return p;
   const botWorkspaces: Record<string, string> = {};
   for (const r of results) botWorkspaces[r.workspace] = botKey;

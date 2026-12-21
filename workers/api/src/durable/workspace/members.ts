@@ -1,4 +1,5 @@
 // WorkspaceDO operations: invitations (funded ones included), joining, and the member directory.
+import { chatMemberQueries } from "../../chat-member-queries.ts";
 import { MENTION_KEYWORDS, WORKSPACE_RE } from "@subetha/sdk/chat";
 import { ulid } from "@subetha/sdk/protocol";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
@@ -331,7 +332,7 @@ async function dropMember(wdo: WorkspaceDO, m: MemberRecord) {
       wdo.sql.exec("DELETE FROM chat_devices WHERE account = ?", m.account);
       for (const t of ["room_prefs", "read_cursors", "thread_follows", "notifications", "inboxes", "reminders", "scheduled", "saved_later", "consents"]) wdo.sql.exec(`DELETE FROM ${t} WHERE account = ?`, m.account);
     });
-    await wdo.env.DB.prepare("DELETE FROM chat_members WHERE workspace = ? AND account_id = ?").bind(wdo.info().workspace, m.account).run();
+    await chatMemberQueries.delete(wdo.env.DB).bind(wdo.info().workspace, m.account).run();
     // Their inbox, and the endpoints they routed it to, go with them.
     if (inbox) await profile.dropTopic(wdo, inbox.slice(inbox.indexOf("/") + 1));
     if (wdo.sql.exec("SELECT 1 FROM policy WHERE scope = ? AND state = 'allow'", WS_SCOPE).toArray().length) await wdo.syncRoomsFor(null);

@@ -1,5 +1,6 @@
 // Self-serve whole-account data export (GET /v1/export; PRINCIPLES.md §3.1.1, §10.4).
 // Always free (no metering), admin-only, and redacts all write-only secrets and password/token hashes.
+import { chatMemberQueries } from "./chat-member-queries.ts";
 import { fileQueries } from "./file-queries.ts";
 import { transformQueries } from "./transform-queries.ts";
 import { dbaLinkQueries } from "./dba-links.ts";
@@ -69,7 +70,7 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
       fileQueries.exportForAccount(db).bind(id).all<{ id: string; topic: string; name: string; type: string; size: number; message_id: string; expires: number; created_at: number }>(),
       db.prepare("SELECT payment_intent, amount_micros, refunded_micros, disputed, created_at FROM stripe_payments WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),
       db.prepare("SELECT handle, created_at FROM chat_workspaces WHERE owner_account_id = ? ORDER BY handle").bind(id).all<{ handle: string; created_at: number }>(),
-      db.prepare("SELECT workspace, handle, role, joined_at FROM chat_members WHERE account_id = ? ORDER BY workspace").bind(id).all(),
+      chatMemberQueries.exportForAccount(db).bind(id).all(),
       db.prepare("SELECT id, scope, query, title, created_at, last_read_at, revoked FROM personal_feeds WHERE account_id = ? ORDER BY created_at DESC").bind(id).all(),
       db.prepare("SELECT name, bought_at, paid_micros, ask_micros FROM topic_names WHERE owner_account_id = ? ORDER BY name").bind(id).all(),
       db.prepare("SELECT id, actor, action, detail, time FROM audit_log WHERE account_id = ? ORDER BY id DESC LIMIT 5000").bind(id).all<{ id: number; actor: string; action: string; detail: string | null; time: number }>(),
