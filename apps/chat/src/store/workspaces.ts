@@ -23,7 +23,7 @@ export async function openWorkspace(ws: string) {
   void loadCommands();
 }
 
-export async function loadCommands() {
+async function loadCommands() {
   const w = workspace.value;
   if (!w) return;
   try {
@@ -75,13 +75,4 @@ export async function addCustomEmoji(name: string, bytes: Uint8Array, type: stri
     say(`Added :${name.replace(/^:|:$/g, "")}:`);
     return true;
   } catch (e) { fail(e); return false; }
-}
-
-export async function removeCustomEmoji(name: string) {
-  const w = workspace.value;
-  if (!w) return;
-  try {
-    await api().removeEmoji(w.ws, name);
-    await reloadEmoji();
-  } catch (e) { fail(e); }
 }

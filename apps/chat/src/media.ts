@@ -4,9 +4,9 @@
 // decode is still uploaded, just without media hints.
 
 /** The relay's upload limit (workers/api/src/chat/media.ts MAX_UPLOAD_BYTES). */
-export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
-export const MAX_EMOJI_BYTES = 256 * 1024;
-export const MAX_EMOJI_SIDE = 128;
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+const MAX_EMOJI_BYTES = 256 * 1024;
+const MAX_EMOJI_SIDE = 128;
 
 export interface MediaInfo { width?: number; height?: number; duration?: number; poster?: Blob }
 
@@ -81,7 +81,7 @@ async function playerInfo(file: Blob, video: boolean): Promise<MediaInfo> {
 }
 
 /** What the browser can tell about a file before it's uploaded (nothing, if it can't decode it). */
-export async function probe(file: Blob): Promise<MediaInfo> {
+async function probe(file: Blob): Promise<MediaInfo> {
   try {
     const kind = kindOf(file.type);
     if (kind === "image") return (await withTimeout(imageInfo(file), 5000)) ?? {};

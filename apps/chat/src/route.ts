@@ -58,7 +58,7 @@ export function parseRoute(pathname: string, search = ""): Route {
   return withSearch(route, searchOf(params, false));
 }
 
-export const roomSegment = (room: ChatRoom) => ("channel" in room ? room.channel : `~${room.dm}`);
+const roomSegment = (room: ChatRoom) => ("channel" in room ? room.channel : `~${room.dm}`);
 export const roomKey = (ws: string, room: ChatRoom) => `${ws}/${roomSegment(room)}`;
 export const sameRoom = (a: ChatRoom, b: ChatRoom) => roomSegment(a) === roomSegment(b);
 

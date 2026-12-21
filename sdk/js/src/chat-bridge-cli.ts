@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { ChatBridge, createChatBridgeState, DEFAULT_REDIRECT_HOSTS, rotateConnectCode, serveChatBridgeStdio, updateBridgeState, type ChatBridgeHosting, type ChatBridgeState, type ChatBridgeStore } from "./chat/bridge.ts";
 
-export const BRIDGE_HELP = `subetha chat bridge — an MCP endpoint that reads and posts in end-to-end encrypted rooms for an
+const BRIDGE_HELP = `subetha chat bridge — an MCP endpoint that reads and posts in end-to-end encrypted rooms for an
 AI client linked to an existing member (ChatGPT as @dot, say). The bridge holds a chat device key
 of its own; the relay sees only ciphertext. The bridge and the AI client that calls it see plaintext.
 
@@ -109,7 +109,7 @@ export function fileBridgeStore(path: string): ChatBridgeStore {
 }
 
 /** What `init --cloudflare` and `cloudflare` print: how to deploy the bridge Worker (workers/chat-bridge). */
-export function cloudflareSteps(s: Pick<ChatBridgeState, "relay" | "workspace" | "handle" | "endpoint" | "name">, statePath: string): string {
+function cloudflareSteps(s: Pick<ChatBridgeState, "relay" | "workspace" | "handle" | "endpoint" | "name">, statePath: string): string {
   const host = new URL(s.endpoint!).hostname;
   const worker = host.endsWith(".workers.dev") ? host.split(".")[0]! : "<worker-name>";
   const q = (x: string) => `'${x.replace(/'/g, `'\\''`)}'`;
@@ -124,7 +124,7 @@ The device key stays in your Cloudflare account's Worker secrets and in ${stateP
 }
 
 /** node:http → the bridge's fetch-style handler. Logs method, path and status only (never bodies). */
-export function bridgeServer(bridge: ChatBridge, log: (s: string) => void): Server {
+function bridgeServer(bridge: ChatBridge, log: (s: string) => void): Server {
   return createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const started = Date.now();
     try {

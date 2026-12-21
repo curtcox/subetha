@@ -48,9 +48,9 @@ export const LEGAL = [
 ];
 
 // ---------------------------------------------------------------- markdown expansion
-export const LANG = { ".sh": "bash", ".ts": "ts", ".js": "js", ".mjs": "js", ".py": "python", ".json": "json", ".html": "html", ".rs": "rust", ".toml": "toml", ".yaml": "yaml", ".yml": "yaml", ".md": "markdown" };
+const LANG = { ".sh": "bash", ".ts": "ts", ".js": "js", ".mjs": "js", ".py": "python", ".json": "json", ".html": "html", ".rs": "rust", ".toml": "toml", ".yaml": "yaml", ".yml": "yaml", ".md": "markdown" };
 
-export function region(text, name, file) {
+function region(text, name, file) {
   const lines = text.split("\n");
   const start = lines.findIndex((l) => new RegExp(`#region ${name}\\b`).test(l));
   const end = lines.findIndex((l, i) => i > start && /#endregion\b/.test(l));
@@ -60,7 +60,7 @@ export function region(text, name, file) {
   return body.map((l) => l.slice(indent)).join("\n");
 }
 
-export function errorsTable() {
+function errorsTable() {
   const errors = JSON.parse(readFileSync(join(repo, "spec/errors.json"), "utf8"));
   return ["| Code | HTTP | Meaning |", "|---|---:|---|", ...Object.entries(errors).map(([code, e]) => `| \`${code}\` | ${e.http} | ${e.description} |`)].join("\n");
 }
@@ -85,7 +85,7 @@ export function expand(md, from) {
 }
 
 // ---------------------------------------------------------------- rendering
-export const slugify = (s) => s.toLowerCase().replace(/<[^>]+>/g, "").replace(/&\w+;/g, "").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-");
+const slugify = (s) => s.toLowerCase().replace(/<[^>]+>/g, "").replace(/&\w+;/g, "").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-");
 export const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 /** A Marked instance with numbered heading ids and titled code blocks linking to the repo. */

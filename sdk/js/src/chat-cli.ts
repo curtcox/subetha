@@ -7,7 +7,7 @@ import { attentionCommands } from "./chat-cli-attention.ts";
 import { slashCommands } from "./chat-cli-slash.ts";
 import { adminCommands } from "./chat-cli-admin.ts";
 
-export const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and messages
+const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and messages
 
   ROOM is WORKSPACE/CHANNEL (acme/general, @acme/#general) or WORKSPACE/dm:ID.
 

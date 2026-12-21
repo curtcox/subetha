@@ -35,7 +35,7 @@ export interface SubEthaCore {
 import type { DeviceSigner, Envelope, KeyUnwrapper, KeyWrapper, WrappedKey } from "@subetha/sdk";
 
 /** The name the ubrn-generated package is published under. */
-export const CORE_PACKAGE = "@subetha/react-native-core";
+const CORE_PACKAGE = "@subetha/react-native-core";
 
 /**
  * The native core from `load` (which should require or import CORE_PACKAGE), or null if it is

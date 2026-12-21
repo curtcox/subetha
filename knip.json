@@ -1,10 +1,56 @@
 {
   "$schema": "https://unpkg.com/knip@6.57.0/schema.json",
   "include": ["exports", "duplicates"],
+  "ignoreWorkspaces": [".", "e2e", "docs/samples", "spec"],
   "workspaces": {
     "workers/api": {
       "entry": ["test/setup.ts", "test/**/*.test.ts", "test-scale/**/*.scale.ts", "scripts/*.mjs"],
       "project": ["src/**/*.ts", "!src/vendor/**"],
+      "vitest": false
+    },
+    "workers/chat-bridge": {
+      "entry": ["test/**/*.test.ts"],
+      "project": ["src/**/*.ts"],
+      "vitest": false
+    },
+    "apps/chat": {
+      "entry": ["src/main.tsx", "test/**/*.test.{ts,tsx}"],
+      "project": ["src/**/*.{ts,tsx}"],
+      "vitest": false
+    },
+    "apps/site": {
+      "entry": ["docs-index.mjs", "test/**/*.test.{ts,mjs}"],
+      "project": ["src/**/*.ts", "docs-lib.mjs"],
+      "vitest": false
+    },
+    "pricing": {
+      "entry": ["test/**/*.test.ts"],
+      "project": ["src/**/*.ts"],
+      "vitest": false
+    },
+    "sdk/js": {
+      "entry": ["src/node-cli.ts", "src/web.ts", "src/edge/browser.ts", "test/**/*.test.ts", "scripts/*.mjs"],
+      "project": ["src/**/*.ts"],
+      "vitest": false
+    },
+    "sdk/react-native": {
+      "entry": ["test/**/*.test.ts"],
+      "project": ["src/**/*.ts"],
+      "vitest": false
+    },
+    "editors/chat-lsp": {
+      "entry": ["test/**/*.test.ts", "scripts/*.mjs"],
+      "project": ["src/**/*.ts"],
+      "vitest": false
+    },
+    "editors/vscode": {
+      "entry": ["src/extension.ts", "test/**/*.test.ts", "scripts/*.mjs"],
+      "project": ["src/**/*.ts"],
+      "vitest": false
+    },
+    "gateways/apns-relay": {
+      "entry": ["test/**/*.test.ts"],
+      "project": ["src/**/*.ts"],
       "vitest": false
     }
   }

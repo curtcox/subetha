@@ -452,7 +452,8 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     Consolidated all Worker tokens queries into workers/api/src/token-queries.ts and enforced tokens ownership in scripts/check-d1-owners.mjs. Verified: pnpm check:architecture, pnpm typecheck, pnpm test (741 Worker tests).
   - [x] Deduplicate the two non-Worker TS clones and extend check:clones (jscpd) across all TS/TSX workspaces ^clones-all-workspaces needs:ts,tests who:claude done:2026-12-21
     Shared tokenizeSearchQuery from @subetha/sdk/chat with apps/chat/src/search-filters.ts, extracted pricing/src/invoice-io.ts for books-cli and reconcile-cli, and extended scripts/check-source-clones.mjs to scan all 10 TS/TSX workspace src/ trees (313 files, 0 clones). Verified: pnpm check:architecture, pnpm typecheck, pnpm test.
-  - [/] Clear unused exports across the remaining TS workspaces and extend check:exports (Knip) beyond @subetha/api ^knip-all-workspaces needs:ts who:claude
+  - [x] Clear unused exports across the remaining TS workspaces and extend check:exports (Knip) beyond @subetha/api ^knip-all-workspaces needs:ts who:claude done:2026-12-21
+    Un-exported 28 module-internal symbols, removed two dead functions (apps/chat reactionCode and removeCustomEmoji), and extended knip.json and check:exports across all 10 TS workspaces with zero issues and zero suppressions. Verified: pnpm check:architecture, pnpm typecheck, pnpm test.
 - [x] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks who:claude done:2026-12-20
   - [x] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs done:2026-12-20
     Candidates: jscpd, dependency-cruiser, eslint-plugin-boundaries, knip, semgrep custom rules. The repo has no JS/TS linter yet; file-size-check.yml checks bytes, not lines. Record the choice and why in the task's note.

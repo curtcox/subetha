@@ -10,7 +10,7 @@ import { api, fail, load, room, store, thread, workspace } from "./state.ts";
 // This browser profile is a chat device: an Ed25519 key kept in localStorage, registered with each
 // workspace whose encrypted rooms it opens. Members' clients seal each room's key to it.
 
-export const DEVICE_KEY = "subetha.chatDevice";
+const DEVICE_KEY = "subetha.chatDevice";
 const VERIFIED_DEVICES_KEY = "subetha.chat.verifiedDevices";
 const KEY_LOG_HEAD_PREFIX = "subetha.chat.keyLogHead.";
 /** A message shown decrypted (it came encrypted), or one this device holds no key for. */

@@ -13,9 +13,9 @@ export const PRICES = pricesJson as unknown as PriceTable;
 
 /** Mirrors workers/api/src/durable/topic.ts. */
 export const DEFAULT_RETENTION_S = 12 * 3600;
-export const MAX_RETENTION_S = 30 * 86400;
+const MAX_RETENTION_S = 30 * 86400;
 /** Billing month used by the calculator (rent accrues per day). */
-export const DAYS_PER_MONTH = 30;
+const DAYS_PER_MONTH = 30;
 
 /** Relay transports that have a delivery price (edge transports are free and never reach the relay). */
 export const RELAY_TRANSPORTS = TRANSPORTS.filter((t) => skuForTransport(PRICES, t) !== null) as Transport[];
@@ -131,7 +131,7 @@ export function calculate(input: CalcInput, prices: PriceTable = PRICES): CalcRe
 
 /** tally's limits on one payment (tally src/config.js): $5 to $1,000. */
 export const TALLY_TOPUP_MIN_MICROS = 5_000_000;
-export const TALLY_TOPUP_MAX_MICROS = 1_000_000_000;
+const TALLY_TOPUP_MAX_MICROS = 1_000_000_000;
 
 /**
  * tally's card-processing line for adding `creditCents` (tally DECISIONS T3): card cost added on

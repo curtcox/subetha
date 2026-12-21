@@ -48,7 +48,7 @@ function consequences(from: Plan, to: Plan, ws: string): { text: string; section
 }
 
 /** Key verification (safety numbers) and hash-chained key transparency log for encrypted rooms. */
-export function KeyVerificationSection({ verification, busy, verifiedSet, onToggle, onReload }: {
+function KeyVerificationSection({ verification, busy, verifiedSet, onToggle, onReload }: {
   verification: S.RoomVerification | null;
   busy: boolean;
   verifiedSet: ReadonlySet<string>;

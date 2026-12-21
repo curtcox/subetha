@@ -128,7 +128,7 @@ export function dismissEphemeral(key: string) {
 }
 
 /** Runs a slash command in the open room (or thread). Returns false if the relay refused it. */
-export async function runCommand(line: string, threadId?: string): Promise<boolean> {
+async function runCommand(line: string, threadId?: string): Promise<boolean> {
   const r = room.value;
   if (!r) return false;
   const where = { ws: r.ws, room: roomName(r.room), ...(threadId ? { thread: threadId } : {}) };

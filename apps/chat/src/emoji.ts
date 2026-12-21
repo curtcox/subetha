@@ -12,7 +12,7 @@ export type CustomEmoji = ReadonlyMap<string, string>;
 export const QUICK_REACTIONS = [":+1:", ":heart:", ":joy:", ":tada:", ":eyes:", ":rocket:"];
 
 export type SkinTone = 0 | 1 | 2 | 3 | 4 | 5;
-export const SKIN_TONE_MODIFIERS: Record<SkinTone, string> = {
+const SKIN_TONE_MODIFIERS: Record<SkinTone, string> = {
   0: "",
   1: "\u{1F3FB}",
   2: "\u{1F3FC}",
@@ -30,7 +30,7 @@ export const SKIN_TONE_LABELS: Record<SkinTone, string> = {
 };
 
 export type EmojiStyle = "native" | "twemoji";
-export const TWEMOJI_BASE = "https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/svg";
+const TWEMOJI_BASE = "https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/svg";
 
 const TONE_KEY = "subetha.chat.skinTone";
 const STYLE_KEY = "subetha.chat.emojiStyle";
@@ -145,9 +145,4 @@ export function searchEmoji(q: string, custom: CustomEmoji = new Map(), limit = 
     .map(([name, url]) => ({ name, url }));
   const sys = searchSystemEmoji(query, limit).map((e) => withSkinTone({ name: e.name, emoji: e.emoji }, tone));
   return [...mine, ...sys].slice(0, limit);
-}
-
-/** The shortcode to send for a system emoji picked by its Unicode form (reactions use shortcodes). */
-export function reactionCode(choice: EmojiChoice): string {
-  return `:${choice.name}:`;
 }

@@ -16,7 +16,7 @@
     "check:tally-client": "node scripts/check-tally-client.mjs",
     "check:architecture": "node scripts/check-architecture.mjs",
     "check:clones": "node scripts/check-source-clones.mjs",
-    "check:exports": "knip --workspace @subetha/api --suppressions-location scripts/worker-export-suppressions.json --check-suppressions"
+    "check:exports": "knip --suppressions-location scripts/worker-export-suppressions.json --check-suppressions"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

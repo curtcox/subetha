@@ -85,7 +85,7 @@ function detectLocale(): string {
   return "en";
 }
 
-export const locale = signal<string>(detectLocale());
+const locale = signal<string>(detectLocale());
 
 /** Registers translations for a BCP-47 language tag (e.g. `"es"`, `"fr-CA"`). */
 export function registerLocale(tag: string, strings: StringCatalog): void {

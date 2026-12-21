@@ -159,11 +159,11 @@ export function applyFormat(text: string, from: number, to: number, kind: Format
 }
 
 const DRAFT_PREFIX = "subetha.chat.draft:";
-export function loadDraft(key: string | undefined): string {
+function loadDraft(key: string | undefined): string {
   if (!key) return "";
   try { return localStorage.getItem(DRAFT_PREFIX + key) ?? ""; } catch { return ""; }
 }
-export function saveDraft(key: string | undefined, text: string): void {
+function saveDraft(key: string | undefined, text: string): void {
   if (!key) return;
   try {
     if (text.trim()) localStorage.setItem(DRAFT_PREFIX + key, text);

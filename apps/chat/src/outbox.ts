@@ -17,7 +17,7 @@ export interface OutboxItem {
   lastError?: string;
 }
 
-export const OUTBOX_KEY = "subetha.chat.outbox";
+const OUTBOX_KEY = "subetha.chat.outbox";
 const MAX_OUTBOX = 100;
 
 export function loadOutbox(storage: Pick<Storage, "getItem"> | null = typeof localStorage === "undefined" ? null : localStorage): OutboxItem[] {

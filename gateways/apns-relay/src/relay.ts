@@ -16,7 +16,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 
 export const DEFAULT_UPSTREAM = "https://api.push.apple.com";
 export const DEFAULT_SANDBOX_UPSTREAM = "https://api.sandbox.push.apple.com";
-export const MAX_BODY = 5 * 1024; // APNs payloads are at most 4 KB
+const MAX_BODY = 5 * 1024; // APNs payloads are at most 4 KB
 const DEVICE_PATH = /^(\/sandbox)?\/3\/device\/([0-9a-fA-F]{32,200})$/;
 const FORWARD = ["authorization", "apns-topic", "apns-push-type", "apns-priority", "apns-expiration", "apns-collapse-id", "apns-id", "content-type"];
 
