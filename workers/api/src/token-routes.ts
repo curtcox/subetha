@@ -13,7 +13,7 @@ import { authorizeDbaOnline, parseRawJson, sha256Base64url } from "./dba-online.
 import { parseCidr } from "./ip.ts";
 import { topicStub } from "./durable/topic.ts";
 import { dbaDevicePrincipal, type DbaDevicePrincipal } from "./notify.ts";
-import { checkSealingKey, sealTo, type SealingPublicJwk } from "./sealed.ts";
+import { checkSealingKey, sealTo, type SealingPublicJwk } from "@subetha/sdk/protocol";
 import { topicQueries } from "./topic-queries.ts";
 import { tokenQueries } from "./token-queries.ts";
 import { ApiError } from "./errors.ts";

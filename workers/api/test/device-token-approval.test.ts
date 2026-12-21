@@ -11,7 +11,7 @@ import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { app } from "../src/app.ts";
 import { sha256Base64url } from "../src/dba-online.ts";
-import { generateSealingKey, openSealed } from "../src/sealed.ts";
+import { generateSealingKey, openSealed } from "@subetha/sdk/protocol";
 import type { Env } from "../src/types.ts";
 import { DBA_ISSUER, dbaDevice, linkDba, type DbaDevice } from "./dba.ts";
 import { auth, BASE, bootstrap } from "./helpers.ts";

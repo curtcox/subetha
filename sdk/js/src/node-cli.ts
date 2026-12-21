@@ -21,9 +21,10 @@ const code = await main(argv, {
   err: (s) => process.stderr.write(s + "\n"),
   env: process.env,
   hostname: hostname(),
-  // `dba headers METHOD URL` prints "Name: value" lines (devicebasedauth.org CLI).
-  dbaHeaders: (method, url) => new Promise((resolve, reject) => {
-    execFile(process.env.DBA_CLI ?? "dba", ["headers", method, url], (error, stdout, stderr) => {
+  // `dba [--profile NAME] headers METHOD URL` prints "Name: value" lines (devicebasedauth.org CLI).
+  dbaHeaders: (method, url, profile) => new Promise((resolve, reject) => {
+    const args = [...(profile ? ["--profile", profile] : []), "headers", method, url];
+    execFile(process.env.DBA_CLI ?? "dba", args, (error, stdout, stderr) => {
       if (error) return reject(new Error((error as NodeJS.ErrnoException).code === "ENOENT" ? "the dba CLI is not installed (https://devicebasedauth.org)" : `dba headers failed: ${stderr.trim() || error.message}`));
       const headers: Record<string, string> = {};
       for (const line of stdout.split("\n")) { const i = line.indexOf(": "); if (i > 0) headers[line.slice(0, i)] = line.slice(i + 2).trim(); }

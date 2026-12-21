@@ -2,7 +2,7 @@
 // A256GCM, RFC 7518 §4.6). Wire-compatible with devicebasedauth.org's packages/cli/sealed.js so
 // any JOSE library or the `dba` CLI can open it while nothing in between (logs, MCP transcripts,
 // proxies) ever sees the plaintext secret.
-import { base64urlDecode, base64urlEncode, utf8 } from "@subetha/sdk/protocol";
+import { base64urlDecode, base64urlEncode, utf8 } from "./encoding.ts";
 
 const HEADER = { alg: "ECDH-ES", enc: "A256GCM" } as const;
 const CURVE = { name: "ECDH", namedCurve: "P-256" } as const;
@@ -64,7 +64,7 @@ export async function sealTo(jwk: SealingPublicJwk, text: string): Promise<strin
   return [header, "", base64urlEncode(iv), base64urlEncode(sealed.slice(0, -16)), base64urlEncode(sealed.slice(-16))].join(".");
 }
 
-/** Generates a one-time P-256 key pair for sealing (used by tests and CLI helpers). */
+/** Generates a one-time P-256 key pair for sealing a token secret (`{ publicJwk, privateJwk }`). */
 export async function generateSealingKey(): Promise<{ publicJwk: SealingPublicJwk; privateJwk: JsonWebKey }> {
   const pair = (await crypto.subtle.generateKey(CURVE, true, ["deriveBits"])) as CryptoKeyPair;
   const privateJwk = (await crypto.subtle.exportKey("jwk", pair.privateKey)) as JsonWebKey;

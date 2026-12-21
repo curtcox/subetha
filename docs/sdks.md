@@ -49,7 +49,8 @@ are `SubEthaError` with `code`, `status`, and the JSON `body`.
 
 The protocol layer (`@subetha/sdk/protocol`) has canonical JSON, ULIDs, the topic grammar, device
 keys, Ed25519 signatures, XChaCha20-Poly1305 encryption, wrapped topic keys (`wrapTopicKey`,
-`unwrapTopicKey`), and the `Deduper`. `subscribeWebPush()` registers a browser for [Web Push](transports.md#web-push).
+`unwrapTopicKey`), compact JWE token sealing (`generateSealingKey`, `sealTo`, `openSealed` — used
+with `createToken({ seal_to })`), and the `Deduper`. `subscribeWebPush()` registers a browser for [Web Push](transports.md#web-push).
 
 ## Web components
 
@@ -83,8 +84,13 @@ The unversioned `https://subetha.us/sdk.js` remains available for quick demos.
 `SUBETHA_TOKEN` and `SUBETHA_URL` override the saved login. `subetha login` with no token
 attaches a fresh signing key through this machine's DBA device (enroll it first with
 `dba enroll --aud subetha.us --action subetha:publish --action subetha:subscribe`) and saves it,
-so the CLI signs requests without storing a bearer token. `subetha pub --file PATH` uploads an
-attachment, and `subetha trace` / `subetha ack` inspect or acknowledge messages.
+so the CLI signs requests without storing a bearer token. Pass `--dba` or `--dba-profile NAME`
+(or set `SUBETHA_DBA=1` / `SUBETHA_DBA_PROFILE`) to authenticate directly as an enrolled DBA device
+via `dba headers`: `topics set`/`get`/`list`, `endpoints add`/`verify`/`update`/`delete`,
+`subscriptions add`/`update`/`delete`, and `token create --sealed` (which generates a P-256 key,
+sends `seal_to`, waits through `gate_pending` while the owner approves at DBA, unseals, and writes
+only the secret to stdout so it pipes cleanly into a secret store). `subetha pub --file PATH`
+uploads an attachment, and `subetha trace` / `subetha ack` inspect or acknowledge messages.
 `subetha chat …` runs [SubEtha Chat](chat.md) workspaces (`subetha chat help`), and `ChatClient`
 from `@subetha/sdk/chat` does the same from code.
 

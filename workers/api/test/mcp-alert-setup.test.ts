@@ -4,7 +4,7 @@
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { app } from "../src/app.ts";
-import { generateSealingKey, openSealed } from "../src/sealed.ts";
+import { generateSealingKey, openSealed } from "@subetha/sdk/protocol";
 import type { Env } from "../src/types.ts";
 import { DBA_ISSUER, dbaConnector, dbaDevice, linkDba, type DbaDevice } from "./dba.ts";
 import { auth, BASE, bootstrap, expectConforms } from "./helpers.ts";

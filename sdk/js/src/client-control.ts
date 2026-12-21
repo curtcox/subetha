@@ -1,11 +1,13 @@
 // SubEtha client, part of the SubEtha class (client.ts). The control plane: account, billing, topic keys, topics, names, tokens, devices, endpoints, subscriptions, push and Slack.
-import { unwrapTopicKey, wrapTopicKey, type DeviceKey, type Transport, type WrappedKey } from "./protocol/index.ts";
+import { unwrapTopicKey, wrapTopicKey, type DeviceKey, type SealingPublicJwk, type Transport, type WrappedKey } from "./protocol/index.ts";
 import { type PushRegistration, type KeyUnwrapper, type KeyWrapper, enrollmentProof, type TopicName, SubEthaError, topicPath } from "./client-base.ts";
 import { SubEthaReceiver } from "./client-receive.ts";
 
 /** The control plane: account, billing, topic keys, topics, names, tokens, devices, endpoints, subscriptions, push and Slack. */
 export class SubEthaControl extends SubEthaReceiver {
   // ---- control plane ----
+  /** The authenticated account's handle (works for API tokens, enrolled devices, and DBA devices). */
+  whoami() { return this.request<{ handle: string | null }>("GET", "/v1/whoami"); }
   account() { return this.request<{ id: string; handle: string | null; email?: string | null; balance_usd_micros: number; reserved_usd_micros?: number; tier: string; topup_url?: string; dba_linked?: boolean; daily_cap_micros?: number | null; monthly_cap_micros?: number | null; allow_transports?: Transport[] | null; deny_transports?: Transport[] | null; oauth_daily_cap_micros?: number | null; paused?: boolean; telephony_countries?: string[]; telephony_circuit?: string | null }>("GET", "/v1/account"); }
   updateAccount(body: { handle?: string; paused?: boolean; daily_cap_micros?: number | null; monthly_cap_micros?: number | null; oauth_daily_cap_micros?: number | null; daily_cap_usd?: number | null; monthly_cap_usd?: number | null; oauth_daily_cap_usd?: number | null; allow_transports?: Transport[] | null; deny_transports?: Transport[] | null; telephony_countries?: string[] }) {
     const { daily_cap_usd, monthly_cap_usd, oauth_daily_cap_usd, ...rest } = body;
@@ -91,8 +93,8 @@ export class SubEthaControl extends SubEthaReceiver {
   payments(limit = 50) { return this.request<{ payments: { id: string; kind: "checkout" | "auto_recharge"; amount_micros: number; fee_micros: number; credit_micros: number; refunded_micros: number; disputed: boolean; created_at: number }[] }>("GET", `/v1/payments?limit=${limit}`); }
   prices() { return this.request<Record<string, unknown>>("GET", "/v1/prices"); }
   destinationPrices() { return this.request<Record<string, unknown>>("GET", "/v1/prices/destinations"); }
-  createToken(body: { name?: string; scopes: string[]; transports?: Transport[]; deny_transports?: Transport[]; daily_cap_usd?: number; total_cap_usd?: number; origins?: string[]; ips?: string[]; expires_in_s?: number }) {
-    return this.request<{ id: string; token: string; scopes: string[] }>("POST", "/v1/tokens", body);
+  createToken(body: { name?: string; scopes: string[]; transports?: Transport[]; deny_transports?: Transport[]; daily_cap_usd?: number; total_cap_usd?: number; origins?: string[]; ips?: string[]; expires_in_s?: number; seal_to?: SealingPublicJwk }) {
+    return this.request<{ id: string; token?: string; sealed_token?: string; scopes: string[]; note?: string }>("POST", "/v1/tokens", body);
   }
   listTokens() { return this.request<{ tokens: unknown[] }>("GET", "/v1/tokens"); }
   revokeToken(id: string) { return this.request("DELETE", `/v1/tokens/${encodeURIComponent(id)}`); }
@@ -129,17 +131,17 @@ export class SubEthaControl extends SubEthaReceiver {
   finishDbaLink(code: string, state: string) { return this.request<{ linked: true; dba_account: string }>("POST", "/v1/dba/link/finish", { code, state }); }
   unlinkDba() { return this.request<{ linked: false }>("DELETE", "/v1/dba/link"); }
   listEndpoints() { return this.request<{ endpoints: Record<string, unknown>[] }>("GET", "/v1/endpoints"); }
-  createEndpoint(body: { kind: string; address: string; name?: string; credential_id?: string; topics?: string[]; config?: Record<string, unknown>; inbound_topic?: string | null }) {
-    return this.request<Record<string, unknown>>("POST", "/v1/endpoints", body);
+  createEndpoint(body: { kind: string; address: string; name?: string; credential_id?: string; topics?: string[]; format?: string; secret?: string; bot_token?: string; homeserver?: string; access_token?: string; qos?: number; retain?: boolean; config?: Record<string, unknown>; inbound_topic?: string | null }, opts: { idempotencyKey?: string } = {}) {
+    return this.request<Record<string, unknown>>("POST", "/v1/endpoints", body, opts.idempotencyKey ? { "idempotency-key": opts.idempotencyKey } : {});
   }
   verifyEndpoint(id: string, code: string) { return this.request<Record<string, unknown>>("POST", `/v1/endpoints/${encodeURIComponent(id)}/verify`, { code }); }
-  updateEndpoint(id: string, body: { inbound_topic?: string | null }) { return this.request<Record<string, unknown>>("PATCH", `/v1/endpoints/${encodeURIComponent(id)}`, body); }
+  updateEndpoint(id: string, body: { name?: string; inbound_topic?: string | null; credential_id?: string | null }) { return this.request<Record<string, unknown>>("PATCH", `/v1/endpoints/${encodeURIComponent(id)}`, body); }
   testEndpoint(id: string, body: { topic?: string; title?: string; message?: string; priority?: number; tags?: string[] } = {}) {
     return this.request<Record<string, unknown>>("POST", `/v1/endpoints/${encodeURIComponent(id)}/test`, body);
   }
   deleteEndpoint(id: string) { return this.request<{ deleted: true }>("DELETE", `/v1/endpoints/${encodeURIComponent(id)}`); }
   listSubscriptions() { return this.request<{ subscriptions: Record<string, unknown>[] }>("GET", "/v1/subscriptions"); }
-  createSubscription(body: { topic: string; endpoint_id: string; after_s?: number; min_priority?: number | null; filter?: { priority?: number[]; tags?: string[]; tags_any?: string[] } }) {
+  createSubscription(body: { topic: string; endpoint_id: string; after_s?: number; min_priority?: number | null; paused?: boolean; filter?: { priority?: number[]; tags?: string[]; tags_any?: string[] } }) {
     return this.request<Record<string, unknown>>("POST", "/v1/subscriptions", body);
   }
   updateSubscription(id: string, body: { filter?: { priority?: number[]; tags?: string[]; tags_any?: string[] }; after_s?: number; min_priority?: number | null; paused?: boolean }) {

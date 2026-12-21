@@ -1,4 +1,5 @@
-// `subetha` CLI: pub | sub | tail | poll | cost | route | trace | ack | login | logout | whoami | lan | balance | prices | token | topics | devices | chat
+// `subetha` CLI: pub | sub | tail | poll | cost | route | trace | ack | login | logout | whoami | lan | balance | prices | token | topics | endpoints | subscriptions | devices | chat
+import { endpointsCommand, subscriptionsCommand, tokenCommand, topicsCommand } from "./alert-cli.ts";
 import { chatCommand } from "./chat-cli.ts";
 import { SubEtha, SubEthaError, type PublishOptions } from "./client.ts";
 import { GossipNode } from "./edge/gossip.ts";
@@ -21,9 +22,13 @@ interface Io {
   hostname?: string;
   /**
    * Authorization and DPoP headers for one request from this machine's devicebasedauth.org device
-   * (Node: `dba headers METHOD URL`). Used once, by bare `subetha login`, to attach the CLI's key.
+   * (Node: `dba [--profile NAME] headers METHOD URL`). Used by `subetha login` and `--dba` commands.
    */
-  dbaHeaders?: (method: string, url: string) => Promise<Record<string, string>>;
+  dbaHeaders?: (method: string, url: string, profile?: string) => Promise<Record<string, string>>;
+  /** Optional sleep override for gate-approval polling (tests). */
+  sleep?: (ms: number) => Promise<void>;
+  /** Poll interval while waiting for DBA gate approval (default 2000 ms). */
+  gatePollMs?: number;
   /** LAN shim (Node only): see edge/lan-node.ts. */
   startLan?: (node: GossipNode, onMessage: (e: Envelope) => void, opts?: LanOptions) => Promise<LanHandle>;
 }
@@ -56,14 +61,26 @@ Usage:
   subetha lan <topic>[,<topic>…] [--send MESSAGE] [--hops 2] [--relay t1,t2] [--for SECONDS] [--json]
                                  offline: gossip with SubEtha peers on the local network (no relay, free)
   subetha balance | prices
-  subetha topics list | topics delete <topic>
+  subetha topics list | topics get <topic> | topics set <topic> [--policy JSON] [--retention-s N]
+                                 [--daily-cap USD] [--min-priority JSON] [--dead-letter TOPIC]
+                                 [--dead-letter-on a,b] [--quiet-hours JSON] | topics delete <topic>
+  subetha endpoints list | endpoints add <kind> <address> [--topics t1] [--name NAME] [--format FORMAT]
+                         | endpoints verify <id> <code> | endpoints update <id> [--name NAME]
+                           [--inbound-topic TOPIC|none] | endpoints delete <id>
+  subetha subscriptions list | subscriptions add <topic> <endpoint_id> [--after-s N] [--min-priority N]
+                               [--priority 4,5] [--tags a,b] [--tags-any a,b] [--paused]
+                             | subscriptions update <id> [options] | subscriptions delete <id>
   subetha devices list | devices revoke <device_id>
-  subetha token create --scopes publish:@me/* [--daily-cap USD] [--total-cap USD] [--expires-hours H]
+  subetha token create --scopes publish:@me/* [--daily-cap USD] [--total-cap USD] [--expires-hours H|--expires-s S]
                        [--transports a,b] [--deny-transports a,b] [--origins URL] [--ips CIDR] [--name NAME]
+                       [--sealed] [--wait SECONDS]
   subetha token list | token revoke <id>
   subetha chat …                 SubEtha Chat: workspaces, channels, DMs, posts, threads (subetha chat help)
 
-Environment: SUBETHA_TOKEN, SUBETHA_URL (override the saved login).`;
+Global flags: --url URL, --dba, --dba-profile NAME (act as an enrolled devicebasedauth.org device).
+Environment: SUBETHA_TOKEN, SUBETHA_URL, SUBETHA_DBA, SUBETHA_DBA_PROFILE (override the saved login).`;
+
+const BOOL_FLAGS = new Set(["edit", "dba", "sealed", "retain", "json", "sign", "no-sign", "no-ack", "verify", "require-signature", "markdown", "help"]);
 
 function parseArgs(argv: string[]) {
   const pos: string[] = [];
@@ -73,7 +90,7 @@ function parseArgs(argv: string[]) {
     if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=", 2);
       if (v !== undefined) flags[k!] = v;
-      else if (k === "edit") flags.edit = true;
+      else if (BOOL_FLAGS.has(k!)) flags[k!] = true;
       else if (argv[i + 1] !== undefined && !argv[i + 1]!.startsWith("-")) flags[k!] = argv[++i]!;
       else flags[k!] = true;
     } else if (a === "-e") {
@@ -150,9 +167,15 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
   }
   const cfg = await io.readConfig();
   const baseUrl = io.env.SUBETHA_URL ?? (typeof flags.url === "string" ? flags.url : cfg.baseUrl);
-  const token = io.env.SUBETHA_TOKEN ?? cfg.token;
-  const deviceKey = !token && cfg.deviceSeed ? await deviceKeyFromSeed(base64urlDecode(cfg.deviceSeed)) : undefined;
-  const client = new SubEtha({ baseUrl, token, deviceKey, signRequests: !!deviceKey, fetch: io.fetch });
+  const dbaProfile = typeof flags["dba-profile"] === "string" ? flags["dba-profile"] : io.env.SUBETHA_DBA_PROFILE;
+  const explicitDba = !!flags.dba || !!dbaProfile || ["1", "true", "yes"].includes((io.env.SUBETHA_DBA ?? "").toLowerCase());
+  const token = explicitDba ? undefined : (io.env.SUBETHA_TOKEN ?? cfg.token);
+  const dbaControlCmd = new Set(["topics", "endpoints", "endpoint", "subscriptions", "subscription", "subs", "token"]).has(cmd);
+  const useDba = explicitDba || (!token && dbaControlCmd && !!io.dbaHeaders);
+  if (useDba && !io.dbaHeaders) throw new Error("--dba needs the dba CLI (https://devicebasedauth.org)");
+  const deviceKey = !useDba && !token && cfg.deviceSeed ? await deviceKeyFromSeed(base64urlDecode(cfg.deviceSeed)) : undefined;
+  const dba = useDba ? { headers: (method: string, url: string) => io.dbaHeaders!(method, url, dbaProfile) } : undefined;
+  const client = new SubEtha({ baseUrl, token, deviceKey, signRequests: !!deviceKey, dba, fetch: io.fetch });
   try {
     switch (cmd) {
       case "pub":
@@ -285,7 +308,7 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
         if (!io.dbaHeaders) throw new Error("bare `subetha login` needs the dba CLI (https://devicebasedauth.org); or pass an API token: subetha login <token>");
         const key = await generateDeviceKey();
         const name = typeof flags.name === "string" ? flags.name : io.hostname ? `cli (${io.hostname})` : "subetha-cli";
-        const viaDba = new SubEtha({ baseUrl: url, fetch: io.fetch, dba: { headers: io.dbaHeaders } });
+        const viaDba = new SubEtha({ baseUrl: url, fetch: io.fetch, dba: { headers: (m, u) => io.dbaHeaders!(m, u, dbaProfile) } });
         const attached = await viaDba.attachDeviceKey(key, { name, capabilities: ["ws", "lan"] });
         await io.writeConfig({ baseUrl: url, deviceSeed: base64urlEncode(key.seed!), deviceId: attached.id });
         io.out(`enrolled device ${attached.id} through devicebasedauth.org device ${attached.dba_device.replace(/^dba:/, "")}`);
@@ -297,6 +320,11 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
         return 0;
       }
       case "whoami": {
+        if (useDba) {
+          const w = await client.whoami();
+          io.out(flags.json ? JSON.stringify(w) : `${w.handle ? "@" + w.handle : "(no handle)"} via devicebasedauth.org (${client.baseUrl})`);
+          return 0;
+        }
         if (deviceKey) {
           io.out(flags.json ? JSON.stringify({ kind: "device", device_id: deviceKey.deviceId, base_url: client.baseUrl }) : `device ${deviceKey.deviceId} (${client.baseUrl})`);
           return 0;
@@ -305,12 +333,15 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
         io.out(flags.json ? JSON.stringify(acct) : `${acct.handle ? "@" + acct.handle : acct.id} (${acct.tier}, balance ${usd(acct.balance_usd_micros)})`);
         return 0;
       }
-      case "topics": {
-        const sub = pos.shift();
-        if (!sub || sub === "list") { io.out(JSON.stringify((await client.topics()).topics, null, 2)); return 0; }
-        if (sub === "delete" && pos[0]) { await client.deleteTopic(pos[0]); io.out(`deleted ${pos[0]}`); return 0; }
-        throw new Error("usage: subetha topics list|delete <topic>");
-      }
+      case "topics":
+        return await topicsCommand(client, pos, flags, io);
+      case "endpoints":
+      case "endpoint":
+        return await endpointsCommand(client, pos, flags, io);
+      case "subscriptions":
+      case "subscription":
+      case "subs":
+        return await subscriptionsCommand(client, pos, flags, io);
       case "devices": {
         const sub = pos.shift();
         if (!sub || sub === "list") { io.out(JSON.stringify((await client.listDevices()).devices, null, 2)); return 0; }
@@ -326,27 +357,8 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
         io.out(JSON.stringify(await client.prices(), null, 2));
         return 0;
       }
-      case "token": {
-        const sub = pos.shift();
-        if (sub === "create") {
-          const t = await client.createToken({
-            name: typeof flags.name === "string" ? flags.name : undefined,
-            scopes: list(flags.scopes) ?? [],
-            daily_cap_usd: typeof flags["daily-cap"] === "string" ? Number(flags["daily-cap"]) : undefined,
-            total_cap_usd: typeof flags["total-cap"] === "string" ? Number(flags["total-cap"]) : undefined,
-            expires_in_s: typeof flags["expires-hours"] === "string" ? Math.round(Number(flags["expires-hours"]) * 3600) : undefined,
-            transports: list(flags.transports) as Transport[] | undefined,
-            deny_transports: list(flags["deny-transports"]) as Transport[] | undefined,
-            origins: list(flags.origins),
-            ips: list(flags.ips),
-          });
-          io.out(t.token);
-          return 0;
-        }
-        if (sub === "list") { io.out(JSON.stringify((await client.listTokens()).tokens, null, 2)); return 0; }
-        if (sub === "revoke" && pos[0]) { await client.revokeToken(pos[0]); io.out("revoked"); return 0; }
-        throw new Error("usage: subetha token create|list|revoke");
-      }
+      case "token":
+        return await tokenCommand(client, pos, flags, io, useDba);
       case "chat":
         return await chatCommand(client, pos, flags, {
           ...io,
