@@ -405,7 +405,8 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
   - [ ] Declare the Worker's route types (Vars, C, PrincipalFn) once, in http.ts: about eight register modules (control, keys, devices, payments, transforms, dba-signin, chat/routes, names) each declare their own ^route-types-once needs:ts
   - [x] Split guarded-voice.ts (1119 lines) into session model, lifecycle, account routes and Twilio webhook modules ^split-guarded-voice who:claude done:2026-12-21
     guarded-voice.ts 1119 -> 364 (account routes) + guarded-voice-sessions.ts 299, -lifecycle.ts 331, -hooks.ts 170; non-import lines identical, route order kept; 740 Worker tests pass
-  - [/] Split sdk/js/src/chat/bridge.ts (1062 lines) into state, tools, OAuth, room and HTTP-helper modules, keeping its public exports ^split-chat-bridge who:claude
+  - [x] Split sdk/js/src/chat/bridge.ts (1062 lines) into state, tools, OAuth, room and HTTP-helper modules, keeping its public exports ^split-chat-bridge who:claude done:2026-12-21
+    bridge.ts 1062 -> 359 (ChatBridge core, stdio) + bridge-state 209, -tools 115, -oauth 200, -room 202, -http 24; public exports and d.ts kept (private members now @internal, stripped); 176 SDK tests pass
 - [x] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks who:claude done:2026-12-20
   - [x] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs done:2026-12-20
     Candidates: jscpd, dependency-cruiser, eslint-plugin-boundaries, knip, semgrep custom rules. The repo has no JS/TS linter yet; file-size-check.yml checks bytes, not lines. Record the choice and why in the task's note.
