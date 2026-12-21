@@ -11,7 +11,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import type { FixedCostsFile } from "./generate.ts";
-import { parseInvoiceCsv, type InvoiceLine, type MeteringSummary } from "./reconcile.ts";
+import type { MeteringSummary } from "./reconcile.ts";
+import { loadInvoiceSpecs } from "./invoice-io.ts";
 import { compileMonthlyBooks, renderBooksMarkdown, renderReviewLogRow, type ReservePolicyFile } from "./books.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -54,21 +55,7 @@ const fixedCosts = parse(readFileSync(join(root, "fixed-costs.yaml"), "utf8")) a
 const policy = parse(readFileSync(join(root, "reserve.yaml"), "utf8")) as ReservePolicyFile;
 const metering = JSON.parse(readFileSync(meteringPath, "utf8")) as MeteringSummary;
 
-const invoices: InvoiceLine[] = [];
-for (const spec of invoiceSpecs) {
-  const sep = spec.indexOf(":");
-  if (sep <= 0) throw new Error(`invalid --invoice "${spec}": expected provider:path`);
-  const provider = spec.slice(0, sep).toLowerCase();
-  const filePath = spec.slice(sep + 1);
-  const raw = readFileSync(filePath, "utf8");
-  if (filePath.toLowerCase().endsWith(".csv")) {
-    invoices.push(...parseInvoiceCsv(raw, provider));
-  } else {
-    const parsed = JSON.parse(raw) as InvoiceLine[] | { lines?: InvoiceLine[] };
-    const list = Array.isArray(parsed) ? parsed : (parsed.lines ?? []);
-    for (const l of list) invoices.push({ ...l, provider: l.provider ?? provider });
-  }
-}
+const invoices = loadInvoiceSpecs(invoiceSpecs);
 
 const report = compileMonthlyBooks({
   period,

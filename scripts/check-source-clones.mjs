@@ -16,8 +16,21 @@ if (base) {
   }
 }
 
+const ROOTS = [
+  "workers/api/src",
+  "workers/chat-bridge/src",
+  "sdk/js/src",
+  "sdk/react-native/src",
+  "apps/chat/src",
+  "apps/site/src",
+  "pricing/src",
+  "editors/chat-lsp/src",
+  "editors/vscode/src",
+  "gateways/apns-relay/src",
+];
+
 const result = spawnSync("jscpd", [
-  "workers/api/src", "--format", "typescript", "--ignore", "**/vendor/**,**/*.d.ts",
+  ...ROOTS, "--format", "typescript,tsx", "--ignore", "**/vendor/**,**/generated/**,**/*.d.ts",
   "--min-tokens", "80", "--min-lines", "12", "--fail-on-empty", "--baseline", baseline,
   "--fail-on-new-clones", "--new-only",
 ], { stdio: "inherit" });

@@ -66,7 +66,7 @@ const HANDLE_RE = /^[a-z0-9][a-z0-9_.-]{0,62}$/;
 const DAY = 86400;
 
 /** Splits on spaces, keeping "quoted phrases" (and key:"quoted values") together. */
-function tokens(q: string): string[] {
+export function tokenizeSearchQuery(q: string): string[] {
   const out: string[] = [];
   let cur = "", quoted = false;
   for (const ch of q) {
@@ -117,7 +117,7 @@ export function parseSearchQuery(q: string, now = Date.now()): ChatSearchQuery {
     if (since !== undefined) out.since = Math.max(out.since ?? since, since);
     if (until !== undefined) out.until = Math.min(out.until ?? until, until);
   };
-  for (const raw of tokens(q)) {
+  for (const raw of tokenizeSearchQuery(q)) {
     const colon = raw.indexOf(":");
     const key = colon > 0 ? raw.slice(0, colon).toLowerCase() : "";
     if (MODIFIERS.has(key) && colon < raw.length - 1) {

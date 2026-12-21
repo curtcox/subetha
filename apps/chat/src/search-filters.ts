@@ -2,7 +2,7 @@
 // (in:, from:, with:, mentions:, to:, has:, is:, dates) shows as a chip, and chips add or remove qualifiers by
 // editing the text. The text stays the one source of truth: removing a chip takes out only its own
 // words, so everything else, mistakes included, stays as typed.
-import { formatSearchQuery, parseSearchQuery, type ChatSearchQuery } from "@subetha/sdk/chat";
+import { formatSearchQuery, parseSearchQuery, tokenizeSearchQuery, type ChatSearchQuery } from "@subetha/sdk/chat";
 
 export interface SearchChip {
   /** What the chip stands for: one qualifier, or `date` for all the date words together. */
@@ -11,19 +11,6 @@ export interface SearchChip {
 }
 
 const EMPTY: ChatSearchQuery = { terms: [], in: [], workspaces: [], places: [], from: [], with: [], mentions: [], has: [], is: [], errors: [] };
-
-/** Splits like the SDK's parser: on spaces, keeping "quoted phrases" (and key:"values") together. */
-function tokens(q: string): string[] {
-  const out: string[] = [];
-  let cur = "", quoted = false;
-  for (const ch of q) {
-    if (ch === '"') { quoted = !quoted; cur += ch; continue; }
-    if (!quoted && /\s/.test(ch)) { if (cur) out.push(cur); cur = ""; continue; }
-    cur += ch;
-  }
-  if (cur) out.push(cur);
-  return out;
-}
 
 /** The chip one word of the query makes, if it's a qualifier that reads. */
 function chipOf(word: string): SearchChip | null {
@@ -37,7 +24,7 @@ function chipOf(word: string): SearchChip | null {
 /** The chips for a query's text, in the order they're written; dates make one chip. */
 export function searchChips(text: string, now = Date.now()): SearchChip[] {
   const out: SearchChip[] = [];
-  for (const word of tokens(text)) {
+  for (const word of tokenizeSearchQuery(text)) {
     const c = chipOf(word);
     if (c && !out.some((o) => o.key === c.key)) out.push(c);
   }
@@ -51,14 +38,14 @@ export function searchChips(text: string, now = Date.now()): SearchChip[] {
 
 /** The text without a chip's words. */
 export function removeChip(text: string, key: string): string {
-  return tokens(text).filter((w) => chipOf(w)?.key !== key).join(" ");
+  return tokenizeSearchQuery(text).filter((w) => chipOf(w)?.key !== key).join(" ");
 }
 
 /** The text with a filter added: a new date replaces the old one, and a filter already there isn't repeated. */
 export function addFilter(text: string, filter: string): string {
   const c = chipOf(filter);
   if (!c) return text;
-  const words = tokens(c.key === "date" ? removeChip(text, "date") : text);
+  const words = tokenizeSearchQuery(c.key === "date" ? removeChip(text, "date") : text);
   if (c.key !== "date" && words.some((w) => chipOf(w)?.key === c.key)) return words.join(" ");
   return [...words, filter].join(" ");
 }
