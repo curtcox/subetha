@@ -15,7 +15,7 @@ function run(command, args, baseline) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-run("depcruise", ["--config", ".dependency-cruiser.cjs", "workers/api/src"]);
+run("depcruise", ["--config", ".dependency-cruiser.cjs", "workers/api/src", "apps/site/public/console"]);
 run(process.execPath, ["scripts/check-d1-owners.mjs"]);
 run(process.execPath, ["scripts/check-markup-escape.mjs"]);
 run(process.execPath, ["scripts/check-source-lines.mjs"], "scripts/source-line-budgets.json");

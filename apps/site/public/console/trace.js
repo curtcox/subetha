@@ -3,7 +3,7 @@
 // delivery events timeline, and collapsible raw JSON. Buttons carry data-trace-topic/-id (open
 // another trace) and data-redeliver (a subscription id); the console wires them up.
 
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+import { esc } from "./html.js";
 const usd = (micros) => `$${(Number(micros || 0) / 1e6).toFixed(6)}`;
 const fmtTime = (ms) => (ms ? new Date(ms).toLocaleString() : "—");
 const btn = (attrs, label) => ` <button type="button" class="secondary" style="padding:1px 6px;font-size:12px" ${attrs}>${esc(label)}</button>`;

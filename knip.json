@@ -19,8 +19,8 @@
       "vitest": false
     },
     "apps/site": {
-      "entry": ["docs-index.mjs", "test/**/*.test.{ts,mjs}"],
-      "project": ["src/**/*.ts", "docs-lib.mjs"],
+      "entry": ["docs-index.mjs", "public/console/console.js", "test/**/*.test.{ts,mjs}"],
+      "project": ["src/**/*.ts", "docs-lib.mjs", "public/console/*.js"],
       "vitest": false
     },
     "pricing": {

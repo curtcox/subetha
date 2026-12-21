@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node build.mjs",
     "test": "vitest run",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p . && tsc -p tsconfig.console.json"
   },
   "dependencies": {
     "@subetha/pricing": "workspace:*",

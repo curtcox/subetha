@@ -2,10 +2,11 @@
 // Stacked columns per UTC day in a fixed category order (colors --series-1…5 in style.css,
 // validated for both themes), a legend, a hover tooltip per day, and a table view.
 
-const ORDER = ["publish", "deliveries", "live", "rent", "other"];
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+import { esc } from "./html.js";
 
-export function money(micros) {
+const ORDER = ["publish", "deliveries", "live", "rent", "other"];
+
+function money(micros) {
   if (!micros) return "$0";
   const d = micros / 1e6;
   if (d >= 1) return `$${d.toFixed(2)}`;
@@ -14,7 +15,7 @@ export function money(micros) {
 }
 
 /** A "nice" axis maximum and step (1, 2, 2.5, 5 × 10^n) for a data maximum. */
-export function niceScale(max, ticks = 3) {
+function niceScale(max, ticks = 3) {
   if (!(max > 0)) return { max: 1, step: 1 };
   const raw = max / ticks;
   const mag = 10 ** Math.floor(Math.log10(raw));

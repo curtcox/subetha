@@ -6,7 +6,7 @@ import {
 import { CHAT_MARKDOWN, mentionsOf, type ChatRoom } from "@subetha/sdk/chat";
 import { roomTopic } from "./route.ts";
 
-/** Shared with the console (apps/site/public/console/console.js): 32-byte Ed25519 seed in base64url. */
+/** Shared with the console (apps/site/public/console/state.js): 32-byte Ed25519 seed in base64url. */
 export const BROWSER_SEED_KEY = "subetha.browserDeviceSeed";
 export const SIGN_POSTS_KEY = "subetha.chat.signPosts";
 

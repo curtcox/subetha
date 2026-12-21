@@ -14,7 +14,7 @@ const readBaseline = (text) => new Map(Object.entries(JSON.parse(text)));
 const caps = readBaseline(readFileSync(resolve(root, baselinePath), "utf8"));
 const baseCommit = base && git("rev-parse", "--verify", "--end-of-options", `${base}^{commit}`).trim();
 const priorCaps = baseCommit ? readBaseline(git("-C", root, "show", `${baseCommit}:${baselinePath}`)) : caps;
-const isSource = (path) => /(?:^|\/)(?:src|scripts)\//.test(path)
+const isSource = (path) => (/(?:^|\/)(?:src|scripts)\//.test(path) || path.startsWith("apps/site/public/"))
   && /\.(?:[cm]?[jt]sx?|sh|rs|py|swift|kt|java|go)$/.test(path)
   && !path.endsWith(".d.ts")
   && !path.endsWith("/frb_generated.rs")

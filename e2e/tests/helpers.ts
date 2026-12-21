@@ -51,7 +51,7 @@ export async function signIn(page: Page, token: string, hash = ""): Promise<void
   await expect(page.locator("#app")).toBeVisible();
 }
 
-/** The console formats balances under one cent with six decimals (console.js `usd`). */
+/** The console formats balances under one cent with six decimals (dom.js `usd`). */
 export const usd = (micros: number) => `$${(micros / 1e6).toFixed(micros < 10000 ? 6 : 2)}`;
 
 // ---------- the mock Twilio (mock-twilio.mjs) ----------

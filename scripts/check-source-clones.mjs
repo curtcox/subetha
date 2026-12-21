@@ -23,6 +23,7 @@ const ROOTS = [
   "sdk/react-native/src",
   "apps/chat/src",
   "apps/site/src",
+  "apps/site/public/console",
   "pricing/src",
   "editors/chat-lsp/src",
   "editors/vscode/src",
@@ -30,7 +31,7 @@ const ROOTS = [
 ];
 
 const result = spawnSync("jscpd", [
-  ...ROOTS, "--format", "typescript,tsx", "--ignore", "**/vendor/**,**/generated/**,**/*.d.ts",
+  ...ROOTS, "--format", "typescript,tsx,javascript", "--ignore", "**/vendor/**,**/generated/**,**/*.d.ts",
   "--min-tokens", "80", "--min-lines", "12", "--fail-on-empty", "--baseline", baseline,
   "--fail-on-new-clones", "--new-only",
 ], { stdio: "inherit" });

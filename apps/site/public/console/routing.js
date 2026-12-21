@@ -2,7 +2,7 @@
 // `topic`) and dead-letter topics. Pure: takes GET /v1/topics, /v1/endpoints and /v1/subscriptions
 // payloads and returns plain data or HTML for the console.
 
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+import { esc } from "./html.js";
 
 /**
  * @returns {Map<string, { forwardsTo: {topic: string, paused: boolean}[], fedBy: {topic: string, paused: boolean}[], deadLettersTo: string | null, deadLettersFrom: string[] }>}

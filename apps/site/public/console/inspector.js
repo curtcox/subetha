@@ -1,7 +1,7 @@
 // Endpoint inspector (PLAN §10): renders the result of POST /v1/endpoints/:id/test and checks
 // webhook signatures in the browser (the secret never leaves the page).
 
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+import { esc } from "./html.js";
 const usd = (micros) => `$${(micros / 1e6).toFixed(6)}`;
 
 function pretty(body) {

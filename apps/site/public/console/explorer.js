@@ -5,14 +5,14 @@
 const METHODS = ["get", "post", "put", "patch", "delete"];
 
 /** Provider callbacks need provider signatures; WebSockets need a socket. Neither fits a form. */
-export function unsupported(path) {
+function unsupported(path) {
   if (path === "/v1/dba/domain-proof") return "Operator publishing key required. Use the domain proof CLI example.";
   if (path.startsWith("/v1/hooks/")) return "Provider webhook: needs the provider's signature.";
   if (path.endsWith("/ws")) return "WebSocket: use the live inbox or the SDK.";
   return null;
 }
 
-export const isStream = (path) => /\/(json|sse|raw)$/.test(path);
+const isStream = (path) => /\/(json|sse|raw)$/.test(path);
 
 /** Follows local $refs (#/components/…), merging allOf objects. */
 export function resolve(spec, node, seen = new Set()) {
