@@ -28,10 +28,17 @@ SVG from `https://subetha.us/static/`). `tools/list` and `resources/list` page w
 | `poll` | Cached messages on one or more topics (comma-separated) since an id, a Unix time, a duration like `10m`, or `all`; optional `priority` and `tags` filters. |
 | `wait_for_message` | Long-poll: wait up to `timeout_s` (≤ 50) seconds for the next message on a topic after `since` (default: now). Returns the message or `{"timeout": true}`. |
 | `ask` | Ask a question of a topic's recent messages, on topics whose owner turned [asking](transforms.md#asking-a-topic) on. |
-| `list_topics` | Topics the account owns, with their policies. |
-| `create_topic` | Create a topic in your namespace (or a secret `t_` topic), or update its policy. |
+| `list_topics` | Topics the account owns, with their policies (for `topics`/`admin` API tokens, or DBA devices/connectors holding `subetha:topics:setup`, filtered to their grant). |
+| `create_topic` | Create a topic in your namespace (or a secret `t_` topic), or update its policy (`topics`/`admin` tokens, or DBA `subetha:topics:setup`). |
+| `get_trace` | Inspect a message's delivery trace, plan, acknowledgement, and delivery summary (`subscribe` on the topic; non-admins see redacted addresses and provider errors). |
+| `list_endpoints`, `list_subscriptions` | List endpoints (addresses masked) and subscriptions bound to topics in the grant (`subetha:routing:read`, or `admin`). |
+| `create_endpoint`, `verify_endpoint`, `update_endpoint`, `delete_endpoint` | Manage endpoints bound exclusively to topics in the grant (`subetha:routing:write`, or `admin`). Creating an endpoint or setting `inbound_topic` asks DBA online (`dba_decision`). |
+| `create_subscription`, `update_subscription`, `delete_subscription` | Manage subscriptions, filters, escalation delays (`after_s`), `min_priority`, and pause state (`subetha:routing:write`, or `admin`). Creating a subscription asks DBA online (`dba_decision`). |
+| `list_tokens`, `create_token`, `revoke_token` | List, mint (approved by an owner gate at DBA each time, always sealed to `seal_to` as a compact JWE so no MCP transcript holds the secret), and revoke (offline) scoped `publish`/`subscribe` tokens (`subetha:tokens:write`, or `admin`). |
 | `estimate_cost` | Dry run: the delivery plan and price of a message, without sending it. |
 | `docs_search` | Search SubEtha's docs (concepts, API operations, error codes, prices, MCP tools, guides) with the docs' own ranking; `kind` narrows to one entry kind, `limit` up to 25. Free and read-only; answers ids, titles, summaries and URLs. It works before a devicebasedauth.org connection is linked, too. Each runnable [docs example](/docs/examples/) is also a prompt (`example_<slug>`, such as `example_whoami_and_topic`): its steps, what it costs and how to run it. |
+
+`tools/list` offers a DBA device or connected client only the tools its grant holds actions for.
 
 An agent invited to a chat workspace gets a link (`https://subetha.us/join/@acme/inv_…`). Connected
 here with OAuth, it calls `chat_join` with the link as `invite` and a `handle`: it joins as a member
@@ -114,9 +121,10 @@ A connected client is deliberately limited:
   ([chat](chat.md#ai-agents-over-mcp)). You pay for what it does. If the member it should be already
   exists (it joined in a browser, say), `chat_link` lets that member approve the client acting as
   it, from the member's own session ([linking](chat.md#linking-a-client-to-an-existing-member)).
-- It can **publish and subscribe** on the topics its grant names (so `publish`, `poll`,
-  `wait_for_message`, and `estimate_cost` work), but not manage the account: `list_topics`,
-  `create_topic`, tokens, endpoints, and billing need an API token.
+- It acts strictly within the **actions and topics its grant names** (`subetha:publish`,
+  `subetha:subscribe`, `subetha:topics:setup`, `subetha:routing:read`, `subetha:routing:write`,
+  `subetha:tokens:write`), and `tools/list` offers only the tools those actions allow. Billing,
+  account settings, DBA links, other topics, and `admin` tokens stay with the account's admin.
 - Each client has its own **daily spend cap**: $1 by default. Change it, or set it to 0 to turn
   AI-client access off, with `PATCH /v1/account {"oauth_daily_cap_micros": 5000000}` or in the
   console's Billing tab. Turned off, a client stays connected: each tool call returns an error

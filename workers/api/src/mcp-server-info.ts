@@ -1,6 +1,9 @@
 // Who the hosted MCP server says it is (server card, instructions, icons), and how tool results and links are shaped.
 import { PROTOCOL_VERSIONS, SUBETHA_MCP_VERSION } from "@subetha/sdk/mcp";
-import type { Env } from "./types.ts";
+import { scopeAllows } from "./auth.ts";
+import type { DbaAction } from "./dba.ts";
+import type { Env, Principal } from "./types.ts";
+import { ALERT_TOOLS } from "./mcp-alert-tools.ts";
 import { CHAT_TOOLS, chatLink, isChatTool } from "./mcp-chat.ts";
 import { PROMPTS } from "./mcp-prompts.ts";
 import { TASKS_EXTENSION } from "./mcp-tasks.ts";
@@ -44,11 +47,24 @@ export function icons(env: Env) {
 
 export const listedPrompts = (env: Env) => PROMPTS.map((p) => ({ ...p, icons: p.name === "summarize_topic" || p.name === "human_in_the_loop" ? icons(env).relay : icons(env).chat }));
 
-export const listedTools = (env: Env) => {
+function toolVisibleTo(scope: DbaAction | null, who?: Principal): boolean {
+  if (!who || who.kind === "anonymous" || who.kind === "user" || scope === null) return true;
+  if (who.kind === "device" && who.dba) return who.dba.holdsAny([scope]);
+  if (who.kind === "token") {
+    if (scopeAllows(who.scopes, "admin")) return true;
+    if (scope === "topics:setup") return scopeAllows(who.scopes, "topics");
+    if (scope === "routing:read" || scope === "routing:write" || scope === "tokens:write") return false;
+  }
+  return true;
+}
+
+export const listedTools = (env: Env, who?: Principal) => {
   const ic = icons(env);
-  return [...TOOLS, ...CHAT_TOOLS].map(({ name, title, description, inputSchema, annotations }) => ({
-    name, title, description, icons: isChatTool(name) ? ic.chat : ic.relay, inputSchema, ...(OUTPUT_SCHEMAS[name] ? { outputSchema: OUTPUT_SCHEMAS[name] } : {}), annotations: { title, ...annotations },
-  }));
+  return [...TOOLS, ...ALERT_TOOLS, ...CHAT_TOOLS]
+    .filter((t) => toolVisibleTo(t.scope, who))
+    .map(({ name, title, description, inputSchema, annotations }) => ({
+      name, title, description, icons: isChatTool(name) ? ic.chat : ic.relay, inputSchema, ...(OUTPUT_SCHEMAS[name] ? { outputSchema: OUTPUT_SCHEMAS[name] } : {}), annotations: { title, ...annotations },
+    }));
 };
 /**
  * A tools/call result. A success always carries structuredContent (an object, as each tool's

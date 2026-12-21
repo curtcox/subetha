@@ -1,5 +1,6 @@
 // The hosted MCP server's own tools (topics, publishing, account): their definitions and how each calls the HTTP API.
 import { CONTENT_TYPES, isTopic } from "@subetha/sdk/protocol";
+import { ALERT_TOOLS, isAlertTool, runAlertTool } from "./mcp-alert-tools.ts";
 import { CHAT_TOOLS, isChatTool, runChatTool, waitOn } from "./mcp-chat.ts";
 import { DOCS_SEARCH_TOOL } from "./mcp-docs.ts";
 
@@ -63,18 +64,18 @@ export const TOOLS = [
     name: "list_topics",
     title: "List topics",
     annotations: READ,
-    scope: "topics",
+    scope: "topics:setup",
     thirdParty: [],
-    description: "List topics owned by the authenticated account, with their policies. Needs the topics scope (a SubEtha API token); clients connected through devicebasedauth.org can't use it.",
+    description: "List topics owned by the authenticated account, with their policies. Available to topics/admin API tokens and to DBA devices or connected clients holding subetha:topics:setup (filtered to their grant).",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "create_topic",
     title: "Create topic",
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-    scope: "topics",
+    scope: "topics:setup",
     thirdParty: [],
-    description: "Create (or update the policy of) a topic in your namespace (@handle/name) or a secret t_ topic. Needs the topics scope (a SubEtha API token); clients connected through devicebasedauth.org can't use it.",
+    description: "Create (or update the policy of) a topic in your namespace (@handle/name) or a secret t_ topic. Available to topics/admin API tokens and to DBA devices or connected clients holding subetha:topics:setup on that topic.",
     inputSchema: { type: "object", required: ["topic"], properties: { topic: topicProp, policy: { type: "object" } } },
   },
   {
@@ -104,7 +105,7 @@ export const TOOLS = [
 export function toolCatalog() {
   return {
     format: "dba-tools/1", site: "subetha.us", mcp_url: "https://subetha.us/mcp",
-    tools: [...TOOLS, ...CHAT_TOOLS].map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, securitySchemes: [t.scope === null ? { type: "oauth2" } : { type: "oauth2", scopes: [t.scope === "topics" ? t.scope : `subetha:${t.scope}`] }], third_party_content: [...t.thirdParty], ...("dryRun" in t ? { dry_run: true } : {}) })),
+    tools: [...TOOLS, ...ALERT_TOOLS, ...CHAT_TOOLS].map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, securitySchemes: [t.scope === null ? { type: "oauth2" } : { type: "oauth2", scopes: [`subetha:${t.scope}`] }], third_party_content: [...t.thirdParty], ...("dryRun" in t ? { dry_run: true } : {}) })),
     removed: [],
   };
 }
@@ -148,6 +149,7 @@ interface RunToolOpts {
 }
 
 export async function runTool(name: string, a: Args, call: Call, dryRun = false, opts: RunToolOpts = {}): Promise<unknown> {
+  if (isAlertTool(name)) return await runAlertTool(name, a, call, asJson);
   if (isChatTool(name)) {
     opts.notifyProgress?.(0, 1, `Running ${name}`);
     const out = await runChatTool(name, a, call);

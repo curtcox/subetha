@@ -1,6 +1,8 @@
 // How MCP tools call the relay's own HTTP API in-process as the caller, and the step-up challenge.
 import { PROTOCOL_VERSIONS } from "@subetha/sdk/mcp";
 import type { Env, Principal } from "./types.ts";
+import { bindOuterAuthRequest } from "./dba-online.ts";
+import { ALERT_TOOLS } from "./mcp-alert-tools.ts";
 import { CHAT_TOOLS } from "./mcp-chat.ts";
 import { TOOLS, type Call } from "./mcp-tools.ts";
 import type { App, C } from "./http.ts";
@@ -38,8 +40,10 @@ export function inProcess(app: App, c: C, preAuth: Principal | undefined, authz:
     } else if (authz) {
       headers.set("authorization", authz);
     }
+    const subReq = new Request(`${origin}${path}`, { ...init, headers });
+    if (preAuth?.kind === "device" && preAuth.dba) bindOuterAuthRequest(subReq, c.req.raw);
     try {
-      return await app.fetch(new Request(`${origin}${path}`, { ...init, headers }), c.env, c.executionCtx);
+      return await app.fetch(subReq, c.env, c.executionCtx);
     } finally {
       if (reqId) pendingMcpPrincipals.delete(reqId);
     }
@@ -50,7 +54,7 @@ export function inProcess(app: App, c: C, preAuth: Principal | undefined, authz:
 export const isMcpStepUpEnabled = (env: Pick<Env, "MCP_STEP_UP_ENABLED">): boolean => env.MCP_STEP_UP_ENABLED === "true";
 
 /** OAuth scopes offered by DBA for `/mcp` connectors (matches connector.ts `connectorScopes`). */
-export const STEP_UP_SCOPES = new Set(["subetha:publish", "subetha:subscribe", "subetha:notify", "subetha:account:read"]);
+export const STEP_UP_SCOPES = new Set(["subetha:publish", "subetha:subscribe", "subetha:notify", "subetha:account:read", "subetha:topics:setup", "subetha:routing:read", "subetha:routing:write", "subetha:tokens:write"]);
 
 /** RFC 6750 / RFC 9728 challenge pointing MCP clients at the protected-resource metadata. */
 export function mcpChallenge(origin: string, error?: string, scope?: string): string {
@@ -70,7 +74,7 @@ export function mcpHint(origin: string, env: Env) {
       oauth: "Or OAuth: an unauthenticated POST gets a 401 whose WWW-Authenticate names the protected-resource metadata below, which names devicebasedauth.org as the authorization server.",
       protected_resource_metadata: `${origin}/.well-known/oauth-protected-resource`,
     },
-    tools: [...TOOLS, ...CHAT_TOOLS].map((t) => t.name),
+    tools: [...TOOLS, ...ALERT_TOOLS, ...CHAT_TOOLS].map((t) => t.name),
     docs: `${docs}/docs/agents.html`,
     llms_txt: `${docs}/llms.txt`,
   };

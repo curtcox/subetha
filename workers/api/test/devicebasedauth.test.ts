@@ -61,8 +61,12 @@ describe("devicebasedauth.org device credentials", () => {
     await SELF.fetch(`${BASE}/v1/topics/@dbatopics2/pedway_x`, { method: "PUT", headers: auth(b.token), body: JSON.stringify({ policy: {} }) });
     const foreign = await dbaDevice(dba, { grants: [{ actions: ["subetha:topics:setup"], resources: ["@dbatopics2/*"] }] });
     expect((await put(foreign, "@dbatopics2/pedway_x", channel)).status).toBe(403);
-    // Managing the account stays out of reach.
-    expect((await dbaFetch(app, "/v1/topics")).status).toBe(403);
+    // Listing topics returns only topics covered by topics:setup; devices without it are refused, and delete stays admin-only.
+    expect((await SELF.fetch(`${BASE}/v1/topics/@dbatopics/other`, { method: "PUT", headers: auth(a.token), body: "{}" })).status).toBe(201);
+    const listed = await dbaFetch(app, "/v1/topics");
+    expect(listed.status).toBe(200);
+    expect(((await listed.json()) as { topics: { name: string }[] }).topics.map((t) => t.name)).toEqual(["@dbatopics/pedway_p-w1"]);
+    expect((await dbaFetch(plain, "/v1/topics")).status).toBe(403);
     expect((await dbaFetch(app, "/v1/topics/@dbatopics/pedway_p-w1", { method: "DELETE" })).status).toBe(403);
   });
 

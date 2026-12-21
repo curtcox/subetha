@@ -11,6 +11,7 @@ import { topicStub } from "./durable/topic.ts";
 import { ApiError, unwrap } from "./errors.ts";
 import type { TopicMeta, TopicPolicy } from "./types.ts";
 import { DEVICE_POLICY_FIELDS, requireDbaGrant } from "./dba.ts";
+import { dbaDevicePrincipal } from "./notify.ts";
 import { deleteTopic } from "./topic-admin.ts";
 import { principal, type App, type C } from "./http.ts";
 
@@ -41,7 +42,14 @@ async function refuseChatTopic(c: C, name: string, existing: TopicMeta | null) {
 
 export function registerTopicRoutes(app: App) {
   app.get("/v1/topics", async (c) => {
-    const id = requireTopics(await principal(c));
+    const p = await principal(c);
+    const device = dbaDevicePrincipal(p);
+    if (device && device.dba.holdsAny(["topics:setup"])) {
+      const { results } = await endpointQueries.topicEndpointCounts(c.env.DB).bind(device.accountId).all();
+      const visible = results.filter((r) => device.dba.canRequestOnline("topics:setup", r.name as string));
+      return c.json({ topics: visible.map((r) => ({ name: r.name, policy: JSON.parse(r.policy as string), endpoint_subscriptions: Number(r.endpoint_subscriptions ?? 0), created_at: r.created_at })) });
+    }
+    const id = requireTopics(p);
     const { results } = await endpointQueries.topicEndpointCounts(c.env.DB).bind(id).all();
     return c.json({ topics: results.map((r) => ({ name: r.name, policy: JSON.parse(r.policy as string), endpoint_subscriptions: Number(r.endpoint_subscriptions ?? 0), created_at: r.created_at })) });
   });

@@ -27,6 +27,12 @@ export async function sha256Base64url(text: string): Promise<string> {
 
 const isDryRun = (c: C) => ["1", "true", "yes"].includes((c.req.header("x-dry-run") ?? c.req.query("dry_run") ?? "").toLowerCase());
 
+/** Maps an in-process MCP sub-request back to its outer /mcp Request (holding Authorization & DPoP). */
+const outerAuthRequests = new WeakMap<Request, Request>();
+export function bindOuterAuthRequest(inner: Request, outer: Request) {
+  outerAuthRequests.set(inner, outer);
+}
+
 /** Parses a raw JSON request body, failing with 400 on malformed JSON. */
 export function parseRawJson<T>(raw: string): T {
   try { return JSON.parse(raw) as T; } catch { throw new ApiError("bad_request", "invalid JSON body"); }
@@ -71,7 +77,7 @@ export async function authorizeDbaOnline(
   let result;
   try {
     const resource = p.dba.onlineResource(action, topic);
-    result = await verifier.verifyOnline(c.req.raw, {
+    result = await verifier.verifyOnline(outerAuthRequests.get(c.req.raw) ?? c.req.raw, {
       action: fullAction,
       ...(resource !== undefined ? { resource } : {}),
       body_sha256: bodySha256,

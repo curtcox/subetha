@@ -182,7 +182,7 @@ function mcpDefinition(
       "tasks/update": (p, ctx) => withTasks(ctx, p.taskId, (d) => updateTask(d, p.taskId)),
       "tools/list": async (p) => {
         const commands = (await commandTools(call)).map((t) => ({ ...(t as object), icons: icons(env).chat, outputSchema: COMMAND_OUTPUT }));
-        const { items, nextCursor } = page([...listedTools(env), ...commands], p.cursor);
+        const { items, nextCursor } = page([...listedTools(env, who), ...commands], p.cursor);
         return { tools: items, ...(nextCursor ? { nextCursor } : {}) };
       },
       "resources/list": async (p) => {

@@ -34,6 +34,30 @@ export const OUTPUT_SCHEMAS: Record<string, Schema> = {
   }, ["message_ids"]),
   list_topics: obj("Topics the account owns", { topics: arr("Topics", obj("A topic", { name: S("Topic name"), policy: D("Its policy"), created_at: D("Creation time") })) }, ["topics"]),
   create_topic: relayAnswer("The topic and its policy"),
+  get_trace: obj("Message delivery trace, plan, acknowledgement, and delivery summary", {
+    id: S("Message id"), ack: D("Acknowledgement details, or null"),
+    delivery: D("Delivery summary state and counts"), events: arr("Delivery events", obj("Trace event")),
+  }, ["id"]),
+  list_endpoints: obj("Alert endpoints visible to the caller (addresses masked)", {
+    endpoints: arr("Endpoints", obj("An endpoint", { id: S("Endpoint id"), kind: S("Transport kind"), address: S("Masked address"), verified: B("Whether verified") })),
+  }, ["endpoints"]),
+  create_endpoint: obj("Created or reused endpoint", { id: S("Endpoint id"), kind: S("Transport kind"), verified: B("Whether verified"), subscriptions: D("Subscriptions added") }, ["id", "kind"]),
+  verify_endpoint: obj("Verified endpoint", { id: S("Endpoint id"), verified: B("Verification status") }, ["id", "verified"]),
+  update_endpoint: relayAnswer("The updated endpoint"),
+  delete_endpoint: obj("Deletion result", { deleted: B("True when deleted") }, ["deleted"]),
+  list_subscriptions: obj("Topic-to-endpoint subscriptions visible to the caller", {
+    subscriptions: arr("Subscriptions", obj("A subscription", { id: S("Subscription id"), topic: S("Topic name"), endpoint_id: S("Endpoint id"), paused: B("Whether paused") })),
+  }, ["subscriptions"]),
+  create_subscription: obj("Created subscription", { id: S("Subscription id"), topic: S("Topic name"), endpoint_id: S("Endpoint id"), after_s: I("Escalation delay in seconds"), paused: B("Whether paused") }, ["id", "topic", "endpoint_id"]),
+  update_subscription: relayAnswer("The updated subscription"),
+  delete_subscription: obj("Deletion result", { deleted: B("True when deleted") }, ["deleted"]),
+  list_tokens: obj("API tokens visible to the caller (never secrets)", {
+    tokens: arr("Tokens", obj("A token", { id: S("Token id"), scopes: arr("Scopes", { type: "string" }) })),
+  }, ["tokens"]),
+  create_token: obj("Created token with secret sealed as a compact JWE (never plaintext)", {
+    id: S("Token id"), sealed_token: S("Compact JWE (ECDH-ES / A256GCM) sealed to seal_to"), scopes: arr("Scopes", { type: "string" }),
+  }, ["id", "sealed_token", "scopes"]),
+  revoke_token: obj("Revocation result", { revoked: B("True when revoked") }, ["revoked"]),
   docs_search: obj("Docs entries matching the query, best first", {
     query: S("The query"),
     results: arr("Matches", obj("A docs entry", { id: S("Entry id, e.g. subetha:op/publish"), kind: S("Entry kind"), title: S("Title"), summary: S("One sentence"), url: S("Absolute URL") })),

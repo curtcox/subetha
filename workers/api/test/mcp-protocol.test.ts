@@ -441,15 +441,19 @@ describe("MCP 2026-07-28 on /mcp", () => {
       error: { code: -32001, data: { error: "insufficient_scope", scope: "subetha:subscribe" } },
     });
 
-    // Non-connector scope (topics:setup via create_topic) never emits a step-up 403.
+    // Missing subetha:topics:setup on create_topic now emits a step-up 403 for connected clients (^mcp-alert-setup).
     const rTopic = await callEnabled(
       pubOnly.token,
       { jsonrpc: "2.0", id: 13, method: "tools/call", params: { name: "create_topic", arguments: { topic: "@mcpstep/new" }, _meta: META } },
       { "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "create_topic" },
     );
-    expect(rTopic.status).toBe(200);
-    expect(rTopic.headers.get("www-authenticate")).toBeNull();
-    expect(((await rTopic.json()) as Rpc).result?.isError).toBe(true);
+    expect(rTopic.status).toBe(403);
+    expect(rTopic.headers.get("www-authenticate")).toContain('error="insufficient_scope", scope="subetha:topics:setup"');
+    expect(await rTopic.json()).toMatchObject({
+      jsonrpc: "2.0",
+      id: 13,
+      error: { code: -32001, data: { error: "insufficient_scope", scope: "subetha:topics:setup" } },
+    });
 
     // Non-OAuth API token missing publish scope never emits an OAuth step-up 403.
     const tokRes = await SELF.fetch(`${BASE}/v1/tokens`, {

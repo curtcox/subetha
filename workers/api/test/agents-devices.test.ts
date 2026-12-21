@@ -30,6 +30,7 @@ describe("MCP server", () => {
     expect((await rpc(a.token, "notifications/initialized")).status).toBe(202);
     const tools = (await (await rpc(a.token, "tools/list")).json()) as { result: { tools: { name: string }[] } };
     expect(tools.result.tools.map((t) => t.name)).toEqual(["publish", "poll", "wait_for_message", "ask", "list_topics", "create_topic", "estimate_cost", "docs_search",
+      "get_trace", "list_endpoints", "create_endpoint", "verify_endpoint", "update_endpoint", "delete_endpoint", "list_subscriptions", "create_subscription", "update_subscription", "delete_subscription", "list_tokens", "create_token", "revoke_token",
       "chat_list_channels", "chat_members", "chat_invite", "chat_join", "chat_link", "chat_unlink", "chat_bridge_pair", "chat_bridge_status", "chat_profile", "chat_history", "chat_search", "chat_post", "chat_reply", "chat_react", "chat_follow", "chat_remind", "chat_run_command", "chat_wait_for_mention"]);
 
     const call = async (name: string, args: Record<string, unknown>) => ((await (await rpc(a.token, "tools/call", { name, arguments: args })).json()) as { result: { isError: boolean; structuredContent: Record<string, unknown>; content: { text: string }[] } }).result;

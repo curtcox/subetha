@@ -275,7 +275,7 @@
     {
       "name": "list_topics",
       "title": "List topics",
-      "description": "List topics owned by the authenticated account, with their policies. Needs the topics scope (a SubEtha API token); clients connected through devicebasedauth.org can't use it.",
+      "description": "List topics owned by the authenticated account, with their policies. Available to topics/admin API tokens and to DBA devices or connected clients holding subetha:topics:setup (filtered to their grant).",
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -290,7 +290,7 @@
         {
           "type": "oauth2",
           "scopes": [
-            "topics"
+            "subetha:topics:setup"
           ]
         }
       ],
@@ -299,7 +299,7 @@
     {
       "name": "create_topic",
       "title": "Create topic",
-      "description": "Create (or update the policy of) a topic in your namespace (@handle/name) or a secret t_ topic. Needs the topics scope (a SubEtha API token); clients connected through devicebasedauth.org can't use it.",
+      "description": "Create (or update the policy of) a topic in your namespace (@handle/name) or a secret t_ topic. Available to topics/admin API tokens and to DBA devices or connected clients holding subetha:topics:setup on that topic.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -325,7 +325,7 @@
         {
           "type": "oauth2",
           "scopes": [
-            "topics"
+            "subetha:topics:setup"
           ]
         }
       ],
@@ -437,6 +437,592 @@
       "securitySchemes": [
         {
           "type": "oauth2"
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "get_trace",
+      "title": "Get message trace",
+      "description": "Inspect a message's delivery plan, per-step outcomes, acknowledgement state, and delivery summary. Non-admin callers see redacted endpoint addresses and provider errors.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "topic",
+          "id"
+        ],
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "Topic name: @handle/name or t_<26 base32 chars>"
+          },
+          "id": {
+            "type": "string",
+            "description": "Message id"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:subscribe"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "list_endpoints",
+      "title": "List endpoints",
+      "description": "List alert endpoints (addresses masked). For a DBA device or connected client, returns only endpoints bound to topics in its subetha:routing:read grant (plus its own push endpoints).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:routing:read"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "create_endpoint",
+      "title": "Create endpoint",
+      "description": "Create an alert endpoint (email, sms, voice, whatsapp, webhook, discord, telegram, matrix, mqtt, webpush, apns, fcm, lxmf, meshtastic, or topic forward). A DBA device or connected client must name one topic in topics and passes an online DBA decision (dba_decision).",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "kind",
+          "address"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "email",
+              "sms",
+              "voice",
+              "whatsapp",
+              "webhook",
+              "discord",
+              "telegram",
+              "matrix",
+              "mqtt",
+              "webpush",
+              "apns",
+              "fcm",
+              "lxmf",
+              "meshtastic",
+              "topic"
+            ]
+          },
+          "address": {
+            "type": "string",
+            "description": "Destination address (email, E.164 phone, https:// URL, Discord webhook URL, Telegram chat id, Matrix room id, MQTT topic, Web Push JSON, APNs/FCM token, or target topic name)"
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 32,
+            "description": "Topics to subscribe the endpoint to (required: 1 topic for DBA devices/connectors)"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "format": {
+            "enum": [
+              "json",
+              "cronly",
+              "teams",
+              "google_chat"
+            ]
+          },
+          "secret": {
+            "type": "string",
+            "description": "Cronly trigger secret (cronly format only)"
+          },
+          "bot_token": {
+            "type": "string",
+            "description": "Optional BYO Telegram bot token"
+          },
+          "homeserver": {
+            "type": "string",
+            "description": "Optional BYO Matrix homeserver https:// origin"
+          },
+          "access_token": {
+            "type": "string",
+            "description": "Optional BYO Matrix access token"
+          },
+          "qos": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2
+            ]
+          },
+          "retain": {
+            "type": "boolean"
+          },
+          "credential_id": {
+            "type": "string",
+            "description": "Optional BYO APNs/FCM push credential id"
+          },
+          "idempotency_key": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:routing:write"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "verify_endpoint",
+      "title": "Verify endpoint",
+      "description": "Verify a pending email, SMS, voice, or WhatsApp endpoint with the 6-digit code sent to its owner.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id",
+          "code"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Endpoint id (ep_…)"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$",
+            "description": "6-digit verification code"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:routing:write"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "update_endpoint",
+      "title": "Update endpoint",
+      "description": "Rename an endpoint, set or clear inbound_topic (SMS/WhatsApp/Telegram; non-null asks DBA online), or bind a BYO push credential_id (APNs/FCM).",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Endpoint id (ep_…)"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "inbound_topic": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Owned topic to publish inbound replies to, or null to disable"
+          },
+          "credential_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:routing:write"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "delete_endpoint",
+      "title": "Delete endpoint",
+      "description": "Delete an endpoint and its subscriptions. A DBA device or connected client can delete only endpoints used exclusively by topics in its subetha:routing:write grant.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Endpoint id (ep_…)"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:routing:write"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "list_subscriptions",
+      "title": "List subscriptions",
+      "description": "List topic-to-endpoint subscriptions with their filters, escalation delays (after_s), min_priority, and paused state.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:routing:read"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "create_subscription",
+      "title": "Create subscription",
+      "description": "Subscribe an endpoint to a topic with optional filter, escalation delay (after_s), min_priority, and paused state. For DBA devices/connectors, asks DBA online (dba_decision).",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "topic",
+          "endpoint_id"
+        ],
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "Topic name: @handle/name or t_<26 base32 chars>"
+          },
+          "endpoint_id": {
+            "type": "string",
+            "description": "Endpoint id (ep_…)"
+          },
+          "filter": {
+            "type": "object",
+            "description": "Optional { priority?: number[], tags?: string[], tags_any?: string[] }"
+          },
+          "after_s": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3600,
+            "description": "Escalation delay in seconds (0 = immediate)"
+          },
+          "min_priority": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "paused": {
+            "type": "boolean"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:routing:write"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "update_subscription",
+      "title": "Update subscription",
+      "description": "Update a subscription's filter, escalation delay (after_s), min_priority, or paused state.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Subscription id (sub_…)"
+          },
+          "filter": {
+            "type": "object"
+          },
+          "after_s": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3600
+          },
+          "min_priority": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "paused": {
+            "type": "boolean"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:routing:write"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "delete_subscription",
+      "title": "Delete subscription",
+      "description": "Delete a subscription immediately (queued escalation steps for it are skipped).",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Subscription id (sub_…)"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:routing:write"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "list_tokens",
+      "title": "List tokens",
+      "description": "List API tokens (never secrets). For a DBA device or connected client, returns only non-admin tokens whose scopes fall within its subetha:tokens:write grant.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:tokens:write"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "create_token",
+      "title": "Create sealed token",
+      "description": "Create a scoped, daily-capped, expiring publish/subscribe API token (never admin) approved by an owner gate at DBA. Always seals the secret to the caller's P-256 public key (seal_to) as a compact JWE (ECDH-ES/A256GCM) so no MCP result or transcript holds the plaintext token.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "scopes",
+          "seal_to"
+        ],
+        "properties": {
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "description": "Publish/subscribe scopes, e.g. [\"publish:@alice/ops\"]"
+          },
+          "seal_to": {
+            "type": "object",
+            "description": "Public P-256 EC JWK ({ kty: \"EC\", crv: \"P-256\", x, y }, never \"d\") to seal the token secret to"
+          },
+          "daily_cap_usd": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Daily spend cap in USD (required for DBA devices/connectors)"
+          },
+          "expires_in_s": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Lifetime in seconds (required for DBA devices/connectors)"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "total_cap_usd": {
+            "type": "number",
+            "minimum": 0
+          },
+          "transports": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "deny_transports": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "origins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:tokens:write"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "revoke_token",
+      "title": "Revoke token",
+      "description": "Revoke an API token immediately (no gate approval needed). A DBA device or connected client can revoke only non-admin tokens within its grant.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Token id"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:tokens:write"
+          ]
         }
       ],
       "third_party_content": []
