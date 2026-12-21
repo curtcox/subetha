@@ -409,6 +409,7 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     bridge.ts 1062 -> 359 (ChatBridge core, stdio) + bridge-state 209, -tools 115, -oauth 200, -room 202, -http 24; public exports and d.ts kept (private members now @internal, stripped); 176 SDK tests pass
   - [x] Split workers/api/src/chat/routes.ts (929 lines) into route modules by area, with the shared helpers in chat/route-helpers.ts ^split-chat-routes who:claude done:2026-12-21
     chat/routes.ts 929 -> 20 + route-helpers 139, workspace 115, directory 243, media 164, attention 178, message 148; registration order kept; 740 Worker tests and chat e2e (18 passed, 1 skipped) pass
+  - [/] Split workers/api/src/control.ts (877 lines) into endpoint model, endpoint, subscription, Twilio-hook and Slack/Telegram route modules ^split-control who:claude
 - [x] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks who:claude done:2026-12-20
   - [x] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs done:2026-12-20
     Candidates: jscpd, dependency-cruiser, eslint-plugin-boundaries, knip, semgrep custom rules. The repo has no JS/TS linter yet; file-size-check.yml checks bytes, not lines. Record the choice and why in the task's note.
