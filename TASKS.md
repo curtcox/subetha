@@ -450,7 +450,7 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     Consolidated all Worker topics queries into workers/api/src/topic-queries.ts and enforced topics ownership in scripts/check-d1-owners.mjs. Verified: pnpm check:architecture, pnpm typecheck, pnpm test (741 Worker tests).
   - [x] Give the tokens D1 table one owning module for its queries and enforce it in check-d1-owners.mjs ^d1-owner-tokens needs:ts,tests who:claude done:2026-12-21
     Consolidated all Worker tokens queries into workers/api/src/token-queries.ts and enforced tokens ownership in scripts/check-d1-owners.mjs. Verified: pnpm check:architecture, pnpm typecheck, pnpm test (741 Worker tests).
-  - [ ] Deduplicate the two non-Worker TS clones and extend check:clones (jscpd) across all TS/TSX workspaces ^clones-all-workspaces needs:ts,tests
+  - [/] Deduplicate the two non-Worker TS clones and extend check:clones (jscpd) across all TS/TSX workspaces ^clones-all-workspaces needs:ts,tests who:claude
   - [ ] Clear unused exports across the remaining TS workspaces and extend check:exports (Knip) beyond @subetha/api ^knip-all-workspaces needs:ts
 - [x] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks who:claude done:2026-12-20
   - [x] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs done:2026-12-20
