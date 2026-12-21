@@ -16,7 +16,7 @@ import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest, type MeterSku } from "../keys.ts";
 import type { Caller } from "../types.ts";
 import { FEED_FORMATS, isFeedFormat, itemTitle, renderFeed, type FeedDoc, type FeedFormat, type FeedItem } from "./feeds.ts";
-import { body, requireReader, ROUTE, wsParam, type C, type PrincipalFn, type Vars } from "./routes.ts";
+import { body, requireReader, ROUTE, wsParam, type C, type PrincipalFn, type Vars } from "./route-helpers.ts";
 import { searchWorkspace, type SearchResultView } from "./history.ts";
 import type { ChatMessageView } from "./types.ts";
 

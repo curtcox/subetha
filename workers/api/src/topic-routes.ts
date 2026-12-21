@@ -1,7 +1,7 @@
 // HTTP routes for topics: listing and configuring them, traces, acks and redelivery.
 import { endpointQueries } from "./endpoint-queries.ts";
 import { parseChatTopic } from "@subetha/sdk/chat";
-import { isWorkspace } from "./chat/routes.ts";
+import { isWorkspace } from "./chat/route-helpers.ts";
 import { isTopic } from "@subetha/sdk/protocol";
 import { tierFor } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";

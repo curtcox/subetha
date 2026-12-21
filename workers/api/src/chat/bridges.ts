@@ -32,7 +32,7 @@ import { meterApiRequest } from "../keys.ts";
 import { DEFAULT_OAUTH_DAILY_CAP_MICROS } from "../oauth.ts";
 import type { Env, Principal } from "../types.ts";
 import type { LinkRow } from "./link-store.ts";
-import { body, type C, type PrincipalFn, type Vars, wsParam } from "./routes.ts";
+import { body, type C, type PrincipalFn, type Vars, wsParam } from "./route-helpers.ts";
 
 /** How long an approval request stays usable. */
 export const BRIDGE_REQUEST_TTL_MS = 10 * 60_000;

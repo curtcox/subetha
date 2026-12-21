@@ -17,7 +17,7 @@ import { meterApiRequest } from "./keys.ts";
 import { RESERVED_NAMES } from "./reserved-names.ts";
 import { deleteTopic } from "./topic-admin.ts";
 import type { Env, Principal, TopicMeta } from "./types.ts";
-import type { C, PrincipalFn, Vars } from "./chat/routes.ts";
+import type { C, PrincipalFn, Vars } from "./chat/route-helpers.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 
 /** subetha.us keeps this part of a resale. */

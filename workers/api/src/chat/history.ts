@@ -14,7 +14,7 @@ import type { SearchHit } from "./durable.ts";
 import { ApiError, unwrap, type RpcResult } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
 import type { Env, Principal } from "../types.ts";
-import { memberWorkspaces, requireReader, roomTopic, ROUTE, wsParam, type C, type PrincipalFn, type Vars } from "./routes.ts";
+import { memberWorkspaces, requireReader, roomTopic, ROUTE, wsParam, type C, type PrincipalFn, type Vars } from "./route-helpers.ts";
 
 export interface SearchResultView {
   workspace?: string; id: string; channel?: string; dm?: string; thread?: string; kind: string; time: number;
