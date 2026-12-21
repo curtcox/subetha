@@ -17,6 +17,17 @@ export type SiteAuthResult =
       session: boolean; scopes: string[]; caveats: { spend_usd_per_month?: number };
       payload: DbaPayload; proof: DbaProof | null;
     };
+export interface OnlineDecisionResult {
+  allow: boolean;
+  status: number;
+  code?: string;
+  message?: string;
+  reasons?: string[];
+  gate_request?: Record<string, unknown>;
+  gates?: Array<{ by?: string; [k: string]: unknown }>;
+  step_up?: Record<string, unknown>;
+  [k: string]: unknown;
+}
 export interface Verifier {
   /** The issuer's JWKS (cached; `force` refetches). */
   jwks(force?: boolean): Promise<{ keys: JsonWebKey[] }>;
@@ -24,6 +35,10 @@ export interface Verifier {
   /** Verify a device credential for this audience, with revocation; throws VerificationError. */
   verify(credential: string): Promise<{ payload: DbaPayload }>;
   isRevoked(payload: { status: { status_list: { idx: number; uri: string } } }): Promise<boolean>;
+  /** Offline grant evaluation for one action and optional resource. */
+  decide(payload: DbaPayload, check: { action: string; resource?: string }, ctx?: { proof?: DbaProof | null; request?: Request }): { allow: boolean; online_required?: boolean; reasons?: string[][] };
+  /** Online authorization decision (POST {issuer}/api/v1/authorize), billed to the audience owner. */
+  verifyOnline(request: Request, check: { action: string; resource?: string; body_sha256?: string }): Promise<OnlineDecisionResult>;
   /** Verify a devicebasedauth.org webhook body (spec/events.md) and apply revocations. */
   handleEvent(body: string): Promise<{ ok: true; type: string; payload: Record<string, unknown>; duplicate: boolean } | { ok: false; status: number; code: string; message: string }>;
 }
@@ -39,6 +54,8 @@ export function createSiteAuth(options: {
   now?: () => number; replay?: false; statusTtl?: number; jwksTtl?: number; failureBackoff?: number;
   /** Take connector tokens (spec/credential.md §6d): bearer at+jwt with svc "connector", kind "connector". */
   acceptConnectorTokens?: boolean;
+  /** Audience-owner API key (scope authorize) for verifyOnline(). */
+  online?: { apiKey: string };
 }): SiteAuth;
 export interface OidcState { state: string; nonce: string; verifier: string }
 export function createOidcClient(options: {

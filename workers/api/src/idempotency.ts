@@ -12,7 +12,7 @@ const MAX_KEY = 256;
 /** Run `handler` at most once per (account, Idempotency-Key); without the header it just runs. */
 export async function idempotent(c: C, accountId: string, handler: () => Promise<Response>): Promise<Response> {
   const key = c.req.header("idempotency-key");
-  if (!key) return handler();
+  if (!key) return await handler();
   if (key.length > MAX_KEY) throw new ApiError("bad_request", `Idempotency-Key is limited to ${MAX_KEY} characters`);
   const db = c.env.DB, now = Date.now();
   const hash = await sha256Hex(`${c.req.method} ${new URL(c.req.url).pathname}\n${await c.req.text()}`);

@@ -55,6 +55,7 @@ const kinds = {
   pcrf: { sku: "transform_setup" },
   gvscr: { sku: "guarded_voice_screen" },
   "site-event": { sku: "site_event" },
+  dba_decision: { sku: "dba_decision" },
   chat_webhook: { sku: "deliver_webhook" },
   chat_search: { sku: "chat_search_query" },
   chat_search_rent: { sku: "chat_search_mb_day" },

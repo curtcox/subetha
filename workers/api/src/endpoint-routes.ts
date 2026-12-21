@@ -10,7 +10,8 @@ import { ApiError } from "./errors.ts";
 import { TELEGRAM_BOT_TOKEN_RE } from "./delivery/telegram.ts";
 import { matrixHomeserverOrigin } from "./delivery/matrix.ts";
 import { chatUrlProblem, isChatFormat, CHAT_FORMATS } from "./delivery/chat-webhooks.ts";
-import { subscribe as subscribeEndpoint, createDeviceEndpoint, dbaDevicePrincipal, deleteOwnEndpoint, listDeviceEndpoints } from "./notify.ts";
+import { subscribe as subscribeEndpoint, createDeviceEndpoint, dbaDevicePrincipal, deleteOwnEndpoint, DEVICE_PUSH_KINDS, listDeviceEndpoints } from "./notify.ts";
+import { authorizeDbaOnline, authorizeEndpointRouting, parseRawJson, requireEndpointTopicsForInbound, sha256Base64url } from "./dba-online.ts";
 import { idempotent } from "./idempotency.ts";
 import { VERIFY_TTL_MS, NEEDS_CODE, CREATABLE, type EndpointRecord, assertPublicWebhook, validateAddress, requireForwardTarget, requireSubscribableTopic, publicEndpoint, telephonyUnitPrice, sendCode, syncTopicSubscriptions, topicsForEndpoint, removeEndpoint } from "./endpoint-model.ts";
 import type { App, PrincipalFn } from "./http.ts";
@@ -20,7 +21,21 @@ export function registerEndpointRoutes(app: App, principal: PrincipalFn) {
   app.get("/v1/endpoints", async (c) => {
     const p = await principal(c);
     const device = dbaDevicePrincipal(p);
-    if (device) return listDeviceEndpoints(c, device);
+    if (device) {
+      if (!device.dba.holdsAny(["routing:read"])) return listDeviceEndpoints(c, device);
+      const { results } = await endpointQueries.listForAccount(c.env.DB).bind(device.accountId).all<EndpointRecord>();
+      const out = [];
+      for (const e of results) {
+        const subs = (await endpointQueries.subscriptionsByEndpoint(c.env.DB).bind(e.id).all<{ id: string; topic: string }>()).results;
+        if (e.owner_device === device.deviceId) {
+          out.push({ ...publicEndpoint(e), subscriptions: subs });
+        } else {
+          const visible = subs.filter((s) => device.dba.allows("routing:read", s.topic));
+          if (visible.length) out.push({ ...publicEndpoint(e), subscriptions: visible });
+        }
+      }
+      return c.json({ endpoints: out });
+    }
     const id = requireAdmin(p);
     const { results } = await endpointQueries.listForAccount(c.env.DB).bind(id).all<EndpointRecord>();
     return c.json({ endpoints: results.map(publicEndpoint) });
@@ -28,28 +43,38 @@ export function registerEndpointRoutes(app: App, principal: PrincipalFn) {
 
   app.post("/v1/endpoints", async (c) => {
     const p = await principal(c);
-    // A devicebasedauth.org device registers only its own webpush endpoint (subetha:notify).
     const device = dbaDevicePrincipal(p);
-    if (device) return createDeviceEndpoint(c, device);
-    const accountId = requireAdmin(p);
+    const accountId = device ? device.accountId : requireAdmin(p);
     return await idempotent(c, accountId, async () => {
-      const body = (await c.req.json()) as {
+      const rawBody = await c.req.text();
+      const body = parseRawJson<{
         kind?: Transport; address?: string; name?: string; credential_id?: string; format?: string; secret?: unknown;
         bot_token?: unknown; homeserver?: unknown; access_token?: unknown; qos?: unknown; retain?: unknown; topics?: unknown;
-      };
+      }>(rawBody);
+      if (device) {
+        const isPushKind = DEVICE_PUSH_KINDS.includes(body.kind as (typeof DEVICE_PUSH_KINDS)[number]);
+        const topicsArg = Array.isArray(body.topics) ? body.topics : [];
+        const canNotify = isPushKind && topicsArg.length > 0 && topicsArg.every((t) => typeof t === "string" && device.dba.allows("notify", t) && device.dba.allows("subscribe", t));
+        if (!device.dba.holdsAny(["routing:write"]) || canNotify) return await createDeviceEndpoint(c, device, body as Record<string, unknown>);
+      }
       const kind = body.kind!;
       if (!CREATABLE.includes(kind)) throw new ApiError("bad_request", kind === "slack" ? "Slack endpoints are created by installing the Slack app (GET /v1/slack/install)" : `kind must be one of ${CREATABLE.join(", ")}`);
       const address = validateAddress(kind, body.address);
-      // Optional: subscribe the endpoint to these topics too (the ones it isn't subscribed to yet).
+      // Optional for admins; required (1 topic) for DBA devices so every created endpoint is topic-scoped.
       let topics: string[] = [];
+      if (device && body.topics === undefined) throw new ApiError("bad_request", "a devicebasedauth.org device creating an endpoint must name its topic in topics");
       if (body.topics !== undefined) {
         if (!Array.isArray(body.topics) || body.topics.length === 0 || body.topics.length > 32 || !body.topics.every((t) => typeof t === "string" && isTopic(t))) throw new ApiError("bad_request", "topics must list 1–32 topics");
         topics = [...new Set(body.topics as string[])];
+        if (device && topics.length !== 1) throw new ApiError("bad_request", "a devicebasedauth.org device creating an endpoint names one topic in topics; add more with POST /v1/subscriptions");
         for (const t of topics) await requireSubscribableTopic(c.env, accountId, t);
       }
       if (kind === "topic") {
         await requireForwardTarget(c.env, accountId, address);
         if (topics.includes(address)) throw new ApiError("bad_request", "a topic can't forward to itself");
+        if (device && !device.dba.canRequestOnline("routing:write", address)) {
+          throw new ApiError("forbidden", `this devicebasedauth.org credential has no grant for subetha:routing:write on ${address}`, { required_scope: "subetha:routing:write" });
+        }
       }
       const withSubscriptions = async (endpointId: string) => {
         if (!topics.length) return {};
@@ -113,15 +138,22 @@ export function registerEndpointRoutes(app: App, principal: PrincipalFn) {
         if (!cred) throw new ApiError("not_found", `no such ${kind} push credential`);
         config.credential_id = body.credential_id;
       }
+      let decisionCost = 0;
+      if (device) {
+        const onlineTopic = kind === "topic" && !device.dba.allows("routing:write", address) && device.dba.allows("routing:write", topics[0]!) ? address : topics[0]!;
+        decisionCost = await authorizeDbaOnline(c, device, "routing:write", onlineTopic, await sha256Base64url(rawBody));
+      }
+      const costHeaders = decisionCost ? { "x-cost-micros": String(decisionCost) } : undefined;
       // The same push token or subscription registering again (an app does it on every launch)
       // gets its endpoint back, taking the new credential_id and name, rather than a second
       // endpoint that would pay rent and deliver twice.
       if (kind === "apns" || kind === "fcm" || kind === "webpush") {
         const old = await endpointQueries.standaloneDestination(c.env.DB).bind(accountId, kind, address).first<EndpointRecord>();
         if (old) {
-          const merged = JSON.stringify({ ...JSON.parse(old.config || "{}"), credential_id: config.credential_id, ...(config.name ? { name: config.name } : {}) });
+          const canEdit = !device || (await topicsForEndpoint(c.env, old.id)).every((t) => device.dba.canRequestOnline("routing:write", t));
+          const merged = canEdit ? JSON.stringify({ ...JSON.parse(old.config || "{}"), credential_id: config.credential_id, ...(config.name ? { name: config.name } : {}) }) : old.config;
           if (merged !== old.config) await endpointQueries.updateConfig(c.env.DB).bind(merged, old.id).run();
-          return c.json({ ...publicEndpoint({ ...old, config: merged }), ...(await withSubscriptions(old.id)) }, 200);
+          return c.json({ ...publicEndpoint({ ...old, config: merged }), ...(await withSubscriptions(old.id)) }, 200, costHeaders);
         }
       }
       let secret: string | undefined;
@@ -141,17 +173,21 @@ export function registerEndpointRoutes(app: App, principal: PrincipalFn) {
         }
       }
       await audit(c.env, accountId, actorOf(p), "endpoint.create", { id, kind });
-      return c.json({ ...publicEndpoint(e), ...(await withSubscriptions(id)), ...(secret ? { secret, note: "Verify X-SubEtha-Signature with this secret. Shown once." } : {}), ...(code ? { note: "A verification code was sent. POST /v1/endpoints/:id/verify {code}." } : {}) }, 201);
+      return c.json({ ...publicEndpoint(e), ...(await withSubscriptions(id)), ...(secret ? { secret, note: "Verify X-SubEtha-Signature with this secret. Shown once." } : {}), ...(code ? { note: "A verification code was sent. POST /v1/endpoints/:id/verify {code}." } : {}) }, 201, costHeaders);
     });
   });
 
   app.post("/v1/endpoints/:id/verify", async (c) => {
     const p = await principal(c);
-    const accountId = requireAdmin(p);
+    const device = dbaDevicePrincipal(p);
+    const accountId = device ? device.accountId : requireAdmin(p);
     const e = await endpointQueries.ownedEndpoint(c.env.DB).bind(c.req.param("id"), accountId).first<EndpointRecord>();
     if (!e) throw new ApiError("not_found");
-    if (e.verified_at) return c.json(publicEndpoint(e));
-    const { code } = (await c.req.json()) as { code?: string };
+    const rawBody = await c.req.text();
+    const { code } = parseRawJson<{ code?: string }>(rawBody);
+    const decisionCost = device ? await authorizeEndpointRouting(c, device, e.id, await sha256Base64url(rawBody)) : 0;
+    const costHeaders = decisionCost ? { "x-cost-micros": String(decisionCost) } : undefined;
+    if (e.verified_at) return c.json(publicEndpoint(e), 200, costHeaders);
     const expired = () => new ApiError("forbidden", "verification expired; delete the endpoint and add it again");
     if (Date.now() - e.created_at > VERIFY_TTL_MS) throw expired();
     // Count the attempt atomically, so parallel guesses can't get past the limit of 5.
@@ -161,16 +197,18 @@ export function registerEndpointRoutes(app: App, principal: PrincipalFn) {
     await endpointQueries.verifyAndClearCode(c.env.DB).bind(Date.now(), e.id).run();
     for (const t of await topicsForEndpoint(c.env, e.id)) await syncTopicSubscriptions(c.env, t);
     await audit(c.env, accountId, actorOf(p), "endpoint.verify", { id: e.id, kind: e.kind });
-    return c.json({ ...publicEndpoint(e), verified: true });
+    return c.json({ ...publicEndpoint(e), verified: true }, 200, costHeaders);
   });
 
   // Rename an endpoint, or (SMS) choose the topic that texts from its number publish to.
   app.patch("/v1/endpoints/:id", async (c) => {
     const p = await principal(c);
-    const accountId = requireAdmin(p);
+    const device = dbaDevicePrincipal(p);
+    const accountId = device ? device.accountId : requireAdmin(p);
     const e = await endpointQueries.ownedEndpoint(c.env.DB).bind(c.req.param("id"), accountId).first<EndpointRecord>();
     if (!e) throw new ApiError("not_found");
-    const body = (await c.req.json()) as { name?: unknown; inbound_topic?: unknown; credential_id?: unknown };
+    const rawBody = await c.req.text();
+    const body = parseRawJson<{ name?: unknown; inbound_topic?: unknown; credential_id?: unknown }>(rawBody);
     const cfg = JSON.parse(e.config || "{}") as Record<string, unknown>;
     if (body.name !== undefined) {
       if (typeof body.name !== "string" || body.name.length > 100) throw new ApiError("bad_request", "name must be a string of up to 100 characters");
@@ -196,17 +234,37 @@ export function registerEndpointRoutes(app: App, principal: PrincipalFn) {
         cfg.credential_id = body.credential_id;
       }
     }
+    let decisionCost = 0;
+    if (device) {
+      const digest = await sha256Base64url(rawBody);
+      if (typeof body.inbound_topic === "string") {
+        await requireEndpointTopicsForInbound(c.env, device, e.id, body.inbound_topic);
+        decisionCost = await authorizeDbaOnline(c, device, "routing:write", body.inbound_topic, digest);
+      } else {
+        decisionCost = await authorizeEndpointRouting(c, device, e.id, digest);
+      }
+    }
     e.config = JSON.stringify(cfg);
     await endpointQueries.updateConfig(c.env.DB).bind(e.config, e.id).run();
     await audit(c.env, accountId, actorOf(p), "endpoint.update", { id: e.id, ...(body.inbound_topic !== undefined ? { inbound_topic: cfg.inbound_topic ?? null } : {}) });
-    return c.json(publicEndpoint(e));
+    return c.json(publicEndpoint(e), 200, decisionCost ? { "x-cost-micros": String(decisionCost) } : undefined);
   });
 
   app.delete("/v1/endpoints/:id", async (c) => {
     const p = await principal(c);
     const id = c.req.param("id");
     const device = dbaDevicePrincipal(p);
-    if (device) return deleteOwnEndpoint(c, device, id);
+    if (device) {
+      if (await endpointQueries.ownedDeviceEndpointId(c.env.DB).bind(id, device.accountId, device.deviceId).first()) {
+        return deleteOwnEndpoint(c, device, id);
+      }
+      if (!device.dba.holdsAny(["routing:write"])) throw new ApiError("not_found");
+      if (!(await endpointQueries.ownedExists(c.env.DB).bind(id, device.accountId).first())) throw new ApiError("not_found");
+      const decisionCost = await authorizeEndpointRouting(c, device, id, await sha256Base64url(""));
+      await removeEndpoint(c.env, device.accountId, id);
+      await audit(c.env, device.accountId, actorOf(p), "endpoint.delete", { id });
+      return c.json({ deleted: true }, 200, decisionCost ? { "x-cost-micros": String(decisionCost) } : undefined);
+    }
     const accountId = requireAdmin(p);
     if (!(await removeEndpoint(c.env, accountId, id))) throw new ApiError("not_found");
     await audit(c.env, accountId, actorOf(p), "endpoint.delete", { id });

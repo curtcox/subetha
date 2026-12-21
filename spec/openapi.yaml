@@ -1234,7 +1234,7 @@ paths:
       tags: [topics]
       operationId: putTopic
       summary: Create or configure a topic
-      description: You can create topics in your own `@handle/…` namespace, secret `t_…` topics, and global names you own (`/v1/names`).
+      description: You can create topics in your own `@handle/…` namespace, secret `t_…` topics, and global names you own (`/v1/names`). A devicebasedauth.org device with `subetha:topics:setup` on the topic may create it and set `public_read`, `retention_s`, spend caps, rate limits, `min_priority`, `dead_letter` (also covered by the grant), `dead_letter_on`, and `quiet_hours`.
       requestBody:
         content:
           application/json:
@@ -1571,7 +1571,7 @@ paths:
       operationId: listEndpoints
       responses:
         "200":
-          description: Endpoints (addresses masked). A devicebasedauth.org device sees only its own (subetha:notify), each with `subscriptions`.
+          description: Endpoints (addresses masked). A devicebasedauth.org device sees its own push endpoints (`subetha:notify`) plus, with `subetha:routing:read`, account endpoints subscribed to matching topics (filtered to granted `subscriptions`).
           content:
             application/json:
               schema:
@@ -1599,15 +1599,20 @@ paths:
         `topics`, the endpoint is also subscribed to each topic it isn't subscribed to yet (the
         rules of `POST /v1/subscriptions` apply), and the answer lists them in `subscriptions`.
 
-        Needs admin, except for a devicebasedauth.org device with `subetha:notify`
-        (docs/devices.md): it may register only a `webpush`, `apns` or `fcm` endpoint owned by
-        itself (`owner_device`), with `topics` (1–32) that its `subetha:subscribe` and
-        `subetha:notify` grants both allow and that belong to the account (missing ones in its own
-        `@handle/` namespace are created). The same address registered again returns the same
-        endpoint (200) with the topics added. Up to 5 per device. `X-Dry-Run: 1` returns the prices
-        without changing anything. The endpoint is deleted when the device deletes it, when the
-        push service says the subscription or token is gone, when the device or its DBA credential
-        is revoked, or when the account unlinks devicebasedauth.org.
+        Needs admin, except for a devicebasedauth.org device with:
+        - `subetha:notify` (docs/devices.md): it may register only a `webpush`, `apns` or `fcm`
+          endpoint owned by itself (`owner_device`), with `topics` (1–32) that its
+          `subetha:subscribe` and `subetha:notify` grants both allow and that belong to the account
+          (missing ones in its own `@handle/` namespace are created). The same address registered
+          again returns the same endpoint (200) with the topics added. Up to 5 per device.
+          `X-Dry-Run: 1` returns the prices without changing anything. The endpoint is deleted when
+          the device deletes it, when the push service says the subscription or token is gone, when
+          the device or its DBA credential is revoked, or when the account unlinks
+          devicebasedauth.org.
+        - `subetha:routing:write`: it may create any creatable endpoint bound to one topic in
+          `topics` (and, for `kind: topic`, a forward target also in its grant) after an online
+          devicebasedauth.org decision (`POST /api/v1/authorize`, bound to `body_sha256` and billed
+          as `dba_decision`).
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/XDryRun"
@@ -1648,7 +1653,7 @@ paths:
                   items: { type: string }
                   minItems: 1
                   maxItems: 32
-                  description: "Topics to subscribe the endpoint to; only those it isn't subscribed to yet are added. Required for devicebasedauth.org devices (subetha:notify)."
+                  description: "Topics to subscribe the endpoint to; only those it isn't subscribed to yet are added. Required for devicebasedauth.org devices (1–32 for `subetha:notify`; 1 topic for `subetha:routing:write`)."
       responses:
         "200":
           description: "The push address was already registered: its endpoint. subetha:notify also answers a dry run (`dry_run: true`, prices only) with 200."
@@ -1682,7 +1687,9 @@ paths:
         Texts from a verified SMS endpoint's number to the SubEtha number publish to its
         `inbound_topic` (which must be a topic you own), charged as `inbound_sms_us`, or
         `inbound_mms_us` when the text carries a JPEG, PNG, or GIF picture, which becomes the
-        message's attachment. `null` turns inbound texts off.
+        message's attachment. `null` turns inbound texts off. A devicebasedauth.org device with
+        `subetha:routing:write` covering every topic subscribed to the endpoint may update it;
+        setting a non-null `inbound_topic` requires an online DBA decision (`dba_decision`).
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -1711,7 +1718,7 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
         "200":
-          description: Deleted (with its subscriptions). A devicebasedauth.org device may delete only its own endpoints.
+          description: Deleted (with its subscriptions). A devicebasedauth.org device may delete its own push endpoints (`subetha:notify`), or an account endpoint whose subscriptions all fall within `subetha:routing:write`.
           content:
             application/json:
               schema: { type: object, properties: { deleted: { const: true } } }
@@ -1720,6 +1727,7 @@ paths:
     post:
       tags: [endpoints]
       operationId: verifyEndpoint
+      description: Verify a pending email, SMS, voice, or WhatsApp endpoint with its 6-digit code. Allowed for admins and for a devicebasedauth.org device whose `subetha:routing:write` grant covers every topic subscribed to the endpoint.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -2026,7 +2034,7 @@ paths:
       operationId: listSubscriptions
       responses:
         "200":
-          description: Endpoint subscriptions.
+          description: Endpoint subscriptions. A devicebasedauth.org device with `subetha:routing:read` sees only subscriptions on matching topics.
           content:
             application/json:
               schema:
@@ -2041,9 +2049,11 @@ paths:
       summary: Deliver a topic to an endpoint
       description: |
         Only the topic owner can add endpoint subscriptions (the owner pays for delivery). Needs
-        admin, except that a devicebasedauth.org device with `subetha:notify` may subscribe its own
-        `webpush` endpoint to a topic its `subetha:subscribe` and `subetha:notify` grants allow
-        (`topic` and `endpoint_id` only; `X-Dry-Run: 1` returns the prices).
+        admin, except that a devicebasedauth.org device may subscribe:
+        - its own push endpoint (`subetha:notify` + `subetha:subscribe`, offline; `topic` and
+          `endpoint_id` only; `X-Dry-Run: 1` returns the prices), or
+        - any visible account endpoint with `subetha:routing:write` on `topic` (and the forward
+          target for `kind: topic`), gated by an online DBA decision (`dba_decision`).
         `after_s` makes this an escalation step: it is used only if the message is still unacked
         after that many seconds. `min_priority` skips lower-priority messages.
       parameters:
@@ -2076,6 +2086,7 @@ paths:
       tags: [subscriptions]
       operationId: updateSubscription
       summary: Update a subscription's filter, escalation delay, min_priority, or paused state
+      description: Allowed for admins and for a devicebasedauth.org device whose `subetha:routing:write` grant covers the subscription's topic.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:

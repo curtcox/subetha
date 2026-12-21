@@ -9,11 +9,13 @@
 //
 // Grants name actions subetha:publish and subetha:subscribe, with topic patterns as resources
 // ("@alice/*", "@alice/doorbell", "@alice/pages_*", and "@me/…" for the linked account's handle;
-// spec §1.4); subetha:notify lets a device register its own Web Push endpoint for topics it may
-// subscribe to (notify.ts); subetha:topics:setup lets it set the parts of its topics' policy listed in
-// DEVICE_POLICY_FIELDS; subetha:session is for signing in. Devices never manage the account, and
-// linking (which decides whose devices act for the account) needs the account's admin, like
-// enrolling a device did.
+// spec §1.4); subetha:notify lets a device register its own Web Push/APNs/FCM endpoint for topics
+// it may subscribe to (notify.ts); subetha:topics:setup lets it create topics and set the policy
+// fields in DEVICE_POLICY_FIELDS; subetha:routing:read and subetha:routing:write let it inspect
+// and manage endpoints and subscriptions used by its grant's topics (with routing to a new
+// destination gated by an online DBA decision, dba-online.ts); subetha:session is for signing in.
+// This deliberately opens topic-scoped alert setup to DBA devices while keeping who may publish
+// or read, other topics, billing, account settings, and DBA links with an account admin.
 import { dbaLinkQueries } from "./dba-links.ts";
 import { deviceQueries } from "./device-queries.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
@@ -39,14 +41,18 @@ import type { PrincipalFn, Vars } from "./http.ts";
 
 export const DBA_AUDIENCE = "subetha.us";
 export const DBA_NAMESPACE = "subetha";
-export const DBA_ACTIONS = ["publish", "subscribe", "notify", "account:read", "topics:setup"] as const;
+export const DBA_ACTIONS = ["publish", "subscribe", "notify", "account:read", "topics:setup", "routing:read", "routing:write"] as const;
 /**
  * What subetha:topics:setup lets a device set on topics its grant names: whether anyone may read them,
- * how long they are kept, and limits on what they cost. Everything else in a policy (who may
- * publish or read, transports, dead letters, quiet hours) stays with the account's admin, and a
- * device's change keeps those fields as they are.
+ * how long they are kept, spending caps, rate limits, and alert-routing policy (min_priority,
+ * dead_letter, dead_letter_on, quiet_hours). Everything else in a policy (who may publish or read,
+ * allow/deny transports, email_senders, paused) stays with the account's admin, and a device's
+ * change keeps those fields as they are.
  */
-export const DEVICE_POLICY_FIELDS = ["public_read", "retention_s", "daily_cap_micros", "monthly_cap_micros", "max_cost_per_message_micros", "rate_per_min", "burst"] as const;
+export const DEVICE_POLICY_FIELDS = [
+  "public_read", "retention_s", "daily_cap_micros", "monthly_cap_micros", "max_cost_per_message_micros",
+  "rate_per_min", "burst", "min_priority", "dead_letter", "dead_letter_on", "quiet_hours",
+] as const;
 export type DbaAction = (typeof DBA_ACTIONS)[number];
 const DEFAULT_ISSUER = "https://devicebasedauth.org";
 const LINK_TTL_MS = 10 * 60_000;
@@ -83,6 +89,10 @@ export interface DbaGrant {
   /** Set when this principal is a chat bridge acting for a linked connection (chat/bridges.ts), not the connection itself. */
   bridge?: { id: string; workspace: string };
   allows(action: DbaAction, topic?: string): boolean;
+  /** True when the grant allows this action on `topic` either offline or via an online DBA decision. */
+  canRequestOnline(action: DbaAction, topic?: string): boolean;
+  /** Resource string to send to DBA's online /api/v1/authorize (preserving "@me/..." when matched via @me). */
+  onlineResource(action: DbaAction, topic: string): string;
   /** Does some grant allow one of these actions on some resource (whatever the resource)? */
   holdsAny(actions: readonly DbaAction[]): boolean;
 }
@@ -96,7 +106,8 @@ export const dbaIssuer = (env: Env) => (env.DBA_ISSUER || DEFAULT_ISSUER).replac
  */
 export function dbaFetch(env: Env): (input: string, init?: RequestInit) => Promise<Response> {
   if (env.ENVIRONMENT !== "local" || !env.DBA_JWKS) return (input, init) => fetch(input, init);
-  return async (input) => {
+  return async (input, init) => {
+    if (input === `${dbaIssuer(env)}/api/v1/authorize`) return fetch(input, init);
     if (input === `${dbaIssuer(env)}/.well-known/jwks.json`) return new Response(env.DBA_JWKS, { headers: { "content-type": "application/json" } });
     const body = await env.CACHE.get(`dba-fixture:${input}`);
     return body === null ? new Response("not found", { status: 404 }) : new Response(body);
@@ -106,7 +117,7 @@ export function dbaFetch(env: Env): (input: string, init?: RequestInit) => Promi
 // One verifier per isolate keeps the issuer's keys and status lists cached between requests.
 let site: { key: string; auth: SiteAuth } | null = null;
 function siteAuth(env: Env): SiteAuth {
-  const key = `${dbaIssuer(env)}|${env.DBA_STATUS_TTL ?? ""}|${env.ENVIRONMENT}`;
+  const key = `${dbaIssuer(env)}|${env.DBA_STATUS_TTL ?? ""}|${env.ENVIRONMENT}|${env.DBA_API_KEY ? "1" : ""}`;
   if (site?.key !== key) {
     const statusTtl = env.DBA_STATUS_TTL !== undefined ? Number(env.DBA_STATUS_TTL) : undefined;
     site = {
@@ -117,11 +128,17 @@ function siteAuth(env: Env): SiteAuth {
         // the account's Durable Object, which, unlike this isolate's memory, every request shares.
         linkedUser: async (dbaAccount) => dbaAccount,
         issuer: dbaIssuer(env), fetch: dbaFetch(env), replay: false,
+        ...(env.DBA_API_KEY ? { online: { apiKey: env.DBA_API_KEY } } : {}),
         ...(statusTtl !== undefined && Number.isFinite(statusTtl) ? { statusTtl } : {}),
       }),
     };
   }
   return site.auth;
+}
+
+/** The isolate's DBA verifier (used by dba-online.ts for online /api/v1/authorize checks). */
+export function siteVerifier(env: Env) {
+  return siteAuth(env).verifier;
 }
 
 /** Verify and apply a devicebasedauth.org webhook (spec/events.md): revocations at once, events.consent returned. */
@@ -316,28 +333,49 @@ export function monthlySpendMicros(grants: unknown): number | null {
   return limits.length ? Math.floor(Math.min(...limits) * 1000000 + 1e-6) : null;
 }
 
-export function dbaGrant(r: Authenticated, checked: { allows: DbaGrant["allows"]; grants: unknown }): DbaGrant {
+export function dbaGrant(r: Authenticated, checked: { allows: DbaGrant["allows"]; canRequestOnline: DbaGrant["canRequestOnline"]; onlineResource: DbaGrant["onlineResource"]; grants: unknown }): DbaGrant {
   // Every resource a grant names stands for itself ("prefix*" by its prefix), so trying each one
   // (and none, for grants on every resource) finds a grant that passes on some resource.
   const candidates: (string | undefined)[] = [undefined];
   for (const g of Array.isArray(checked.grants) ? (checked.grants as Grant[]) : []) {
     for (const res of Array.isArray(g?.resources) ? g.resources : []) if (typeof res === "string") candidates.push(res.endsWith("*") ? res.slice(0, -1) : res);
   }
-  const { allows } = checked;
+  const { allows, canRequestOnline, onlineResource } = checked;
   return {
     monthlySpendMicros: monthlySpendMicros(r.payload.grants), expiresAt: r.payload.exp * 1000,
-    dbaAccount: r.dbaAccount, credentialId: r.credentialId, status: r.payload.status.status_list, allows,
-    holdsAny: (actions) => actions.some((a) => candidates.some((res) => allows(a, res))),
+    dbaAccount: r.dbaAccount, credentialId: r.credentialId, status: r.payload.status.status_list,
+    allows, canRequestOnline, onlineResource,
+    holdsAny: (actions) => actions.some((a) => candidates.some((res) => canRequestOnline(a, res))),
   };
 }
 
 /** Decides one action on one topic for a verified credential, with "@me/" resolved. */
-export async function grantChecker(env: Env, auth: SiteAuth, r: Authenticated, accountId: string): Promise<{ allows: DbaGrant["allows"]; grants: unknown }> {
+export async function grantChecker(env: Env, auth: SiteAuth, r: Authenticated, accountId: string): Promise<{ allows: DbaGrant["allows"]; canRequestOnline: DbaGrant["canRequestOnline"]; onlineResource: DbaGrant["onlineResource"]; grants: unknown }> {
+  const decide = (payload: DbaPayload, action: DbaAction, topic?: string) =>
+    auth.verifier.decide(payload, { action: `${DBA_NAMESPACE}:${action}`, resource: topic }, { proof: r.proof });
   const usesMe = Array.isArray(r.payload.grants) && JSON.stringify(r.payload.grants).includes(`"${ME_PREFIX}`);
-  if (!usesMe) return { allows: (action, topic) => auth.allows(r, action, topic), grants: r.payload.grants };
+  if (!usesMe) {
+    return {
+      allows: (action, topic) => auth.allows(r, action, topic),
+      canRequestOnline: (action, topic) => { const d = decide(r.payload, action, topic); return d.allow || !!d.online_required; },
+      onlineResource: (_action, topic) => topic,
+      grants: r.payload.grants,
+    };
+  }
   const handle = (await getAccount(env, accountId))?.handle ?? null;
   const resolved: Authenticated = { ...r, payload: { ...r.payload, grants: resolveGrants(r.payload.grants, handle) as DbaPayload["grants"] } };
-  return { allows: (action, topic) => auth.allows(resolved, action, topic), grants: resolved.payload.grants };
+  const handlePrefix = handle ? `@${handle}/` : null;
+  return {
+    allows: (action, topic) => auth.allows(resolved, action, topic),
+    canRequestOnline: (action, topic) => { const d = decide(resolved.payload, action, topic); return d.allow || !!d.online_required; },
+    onlineResource: (action, topic) => {
+      const raw = decide(r.payload, action, topic);
+      if (raw.allow || raw.online_required) return topic;
+      if (handlePrefix && topic.startsWith(handlePrefix)) return `${ME_PREFIX}${topic.slice(handlePrefix.length)}`;
+      return topic;
+    },
+    grants: resolved.payload.grants,
+  };
 }
 
 /** Throws unless a DBA device's grants allow this action on this topic (other principals pass). */

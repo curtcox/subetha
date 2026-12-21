@@ -24,6 +24,8 @@ export interface Env {
   SITE_EVENT_KEYS?: string;
   /** devicebasedauth.org API key (scope events:issue) of the subetha.us audience owner; enables site-event producers. */
   DBA_EVENTS_KEY?: string;
+  /** devicebasedauth.org API key (scope authorize) of the subetha.us audience owner; enables online DBA decisions. */
+  DBA_API_KEY?: string;
   DBA_DOMAIN_PROOF_KEY?: string;
   /** Comma-separated devicebasedauth.org account ids (public) that may register this audience there. */
   DBA_AUDIENCE_ACCOUNTS?: string;

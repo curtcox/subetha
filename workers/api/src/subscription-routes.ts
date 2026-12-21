@@ -6,6 +6,7 @@ import { actorOf, requireAdmin } from "./auth.ts";
 import { ApiError } from "./errors.ts";
 import type { SubscriptionFilter } from "./types.ts";
 import { createDeviceSubscription, dbaDevicePrincipal, deleteOwnSubscription } from "./notify.ts";
+import { authorizeDbaOnline, authorizeTopicRouting, endpointVisibleToDevice, parseRawJson, sha256Base64url } from "./dba-online.ts";
 import { requireSubscribableTopic, syncTopicSubscriptions } from "./endpoint-model.ts";
 import type { App, PrincipalFn } from "./http.ts";
 
@@ -32,43 +33,68 @@ export function registerSubscriptionRoutes(app: App, principal: PrincipalFn) {
   };
 
   app.get("/v1/subscriptions", async (c) => {
-    const accountId = requireAdmin(await principal(c));
+    const p = await principal(c);
+    const device = dbaDevicePrincipal(p);
+    if (device && !device.dba.holdsAny(["routing:read"])) {
+      throw new ApiError("forbidden", "this devicebasedauth.org credential has no grant for subetha:routing:read", { required_scope: "subetha:routing:read" });
+    }
+    const accountId = device ? device.accountId : requireAdmin(p);
     const { results } = await endpointQueries.listSubscriptions(c.env.DB).bind(accountId).all();
-    return c.json({ subscriptions: results.map((r) => ({ ...r, filter: JSON.parse(r.filter as string), paused: !!r.paused })) });
+    const visible = device ? results.filter((r) => device.dba.allows("routing:read", r.topic as string)) : results;
+    return c.json({ subscriptions: visible.map((r) => ({ ...r, filter: JSON.parse(r.filter as string), paused: !!r.paused })) });
   });
 
   app.post("/v1/subscriptions", async (c) => {
     const p = await principal(c);
     const device = dbaDevicePrincipal(p);
-    if (device) return createDeviceSubscription(c, device);
-    const accountId = requireAdmin(p);
-    const body = (await c.req.json()) as { topic?: string; endpoint_id?: string; filter?: SubscriptionFilter; after_s?: number; min_priority?: number; paused?: boolean };
+    const rawBody = await c.req.text();
+    const body = parseRawJson<{ topic?: string; endpoint_id?: string; filter?: SubscriptionFilter; after_s?: number; min_priority?: number; paused?: boolean }>(rawBody);
+    if (device) {
+      if (!device.dba.holdsAny(["routing:write"])) return await createDeviceSubscription(c, device, body as Record<string, unknown>);
+      if (typeof body.endpoint_id === "string" && typeof body.topic === "string" && device.dba.allows("notify", body.topic) && device.dba.allows("subscribe", body.topic)) {
+        const ownEp = await endpointQueries.ownedDeviceEndpointKind(c.env.DB).bind(body.endpoint_id, device.accountId, device.deviceId).first();
+        if (ownEp) return await createDeviceSubscription(c, device, body as Record<string, unknown>);
+      }
+    }
+    const accountId = device ? device.accountId : requireAdmin(p);
     if (!body.topic || !isTopic(body.topic)) throw new ApiError("invalid_topic");
     await requireSubscribableTopic(c.env, accountId, body.topic);
-    const ep = await endpointQueries.ownedDestination(c.env.DB).bind(body.endpoint_id ?? "", accountId).first<{ id: string; kind: string; address: string }>();
-    if (!ep) throw new ApiError("not_found", "no such endpoint");
-    if (ep.kind === "topic" && ep.address === body.topic) throw new ApiError("bad_request", "a topic can't forward to itself");
+    const ep = await endpointQueries.ownedDestination(c.env.DB).bind(body.endpoint_id ?? "", accountId).first<{ id: string; kind: string; address: string; owner_device: string | null }>();
+    if (!ep || (device && !(await endpointVisibleToDevice(c.env, device, ep.id, ep.owner_device)))) throw new ApiError("not_found", "no such endpoint");
+    if (ep.kind === "topic") {
+      if (ep.address === body.topic) throw new ApiError("bad_request", "a topic can't forward to itself");
+      if (device && !device.dba.canRequestOnline("routing:write", ep.address)) {
+        throw new ApiError("forbidden", `this devicebasedauth.org credential has no grant for subetha:routing:write on ${ep.address}`, { required_scope: "subetha:routing:write" });
+      }
+    }
     const after = body.after_s ?? 0;
     if (!Number.isInteger(after) || after < 0 || after > 3600) throw new ApiError("bad_request", "after_s must be 0..3600");
     if (body.min_priority !== undefined && !(Number.isInteger(body.min_priority) && body.min_priority >= 1 && body.min_priority <= 5)) throw new ApiError("bad_request", "min_priority must be 1..5");
     if (body.paused !== undefined && typeof body.paused !== "boolean") throw new ApiError("bad_request", "paused must be a boolean");
     const filter = validateSubFilter(body.filter);
     const paused = !!body.paused;
+    let decisionCost = 0;
+    if (device) {
+      const onlineTopic = ep.kind === "topic" && !device.dba.allows("routing:write", ep.address) && device.dba.allows("routing:write", body.topic) ? ep.address : body.topic;
+      decisionCost = await authorizeDbaOnline(c, device, "routing:write", onlineTopic, await sha256Base64url(rawBody));
+    }
     const id = `sub_${ulid()}`;
     await endpointQueries.insertSubscription(c.env.DB)
       .bind(id, body.topic, body.endpoint_id, JSON.stringify(filter), after, body.min_priority ?? null, paused ? 1 : 0, Date.now()).run();
     await syncTopicSubscriptions(c.env, body.topic);
     await audit(c.env, accountId, actorOf(p), "subscription.create", { id, topic: body.topic });
-    return c.json({ id, topic: body.topic, endpoint_id: body.endpoint_id, filter, after_s: after, min_priority: body.min_priority ?? null, paused }, 201);
+    return c.json({ id, topic: body.topic, endpoint_id: body.endpoint_id, filter, after_s: after, min_priority: body.min_priority ?? null, paused }, 201, decisionCost ? { "x-cost-micros": String(decisionCost) } : undefined);
   });
 
   app.patch("/v1/subscriptions/:id", async (c) => {
     const p = await principal(c);
-    const accountId = requireAdmin(p);
+    const device = dbaDevicePrincipal(p);
+    const accountId = device ? device.accountId : requireAdmin(p);
     const id = c.req.param("id");
     const row = await endpointQueries.ownedSubscription(c.env.DB).bind(id, accountId).first<{ id: string; topic: string; endpoint_id: string; filter: string; after_s: number; min_priority: number | null; paused: number; created_at: number; kind: Transport }>();
     if (!row) throw new ApiError("not_found");
-    const body = (await c.req.json()) as { filter?: unknown; after_s?: unknown; min_priority?: unknown; paused?: unknown };
+    const rawBody = await c.req.text();
+    const body = parseRawJson<{ filter?: unknown; after_s?: unknown; min_priority?: unknown; paused?: unknown }>(rawBody);
     let filter = JSON.parse(row.filter) as SubscriptionFilter;
     let after = row.after_s;
     let minPriority = row.min_priority;
@@ -89,18 +115,31 @@ export function registerSubscriptionRoutes(app: App, principal: PrincipalFn) {
       if (typeof body.paused !== "boolean") throw new ApiError("bad_request", "paused must be a boolean");
       paused = body.paused;
     }
+    const decisionCost = device ? await authorizeTopicRouting(c, device, row.topic, await sha256Base64url(rawBody)) : 0;
     await endpointQueries.updateSubscription(c.env.DB)
       .bind(JSON.stringify(filter), after, minPriority, paused ? 1 : 0, id).run();
     await syncTopicSubscriptions(c.env, row.topic);
     await audit(c.env, accountId, actorOf(p), "subscription.update", { id, topic: row.topic, after_s: after, min_priority: minPriority, paused });
-    return c.json({ id: row.id, topic: row.topic, endpoint_id: row.endpoint_id, kind: row.kind, filter, after_s: after, min_priority: minPriority, paused, created_at: row.created_at });
+    return c.json({ id: row.id, topic: row.topic, endpoint_id: row.endpoint_id, kind: row.kind, filter, after_s: after, min_priority: minPriority, paused, created_at: row.created_at }, 200, decisionCost ? { "x-cost-micros": String(decisionCost) } : undefined);
   });
 
   app.delete("/v1/subscriptions/:id", async (c) => {
     const p = await principal(c);
     const subId = c.req.param("id");
     const device = dbaDevicePrincipal(p);
-    if (device) return deleteOwnSubscription(c, device, subId);
+    if (device) {
+      if (await endpointQueries.deviceSubscriptionTopic(c.env.DB).bind(subId, device.accountId, device.deviceId).first()) {
+        return deleteOwnSubscription(c, device, subId);
+      }
+      if (!device.dba.holdsAny(["routing:write"])) throw new ApiError("not_found");
+      const row = await endpointQueries.ownedSubscriptionTopic(c.env.DB).bind(subId, device.accountId).first<{ topic: string }>();
+      if (!row) throw new ApiError("not_found");
+      const decisionCost = await authorizeTopicRouting(c, device, row.topic, await sha256Base64url(""));
+      await endpointQueries.deleteSubscriptionById(c.env.DB).bind(subId).run();
+      await syncTopicSubscriptions(c.env, row.topic);
+      await audit(c.env, device.accountId, actorOf(p), "subscription.delete", { id: subId, topic: row.topic });
+      return c.json({ deleted: true }, 200, decisionCost ? { "x-cost-micros": String(decisionCost) } : undefined);
+    }
     const accountId = requireAdmin(p);
     const row = await endpointQueries.ownedSubscriptionTopic(c.env.DB).bind(subId, accountId).first<{ topic: string }>();
     if (!row) throw new ApiError("not_found");

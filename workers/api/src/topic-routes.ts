@@ -77,7 +77,10 @@ export function registerTopicRoutes(app: App) {
     const policy = device ? devicePolicy(asked, existing?.policy) : asked;
     await refuseChatTopic(c, name, existing);
     if (!existing && (await autoCreateOwnerFor(c.env, id, name)) !== id) throw new ApiError("forbidden", "you can only create topics in your own @handle namespace, secret t_ topics, or global names you own (GET /v1/names/{name})");
-    if (policy.dead_letter !== undefined) await checkDeadLetterTopic(c, id, name, policy.dead_letter);
+    if (policy.dead_letter !== undefined) {
+      if (device) requireDbaGrant(p, "topics:setup", policy.dead_letter);
+      await checkDeadLetterTopic(c, id, name, policy.dead_letter);
+    }
     const acct = await getAccount(c.env, id);
     const meta: TopicMeta & { tier: string } = { name, owner: id, policy, created_at: existing?.created_at ?? Date.now(), tier: tierFor(PRICES, acct?.topups_12mo_micros ?? 0) };
     await stub.configure(meta, accountTransportsOf(acct));

@@ -235,7 +235,7 @@ export async function authenticateBridge(req: Request, env: Env, device: string)
       monthlySpendMicros: r.monthly_cap_micros, expiresAt: Number.MAX_SAFE_INTEGER, dailySpendMicros: daily,
       clientName: `${r.client_name ?? "AI client"} (bridge ${r.name})`.slice(0, 64), ...(r.client_id ? { clientId: r.client_id } : {}),
       chatLinks: { [r.workspace]: r.member_account }, grants, bridge: { id: r.id, workspace: r.workspace },
-      allows, holdsAny: (actions) => actions.some((a) => allows(a)),
+      allows, canRequestOnline: allows, onlineResource: (_a, t) => t, holdsAny: (actions) => actions.some((a) => allows(a)),
     },
   };
 }

@@ -12,7 +12,9 @@ export const DBA_CATALOG: Record<string, string> = {
   "publish": "Publish messages to topics (resources: topic names or \"@handle/*\"), paid from your subetha balance.",
   "subscribe": "Receive messages from topics (resources: topic names or \"@handle/*\").",
   "notify": "Register Web Push endpoints owned by this device and subscribe them to topics (resources: topic names or patterns such as \"@me/pages_*\", as for subetha:subscribe; each topic must pass both). Deleted when the device's credential is revoked.",
-  "topics:setup": "Create topics and set whether anyone may read them, how long they are kept, and their spending caps and rate limits (resources: topic names or patterns such as \"@me/pages_*\"). Who may publish or read, transports and other settings stay with the account."
+  "topics:setup": "Create topics and set whether anyone may read them, how long they are kept, spending caps, rate limits, min_priority, dead_letter, dead_letter_on, and quiet_hours (resources: topic names or patterns such as \"@me/pages_*\"). Who may publish or read, transports and other settings stay with the account.",
+  "routing:read": "List endpoints and subscriptions bound to matching topics (resources: topic names or patterns such as \"@me/alerts_*\"). Endpoints and subscriptions for other topics stay hidden.",
+  "routing:write": "Create, verify, rename, set inbound_topic on, and delete endpoints used only by matching topics, and manage subscriptions (filters, escalation, pause) on those topics (resources: topic names or patterns). Routing to a new destination asks devicebasedauth.org online."
 };
 
 /**

@@ -43,7 +43,7 @@ export const endpointQueries = {
     `SELECT s.id, s.topic, s.endpoint_id, s.filter, s.after_s, s.min_priority, s.paused, s.created_at, e.kind FROM subscriptions s
     JOIN endpoints e ON e.id = s.endpoint_id WHERE e.account_id = ? ORDER BY s.created_at DESC`
   ),
-  ownedDestination: (db: D1Database) => db.prepare("SELECT id, kind, address FROM endpoints WHERE id = ? AND account_id = ?"),
+  ownedDestination: (db: D1Database) => db.prepare("SELECT id, kind, address, owner_device FROM endpoints WHERE id = ? AND account_id = ?"),
   ownedSubscription: (db: D1Database) => db.prepare(
     `SELECT s.id, s.topic, s.endpoint_id, s.filter, s.after_s, s.min_priority, s.paused, s.created_at, e.kind
     FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id

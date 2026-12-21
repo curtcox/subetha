@@ -50,6 +50,23 @@ The secret is returned once. `GET /v1/tokens` lists tokens without secrets, and
 Only `admin` tokens create tokens, and a token can't create one with more power than it has: its
 scopes, caps, expiry, transports, origins, and IPs bound the new token's.
 
+### DBA device actions
+
+A device authenticated with [devicebasedauth.org](https://devicebasedauth.org) (DBA) acts within
+its granted `subetha:*` actions and topic resources (such as `@me/ops` or `@me/*`):
+
+| DBA action | Allows |
+|---|---|
+| `subetha:publish`, `subetha:subscribe` | Publish to / receive from matching topics (offline verification). |
+| `subetha:notify` | Register and manage the device's own `webpush`, `apns`, or `fcm` push endpoints for topics allowed by both `subscribe` and `notify` (offline). |
+| `subetha:topics:setup` | Create matching topics and set `public_read`, `retention_s`, `daily_cap_micros`, `monthly_cap_micros`, `max_cost_per_message_micros`, `rate_per_min`, `burst`, `min_priority`, `dead_letter` (also covered by the grant), `dead_letter_on`, and `quiet_hours`. Admin-only policy fields (`public_publish`, `allowed_publishers`, `allowed_readers`, `allow_transports`, `deny_transports`, `email_senders`, `paused`, …) stay unchanged. |
+| `subetha:routing:read` | List endpoints and subscriptions bound to matching topics (endpoints and subscriptions for other topics stay hidden). |
+| `subetha:routing:write` | Add, verify, rename, set `inbound_topic` on, and delete endpoints bound exclusively to matching topics; create, edit (`filter`, `after_s`, `min_priority`, `paused`), and delete subscriptions on matching topics. Creating an endpoint, creating a subscription, or setting `inbound_topic` requires an online DBA decision (`POST /api/v1/authorize`, bound to the request's `body_sha256` and billed as `dba_decision`), so owner gates, usage limits, and instant revocation apply; policy edits and reads run offline unless the grant itself requires online approval. |
+
+Opening `subetha:topics:setup`, `subetha:routing:read`, and `subetha:routing:write` intentionally
+relaxes the earlier "devices never manage the account" rule for topic-scoped alert setup. Who may
+publish or read, other topics, billing, account settings, and DBA account links remain admin-only.
+
 ### Publishable tokens
 
 For a public web page, create a token with `origins` set. Such a token:

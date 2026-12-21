@@ -324,6 +324,14 @@ skus:
     markup: 0
     components: { dba_event_token: 0.00002, dba_event_receipt: 0.00001, queue_ops: 0.0000024, worker_request: 0.0000006, do_request: 0.0000006, d1_read: 0.000001, cpu: 0.0000004, overhead: 0.000002, do_rows_written: 0.000008, d1_rows_written: 0.000002 }
     floor_usd: 0.000014
+  dba_decision:
+    description: Online devicebasedauth.org authorization decision (gates, step-up, routing changes)
+    unit: decision
+    charge: action
+    # DBA bills 18 µ$ per online decision (allowed or denied); reserve+settle writes ~12 DO rows + 4 D1 rows.
+    components: { dba_decision: 0.000018, worker_request: 0.0000003, do_request: 0.00000015, overhead: 0.00000055, do_rows_written: 0.000012, d1_rows_written: 0.000004 }
+    markup: 0.28
+    floor_usd: 0.000000001
   # A topic's model transform (devicebasedauth.org B17 VX10, workers/api/src/transforms.ts). The
   # model and DBA's broker fee are paid by the owner's own devicebasedauth.org account and provider
   # link, never by subetha; this covers subetha's side: the second TopicDO call, the D1 read of the

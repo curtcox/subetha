@@ -210,6 +210,7 @@ described in [docs/chat-operations.md](../docs/chat-operations.md#configuration)
 |---|---|
 | `SITE_EVENT_KEYS` | `node workers/api/scripts/generate-site-event-keys.mjs \| gh secret set SITE_EVENT_KEYS --env production --repo curtcox/subetha`, one keyring per environment ([site events](../workers/api/docs/site-events.md)). |
 | `DBA_EVENTS_KEY` | A devicebasedauth.org API key of the subetha.us audience owner with scope `events:issue`. |
+| `DBA_API_KEY` | A devicebasedauth.org API key of the subetha.us audience owner with scope `authorize`, used for online decisions (`POST /api/v1/authorize`) when a DBA device routes alerts to a new destination (`subetha:routing:write`). Without it, online-gated device routing actions fail closed with `403 online_required`. |
 | `DBA_DOMAIN_PROOF_KEY` | Optional. A random base64url value of 32–128 characters, different in each environment (e.g. `openssl rand -base64 48 \| tr '+/' '-_' \| tr -d = \| gh secret set DBA_DOMAIN_PROOF_KEY --env production --repo curtcox/subetha`). Sent as `X-DBA-Domain-Proof-Key` to publish DBA domain proofs at `/v1/dba/domain-proof`; without it the route and `/.well-known/devicebasedauth.json` answer 404. |
 
 ## GitHub Actions secrets (not Worker secrets)

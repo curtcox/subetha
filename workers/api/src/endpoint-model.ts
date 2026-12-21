@@ -5,6 +5,7 @@ import { isTopic, ulid, type Transport } from "@subetha/sdk/protocol";
 import { actionPriceMicros, skuForTransport } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
 import { accountQueries, accountTier } from "./accounts.ts";
+import { callerOf } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
@@ -185,9 +186,9 @@ export async function sendCode(env: Env, e: EndpointRecord, code: string, p: Pri
     : actionPriceMicros(PRICES, sku, await accountTier(env, e.account_id));
   const ref = ledgerRef("verify", e.id, ulid());
   const account = accountStub(env, e.account_id);
-  const tokenId = p.kind === "token" ? p.tokenId : null;
-  const caps = p.kind === "token" ? { tokenDaily: p.caps.daily, tokenTotal: p.caps.total } : {};
-  const r = await account.reserve(price, ref, tokenId, caps, telephony ? "telephony" : null, `sku=${sku}`);
+  const caller = callerOf(p);
+  const caps = { tokenDaily: caller.caps.daily, tokenTotal: caller.caps.total };
+  const r = await account.reserve(price, ref, caller.tokenId, caps, telephony ? "telephony" : null, `sku=${sku}`);
   if (!r.ok) {
     await releaseVerifySend(env, dest, sentAt);
     if (r.code === "insufficient_balance") throw new ApiError("insufficient_balance", "balance can't cover the verification message", { shortfall_usd_micros: r.shortfall, required_microdollars: price });

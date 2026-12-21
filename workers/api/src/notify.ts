@@ -38,7 +38,7 @@ export function dbaDevicePrincipal(p: Principal): DbaDevicePrincipal | null {
 const dryRun = (c: C) => ["1", "true", "yes"].includes((c.req.header("x-dry-run") ?? c.req.query("dry_run") ?? "").toLowerCase());
 
 /** Endpoint kinds a device may own. */
-const DEVICE_PUSH_KINDS = ["webpush", "apns", "fcm"] as const;
+export const DEVICE_PUSH_KINDS = ["webpush", "apns", "fcm"] as const;
 type DevicePushKind = (typeof DEVICE_PUSH_KINDS)[number];
 
 /** What a device-owned push endpoint costs the account: each delivery, and rent while it exists. */
@@ -111,8 +111,8 @@ export async function listDeviceEndpoints(c: C, p: DbaDevicePrincipal) {
  * credential_id? } registers (or, for the same address, reuses) a push endpoint owned by the
  * device and subscribes it to `topics`. X-Dry-Run returns what it would cost and changes nothing.
  */
-export async function createDeviceEndpoint(c: C, p: DbaDevicePrincipal) {
-  const body = (await c.req.json().catch(() => ({}))) as { kind?: unknown; address?: unknown; topics?: unknown; name?: unknown; credential_id?: unknown };
+export async function createDeviceEndpoint(c: C, p: DbaDevicePrincipal, parsedBody?: Record<string, unknown>) {
+  const body = (parsedBody ?? await c.req.json().catch(() => ({}))) as { kind?: unknown; address?: unknown; topics?: unknown; name?: unknown; credential_id?: unknown };
   if (!DEVICE_PUSH_KINDS.includes(body.kind as DevicePushKind)) throw new ApiError("forbidden", "a devicebasedauth.org device can register only its own webpush, apns or fcm endpoints (subetha:notify)");
   const kind = body.kind as DevicePushKind;
   const address = validateAddress(kind, body.address);
@@ -155,8 +155,8 @@ export async function createDeviceEndpoint(c: C, p: DbaDevicePrincipal) {
 }
 
 /** POST /v1/subscriptions for a DBA device: { topic, endpoint_id } on one of its own endpoints. */
-export async function createDeviceSubscription(c: C, p: DbaDevicePrincipal) {
-  const body = (await c.req.json().catch(() => ({}))) as { topic?: unknown; endpoint_id?: unknown };
+export async function createDeviceSubscription(c: C, p: DbaDevicePrincipal, parsedBody?: Record<string, unknown>) {
+  const body = (parsedBody ?? await c.req.json().catch(() => ({}))) as { topic?: unknown; endpoint_id?: unknown };
   const ep = await endpointQueries.ownedDeviceEndpointKind(c.env.DB).bind(typeof body.endpoint_id === "string" ? body.endpoint_id : "", p.accountId, p.deviceId).first<{ id: string; kind: DevicePushKind }>();
   if (!ep) throw new ApiError("not_found", "no such endpoint of this device");
   const missing = await checkTopic(c.env, p, body.topic);

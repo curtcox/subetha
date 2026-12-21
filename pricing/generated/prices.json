@@ -910,6 +910,33 @@
       "markup": 0,
       "floor_nanos": 14000
     },
+    "dba_decision": {
+      "description": "Online devicebasedauth.org authorization decision (gates, step-up, routing changes)",
+      "unit": "decision",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 35000,
+      "components_nanos": {
+        "dba_decision": 18000,
+        "worker_request": 300,
+        "do_request": 150,
+        "overhead": 550,
+        "do_rows_written": 12000,
+        "d1_rows_written": 4000
+      },
+      "price_nanos": {
+        "standard": 45000,
+        "bulk": 45000,
+        "volume": 45000
+      },
+      "margin": {
+        "standard": 0.1546,
+        "bulk": 0.1546,
+        "volume": 0.1546
+      },
+      "markup": 0.28,
+      "floor_nanos": 1
+    },
     "transform": {
       "description": "Run a topic's model transform (summarize, translate, classify) on one message through the owner's devicebasedauth.org link",
       "unit": "message",
