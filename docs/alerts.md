@@ -235,6 +235,43 @@ An agent browser stays refused on sensitive actions in the console
 ([Agent browsers](agents.md#agent-browsers)): these grant-scoped REST, CLI, and MCP routes are its
 sanctioned path instead.
 
+### Keep an unattended publisher working
+
+Give the publisher its own DBA identity with `subetha:publish` on one topic and a spend cap.
+A setup device can change routing, but the running publisher needs only publish access.
+
+- **On a host that runs the DBA CLI**, enroll one profile on the publisher host. The owner approves
+  this request at DBA. The private key stays on the publisher host.
+
+  ```sh
+  dba --profile alert-publisher enroll --aud subetha.us --name "Alert publisher" \
+    --grant '{"actions":["subetha:publish"],"resources":["@me/alerts"],"limits":{"spend_usd_per_month":1}}'
+  dba --profile alert-publisher curl -sS -X POST -H 'Content-Type: application/json' \
+    --data '{"topic":"@me/alerts","message":"Publisher check","priority":3}' 'https://subetha.us/?dry_run=1'
+  ```
+
+  Use the same call without `dry_run=1` to deliver, and set a stable `Idempotency-Key` on retries.
+  The CLI renews the profile when due before sending requests, while DBA still allows renewal.
+  Run `dba --profile alert-publisher renew --if-due` on a schedule for quiet publishers and monitor
+  its result so an expired or revoked profile is visible before an alert is needed. After a
+  planned `dba --profile alert-publisher renew --rotate`, run the dry-run check again with the
+  same profile. Its grants and the topic's budget still apply. Revoke the setup profile separately.
+- **On GitHub Actions**, approve one [DBA trust policy](https://devicebasedauth.org/docs/github.html#actions)
+  for the repository, workflow and topic. Pin and use
+  [`setup-dba` and `subetha-notify`](https://github.com/curtcox/dba-actions) together. Each run
+  exchanges GitHub's OIDC token for its own short-lived credential. To check rotation, run a dry
+  run on a new job and confirm the job received a new credential ID. Deleting the policy stops
+  future exchanges.
+- **On a host that only accepts a bearer secret**, use a separate authorized DBA token-issuer
+  profile that has publish and `subetha:tokens:write` for the topic. Renew that profile before
+  rotation when due. Use `subetha token create --dba-profile alert-issuer --sealed` with one
+  publish scope, a daily cap and an expiry shorter than the issuer's remaining lifetime.
+  The owner approves issuance at DBA. Pipe stdout directly to the host's secret store, check
+  the new credential with a dry run, then revoke the old token by ID. Schedule the next rotation
+  before expiry. An expiring one-day setup profile cannot supply a permanent token. A host
+  requiring fully unattended bearer rotation needs a runtime identity that can renew itself
+  or a separately approved way to provision it.
+
 ### What stays with a person, and why
 
 | Step | Why it stays with a person |
