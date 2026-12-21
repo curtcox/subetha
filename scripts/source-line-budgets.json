@@ -1,4 +1,3 @@
 {
-  "scripts/mcp-conformance.mjs": 700,
-  "workers/api/src/durable/account.ts": 663
+  "scripts/mcp-conformance.mjs": 700
 }

@@ -432,7 +432,8 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     client.ts 724 -> 40 + client-base 247, client-publish 115, client-receive 165, client-control 194 as a class chain; SubEtha's public members and the index exports are unchanged (compared in the declarations); SDK build, 176 SDK tests and the full e2e suite (51 passed, 1 skipped) pass
   - [x] Split sdk/js/src/chat-cli.ts (712 lines): a shared context plus command-group modules (workspace, messages, attention, slash commands, admin) ^split-chat-cli who:claude done:2026-12-21
     chat-cli.ts 712 -> 105 (help, chatCommand) + chat-cli-shared 127, -workspace 104, -messages 142, -attention 79, -slash 60, -admin 188; case bodies unchanged; 176 SDK and 740 Worker tests (both chat-cli suites) pass
-  - [/] Split workers/api/src/durable/account.ts (663 lines) into durable/account/ modules (tally, charges, rent, history, model), keeping AccountDO's RPC surface ^split-account-do who:claude
+  - [x] Split workers/api/src/durable/account.ts (663 lines) into durable/account/ modules (tally, charges, rent, history, model), keeping AccountDO's RPC surface ^split-account-do who:claude done:2026-12-21
+    account.ts 663 -> 164 lines plus durable/account/{model,tally,charges,rent,history}.ts; RPC surface unchanged; draw stays a method as the test seam; arch, typecheck, tests green
 - [x] Add checks to build and release that flag duplicated facts and boundary breaches ^arch-checks who:claude done:2026-12-20
   - [x] Survey tools that would have caught the 2026-12-20 findings, and choose which to add ^arch-tools-survey who:claude needs:ts,docs done:2026-12-20
     Candidates: jscpd, dependency-cruiser, eslint-plugin-boundaries, knip, semgrep custom rules. The repo has no JS/TS linter yet; file-size-check.yml checks bytes, not lines. Record the choice and why in the task's note.

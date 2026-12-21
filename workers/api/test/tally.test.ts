@@ -1,7 +1,8 @@
 // Money lives in tally (src/tally.ts): who pays, failing closed, settling and giving money back.
 import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
-import { accountStub } from "../src/durable/account.ts";
+import { accountStub, type AccountDO } from "../src/durable/account.ts";
+import { moveToTally } from "../src/durable/account/tally.ts";
 import { payerOf, setTallyTransportForTests, tallyFetch, tallyMeter, topupUrl } from "../src/tally.ts";
 import { memoryStorage } from "../src/vendor/tally/index.js";
 import type { Env } from "../src/types.ts";
@@ -162,11 +163,11 @@ describe("moving onto tally", () => {
     const stub = E.ACCOUNT.get(E.ACCOUNT.idFromName(a.account_id));
     // As if the account held $7 here, $2 of it reserved, when this version first ran.
     await runInDurableObject(stub, async (o, state) => {
-      const old = o as unknown as { ledger: { topup(n: number, ref: string): unknown; reserve(n: number, ref: string): unknown }; moveToTally(): Promise<void> };
+      const old = o as unknown as { ledger: { topup(n: number, ref: string): unknown; reserve(n: number, ref: string): unknown } };
       await state.storage.delete("tally_moved");
       old.ledger.topup(7_000_000, "stripe:cs_old");
       old.ledger.reserve(2_000_000, "test:old");
-      await old.moveToTally();
+      await moveToTally(o as unknown as AccountDO);
     });
     const acct = accountStub(E, a.account_id);
     expect(await acct.preTally()).toBe(7_000_000);

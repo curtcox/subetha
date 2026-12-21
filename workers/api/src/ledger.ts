@@ -78,7 +78,7 @@ export class Ledger {
     return this.s.appendEntry({ kind, amount, ref, available_after: this.s.getAvailable(), reserved_after: this.s.getReserved(), time: this.now(), meta });
   }
 
-  /** Credit the account's pool (money drawn from tally, durable/account.ts). Idempotent by ref. */
+  /** Credit the account's pool (money drawn from tally, durable/account/tally.ts). Idempotent by ref. */
   topup(amount: number, ref: string, meta?: string): { applied: boolean; available: number } {
     assertAmount(amount);
     const key = `topup:${ref}`;
