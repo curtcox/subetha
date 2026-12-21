@@ -1,11 +1,17 @@
 // Runs every TypeScript docs sample (docs/samples/ts) against this Worker, so a broken sample
 // fails the build (PLAN §10). docs/samples/test checks that each sample is exercised here.
-import { SELF } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { env, SELF } from "cloudflare:test";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SampleContext } from "../../../docs/samples/ts/_context.ts";
+import { app } from "../src/app.ts";
 import { signWebhook } from "../src/delivery/webhook.ts";
+import type { Env } from "../src/types.ts";
 import { BASE, bootstrap } from "./helpers.ts";
-import { dbaDevice, linkDba } from "./dba.ts";
+import { DBA_ISSUER, dbaDevice, linkDba } from "./dba.ts";
+
+const E = env as unknown as Env;
+const realFetch = globalThis.fetch;
+afterEach(() => vi.unstubAllGlobals());
 
 // Samples are imported dynamically so the Worker's typecheck doesn't follow them into the
 // browser/Node parts of the SDK (docs/samples typechecks them with DOM types).
@@ -252,5 +258,34 @@ describe("docs samples (TypeScript)", () => {
     const t = await run("trace");
     expect(t.id).toBeTruthy();
     expect(t.cost_micros).toBeDefined();
+  });
+
+  it("alert-setup.ts", async () => {
+    const handle = `sample${++n}`;
+    const b = await bootstrap(handle, 5);
+    const topic = `@${handle}/demo`;
+    const device = await dbaDevice(await linkDba(b.account_id), {
+      grants: [
+        { actions: ["subetha:publish", "subetha:subscribe", "subetha:topics:setup", "subetha:routing:read", "subetha:routing:write"], resources: [`@me/demo_alerts*`] },
+        { actions: ["subetha:tokens:write"], resources: [`@me/demo_alerts*`], limits: { spend_usd_per_month: 2 }, require: { step_up: true } },
+      ],
+    });
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url === `${DBA_ISSUER}/api/v1/authorize`) return Response.json({ allow: true });
+      return realFetch(input, init);
+    });
+    const fakeCtx = { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext;
+    const sampleFetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+      app.request(input instanceof Request ? input.url : String(input), init, { ...E, DBA_API_KEY: "dba_k_sample" } as Env, fakeCtx)) as unknown as typeof fetch;
+    const r = await (await sample("alert-setup")).run({
+      baseUrl: BASE, token: b.token, topic, fetch: sampleFetch, dba: { headers: device.headers },
+    });
+    expect(r.ep.id).toMatch(/^ep_/);
+    expect(r.sub.id).toMatch(/^sub_/);
+    expect(r.ciToken).toMatch(/^se_[a-z2-7]{16}_[a-z2-7]{32}$/);
+    expect(r.msg.id).toBeTruthy();
+    expect(r.trace.id).toBe(r.msg.id);
+    expect(JSON.stringify(r.trace)).not.toContain("hooks.example.com/alerts");
   });
 });

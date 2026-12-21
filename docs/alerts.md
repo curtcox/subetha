@@ -191,6 +191,60 @@ covers how long you might take to replay.
 
 <!-- include: samples/curl/dead-letter.sh -->
 
+## Setting up alerts from a terminal or an agent
+
+Once your [devicebasedauth.org](https://devicebasedauth.org) (DBA) account is linked, a terminal
+device (via the `subetha` CLI or SDK) or an AI agent (via `/mcp`) can set up and operate alerts for
+the topics its DBA grant names without opening the console:
+
+- **`subetha:topics:setup`** creates matching topics and sets retention, spend caps, rate limits,
+  `min_priority`, `dead_letter` (also within the grant), `dead_letter_on`, and `quiet_hours`.
+- **`subetha:routing:read`** lists endpoints (addresses masked) and subscriptions bound to matching
+  topics; everything for other topics stays hidden.
+- **`subetha:routing:write`** adds, verifies, renames, sets `inbound_topic` on, and deletes
+  endpoints bound exclusively to matching topics, and creates, edits, or deletes subscriptions on
+  them. Routing to a new destination (`POST /v1/endpoints`, `POST /v1/subscriptions`, non-null
+  `inbound_topic`) asks DBA online (`POST /api/v1/authorize`, bound to `request.body_sha256` and
+  billed as `dba_decision`), so owner gates and instant revocation apply.
+- **`subetha:tokens:write`** mints scoped, daily-capped, expiring `publish`/`subscribe` API tokens
+  (never `admin`, `*`, or `topics`, and never wider than the grant) for a matching topic or
+  pattern. Its DBA catalog entry requires an owner gate every time, and the secret is returned
+  sealed to the caller's P-256 public key (`seal_to`, compact JWE `ECDH-ES`/`A256GCM`) so no log,
+  proxy, or MCP transcript holds it. Listing and revoking run offline with no gate approval.
+- **`subetha:subscribe`** lets the device read delivery traces (`GET /v1/traces/{id}?topic=…` or
+  MCP `get_trace`), with endpoint addresses and raw provider errors redacted for non-admin callers.
+
+### From a terminal
+
+<!-- include: samples/cli/alert-setup.sh -->
+
+### From TypeScript (executed in CI)
+
+<!-- include: samples/ts/alert-setup.ts#snippet -->
+
+### From an MCP agent
+
+Connect the agent to `https://subetha.us/mcp` through DBA OAuth with the actions above.
+`tools/list` exposes only the tools the connection's grant allows: `create_topic`, `list_topics`,
+`list_endpoints`, `create_endpoint`, `verify_endpoint`, `update_endpoint`, `delete_endpoint`,
+`list_subscriptions`, `create_subscription`, `update_subscription`, `delete_subscription`,
+`list_tokens`, `create_token` (requires `seal_to` so no MCP result holds a plaintext secret),
+`revoke_token`, and `get_trace`. Every tool runs the same REST checks as the CLI and SDK.
+
+An agent browser stays refused on sensitive actions in the console
+([Agent browsers](agents.md#agent-browsers)): these grant-scoped REST, CLI, and MCP routes are its
+sanctioned path instead.
+
+### What stays with a person, and why
+
+| Step | Why it stays with a person |
+|---|---|
+| **First sign-in linking a DBA account** | Decides which DBA account's devices may act for this SubEtha account. |
+| **Allowing Web Push** | The browser asks the person for notification permission on that phone or laptop before creating a push subscription. |
+| **Reading a phone or email verification code** | Proves who controls the inbox or phone number; once read, the 6-digit code itself can be submitted via CLI, API, or MCP `verify_endpoint`. |
+| **Adding money** | The cardholder authorizes payment and allowances in tally. |
+| **Carrier and provider registration** | A2P 10DLC campaigns, email domain verification, and Slack OAuth app installs require the account holder's signature or provider consent. |
+
 ## See also
 
 - [Static web apps](static-web-apps.md): the DBA frame, namespaces, Web Push.
