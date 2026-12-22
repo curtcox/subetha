@@ -16,6 +16,7 @@ import { truncateUtf8 } from "./text.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 import { type EndpointRecord, syncTopicSubscriptions } from "./endpoint-model.ts";
 import type { App, PrincipalFn } from "./http.ts";
+import { resolveMe } from "./me-topic.ts";
 
 export function registerSlackRoutes(app: App, principal: PrincipalFn) {
   // ---------------- Slack ----------------
@@ -93,6 +94,7 @@ export function registerSlackRoutes(app: App, principal: PrincipalFn) {
     const p = await principal(c);
     const accountId = requireAdmin(p);
     const body = (await c.req.json()) as { team_id?: string; channel?: string; topic?: string; inbound?: boolean; outbound?: boolean };
+    body.topic = await resolveMe(c.env, p, body.topic);
     if (!body.topic || !isTopic(body.topic) || !body.channel || !/^[CG][A-Z0-9]{6,}$/.test(body.channel)) throw new ApiError("bad_request", "team_id, channel (C…), and topic are required");
     const team = await c.env.DB.prepare("SELECT bot_token FROM slack_teams WHERE team_id = ? AND account_id = ?").bind(body.team_id ?? "", accountId).first<{ bot_token: string }>();
     if (!team) throw new ApiError("not_found", "install the Slack app for this team first");

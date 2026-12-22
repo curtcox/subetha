@@ -9,6 +9,7 @@ import { createDeviceSubscription, dbaDevicePrincipal, deleteOwnSubscription } f
 import { authorizeDbaOnline, authorizeTopicRouting, endpointVisibleToDevice, parseRawJson, sha256Base64url } from "./dba-online.ts";
 import { requireSubscribableTopic, syncTopicSubscriptions } from "./endpoint-model.ts";
 import type { App, PrincipalFn } from "./http.ts";
+import { resolveMe } from "./me-topic.ts";
 
 export function registerSubscriptionRoutes(app: App, principal: PrincipalFn) {
   // ---------------- subscriptions ----------------
@@ -49,6 +50,7 @@ export function registerSubscriptionRoutes(app: App, principal: PrincipalFn) {
     const device = dbaDevicePrincipal(p);
     const rawBody = await c.req.text();
     const body = parseRawJson<{ topic?: string; endpoint_id?: string; filter?: SubscriptionFilter; after_s?: number; min_priority?: number; paused?: boolean }>(rawBody);
+    body.topic = await resolveMe(c.env, p, body.topic);
     if (device) {
       if (!device.dba.holdsAny(["routing:write"])) return await createDeviceSubscription(c, device, body as Record<string, unknown>);
       if (typeof body.endpoint_id === "string" && typeof body.topic === "string" && device.dba.allows("notify", body.topic) && device.dba.allows("subscribe", body.topic)) {

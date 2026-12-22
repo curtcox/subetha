@@ -28,6 +28,7 @@ import { streamTopics, type StreamFormat } from "./stream.ts";
 import { checkRelayCircuit } from "./cron.ts";
 import { principal, type App, type C } from "./http.ts";
 import { isChatPage, isDocsIndexPath, isImmutableSdkPath } from "./site-paths.ts";
+import { resolveMeList, resolveEnvelopeTopic } from "./me-topic.ts";
 
 export async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> {
   const asked = await principal(c);
@@ -35,6 +36,7 @@ export async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> 
   const carried = asked.kind === "anonymous" ? await carriedMessage(c.env, parsed) : null;
   const p = carried ? carried.principal : asked;
   const env = parsed.envelope;
+  await resolveEnvelopeTopic(c.env, p, env);
   if (!isTopic(env.topic)) throw new ApiError("invalid_topic");
   if (p.kind === "token" && !scopeAllows(p.scopes, "publish", env.topic)) throw new ApiError("forbidden", "token lacks publish scope for this topic");
   requireDbaGrant(p, "publish", env.topic);
@@ -145,8 +147,9 @@ export async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> 
   return c.json(result.message, 200, result.duplicate ? { ...headers, "x-duplicate": "1" } : headers);
 }
 
-async function doSubscribe(c: C, topics: string[], format: string): Promise<Response> {
+async function doSubscribe(c: C, named: string[], format: string): Promise<Response> {
   const p = await principal(c);
+  const topics = await resolveMeList(c.env, p, named);
   for (const t of topics) if (p.kind === "token" && !scopeAllows(p.scopes, "subscribe", t)) throw new ApiError("forbidden", `token lacks subscribe scope for ${t}`);
   for (const t of topics) requireDbaGrant(p, "subscribe", t);
   const url = new URL(c.req.url);

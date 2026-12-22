@@ -71,6 +71,10 @@ resources for `subetha:*` actions name topics with patterns. The topic grammar (
 - in devicebasedauth.org grant resources, `@me/` stands for the handle of the subetha account the
   DBA account is linked to (`@me/pages_*` is `@alice/pages_*` for `@alice`); with no handle it
   matches nothing. `me` is a reserved handle.
+- in a request to the relay, a topic or token scope may name `@me/…` too: the relay resolves it to
+  the caller's own handle before any check, and stores and answers the real name. It is refused
+  without a credential, while the account has no handle, and in a signed or encrypted message, whose
+  signature or key covers the topic: name that one in full.
 - devicebasedauth.org evaluates its own resource grammar (`*`, a prefix ending in `*`, or an exact
   string), which agrees with this table for every pattern above.
 

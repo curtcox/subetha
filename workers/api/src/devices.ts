@@ -117,6 +117,7 @@ export async function authenticateDevice(req: Request, env: Env, nowSec = Math.f
     kind: "device",
     accountId: row.account_id,
     deviceId: id,
+    expiresAt: row.dba_expires_at,
     ...(row.dba_credential ? { dbaSpend: { credentialId: row.dba_credential, monthlySpendMicros: row.dba_monthly_cap_micros } } : {}),
     transports: row.allow_transports ? (JSON.parse(row.allow_transports) as Transport[]) : null,
     denyTransports: row.deny_transports ? (JSON.parse(row.deny_transports) as Transport[]) : null,

@@ -18,6 +18,7 @@ import { topicQueries } from "./topic-queries.ts";
 import { tokenQueries } from "./token-queries.ts";
 import { ApiError } from "./errors.ts";
 import { principal, type App } from "./http.ts";
+import { resolveMeScopes } from "./me-topic.ts";
 
 function parseDeviceTokenScope(scope: string): { action: "publish" | "subscribe"; resource?: string } | null {
   if (scope === "publish" || scope === "subscribe") return { action: scope };
@@ -84,7 +85,7 @@ export function registerTokenRoutes(app: App) {
       }
       expiresAt = Date.now() + body.expires_in_s * 1000;
     }
-    const scopes = validateScopes(body.scopes);
+    const scopes = await resolveMeScopes(c.env, p, validateScopes(body.scopes));
     const transports = validateTransports(body.transports);
     const denyTransports = validateTransports(body.deny_transports);
     if (body.origins && (!Array.isArray(body.origins) || !body.origins.every((o) => /^https?:\/\/[^/]+$/.test(o)))) throw new ApiError("bad_request", "origins must be like https://example.com");

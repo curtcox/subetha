@@ -16,7 +16,7 @@
         "properties": {
           "topic": {
             "type": "string",
-            "description": "Topic name: @handle/name or t_<26 base32 chars>"
+            "description": "Topic name: @handle/name (@me/name is your own) or t_<26 base32 chars>"
           },
           "message": {
             "type": "string"
@@ -131,7 +131,7 @@
         "properties": {
           "topic": {
             "type": "string",
-            "description": "Topic name: @handle/name or t_<26 base32 chars>"
+            "description": "Topic name: @handle/name (@me/name is your own) or t_<26 base32 chars>"
           },
           "since": {
             "type": "string",
@@ -183,7 +183,7 @@
         "properties": {
           "topic": {
             "type": "string",
-            "description": "Topic name: @handle/name or t_<26 base32 chars>"
+            "description": "Topic name: @handle/name (@me/name is your own) or t_<26 base32 chars>"
           },
           "since": {
             "type": "string"
@@ -242,7 +242,7 @@
         "properties": {
           "topic": {
             "type": "string",
-            "description": "Topic name: @handle/name or t_<26 base32 chars>"
+            "description": "Topic name: @handle/name (@me/name is your own) or t_<26 base32 chars>"
           },
           "question": {
             "type": "string",
@@ -308,7 +308,7 @@
         "properties": {
           "topic": {
             "type": "string",
-            "description": "Topic name: @handle/name or t_<26 base32 chars>"
+            "description": "Topic name: @handle/name (@me/name is your own) or t_<26 base32 chars>"
           },
           "policy": {
             "type": "object"
@@ -343,7 +343,7 @@
         "properties": {
           "topic": {
             "type": "string",
-            "description": "Topic name: @handle/name or t_<26 base32 chars>"
+            "description": "Topic name: @handle/name (@me/name is your own) or t_<26 base32 chars>"
           },
           "message": {
             "type": "string",
@@ -454,7 +454,7 @@
         "properties": {
           "topic": {
             "type": "string",
-            "description": "Topic name: @handle/name or t_<26 base32 chars>"
+            "description": "Topic name: @handle/name (@me/name is your own) or t_<26 base32 chars>"
           },
           "id": {
             "type": "string",
@@ -765,7 +765,7 @@
         "properties": {
           "topic": {
             "type": "string",
-            "description": "Topic name: @handle/name or t_<26 base32 chars>"
+            "description": "Topic name: @handle/name (@me/name is your own) or t_<26 base32 chars>"
           },
           "endpoint_id": {
             "type": "string",

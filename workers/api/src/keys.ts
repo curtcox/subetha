@@ -12,6 +12,7 @@ import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, Principal } from "./types.ts";
 import type { PrincipalFn, Vars } from "./http.ts";
+import { resolveMe } from "./me-topic.ts";
 
 
 const actor = (p: Principal) => (p.kind === "token" ? `token:${p.tokenId}` : p.kind === "user" ? `user:${p.clerkId}` : p.kind);
@@ -99,7 +100,7 @@ export function registerKeyRoutes(app: Hono<Vars>, principal: PrincipalFn) {
    */
   app.get("/v1/keys", async (c) => {
     const p = await principal(c);
-    const topic = c.req.query("topic");
+    const topic = await resolveMe(c.env, p, c.req.query("topic"));
     if (topic !== undefined && !isTopic(topic)) throw new ApiError("invalid_topic");
     let rows: { wrapped: string; created_at: number }[];
     if (p.kind === "device") {
@@ -124,7 +125,7 @@ export function registerKeyRoutes(app: Hono<Vars>, principal: PrincipalFn) {
   app.delete("/v1/keys", async (c) => {
     const p = await principal(c);
     const id = requireAdmin(p);
-    const topic = c.req.query("topic");
+    const topic = await resolveMe(c.env, p, c.req.query("topic"));
     const kid = c.req.query("kid");
     const device = c.req.query("device");
     if (!topic || !isTopic(topic)) throw new ApiError("invalid_topic", "topic is required");

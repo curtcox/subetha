@@ -29,6 +29,7 @@ import { AZURE_MAX_EVENTS, allowedOrigin, azureEvents, azureSecretMatches, azure
 import { googlePushVerified, googleThin, SERVICE_ACCOUNT } from "./ingest-google.ts";
 import { newWebhookSecret, verifyStandardWebhook } from "./vendor/devicebasedauth/standard-webhooks.js";
 import type { PrincipalFn, Vars } from "./http.ts";
+import { resolveMe } from "./me-topic.ts";
 
 
 const INGEST_PROVIDERS = ["standard", "anthropic", "openai", "github", "azure", "google"] as const;
@@ -106,6 +107,7 @@ export function registerIngestRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const p = await principal(c);
     const accountId = requireAdmin(p);
     const body = (await c.req.json()) as { provider?: string; topic?: string; name?: unknown; secret?: unknown };
+    body.topic = await resolveMe(c.env, p, body.topic);
     if (!INGEST_PROVIDERS.includes(body.provider as Provider)) throw new ApiError("bad_request", `provider must be one of ${INGEST_PROVIDERS.join(", ")}`);
     const provider = body.provider as Provider;
     if (typeof body.topic !== "string" || !isTopic(body.topic)) throw new ApiError("invalid_topic");

@@ -198,7 +198,7 @@ describe("DBA device alert setup (^device-alert-setup)", () => {
     // GET /v1/whoami works for a routing-only device.
     const who = await deviceReq(device, "/v1/whoami");
     expect(who.status).toBe(200);
-    expect(await who.json()).toEqual({ handle: "alertonl" });
+    expect(await who.json()).toEqual({ handle: "alertonl", credential: { kind: "dba", scopes: ["subetha:routing:read", "subetha:routing:write"], expires_at: expect.any(Number) } });
   });
 
   it("isolates routing:read, endpoint mutations, verify, and subscriptions to the grant's topics", async () => {

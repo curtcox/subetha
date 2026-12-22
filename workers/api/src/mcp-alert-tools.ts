@@ -8,7 +8,7 @@ import type { Args, Call } from "./mcp-tools.ts";
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const WRITE_IDEMPOTENT = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const DELETE = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
-const topicProp = { type: "string", description: "Topic name: @handle/name or t_<26 base32 chars>" };
+const topicProp = { type: "string", description: "Topic name: @handle/name (@me/name is your own) or t_<26 base32 chars>" };
 const enc = encodeURIComponent;
 
 export interface AlertToolDef {

@@ -6,8 +6,11 @@ import { SubEthaReceiver } from "./client-receive.ts";
 /** The control plane: account, billing, topic keys, topics, names, tokens, devices, endpoints, subscriptions, push and Slack. */
 export class SubEthaControl extends SubEthaReceiver {
   // ---- control plane ----
-  /** The authenticated account's handle (works for API tokens, enrolled devices, and DBA devices). */
-  whoami() { return this.request<{ handle: string | null }>("GET", "/v1/whoami"); }
+  /**
+   * The account's handle, and what this client's own credential may do and until when (works for API
+   * tokens, enrolled devices, and DBA devices). `expires_at` is ms since the epoch, null for never.
+   */
+  whoami() { return this.request<{ handle: string | null; credential?: { kind: "token" | "dba" | "device" | "session"; scopes?: string[]; expires_at?: number | null } }>("GET", "/v1/whoami"); }
   account() { return this.request<{ id: string; handle: string | null; email?: string | null; balance_usd_micros: number; reserved_usd_micros?: number; tier: string; topup_url?: string; dba_linked?: boolean; daily_cap_micros?: number | null; monthly_cap_micros?: number | null; allow_transports?: Transport[] | null; deny_transports?: Transport[] | null; oauth_daily_cap_micros?: number | null; paused?: boolean; telephony_countries?: string[]; telephony_circuit?: string | null }>("GET", "/v1/account"); }
   updateAccount(body: { handle?: string; paused?: boolean; daily_cap_micros?: number | null; monthly_cap_micros?: number | null; oauth_daily_cap_micros?: number | null; daily_cap_usd?: number | null; monthly_cap_usd?: number | null; oauth_daily_cap_usd?: number | null; allow_transports?: Transport[] | null; deny_transports?: Transport[] | null; telephony_countries?: string[] }) {
     const { daily_cap_usd, monthly_cap_usd, oauth_daily_cap_usd, ...rest } = body;

@@ -39,6 +39,7 @@ import {
 } from "./guarded-voice-lifecycle.ts";
 import { registerGuardedVoiceHooks } from "./guarded-voice-hooks.ts";
 import type { PrincipalFn, Vars } from "./http.ts";
+import { resolveMe } from "./me-topic.ts";
 
 export function registerGuardedVoiceRoutes(app: Hono<Vars>, principal: PrincipalFn) {
   registerVoiceCredRoutes(app, principal);
@@ -80,6 +81,7 @@ export function registerGuardedVoiceRoutes(app: Hono<Vars>, principal: Principal
       }
 
       // Topic ownership check (if thin runbook alerts are requested).
+      v.topic = await resolveMe(c.env, p, v.topic);
       if (v.topic) {
         const meta = await topicStub(c.env, v.topic).getMeta();
         if (!meta || meta.owner !== accountId) throw new ApiError("forbidden", "topic must belong to your account");

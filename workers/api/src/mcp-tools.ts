@@ -8,7 +8,7 @@ import { DOCS_SEARCH_TOOL } from "./mcp-docs.ts";
 // before anything that is not read-only. Publishing reaches SMS, email and other outside services.
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
-const topicProp = { type: "string", description: "Topic name: @handle/name or t_<26 base32 chars>" };
+const topicProp = { type: "string", description: "Topic name: @handle/name (@me/name is your own) or t_<26 base32 chars>" };
 export const TOOLS = [
   {
     name: "publish",

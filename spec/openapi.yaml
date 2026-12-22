@@ -432,26 +432,36 @@ paths:
     get:
       tags: [account]
       operationId: whoami
-      summary: The account's handle
+      summary: The account's handle, and the caller's own credential
       description: |
-        Only the handle of the caller's account, for any caller that acts for it: API tokens of any
+        The handle of the caller's account, for any caller that acts for it: API tokens of any
         scope, signed-in users, enrolled devices, and devicebasedauth.org devices whose credential
         holds `subetha:publish`, `subetha:subscribe` or `subetha:notify` on some resource (a static
-        web app builds its topic names, `@<handle>/<ns>_<name>`, from it). No other account data.
+        web app builds its topic names, `@<handle>/<ns>_<name>`, from it). `credential` says what the
+        credential that asked may do and when it stops working, so an unattended publisher can warn
+        before then. No other account data, and nothing about other credentials.
         Metered as one `api_request` (`X-Cost-Micros`); not cached (`Cache-Control: no-store`).
       responses:
         "200":
-          description: The handle, or null while the account has none.
+          description: The handle (null while the account has none) and the caller's own credential.
           headers:
             X-Cost-Micros: { schema: { type: integer } }
           content:
             application/json:
               schema:
                 type: object
-                required: [handle]
+                required: [handle, credential]
                 additionalProperties: false
                 properties:
                   handle: { type: [string, "null"], examples: [alice] }
+                  credential:
+                    type: object
+                    required: [kind]
+                    additionalProperties: false
+                    properties:
+                      kind: { enum: [token, dba, device, session], description: "An API token, a devicebasedauth.org credential, an enrolled signing key, or a signed-in person." }
+                      scopes: { type: array, items: { type: string }, description: "Token scopes, or the `subetha:*` actions a devicebasedauth.org grant holds on some resource." }
+                      expires_at: { type: [integer, "null"], description: "When it stops working, in ms since the epoch; null when it never does; absent when the relay can't tell (a person's session, for example)." }
         "401": { $ref: "#/components/responses/Error" }
         "402": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
@@ -6530,7 +6540,7 @@ components:
       name: topic
       in: path
       required: true
-      description: "`@handle/name` or `t_<26 base32>` (the slash is literal; `%2F` also works)."
+      description: "`@handle/name` or `t_<26 base32>` (the slash is literal; `%2F` also works). `@me/name` is a topic of the caller's own account."
       schema:
         type: string
         pattern: "^(@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?/[A-Za-z0-9_-]{1,64}|t_[a-z2-7]{26}|(?!t_)[a-z0-9][a-z0-9_-]{1,62}[a-z0-9])$"

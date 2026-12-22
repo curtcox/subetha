@@ -14,6 +14,7 @@ import { DEVICE_POLICY_FIELDS, requireDbaGrant } from "./dba.ts";
 import { dbaDevicePrincipal } from "./notify.ts";
 import { deleteTopic } from "./topic-admin.ts";
 import { principal, type App, type C } from "./http.ts";
+import { resolveMe } from "./me-topic.ts";
 
 /** A device's policy change: only DEVICE_POLICY_FIELDS, with every other field of the current policy kept. */
 function devicePolicy(asked: TopicPolicy, current: TopicPolicy | undefined): TopicPolicy {
@@ -56,7 +57,7 @@ export function registerTopicRoutes(app: App) {
 
   app.get("/v1/topics/:topic{.+}", async (c) => {
     const p = await principal(c);
-    const name = c.req.param("topic");
+    const name = await resolveMe(c.env, p, c.req.param("topic"));
     // A scoped DBA subscriber may inspect its own topic's policy for safe app setup.
     // It cannot enumerate topics, inspect another owner's policy or change any settings.
     const id = p.kind === "device" && p.dba
@@ -71,7 +72,7 @@ export function registerTopicRoutes(app: App) {
 
   app.put("/v1/topics/:topic{.+}", async (c) => {
     const p = await principal(c);
-    const name = c.req.param("topic");
+    const name = await resolveMe(c.env, p, c.req.param("topic"));
     // A DBA device with subetha:topics:setup on this topic may create it and set the fields in
     // DEVICE_POLICY_FIELDS; the rest of an existing policy is kept. Other callers need topics or admin.
     const device = p.kind === "device" && Boolean(p.dba);
@@ -79,6 +80,7 @@ export function registerTopicRoutes(app: App) {
     if (!isTopic(name)) throw new ApiError("invalid_topic");
     const body = (await c.req.json().catch(() => ({}))) as { policy?: unknown };
     const asked = validatePolicy(body.policy ?? {});
+    if (asked.dead_letter !== undefined) asked.dead_letter = await resolveMe(c.env, p, asked.dead_letter);
     const stub = topicStub(c.env, name);
     const existing = await stub.getMeta();
     if (existing && existing.owner !== id) throw new ApiError("forbidden", "topic belongs to another account");
@@ -100,7 +102,7 @@ export function registerTopicRoutes(app: App) {
   app.delete("/v1/topics/:topic{.+}", async (c) => {
     const p = await principal(c);
     const id = requireAdmin(p);
-    const name = c.req.param("topic");
+    const name = await resolveMe(c.env, p, c.req.param("topic"));
     if (!isTopic(name)) throw new ApiError("invalid_topic");
     const stub = topicStub(c.env, name);
     const existing = await stub.getMeta();
@@ -114,7 +116,7 @@ export function registerTopicRoutes(app: App) {
   app.get("/v1/traces/:id", async (c) => {
     const p = await principal(c);
     requireAccount(p);
-    const topic = c.req.query("topic");
+    const topic = await resolveMe(c.env, p, c.req.query("topic"));
     if (!topic || !isTopic(topic)) throw new ApiError("bad_request", "?topic= is required");
     const admin = isAdmin(p);
     if (!admin) {
@@ -129,6 +131,7 @@ export function registerTopicRoutes(app: App) {
   app.post("/v1/ack", async (c) => {
     const p = await principal(c);
     const body = (await c.req.json()) as { topic?: string; id?: string; via?: string };
+    body.topic = await resolveMe(c.env, p, body.topic);
     if (!body.topic || !isTopic(body.topic) || !body.id) throw new ApiError("bad_request", "topic and id are required");
     if (p.kind === "token" && !scopeAllows(p.scopes, "subscribe", body.topic)) throw new ApiError("forbidden", "token lacks subscribe scope for this topic");
     requireDbaGrant(p, "subscribe", body.topic);
@@ -142,6 +145,7 @@ export function registerTopicRoutes(app: App) {
     const p = await principal(c);
     requireAdmin(p);
     const body = (await c.req.json().catch(() => ({}))) as { topic?: unknown; id?: unknown; subscription?: unknown };
+    body.topic = await resolveMe(c.env, p, body.topic);
     if (typeof body.topic !== "string" || !isTopic(body.topic) || typeof body.id !== "string" || !body.id || typeof body.subscription !== "string" || !body.subscription) {
       throw new ApiError("bad_request", "topic, id and subscription are required");
     }

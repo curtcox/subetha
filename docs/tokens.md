@@ -36,6 +36,14 @@ Over the limit you get `429 rate_limited` with `Retry-After`.
 The secret is returned once. `GET /v1/tokens` lists tokens without secrets, and
 `DELETE /v1/tokens/{id}` revokes one immediately.
 
+`GET /v1/whoami` tells any credential about itself: the account's handle, its own scopes and
+`expires_at` (ms since the epoch, `null` when it never expires). A service can check it on a schedule
+and warn before its token stops ([alerts](alerts.md#keep-an-unattended-publisher-working)).
+
+In a scope, and wherever a request names a topic, `@me/` stands for your own handle: a token made
+with `publish:@me/ops` by `@alice` is stored as `publish:@alice/ops`. Only a signed or encrypted
+message must name its topic in full.
+
 ### Scopes
 
 | Scope | Allows |

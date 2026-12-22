@@ -29,6 +29,7 @@ import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
 import { enrollmentRequest, newIdentity, requireTransformKeys, pollEnrollment, renewCredential, revokeCredential, seal, startEnrollment, unseal, verifyCredential, type Access, type CredentialPayload } from "./transform-keys.ts";
 import type { Env, Principal, TransformSummary } from "./types.ts";
+import { resolveMe } from "./me-topic.ts";
 
 const RENEW_WITHIN_S = 7 * 86400;
 
@@ -135,7 +136,8 @@ export async function chargeSetup(env: Env, p: Principal, account: string, ref: 
   return price;
 }
 
-async function ownedTopic(env: Env, account: string, topic: string | undefined): Promise<string> {
+async function ownedTopic(env: Env, p: Principal, account: string, named: string | undefined): Promise<string> {
+  const topic = await resolveMe(env, p, named);
   if (!topic || !isTopic(topic)) throw new ApiError("invalid_topic", "?topic= must name one of your topics");
   const meta = await topicStub(env, topic).getMeta();
   if (!meta || meta.owner !== account) throw new ApiError("not_found", "no such topic in this account");
@@ -168,7 +170,7 @@ export function registerTransformRoutes(app: Hono<Vars>, principal: PrincipalFn)
     const p = await principal(c);
     const id = requireAdmin(p);
     requireTransformKeys(c.env);
-    const topic = await ownedTopic(c.env, id, c.req.query("topic"));
+    const topic = await ownedTopic(c.env, p, id, c.req.query("topic"));
     const config = validateTransform(await c.req.json().catch(() => null));
     const link = await dbaLinkQueries.dbaAccountByAccountId(c.env.DB).bind(id).first<{ dba_account: string }>();
     if (!link) throw new ApiError("forbidden", "link this account to devicebasedauth.org first (POST /v1/dba/link): transforms run on your own devicebasedauth.org account");
@@ -196,7 +198,7 @@ export function registerTransformRoutes(app: Hono<Vars>, principal: PrincipalFn)
   app.post("/v1/transforms/finish", async (c) => {
     const p = await principal(c);
     const id = requireAdmin(p);
-    const topic = await ownedTopic(c.env, id, c.req.query("topic"));
+    const topic = await ownedTopic(c.env, p, id, c.req.query("topic"));
     const row = await getRow(c.env, topic);
     if (!row) throw new ApiError("not_found", "this topic has no transform");
     if (row.state !== "pending") return c.json({ ...transformView(row), cost_microdollars: 0 });
@@ -216,10 +218,11 @@ export function registerTransformRoutes(app: Hono<Vars>, principal: PrincipalFn)
   });
 
   app.get("/v1/transforms", async (c) => {
-    const id = requireAdmin(await principal(c));
+    const p = await principal(c);
+    const id = requireAdmin(p);
     const topic = c.req.query("topic");
     if (topic !== undefined) {
-      const row = await getRow(c.env, await ownedTopic(c.env, id, topic));
+      const row = await getRow(c.env, await ownedTopic(c.env, p, id, topic));
       if (!row) throw new ApiError("not_found", "this topic has no transform");
       return c.json(transformView(row));
     }
@@ -230,7 +233,7 @@ export function registerTransformRoutes(app: Hono<Vars>, principal: PrincipalFn)
   app.delete("/v1/transforms", async (c) => {
     const p = await principal(c);
     const id = requireAdmin(p);
-    const topic = await ownedTopic(c.env, id, c.req.query("topic"));
+    const topic = await ownedTopic(c.env, p, id, c.req.query("topic"));
     if (!(await dropTransform(c.env, topic, (w) => c.executionCtx.waitUntil(w)))) throw new ApiError("not_found", "this topic has no transform");
     await audit(c.env, id, actorOf(p), "transform.delete", { topic });
     return c.json({ deleted: true });

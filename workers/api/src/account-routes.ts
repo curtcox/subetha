@@ -1,5 +1,6 @@
 // HTTP routes for the account: who am I, the account record, devicebasedauth.org discovery, the
 // balance, ledger and usage, operator metering and circuits, and the audit log.
+import { ownCredential } from "./own-credential.ts";
 import { ledgerQueries } from "./ledger-queries.ts";
 import { dbaLinkQueries } from "./dba-links.ts";
 import { domainProof } from "./domain-proof.ts";
@@ -51,7 +52,7 @@ export function registerAccountRoutes(app: App) {
     }
     const price = await meterApiRequest(c.env, id, p, "whoami");
     const acct = await getAccount(c.env, id);
-    return c.json({ handle: acct?.handle ?? null }, 200, { "x-cost-micros": String(price), "cache-control": "no-store" });
+    return c.json({ handle: acct?.handle ?? null, credential: ownCredential(p) }, 200, { "x-cost-micros": String(price), "cache-control": "no-store" });
   });
 
   app.get("/v1/account", async (c) => {

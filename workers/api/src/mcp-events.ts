@@ -18,6 +18,7 @@ import { topicStub } from "./durable/topic.ts";
 import { dbaDevicePrincipal, subscribe, type DbaDevicePrincipal } from "./notify.ts";
 import type { Env, Principal } from "./types.ts";
 import { newWebhookSecret, signStandardWebhook } from "./vendor/devicebasedauth/standard-webhooks.js";
+import { resolveMe } from "./me-topic.ts";
 
 export const MCP_EVENT_TYPE = "subetha.topic.message";
 const MCP_EVENT_MAX_BYTES = 256 * 1024;
@@ -78,7 +79,7 @@ function cleanUrl(env: Env, value: unknown): string {
 /** The topic a subscription follows: within the connector's subetha:subscribe grants, and the account's own (it pays for delivery). */
 async function cleanTopic(env: Env, p: DbaDevicePrincipal, events: unknown, filter: unknown): Promise<{ topic: string; create: boolean }> {
   if (!Array.isArray(events) || events.length < 1 || events.some((t) => t !== MCP_EVENT_TYPE)) fail(`events must be ["${MCP_EVENT_TYPE}"]`, "invalid_events");
-  const topic = (filter as { topic?: unknown } | null | undefined)?.topic;
+  const topic = await resolveMe(env, p, (filter as { topic?: unknown } | null | undefined)?.topic).catch((e: unknown) => fail((e as Error).message, "invalid_topic"));
   if (typeof topic !== "string" || !isTopic(topic)) fail("filter.topic must name one topic", "invalid_topic");
   try { requireDbaGrant(p, "subscribe", topic as string); } catch (e) { fail((e as Error).message, "forbidden"); }
   const meta = await topicStub(env, topic as string).getMeta();

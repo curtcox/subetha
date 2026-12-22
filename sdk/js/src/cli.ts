@@ -57,7 +57,7 @@ Usage:
                                  through its devicebasedauth.org device (run first:
                                  dba enroll --aud subetha.us --action subetha:publish --action subetha:subscribe)
   subetha logout                 clear saved token and device credentials
-  subetha whoami                 show current account / device login
+  subetha whoami                 show current account / device login, and when a scoped credential expires
   subetha lan <topic>[,<topic>…] [--send MESSAGE] [--hops 2] [--relay t1,t2] [--for SECONDS] [--json]
                                  offline: gossip with SubEtha peers on the local network (no relay, free)
   subetha balance | prices
@@ -105,6 +105,8 @@ function parseArgs(argv: string[]) {
 
 const list = (v: string | true | undefined) => (typeof v === "string" ? v.split(",").map((s) => s.trim()).filter(Boolean) : undefined);
 const usd = (micros: number) => `$${(micros / 1e6).toFixed(6)}`;
+/** ", expires <ISO time>" when the relay gives an expiry. */
+const expiryText = (c?: { expires_at?: number | null }) => (typeof c?.expires_at === "number" ? `, expires ${new Date(c.expires_at).toISOString()}` : "");
 
 /** Envelope fields from -t/-p/--tags for messages built locally (LAN). */
 function pubFields(flags: Record<string, string | true>): Partial<Envelope> {
@@ -324,14 +326,20 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
       case "whoami": {
         if (useDba) {
           const w = await client.whoami();
-          io.out(flags.json ? JSON.stringify(w) : `${w.handle ? "@" + w.handle : "(no handle)"} via devicebasedauth.org (${client.baseUrl})`);
+          io.out(flags.json ? JSON.stringify(w) : `${w.handle ? "@" + w.handle : "(no handle)"} via devicebasedauth.org (${client.baseUrl})${expiryText(w.credential)}`);
           return 0;
         }
         if (deviceKey) {
           io.out(flags.json ? JSON.stringify({ kind: "device", device_id: deviceKey.deviceId, base_url: client.baseUrl }) : `device ${deviceKey.deviceId} (${client.baseUrl})`);
           return 0;
         }
-        const acct = await client.account();
+        const acct = await client.account().catch((e: unknown) => { if (e instanceof SubEthaError && e.status === 403) return null; throw e; });
+        if (!acct) {
+          // Only an admin token may read the account; any other still says what it is itself.
+          const w = await client.whoami();
+          io.out(flags.json ? JSON.stringify(w) : `${w.handle ? "@" + w.handle : "(no handle)"} with ${w.credential?.scopes?.join(", ") ?? "this token"}${expiryText(w.credential)}`);
+          return 0;
+        }
         io.out(flags.json ? JSON.stringify(acct) : `${acct.handle ? "@" + acct.handle : acct.id} (${acct.tier}, balance ${usd(acct.balance_usd_micros)})`);
         return 0;
       }

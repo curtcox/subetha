@@ -16,6 +16,7 @@ import { authorizeDbaOnline, authorizeEndpointRouting, parseRawJson, requireEndp
 import { idempotent } from "./idempotency.ts";
 import { VERIFY_TTL_MS, NEEDS_CODE, CREATABLE, type EndpointRecord, assertPublicWebhook, validateAddress, requireForwardTarget, requireSubscribableTopic, publicEndpoint, telephonyUnitPrice, sendCode, syncTopicSubscriptions, topicsForEndpoint, removeEndpoint } from "./endpoint-model.ts";
 import type { App, PrincipalFn } from "./http.ts";
+import { resolveMe, resolveMeList } from "./me-topic.ts";
 
 export function registerEndpointRoutes(app: App, principal: PrincipalFn) {
   // ---------------- endpoints ----------------
@@ -52,6 +53,8 @@ export function registerEndpointRoutes(app: App, principal: PrincipalFn) {
         kind?: Transport; address?: string; name?: string; credential_id?: string; format?: string; secret?: unknown;
         bot_token?: unknown; homeserver?: unknown; access_token?: unknown; qos?: unknown; retain?: unknown; topics?: unknown;
       }>(rawBody);
+      body.topics = await resolveMeList(c.env, p, body.topics);
+      if (body.kind === "topic") body.address = await resolveMe(c.env, p, body.address);
       if (device) {
         const isPushKind = DEVICE_PUSH_KINDS.includes(body.kind as (typeof DEVICE_PUSH_KINDS)[number]);
         const topicsArg = Array.isArray(body.topics) ? body.topics : [];
@@ -210,6 +213,7 @@ export function registerEndpointRoutes(app: App, principal: PrincipalFn) {
     if (!e) throw new ApiError("not_found");
     const rawBody = await c.req.text();
     const body = parseRawJson<{ name?: unknown; inbound_topic?: unknown; credential_id?: unknown }>(rawBody);
+    body.inbound_topic = await resolveMe(c.env, p, body.inbound_topic);
     const cfg = JSON.parse(e.config || "{}") as Record<string, unknown>;
     if (body.name !== undefined) {
       if (typeof body.name !== "string" || body.name.length > 100) throw new ApiError("bad_request", "name must be a string of up to 100 characters");

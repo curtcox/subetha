@@ -30,6 +30,7 @@ const MAX_ANSWER = 4000;
 const utf8 = new TextEncoder();
 import { ledgerRef } from "./ledger-refs.ts";
 import type { PrincipalFn, Vars } from "./http.ts";
+import { resolveMe } from "./me-topic.ts";
 
 const SCHEMA = {
   type: "object", required: ["answer", "message_ids"], additionalProperties: false,
@@ -83,7 +84,7 @@ export function registerAskRoute(app: Hono<Vars>, principal: PrincipalFn) {
     const started = Date.now();
     const p = await principal(c);
     if (p.kind === "anonymous") throw new ApiError("unauthorized", "asking a topic needs a SubEtha token or a devicebasedauth.org credential");
-    const topic = c.req.query("topic");
+    const topic = await resolveMe(c.env, p, c.req.query("topic"));
     if (!topic || !isTopic(topic)) throw new ApiError("invalid_topic", "?topic= must name one topic");
     if (p.kind === "token" && !scopeAllows(p.scopes, "subscribe", topic)) throw new ApiError("forbidden", `token lacks subscribe scope for ${topic}`);
     requireDbaGrant(p, "subscribe", topic);

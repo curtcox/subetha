@@ -21,7 +21,8 @@ isn't registered as a cargo example.
 ## Conventions
 
 - Shell samples read `SUBETHA_TOKEN` and `SUBETHA_URL` (default `https://subetha.us`), and use
-  `@me/…` topics: replace `me` with your handle.
+  `@me/…` topics, which stand for your own handle. Signed and encrypted messages must name the
+  topic in full: there, replace `me` with your handle.
 - In TypeScript samples, the part shown in the docs sits between `// #region snippet` and
   `// #endregion snippet`; setup outside the region is for the test. `fetch` is passed in so CI
   can route requests to the test Worker; in your own code, leave it out.

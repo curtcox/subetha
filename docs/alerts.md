@@ -268,7 +268,9 @@ A setup device can change routing, but the running publisher needs only publish 
   publish scope, a daily cap and an expiry shorter than the issuer's remaining lifetime.
   The owner approves issuance at DBA. Pipe stdout directly to the host's secret store, check
   the new credential with a dry run, then revoke the old token by ID. Schedule the next rotation
-  before expiry. An expiring one-day setup profile cannot supply a permanent token. A host
+  before expiry: `GET /v1/whoami` with the publisher's own token answers its
+  `credential.expires_at`, so the publisher can check daily and warn a month ahead
+  (`subetha whoami` prints it). An expiring one-day setup profile cannot supply a permanent token. A host
   requiring fully unattended bearer rotation needs a runtime identity that can renew itself
   or a separately approved way to provision it.
 
