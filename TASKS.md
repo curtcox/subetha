@@ -75,8 +75,11 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     GET /v1/whoami answers credential: kind, scopes and expires_at of the credential that asked, and nothing about others; subetha whoami shows it for scoped tokens too. Tests: whoami.test.ts, cli-whoami.test.ts.
 - [/] Web Push, FCM, APNs (operator and BYO credentials) ^push
   Code done; Web Push keys live in staging and production. Steps: [PUSH_PLAN.md](PUSH_PLAN.md).
-  - [/] Ask for notification permission before any request, so phones show the prompt ^push-prompt-order needs:ts,tests who:claude
+  - [x] Ask for notification permission before any request, so phones show the prompt ^push-prompt-order needs:ts,tests who:claude done:2026-12-22
     The console's "Notify this browser" and chat's push toggle await /v1/config before Notification.requestPermission(). Safari only prompts in answer to a tap, so on a phone the button can end with no prompt and no subscription (reported from a phone, 2026-12-22).
+    The console and chat ask for permission before any other await; the console also refuses an empty topic list, says when notifications are blocked, and reuses this browser's endpoint. Tests: apps/site/test/web-push.test.ts. Not yet tried on a phone (^push-devices).
+  - [ ] Turning chat's browser push on again adds a second endpoint, so each notification arrives twice ^chat-push-duplicate needs:ts,tests who:claude
+    enableBrowserPush() looks for its endpoint by address, but the relay lists every webpush address as "(browser)". The console remembers its own endpoint instead (apps/site/public/console/web-push.js).
   - [ ] Web Push checks on real devices (PUSH_PLAN.md step 1, items 5–6) ^push-devices needs:ops who:curt
   - [ ] Apple and Firebase accounts (PUSH_PLAN.md step 2) ^push-accounts needs:ops,secrets who:curt #external
   - [ ] FCM and APNs keys, sample-app registration, SDK helpers (PUSH_PLAN.md steps 3–5) ^push-native after:push-accounts

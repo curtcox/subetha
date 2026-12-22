@@ -46,8 +46,6 @@ export async function enableBrowserPush(): Promise<{ ok: boolean; message: strin
   const topic = inboxTopic.value;
   if (!se || !topic) return { ok: false, message: "Open a workspace first." };
   try {
-    const cfg = await fetch("/v1/config").then((r) => r.json()) as { vapid_public_key?: string };
-    if (!cfg.vapid_public_key) return { ok: false, message: "Web Push isn't configured on this server." };
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) {
       const ios = typeof navigator !== "undefined" && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
       const standalone = typeof navigator !== "undefined" && Boolean((navigator as { standalone?: boolean }).standalone);
@@ -58,9 +56,12 @@ export async function enableBrowserPush(): Promise<{ ok: boolean; message: strin
           : "This browser doesn't support Web Push.",
       };
     }
+    // Before any other await: Safari shows the prompt only while it still answers the tap.
     if ((await Notification.requestPermission()) !== "granted") {
       return { ok: false, message: "Notification permission was not granted." };
     }
+    const cfg = await fetch("/v1/config").then((r) => r.json()) as { vapid_public_key?: string };
+    if (!cfg.vapid_public_key) return { ok: false, message: "Web Push isn't configured on this server." };
     const reg = await navigator.serviceWorker.register("/sw.js");
     await navigator.serviceWorker.ready;
     const address = await subscribeWebPush(reg, cfg.vapid_public_key);

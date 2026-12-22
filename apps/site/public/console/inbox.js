@@ -3,6 +3,7 @@ import { $, all, errorText, listOf } from "./dom.js";
 import { esc } from "./html.js";
 import { state } from "./state.js";
 import { openTrace, redeliverWith, rememberRecentMessage } from "./traces.js";
+import { notifyThisBrowser } from "./web-push.js";
 
 const safeHref = (u) => {
   if (typeof u !== "string") return null;
@@ -102,23 +103,8 @@ $("inboxClear").onclick = () => { $("inbox").replaceChildren(); };
 
 $("pushBtn").onclick = async () => {
   const say = (t) => { $("pushMsg").textContent = t; };
-  try {
-    const cfg = await fetch("/v1/config").then((r) => r.json());
-    if (!cfg.vapid_public_key) return say("Web Push isn't configured on this server.");
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-      // iOS and iPadOS deliver Web Push only to web apps opened from the Home Screen.
-      const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-      return say(ios && !navigator.standalone
-        ? "On iPhone and iPad, add this page to the Home Screen (Share → Add to Home Screen), open it from there, and try again."
-        : "This browser doesn't support Web Push.");
-    }
-    if ((await Notification.requestPermission()) !== "granted") return say("Notification permission was not granted.");
-    const reg = await navigator.serviceWorker.register("/sw.js");
-    await navigator.serviceWorker.ready;
-    const address = await SubEtha.subscribeWebPush(reg, cfg.vapid_public_key);
-    const ep = await state.client.request("POST", "/v1/endpoints", { kind: "webpush", address, name: navigator.userAgent.slice(0, 60) });
-    const topics = listOf($("subTopic").value);
-    for (const topic of topics) await state.client.request("POST", "/v1/subscriptions", { topic, endpoint_id: ep.id });
-    say(`This browser will get push notifications for ${topics.join(", ")}.`);
-  } catch (e) { say(errorText(e)); }
+  $("pushBtn").disabled = true;
+  try { await notifyThisBrowser({ topics: listOf($("subTopic").value), client: state.client, subscribeWebPush: SubEtha.subscribeWebPush, say }); }
+  catch (e) { say(errorText(e)); }
+  finally { $("pushBtn").disabled = false; }
 };
