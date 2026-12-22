@@ -88,6 +88,48 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] FCM and APNs keys, sample-app registration, SDK helpers (PUSH_PLAN.md steps 3–5) ^push-native after:push-accounts
   - [x] Push key-rotation runbook in infra/secrets.md (PUSH_PLAN.md step 5) ^push-rotation-runbook who:claude done:2026-12-14
     Added Push key rotation runbook to infra/secrets.md (zero-downtime APNs .p8 and FCM service-account rotation, APNS_RELAY_SECRET, trace diagnostics for revoked keys, and never-rotate VAPID warning) and updated PUSH_PLAN.md step 5. Verified: apps/site tests (35/35), tl check --strict.
+- [ ] One account on every device: DBA alone, DBA + Google, DBA + GitHub ^multi-device
+  Owner request 2026-12-22, after a phone's sign-in silently made a second, empty account. A person must be able to add a phone or computer to the account they have, by any of the three ways, and to bring accounts together when they ended up with several. Not done until every part below is.
+  - [ ] Let browser tests be one person on several devices ^md-test-people needs:ts,tests who:claude
+    e2e/mock-dba.mjs answers every sign-in with a fresh DBA account, so "the same person on a second device" cannot be tested at all. Let a test name the DBA account, and the Google or GitHub identity, that each browser context signs in with. Give each device its own context, with no shared storage.
+  - [ ] Ask before a sign-in creates an account ^signin-ask-first needs:ts,tests who:claude after:md-test-people
+    Owner decision 2026-12-22. A DBA account with no link here gets a page that shows which DBA account it is, and offers "I already have an account" (how to switch or link) or "Create a new one". POST /v1/dba/signin/finish creates nothing before that choice. Tests: neither choice made leaves no account, link, token or rent; both choices; a repeated or raced choice; Google and GitHub sign-ins the same.
+  - [ ] Add a device with DBA alone, and test it ^md-dba needs:ts,tests who:claude after:md-test-people
+    A second browser signs in with the DBA account already linked: same account id and handle, no handle prompt, same topics, balance and endpoints. Also from a phone-sized WebKit context.
+  - [ ] Add a device with DBA + Google, and test it ^md-google needs:ts,tests who:claude after:md-test-people
+    Google on a new device opens the existing account, whether it is used at devicebasedauth.org or in the console's own sign-in. Tests: linked first on another device; not linked yet (says how to link, creates nothing); Google already opens another account (says which, and offers ^account-move).
+  - [ ] Add a device with DBA + GitHub, and test it ^md-github needs:ts,tests who:claude after:md-test-people
+    The same cases as ^md-google, with GitHub.
+  - [ ] Let one account have both Google and GitHub sign-ins ^several-signins needs:ts,tests who:claude after:md-google,md-github
+    An account holds one clerk_id, so a second sign-in with another email address is refused (clerk-link.ts). Tests: add, list and remove each; the last way in cannot be removed; two devices, one with each, reach the same account.
+  - [ ] Test adding every kind of device to an existing account ^md-add-devices needs:ts,tests who:claude after:md-dba
+    Browser, second computer, command line, MCP client and a signing key, all on one account that already has topics. Each keeps its own grants and caps; @me/ is the same handle for all; each is listed under Devices with a name that tells it apart; adding one changes nothing for the others. The account's device limit and rent are checked.
+  - [ ] Test that a device on the wrong account is told so ^md-wrong-account needs:ts,tests who:claude after:signin-ask-first
+    The console always shows which account and which DBA account it is on. Signing in with another DBA account, linking a DBA account that already opens an account here, and linking one while another is linked each say what happened and what to do. Error texts never suggest a step that would make another account.
+  - [ ] Test Web Push on several devices ^md-push needs:ts,tests who:claude after:md-dba,chat-push-duplicate
+    Two browsers on one topic both get a message, once each. Turning one off, a 410 from one, or revoking one leaves the other. Acknowledging on one stops escalation for both. A browser that changes account stops getting the old account's messages.
+  - [ ] Test signing out and switching accounts on one device ^md-signout needs:ts,tests who:claude after:md-dba
+    Signing out on one device leaves the others signed in and does not come back after a reload. Then signing in as another account shows nothing of the first: topics, inbox, keys, push endpoint. Covers all three ways of signing in.
+  - [ ] Test losing a device ^md-lost-device needs:ts,tests who:claude after:md-add-devices
+    From another device: revoke the lost one here, and at DBA. Its console session (a 30-day token), signed requests, subscriptions and Web Push all stop, the rest carry on, and a replacement can be added. Check that revoking at DBA also ends the console session; nothing does that today.
+  - [ ] Test encrypted rooms and topic keys on a second device ^md-keys needs:ts,tests who:claude after:md-dba
+    A member's second browser and phone say why older messages are unreadable, get the keys from a device that has them, and lose access when revoked. chat-e2ee.spec.ts covers two people, not one person's two devices.
+  - [ ] Run the multi-device tests in WebKit at phone size ^md-webkit needs:ts,tests who:claude after:md-dba
+    e2e runs in desktop Chromium only. Add an iPhone and a desktop Safari project for the ^multi-device tests. WebKit here has no Home Screen or real push, so ^md-real-devices still counts.
+  - [ ] Check on a real iPhone or iPad and a Mac ^md-real-devices needs:ops who:curt after:signin-ask-first,md-push,md-signout
+    Safari, and the console opened from the Home Screen, which keeps its own sign-in; Chrome, Safari and the command line on the Mac. Each way of signing in reaches the same account; a push arrives on both; signing out on one leaves the other. Write the steps first as a checklist in docs/ (claude), then run them.
+  - [ ] Move topics, balance and handle from one account to another ^account-move
+    Owner request 2026-12-22. SubEtha never merges accounts today (clerk-link.ts). Needed by anyone who already has two.
+    - [ ] Design moving between accounts ^account-move-design needs:docs who:claude
+      Topic names contain the handle, so moving the handle renames topics, or leaves the old names working; say which. Decide what follows a topic (policy, subscriptions, endpoints, retained messages, wrapped keys, token scopes, transforms), what happens on a name clash, whether it can be undone, and what is left of the old account. Proof of control of both accounts is required, each confirmed recently; an agent or a leaked token must not be able to do it.
+    - [ ] Move topics ^account-move-topics needs:ts,tests who:claude after:account-move-design
+      One, several or all, with a dry run that lists what changes. Tests: publishers and subscribers on both sides during the move, a failure halfway, a clash, and refusal without control of both accounts.
+    - [ ] Move the balance ^account-move-balance needs:ts,tests who:claude after:account-move-design
+      Through tally's own transfer between users, under its limits (minimum, hold on new deposits). SubEtha moves no money itself. Tests: messages in flight, held amounts, and tally refusing.
+    - [ ] Move the handle ^account-move-handle needs:ts,tests who:claude after:account-move-design,account-move-topics
+      The account that receives it may already have one. Tests: @me/ on every device of both accounts, stored token scopes, links and bookmarks to old names, and nobody else able to take the handle in between.
+    - [ ] Bring two accounts together in one guided step ^account-unify needs:ts,tests who:claude after:account-move-topics,account-move-balance,account-move-handle,several-signins
+      From "I already have an account": shows what each account holds, moves it, attaches both sign-ins to the one that stays, and closes the empty one. Tests: each of the three ways of signing in then opens the same account on every device.
 - [/] Static web apps through DBA ^static-apps
   - [ ] Live check through DBA's frame needs:ops who:curt
 - [/] Email, Slack ^email-slack
