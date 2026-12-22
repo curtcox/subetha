@@ -67,9 +67,11 @@ describe("invariants reject bad configs", () => {
       expect(v).toMatch(/transport webhook/);
     }
   });
-  it("property: any positive costs with markup ≥ 0.2 and floor > 0 yield a valid table", () => {
+  it("keeps every generated SKU and tier above the minimum margin", () => {
     let seed = 42;
     const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+    const minMargin = costs.policy.min_margin;
+    const failures: string[] = [];
     for (let i = 0; i < 200; i++) {
       const c = clone();
       for (const s of Object.values(c.skus)) {
@@ -78,8 +80,13 @@ describe("invariants reject bad configs", () => {
         s.floor_usd = 1e-8 + rnd() * 1e-5;
       }
       const t = generatePrices(c);
-      for (const s of Object.values(t.skus)) for (const m of Object.values(s.margin)) expect(m).toBeGreaterThanOrEqual(0.15);
+      for (const [sku, price] of Object.entries(t.skus)) {
+        for (const [tier, margin] of Object.entries(price.margin)) {
+          if (!(margin >= minMargin)) failures.push(`case ${i + 1}: ${sku}@${tier} margin ${margin}, expected at least ${minMargin}`);
+        }
+      }
     }
+    expect(failures).toEqual([]);
   });
 });
 

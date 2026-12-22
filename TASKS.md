@@ -257,5 +257,6 @@ its deviation from AGENTS.md in the same commit.
 
 From the review of 2026-12-20: facts kept in more than one place, and the checks that would have caught them.
 
-- [/] Keep pricing invariant and Worker SKU checks within the test timeout under workspace load ^pricing-test-timeouts who:claude needs:ts,tests
+- [x] Keep pricing invariant and Worker SKU checks within the test timeout under workspace load ^pricing-test-timeouts who:claude needs:ts,tests done:2026-12-21
   During the Tasklines update, the 200-case pricing property test and the Worker SKU scan each exceeded Vitest's 5 s limit in separate full-workspace runs. Both passed when workspace concurrency was reduced. Preserve the property cases, margin assertions and full source scan while removing avoidable work.
+  Preserved all 200 pricing cases and every SKU-tier margin check while building diagnostics only on failure. Reused each parsed Worker source file for the SKU and constant scans and added a fixture for invalid SKU detection. All 36 pricing tests passed at normal workspace concurrency. Typecheck and the full workspace suite passed with bounded concurrency.
