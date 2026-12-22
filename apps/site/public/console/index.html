@@ -28,9 +28,27 @@
     <div class="row"><input id="tokenInput" placeholder="se_…" autocomplete="off"><button id="tokenBtn">Use token</button></div>
   </section>
 
+  <section id="choice" class="card" hidden>
+    <h2>Do you already have an account?</h2>
+    <p id="choiceWho" role="status"></p>
+    <p class="muted">Nothing has been created yet.</p>
+    <p class="row"><button id="choiceExisting">I already have an account</button><button id="choiceNew" class="secondary">Create a new one</button></p>
+    <p id="choiceMsg" class="muted" role="status"></p>
+  </section>
+
+  <section id="existing" class="card" hidden>
+    <h2>Get to the account you have</h2>
+    <p id="existingWho" class="muted"></p>
+    <p><b>You use devicebasedauth.org on your other device.</b> This one is signed in there to a different account. Open <a href="https://devicebasedauth.org/app.html#account" target="_blank" rel="noopener">your Account page there</a> on both and compare the account ids. Sign out there on this device, sign in to the account your other device shows, then come back and sign in here again.</p>
+    <p><b>You use Google or GitHub on your other device.</b> Sign in here with the same one, and the same email address. If that also says the sign-in is new, open the console on the other device and link it under Devices.</p>
+    <p class="muted">Your other device shows its handle at the top of this page. You are in the right account when this one shows the same.</p>
+    <p class="row"><button id="existingRetry">Sign in again</button><button id="existingBack" class="secondary">Back</button></p>
+  </section>
+
   <section id="create" class="card" hidden>
     <h2>Create your account</h2>
     <p class="muted">Pick a handle. Your topics live under <code>@handle/…</code>.</p>
+    <p id="createWarning" class="muted">A handle can't be changed later. <button id="createExisting" class="secondary">I already have an account</button></p>
     <div class="row"><input id="handleInput" placeholder="handle" aria-label="Account handle" maxlength="39" autocomplete="username"><button id="createBtn">Create</button></div>
     <p id="createMsg" class="muted" role="status"></p>
   </section>

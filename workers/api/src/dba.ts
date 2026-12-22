@@ -187,7 +187,7 @@ export function notLinkedError(env: Env, dbaAccount: string): ApiError {
   const base = (env.BASE_URL || "https://subetha.us").replace(/\/+$/, "");
   const links = { signin: `${base}/console/`, link: `${base}/console/#tab=devices`, docs: `${base}/docs/agents.html` };
   return new ApiError("forbidden",
-    `devicebasedauth.org account ${dbaAccount} isn't linked to a SubEtha account yet. New to SubEtha: open ${links.signin} and choose "Sign in with devicebasedauth.org"; that creates a SubEtha account linked to it. Already have one: sign in there and link devicebasedauth.org under Devices (${links.link}). Then try again; there's no need to reconnect.`,
+    `devicebasedauth.org account ${dbaAccount} isn't linked to a SubEtha account yet. New to SubEtha: open ${links.signin} and choose "Sign in with devicebasedauth.org", then "Create a new one"; that creates a SubEtha account linked to it. Already have one: sign in there and link devicebasedauth.org under Devices (${links.link}). Then try again; there's no need to reconnect.`,
     { code: "account_not_linked", reason: "account_not_linked", dba_account: dbaAccount, links });
 }
 

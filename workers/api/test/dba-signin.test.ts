@@ -30,9 +30,52 @@ async function signIn(acct: string, aud?: string): Promise<Response> {
   return SELF.fetch(`${BASE}/v1/dba/signin/finish`, { method: "POST", body: JSON.stringify({ code: "c0de", state: s.state }) });
 }
 
+type Choice = { choice_required: true; dba_account: string; ticket: string; expires_at: number; token?: string };
+const create = (ticket: unknown) => SELF.fetch(`${BASE}/v1/dba/signin/create`, { method: "POST", body: JSON.stringify({ ticket }) });
+const count = async (table: string) => (await E.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
+const counts = async () => ({ accounts: await count("accounts"), links: await count("dba_links"), tokens: await count("tokens") });
+
 describe("signing in with devicebasedauth.org", () => {
-  it("creates a linked account on first sign-in and returns to it after", async () => {
-    const r = await signIn("acct_signin1");
+  it("creates nothing until the person says they are new", async () => {
+    const before = await counts();
+    const r = await signIn("acct_choice1");
+    expect(r.status).toBe(200);
+    const choice = (await r.json()) as Choice;
+    expect(choice).toMatchObject({ choice_required: true, dba_account: "acct_choice1" });
+    expect(choice.token).toBeUndefined();
+    expect(await counts()).toEqual(before);
+    // Only the ticket's hash is kept.
+    const kept = await E.DB.prepare("SELECT ticket_hash FROM dba_signin_choices WHERE dba_account = 'acct_choice1'").first<{ ticket_hash: string }>();
+    expect(kept!.ticket_hash).not.toBe(choice.ticket);
+    // The DBA account can still be linked to an account the person has.
+    const mine = await bootstrap("choicemine", 1);
+    await linkDba(mine.account_id, "acct_choice1");
+    expect((await (await signIn("acct_choice1")).json()) as Session).toMatchObject({ account_id: mine.account_id, created: false });
+    // A choice left open in another tab then opens that account rather than making a second one.
+    expect((await (await create(choice.ticket)).json()) as Session).toMatchObject({ account_id: mine.account_id, created: false });
+  });
+
+  it("takes each ticket once, and refuses unknown and expired ones", async () => {
+    const { ticket } = (await (await signIn("acct_choice2")).json()) as Choice;
+    const presses = await Promise.all([create(ticket), create(ticket), create(ticket)]);
+    expect(presses.map((r) => r.status).sort()).toEqual([200, 400, 400]);
+    const late = (await (await signIn("acct_choice3")).json()) as Choice;
+    await E.DB.prepare("UPDATE dba_signin_choices SET expires_at = 1 WHERE dba_account = 'acct_choice3'").run();
+    expect((await create(late.ticket)).status).toBe(400);
+    expect((await create("made-up")).status).toBe(400);
+    expect((await create(undefined)).status).toBe(400);
+    expect(await E.DB.prepare("SELECT 1 FROM dba_links WHERE dba_account = 'acct_choice3'").first()).toBeNull();
+  });
+
+  it("opens one account when two devices both choose to create", async () => {
+    const tickets = [(await (await signIn("acct_choice4")).json()) as Choice, (await (await signIn("acct_choice4")).json()) as Choice];
+    const made = await Promise.all(tickets.map(async (t) => (await (await create(t.ticket)).json()) as Session));
+    expect(made[0]!.account_id).toBe(made[1]!.account_id);
+    expect(await E.DB.prepare("SELECT COUNT(*) AS n FROM dba_links WHERE dba_account = 'acct_choice4'").first()).toEqual({ n: 1 });
+  });
+
+  it("creates a linked account when asked and returns to it after", async () => {
+    const r = await create(((await (await signIn("acct_signin1")).json()) as Choice).ticket);
     expect(r.status).toBe(200);
     const first = (await r.json()) as Session;
     expect(first).toMatchObject({ dba_account: "acct_signin1", created: true });

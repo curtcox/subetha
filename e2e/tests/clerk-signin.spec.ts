@@ -1,55 +1,7 @@
-import { expect, test, type Page, type APIRequestContext } from "@playwright/test";
-import { auth, BASE, bootstrap } from "./helpers.ts";
-
-const CLERK = `http://localhost:${Number(process.env.E2E_PORT ?? 8788) + 4}`;
-const KEY = `pk_test_${Buffer.from("clerk.e2e$").toString("base64")}`;
-const sessionToken = async (request: APIRequestContext, sub: string) => {
-  const r = await request.post(`${CLERK}/test/session`, { data: { sub, azp: BASE, jti: crypto.randomUUID() } });
-  return ((await r.json()) as { token: string }).token;
-};
-
-async function clerkBrowser(page: Page, token: string | null, failure?: "script" | "load") {
-  await page.route("**/v1/config", async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...(await response.json()), clerk_publishable_key: KEY, clerk_signup_mode: "restricted" } });
-  });
-  await page.route("https://clerk.e2e/**", async (route) => {
-    if (failure === "script") return route.abort();
-    await route.fulfill({ contentType: "text/javascript", body: "/* Clerk browser API supplied by the test fixture */" });
-  });
-  await page.addInitScript(({ token, failure }) => {
-    const w = window as any;
-    let listener: (value: any) => void;
-    const current = () => sessionStorage.getItem("test.clerk.token");
-    if (sessionStorage.getItem("test.clerk.initialized") !== "1") {
-      sessionStorage.setItem("test.clerk.initialized", "1");
-      if (token) sessionStorage.setItem("test.clerk.token", token);
-    }
-    const session = () => current() ? { id: "sess_test", getToken: async () => current() } : null;
-    w.Clerk = {
-      session: session(),
-      load: async () => { if (failure === "load") throw new Error("provider unavailable"); },
-      addListener: (fn: typeof listener) => { listener = fn; },
-      mountSignIn: (node: HTMLElement) => { node.textContent = "Clerk sign-in"; },
-      get client() { return { signedInSessions: current() ? [{ id: "sess_test" }] : [] }; },
-      // Like clerk-js: it reports the session gone, and only then asks its server to end it. A reload
-      // in between cancels the request. A network error is swallowed, with the session still there.
-      signOut: async (after?: () => unknown) => {
-        w.Clerk.session = undefined;
-        listener({ session: undefined });
-        await new Promise((r) => setTimeout(r, 300));
-        if (sessionStorage.getItem("test.clerk.offline") !== "1") sessionStorage.removeItem("test.clerk.token");
-        w.Clerk.session = null;
-        await after?.();
-      },
-    };
-    w.testClerkSignIn = (value: string) => {
-      sessionStorage.setItem("test.clerk.token", value);
-      w.Clerk.session = session();
-      listener({ session: w.Clerk.session });
-    };
-  }, { token, failure });
-}
+import { expect, test } from "@playwright/test";
+import { clerkBrowser, clerkToken as sessionToken } from "./clerk-browser.ts";
+import { createNewAccount } from "./people.ts";
+import { auth, bootstrap } from "./helpers.ts";
 
 test("Clerk signup creates a handle, keeps its session fresh, and signs out", async ({ page, request }) => {
   const user = `user_${crypto.randomUUID()}`;
@@ -59,7 +11,7 @@ test("Clerk signup creates a handle, keeps its session fresh, and signs out", as
   await expect(page.locator("#clerk-signin")).toHaveText("Clerk sign-in");
   await expect(page.locator("#clerkInviteNotice")).toContainText("by invitation");
   await page.evaluate((t) => (window as any).testClerkSignIn(t), token);
-  await expect(page.locator("#create")).toBeVisible();
+  await createNewAccount(page);
   const handle = `clerk-${Date.now().toString(36)}`;
   await page.locator("#handleInput").fill(handle);
   await page.locator("#createBtn").click();
@@ -108,7 +60,7 @@ for (const failure of ["script", "load"] as const) {
     await page.goto("/console/");
     await expect(page.locator("#authMsg")).toContainText("Clerk sign-in is unavailable");
     await page.locator("#dbaSignin").click();
-    await expect(page.locator("#create")).toBeVisible();
+    await createNewAccount(page);
     await expect(page.locator("#app")).toBeVisible();
   });
 }
@@ -117,7 +69,7 @@ test("a chosen API token takes precedence over an existing Clerk session", async
   const account = await bootstrap(request);
   await clerkBrowser(page, await sessionToken(request, `user_${crypto.randomUUID()}`));
   await page.goto("/console/");
-  await expect(page.locator("#create")).toBeVisible();
+  await expect(page.locator("#choice")).toBeVisible();
   await page.evaluate((t) => localStorage.setItem("subetha.token", t), account.token);
   await page.reload();
   await expect(page.locator("#who")).toHaveText(`@${account.handle}`);
@@ -128,7 +80,7 @@ test("a DBA customer links Clerk and returns to the same account through Clerk",
   await clerkBrowser(page, null);
   await page.goto("/console/");
   await page.locator("#dbaSignin").click();
-  await expect(page.locator("#create")).toBeVisible();
+  await createNewAccount(page);
   const handle = `linked-${Date.now().toString(36)}`;
   await page.locator("#handleInput").fill(handle);
   await page.locator("#createBtn").click();

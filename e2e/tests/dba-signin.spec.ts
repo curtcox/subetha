@@ -1,13 +1,16 @@
 // Sign in with devicebasedauth.org (mocked by mock-dba.mjs, which approves at once with a fresh
-// DBA account): the console gets a session, a new account picks its handle, and a crafted link
+// DBA account): the console asks before making an account, the new account picks its handle, and a crafted link
 // carrying someone else's sign-in doesn't sign this browser in.
 import { expect, test } from "@playwright/test";
+import { createNewAccount } from "./people.ts";
 
 test("the console signs in with devicebasedauth.org and a new account picks its handle", async ({ page }) => {
   await page.goto("/console/");
   await page.locator("#dbaSignin").click();
-  await expect(page.locator("#app")).toBeVisible();
+  await expect(page.locator("#choiceWho")).toContainText("devicebasedauth.org account acct_e2e");
   await expect(page).toHaveURL(/\/console\/$/);
+  await createNewAccount(page);
+  await expect(page.locator("#app")).toBeVisible();
   await expect(page.locator("#create")).toBeVisible();
   const handle = `dba${Date.now().toString(36)}`;
   await page.locator("#handleInput").fill(handle);

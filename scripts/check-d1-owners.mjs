@@ -16,6 +16,7 @@ const owners = {
   command_credentials: "chat/commands.ts",
   dba_link_states: "dba-link-terminal.ts",
   dba_links: "dba-links.ts",
+  dba_signin_choices: "dba-signin.ts",
   dba_signin_states: "dba-signin.ts",
   devices: "device-queries.ts",
   endpoint_credentials: "as-me.ts",

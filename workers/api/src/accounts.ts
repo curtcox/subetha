@@ -220,6 +220,7 @@ export const accountQueries = {
   ),
   updateEmail: (db: D1Database) => db.prepare("UPDATE accounts SET email = ? WHERE id = ?"),
   pauseAndDisableRecharge: (db: D1Database) => db.prepare("UPDATE accounts SET paused = 1, auto_recharge = NULL WHERE id = ?"),
+  handleByClerkId: (db: D1Database) => db.prepare("SELECT id, handle FROM accounts WHERE clerk_id = ?"),
   idByClerkId: (db: D1Database) => db.prepare("SELECT id FROM accounts WHERE clerk_id = ?"),
   oauthDailyCap: (db: D1Database) => db.prepare("SELECT oauth_daily_cap_micros FROM accounts WHERE id = ?"),
   handleAndOAuthDailyCap: (db: D1Database) => db.prepare("SELECT handle, oauth_daily_cap_micros FROM accounts WHERE id = ?"),

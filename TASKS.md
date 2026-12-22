@@ -90,16 +90,21 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     Added Push key rotation runbook to infra/secrets.md (zero-downtime APNs .p8 and FCM service-account rotation, APNS_RELAY_SECRET, trace diagnostics for revoked keys, and never-rotate VAPID warning) and updated PUSH_PLAN.md step 5. Verified: apps/site tests (35/35), tl check --strict.
 - [ ] One account on every device: DBA alone, DBA + Google, DBA + GitHub ^multi-device
   Owner request 2026-12-22, after a phone's sign-in silently made a second, empty account. A person must be able to add a phone or computer to the account they have, by any of the three ways, and to bring accounts together when they ended up with several. Not done until every part below is.
-  - [/] Let browser tests be one person on several devices ^md-test-people needs:ts,tests who:claude
+  - [x] Let browser tests be one person on several devices ^md-test-people needs:ts,tests who:claude done:2026-12-22
     e2e/mock-dba.mjs answers every sign-in with a fresh DBA account, so "the same person on a second device" cannot be tested at all. Let a test name the DBA account, and the Google or GitHub identity, that each browser context signs in with. Give each device its own context, with no shared storage.
-  - [ ] Ask before a sign-in creates an account ^signin-ask-first needs:ts,tests who:claude after:md-test-people
+    e2e/mock-dba.mjs keeps who is signed in (cookie e2e_dba: a DBA account, or a Google or GitHub identity and the account it opens); e2e/tests/people.ts gives each device its own context and address.
+  - [x] Ask before a sign-in creates an account ^signin-ask-first needs:ts,tests who:claude after:md-test-people done:2026-12-22
     Owner decision 2026-12-22. A DBA account with no link here gets a page that shows which DBA account it is, and offers "I already have an account" (how to switch or link) or "Create a new one". POST /v1/dba/signin/finish creates nothing before that choice. Tests: neither choice made leaves no account, link, token or rent; both choices; a repeated or raced choice; Google and GitHub sign-ins the same.
-  - [ ] Add a device with DBA alone, and test it ^md-dba needs:ts,tests who:claude after:md-test-people
-    A second browser signs in with the DBA account already linked: same account id and handle, no handle prompt, same topics, balance and endpoints. Also from a phone-sized WebKit context.
-  - [ ] Add a device with DBA + Google, and test it ^md-google needs:ts,tests who:claude after:md-test-people
-    Google on a new device opens the existing account, whether it is used at devicebasedauth.org or in the console's own sign-in. Tests: linked first on another device; not linked yet (says how to link, creates nothing); Google already opens another account (says which, and offers ^account-move).
-  - [ ] Add a device with DBA + GitHub, and test it ^md-github needs:ts,tests who:claude after:md-test-people
+    /v1/dba/signin/finish answers choice_required with a single-use ticket; /v1/dba/signin/create makes the account. The console asks for DBA, Google and GitHub alike, and offers the way out from an account with no handle. Tests: dba-signin.test.ts (nothing created, repeated, raced, expired, linked meanwhile), multi-device.spec.ts.
+  - [x] Add a device with DBA alone, and test it ^md-dba needs:ts,tests who:claude after:md-test-people done:2026-12-22
+    A second browser signs in with the DBA account already linked: same account id and handle, no handle prompt, same topics, balance and endpoints. Also from a phone-sized context (WebKit is ^md-webkit).
+    multi-device.spec.ts: a second computer and a phone-sized context open the same account, topics and balance, with no handle prompt.
+  - [x] Add a device with DBA + Google, and test it ^md-google needs:ts,tests who:claude after:md-test-people done:2026-12-22
+    Google on a new device opens the existing account, whether it is used at devicebasedauth.org or in the console's own sign-in. Tests: linked first on another device; not linked yet (says how to link, creates nothing); Google already opens another account (says which; offering to move it is ^account-unify).
+    multi-device.spec.ts: linked first, not linked yet, and already opening another account (named in the refusal), at devicebasedauth.org and in the console's own sign-in. The Clerk and DBA stand-ins are used, not Google itself; the real one is ^md-real-devices.
+  - [x] Add a device with DBA + GitHub, and test it ^md-github needs:ts,tests who:claude after:md-test-people done:2026-12-22
     The same cases as ^md-google, with GitHub.
+    The same cases as ^md-google, run for GitHub.
   - [ ] Let one account have both Google and GitHub sign-ins ^several-signins needs:ts,tests who:claude after:md-google,md-github
     An account holds one clerk_id, so a second sign-in with another email address is refused (clerk-link.ts). Tests: add, list and remove each; the last way in cannot be removed; two devices, one with each, reach the same account.
   - [ ] Test adding every kind of device to an existing account ^md-add-devices needs:ts,tests who:claude after:md-dba

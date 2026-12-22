@@ -39,7 +39,11 @@ export function registerClerkLinkRoutes(app: Hono<Vars>, principal: (c: Context<
       updated = await accountQueries.attachClerkId(c.env.DB)
         .bind(session.subject, id).first();
     } catch (e) {
-      if (String(e).includes("UNIQUE")) throw new ApiError("conflict", "that Clerk sign-in already belongs to another SubEtha account");
+      if (String(e).includes("UNIQUE")) {
+        // Whoever holds this session can open that account, so naming it tells them nothing new.
+        const other = await accountQueries.handleByClerkId(c.env.DB).bind(session.subject).first<{ id: string; handle: string | null }>();
+        throw new ApiError("conflict", `that Google or GitHub sign-in already belongs to another SubEtha account${other ? ` (${other.handle ? `@${other.handle}` : other.id})` : ""}`);
+      }
       throw e;
     }
     if (!updated) throw new ApiError("conflict", "another sign-in was linked; reload your account");

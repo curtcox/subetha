@@ -39,6 +39,9 @@ What's covered:
 - a scoped token made in the console, which can publish only where its scope allows;
 - E2EE: a topic key made in the console is wrapped to an enrolled device; the console encrypts
   what it sends and decrypts its inbox, the relay stores ciphertext, and the device opens the key;
+- one person on several devices (`multi-device.spec.ts`, helpers in `people.ts`): a second computer
+  and phone reach the existing account by devicebasedauth.org alone, or with Google or GitHub, and a
+  sign-in that opens no account asks first and creates nothing;
 - signing in with devicebasedauth.org (against `e2e/mock-dba.mjs`): a new account picks its
   handle, and a sign-in that didn't start in the same tab is refused;
 - Clerk signup, JWT renewal, rejected sessions without retry loops, provider failures that

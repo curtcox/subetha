@@ -1,9 +1,14 @@
 // A stand-in for devicebasedauth.org in the e2e tests (like mock-twilio.mjs): an issuer key and its
-// JWKS, OpenID Connect sign-in that approves at once (a fresh DBA account per sign-in), signed
+// JWKS, OpenID Connect sign-in that approves at once, signed
 // revocation status lists, and a browser module with the DBA SDK's enroll/headers/revoke/ready
 // that the console loads from the issuer. Test-only routes:
+//   POST /test/identity { identity, account }  links a Google or GitHub sign-in to an account
 //   POST /test/enroll  { account, jwk, aud, grants, device }  -> { credential, revoke_id }
 //   POST /test/revoke/<id>
+//
+// Who signs in: like the real one, a browser stays in the DBA account it is in. The cookie
+// e2e_dba says which: "acct_…", or "google:NAME" / "github:NAME", which open the account that
+// identity is linked to, or a new one on first use (kept after). Without it, a new account.
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { createServer } from "node:http";
 import { deflateSync } from "node:zlib";
@@ -22,6 +27,14 @@ export function startMockDba(port) {
   };
   const thumbprint = (k) => b64u(createHash("sha256").update(JSON.stringify({ crv: k.crv, kty: k.kty, x: k.x, y: k.y })).digest());
   const codes = new Map(); // code -> { nonce, account, client_id }
+  const identities = new Map(); // "google:NAME" | "github:NAME" -> DBA account
+  const signedInAs = (req) => {
+    const who = decodeURIComponent(/(?:^|;\s*)e2e_dba=([^;]+)/.exec(req.headers.cookie ?? "")?.[1] ?? "");
+    if (who.startsWith("acct_")) return who;
+    const account = identities.get(who) ?? `acct_e2e${rand(8)}`;
+    if (who) identities.set(who, account);
+    return account;
+  };
   const revoked = new Set(); // status list ids
 
   const statusList = (id) => {
@@ -47,11 +60,13 @@ export function startMockDba(port) {
     }
     if (url.pathname === "/oauth/authorize") {
       const code = rand(16);
-      codes.set(code, { nonce: url.searchParams.get("nonce"), account: `acct_e2e${rand(8)}`, client_id: url.searchParams.get("client_id") });
+      const account = signedInAs(req);
+      codes.set(code, { nonce: url.searchParams.get("nonce"), account, client_id: url.searchParams.get("client_id") });
       const back = new URL(url.searchParams.get("redirect_uri"));
       back.searchParams.set("code", code);
       back.searchParams.set("state", url.searchParams.get("state"));
-      res.writeHead(302, { location: back.toString() });
+      const stay = /e2e_dba=/.test(req.headers.cookie ?? "") ? {} : { "set-cookie": `e2e_dba=${account}; Path=/` };
+      res.writeHead(302, { location: back.toString(), ...stay });
       return res.end();
     }
     if (url.pathname === "/oauth/token" && req.method === "POST") {
@@ -63,6 +78,11 @@ export function startMockDba(port) {
       return send(res, 200, { token_type: "Bearer", id_token: jws({ typ: "JWT" }, { iss: origin, sub: c.account, acct: c.account, aud: c.client_id, nonce: c.nonce, iat: now, exp: now + 600 }) });
     }
     if (url.pathname.startsWith("/status/")) return send(res, 200, statusList(url.pathname.slice(8)), "application/statuslist+jwt");
+    if (url.pathname === "/test/identity" && req.method === "POST") {
+      const r = JSON.parse(await body(req));
+      identities.set(r.identity, r.account);
+      return send(res, 200, { linked: true });
+    }
     if (url.pathname === "/test/enroll" && req.method === "POST") {
       const r = JSON.parse(await body(req));
       const now = Math.floor(Date.now() / 1000);

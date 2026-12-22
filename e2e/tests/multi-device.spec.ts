@@ -1,0 +1,148 @@
+// One person on several devices: each new device reaches the account they have, by
+// devicebasedauth.org alone, or with Google or GitHub; and one that doesn't makes nothing.
+import { devices, expect, test } from "@playwright/test";
+import { accountOf, createNewAccount, device, linkAtDba, pickHandle, signInWithClerk, signInWithDba, unique } from "./people.ts";
+
+const { defaultBrowserType: _, ...PHONE } = devices["iPhone 13"];
+
+for (const [name, options] of [["computer", {}], ["phone", PHONE]] as const) {
+  test(`a second ${name} opens the same account with devicebasedauth.org alone`, async ({ browser, request }) => {
+    const dba = `acct_${unique("alone")}`;
+    const handle = unique("alone");
+    const first = await device(browser, request, { dba });
+    await signInWithDba(first);
+    await expect(first.locator("#choiceWho")).toContainText(dba);
+    await createNewAccount(first);
+    await pickHandle(first, handle);
+    await first.locator('#tabs button[data-tab="topics"]').click();
+    const token = await first.evaluate(() => localStorage.getItem("subetha.token"));
+    expect((await request.put(`/v1/topics/@${handle}/alerts`, { headers: { Authorization: `Bearer ${token}` }, data: {} })).ok()).toBe(true);
+
+    const second = await device(browser, request, { dba }, options);
+    await signInWithDba(second);
+    await expect(second.locator("#who")).toHaveText(`@${handle}`);
+    await expect(second.locator("#choice")).toBeHidden();
+    await expect(second.locator("#create")).toBeHidden();
+    expect(await accountOf(second, request)).toEqual(await accountOf(first, request));
+    await second.locator('#tabs button[data-tab="topics"]').click();
+    await expect(second.locator('[data-panel="topics"]')).toContainText(`@${handle}/alerts`);
+
+    // Adding it changed nothing for the first.
+    await first.reload();
+    await expect(first.locator("#who")).toHaveText(`@${handle}`);
+  });
+}
+
+for (const provider of ["google", "github"] as const) {
+  test(`a device signed in to devicebasedauth.org with ${provider} opens the account it is linked to`, async ({ browser, request }) => {
+    const dba = `acct_${unique(provider)}`;
+    const handle = unique(provider);
+    const laptop = await device(browser, request, { dba });
+    await signInWithDba(laptop);
+    await createNewAccount(laptop);
+    await pickHandle(laptop, handle);
+
+    const identity = `${provider}:${handle}`;
+    await linkAtDba(request, identity, dba);
+    const phone = await device(browser, request, { dba: identity }, PHONE);
+    await signInWithDba(phone);
+    await expect(phone.locator("#who")).toHaveText(`@${handle}`);
+    expect((await accountOf(phone, request)).id).toBe((await accountOf(laptop, request)).id);
+  });
+
+  test(`a ${provider} sign-in in another devicebasedauth.org account asks, makes nothing, and gets there after switching`, async ({ browser, request }) => {
+    const dba = `acct_${unique(provider)}`;
+    const handle = unique(provider);
+    const laptop = await device(browser, request, { dba });
+    await signInWithDba(laptop);
+    await createNewAccount(laptop);
+    await pickHandle(laptop, handle);
+
+    const identity = `${provider}:${handle}`;
+    const phone = await device(browser, request, { dba: identity }, PHONE);
+    await signInWithDba(phone);
+    await expect(phone.locator("#choiceWho")).toContainText("devicebasedauth.org account acct_e2e");
+    await expect(phone.locator("#app")).toBeHidden();
+    await phone.locator("#choiceExisting").click();
+    await expect(phone.locator("#existing")).toContainText("signed in there to a different account");
+    expect(await phone.evaluate(() => localStorage.getItem("subetha.token"))).toBeNull();
+
+    // They bring the sign-in into their account at devicebasedauth.org, and come back.
+    await linkAtDba(request, identity, dba);
+    await phone.locator("#existingRetry").click();
+    await expect(phone.locator("#signin")).toBeVisible();
+    await signInWithDba(phone);
+    await expect(phone.locator("#who")).toHaveText(`@${handle}`);
+  });
+
+  test(`the console's own ${provider} sign-in opens the account it was linked to on another device`, async ({ browser, request }) => {
+    const user = `user_${unique(provider)}`;
+    const handle = unique(provider);
+    const laptop = await device(browser, request, { dba: `acct_${unique(provider)}`, clerk: user });
+    await signInWithDba(laptop);
+    await createNewAccount(laptop);
+    await pickHandle(laptop, handle);
+
+    // Before it is linked, a new device asks and makes nothing.
+    const early = await device(browser, request, { clerk: user }, PHONE);
+    await signInWithClerk(early, request, user);
+    await expect(early.locator("#choiceWho")).toContainText("Google or GitHub sign-in");
+    await early.locator("#choiceExisting").click();
+    await expect(early.locator("#existing")).toContainText("link it under Devices");
+
+    await laptop.locator('#tabs button[data-tab="devices"]').click();
+    await signInWithClerk(laptop, request, user);
+    await laptop.locator("#clerkLinkBtn").click();
+    await expect(laptop.locator("#clerkLinkStatus")).toHaveText("Clerk is linked to this account.");
+
+    const phone = await device(browser, request, { clerk: user }, PHONE);
+    await signInWithClerk(phone, request, user);
+    await expect(phone.locator("#who")).toHaveText(`@${handle}`);
+    expect((await accountOf(phone, request)).id).toBe((await accountOf(laptop, request)).id);
+  });
+
+  test(`linking a ${provider} sign-in that opens another account says which one`, async ({ browser, request }) => {
+    const user = `user_${unique(provider)}`;
+    const other = unique("other");
+    const phone = await device(browser, request, { clerk: user }, PHONE);
+    await signInWithClerk(phone, request, user);
+    await createNewAccount(phone);
+    await pickHandle(phone, other);
+
+    const laptop = await device(browser, request, { dba: `acct_${unique(provider)}`, clerk: user });
+    await signInWithDba(laptop);
+    await createNewAccount(laptop);
+    const handle = unique(provider);
+    await pickHandle(laptop, handle);
+    await laptop.locator('#tabs button[data-tab="devices"]').click();
+    await signInWithClerk(laptop, request, user);
+    await laptop.locator("#clerkLinkBtn").click();
+    await expect(laptop.locator("#clerkLinkMsg")).toContainText(`@${other}`);
+    await expect(phone.locator("#who")).toHaveText(`@${other}`);
+    await expect(laptop.locator("#who")).toHaveText(`@${handle}`);
+  });
+}
+
+test("someone in an account without a handle can leave it for the one they have", async ({ browser, request }) => {
+  const dba = `acct_${unique("mine")}`;
+  const handle = unique("mine");
+  const laptop = await device(browser, request, { dba });
+  await signInWithDba(laptop);
+  await createNewAccount(laptop);
+  await pickHandle(laptop, handle);
+
+  const phone = await device(browser, request, { dba: `acct_${unique("stray")}` }, PHONE);
+  await signInWithDba(phone);
+  await createNewAccount(phone);
+  await phone.locator("#createExisting").click();
+  await expect(phone.locator("#existingWho")).toContainText("can be left alone");
+  await phone.locator("#existingBack").click();
+  await expect(phone.locator("#create")).toBeVisible();
+  await phone.locator("#createExisting").click();
+  await phone.locator("#existingRetry").click();
+  await expect(phone.locator("#signin")).toBeVisible();
+
+  await phone.context().addCookies([{ name: "e2e_dba", value: dba, domain: "localhost", path: "/" }]);
+  await signInWithDba(phone);
+  await expect(phone.locator("#who")).toHaveText(`@${handle}`);
+});

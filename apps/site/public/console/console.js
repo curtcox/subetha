@@ -5,7 +5,7 @@ import { finishDbaLink } from "./devices.js";
 import { $, load, session, store } from "./dom.js";
 import { slackInstalled } from "./endpoints.js";
 import { subscribe } from "./inbox.js";
-import { finishDbaSignin } from "./signin.js";
+import { askFirst, choosing, finishDbaSignin, showExisting } from "./signin.js";
 import { makeClient, showBalance, state } from "./state.js";
 import { showTab } from "./tabs.js";
 import "./account.js";
@@ -42,11 +42,11 @@ async function refresh() {
   $("bal").textContent = "";
   $("held").hidden = true;
   state.client = await makeClient();
-  $("signin").hidden = !!state.client;
+  $("signin").hidden = !!state.client || choosing();
   $("signout").hidden = !state.client && !state.clerk?.session;
   if (!state.client) {
     // devicebasedauth.org sends people here (#signin=dba, dba-site.json signin_url) when it finds
-    // their account isn't linked to one here yet: signing in with it makes a linked account.
+    // their account isn't linked to one here yet: signing in with it offers to make a linked account.
     if (new URLSearchParams(location.hash.slice(1)).get("signin") === "dba") {
       $("authMsg").textContent = "Sign in with devicebasedauth.org to create a subetha.us account linked to it. Already have an account here? Sign in with Google or GitHub below, then link devicebasedauth.org under Devices.";
       $("dbaSignin").focus();
@@ -57,7 +57,10 @@ async function refresh() {
   try {
     state.me = await state.client.account();
   } catch (e) {
-    if (e.code === "not_found") { $("create").hidden = false; return; }
+    if (e.code === "not_found") {
+      askFirst({ who: clerkName(), leave: signOut, create: async () => { $("choice").hidden = true; $("create").hidden = false; } });
+      return;
+    }
     if (e.code === "unauthorized") {
       store("subetha.token", null);
       state.clerkSessionRejected = true;
@@ -88,12 +91,26 @@ async function refresh() {
 }
 
 $("tokenBtn").onclick = () => { store("subetha.token", $("tokenInput").value.trim()); location.reload(); };
-$("signout").onclick = async () => {
+/** The Google or GitHub sign-in, by its email address when Clerk gives one. */
+const clerkName = () => {
+  const email = state.clerk?.user?.primaryEmailAddress?.emailAddress;
+  return `your Google or GitHub sign-in${email ? ` (${email})` : ""}`;
+};
+$("createExisting").onclick = () => {
+  const inAccount = !!state.me;
+  $("app").hidden = true;
+  showExisting(inAccount ? `account ${state.me.id}, which has no handle and can be left alone` : clerkName(), {
+    retry: signOut,
+    back: () => { $("existing").hidden = true; $("create").hidden = false; $("app").hidden = !inAccount; },
+  });
+};
+$("signout").onclick = signOut;
+async function signOut() {
   $("signout").disabled = true;
   store("subetha.token", null);
   if (!(await signOutOfClerk())) alert("Signing out didn't go through, so you are still signed in with Google or GitHub. Check the connection and try again.");
   location.reload();
-};
+}
 $("createBtn").onclick = async () => {
   const handle = $("handleInput").value.trim();
   if (!handle) { $("createMsg").textContent = "Choose a handle to continue."; return; }

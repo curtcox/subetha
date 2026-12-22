@@ -4,6 +4,10 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **Signing in asks before it creates an account** ([docs](docs/getting-started.md#on-another-phone-or-computer)). A devicebasedauth.org account linked to none, or a new Google or GitHub sign-in, gets "I already have an account" or "Create a new one", and nothing is made until you choose.
+  - **API change:** `POST /v1/dba/signin/finish` answers `choice_required` with a single-use `ticket` for such a sign-in, and `POST /v1/dba/signin/create` makes the account.
+  - Linking a Google or GitHub sign-in that opens another account now says which account.
+  - Tests: relay `dba-signin.test.ts`, e2e `multi-device.spec.ts`.
 - **Device messages can authorize their own publish** ([docs](docs/publishing.md#messages-that-carry-their-own-permission), spec §8.3). A devicebasedauth.org device message whose signed `via` names the topic needs no token, works once, and shows its device in `from`. Tests: relay `device-message.test.ts`.
 - **One-click devicebasedauth.org registration.** `GET /.well-known/dba-audience.json` publishes the audience its owner registers or updates at DBA by entering the domain ([docs](docs/self-hosting.md#registering-with-devicebasedauthorg)). Tests: relay `audience-setup.test.ts`.
 - **Fixed-cost floors removed from per-action and rent SKUs.** With tally's 5% top-up fee live and ledger writes counted across every SKU, the remaining fixed-cost floors are cut: `deliver_live` 1 µ$ (was 2), `deliver_mcp` 2 µ$ (was 7), `chat_event` 10 µ$ (was 13), `chat_history_page` 2 µ$ (was 4), `chat_search_index` 26 µ$ (was 29), `device_day` 0.949 µ$/day (was 2.0), `endpoint_day` 3.969 µ$/day (was 9.2), plus lower `retention_message_day`, `attachment_mb_day`, `chat_archive_mb_day`, and `chat_search_mb_day`. `pricing/fixed-costs.yaml` now records subetha.us's real $155.90/yr ($12.99/mo) own bills.

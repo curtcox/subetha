@@ -104,7 +104,8 @@ status list's cache time.
 The DBA account needs a SubEtha account linked to it. DBA checks while you approve the client
 (it asks `GET /v1/dba/link-status`) and, if there's none yet, its consent page says so and links
 here. New to SubEtha? Choose *Sign in with devicebasedauth.org* in the
-[console](https://subetha.us/console/#signin=dba): that creates a SubEtha account linked to it.
+[console](https://subetha.us/console/#signin=dba), then *Create a new one*: that creates a SubEtha
+account linked to it.
 With an account already, sign in and link DBA under Devices. Until then the client still
 connects and lists the tools, and each tool call returns an error (`code: "account_not_linked"`,
 with `links.signin` and `links.link`) saying how to link, so the AI client can show it to you.

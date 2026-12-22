@@ -11,9 +11,17 @@ You need an account with a little credit, and a token. Then publishing is one HT
 3. Create a token under **Tokens**. For scripts, scope it narrowly and give it a daily cap (see
    [Tokens & policies](tokens.md)).
 
+### On another phone or computer
+
+Sign in the same way as on your first device, and the console opens the same account: the handle at
+the top is the same. If it asks **Do you already have an account?** instead, that sign-in opens no
+account yet, and nothing has been created. Choose **I already have an account** and it says how to
+get to yours. The usual cause is a different devicebasedauth.org account: Google and GitHub sign-ins
+there with different email addresses open different accounts.
+
 To reach one account with both sign-in methods, sign in with the one you use and, under
 **Devices**, choose **Link this Clerk sign-in** or **Link devicebasedauth.org**. Do this before
-signing in the other way: separate accounts can't be merged.
+creating an account the other way: separate accounts can't be merged yet.
 
 ```bash
 export SUBETHA_TOKEN=se_xxxxxxxxxxxxxxxx_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
