@@ -519,3 +519,5 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
   All eight parts are complete. Local architecture, test and typecheck checks passed, and the deployment workflow's architecture step passed on GitHub Actions run 50651187519.
   - [x] Turn on noUnusedLocals in tsconfig.base.json and clear the unused locals it finds ^no-unused-locals needs:ts who:claude done:2026-12-20
     Enabled noUnusedLocals for every package on the shared base. Only the Worker had findings: ten unused test locals and imports, and accountCircuitKey, which is no longer exported. sdk/react-native-core and samples/react-native do not extend the base. pnpm typecheck, pnpm test (740 Worker tests) and the architecture gate passed.
+- [ ] Run strict Tasklines validation in CI ^tasklines-ci who:claude
+  AGENTS.md says CI runs tasklines check --strict. The TS workflow installs the pinned CLI but never invokes it. Add the check after the frozen install.
