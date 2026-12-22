@@ -78,6 +78,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [x] Ask for notification permission before any request, so phones show the prompt ^push-prompt-order needs:ts,tests who:claude done:2026-12-22
     The console's "Notify this browser" and chat's push toggle await /v1/config before Notification.requestPermission(). Safari only prompts in answer to a tap, so on a phone the button can end with no prompt and no subscription (reported from a phone, 2026-12-22).
     The console and chat ask for permission before any other await; the console also refuses an empty topic list, says when notifications are blocked, and reuses this browser's endpoint. Tests: apps/site/test/web-push.test.ts. Not yet tried on a phone (^push-devices).
+  - [/] Signing out of the console leaves a Google or GitHub session signed in ^console-signout needs:ts,tests who:claude
+    clerk-js reports the session gone before it asks its server to end it, and the console's listener reloads the page on that report, which cancels the request. Reported from a phone, 2026-12-22.
   - [ ] Turning chat's browser push on again adds a second endpoint, so each notification arrives twice ^chat-push-duplicate needs:ts,tests who:claude
     enableBrowserPush() looks for its endpoint by address, but the relay lists every webpush address as "(browser)". The console remembers its own endpoint instead (apps/site/public/console/web-push.js).
   - [ ] Web Push checks on real devices (PUSH_PLAN.md step 1, items 5–6) ^push-devices needs:ops who:curt
