@@ -17,10 +17,10 @@ declared place and import it. Don't patch one copy.
 ## Work tracking
 
 Work is tracked in [TASKS.md](TASKS.md), a
-[Tasklines](https://github.com/curtcox/todo/blob/v0.1.0/docs/formats/tasklines.md) list:
-the only record of what is done, in progress and left.
+[Tasklines](https://github.com/curtcox/todo/blob/main/docs/formats/tasklines.md) list:
+the record of what is in progress and left. Finished tasks move to [TASKS-done.md](TASKS-done.md).
 [PLAN.md](PLAN.md) and the `*_PLAN.md` files hold the design; their tasks link to them.
-Run the command line as `npx tasklines` (below as `tl`).
+Run the installed command as `npx tasklines` (below as `tl`).
 Use it instead of editing the list by hand when it can make the change: its edits are read back and refused if anything else would change.
 
 1. At the start, `tl next --who claude` lists what you can do (a hook prints it).
@@ -41,7 +41,8 @@ Use it instead of editing the list by hand when it can make the change: its edit
 - Never use `--force` to get past a refusal without saying why in a note.
 - Steps within one session stay in the session's own todo list, not here.
 - Never put secrets in the list. Name what is needed: `needs:"npm token"`.
-- CI runs `tl check --strict`, so the list must stay free of warnings.
+- Use `tl archive --all` to move eligible finished tasks. CI runs `tl check --strict`
+  on the list and its archive, so both must stay free of warnings.
 
 ## Ecosystem principles
 

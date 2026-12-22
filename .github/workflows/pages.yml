@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Decided (TASKS.md ^q2): curtcox.github.io/subetha. subetha.us/docs is the main copy.
+  # Decided (TASKS-done.md ^q2): curtcox.github.io/subetha. subetha.us/docs is the main copy.
   # For a custom domain set the repository variables PAGES_BASE_PATH=/ and PAGES_URL=https://dev.subetha.us.
   PAGES_BASE_PATH: ${{ vars.PAGES_BASE_PATH || '/subetha/' }}
   PAGES_URL: ${{ vars.PAGES_URL || 'https://curtcox.github.io/subetha' }}

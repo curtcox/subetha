@@ -27,8 +27,8 @@ importers:
         specifier: 6.57.0
         version: 6.57.0
       todo:
-        specifier: github:curtcox/todo#v0.1.0
-        version: https://codeload.github.com/curtcox/todo/tar.gz/b84a227e5ce11c49bcb0d2f845435ef3a4af7eb6ce8de282817576f3a08aa0be
+        specifier: https://codeload.github.com/curtcox/todo/tar.gz/155fd140095286e1449c6c540c756ec7cb3953a2c71e76383761b6376a044c03
+        version: https://codeload.github.com/curtcox/todo/tar.gz/155fd140095286e1449c6c540c756ec7cb3953a2c71e76383761b6376a044c03
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -2231,8 +2231,8 @@ packages:
     resolution: {integrity: sha512-LgO3D9yZJjApUiuUfl9iFAwrtaX4+lok3wJIqttGoKCHlWUqHqbQpnxCf82L8FjgKsh4iGo78hqJwgL8F6To2A==}
     engines: {node: '>=14.0.0'}
 
-  todo@https://codeload.github.com/curtcox/todo/tar.gz/b84a227e5ce11c49bcb0d2f845435ef3a4af7eb6ce8de282817576f3a08aa0be:
-    resolution: {tarball: https://codeload.github.com/curtcox/todo/tar.gz/b84a227e5ce11c49bcb0d2f845435ef3a4af7eb6ce8de282817576f3a08aa0be}
+  todo@https://codeload.github.com/curtcox/todo/tar.gz/155fd140095286e1449c6c540c756ec7cb3953a2c71e76383761b6376a044c03:
+    resolution: {tarball: https://codeload.github.com/curtcox/todo/tar.gz/155fd140095286e1449c6c540c756ec7cb3953a2c71e76383761b6376a044c03}
     version: 0.1.0
     engines: {node: '>=22.12'}
     hasBin: true
@@ -4107,7 +4107,7 @@ snapshots:
 
   tinyrainbow@3.2.0: {}
 
-  todo@https://codeload.github.com/curtcox/todo/tar.gz/b84a227e5ce11c49bcb0d2f845435ef3a4af7eb6ce8de282817576f3a08aa0be: {}
+  todo@https://codeload.github.com/curtcox/todo/tar.gz/155fd140095286e1449c6c540c756ec7cb3953a2c71e76383761b6376a044c03: {}
 
   tr46@0.0.3: {}
 

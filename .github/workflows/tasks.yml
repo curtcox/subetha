@@ -17,4 +17,4 @@ jobs:
           node-version: '22'
           cache: pnpm
       - run: pnpm --filter subetha install --frozen-lockfile
-      - run: pnpm exec tasklines check --strict TASKS.md
+      - run: pnpm exec tasklines check --strict TASKS.md TASKS-done.md
