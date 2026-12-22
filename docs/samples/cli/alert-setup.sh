@@ -4,10 +4,10 @@
 set -euo pipefail
 
 # 1. Enroll this machine at devicebasedauth.org for the alert namespace (owner approves at DBA):
+#    Creating a token needs a gate, here you approving each one ("owner"), so it is a grant of its own.
 #    dba enroll --aud subetha.us \
-#      --action subetha:topics:setup --action subetha:routing:read --action subetha:routing:write \
-#      --action subetha:tokens:write --action subetha:publish --action subetha:subscribe \
-#      --resource "@me/alerts*"
+#      --grant '{"actions":["subetha:topics:setup","subetha:routing:read","subetha:routing:write","subetha:publish","subetha:subscribe"],"resources":["@me/alerts*"]}' \
+#      --grant '{"actions":["subetha:tokens:write"],"resources":["@me/alerts*"],"require":{"gates":[{"any":["owner"],"timeout_s":600}]}}'
 
 # 2. Configure the dead-letter topic and the alert topic's policy (offline via subetha:topics:setup):
 npx subetha topics set @me/alerts_dlq --dba --retention-s 604800

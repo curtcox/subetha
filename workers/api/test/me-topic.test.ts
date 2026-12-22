@@ -37,6 +37,9 @@ async function deviceReq(device: DbaDevice, path: string, init: RequestInit = {}
 }
 const topicPath = (t: string) => `/v1/topics/${encodeURIComponent(t)}`;
 
+/** The --grant values of the script's `dba enroll` command. */
+const enrollGrants = (script: string) => [...script.matchAll(/--grant '([^']+)'/g)].map((m) => JSON.parse(m[1]!) as { actions: string[]; resources: string[]; require?: unknown });
+
 /** The `npx subetha …` commands of a shell script: continued lines joined, quotes and "$VARS" resolved. */
 function commands(script: string, vars: Record<string, string>) {
   const lines = script.replace(/\\\n/g, " ").split("\n").filter((l) => !l.startsWith("#") && l.includes("npx subetha"));
@@ -53,7 +56,8 @@ describe("@me/ topics in requests (^me-topic-requests)", () => {
     const a = await bootstrap("mescript", 5);
     const out = outside();
     const device = await dbaDevice(await linkDba(a.account_id), {
-      grants: [{ actions: ["topics:setup", "routing:read", "routing:write", "tokens:write", "publish", "subscribe"].map((x) => `subetha:${x}`), resources: ["@me/alerts*"], limits: { spend_usd_per_month: 5 } }],
+      // The grants of the script's own enroll command; what costs money online needs a spend limit.
+      grants: enrollGrants(setupScript).map((g) => ({ ...g, limits: { spend_usd_per_month: 5 } })),
       lifetimeS: 30 * 86_400,
     });
     const vars: Record<string, string> = {};
@@ -75,6 +79,10 @@ describe("@me/ topics in requests (^me-topic-requests)", () => {
       if (argv[0] === "token") secret = printed.at(-1)!;
     }
     expect(ran).toEqual(["topics set", "topics set", "endpoints add", "endpoints verify", "subscriptions add", "token create", "pub @me/alerts", "trace @me/alerts"]);
+
+    // The gated grant reaches DBA, which asks the owner; the relay never decides it alone.
+    expect(out.decisions.map((d) => d.action)).toContain("subetha:tokens:write");
+    expect(enrollGrants(setupScript).find((g) => g.actions.includes("subetha:tokens:write"))!.require).toBeDefined();
 
     // Everything stored names the real topic, and the token it made publishes to it by either name.
     const alerts = (await (await req(topicPath("@mescript/alerts"), as(a.token, "GET"))).json()) as { name: string; policy: { dead_letter: string } };
