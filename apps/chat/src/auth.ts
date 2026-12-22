@@ -21,7 +21,7 @@ export interface ClerkLike {
   addListener(cb: (state: { session?: ClerkSessionLike | null; organization?: { id: string } | null }) => void): void;
   mountSignIn(el: HTMLElement, opts?: Record<string, unknown>): void;
   unmountSignIn?(el: HTMLElement): void;
-  signOut(): Promise<void>;
+  signOut(after?: () => void): Promise<void>;
 }
 
 /** Extracts and validates the Clerk Frontend API host from a publishable key (`pk_test_...` / `pk_live_...`). */
@@ -77,6 +77,8 @@ export async function initClerk(onChange: () => void): Promise<{ clerk: ClerkLik
     });
     let identity = `${w.Clerk.session?.id ?? ""}:${w.Clerk.organization?.id ?? ""}`;
     w.Clerk.addListener(({ session, organization }) => {
+      // Undefined is a sign-out or switch under way; reloading now would cancel it.
+      if (session === undefined) return;
       const next = `${session?.id ?? ""}:${organization?.id ?? ""}`;
       if (next === identity) return;
       identity = next;

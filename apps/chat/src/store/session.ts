@@ -82,7 +82,7 @@ export function signOut() {
   crypts.clear();
   store(TOKEN_KEY, null);
   const ck = clerkInstance.value;
-  if (ck?.session) void ck.signOut().catch(() => {});
+  if (ck?.session) void ck.signOut(() => {}).catch(() => {});
   batch(() => {
     token.value = null;
     me.value = null;

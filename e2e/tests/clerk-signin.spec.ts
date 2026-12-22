@@ -31,7 +31,17 @@ async function clerkBrowser(page: Page, token: string | null, failure?: "script"
       load: async () => { if (failure === "load") throw new Error("provider unavailable"); },
       addListener: (fn: typeof listener) => { listener = fn; },
       mountSignIn: (node: HTMLElement) => { node.textContent = "Clerk sign-in"; },
-      signOut: async () => { sessionStorage.removeItem("test.clerk.token"); w.Clerk.session = null; },
+      get client() { return { signedInSessions: current() ? [{ id: "sess_test" }] : [] }; },
+      // Like clerk-js: it reports the session gone, and only then asks its server to end it. A reload
+      // in between cancels the request. A network error is swallowed, with the session still there.
+      signOut: async (after?: () => unknown) => {
+        w.Clerk.session = undefined;
+        listener({ session: undefined });
+        await new Promise((r) => setTimeout(r, 300));
+        if (sessionStorage.getItem("test.clerk.offline") !== "1") sessionStorage.removeItem("test.clerk.token");
+        w.Clerk.session = null;
+        await after?.();
+      },
     };
     w.testClerkSignIn = (value: string) => {
       sessionStorage.setItem("test.clerk.token", value);
@@ -67,6 +77,18 @@ test("Clerk signup creates a handle, keeps its session fresh, and signs out", as
   await page.locator("#signout").click();
   await expect(page.locator("#signin")).toBeVisible();
   await expect(page.locator("#app")).toBeHidden();
+});
+
+test("a sign-out that didn't reach Clerk says so", async ({ page, request }) => {
+  await clerkBrowser(page, await sessionToken(request, `user_${crypto.randomUUID()}`));
+  await page.goto("/console/");
+  await expect(page.locator("#signout")).toBeVisible();
+  await page.evaluate(() => sessionStorage.setItem("test.clerk.offline", "1"));
+  const said = page.waitForEvent("dialog");
+  void page.locator("#signout").click();
+  const dialog = await said;
+  expect(dialog.message()).toContain("still signed in");
+  await dialog.accept();
 });
 
 test("an invalid Clerk session stops retrying and leaves DBA sign-in available", async ({ page }) => {

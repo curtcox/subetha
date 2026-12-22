@@ -1,6 +1,6 @@
 // The console is an ordinary SDK client (PLAN §11). This is its entry point: it signs in, shows the
 // account, and follows deep links. Each tab and panel is a module that wires its own controls.
-import { loadClerk } from "./clerk.js";
+import { loadClerk, signOutOfClerk } from "./clerk.js";
 import { finishDbaLink } from "./devices.js";
 import { $, load, session, store } from "./dom.js";
 import { slackInstalled } from "./endpoints.js";
@@ -88,7 +88,12 @@ async function refresh() {
 }
 
 $("tokenBtn").onclick = () => { store("subetha.token", $("tokenInput").value.trim()); location.reload(); };
-$("signout").onclick = async () => { store("subetha.token", null); if (state.clerk) await state.clerk.signOut(); location.reload(); };
+$("signout").onclick = async () => {
+  $("signout").disabled = true;
+  store("subetha.token", null);
+  if (!(await signOutOfClerk())) alert("Signing out didn't go through, so you are still signed in with Google or GitHub. Check the connection and try again.");
+  location.reload();
+};
 $("createBtn").onclick = async () => {
   const handle = $("handleInput").value.trim();
   if (!handle) { $("createMsg").textContent = "Choose a handle to continue."; return; }

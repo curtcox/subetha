@@ -29,6 +29,9 @@ export async function loadClerk(key) {
     // previous account's streams and rendered data. JWT renewal keeps the same session.
     let identity = `${state.clerk.session?.id ?? ""}:${state.clerk.organization?.id ?? ""}`;
     state.clerk.addListener(({ session, organization }) => {
+      // Undefined is a change under way: Clerk reports it before asking its server to end the
+      // session, and a reload now would cancel that request and leave the person signed in.
+      if (session === undefined) return;
       const next = `${session?.id ?? ""}:${organization?.id ?? ""}`;
       if (next === identity) return;
       identity = next;
@@ -38,6 +41,14 @@ export async function loadClerk(key) {
   } catch {
     $("authMsg").textContent = "Clerk sign-in is unavailable. Reload to try again, or sign in with devicebasedauth.org.";
   }
+}
+
+/** Ends the Clerk session, if there is one; false when its server still has it (Clerk swallows network errors). */
+export async function signOutOfClerk() {
+  if (!state.clerk) return true;
+  // The callback replaces Clerk's own navigation; the caller reloads.
+  try { await state.clerk.signOut(() => {}); } catch { return false; }
+  return !state.clerk.client?.signedInSessions?.length;
 }
 
 export async function loadClerkLink() {
