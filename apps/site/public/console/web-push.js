@@ -1,9 +1,9 @@
 // Web Push for this browser: ask, subscribe, and route the named topics to it.
 
-const HOME_SCREEN = "On iPhone and iPad, add this page to the Home Screen (Share → Add to Home Screen), open it from there, and try again.";
+const HOME_SCREEN = "Notifications don't work in a browser tab on iPhone and iPad. Tap Share → Add to Home Screen, then open SubEtha from the Home Screen and sign in there (it keeps its own sign-in). The button to turn them on is here.";
 
 /** Why this browser can't take Web Push, or null when it can. */
-function unsupported(win) {
+export function unsupported(win = globalThis) {
   const nav = win.navigator;
   if ("serviceWorker" in nav && "PushManager" in win && "Notification" in win) return null;
   // iOS and iPadOS deliver Web Push only to web apps opened from the Home Screen.
@@ -29,6 +29,7 @@ export async function notifyThisBrowser({ topics, client, subscribeWebPush, say,
   if (!topics.length) return say("Enter the topics to be notified about first, above.");
   const why = unsupported(win);
   if (why) return say(why);
+  say("Waiting for you to allow notifications…");
   const permission = await win.Notification.requestPermission();
   if (permission === "denied") return say("Notifications are blocked for this site. Allow them in the browser's or phone's settings, then try again.");
   if (permission !== "granted") return say("Notifications weren't allowed. Press the button again and choose Allow.");

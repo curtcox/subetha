@@ -123,6 +123,29 @@ for (const provider of ["google", "github"] as const) {
   });
 }
 
+test("an iPhone tab says how to get notifications, and its Home Screen app offers them", async ({ browser, request }) => {
+  const dba = `acct_${unique("push")}`;
+  for (const homeScreen of [false, true]) {
+    const phone = await device(browser, request, { dba }, PHONE);
+    // iOS has Web Push only in apps opened from the Home Screen; Chromium has it everywhere.
+    await phone.addInitScript((standalone) => {
+      Object.defineProperty(navigator, "standalone", { value: standalone });
+      if (!standalone) { delete (window as any).PushManager; delete (window as any).Notification; }
+    }, homeScreen);
+    await phone.reload();
+    await signInWithDba(phone);
+    if (!homeScreen) { await createNewAccount(phone); await pickHandle(phone, unique("push")); }
+    await expect(phone.locator("#who")).toContainText("@push-");
+    if (homeScreen) {
+      await expect(phone.locator("#pushBtn")).toBeVisible();
+      await expect(phone.locator("#pushMsg")).toBeEmpty();
+    } else {
+      await expect(phone.locator("#pushMsg")).toContainText("Add to Home Screen");
+      await expect(phone.locator("#pushBtn")).toBeHidden();
+    }
+  }
+});
+
 test("someone in an account without a handle can leave it for the one they have", async ({ browser, request }) => {
   const dba = `acct_${unique("mine")}`;
   const handle = unique("mine");

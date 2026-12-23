@@ -3,7 +3,7 @@ import { $, all, errorText, listOf } from "./dom.js";
 import { esc } from "./html.js";
 import { state } from "./state.js";
 import { openTrace, redeliverWith, rememberRecentMessage } from "./traces.js";
-import { notifyThisBrowser } from "./web-push.js";
+import { notifyThisBrowser, unsupported } from "./web-push.js";
 
 const safeHref = (u) => {
   if (typeof u !== "string") return null;
@@ -101,6 +101,10 @@ $("subBtn").onclick = subscribe;
 $("subStop").onclick = () => { state.sub?.close(); state.sub = null; $("subStop").hidden = true; };
 $("inboxClear").onclick = () => { $("inbox").replaceChildren(); };
 
+// Say so before the button is pressed: one that can't work looks broken.
+const noPush = unsupported();
+$("pushBtn").hidden = !!noPush;
+if (noPush) $("pushMsg").textContent = noPush;
 $("pushBtn").onclick = async () => {
   const say = (t) => { $("pushMsg").textContent = t; };
   $("pushBtn").disabled = true;

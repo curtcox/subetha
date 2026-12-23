@@ -62,6 +62,6 @@ describe("Notify this browser", () => {
     const denied = setup({ permission: "denied" });
     await denied.run("@alice/ops");
     expect(denied.steps).toEqual(["ask"]);
-    expect(denied.said).toEqual([expect.stringContaining("settings")]);
+    expect(denied.said.at(-1)).toContain("settings");
   });
 });
