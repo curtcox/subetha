@@ -214,6 +214,19 @@ described in [docs/chat-operations.md](../docs/chat-operations.md#configuration)
 | `DBA_API_KEY` | A devicebasedauth.org API key of the subetha.us audience owner with scope `authorize`, used for online decisions (`POST /api/v1/authorize`) when a DBA device routes alerts to a new destination (`subetha:routing:write`). Without it, online-gated device routing actions fail closed with `403 online_required`. |
 | `DBA_DOMAIN_PROOF_KEY` | Optional. A random base64url value of 32–128 characters, different in each environment (e.g. `openssl rand -base64 48 \| tr '+/' '-_' \| tr -d = \| gh secret set DBA_DOMAIN_PROOF_KEY --env production --repo curtcox/subetha`). Sent as `X-DBA-Domain-Proof-Key` to publish DBA domain proofs at `/v1/dba/domain-proof`; without it the route and `/.well-known/devicebasedauth.json` answer 404. |
 
+One command makes either devicebasedauth.org key, stores it, deploys and checks it. It needs `gh`, signed in to
+the repository, and the `dba` CLI (`npm install -g @devicebasedauth/cli`), 0.3.0 or later:
+
+```sh
+node scripts/dba-key.mjs DBA_API_KEY
+```
+
+You approve twice at devicebasedauth.org, signed in to the account that owns the audience: this computer, for a
+day and for keys only, then the key. The key works for that audience only, and its secret goes straight to
+`gh secret set`. Running it again replaces the key and revokes the earlier ones it made, once the new one is live;
+revoke a key made another way yourself. Then the computer gives up its access. A self-hosted relay adds
+`--audience`, `--repo` and `--env` (the environment's name; only `production` is checked at the end).
+
 ## GitHub Actions secrets (not Worker secrets)
 
 | Name | Where | Notes |
