@@ -88,6 +88,12 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] FCM and APNs keys, sample-app registration, SDK helpers (PUSH_PLAN.md steps 3–5) ^push-native after:push-accounts
   - [x] Push key-rotation runbook in infra/secrets.md (PUSH_PLAN.md step 5) ^push-rotation-runbook who:claude done:2026-12-14
     Added Push key rotation runbook to infra/secrets.md (zero-downtime APNs .p8 and FCM service-account rotation, APNS_RELAY_SECRET, trace diagnostics for revoked keys, and never-rotate VAPID warning) and updated PUSH_PLAN.md step 5. Verified: apps/site tests (35/35), tl check --strict.
+- [ ] Set up devicebasedauth.org keys by API, and say when one is missing ^dba-keys
+  Owner request 2026-12-23. Production had no `DBA_API_KEY`, so making a token from a device failed at the last step with "this relay has not enabled", and infra/secrets.md does not say how to make the key.
+  - [ ] Say up front whether online decisions work ^online-ready needs:ts,docs,tests who:claude
+    `GET /v1/config` says whether online decisions are on; the CLI and MCP tools check before asking for anything that needs one, and say which setting the operator is missing. Deploys warn when production lacks the key. Never show the key or its account.
+  - [ ] One command makes the key, stores it, deploys and checks it ^dba-key-setup needs:ts,docs,tests who:claude after:online-ready
+    A script over `dba keys create`: `DBA_API_KEY` (scope `authorize`) or `DBA_EVENTS_KEY` (`events:issue`), into the GitHub environment's secret by a pipe, then a deploy and a check. The owner only approves at devicebasedauth.org. The same command replaces a key and revokes the old one. Use DBA's `^key-to-command`, `^key-one-site` and `^request-account` as they arrive. Self-hosters use it too.
 - [ ] Diagnostic channels: send a problem report from any app through SubEtha ^diagnostics
   Owner decisions 2026-12-22. An app sends a log only when the person agrees: they press "Report a problem", or accept the offer made after an error. They see exactly what will be sent first. Tokens, keys and message contents are always removed. Reports are encrypted on the sender's device; only the topic's owner, and agents the owner gives a read-only key, can read them. Everyone can report, signed in or not. An unpaid user can send 5 reports an hour and 20 a day from one device; a report sent in parts counts once.
   - [ ] Design the report, the topic and the limits ^diag-design needs:docs who:claude
