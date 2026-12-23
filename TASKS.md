@@ -121,6 +121,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     docs/problem-reports.md: what is sent, who reads it, how long, removal, forks, agents and relay operators; privacy draft has a row for it.
   - [ ] Create the topics and give agents their read keys ^diag-owner-topics needs:ops who:curt after:diag-read
     One per app, with a daily spending cap; keep a way to read them that doesn't depend on one device.
+    Owner's decision, 2026-12-23: one shared topic for all the public apps instead of one per app; reports are told apart by their app name.
   - [x] Print the whole problem report setting, days included, when a topic starts taking reports ^diag-setting who:claude needs:ts,tests done:2026-12-23
     reports init and rotate, and the console, print { topic, key, days } with the topic's real name, so an app that needs every part takes the line as it is. reports-reader.test.ts; e2e reports-console.spec.ts.
 - [ ] One account on every device: DBA alone, DBA + Google, DBA + GitHub ^multi-device
