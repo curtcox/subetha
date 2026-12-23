@@ -110,7 +110,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [x] The client: record, remove secrets, preview, send ^diag-client needs:ts,tests who:claude after:diag-topics done:2026-12-23
     In the SDK, usable with no account and before sign-in, since sign-in is what often fails. Keeps the last steps in memory on the device only. Removes tokens, keys, codes in addresses, message contents and account secrets; a test plants each kind and checks that none gets out. Shows the exact text, takes a note, gives a report number to quote. If SubEtha can't be reached, offers to copy or save the report.
     sdk/js/src/reports: Reporter, openReportDialog, offerReport, watchErrors, scrub; bundled as /sdk/vX.Y.Z/reports.js (15 KB) with its SRI in the manifest. 37 planted secrets, each through steps, errors, requests and the note; e2e reports.spec.ts sends across origins under a strict CSP.
-  - [ ] "Report a problem" in the console, chat and CLI ^diag-subetha needs:ts,tests who:claude after:diag-client,diag-limits
+  - [/] "Report a problem" in the console, chat and CLI ^diag-subetha needs:ts,tests who:claude after:diag-client,diag-limits
     Includes sign-in, account choice and turning on notifications. After an error, offers to send.
   - [x] Read reports as the owner or an agent ^diag-read needs:ts,docs,tests who:claude after:diag-topics done:2026-12-23
     CLI, MCP and a console page: list by app, version and error, open one by its number, mark it handled. Reports are written by strangers: show them as data, and tell agents so in the tool's text.
