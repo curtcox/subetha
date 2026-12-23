@@ -8,9 +8,9 @@ export function sriSha384(bytes) {
 
 /**
  * Updates (or creates) the browser SDK manifest at `/sdk/manifest.json` with immutable
- * `/sdk/v<version>/{sdk,edge}.js` entries and their SHA-384 integrity hashes.
+ * `/sdk/v<version>/{sdk,edge,reports}.js` entries and their SHA-384 integrity hashes.
  */
-export function buildSdkManifest({ version, sdkBytes, edgeBytes, existing = null }) {
+export function buildSdkManifest({ version, sdkBytes, edgeBytes, reportsBytes = null, existing = null }) {
   const prev = existing && typeof existing === "object" && existing.versions && typeof existing.versions === "object" ? existing.versions : {};
   return {
     latest: version,
@@ -19,6 +19,7 @@ export function buildSdkManifest({ version, sdkBytes, edgeBytes, existing = null
       [version]: {
         sdk: { path: `/sdk/v${version}/sdk.js`, integrity: sriSha384(sdkBytes), bytes: sdkBytes.byteLength },
         edge: { path: `/sdk/v${version}/edge.js`, integrity: sriSha384(edgeBytes), bytes: edgeBytes.byteLength },
+        ...(reportsBytes ? { reports: { path: `/sdk/v${version}/reports.js`, integrity: sriSha384(reportsBytes), bytes: reportsBytes.byteLength } } : {}),
       },
     },
   };

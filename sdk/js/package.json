@@ -15,7 +15,8 @@
     "./chat-bridge": "./src/chat/bridge.ts",
     "./chat/bridge": "./src/chat/bridge.ts",
     "./edge/lan-node": "./src/edge/lan-node.ts",
-    "./mcp": "./src/mcp/server.ts"
+    "./mcp": "./src/mcp/server.ts",
+    "./reports": "./src/reports/index.ts"
   },
   "bin": {
     "subetha": "./bin/subetha.js"
@@ -72,6 +73,10 @@
       "./mcp": {
         "types": "./dist/types/mcp/server.d.ts",
         "import": "./dist/mcp.js"
+      },
+      "./reports": {
+        "types": "./dist/types/reports/index.d.ts",
+        "import": "./dist/reports.js"
       }
     }
   }
