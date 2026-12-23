@@ -138,7 +138,7 @@ Prices: [docs/pricing.md](docs/pricing.md).
 - `curl -d "Backup done" subetha.us/@me/backups`, ntfy-compatible.
 - SDKs: Swift, Kotlin, Dart/Flutter and React Native on a shared Rust core (D3); hand-written
   TypeScript (browser, Node, Deno, Bun, Workers) and Python; `<script src="https://subetha.us/sdk.js">` with
-  `<subetha-feed>` / `<subetha-send>` web components; CLI `npx subetha pub|sub|tail|route|cost|…`.
+  `<subetha-feed>` / `<subetha-send>` web components; CLI `subetha pub|sub|tail|route|cost|…`.
 - Agents: MCP server, `llms.txt`, OpenAPI 3.1, stable error codes, idempotency keys, dry runs,
   `wait_for_message`.
 - Site tools: API explorer, composer with "copy as" six languages, route simulator, token builder,

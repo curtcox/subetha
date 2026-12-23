@@ -40,12 +40,12 @@ const topicPath = (t: string) => `/v1/topics/${encodeURIComponent(t)}`;
 /** The --grant values of the script's `dba enroll` command. */
 const enrollGrants = (script: string) => [...script.matchAll(/--grant '([^']+)'/g)].map((m) => JSON.parse(m[1]!) as { actions: string[]; resources: string[]; require?: unknown });
 
-/** The `npx subetha …` commands of a shell script: continued lines joined, quotes and "$VARS" resolved. */
+/** The `subetha …` commands of a shell script: continued lines joined, quotes and "$VARS" resolved. */
 function commands(script: string, vars: Record<string, string>) {
-  const lines = script.replace(/\\\n/g, " ").split("\n").filter((l) => !l.startsWith("#") && l.includes("npx subetha"));
+  const lines = script.replace(/\\\n/g, " ").split("\n").filter((l) => !l.startsWith("#") && /(^|\()subetha /.test(l));
   return lines.map((line) => {
     const saveAs = /^([A-Z_]+)=\$\(/.exec(line)?.[1];
-    const text = line.slice(line.indexOf("npx subetha") + "npx subetha".length).split(/ \| /)[0]!;
+    const text = line.slice(line.search(/(^|\()subetha /)).replace(/^\(?subetha/, "").split(/ \| /)[0]!;
     const words = () => [...text.matchAll(/'([^']*)'|"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? (m[2] ?? m[3]!).replace(/\$([A-Z_]+)/g, (_, v: string) => vars[v] ?? `$${v}`));
     return { saveAs, words };
   });

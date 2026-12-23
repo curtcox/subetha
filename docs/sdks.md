@@ -19,7 +19,8 @@ signed or encrypted by one verifies and decrypts in all the others.
 The packages in parentheses carry the Rust core for that platform: device keys, signatures, E2EE,
 and the edge transports. The mobile SDKs work without them for relay messaging.
 
-Package registry releases are pending; install from the repository until then. Build status and
+No package registry has these packages yet, and npm's `subetha` is somebody else's. Install from the repository or a
+[release](https://github.com/curtcox/subetha/releases). Build status and
 versions are on the [build info page](https://curtcox.github.io/subetha/build-info.html).
 
 ## TypeScript
@@ -78,6 +79,21 @@ The unversioned `https://subetha.us/sdk.js` remains available for quick demos.
 `placeholder`, `label`, `title`, `priority`, and `tags`, and fires `sent` and `error`.
 
 ## CLI
+
+### Install the CLI
+
+**Don't run `npx subetha` or `npm install subetha`.** That name on npm belongs to an unrelated package, and
+`npx` would run its code. Install from a checkout, which needs Node 22+, pnpm and git:
+
+<!-- include: samples/cli/install.sh -->
+
+Or install a [release](https://github.com/curtcox/subetha/releases) for everyone on the machine, after checking the
+archive against its checksum. It also holds the TypeScript SDK. Release 0.3.0 lacks
+the newest commands, such as `endpoints` and `reports`:
+
+<!-- include: samples/cli/install-release.sh -->
+
+### Use it
 
 <!-- include: samples/cli/cli.sh -->
 

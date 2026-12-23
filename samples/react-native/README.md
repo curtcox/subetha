@@ -45,4 +45,5 @@ publishes a web export (`npm run bundle:web`; `EXPO_BASE_URL` sets the sub-path,
 - With the core, the Doorbell tab subscribes with `verify: true`, so badly signed messages are
   dropped.
 
-A standalone app would `npm install @subetha/react-native` instead of using the Metro aliases.
+A standalone app would install the `subetha-react-native` and `subetha-sdk` archives of a
+[release](https://github.com/curtcox/subetha/releases) instead of using the Metro aliases. Neither is on npm.

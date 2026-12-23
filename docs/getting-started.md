@@ -57,8 +57,8 @@ Publish again and the message appears on the stream immediately. Or open
 
 ## 4. Use an SDK
 
-The TypeScript SDK (`npm i @subetha/sdk`) handles reconnects, dedupe, acks, signatures, and
-encryption. It runs in browsers, Node 18+, Deno, Bun, and Workers.
+The TypeScript SDK handles reconnects, dedupe, acks, signatures, and encryption. It runs in browsers,
+Node 18+, Deno, Bun, and Workers. It isn't on npm: [install it from a release](sdks.md#install-the-cli).
 
 <!-- include: samples/ts/publish.ts#snippet -->
 

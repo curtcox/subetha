@@ -1,6 +1,6 @@
 // Resolve @subetha/sdk and @subetha/react-native (and their /edge entry points) from this repo's
 // sources (TypeScript, no build step). A standalone app would instead
-// `npm install @subetha/react-native`.
+// install the archives of a release (README.md).
 const path = require("path");
 const { getDefaultConfig } = require("expo/metro-config");
 

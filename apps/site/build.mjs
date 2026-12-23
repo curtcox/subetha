@@ -229,7 +229,7 @@ function samplesPage() {
     ["Android (Kotlin)", `${apk("doorbell-debug.apk", "Download the APK")}. Doorbell plus the Edge tab (Bluetooth LE, sound, animated QR, LAN, relay bridge).`, src("android")],
     ["iOS (Swift)", `Build from source on a Mac: <code>sdk/swift/scripts/build-xcframework.sh</code>, then <code>cd samples/ios && xcodegen</code> and open <code>Doorbell.xcodeproj</code>. TestFlight is pending an Apple Developer account.`, src("ios")],
     ["Flutter", `<code>cd samples/flutter && flutter run</code> on Android or iOS. No web build: the Edge tab needs the native Rust core (<code>subetha_core</code>).`, src("flutter")],
-    ["CLI", `<code>npx subetha pub|sub|tail|cost|lan</code>, and plain <code>curl</code>.`, src("cli")],
+    ["CLI", `<code>subetha pub|sub|tail|cost|lan</code>, and plain <code>curl</code>.`, src("cli")],
     ["Python", `<code>pip install -e sdk/python</code>, then <code>publish.py</code> / <code>subscribe.py</code>.`, src("python")],
     ["Agents (MCP)", `Point an MCP client at <code>${escapeHtml(appUrl)}/mcp</code> with a spend-capped token.`, src("agent-mcp")],
   ];
