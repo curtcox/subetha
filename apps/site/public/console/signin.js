@@ -57,19 +57,30 @@ $("choiceExisting").onclick = () => showExisting(pending.who, {
   retry: pending.leave ?? (() => location.reload()),
   back: () => show("choice"),
 });
-$("dbaSignin").onclick = async () => {
-  $("dbaSignin").disabled = true;
-  $("dbaSigninMsg").textContent = "";
+/**
+ * Goes to devicebasedauth.org to sign in. With `other`, it first offers the account of a device the
+ * person already has (OpenID Connect's prompt=select_account), whatever account this browser is in.
+ */
+async function startDbaSignin({ other }) {
+  const buttons = ["dbaSignin", "signinOther", "existingOther"].map($);
+  const say = (t) => { for (const id of ["dbaSigninMsg", "existingMsg"]) $(id).textContent = t; };
+  for (const b of buttons) b.disabled = true;
+  say("");
   try {
     const r = await fetch("/v1/dba/signin/start", { method: "POST" });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.message ?? `Sign-in failed (${r.status})`);
-    const state = new URL(j.url).searchParams.get("state");
-    if (!state || session(DBA_SIGNIN_STATE, state) !== state) throw new Error("Allow session storage in this browser to sign in.");
-    location.assign(j.url);
+    const url = new URL(j.url);
+    const oauthState = url.searchParams.get("state");
+    if (!oauthState || session(DBA_SIGNIN_STATE, oauthState) !== oauthState) throw new Error("Allow session storage in this browser to sign in.");
+    if (other) url.searchParams.set("prompt", "select_account");
+    location.assign(url.href);
   } catch (e) {
-    $("dbaSigninMsg").textContent = e.message || "Could not start signing in. Please try again.";
+    say(e.message || "Could not start signing in. Please try again.");
   } finally {
-    $("dbaSignin").disabled = false;
+    for (const b of buttons) b.disabled = false;
   }
-};
+}
+$("dbaSignin").onclick = () => startDbaSignin({ other: false });
+$("signinOther").onclick = () => startDbaSignin({ other: true });
+$("existingOther").onclick = () => startDbaSignin({ other: true });

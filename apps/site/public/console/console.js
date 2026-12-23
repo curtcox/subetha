@@ -48,7 +48,7 @@ async function refresh() {
     // devicebasedauth.org sends people here (#signin=dba, dba-site.json signin_url) when it finds
     // their account isn't linked to one here yet: signing in with it offers to make a linked account.
     if (new URLSearchParams(location.hash.slice(1)).get("signin") === "dba") {
-      $("authMsg").textContent = "Sign in with devicebasedauth.org to create a subetha.us account linked to it. Already have an account here? Sign in with Google or GitHub below, then link devicebasedauth.org under Devices.";
+      $("authMsg").textContent = "Sign in with devicebasedauth.org to create a subetha.us account linked to it. Already have an account here with Google or GitHub? Sign in that way under “More ways to sign in”, then link devicebasedauth.org under Devices.";
       $("dbaSignin").focus();
     }
     if (state.clerk && !state.clerk.session) state.clerk.mountSignIn($("clerk-signin"), { routing: "hash", forceRedirectUrl: "/console/", signUpForceRedirectUrl: "/console/" });

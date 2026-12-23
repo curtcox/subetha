@@ -60,12 +60,14 @@ export function startMockDba(port) {
     }
     if (url.pathname === "/oauth/authorize") {
       const code = rand(16);
-      const account = signedInAs(req);
+      // "Use the account on your other device": e2e_other is the account the other device approves.
+      const other = url.searchParams.get("prompt") === "select_account" ? /(?:^|;\s*)e2e_other=([^;]+)/.exec(req.headers.cookie ?? "")?.[1] : null;
+      const account = other ?? signedInAs(req);
       codes.set(code, { nonce: url.searchParams.get("nonce"), account, client_id: url.searchParams.get("client_id") });
       const back = new URL(url.searchParams.get("redirect_uri"));
       back.searchParams.set("code", code);
       back.searchParams.set("state", url.searchParams.get("state"));
-      const stay = /e2e_dba=/.test(req.headers.cookie ?? "") ? {} : { "set-cookie": `e2e_dba=${account}; Path=/` };
+      const stay = !other && /e2e_dba=/.test(req.headers.cookie ?? "") ? {} : { "set-cookie": `e2e_dba=${account}; Path=/` };
       res.writeHead(302, { location: back.toString(), ...stay });
       return res.end();
     }

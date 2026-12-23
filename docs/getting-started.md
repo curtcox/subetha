@@ -13,11 +13,15 @@ You need an account with a little credit, and a token. Then publishing is one HT
 
 ### On another phone or computer
 
-Sign in the same way as on your first device, and the console opens the same account: the handle at
-the top is the same. If it asks **Do you already have an account?** instead, that sign-in opens no
-account yet, and nothing has been created. Choose **I already have an account** and it says how to
-get to yours. The usual cause is a different devicebasedauth.org account: Google and GitHub sign-ins
-there with different email addresses open different accounts.
+On the new device, open the console and choose **Yes, use my other device**. It shows a code. On the
+device that is already signed in, open **Devices → Add a phone or computer**, which shows one too.
+Point either device at the other's screen (or type the code), check that both show the same number,
+and approve. The new device opens the same account: the handle at the top is the same. This also
+works for a device that is signed in to the wrong account, and for the app on an iPhone's Home
+Screen, which is signed in separately from Safari.
+
+If the console asks **Do you already have an account?**, your sign-in opens no account yet, and
+nothing has been created. Choose **I already have an account**, then **Use my other device**.
 
 To reach one account with both sign-in methods, sign in with the one you use and, under
 **Devices**, choose **Link this Clerk sign-in** or **Link devicebasedauth.org**. Do this before

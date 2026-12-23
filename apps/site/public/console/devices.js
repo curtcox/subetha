@@ -44,6 +44,8 @@ async function loadDbaLink() {
     : "Not linked yet. Devices enrolled at devicebasedauth.org can't use this account until you link it.";
   $("dbaLink").textContent = dbaLinkState.linked ? "Link another devicebasedauth.org account" : "Link devicebasedauth.org";
   $("dbaUnlink").hidden = !dbaLinkState.linked;
+  $("addDevice").hidden = $("addDeviceSteps").hidden = !dbaLinkState.linked;
+  $("addDeviceLinkFirst").hidden = dbaLinkState.linked;
   return dbaLinkState;
 }
 export async function finishDbaLink(code, oauthState, error) {

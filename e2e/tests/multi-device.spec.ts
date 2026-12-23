@@ -1,6 +1,6 @@
 // One person on several devices: each new device reaches the account they have, by
 // devicebasedauth.org alone, or with Google or GitHub; and one that doesn't makes nothing.
-import { devices, expect, test } from "@playwright/test";
+import { devices, expect, test, type Page } from "@playwright/test";
 import { accountOf, createNewAccount, device, linkAtDba, pickHandle, signInWithClerk, signInWithDba, unique } from "./people.ts";
 
 const { defaultBrowserType: _, ...PHONE } = devices["iPhone 13"];
@@ -64,7 +64,7 @@ for (const provider of ["google", "github"] as const) {
     await expect(phone.locator("#choiceWho")).toContainText("devicebasedauth.org account acct_e2e");
     await expect(phone.locator("#app")).toBeHidden();
     await phone.locator("#choiceExisting").click();
-    await expect(phone.locator("#existing")).toContainText("signed in there to a different account");
+    await expect(phone.locator("#existing")).toContainText("shows the same handle");
     expect(await phone.evaluate(() => localStorage.getItem("subetha.token"))).toBeNull();
 
     // They bring the sign-in into their account at devicebasedauth.org, and come back.
@@ -168,4 +168,51 @@ test("someone in an account without a handle can leave it for the one they have"
   await phone.context().addCookies([{ name: "e2e_dba", value: dba, domain: "localhost", path: "/" }]);
   await signInWithDba(phone);
   await expect(phone.locator("#who")).toHaveText(`@${handle}`);
+});
+
+test("a phone reaches the account on another device in one press, from no account and from a stray one", async ({ browser, request }) => {
+  const dba = `acct_${unique("pair")}`;
+  const handle = unique("pair");
+  const laptop = await device(browser, request, { dba });
+  await signInWithDba(laptop);
+  await createNewAccount(laptop);
+  await pickHandle(laptop, handle);
+  // The laptop says how, and opens the code at devicebasedauth.org.
+  await laptop.locator('#tabs button[data-tab="devices"]').click();
+  await expect(laptop.locator("#addDevice")).toBeVisible();
+  await expect(laptop.locator("#addDevice")).toHaveAttribute("href", "https://devicebasedauth.org/pair.html");
+
+  /** The other device approves whatever asks at devicebasedauth.org from here on. */
+  const approves = (page: Page) => page.context().addCookies([{ name: "e2e_other", value: dba, domain: "localhost", path: "/" }]);
+  const none = await device(browser, request, {}, PHONE);
+  await approves(none);
+  await none.locator("#signinOther").click();
+  await expect(none.locator("#who")).toHaveText(`@${handle}`);
+
+  // In another devicebasedauth.org account: asked first, and nothing is made.
+  const asked = await device(browser, request, { dba: `acct_${unique("stray")}` }, PHONE);
+  await signInWithDba(asked);
+  await asked.locator("#choiceExisting").click();
+  await approves(asked);
+  await asked.locator("#existingOther").click();
+  await expect(asked.locator("#who")).toHaveText(`@${handle}`);
+
+  // Already in a stray account with no handle.
+  const stray = await device(browser, request, { dba: `acct_${unique("stray")}` }, PHONE);
+  await signInWithDba(stray);
+  await createNewAccount(stray);
+  await stray.locator("#createExisting").click();
+  await approves(stray);
+  await stray.locator("#existingOther").click();
+  await expect(stray.locator("#who")).toHaveText(`@${handle}`);
+  expect((await accountOf(stray, request)).id).toBe((await accountOf(laptop, request)).id);
+
+  // Signed in with Google or GitHub, which opens nothing here.
+  const user = `user_${unique("pair")}`;
+  const google = await device(browser, request, { clerk: user }, PHONE);
+  await signInWithClerk(google, request, user);
+  await google.locator("#choiceExisting").click();
+  await approves(google);
+  await google.locator("#existingOther").click();
+  await expect(google.locator("#who")).toHaveText(`@${handle}`);
 });

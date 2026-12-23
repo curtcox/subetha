@@ -20,12 +20,19 @@
   <section id="signin" class="card" hidden>
     <h2>Sign in</h2>
     <p id="authMsg" class="muted" role="status"></p>
-    <div class="row"><button id="dbaSignin">Sign in with devicebasedauth.org</button></div>
-    <p id="dbaSigninMsg" class="muted"></p>
+    <p><b>Do you use SubEtha on another phone or computer?</b></p>
+    <div class="row"><button id="signinOther">Yes, use my other device</button></div>
+    <p class="muted">Point one device at the other's screen and approve. This one gets the same account.</p>
+    <p><b>New here, or only this device?</b></p>
+    <div class="row"><button id="dbaSignin" class="secondary">Sign in with devicebasedauth.org</button></div>
+    <p id="dbaSigninMsg" class="muted" role="status"></p>
+    <details id="moreSignins">
+    <summary>More ways to sign in</summary>
     <p id="clerkInviteNotice" class="muted" hidden>Google and GitHub sign-in is by invitation. Use the email address that received your invitation.</p>
     <div id="clerk-signin"></div>
     <p class="muted">Or use an API token (scripts, local development):</p>
     <div class="row"><input id="tokenInput" placeholder="se_…" autocomplete="off"><button id="tokenBtn">Use token</button></div>
+    </details>
   </section>
 
   <section id="choice" class="card" hidden>
@@ -39,10 +46,14 @@
   <section id="existing" class="card" hidden>
     <h2>Get to the account you have</h2>
     <p id="existingWho" class="muted"></p>
-    <p><b>You use devicebasedauth.org on your other device.</b> This one is signed in there to a different account. Open <a href="https://devicebasedauth.org/app.html#account" target="_blank" rel="noopener">your Account page there</a> on both and compare the account ids. Sign out there on this device, sign in to the account your other device shows, then come back and sign in here again.</p>
+    <p><button id="existingOther">Use my other device</button></p>
+    <p class="muted">Point one device at the other's screen and approve. This one then opens the same account, and shows the same handle at the top.</p>
+    <details>
+    <summary>Your other device doesn't use devicebasedauth.org?</summary>
     <p><b>You use Google or GitHub on your other device.</b> Sign in here with the same one, and the same email address. If that also says the sign-in is new, open the console on the other device and link it under Devices.</p>
-    <p class="muted">Your other device shows its handle at the top of this page. You are in the right account when this one shows the same.</p>
-    <p class="row"><button id="existingRetry">Sign in again</button><button id="existingBack" class="secondary">Back</button></p>
+    </details>
+    <p class="row"><button id="existingRetry" class="secondary">Sign in another way</button><button id="existingBack" class="secondary">Back</button></p>
+    <p id="existingMsg" class="muted" role="status"></p>
   </section>
 
   <section id="create" class="card" hidden>
@@ -313,6 +324,17 @@
     </section>
 
     <section data-panel="devices" hidden>
+      <div class="card" id="addDeviceCard">
+        <h3>Add a phone or computer</h3>
+        <p class="muted">Put another device on this account by pointing one at the other's screen.</p>
+        <ol id="addDeviceSteps" class="muted">
+          <li>Here, open the code: it is on devicebasedauth.org, which signs you in.</li>
+          <li>On the new device, open <b>subetha.us/console</b> (or the app on its Home Screen) and choose <b>Yes, use my other device</b>.</li>
+          <li>Point either device at the other's screen, or type the code. Then approve on this one.</li>
+        </ol>
+        <p id="addDeviceLinkFirst" class="muted" hidden>Link devicebasedauth.org below first, so that the new device opens this account.</p>
+        <p><a id="addDevice" href="https://devicebasedauth.org/pair.html" target="_blank" rel="noopener">Show the code</a></p>
+      </div>
       <div class="card" id="clerkLinkCard" hidden>
         <h3>Clerk sign-in</h3>
         <p class="muted">Link Clerk to sign in to this same account with either Clerk or devicebasedauth.org. Your balance, handle and topics stay together.</p>

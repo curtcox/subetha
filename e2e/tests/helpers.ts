@@ -46,6 +46,7 @@ export async function headerFunds(page: Page): Promise<number> {
 /** Signs into the console with an API token (the non-Clerk path) and waits for the app to show. */
 export async function signIn(page: Page, token: string, hash = ""): Promise<void> {
   await page.goto(`/console/${hash}`);
+  await page.locator("#moreSignins summary").click();
   await page.locator("#tokenInput").fill(token);
   await page.locator("#tokenBtn").click();
   await expect(page.locator("#app")).toBeVisible();

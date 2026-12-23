@@ -123,10 +123,12 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [x] Add a device with DBA + GitHub, and test it ^md-github needs:ts,tests who:claude after:md-test-people done:2026-12-22
     The same cases as ^md-google, with GitHub.
     The same cases as ^md-google, run for GitHub.
-  - [/] One way to sign in: use a device you already have ^signin-simplify needs:ts,tests who:claude after:signin-ask-first
+  - [x] One way to sign in: use a device you already have ^signin-simplify needs:ts,tests who:claude after:signin-ask-first done:2026-12-22
     Owner feedback 2026-12-22: the sign-in choices are too confusing, even with instructions. The sign-in page starts with "Do you use SubEtha on another device?". Yes leads to scanning or approving from that device (device-based-auth ^pair-devices) and ends in the same account, with no account ids, recovery pages or second Google button to know about. The other ways are behind "More ways to sign in". Tests: a phone, and an app opened from the Home Screen, each reach the existing account in at most three steps; one already in a stray, empty account does too.
-  - [ ] Show a code for a new device in the console ^console-add-device needs:ts,tests who:claude after:signin-simplify
+    The console's first choice is 'Yes, use my other device': one press, then scan and approve at devicebasedauth.org; the same from the question, a stray account and a Google sign-in. Test in e2e multi-device.spec.ts. (2026-12-22)
+  - [x] Show a code for a new device in the console ^console-add-device needs:ts,tests who:claude after:signin-simplify done:2026-12-22
     Devices → Add a phone or computer, on the device that is already signed in, using the same pairing.
+    Devices → Add a phone or computer opens the code at devicebasedauth.org/pair.html, or says to link that account first. (2026-12-22)
   - [ ] Let one account have both Google and GitHub sign-ins ^several-signins needs:ts,tests who:claude after:md-google,md-github
     An account holds one clerk_id, so a second sign-in with another email address is refused (clerk-link.ts). Tests: add, list and remove each; the last way in cannot be removed; two devices, one with each, reach the same account.
   - [ ] Test adding every kind of device to an existing account ^md-add-devices needs:ts,tests who:claude after:md-dba
