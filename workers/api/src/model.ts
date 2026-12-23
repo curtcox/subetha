@@ -1,5 +1,6 @@
 // Plain data types shared by the relay and by pure modules that the site bundles (routing,
 // telephony units). No Cloudflare globals here, so apps/site can typecheck against it.
+import type { ReportsPolicy } from "./report-policy.ts";
 import type { Transport } from "@subetha/sdk/protocol";
 
 /**
@@ -47,6 +48,8 @@ export interface TopicPolicy {
   dead_letter_on?: DeadLetterReason[];
   /** Most dead-letter events per subscription per hour (default 60); the rest are counted. */
   dead_letter_per_hour?: number;
+  /** Problem reports from anyone, sealed to the owner (REPORTS_PLAN.md). Off when absent. */
+  reports?: ReportsPolicy;
   /** Chat topics only, set by the workspace (spec/chat.md §2); never by PUT /v1/topics. */
   chat?: { workspace: string; kind: "channel" | "dm" | "member" | "command"; /** Member topics: whose they are. */ member?: string };
 }

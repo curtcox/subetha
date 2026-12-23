@@ -94,12 +94,7 @@ async function pollInner(tdo: TopicDO, params: SubscribeParams): Promise<Envelop
   }
   const deliverySku = transport === "mcp" ? "deliver_mcp" : "deliver_live";
   const cost = actionPriceMicros(PRICES, "api_request", config.tier(tdo)) + msgs.length * actionPriceMicros(PRICES, deliverySku, config.tier(tdo));
-  const tracked = await money.capTokenRead(tdo, params.caller, cost);
-  const paid = await money.spendOwnerCapped(tdo, cost);
-  if (paid !== "ok") {
-    if (tracked) await money.refundTokenRead(tdo, params.caller, cost);
-    throw money.spendFailureError(tdo, paid, false, cost);
-  }
+  await money.payRead(tdo, params.caller, cost);
   return msgs;
 }
 

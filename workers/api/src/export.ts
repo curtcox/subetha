@@ -26,6 +26,8 @@ import type { Principal } from "./types.ts";
 import type { Vars } from "./http.ts";
 
 
+/** The newest reports in one export; GET /v1/reports pages through all of them. */
+const MAX_EXPORTED_REPORTS = 200;
 const SECRET_KEYS = /secret|token|password|private|key|auth/i;
 
 function parseJson(s: string | null | undefined, fallback: unknown = null): unknown {
@@ -91,6 +93,15 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
       if (msgs.length) retainedMessages[t.name] = msgs;
     }
 
+    // Problem reports stay sealed: the owner opens them with the key only they hold.
+    const reports: Record<string, unknown[]> = {};
+    let room = MAX_EXPORTED_REPORTS;
+    for (const t of topics.results) {
+      const sealed = room > 0 && (parseJson(t.policy, {}) as { reports?: unknown }).reports ? await topicStub(c.env, t.name).exportReports(id, room).catch(() => []) : [];
+      if (sealed.length) reports[t.name] = sealed;
+      room -= sealed.length;
+    }
+
     await audit(c.env, id, actorOf(p), "account.export", {});
 
     const payload = {
@@ -116,6 +127,7 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
       balance: balance ? { available_usd_micros: balance.available, reserved_usd_micros: balance.reserved } : null,
       topics: topics.results.map((t) => ({ name: t.name, policy: parseJson(t.policy, {}), created_at: t.created_at })),
       retained_messages: retainedMessages,
+      reports,
       devices: devices.results.map((d) => ({ ...d, capabilities: parseJson(d.capabilities as string, []) })),
       endpoints: endpoints.results.map((e) => ({ id: e.id, kind: e.kind, address: e.address, config: redactSecrets(parseJson(e.config, {})), verified_at: e.verified_at, created_at: e.created_at })),
       subscriptions: subscriptions.results.map((s) => ({ ...s, filter: parseJson(s.filter as string, {}), paused: !!s.paused })),

@@ -33,6 +33,7 @@ const kinds = {
   dl: { sku: "api_request" },
   whoami: { sku: "api_request" },
   redeliver: { sku: "api_request" },
+  report: { sku: "report" },
   summary: { sku: "account_summary" },
   chat: {},
   chat_feed: {},

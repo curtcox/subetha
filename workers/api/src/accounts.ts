@@ -1,4 +1,5 @@
 // Account directory (D1) helpers.
+import { validReports } from "./report-policy.ts";
 import { topicNameQueries } from "./names.ts";
 import { memberAccount } from "./member.ts";
 import { HANDLE_RE, isTopic, TRANSPORTS, ulid, type Transport } from "@subetha/sdk/protocol";
@@ -193,6 +194,7 @@ export function validatePolicy(p: unknown): TopicPolicy {
     ["quiet_hours", validQuietHours],
     ["dead_letter", (v) => v === undefined || (typeof v === "string" && isTopic(v))],
     ["dead_letter_on", (v) => v === undefined || (Array.isArray(v) && v.length > 0 && v.every((r) => (DEAD_LETTER_REASONS as readonly unknown[]).includes(r)))],
+    ["reports", validReports],
     ["dead_letter_per_hour", (v) => v === undefined || (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 600)],
   ];
   for (const [k, ok] of checks) if (!ok(x[k])) throw new ApiError("bad_request", `invalid policy field: ${k}`);

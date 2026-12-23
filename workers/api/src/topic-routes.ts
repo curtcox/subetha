@@ -15,6 +15,7 @@ import { dbaDevicePrincipal } from "./notify.ts";
 import { deleteTopic } from "./topic-admin.ts";
 import { principal, type App, type C } from "./http.ts";
 import { resolveMe } from "./me-topic.ts";
+import { checkReportsPolicy } from "./report-policy.ts";
 
 /** A device's policy change: only DEVICE_POLICY_FIELDS, with every other field of the current policy kept. */
 function devicePolicy(asked: TopicPolicy, current: TopicPolicy | undefined): TopicPolicy {
@@ -85,6 +86,7 @@ export function registerTopicRoutes(app: App) {
     const existing = await stub.getMeta();
     if (existing && existing.owner !== id) throw new ApiError("forbidden", "topic belongs to another account");
     const policy = device ? devicePolicy(asked, existing?.policy) : asked;
+    await checkReportsPolicy(name, policy);
     await refuseChatTopic(c, name, existing);
     if (!existing && (await autoCreateOwnerFor(c.env, id, name)) !== id) throw new ApiError("forbidden", "you can only create topics in your own @handle namespace, secret t_ topics, or global names you own (GET /v1/names/{name})");
     if (policy.dead_letter !== undefined) {

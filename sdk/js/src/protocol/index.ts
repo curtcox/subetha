@@ -9,3 +9,4 @@ export * from "./ulid.ts";
 export { xchachaSeal, xchachaOpen, hchacha20, poly1305 } from "./xchacha.ts";
 export * from "./keywrap.ts";
 export * from "./sealed.ts";
+export * from "./reports.ts";

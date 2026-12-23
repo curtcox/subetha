@@ -756,6 +756,54 @@
       "markup": 0.28,
       "floor_nanos": 1
     },
+    "report": {
+      "description": "Take one sealed problem report (POST /v1/reports)",
+      "unit": "report",
+      "charge": "action",
+      "transports": [],
+      "cost_nanos": 20450,
+      "components_nanos": {
+        "worker_request": 300,
+        "do_request": 150,
+        "kv_read": 500,
+        "overhead": 500,
+        "do_rows_written": 19000
+      },
+      "price_nanos": {
+        "standard": 27000,
+        "bulk": 27000,
+        "volume": 27000
+      },
+      "margin": {
+        "standard": 0.1767,
+        "bulk": 0.1767,
+        "volume": 0.1767
+      },
+      "markup": 0.28,
+      "floor_nanos": 1
+    },
+    "report_day": {
+      "description": "Keep one problem report for one day, paid when it is sent",
+      "unit": "report-day",
+      "charge": "rent",
+      "transports": [],
+      "cost_nanos": 430,
+      "components_nanos": {
+        "do_storage": 430
+      },
+      "price_nanos": {
+        "standard": 552,
+        "bulk": 550,
+        "volume": 550
+      },
+      "margin": {
+        "standard": 0.1533,
+        "bulk": 0.1502,
+        "volume": 0.1502
+      },
+      "markup": 0.28,
+      "floor_nanos": 1
+    },
     "retention_message_day": {
       "description": "Keep one message in store-and-forward for one day",
       "unit": "message-day",

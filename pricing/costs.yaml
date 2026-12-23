@@ -273,6 +273,22 @@ skus:
     components: { r2_class_a: 0.0000045, worker_request: 0.0000003, overhead: 0.000002, d1_rows_written: 0.000006 }
     markup: 0.28
     floor_usd: 0.000000001
+  # About 19 DO rows: the report and its two indexes, two sender counts, what it cost, their later
+  # deletion, the alarm, and the charge. The DO holds up to 64 KB of it for the days it is kept.
+  report:
+    description: Take one sealed problem report (POST /v1/reports)
+    unit: report
+    charge: action
+    components: { worker_request: 0.0000003, do_request: 0.00000015, kv_read: 0.0000005, overhead: 0.0000005, do_rows_written: 0.000019 }
+    markup: 0.28
+    floor_usd: 0.000000001
+  report_day:
+    description: Keep one problem report for one day, paid when it is sent
+    unit: report-day
+    charge: rent
+    components: { do_storage: 0.00000043 }
+    markup: 0.28
+    floor_usd: 0.000000001
   retention_message_day:
     description: Keep one message in store-and-forward for one day
     unit: message-day

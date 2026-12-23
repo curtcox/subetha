@@ -50,6 +50,7 @@ import { registerAccountRoutes } from "./account-routes.ts";
 import { registerBillingRoutes } from "./billing-routes.ts";
 import { registerTokenRoutes } from "./token-routes.ts";
 import { registerTopicRoutes } from "./topic-routes.ts";
+import { registerReportRoutes } from "./report-routes.ts";
 import { doPublish, registerPublishRoutes } from "./publish-routes.ts";
 
 export const app = new Hono<Vars>();
@@ -239,6 +240,8 @@ registerBillingRoutes(app);
 registerTokenRoutes(app);
 
 registerTopicRoutes(app);
+
+registerReportRoutes(app);
 
 registerControlRoutes(app, principal);
 registerNameRoutes(app, principal);

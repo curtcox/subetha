@@ -49,6 +49,15 @@ export async function spendOwnerCapped(tdo: TopicDO, micros: number): Promise<"o
   return "ok";
 }
 
+/** Charges the owner for a read by `caller`, within the topic's caps and the caller's own. */
+export async function payRead(tdo: TopicDO, caller: Caller, micros: number): Promise<void> {
+  const tracked = await capTokenRead(tdo, caller, micros);
+  const paid = await spendOwnerCapped(tdo, micros);
+  if (paid === "ok") return;
+  if (tracked) await refundTokenRead(tdo, caller, micros);
+  throw spendFailureError(tdo, paid, false, micros);
+}
+
 /**
  * Token (and OAuth client) spend caps cover everything the token causes, reads included,
  * even though the topic owner pays for reads.

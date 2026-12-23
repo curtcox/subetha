@@ -99,6 +99,7 @@ Attaching a file stays 17 µ$, but the 2 to 3 µ$ volume discount on it has ende
 | Reading: polls, stream connections and connection time, attachment downloads | the topic owner |
 | Message retention and attachment storage | the topic owner (retention), the publisher (attachment storage) |
 | Anonymous publishes (when the topic allows them) | the topic owner, within the topic's anonymous caps |
+| Problem reports, when the topic takes them (`report`, 27 µ$, and `report_day` for each day kept) | the topic owner, within the topic's limits; a sender who asks to go past them |
 | Endpoint verification codes | the account adding the endpoint |
 | Inbound email and SMS | the owner of the receiving topic |
 | A [global topic name](concepts.md#global-names) | its buyer, once |
@@ -231,6 +232,7 @@ Several independent limits stop spending before it surprises anyone. Each return
 | Per token, per day and in total | `daily_cap_usd`, `total_cap_usd` on [`POST /v1/tokens`](tokens.md) |
 | Per topic, per day and per month (owner-side spend, including reads) | topic policy `daily_cap_micros`, `monthly_cap_micros` |
 | Per message | topic policy `max_cost_per_message_micros`; per publish `X-Max-Cost` |
+| Problem reports, per topic per day | topic policy `reports.daily_cap_micros` (default $0.02) |
 | Anonymous publishing, per topic per day | topic policy `anon_daily_cap_micros` (default $1) |
 | Per account, per day and per month | `PATCH /v1/account {"daily_cap_micros": …, "monthly_cap_micros": …}` |
 | **New-funds hold** | automatic: until your first top-up is 7 days old, SMS, WhatsApp, and voice spend is capped at $5 in total |

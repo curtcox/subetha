@@ -26,7 +26,7 @@ off until its policy has a `reports` object:
 | `retention_days` | How long a report is kept, 1 to 90 | 30 |
 | `per_hour`, `per_day` | Reports from one unpaid device | 5, 20 |
 | `address_per_day` | Reports from one network address, whatever the device says | 60 |
-| `daily_cap_micros` | The most reports may cost the owner in a UTC day | 100000 ($0.10) |
+| `daily_cap_micros` | The most reports may cost the owner in a UTC day | 20000 ($0.02, about 450 reports) |
 
 `reports` cannot be combined with `public_read`, a secret `t_…` topic or a chat room, where others could
 read. It does not turn on `public_publish`. A devicebasedauth.org device with `subetha:topics:setup` cannot
@@ -34,7 +34,7 @@ set it, since it lets strangers spend the owner's money. `paused` refuses report
 
 ## Sending
 
-`POST /v1/reports/{topic}` with `{ id, device, kid, sealed }`, with or without a credential:
+`POST /v1/reports` with `{ topic, id, device, kid, sealed }`, with or without a credential:
 
 - `id`: the report number, made by the client: `R-` and 12 Crockford base32 characters. It is what the person
   quotes, and it makes a retry safe: the same number with the same content answers the same and costs nothing.
@@ -60,7 +60,7 @@ JSON, format 1, sealed as shown to the person:
 `{ v: 1, id, app, version, time, page, client, note, steps: [{ t, what, detail? }], errors: [{ t, name, message, stack?, request_id? }], requests: [{ t, method, path, status, code?, request_id? }] }`
 
 `page` is a path without query or fragment. `client` is browser, system, language, screen size, online or not. The client keeps the last 100 steps, 20
-errors and 50 requests in memory only, and drops the oldest first to stay under 48 KB.
+errors and 50 requests in memory only, and drops the oldest first to stay under 44 KB, which is under 64 KB once sealed.
 
 **Removing secrets.** An app records named steps, never form values or bodies. Then every string passes one
 remover, before it is stored in memory: credentials and proofs (`Authorization`, JWTs and JWEs, `se_…`, `dbak_…`, `dbae_…` and the
@@ -81,13 +81,14 @@ until the next UTC day and the client offers to copy or save the report instead.
 
 ## Who pays
 
-The topic's owner pays the `report` price for every report within the limits. A sender with a funded account
-who goes past the per-device limits may go on, and pays the same `report` price themselves; the address limit then does
-not apply. Refused reports cost nobody. Reading is one `api_request`.
+The topic's owner pays for every report within the limits: `report` for taking it and `report_day` for each day it is
+kept. A sender with a funded account who goes past the per-device limits may go on and pays the same themselves; the
+address limit then does not apply. That takes `pay: true` in the request, so that an app never spends a person's money
+without asking them, and a credential that may publish to the topic. Refused reports cost nobody. Reading is one `api_request`.
 
 ## Reading
 
-`GET /v1/reports/{topic}` lists `{ id, time, expires, size, kid, handled }`, newest first; `GET /v1/reports/{topic}/{id}` adds `sealed`;
+`GET /v1/reports?topic=` lists `{ id, time, expires, size, kid, handled }`, newest first; `GET /v1/reports/{id}?topic=` adds `sealed`;
 `POST …/{id}/handled` marks one; `DELETE …/{id}` removes one, for the owner only. The first three need the owner, or a credential that may
 subscribe to the topic. Such a token is a **read key** when sent with the private key: it works for one topic, cannot publish, and stops when revoked.
 Someone who lost the token still holds the private key, so after taking a read key back, the owner also makes a new
@@ -100,8 +101,9 @@ Reports are written by strangers. Every reader shows them as plain text, and the
 
 ## Removal
 
-A person quotes the number; the owner deletes the report. Otherwise it goes when its time is up. Deleting the topic, or its `reports`
-setting, deletes its reports.
+A person quotes the number; the owner deletes the report. Otherwise it goes when its time is up. Deleting the topic deletes
+its reports. Turning `reports` off only stops new ones, because a policy update replaces the whole policy and must not lose any by
+leaving a field out. A topic keeps at most 20,000.
 
 ## Where the client lives
 

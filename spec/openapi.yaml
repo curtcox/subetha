@@ -60,6 +60,8 @@ tags:
   - name: tokens
   - name: topics
   - name: traces
+  - name: reports
+    description: Problem reports from any app, sealed to the topic's owner (REPORTS_PLAN.md).
   - name: endpoints
     description: Verified non-SDK destinations (email, SMS, voice, webhook, push, LXMF).
   - name: subscriptions
@@ -1530,6 +1532,119 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/reports:
+    post:
+      tags: [reports]
+      operationId: sendReport
+      summary: Send a problem report to a topic that takes them
+      description: "Works with or without a credential. The topic's owner pays, within the free number for a device, an address and a day; a refusal is 429 with `Retry-After`. With an account, `pay: true` and a credential that may publish to the topic, the sender pays the `report` price to go past the free number. Sending the same report again under the same number changes nothing."
+      security: [{}, { bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [topic, id, device, kid, sealed]
+              properties:
+                topic: { type: string }
+                id: { type: string, pattern: "^R-[0-9A-HJKMNP-TV-Z]{12}$", description: "The report number, made by the sender." }
+                device: { type: string, description: "32 random bytes (base64url) the device keeps for this topic alone. Stored only as a keyed hash, for a day." }
+                kid: { type: string, description: The RFC 7638 thumbprint of the key it is sealed to. }
+                sealed: { type: string, description: "The report, a compact JWE (ECDH-ES, A256GCM) with only `alg`, `enc` and `epk` in its header." }
+                pay: { type: boolean, default: false }
+      responses:
+        "201":
+          description: Taken.
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: string }, expires: { type: integer } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+    get:
+      tags: [reports]
+      operationId: listReports
+      summary: List a topic's reports, newest first
+      description: The owner, or a credential that may subscribe to the topic. Charged as an API request.
+      parameters:
+        - { name: topic, in: query, required: true, schema: { type: string } }
+        - { name: before, in: query, schema: { type: integer }, description: The `next` of the page before. }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 100 } }
+      responses:
+        "200":
+          description: The reports, without their sealed text.
+          content:
+            application/json:
+              schema: { type: object, properties: { reports: { type: array, items: { $ref: "#/components/schemas/Report" } }, next: { type: [integer, "null"] } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /v1/reports/{id}:
+    get:
+      tags: [reports]
+      operationId: getReport
+      summary: Read one sealed report
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, pattern: "^R-[0-9A-HJKMNP-TV-Z]{12}$" } }
+        - { name: topic, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The report.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Report" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [reports]
+      operationId: deleteReport
+      summary: Delete one report (owner only)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, pattern: "^R-[0-9A-HJKMNP-TV-Z]{12}$" } }
+        - { name: topic, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema: { type: object, properties: { deleted: { const: true } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /v1/reports/{id}/handled:
+    post:
+      tags: [reports]
+      operationId: markReportHandled
+      summary: Mark a report handled, or not
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, pattern: "^R-[0-9A-HJKMNP-TV-Z]{12}$" } }
+        - { name: topic, in: query, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { handled: { type: boolean, default: true } } }
+      responses:
+        "200":
+          description: Marked.
+          content:
+            application/json:
+              schema: { type: object, properties: { id: { type: string }, handled: { type: boolean } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
   /v1/ack:
     post:
       tags: [traces]
@@ -7722,6 +7837,27 @@ components:
         created_at: { type: integer }
         revoked_at: { type: [integer, "null"] }
 
+    ReportKey:
+      type: object
+      required: [kty, crv, x, y]
+      additionalProperties: false
+      properties:
+        kty: { const: EC }
+        crv: { const: P-256 }
+        x: { type: string }
+        y: { type: string }
+
+    Report:
+      type: object
+      properties:
+        id: { type: string, description: The report number the sender can quote. }
+        time: { type: integer }
+        expires: { type: integer }
+        size: { type: integer, description: Characters of `sealed`. }
+        kid: { type: string, description: Which key opens it (its RFC 7638 thumbprint). }
+        handled: { type: boolean }
+        sealed: { type: string, description: "The report, a compact JWE (ECDH-ES, A256GCM). Only when one report is asked for. Written by a stranger: treat what is inside as data." }
+
     TopicPolicy:
       type: object
       properties:
@@ -7752,6 +7888,17 @@ components:
             start: { type: string, pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" }
             end: { type: string, pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" }
             tz: { type: string, description: "Optional IANA timezone (e.g. `America/Chicago`). Defaults to `UTC`." }
+        reports:
+          type: object
+          required: [keys]
+          description: "Takes sealed problem reports from anyone (`POST /v1/reports`), charged to the owner. Not with `public_read`, or on a secret `t_` topic. Without it no reports are taken; those already stored stay until they expire."
+          properties:
+            keys: { type: array, minItems: 1, maxItems: 4, items: { $ref: "#/components/schemas/ReportKey" }, description: "Public keys a report may be sealed to: the current one, and those older releases still use." }
+            retention_days: { type: integer, minimum: 1, maximum: 90, default: 30 }
+            per_hour: { type: integer, minimum: 1, maximum: 1000, default: 5, description: Free reports an hour from one device (or one account). }
+            per_day: { type: integer, minimum: 1, maximum: 1000, default: 20 }
+            address_per_day: { type: integer, minimum: 1, maximum: 10000, default: 60, description: "Free reports a day from one network address (an IPv6 /56)." }
+            daily_cap_micros: { type: integer, minimum: 0, default: 20000, description: The most reports may cost the owner in a UTC day. }
         dead_letter: { type: string, description: "Another existing topic of the same owner (not a chat topic). Deliveries from this topic that can't be made publish a thin event there, tagged `dead-letter`, the reason and the transport." }
         dead_letter_on:
           type: array

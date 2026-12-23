@@ -11,33 +11,11 @@ import { app } from "../src/app.ts";
 import { forgetOperatorPolicy } from "../src/chat/policy.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
 import { auth, BASE, bootstrap, publish } from "./helpers.ts";
+import { measureDoRows } from "./rows.ts";
 
 const E = env as unknown as Env;
 const PRICES = prices as unknown as PriceTable;
 const poke = runInDurableObject as unknown as (stub: unknown, fn: (o: { env: Env }) => void) => Promise<void>;
-
-async function measureDoRows<T>(fn: () => Promise<T>): Promise<{ result: T; doRows: number }> {
-  type Cursor = { rowsWritten: number };
-  const cursors: [string, Cursor][] = [];
-  const proto = await runInDurableObject(
-    E.ACCOUNT.get(E.ACCOUNT.idFromName("probe-rem")) as unknown as DurableObjectStub,
-    (_o, s) => Object.getPrototypeOf(s.storage.sql) as { exec: (...x: unknown[]) => Cursor },
-  );
-  const real = proto.exec;
-  proto.exec = function (...x) {
-    const c = real.apply(this, x);
-    cursors.push([String(x[0]), c]);
-    return c;
-  };
-  let result: T;
-  try {
-    result = await fn();
-  } finally {
-    proto.exec = real;
-  }
-  const doRows = cursors.reduce((n, [q, c]) => (/^\s*(CREATE|ALTER|DROP)/.test(q) ? n : n + c.rowsWritten), 0);
-  return { result, doRows };
-}
 
 const entryCount = async (accountId: string) => (await accountStub(E, accountId).entries(0, 1000)).length;
 const countedDo = (sku: string) => Math.round((PRICES.skus[sku]!.components_nanos.do_rows_written ?? 0) / 1000);

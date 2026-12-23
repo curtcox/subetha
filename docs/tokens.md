@@ -117,6 +117,7 @@ can cost you. Use one for [`<subetha-feed>` / `<subetha-send>`](sdks.md#web-comp
 | `dead_letter` | Another of your topics that receives an event for each delivery that can't be made ([Dead letters](alerts.md#dead-letters)). |
 | `dead_letter_on` | Which outcomes are dead-lettered: `failed` (default), `not_sent` (the reservation was refused) and `unacknowledged` (an escalation ran out). |
 | `dead_letter_per_hour` | Most dead letters per subscription per hour (default 60, up to 600); the rest are counted. |
+| `reports` | Takes sealed problem reports from anyone, charged to you ([API](subetha:op/sendReport)). Needs `keys`, your public keys; also `retention_days` (30), `per_hour` (5) and `per_day` (20) for one device, `address_per_day` (60) and `daily_cap_micros` ($0.02). |
 | `paused` | Kill switch: reject publishes. |
 
 The effective rules for any delivery are the intersection of the account, topic, subscription,

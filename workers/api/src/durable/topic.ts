@@ -26,6 +26,7 @@ import * as housekeeping from "./topic/housekeeping.ts";
 import * as limits from "./topic/limits.ts";
 import * as publish from "./topic/publish.ts";
 import * as rent from "./topic/rent.ts";
+import * as reports from "./topic/reports.ts";
 import * as subscribe from "./topic/subscribe.ts";
 import * as traces from "./topic/traces.ts";
 
@@ -69,6 +70,7 @@ export class TopicDO extends DurableObject<Env> {
       ${JSON_KV_SCHEMA}
       CREATE TABLE IF NOT EXISTS sent (ref TEXT PRIMARY KEY, at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, until INTEGER NOT NULL);
+      ${reports.REPORTS_SCHEMA}
       ${CHAT_SCHEMA}
       ${SEARCH_OUTBOX_SCHEMA}`);
     ctx.blockConcurrencyWhile(async () => {
@@ -175,6 +177,14 @@ export class TopicDO extends DurableObject<Env> {
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) { return subscribe.webSocketMessage(this, ws, message); }
   override async webSocketClose(ws: WebSocket, code: number) { return subscribe.webSocketClose(this, ws, code); }
   override async webSocketError(ws: WebSocket) { return subscribe.webSocketError(this, ws); }
+
+  // ---------- problem reports (REPORTS_PLAN.md) ----------
+  async sendReport(input: reports.ReportInput): Promise<RpcResult<{ id: string; expires: number }>> { return reports.sendReport(this, input); }
+  async listReports(caller: Caller, before: number | null, limit: number): Promise<RpcResult<{ reports: reports.ReportRow[]; next: number | null }>> { return reports.listReports(this, caller, before, limit); }
+  async getReport(caller: Caller, id: string): Promise<RpcResult<reports.ReportRow>> { return reports.getReport(this, caller, id); }
+  async markReport(caller: Caller, id: string, handled: boolean): Promise<RpcResult<{ id: string; handled: boolean }>> { return reports.markReport(this, caller, id, handled); }
+  async deleteReport(caller: Caller, id: string): Promise<RpcResult<{ deleted: true }>> { return reports.deleteReport(this, caller, id); }
+  async exportReports(ownerAccountId: string, limit: number): Promise<reports.ReportRow[]> { return reports.exportReports(this, ownerAccountId, limit); }
 
   // ---------- housekeeping ----------
   override async alarm() { return housekeeping.alarm(this); }

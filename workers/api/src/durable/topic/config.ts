@@ -15,6 +15,7 @@ import type { TopicDO } from "../topic.ts";
 import type { WsAttachment } from "./model.ts";
 import * as money from "./money.ts";
 import * as rent from "./rent.ts";
+import { REPORT_TABLES } from "./reports.ts";
 import * as subscribe from "./subscribe.ts";
 
 export async function configure(tdo: TopicDO, meta: TopicMeta, accountTransports?: { allow: Transport[] | null; deny: Transport[] | null }): Promise<void> {
@@ -46,7 +47,7 @@ export async function destroy(tdo: TopicDO): Promise<void> {
   tdo.archiveObj = null;
   if (room) await searchStub(tdo.env, room.workspace).dropRoom(room.room).catch((e) => console.error("chat search drop", e));
   tdo.ctx.storage.transactionSync(() => {
-    for (const tbl of ["messages", "idem", "acks", "subs", "traces", "kv", "sent", "seen", ...CHAT_TABLES, ...SEARCH_TABLES]) {
+    for (const tbl of ["messages", "idem", "acks", "subs", "traces", "kv", "sent", "seen", ...REPORT_TABLES, ...CHAT_TABLES, ...SEARCH_TABLES]) {
       tdo.sql.exec(`DELETE FROM ${tbl}`);
     }
   });

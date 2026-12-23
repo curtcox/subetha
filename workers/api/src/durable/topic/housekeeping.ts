@@ -12,6 +12,7 @@ import * as config from "./config.ts";
 import * as deadletters from "./deadletters.ts";
 import * as money from "./money.ts";
 import * as rent from "./rent.ts";
+import { expireReports } from "./reports.ts";
 
 export async function alarm(tdo: TopicDO) {
   const now = Date.now();
@@ -28,6 +29,8 @@ export async function alarm(tdo: TopicDO) {
   let next = tdo.leases.length > 0 ? Math.min(now + ALARM_MS, rentDue) : rentDue;
   const expiry = tdo.sql.exec<{ t: number | null }>(`SELECT MIN(t) AS t FROM (SELECT MIN(expires) * 1000 AS t FROM messages
     UNION ALL SELECT MIN(expires) * 1000 FROM traces UNION ALL SELECT MIN(created) + 86400000 FROM idem)`).one().t;
+  const reportsDue = expireReports(tdo, now);
+  if (reportsDue !== null) next = Math.min(next, Math.max(now + ALARM_MS, reportsDue + 1000));
   if (expiry !== null) next = Math.min(next, Math.max(now + ALARM_MS, expiry + 1000));
   if (tdo.meta?.policy.chat) {
     const due = tdo.sql.exec<{ t: number | null }>("SELECT MIN(expires) AS t FROM chat_messages").one().t;

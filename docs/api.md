@@ -38,7 +38,7 @@ list a route that doesn't exist. Where to start in it, by area:
   [topics](subetha:op/putTopic), [endpoints](subetha:op/createEndpoint) (and
   [`as_me`](transports.md#posting-as-you-as_me) endpoints), [subscriptions](subetha:op/createSubscription),
   [push credentials](subetha:op/createPushCredential) (your own APNs/FCM keys).
-- **Delivery:** [traces](subetha:op/getTrace), [acks](subetha:op/ack) and
+- **Delivery:** [traces](subetha:op/getTrace), [problem reports](subetha:op/sendReport), [acks](subetha:op/ack) and
   [dead-letter replay](subetha:op/redeliver) ([Alerts](alerts.md#dead-letters)).
 - **Encryption and transforms:** [wrapped topic keys](subetha:op/putWrappedKeys),
   [transforms](subetha:op/putTransform) and [asking a topic](subetha:op/askTopic)
