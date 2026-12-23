@@ -124,6 +124,14 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     Owner's decision, 2026-12-23: one shared topic for all the public apps instead of one per app; reports are told apart by their app name.
   - [x] Print the whole problem report setting, days included, when a topic starts taking reports ^diag-setting who:claude needs:ts,tests done:2026-12-23
     reports init and rotate, and the console, print { topic, key, days } with the topic's real name, so an app that needs every part takes the line as it is. reports-reader.test.ts; e2e reports-console.spec.ts.
+  - [ ] Turn problem reports on from a DBA device or a connected MCP client ^diag-device-setup needs:ts,docs,tests who:claude
+    Checked 2026-12-23: PUT /v1/topics and the create_topic MCP tool take policy.reports from a topics or admin token, but a devicebasedauth.org device or connector gets 403 (not in DEVICE_POLICY_FIELDS), so subetha reports init --dba fails and a person has to use the console or a topics token.
+    Reports let strangers send at the owner's expense, so don't just add the field to topics:setup: a separate action the owner approves at DBA each time (require, never fail open, bound to body_sha256), as tokens:write does. Cover turning on, rotating keys and changing limits. Tests: refused without the approval, outside the grant and for another account; other policy fields kept. DBA's copy of the catalog must match.
+  - [ ] MCP tools to set problem reports up, with the key kept on the device ^diag-mcp-setup needs:ts,docs,tests who:claude
+    No MCP tool makes the key. Hosted create_topic takes any policy object without naming its fields, reports included, and with a token it replaces the whole policy: an update that leaves reports out turns them off (checked 2026-12-23).
+    Add reports_init and reports_rotate to the local reports server: make the key, save its file first, tell the relay, and answer only the public { topic, key, days } and the file's path, never the private key. Describe the policy fields in create_topic's schema, and say that it replaces the policy. Confirm with the person where the client can ask. A read-only agent must not get the new tools: offer them only when asked for at start.
+  - [ ] Set this relay's own report topic from a GitHub variable ^diag-relay-variable needs:ts,docs,tests who:claude
+    PROBLEM_REPORTS is read from the Worker's variables, but deploy-env.yml passes nothing, so setting it means a commit to wrangler.jsonc, which a fork would inherit. Take it from the environment's GitHub variable (settable through GitHub's API), check it before the deploy, and leave the button off when it is unset.
 - [ ] One account on every device: DBA alone, DBA + Google, DBA + GitHub ^multi-device
   Owner request 2026-12-22, after a phone's sign-in silently made a second, empty account. A person must be able to add a phone or computer to the account they have, by any of the three ways, and to bring accounts together when they ended up with several. Not done until every part below is.
   - [x] Let browser tests be one person on several devices ^md-test-people needs:ts,tests who:claude done:2026-12-22
@@ -328,6 +336,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
 - [ ] Live acceptance in production: Google/GitHub sign-in, Clerk ↔ DBA linking, a real Stripe top-up ^live-acceptance needs:ops who:curt
 - [ ] Give staging test money: register subetha with tally's preview and set TALLY_KEY and SAMPLES_TOKEN (infra/README.md, Staging money) ^staging-money who:curt needs:ops,secrets
   Staging already points at tally-preview.devicebasedauth.org; without TALLY_KEY it fails closed. Unblocks ^escalation-e2e-staging, nightly samples and load tests.
+- [ ] Stop telling people to run npx subetha: that npm name is somebody else's package ^npx-name needs:docs,tests who:claude
+  Checked 2026-12-23: npm's subetha is an unrelated package (0.0.2-alpha, last changed 2022), and @subetha/sdk isn't published, so npx subetha outside a project with our SDK downloads and may run a stranger's code. It is in docs/samples (chat, cli), samples/cli and the docs site. Install from a GitHub release by its checksum, or a checkout, as chat-bridge.md does; add a check that refuses npx subetha. Publishing @subetha/sdk to npm is the owner's decision.
 
 ## Open questions
 
