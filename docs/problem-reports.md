@@ -84,3 +84,11 @@ the line `subetha reports init` prints:
 ```
 
 Set `days` to the topic's `retention_days`, because people are told that number. Never point it at another relay's topic.
+
+The deploy workflow reads it from a variable of the GitHub environment (not a secret: the key is public), checks it, and
+stops before changing anything if it is wrong. Set it for `production` only, since each relay has topics of its own, then
+deploy again. Delete the variable to turn reports off:
+
+```bash
+gh variable set PROBLEM_REPORTS --env production
+```

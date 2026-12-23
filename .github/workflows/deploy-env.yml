@@ -5,6 +5,7 @@ name: Deploy environment
 #
 # Needs, per GitHub Environment (staging, production):
 #   secrets CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, and any Worker secrets to push.
+#   Optionally the variable PROBLEM_REPORTS (not a secret), where reports about this relay go.
 # If CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is unset, or REPLACE_WITH_* ids remain in
 # workers/api/wrangler.jsonc for the target environment, the job fails before deploying anything.
 
@@ -62,11 +63,22 @@ jobs:
           SITE_URL="$BASE_URL" APP_URL="$BASE_URL" pnpm --filter @subetha/site build
           pnpm --filter @subetha/chat build
 
+      # Optional, checked before anything changes: unset, nobody sees "Report a problem".
+      - name: Check where problem reports go
+        env:
+          PROBLEM_REPORTS: ${{ vars.PROBLEM_REPORTS }}
+        run: |
+          node --experimental-strip-types scripts/problem-reports-var.mjs > "$RUNNER_TEMP/problem-reports"
+          if [ -s "$RUNNER_TEMP/problem-reports" ]; then echo "reports go to $(jq -r .topic "$RUNNER_TEMP/problem-reports")"; else echo "off"; fi
+
       - name: Apply D1 migrations
         run: pnpm --filter @subetha/api exec wrangler d1 migrations apply DB --env "$TARGET" --remote
 
       - name: Deploy the Worker
-        run: pnpm --filter @subetha/api exec wrangler deploy --env "$TARGET"
+        run: |
+          vars=()
+          if [ -s "$RUNNER_TEMP/problem-reports" ]; then vars=(--var "PROBLEM_REPORTS:$(cat "$RUNNER_TEMP/problem-reports")"); fi
+          pnpm --filter @subetha/api exec wrangler deploy --env "$TARGET" "${vars[@]}"
 
       # After the first deploy, so the Worker exists; each secret change rolls out a new version.
       - name: Push Worker secrets that are set in this environment
