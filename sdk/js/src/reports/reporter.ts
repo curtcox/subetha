@@ -5,6 +5,16 @@ import { MAX_REPORT_BYTES, newReportId, REPORT_DEVICE_RE, sealingKeyId } from ".
 import { sealTo, type SealingPublicJwk } from "../protocol/sealed.ts";
 import { isPrivateName, pathOnly, REMOVED, scrub, scrubId, type ScrubRule } from "./scrub.ts";
 
+/** What the reporter uses of a page, if there is one: it also runs in Node and in Workers. */
+interface PageGlobals {
+  location?: { href: string; pathname: string };
+  navigator?: { userAgent?: string; language?: string; onLine?: boolean };
+  screen?: { width: number; height: number };
+  localStorage?: ReportStorage;
+}
+type ReportStorage = { getItem(name: string): string | null; setItem(name: string, value: string): void };
+const here = globalThis as unknown as PageGlobals;
+
 export interface ReporterOptions {
   /** The app's name, as its owner reads it. */
   app: string;
@@ -19,7 +29,7 @@ export interface ReporterOptions {
   /** What to call the current page; default its path. Never the query or fragment. */
   page?: () => string;
   /** Where the device's name for this topic is kept; default localStorage. */
-  storage?: Pick<Storage, "getItem" | "setItem"> | null;
+  storage?: ReportStorage | null;
   fetch?: typeof fetch;
   now?: () => number;
 }
@@ -112,13 +122,13 @@ export class Reporter {
   /** A request and how it ended. Only the path of its address is kept; never headers or bodies. */
   request(r: { method?: string; url: string; status?: number; code?: string | null; requestId?: string | null }): void {
     this.#keep(this.#requests, {
-      t: this.#time(), method: this.#text((r.method ?? "GET").toUpperCase(), 10), path: pathOnly(r.url, globalThis.location?.href, this.#o.remove).slice(0, 300),
+      t: this.#time(), method: this.#text((r.method ?? "GET").toUpperCase(), 10), path: pathOnly(r.url, here.location?.href, this.#o.remove).slice(0, 300),
       ...(r.status === undefined ? {} : { status: r.status }), ...(r.code ? { code: this.#text(r.code, 80) } : {}), ...this.#id(r.requestId),
     }, MOST.requests);
   }
 
   #client(): Report["client"] {
-    const n = globalThis.navigator as Navigator | undefined, s = globalThis.screen as Screen | undefined;
+    const n = here.navigator, s = here.screen;
     const out: Report["client"] = {};
     if (n?.userAgent) out.browser = n.userAgent.slice(0, 300);
     if (n?.language) out.language = n.language;
@@ -128,7 +138,7 @@ export class Reporter {
   }
 
   #page(): string | undefined {
-    const p = this.#o.page?.() ?? globalThis.location?.pathname;
+    const p = this.#o.page?.() ?? here.location?.pathname;
     return p === undefined ? undefined : pathOnly(p, undefined, this.#o.remove);
   }
 
@@ -154,7 +164,7 @@ export class Reporter {
   #deviceName(topic: string): string {
     const name = `subetha-reports:${topic}`;
     let store = this.#o.storage;
-    try { store ??= globalThis.localStorage ?? null; } catch { store = null; }
+    try { store ??= here.localStorage ?? null; } catch { store = null; }
     try {
       const saved = store?.getItem(name);
       if (saved && REPORT_DEVICE_RE.test(saved)) return saved;
@@ -183,7 +193,7 @@ export class Reporter {
       res = await (this.#o.fetch ?? fetch)(`${(this.#o.relay ?? DEFAULT_RELAY).replace(/\/+$/, "")}/v1/reports`, {
         method: "POST", body, headers: { "content-type": "application/json", ...(o.credential ? { authorization: `Bearer ${o.credential}` } : {}) },
         credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(20_000),
-      });
+      } as RequestInit);
     } catch {
       throw new ReportSendError("unreachable", "The report couldn't be sent. Check your connection, or copy or save it instead.");
     }

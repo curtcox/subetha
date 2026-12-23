@@ -9,7 +9,7 @@ test("every tab opens without an error, and the explorer sends a request", async
   await signIn(page, a.token);
 
   const tabs = await page.locator("#tabs button").evaluateAll((bs) => bs.map((b) => (b as HTMLElement).dataset.tab!));
-  expect(tabs).toHaveLength(9);
+  expect(tabs).toHaveLength(10);
   for (const tab of tabs) {
     await page.locator(`#tabs button[data-tab="${tab}"]`).click();
     await expect(page.locator(`[data-panel="${tab}"]`).first()).toBeVisible();

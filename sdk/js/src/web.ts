@@ -6,6 +6,7 @@ import { enrollmentProof, SubEtha } from "./client.ts";
 import { Outbox } from "./outbox.ts";
 import * as protocol from "./protocol/index.ts";
 import { intersectPolicies, planDelivery, planForEnvelope } from "./routing.ts";
+import { ReportReader } from "./reports/reader.ts";
 import { subscribeWebPush } from "./webpush.ts";
 
 const scriptOrigin = (() => {
@@ -179,4 +180,4 @@ if (typeof customElements !== "undefined") {
 
 export { SubEthaFeed, SubEthaSend };
 
-(globalThis as Record<string, unknown>).SubEtha = Object.assign(SubEtha, { protocol, subscribeWebPush, enrollmentProof, Outbox, planDelivery, planForEnvelope, intersectPolicies });
+(globalThis as Record<string, unknown>).SubEtha = Object.assign(SubEtha, { protocol, subscribeWebPush, enrollmentProof, ReportReader, Outbox, planDelivery, planForEnvelope, intersectPolicies });

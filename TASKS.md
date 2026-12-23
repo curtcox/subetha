@@ -112,8 +112,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     sdk/js/src/reports: Reporter, openReportDialog, offerReport, watchErrors, scrub; bundled as /sdk/vX.Y.Z/reports.js (15 KB) with its SRI in the manifest. 37 planted secrets, each through steps, errors, requests and the note; e2e reports.spec.ts sends across origins under a strict CSP.
   - [ ] "Report a problem" in the console, chat and CLI ^diag-subetha needs:ts,tests who:claude after:diag-client,diag-limits
     Includes sign-in, account choice and turning on notifications. After an error, offers to send.
-  - [/] Read reports as the owner or an agent ^diag-read needs:ts,docs,tests who:claude after:diag-topics
+  - [x] Read reports as the owner or an agent ^diag-read needs:ts,docs,tests who:claude after:diag-topics done:2026-12-23
     CLI, MCP and a console page: list by app, version and error, open one by its number, mark it handled. Reports are written by strangers: show them as data, and tell agents so in the tool's text.
+    subetha reports init/rotate/list/show/handled/delete; reports mcp, a local MCP server (the hosted one can't open sealed reports); console Reports tab. Shown as text only, with control characters removed in a terminal. reports-reader.test.ts, e2e reports-console.spec.ts.
   - [ ] Document reporting for people, app owners and self-hosters ^diag-docs needs:docs who:claude after:diag-subetha,diag-read
     What is sent, who can read it, how long it is kept and how to ask for its removal. A fork reports to its own owner's topic, never to ours.
   - [ ] Create the topics and give agents their read keys ^diag-owner-topics needs:ops who:curt after:diag-read

@@ -1,12 +1,13 @@
-// `subetha` CLI: pub | sub | tail | poll | cost | route | trace | ack | login | logout | whoami | lan | balance | prices | token | topics | endpoints | subscriptions | devices | dba | chat
+// `subetha` CLI: pub | sub | tail | poll | cost | route | trace | ack | login | logout | whoami | lan | balance | prices | token | topics | endpoints | subscriptions | devices | reports | dba | chat
 import { dbaCommand, endpointsCommand, subscriptionsCommand, tokenCommand, topicsCommand } from "./alert-cli.ts";
 import { chatCommand } from "./chat-cli.ts";
 import { SubEtha, SubEthaError, type PublishOptions } from "./client.ts";
+import { reportsCommand, type ReportsCliIo } from "./reports-cli.ts";
 import { GossipNode } from "./edge/gossip.ts";
 import type { LanHandle, LanOptions } from "./edge/lan-node.ts";
 import { base64urlDecode, base64urlEncode, deviceKeyFromSeed, generateDeviceKey, isTopic, signEnvelope, ulid, type Envelope, type Transport } from "./protocol/index.ts";
 
-interface Io {
+interface Io extends Pick<ReportsCliIo, "reportKeys" | "lines"> {
   out: (s: string) => void;
   err: (s: string) => void;
   env: Record<string, string | undefined>;
@@ -70,6 +71,7 @@ Usage:
   subetha subscriptions list | subscriptions add <topic> <endpoint_id> [--after-s N] [--min-priority N]
                                [--priority 4,5] [--tags a,b] [--tags-any a,b] [--paused]
                              | subscriptions update <id> [options] | subscriptions delete <id>
+  subetha reports …              problem reports people send your apps: init, list, show, handled, mcp
   subetha devices list | devices revoke <device_id>
   subetha dba status | dba link [--handle NAME] [--wait SECONDS] | dba unlink
   subetha token create --scopes publish:@me/* [--daily-cap USD] [--total-cap USD] [--expires-hours H|--expires-s S]
@@ -81,7 +83,7 @@ Usage:
 Global flags: --url URL, --dba, --dba-profile NAME (act as an enrolled devicebasedauth.org device).
 Environment: SUBETHA_TOKEN, SUBETHA_URL, SUBETHA_DBA, SUBETHA_DBA_PROFILE (override the saved login).`;
 
-const BOOL_FLAGS = new Set(["edit", "dba", "sealed", "retain", "json", "sign", "no-sign", "no-ack", "verify", "require-signature", "markdown", "help"]);
+const BOOL_FLAGS = new Set(["all", "undo", "edit", "dba", "sealed", "retain", "json", "sign", "no-sign", "no-ack", "verify", "require-signature", "markdown", "help"]);
 
 function parseArgs(argv: string[]) {
   const pos: string[] = [];
@@ -182,7 +184,7 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
   const explicitDba = !!flags.dba || !!dbaProfile || ["1", "true", "yes"].includes((io.env.SUBETHA_DBA ?? "").toLowerCase());
   const savedToken = io.env.SUBETHA_TOKEN ?? cfg.token;
   const token = explicitDba ? undefined : savedToken;
-  const dbaControlCmd = new Set(["topics", "endpoints", "endpoint", "subscriptions", "subscription", "subs", "token"]).has(cmd);
+  const dbaControlCmd = new Set(["topics", "endpoints", "endpoint", "subscriptions", "subscription", "subs", "token", "reports"]).has(cmd);
   const useDba = explicitDba || (!token && dbaControlCmd && !!io.dbaHeaders);
   if (useDba && !io.dbaHeaders) throw new Error("--dba needs the dba CLI (https://devicebasedauth.org)");
   const deviceKey = !useDba && !token && cfg.deviceSeed ? await deviceKeyFromSeed(base64urlDecode(cfg.deviceSeed)) : undefined;
@@ -360,6 +362,8 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
       case "subscription":
       case "subs":
         return await subscriptionsCommand(client, pos, flags, io);
+      case "reports":
+        return await reportsCommand(client, pos, flags, io);
       case "devices": {
         const sub = pos.shift();
         if (!sub || sub === "list") { io.out(JSON.stringify((await client.listDevices()).devices, null, 2)); return 0; }

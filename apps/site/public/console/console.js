@@ -12,6 +12,7 @@ import "./account.js";
 import "./billing.js";
 import "./explorer-panel.js";
 import "./publish.js";
+import "./reports.js";
 import "./tokens.js";
 import "./topic-policy.js";
 import "./topics.js";

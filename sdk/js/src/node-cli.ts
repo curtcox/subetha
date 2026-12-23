@@ -1,13 +1,16 @@
 // Node entry point for the CLI.
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir, hostname, tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { createInterface } from "node:readline";
 import { execFile, spawnSync } from "node:child_process";
 import { main, type Config } from "./cli.ts";
 import { startLan } from "./edge/lan-node.ts";
+import type { ReportKeys } from "./reports/reader.ts";
 
 const dir = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "subetha");
 const file = join(dir, "config.json");
+const reportKeyFile = (topic: string) => join(dir, "reports", `${topic.replace("/", "__")}.json`);
 
 // `subetha chat bridge …` serves HTTP and keeps its own state file: Node only (chat-bridge-cli.ts).
 const argv = process.argv.slice(2);
@@ -49,6 +52,20 @@ const code = await main(argv, {
   readConfig: async () => { try { return JSON.parse(await readFile(file, "utf8")) as Config; } catch { return {}; } },
   writeConfig: async (c) => { await mkdir(dir, { recursive: true }); await writeFile(file, JSON.stringify(c, null, 2), { mode: 0o600 }); },
   startLan,
+  reportKeys: {
+    path: reportKeyFile,
+    read: async (topic) => {
+      const text = await readFile(reportKeyFile(topic), "utf8").catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return null; throw e; });
+      return text === null ? null : (JSON.parse(text) as ReportKeys);
+    },
+    write: async (topic, keys) => {
+      const to = reportKeyFile(topic), tmp = `${to}.${process.pid}.tmp`;
+      await mkdir(dirname(to), { recursive: true, mode: 0o700 });
+      await writeFile(tmp, JSON.stringify(keys, null, 2), { mode: 0o600 });
+      await rename(tmp, to);
+    },
+  },
+  lines: () => createInterface({ input: process.stdin, crlfDelay: Infinity }),
 }, async () => {
   if (process.stdin.isTTY) return "triggered";
   let s = "";

@@ -1,5 +1,6 @@
 // What the console's modules find on window: the SDK from /sdk.js (sdk/js/src/web.ts), and Clerk,
 // which clerk.js loads. For type checking only (tsconfig.console.json).
+import type { ReportReader } from "../../sdk/js/src/reports/reader.ts";
 import type { SubEtha as Client, protocol as Protocol, subscribeWebPush as SubscribeWebPush } from "@subetha/sdk";
 
 /** Checks the names and arguments of SDK calls. The answers are the relay's JSON, left untyped.
@@ -11,6 +12,7 @@ declare global {
   const SubEtha: {
     new (options: ConstructorParameters<typeof Client>[0]): ConsoleClient;
     protocol: typeof Protocol;
+    ReportReader: typeof ReportReader;
     subscribeWebPush: typeof SubscribeWebPush;
   };
   interface Window { Clerk?: any; __internal_ClerkUICtor?: any; SubEthaEdge?: any }

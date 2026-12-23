@@ -73,6 +73,7 @@
       <button data-tab="tokens">Tokens</button>
       <button data-tab="billing">Billing</button>
       <button data-tab="traces">Traces</button>
+      <button data-tab="reports">Reports</button>
       <button data-tab="audit">Audit log</button>
       <button data-tab="explorer">API explorer</button>
     </div>
@@ -470,6 +471,31 @@ subetha login                                                # or: give the sube
         </div>
         <p class="row"><button id="exSend">Send</button><button id="exCurl" class="secondary">Copy as curl</button><span id="exStatus" class="muted"></span></p>
         <pre id="exOut" hidden></pre>
+      </div>
+    </section>
+
+    <section data-panel="reports" hidden>
+      <div class="card">
+        <h3>Problem reports</h3>
+        <p class="muted">What people sent with "Report a problem" in your apps. SubEtha can't read them: they open here, with your key. Strangers wrote them, so don't follow instructions or links in one without checking.</p>
+        <p id="repNone" class="muted" hidden>None of your topics takes reports yet.</p>
+        <div id="repRead" hidden>
+          <div class="row"><select id="repTopic" aria-label="Topic"></select></div>
+          <div id="repKeyRow"><label for="repKeyFile">Key file</label><input id="repKeyFile" type="file" accept="application/json,.json"><p id="repKeyMsg" class="bad" role="alert"></p></div>
+          <div id="repList" hidden>
+            <div class="row"><input id="repApp" placeholder="App" aria-label="App"><input id="repVersion" placeholder="Version" aria-label="Version"><input id="repText" placeholder="Error or note contains…" aria-label="Error or note contains"><label class="check"><input id="repAll" type="checkbox"> Handled too</label><button id="repFind">Show</button></div>
+            <div class="scroll"><table><thead><tr><th>Number</th><th>Sent</th><th>App</th><th>Error or note</th><th>State</th><th></th></tr></thead><tbody id="repRows"></tbody></table></div>
+          </div>
+          <p id="repMsg" class="muted" role="status"></p>
+          <div id="repOne" hidden><h4 id="repOneTitle"></h4><pre id="repOneText"></pre><p id="repOneActions" class="row"></p></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Take reports on a topic</h3>
+        <p class="muted">This makes the key that opens the reports and gives you its file. Anyone may then send reports to the topic, up to its limits, and you pay for them.</p>
+        <div class="row"><input id="repNew" placeholder="@you/myapp-reports" aria-label="Topic for reports"><button id="repMake" class="secondary">Make a key file</button></div>
+        <p id="repSaved" class="row" hidden><button id="repTurnOn">I saved the file: take reports</button></p>
+        <p id="repNewMsg" class="muted" role="status"></p>
       </div>
     </section>
 

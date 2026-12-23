@@ -19,6 +19,7 @@
 // (`subetha chat bridge serve`, and `… stdio`), and a Cloudflare Worker with one Durable Object per
 // bridge (workers/chat-bridge). This module uses only fetch-style Web APIs and WebCrypto, so it runs
 // on any of them; tests call handle() directly.
+import { serveMcpStdio, type McpStdio } from "../mcp/stdio.ts";
 import { SubEtha } from "../client.ts";
 import { base64urlDecode } from "../protocol/encoding.ts";
 import { deviceKeyFromSeed, type DeviceKey } from "../protocol/sign.ts";
@@ -329,31 +330,5 @@ export class ChatBridge {
 
 }
 
-/**
- * Serves a bridge as a local MCP server (stdio transport): newline-delimited JSON-RPC messages in,
- * one line per response out, nothing else on `write` (diagnostics belong on stderr). Requests run
- * concurrently and are answered as they finish. Resolves when the input ends and every answer is out.
- */
-export async function serveChatBridgeStdio(bridge: ChatBridge, io: { lines: AsyncIterable<string>; write(line: string): void | Promise<void> }): Promise<void> {
-  const pending = new Set<Promise<void>>();
-  for await (const raw of io.lines) {
-    const line = raw.trim();
-    if (!line) continue;
-    const p = (async () => {
-      let msg: unknown;
-      try { msg = JSON.parse(line); } catch {
-        await io.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }));
-        return;
-      }
-      let out: unknown;
-      try { out = await bridge.rpc(msg); } catch (e) {
-        const id = msg && typeof msg === "object" && !Array.isArray(msg) ? ((msg as { id?: unknown }).id ?? null) : null;
-        out = { jsonrpc: "2.0", id, error: { code: -32603, message: String((e as Error)?.message ?? e).slice(0, 200) } };
-      }
-      if (out) await io.write(JSON.stringify(out));
-    })();
-    pending.add(p);
-    void p.finally(() => pending.delete(p));
-  }
-  await Promise.all(pending);
-}
+/** Serves a bridge as a local MCP server (stdio transport). */
+export const serveChatBridgeStdio = (bridge: ChatBridge, io: McpStdio): Promise<void> => serveMcpStdio(bridge, io);
