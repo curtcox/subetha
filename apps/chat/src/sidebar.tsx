@@ -3,6 +3,7 @@ import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import type { ChatRoomUnread } from "@subetha/sdk/chat";
 import { DocLink } from "./privacy.tsx";
+import { ReportButton } from "./report.tsx";
 import { routePath } from "./route.ts";
 import { t } from "./strings.ts";
 import * as S from "./store.ts";
@@ -69,6 +70,7 @@ export function Sidebar() {
           )}
         </>
       )}
+      <ReportButton />
       <div class="me">
         <span title={S.me.value?.id}>{w ? `@${w.you.handle}` : S.me.value?.handle ? `@${S.me.value.handle}` : S.me.value?.id}</span>
         <button class="link" onClick={S.signOut}>{t("app.signOut")}</button>

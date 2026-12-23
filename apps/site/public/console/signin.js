@@ -1,5 +1,6 @@
 // Sign in with devicebasedauth.org.
 import { $, session, store } from "./dom.js";
+import { problem, step } from "./report.js";
 
 // The session is an admin API token that expires in 30 days. The state is kept in this tab, so a
 // link carrying someone else's code and state can't sign this browser in to their account.
@@ -9,6 +10,7 @@ export async function finishDbaSignin(hash) {
   const say = (t) => { $("dbaSigninMsg").textContent = t; };
   const expected = session(DBA_SIGNIN_STATE);
   session(DBA_SIGNIN_STATE, null);
+  step("came back from devicebasedauth.org", { approved: !hash.get("error"), this_tab: !!expected && expected === hash.get("state") });
   if (!expected || expected !== hash.get("state")) { say("That sign-in didn't start in this tab. Sign in again."); return; }
   const body = hash.get("error") ? { state: hash.get("state"), error: hash.get("error") } : { state: hash.get("state"), code: hash.get("code") };
   const r = await fetch("/v1/dba/signin/finish", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -29,6 +31,7 @@ export function askFirst(choice) {
   pending = choice;
   $("choiceWho").textContent = `You signed in with ${choice.who}. It doesn't open an account here yet.`;
   $("choiceMsg").textContent = "";
+  step("asked: new, or already has an account");
   show("choice");
 }
 function show(section) {
@@ -50,7 +53,7 @@ async function createFromTicket(ticket) {
 }
 $("choiceNew").onclick = async () => {
   $("choiceNew").disabled = true;
-  try { await pending.create(); } catch (e) { $("choiceMsg").textContent = `${e.message}. Reload to sign in again.`; }
+  try { await pending.create(); } catch (e) { $("choiceMsg").textContent = `${e.message}. Reload to sign in again.`; problem("could not create the account", e); }
   finally { $("choiceNew").disabled = false; }
 };
 $("choiceExisting").onclick = () => showExisting(pending.who, {
@@ -77,6 +80,7 @@ async function startDbaSignin({ other }) {
     location.assign(url.href);
   } catch (e) {
     say(e.message || "Could not start signing in. Please try again.");
+    problem("could not start signing in", e);
   } finally {
     for (const b of buttons) b.disabled = false;
   }

@@ -1,5 +1,5 @@
 // A topic's `reports` setting (REPORTS_PLAN.md): who sealed reports are for, and their limits.
-import { checkSealingKey, isSealingKeyShape, REPORT_DEFAULTS, type SealingPublicJwk } from "@subetha/sdk/protocol";
+import { checkSealingKey, isSealingKeyShape, isTopic, REPORT_DEFAULTS, type SealingPublicJwk } from "@subetha/sdk/protocol";
 import { ApiError } from "./errors.ts";
 import type { TopicPolicy } from "./model.ts";
 
@@ -39,6 +39,17 @@ export async function checkReportsPolicy(topic: string, policy: TopicPolicy): Pr
   for (const key of policy.reports.keys) {
     await checkSealingKey(key).catch(() => { throw new ApiError("bad_request", "invalid policy field: reports (a key is not on the P-256 curve)"); });
   }
+}
+
+/** Where this relay's own problems are reported (`PROBLEM_REPORTS`), or null: unset, or not usable. */
+export function ownReports(json: string | undefined): { topic: string; key: SealingPublicJwk; days: number } | null {
+  if (!json) return null;
+  try {
+    const { topic, key, days = REPORT_DEFAULTS.retention_days } = JSON.parse(json) as { topic: unknown; key: unknown; days?: unknown };
+    if (typeof topic === "string" && isTopic(topic) && isSealingKeyShape(key) && Number.isInteger(days)) return { topic, key: { kty: "EC", crv: "P-256", x: key.x, y: key.y }, days: days as number };
+  } catch { /* said below */ }
+  console.error("PROBLEM_REPORTS must be JSON: { topic, key, days? } with a public P-256 key; nobody can report a problem");
+  return null;
 }
 
 export const reportSettings = (p: ReportsPolicy): Required<ReportsPolicy> => ({ ...REPORT_DEFAULTS, ...p });

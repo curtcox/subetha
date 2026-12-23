@@ -54,7 +54,9 @@ describe("rate limits", () => {
   it("recognizes immutable versioned browser SDK paths", () => {
     expect(isImmutableSdkPath("/sdk/v0.1.0/sdk.js")).toBe(true);
     expect(isImmutableSdkPath("/sdk/v1.2.3-rc.1/edge.js")).toBe(true);
+    expect(isImmutableSdkPath("/sdk/v0.1.0/reports.js")).toBe(true);
     expect(isImmutableSdkPath("/sdk.js")).toBe(false);
+    expect(isImmutableSdkPath("/sdk/reports.js")).toBe(false);
     expect(isImmutableSdkPath("/sdk/manifest.json")).toBe(false);
     expect(isImmutableSdkPath("/sdk/v0.1.0/other.js")).toBe(false);
   });

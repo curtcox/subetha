@@ -17,6 +17,7 @@ written to match how the system actually works (see PLAN.md and the source code)
 | Messages and attachments | store-and-forward delivery | until the message expires (topic retention, default 12 hours, max 30 days); SubEtha Chat rooms with `history_archive` keep archived messages until deleted or the workspace is deleted |
 | Message traces (route, costs, delivery results, acks) | showing the topic owner what happened | until the message expires (or 1 hour after its last escalation step, if later) |
 | Audit log of account changes | security | while the account exists (nightly D1 backups in R2 are pruned after 35 days) |
+| Problem reports you choose to send with "Report a problem" (the app, its version, your last steps, errors and note, encrypted to the people who run that app) | fixing problems | 30 days, or as long as the app says when you send it (at most 90); sooner if its owner deletes it |
 | Request logs and metrics (IP address, user agent, timing) | abuse prevention, rate limiting, debugging | 30 days (Cloudflare Workers observability and Analytics Engine retention); D1 Time Travel keeps 30 days and nightly R2 backups keep 35 days |
 
 We don't sell personal data and don't use Content for advertising or model training.

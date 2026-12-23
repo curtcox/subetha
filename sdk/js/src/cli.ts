@@ -1,13 +1,16 @@
-// `subetha` CLI: pub | sub | tail | poll | cost | route | trace | ack | login | logout | whoami | lan | balance | prices | token | topics | endpoints | subscriptions | devices | reports | dba | chat
+// `subetha` CLI: pub | sub | tail | poll | cost | route | trace | ack | login | logout | whoami | lan | balance | prices | token | topics | endpoints | subscriptions | devices | report | reports | dba | chat
 import { dbaCommand, endpointsCommand, subscriptionsCommand, tokenCommand, topicsCommand } from "./alert-cli.ts";
 import { chatCommand } from "./chat-cli.ts";
 import { SubEtha, SubEthaError, type PublishOptions } from "./client.ts";
+import { isFault, offerProblem, sendProblem, type ProblemIo } from "./problem-cli.ts";
 import { reportsCommand, type ReportsCliIo } from "./reports-cli.ts";
+import { ownReporter, watchFetch } from "./reports/own.ts";
+import { SDK_VERSION } from "./version.ts";
 import { GossipNode } from "./edge/gossip.ts";
 import type { LanHandle, LanOptions } from "./edge/lan-node.ts";
 import { base64urlDecode, base64urlEncode, deviceKeyFromSeed, generateDeviceKey, isTopic, signEnvelope, ulid, type Envelope, type Transport } from "./protocol/index.ts";
 
-interface Io extends Pick<ReportsCliIo, "reportKeys" | "lines"> {
+interface Io extends Pick<ReportsCliIo, "reportKeys" | "lines">, Pick<ProblemIo, "ask" | "storage"> {
   out: (s: string) => void;
   err: (s: string) => void;
   env: Record<string, string | undefined>;
@@ -71,6 +74,8 @@ Usage:
   subetha subscriptions list | subscriptions add <topic> <endpoint_id> [--after-s N] [--min-priority N]
                                [--priority 4,5] [--tags a,b] [--tags-any a,b] [--paused]
                              | subscriptions update <id> [options] | subscriptions delete <id>
+  subetha report [what went wrong]
+                                 report a problem with SubEtha: shows you exactly what would be sent, then asks
   subetha reports …              problem reports people send your apps: init, list, show, handled, mcp
   subetha devices list | devices revoke <device_id>
   subetha dba status | dba link [--handle NAME] [--wait SECONDS] | dba unlink
@@ -83,6 +88,8 @@ Usage:
 Global flags: --url URL, --dba, --dba-profile NAME (act as an enrolled devicebasedauth.org device).
 Environment: SUBETHA_TOKEN, SUBETHA_URL, SUBETHA_DBA, SUBETHA_DBA_PROFILE (override the saved login).`;
 
+const DEFAULT_RELAY = "https://subetha.us";
+const COMMAND_WORDS = new Set("pub publish cost route trace ack poll sub subscribe tail lan login logout whoami topics endpoints endpoint subscriptions subscription subs devices reports balance prices token dba chat".split(" "));
 const BOOL_FLAGS = new Set(["all", "undo", "edit", "dba", "sealed", "retain", "json", "sign", "no-sign", "no-ack", "verify", "require-signature", "markdown", "help"]);
 
 function parseArgs(argv: string[]) {
@@ -189,9 +196,15 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
   if (useDba && !io.dbaHeaders) throw new Error("--dba needs the dba CLI (https://devicebasedauth.org)");
   const deviceKey = !useDba && !token && cfg.deviceSeed ? await deviceKeyFromSeed(base64urlDecode(cfg.deviceSeed)) : undefined;
   const dba = useDba ? { headers: (method: string, url: string) => io.dbaHeaders!(method, url, dbaProfile) } : undefined;
-  const client = new SubEtha({ baseUrl, token, deviceKey, signRequests: !!deviceKey, dba, fetch: io.fetch });
+  const reporter = ownReporter("SubEtha CLI", SDK_VERSION), relay = baseUrl ?? DEFAULT_RELAY;
+  // Which command and which flags, never what was given to them.
+  reporter.step(`subetha ${COMMAND_WORDS.has(cmd) ? cmd : "(unknown)"}`, { flags: Object.keys(flags).filter((k) => /^[a-z-]{1,24}$/.test(k)).join(" ") });
+  const plain: typeof fetch = io.fetch ?? ((input, init) => fetch(input, init)), watched = watchFetch(reporter, relay, plain);
+  const client = new SubEtha({ baseUrl, token, deviceKey, signRequests: !!deviceKey, dba, fetch: watched });
   try {
     switch (cmd) {
+      case "report":
+        return await sendProblem(reporter, relay, plain, io, pos.join(" "));
       case "pub":
       case "publish": {
         const topic = pos.shift();
@@ -407,6 +420,10 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
   } catch (e) {
     if (e instanceof SubEthaError) io.err(`error: ${e.code} (${e.status}): ${e.message}${dbaReason(e.body)}`);
     else io.err(`error: ${(e as Error).message}`);
+    if (isFault(e)) {
+      reporter.error(e);
+      await offerProblem(reporter, relay, plain, io);
+    }
     return 2;
   }
 }

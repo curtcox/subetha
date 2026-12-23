@@ -1,0 +1,85 @@
+# Problem reports
+
+Any app can let a person tell its owner that something went wrong, signed in or not. Nothing is sent
+until the person has seen exactly what would be sent and pressed **Send report**. The design is in
+[REPORTS_PLAN.md](https://github.com/curtcox/subetha/blob/main/REPORTS_PLAN.md).
+
+## For the person sending one
+
+**What is sent.** The app's name and version, the page you were on (without anything after `?` or `#`), your
+browser and language, screen size, the last steps you took, the errors and failed requests the app saw, and
+what you write yourself. The app removes passwords, keys, sign-in codes, email addresses and phone numbers
+first. It can't know that ordinary words are private, so read the text before you send it.
+
+**Who can read it.** Only the app's owner, and the people and agents the owner gave a key to. It is encrypted
+on your device. SubEtha carries it but can't open it, and doesn't show anyone that you sent one. SubEtha
+does see when a report was sent, its size, which app's topic it is for, and your network address, which it keeps
+only as a keyed hash, for less than two days, to stop floods.
+
+**How long it is kept.** 30 days, unless the app says otherwise when you send it, and never more than 90.
+
+**How to have it removed.** Every report has a number, such as `R-7K2M9QX4TB1C`. Give it to the app's owner and
+ask them to delete it. SubEtha can't tell whose a report is, so it can't find yours for you.
+
+**How many you can send.** 5 an hour and 20 a day from one device, for each app, free of charge. After that, or
+without a connection, the app offers to copy or save the report so you can send it another way.
+
+## For an app's owner
+
+Use a topic of your own for each app. **A fork must use its own owner's topic**, or its people's reports go to
+somebody else; an app with no topic in its configuration shows no button.
+
+1. Turn reports on. This makes the key that opens them and keeps it on your device:
+
+   ```bash
+   subetha reports init @you/myapp-reports
+   ```
+
+   Or use **Reports → Take reports on a topic** in the [console](https://subetha.us/console/), which gives you the
+   key as a file. Keep a copy of the key file somewhere safe. Without it nobody can read the reports, SubEtha included.
+
+2. Put the topic and the public key it prints in the app's configuration, and add the client. Copy
+   `reports.js` from the [SDK's release](sdks.md) into your own site, so that it loads nothing from elsewhere:
+
+   ```js
+   import { Reporter, openReportDialog, watchErrors } from "./reports.js";
+
+   const reporter = new Reporter({ app: "My app", version: "1.4.0", topic: "@you/myapp-reports", key: { kty: "EC", crv: "P-256", x: "…", y: "…" } });
+   watchErrors(reporter);                       // offers a report after an uncaught error
+   reporter.step("opened a file", { kind: "csv" });
+   if (reporter.enabled) button.onclick = () => openReportDialog(reporter);
+   ```
+
+   A site with a Content Security Policy needs `connect-src https://subetha.us`. Record what was done,
+   never what was typed. Say in your app's privacy notes what a report holds and who reads it.
+
+3. Read them in the console's **Reports** tab, or with `subetha reports list` and `subetha reports show`.
+
+You pay for each report taken and for the days it is kept ([pricing](pricing.md)), at most $0.02 a day for a topic unless
+you change `daily_cap_micros`. The other limits are in the topic's `reports` policy ([tokens and policies](tokens.md)).
+
+### Letting an agent read them
+
+Give it a token that can only subscribe to that topic, and the key file's contents:
+
+```bash
+subetha token create --scopes subscribe:@you/myapp-reports --name "report reader"
+```
+
+It runs `subetha reports mcp @you/myapp-reports` as a local MCP server, with `SUBETHA_TOKEN` and `SUBETHA_REPORTS_KEY`
+set. It can list, read and mark reports, but not delete them. **Strangers write reports.** The tools tell the
+agent to treat them as data; still, don't give an agent that reads them more access than that work needs.
+
+To take the access back, revoke the token, then run `subetha reports rotate` and ship the new public key.
+
+## For the operator of a relay
+
+The console, chat and `subetha report` send reports about SubEtha itself to the relay's own operator. A new
+relay takes none. To take them, turn reports on for a topic of yours **on that relay** and set `PROBLEM_REPORTS` to
+the line `subetha reports init` prints:
+
+```json
+{ "topic": "@you/subetha-reports", "key": { "kty": "EC", "crv": "P-256", "x": "…", "y": "…" }, "days": 30 }
+```
+
+Set `days` to the topic's `retention_days`, because people are told that number. Never point it at another relay's topic.

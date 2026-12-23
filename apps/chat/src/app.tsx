@@ -12,6 +12,7 @@ import { IntegrationsPanel } from "./integrations-panel.tsx";
 import { PolicyPanel } from "./policy-panel.tsx";
 import { LaterPanel, RemindersPanel } from "./reminders-panel.tsx";
 import { FilesPanel, RoomPane } from "./room.tsx";
+import { ReportButton } from "./report.tsx";
 import { SearchPanel } from "./search-panel.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { ThreadPane } from "./thread.tsx";
@@ -59,6 +60,7 @@ function SignIn() {
           </div>
         </form>
         <p class="muted small">Signed in to the console with Google or GitHub? Create a token under Tokens there (scopes <code>publish</code> and <code>subscribe</code>) and paste it here.</p>
+        <ReportButton />
       </div>
     </div>
   );

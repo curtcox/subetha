@@ -42,6 +42,7 @@ instance, a separate Firebase project) for staging.
 | `BACKUP_RETENTION_DAYS` | integer (default `35`) | Days to retain nightly D1 backups in `BACKUPS`. |
 | `DBA_ISSUER` | default `https://devicebasedauth.org` | The devicebasedauth.org issuer whose credentials and sign-ins are accepted (`dba.ts`). The e2e tests point it at `e2e/mock-dba.mjs`. `DBA_JWKS` (inline JWKS) is honored only when `ENVIRONMENT=local` (tests); `DBA_STATUS_TTL` caps status-list caching in seconds (default 300). |
 | `DEV_BOOTSTRAP_SECRET` | `local-dev-only` | **Local only.** Enables `POST /v1/dev/bootstrap` when `ENVIRONMENT=local`. Never set it for staging or production. |
+| `PROBLEM_REPORTS` | JSON `{"topic":"@you/reports","key":{…},"days":30}` | Where people report problems with this relay ([how to set it up](../docs/problem-reports.md#for-the-operator-of-a-relay)). The key is public. Unset, nobody sees a button. Use your own topic, never another relay's. |
 | `CLERK_SIGNUP_MODE` | `public`, `restricted`, `waitlist` | Optional console display hint. Production is `restricted`; admission is enforced by Clerk's Invite-only access mode, not by this variable. DBA sign-in is independent. |
 
 ## Secrets

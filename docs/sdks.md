@@ -93,7 +93,7 @@ with `subetha dba link --dba --handle NAME`), and `token create --sealed` (which
 sends `seal_to`, waits through `gate_pending` while the owner approves at DBA, unseals, and writes
 only the secret to stdout so it pipes cleanly into a secret store). `subetha pub --file PATH`
 uploads an attachment, and `subetha trace` / `subetha ack` inspect or acknowledge messages.
-`subetha reports init @you/myapp-reports` takes [problem reports](api.md) on a topic and keeps the key
+`subetha reports init @you/myapp-reports` takes [problem reports](problem-reports.md) on a topic and keeps the key
 that opens them on this device; `reports list`, `show`, `handled` and `delete` work through them, and
 `reports mcp` is a local MCP server that lets an agent read them.
 `subetha chat …` runs [SubEtha Chat](chat.md) workspaces (`subetha chat help`), and `ChatClient`

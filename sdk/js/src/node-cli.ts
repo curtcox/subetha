@@ -1,5 +1,6 @@
 // Node entry point for the CLI.
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, hostname, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -10,6 +11,7 @@ import type { ReportKeys } from "./reports/reader.ts";
 
 const dir = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "subetha");
 const file = join(dir, "config.json");
+const senderFile = join(dir, "report-sender");
 const reportKeyFile = (topic: string) => join(dir, "reports", `${topic.replace("/", "__")}.json`);
 
 // `subetha chat bridge …` serves HTTP and keeps its own state file: Node only (chat-bridge-cli.ts).
@@ -64,6 +66,17 @@ const code = await main(argv, {
       await writeFile(tmp, JSON.stringify(keys, null, 2), { mode: 0o600 });
       await rename(tmp, to);
     },
+  },
+  ...(process.stdin.isTTY && process.stderr.isTTY ? {
+    ask: (question: string) => new Promise<string>((resolve) => {
+      const rl = createInterface({ input: process.stdin, output: process.stderr });
+      rl.on("close", () => resolve("")); // Ctrl-D is no answer, so nothing is sent
+      rl.question(question, (answer) => { resolve(answer); rl.close(); });
+    }),
+  } : {}),
+  storage: {
+    getItem: () => { try { return readFileSync(senderFile, "utf8").trim(); } catch { return null; } },
+    setItem: (_name, value) => { mkdirSync(dir, { recursive: true }); writeFileSync(senderFile, value, { mode: 0o600 }); },
   },
   lines: () => createInterface({ input: process.stdin, crlfDelay: Infinity }),
 }, async () => {

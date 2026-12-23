@@ -3,6 +3,7 @@
 import { useState } from "preact/hooks";
 import { encodeQr, qrSvg } from "@subetha/sdk/edge";
 import type { ChatInvite, ChatRole } from "@subetha/sdk/chat";
+import { ReportButton } from "./report.tsx";
 import * as S from "./store.ts";
 
 const MAX_CREDIT = 25;
@@ -162,6 +163,7 @@ export function JoinPage() {
           <h1>Invite link not valid</h1>
           <p id="inviteDead">{inv.dead}</p>
           <p><a href="/chat/">Open SubEtha Chat</a></p>
+          <ReportButton />
         </div>
       </div>
     );
@@ -187,6 +189,7 @@ export function JoinPage() {
           <p class="muted">This link works with curl and HTTP clients too: GET it for instructions (or JSON with <code>Accept: application/json</code>), POST to it to join.</p>
           <pre>{`curl ${p.url}\ncurl -X POST ${p.url} -d handle=YOUR-HANDLE`}</pre>
         </details>
+        <ReportButton />
       </div>
     </div>
   );

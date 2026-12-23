@@ -1,5 +1,6 @@
 // The console is an ordinary SDK client (PLAN §11). This is its entry point: it signs in, shows the
 // account, and follows deep links. Each tab and panel is a module that wires its own controls.
+import { problem } from "./report.js";
 import { loadClerk, signOutOfClerk } from "./clerk.js";
 import { finishDbaLink } from "./devices.js";
 import { $, load, session, store } from "./dom.js";
@@ -122,6 +123,7 @@ $("createBtn").onclick = async () => {
     await refresh();
   } catch (e) {
     $("createMsg").textContent = e.message;
+    problem("could not set the handle", e);
   } finally {
     $("createBtn").disabled = false;
   }

@@ -8,6 +8,7 @@ export const EN = {
   "app.skipToConversation": "Skip to the conversation",
   "app.signOut": "Sign out",
   "app.close": "Close",
+  "app.reportProblem": "Report a problem",
 
   "signin.tagline": "Channels, threads and DMs on the SubEtha relay.",
   "signin.consoleButton": "Sign in with the console",

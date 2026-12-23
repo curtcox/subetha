@@ -1,6 +1,7 @@
 // The live inbox, and Web Push for this browser.
 import { $, all, errorText, listOf } from "./dom.js";
 import { esc } from "./html.js";
+import { problem, step } from "./report.js";
 import { state } from "./state.js";
 import { openTrace, redeliverWith, rememberRecentMessage } from "./traces.js";
 import { notifyThisBrowser, unsupported } from "./web-push.js";
@@ -106,9 +107,9 @@ const noPush = unsupported();
 $("pushBtn").hidden = !!noPush;
 if (noPush) $("pushMsg").textContent = noPush;
 $("pushBtn").onclick = async () => {
-  const say = (t) => { $("pushMsg").textContent = t; };
+  const say = (t) => { $("pushMsg").textContent = t; step("notifications", { said: t.startsWith("This browser will") ? "on" : t, permission: globalThis.Notification?.permission }); };
   $("pushBtn").disabled = true;
   try { await notifyThisBrowser({ topics: listOf($("subTopic").value), client: state.client, subscribeWebPush: SubEtha.subscribeWebPush, say }); }
-  catch (e) { say(errorText(e)); }
+  catch (e) { say(errorText(e)); problem("notifications failed", e); }
   finally { $("pushBtn").disabled = false; }
 };

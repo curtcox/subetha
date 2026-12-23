@@ -2,6 +2,7 @@
 // and whether paid escalation lets phone endpoints get chat notifications.
 import { useEffect, useState } from "preact/hooks";
 import type { ChatMechanismView } from "@subetha/sdk/chat";
+import { step } from "./report.tsx";
 import * as S from "./store.ts";
 
 const DELAYS: [number, string][] = [[0, "right away"], [60, "after 1 minute unread"], [300, "after 5 minutes unread"], [900, "after 15 minutes unread"], [3600, "after 1 hour unread"]];
@@ -36,6 +37,7 @@ export function NotificationsPanel() {
       } else {
         const res = await S.enableBrowserPush();
         setPushStatus(res.message);
+        step("notifications", { on: res.ok, said: res.message, permission: globalThis.Notification?.permission ?? "none" });
         if (res.ok) void reload();
       }
     } finally {

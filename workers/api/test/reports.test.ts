@@ -4,6 +4,7 @@ import { base64urlEncode, generateSealingKey, isSealedReport, MAX_REPORT_BYTES, 
 import { describe, expect, it } from "vitest";
 import { accountStub } from "../src/durable/account.ts";
 import { topicStub } from "../src/durable/topic.ts";
+import { ownReports } from "../src/report-policy.ts";
 import { addressBlock } from "../src/report-routes.ts";
 import type { Env } from "../src/types.ts";
 import { dbaDevice, dbaFetch, linkDba } from "./dba.ts";
@@ -287,5 +288,18 @@ describe("limits", () => {
     expect(addressBlock("2001:DB8:1:2ab::1")).toBe(addressBlock("2001:db8:1:2ff:1:2:3:4"));
     expect(addressBlock("2001:db8::1")).toBe("2001:db8:0:0/56");
     expect(addressBlock(undefined)).toBe("unknown");
+  });
+});
+
+describe("reporting problems with the relay itself", () => {
+  const key = { kty: "EC", crv: "P-256", x: "A".repeat(43), y: "B".repeat(43) };
+  it("names the operator's topic only when it is set and usable, and never a private key", () => {
+    expect(ownReports(undefined)).toBeNull();
+    expect(ownReports(JSON.stringify({ topic: "@op/reports", key }))).toEqual({ topic: "@op/reports", key, days: 30 });
+    expect(ownReports(JSON.stringify({ topic: "@op/reports", key: { ...key, d: "C".repeat(43) } }))).toBeNull();
+    for (const bad of ["{", "{}", JSON.stringify({ topic: "not a topic", key }), JSON.stringify({ topic: "@op/reports", key: { kty: "RSA" } }), JSON.stringify({ topic: "@op/reports", key, days: "x" })]) expect(ownReports(bad), bad).toBeNull();
+  });
+  it("is in /v1/config, off by default", async () => {
+    expect(await (await SELF.fetch(`${BASE}/v1/config`)).json()).toMatchObject({ reports: null });
   });
 });

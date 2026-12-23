@@ -39,4 +39,6 @@ writeFileSync("dist/sdk-manifest.json", manifestJson);
 // Keep legacy unversioned paths for backward compatibility; docs and console recommend /sdk/vX.Y.Z/sdk.js with SRI.
 copyFileSync("dist/sdk.js", `${pubDir}/sdk.js`);
 copyFileSync("dist/edge.js", `${pubDir}/edge.js`);
+// The console's own copy: it is deployed with the relay, so it needs no version.
+copyFileSync("dist/reports.js", `${pubDir}/sdk/reports.js`);
 console.log(`built dist/{index,protocol,edge-lib,chat,chat-bridge,mcp,reports,edge-lan-node,cli,sdk,edge}.js + dist/types/ + /sdk/v${version}/{sdk,edge,reports}.js (${manifest.versions[version].sdk.integrity})`);

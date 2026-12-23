@@ -28,6 +28,7 @@ export const NAV = [
   ["devices", "Devices"],
   ["static-web-apps", "Static web apps"],
   ["alerts", "Alerts & acknowledgements"],
+  ["problem-reports", "Problem reports"],
   ["chat", "SubEtha Chat"],
   ["chat-operations", "Running SubEtha Chat"],
   ["multi-agent-workspaces", "Humans and agents together"],

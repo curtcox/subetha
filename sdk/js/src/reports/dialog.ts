@@ -133,8 +133,8 @@ export function offerReport(reporter: Reporter, o: DialogOptions = {}): void {
 }
 
 /** Records the page's uncaught errors, and offers a report after each. Returns how to stop. */
-export function watchErrors(reporter: Reporter, o: DialogOptions & { offer?: boolean } = {}): () => void {
-  const seen = (e: unknown) => { reporter.error(e); if (o.offer !== false && document.body) offerReport(reporter, o); };
+export function watchErrors(reporter: Reporter, o: DialogOptions & { offer?: boolean | (() => void) } = {}): () => void {
+  const seen = (e: unknown) => { reporter.error(e); if (typeof o.offer === "function") o.offer(); else if (o.offer !== false && document.body) offerReport(reporter, o); };
   // Another site's script, or an extension's, reports only "Script error." with nothing to act on.
   const onError = (e: ErrorEvent) => { if (e.error || e.filename) seen(e.error ?? e.message); };
   const onRejection = (e: PromiseRejectionEvent) => { if ((e.reason as { name?: string } | null)?.name !== "AbortError") seen(e.reason); };

@@ -1,9 +1,12 @@
 // SubEtha Chat entry point: renders the app and routes clicks on /chat/ links in place.
 import { render } from "preact";
 import { App } from "./app.tsx";
+import { startReports } from "./report.tsx";
 import { internalRoute } from "./route.ts";
-import { navigate, start } from "./store.ts";
+import { me, navigate, panel, route, start } from "./store.ts";
 import "./styles.css";
+
+startReports(() => (route.value.view !== "join" && !me.value ? "signin" : panel.value ?? route.value.view));
 
 document.addEventListener("click", (e) => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

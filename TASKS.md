@@ -110,13 +110,15 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [x] The client: record, remove secrets, preview, send ^diag-client needs:ts,tests who:claude after:diag-topics done:2026-12-23
     In the SDK, usable with no account and before sign-in, since sign-in is what often fails. Keeps the last steps in memory on the device only. Removes tokens, keys, codes in addresses, message contents and account secrets; a test plants each kind and checks that none gets out. Shows the exact text, takes a note, gives a report number to quote. If SubEtha can't be reached, offers to copy or save the report.
     sdk/js/src/reports: Reporter, openReportDialog, offerReport, watchErrors, scrub; bundled as /sdk/vX.Y.Z/reports.js (15 KB) with its SRI in the manifest. 37 planted secrets, each through steps, errors, requests and the note; e2e reports.spec.ts sends across origins under a strict CSP.
-  - [/] "Report a problem" in the console, chat and CLI ^diag-subetha needs:ts,tests who:claude after:diag-client,diag-limits
+  - [x] "Report a problem" in the console, chat and CLI ^diag-subetha needs:ts,tests who:claude after:diag-client,diag-limits done:2026-12-23
     Includes sign-in, account choice and turning on notifications. After an error, offers to send.
+    Console, chat (sign-in and join pages too) and 'subetha report', all through reports/own.ts; the operator's topic comes from PROBLEM_REPORTS via /v1/config, unset in production until ^diag-owner-topics. Offers after a page error, a 5xx or a refused sign-in. reports-own.test.ts, e2e problem-reports.spec.ts.
   - [x] Read reports as the owner or an agent ^diag-read needs:ts,docs,tests who:claude after:diag-topics done:2026-12-23
     CLI, MCP and a console page: list by app, version and error, open one by its number, mark it handled. Reports are written by strangers: show them as data, and tell agents so in the tool's text.
     subetha reports init/rotate/list/show/handled/delete; reports mcp, a local MCP server (the hosted one can't open sealed reports); console Reports tab. Shown as text only, with control characters removed in a terminal. reports-reader.test.ts, e2e reports-console.spec.ts.
-  - [ ] Document reporting for people, app owners and self-hosters ^diag-docs needs:docs who:claude after:diag-subetha,diag-read
+  - [x] Document reporting for people, app owners and self-hosters ^diag-docs needs:docs who:claude after:diag-subetha,diag-read done:2026-12-23
     What is sent, who can read it, how long it is kept and how to ask for its removal. A fork reports to its own owner's topic, never to ours.
+    docs/problem-reports.md: what is sent, who reads it, how long, removal, forks, agents and relay operators; privacy draft has a row for it.
   - [ ] Create the topics and give agents their read keys ^diag-owner-topics needs:ops who:curt after:diag-read
     One per app, with a daily spending cap; keep a way to read them that doesn't depend on one device.
 - [ ] One account on every device: DBA alone, DBA + Google, DBA + GitHub ^multi-device

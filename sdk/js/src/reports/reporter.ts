@@ -72,7 +72,7 @@ const MAX_NOTE = 4000, MAX_TEXT = 1000, MAX_STACK = 4000;
 const DEFAULT_RELAY = "https://subetha.us";
 
 export class Reporter {
-  readonly #o: ReporterOptions;
+  #o: ReporterOptions;
   readonly #steps: ReportStep[] = [];
   readonly #errors: ReportError[] = [];
   readonly #requests: ReportRequest[] = [];
@@ -87,6 +87,9 @@ export class Reporter {
   /** Has this copy of the app somewhere to send reports? */
   get enabled(): boolean { return !!(this.#o.topic && this.#o.key); }
   get app(): string { return this.#o.app; }
+  get version(): string { return this.#o.version ?? "unknown"; }
+  /** Sets options learned later, such as the topic; what was recorded before is kept. */
+  configure(o: Partial<ReporterOptions>): void { this.#o = { ...this.#o, ...o }; }
 
   #time() { return new Date(this.#o.now?.() ?? Date.now()).toISOString(); }
   #text(s: unknown, max = MAX_TEXT): string {

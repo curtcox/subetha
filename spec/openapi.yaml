@@ -434,6 +434,16 @@ paths:
                       online_decisions:
                         type: boolean
                         description: Whether this relay can ask devicebasedauth.org for an online decision. When false, actions that need one (creating a token from a device, routing to a new destination, linking from a terminal) answer `403` with `code` `online_required` until its operator sets `DBA_API_KEY`.
+                  version:
+                    type: [string, "null"]
+                    description: Which deployment of the relay this is, for problem reports.
+                  reports:
+                    type: [object, "null"]
+                    description: Where to report a problem with this relay or its console, chat and CLI. Null when its operator takes none.
+                    properties:
+                      topic: { type: string }
+                      key: { type: object, description: The public P-256 JWK that reports are sealed to. }
+                      days: { type: integer, description: How long a report is kept. }
 
   # ------------------------------------------------------------------ account
   /v1/whoami:

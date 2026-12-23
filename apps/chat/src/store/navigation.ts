@@ -1,5 +1,6 @@
 // Navigation: applying a route, and which side panel is open.
 import { batch } from "@preact/signals";
+import { step } from "../report.tsx";
 import { parseRoute, routePath, sameRoom, type Route } from "../route.ts";
 import { closeInbox, loadLater, loadReminders } from "./attention.ts";
 import { loadRoomVerification, roomVerification } from "./e2ee.ts";
@@ -27,6 +28,7 @@ let panelOpens = 0;
 export async function applyRoute(r: Route, force = false, keepPanel = false) {
   const seq = ++routeSeq;
   const opens = panelOpens;
+  step("opened a page", { page: r.view });
   route.value = r;
   highlight.value = r.view === "room" ? (r.reply ?? r.id ?? null) : null;
   if (r.view === "join") {
@@ -79,6 +81,7 @@ export function openPanel(p: Panel) {
   // Another panel (or none) in place of the search: the page's address stops naming the search.
   if (p !== "search" && panel.value === "search") setSearchUrl(null, false);
   panelOpens++;
+  step("opened a panel", { panel: p ?? "none" });
   panel.value = p;
   if (p === "reminders") void loadReminders();
   if (p === "later") void loadLater();

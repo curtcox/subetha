@@ -66,6 +66,10 @@ export interface Env {
   ANALYTICS?: AnalyticsEngineDataset;
   // External sign-in provider (default: "clerk"; signin-provider.ts)
   SIGNIN_PROVIDER?: string;
+  /** Which deployment this is, for problem reports. */
+  CF_VERSION_METADATA?: { id: string; tag?: string };
+  /** Where people report problems with this relay (REPORTS_PLAN.md): JSON `{ topic, key, days? }`. Unset: no button. */
+  PROBLEM_REPORTS?: string;
   // Clerk
   CLERK_ISSUER?: string;
   CLERK_PUBLISHABLE_KEY?: string;

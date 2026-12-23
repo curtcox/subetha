@@ -50,6 +50,7 @@ import { registerAccountRoutes } from "./account-routes.ts";
 import { registerBillingRoutes } from "./billing-routes.ts";
 import { registerTokenRoutes } from "./token-routes.ts";
 import { registerTopicRoutes } from "./topic-routes.ts";
+import { ownReports } from "./report-policy.ts";
 import { registerReportRoutes } from "./report-routes.ts";
 import { doPublish, registerPublishRoutes } from "./publish-routes.ts";
 
@@ -230,6 +231,7 @@ app.get("/v1/config", (c) => {
     environment: c.env.ENVIRONMENT, clerk_publishable_key: c.env.CLERK_PUBLISHABLE_KEY ?? null, clerk_signup_mode: c.env.CLERK_SIGNUP_MODE ?? null, vapid_public_key: c.env.VAPID_PUBLIC_KEY ?? null,
     telephony: { sms: twilio && !!c.env.TWILIO_FROM, voice: twilio && !!c.env.TWILIO_FROM, whatsapp: twilio && !!c.env.TWILIO_WHATSAPP_FROM, guarded_voice: isGuardedVoiceEnabled(c.env) },
     devicebasedauth: { online_decisions: onlineDecisionsEnabled(c.env) },
+    version: c.env.CF_VERSION_METADATA?.id.slice(0, 8) || null, reports: ownReports(c.env.PROBLEM_REPORTS),
   });
 });
 

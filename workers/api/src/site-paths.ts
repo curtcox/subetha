@@ -8,8 +8,8 @@ export function isChatPage(path: string): boolean {
   return path === "/chat" || (path.startsWith("/chat/") && !path.startsWith("/chat/assets/") && !/\.[A-Za-z0-9]+$/.test(path));
 }
 
-/** Immutable versioned browser SDK bundle path (`/sdk/vX.Y.Z/sdk.js` or `edge.js`; PRINCIPLES.md §8.3.2). */
-export const isImmutableSdkPath = (path: string) => /^\/sdk\/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?\/(?:sdk|edge)\.js$/.test(path);
+/** Immutable versioned browser SDK bundle path (`/sdk/vX.Y.Z/sdk.js`, `edge.js` or `reports.js`; PRINCIPLES.md §8.3.2). */
+export const isImmutableSdkPath = (path: string) => /^\/sdk\/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?\/(?:sdk|edge|reports)\.js$/.test(path);
 
 /**
  * The docs manifest and search index (`/docs/manifest*.json`, `/docs/search-index*.json`), which
