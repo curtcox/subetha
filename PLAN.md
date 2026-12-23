@@ -187,6 +187,7 @@ task per area (`^core`, `^push`, `^mcp`, `^chat`, `^routing` …), with a part p
 - [MCP_PLAN.md](MCP_PLAN.md): what's left for the hosted MCP server and the chat bridge.
 - [CHAT_PLAN.md](CHAT_PLAN.md): SubEtha Chat's design, decisions and remaining work.
 - [ROUTING_PLAN.md](ROUTING_PLAN.md): any-of tag filters, dead-letter topics and topic forwarding.
+- [REPORTS_PLAN.md](REPORTS_PLAN.md): problem reports from any app, sealed to the topic's owner.
 - [NAMES_PLAN.md](NAMES_PLAN.md): global topic names, bought from subetha.us and resold.
 - [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md): encrypted-room bridges for every MCP
   client, with no operator able to read encrypted rooms.
