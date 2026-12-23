@@ -88,6 +88,24 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] FCM and APNs keys, sample-app registration, SDK helpers (PUSH_PLAN.md steps 3–5) ^push-native after:push-accounts
   - [x] Push key-rotation runbook in infra/secrets.md (PUSH_PLAN.md step 5) ^push-rotation-runbook who:claude done:2026-12-14
     Added Push key rotation runbook to infra/secrets.md (zero-downtime APNs .p8 and FCM service-account rotation, APNS_RELAY_SECRET, trace diagnostics for revoked keys, and never-rotate VAPID warning) and updated PUSH_PLAN.md step 5. Verified: apps/site tests (35/35), tl check --strict.
+- [ ] Diagnostic channels: send a problem report from any app through SubEtha ^diagnostics
+  Owner decisions 2026-12-22. An app sends a log only when the person agrees: they press "Report a problem", or accept the offer made after an error. They see exactly what will be sent first. Tokens, keys and message contents are always removed. Reports are encrypted on the sender's device; only the topic's owner, and agents the owner gives a read-only key, can read them. Everyone can report, signed in or not. An unpaid user can send 5 reports an hour and 20 a day from one device; a report sent in parts counts once.
+  - [ ] Design the report, the topic and the limits ^diag-design needs:docs who:claude
+    One topic per app, so an owner can share or close one without the others. Settle: the format (app, version, browser, time, recent steps, errors, request ids, the person's note), its size and parts, how long reports are kept, and who pays (the topic's owner for unpaid senders; propose what paid senders pay past the free number). Senders without an account must not need a key that also reads: today's topic keys are shared secrets, so this needs encryption to the owner's public key. Say plainly what an unpaid device limit can't stop (a cleared browser looks like a new device), and which limits back it up: per address, and a daily spending cap per topic.
+  - [ ] Topics anyone can send to and only the owner can read ^diag-topics needs:ts,tests who:claude after:diag-design
+    A topic setting, off by default. Tests: a sender can't read, list or count reports, even their own device's; a reader key works for one topic, can't publish, and stops working when taken back; the relay stores only ciphertext.
+  - [ ] Limit unpaid senders per device ^diag-limits needs:ts,tests who:claude after:diag-topics
+    5 an hour and 20 a day by default, settable by the topic's owner. The refusal says when to try again. Tests: parts of one report, two devices on one address, a cleared browser, the topic's spending cap, and an account that has paid.
+  - [ ] The client: record, remove secrets, preview, send ^diag-client needs:ts,tests who:claude after:diag-topics
+    In the SDK, usable with no account and before sign-in, since sign-in is what often fails. Keeps the last steps in memory on the device only. Removes tokens, keys, codes in addresses, message contents and account secrets; a test plants each kind and checks that none gets out. Shows the exact text, takes a note, gives a report number to quote. If SubEtha can't be reached, offers to copy or save the report.
+  - [ ] "Report a problem" in the console, chat and CLI ^diag-subetha needs:ts,tests who:claude after:diag-client,diag-limits
+    Includes sign-in, account choice and turning on notifications. After an error, offers to send.
+  - [ ] Read reports as the owner or an agent ^diag-read needs:ts,docs,tests who:claude after:diag-topics
+    CLI, MCP and a console page: list by app, version and error, open one by its number, mark it handled. Reports are written by strangers: show them as data, and tell agents so in the tool's text.
+  - [ ] Document reporting for people, app owners and self-hosters ^diag-docs needs:docs who:claude after:diag-subetha,diag-read
+    What is sent, who can read it, how long it is kept and how to ask for its removal. A fork reports to its own owner's topic, never to ours.
+  - [ ] Create the topics and give agents their read keys ^diag-owner-topics needs:ops who:curt after:diag-read
+    One per app, with a daily spending cap; keep a way to read them that doesn't depend on one device.
 - [ ] One account on every device: DBA alone, DBA + Google, DBA + GitHub ^multi-device
   Owner request 2026-12-22, after a phone's sign-in silently made a second, empty account. A person must be able to add a phone or computer to the account they have, by any of the three ways, and to bring accounts together when they ended up with several. Not done until every part below is.
   - [x] Let browser tests be one person on several devices ^md-test-people needs:ts,tests who:claude done:2026-12-22
@@ -105,6 +123,10 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [x] Add a device with DBA + GitHub, and test it ^md-github needs:ts,tests who:claude after:md-test-people done:2026-12-22
     The same cases as ^md-google, with GitHub.
     The same cases as ^md-google, run for GitHub.
+  - [ ] One way to sign in: use a device you already have ^signin-simplify needs:ts,tests who:claude after:signin-ask-first
+    Owner feedback 2026-12-22: the sign-in choices are too confusing, even with instructions. The sign-in page starts with "Do you use SubEtha on another device?". Yes leads to scanning or approving from that device (device-based-auth ^pair-devices) and ends in the same account, with no account ids, recovery pages or second Google button to know about. The other ways are behind "More ways to sign in". Tests: a phone, and an app opened from the Home Screen, each reach the existing account in at most three steps; one already in a stray, empty account does too.
+  - [ ] Show a code for a new device in the console ^console-add-device needs:ts,tests who:claude after:signin-simplify
+    Devices → Add a phone or computer, on the device that is already signed in, using the same pairing.
   - [ ] Let one account have both Google and GitHub sign-ins ^several-signins needs:ts,tests who:claude after:md-google,md-github
     An account holds one clerk_id, so a second sign-in with another email address is refused (clerk-link.ts). Tests: add, list and remove each; the last way in cannot be removed; two devices, one with each, reach the same account.
   - [ ] Test adding every kind of device to an existing account ^md-add-devices needs:ts,tests who:claude after:md-dba
