@@ -30,7 +30,7 @@ const parseJson = <T>(v: string | true | undefined, flag: string): T | undefined
   try { return JSON.parse(v) as T; } catch { throw new Error(`--${flag} must be valid JSON`); }
 };
 
-const waitSeconds = (flags: Flags): number => {
+export const waitSeconds = (flags: Flags): number => {
   if (flags.wait === undefined) return 900;
   const n = Number(flags.wait);
   if (!Number.isFinite(n) || n < 0) throw new Error("--wait must be a non-negative number of seconds");
@@ -44,7 +44,7 @@ const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
  * stderr so stdout stays clean (for piping sealed secrets or JSON). Each retry sends fresh DBA
  * headers through `SubEtha`'s `dba` provider.
  */
-async function withGateWait<T>(fn: () => Promise<T>, io: AlertCliIo, maxWaitS: number): Promise<T> {
+export async function withGateWait<T>(fn: () => Promise<T>, io: AlertCliIo, maxWaitS: number): Promise<T> {
   const sleep = io.sleep ?? defaultSleep;
   const pollMs = io.gatePollMs ?? 2000;
   const deadline = Date.now() + maxWaitS * 1000;

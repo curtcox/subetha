@@ -3,6 +3,11 @@ import { unwrapTopicKey, wrapTopicKey, type DeviceKey, type SealingPublicJwk, ty
 import { type PushRegistration, type KeyUnwrapper, type KeyWrapper, enrollmentProof, type TopicName, SubEthaError, topicPath } from "./client-base.ts";
 import { SubEthaReceiver } from "./client-receive.ts";
 
+export interface ReportSettings {
+  topic: string;
+  reports: { keys: SealingPublicJwk[]; retention_days?: number; per_hour?: number; per_day?: number; address_per_day?: number; daily_cap_micros?: number } | null;
+}
+
 /** The control plane: account, billing, topic keys, topics, names, tokens, devices, endpoints, subscriptions, push and Slack. */
 export class SubEthaControl extends SubEthaReceiver {
   // ---- control plane ----
@@ -110,6 +115,10 @@ export class SubEthaControl extends SubEthaReceiver {
   topics() { return this.request<{ topics: { name: string; policy: Record<string, unknown>; endpoint_subscriptions?: number; created_at?: number }[] }>("GET", "/v1/topics"); }
   topic(topic: string) { return this.request<Record<string, unknown>>("GET", `/v1/topics/${topicPath(topic)}`); }
   configureTopic(topic: string, policy: Record<string, unknown>) { return this.request("PUT", `/v1/topics/${topicPath(topic)}`, { policy }); }
+  /** How a topic takes problem reports; `reports` is null when it takes none. */
+  reportSettings(topic: string) { return this.request<ReportSettings>("GET", `/v1/reports/settings?topic=${encodeURIComponent(topic)}`); }
+  /** Changes that and nothing else in the topic's policy. From a DBA device the owner approves it: `403 gate_pending` until then. */
+  setReportSettings(topic: string, reports: ReportSettings["reports"]) { return this.request<ReportSettings>("PUT", "/v1/reports/settings", { topic, reports }); }
   deleteTopic(topic: string) { return this.request<{ deleted: true }>("DELETE", `/v1/topics/${topicPath(topic)}`); }
   /** What a global topic name (`doorbell`) costs, and whether it's available, taken, for sale or reserved. */
   name(name: string) { return this.request<TopicName>("GET", `/v1/names/${encodeURIComponent(name)}`); }

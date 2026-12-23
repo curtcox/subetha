@@ -3,7 +3,7 @@
   "name": "io.github.curtcox/subetha",
   "title": "SubEtha",
   "description": "Publish to and receive from SubEtha topics, and read and post in SubEtha Chat workspaces.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "websiteUrl": "https://subetha.us",
   "repository": { "url": "https://github.com/curtcox/subetha", "source": "github" },
   "icons": [

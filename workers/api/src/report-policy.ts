@@ -41,6 +41,16 @@ export async function checkReportsPolicy(topic: string, policy: TopicPolicy): Pr
   }
 }
 
+/** Would the two take the same reports? Defaults count as said, and the keys' order matters: the first is the current one. */
+export function sameReports(a: ReportsPolicy | undefined, b: ReportsPolicy | undefined): boolean {
+  if (!a || !b) return a === b;
+  const whole = (r: ReportsPolicy) => {
+    const { keys, ...limits } = reportSettings(r);
+    return JSON.stringify([keys.map((k) => [k.x, k.y]), Object.entries(limits).sort(([x], [y]) => (x < y ? -1 : 1))]);
+  };
+  return whole(a) === whole(b);
+}
+
 /** Where this relay's own problems are reported (`PROBLEM_REPORTS`), or null: unset, or not usable. */
 export function ownReports(json: string | undefined): { topic: string; key: SealingPublicJwk; days: number } | null {
   if (!json) return null;

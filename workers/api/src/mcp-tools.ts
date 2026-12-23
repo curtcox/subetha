@@ -9,6 +9,25 @@ import { DOCS_SEARCH_TOOL } from "./mcp-docs.ts";
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
 const topicProp = { type: "string", description: "Topic name: @handle/name (@me/name is your own) or t_<26 base32 chars>" };
+/** The policy fields a person is likely to ask for; docs/tokens.md has them all. */
+const micros = (description: string) => ({ type: "integer", minimum: 0, description: `${description}, in millionths of a dollar` });
+const topicPolicy = {
+  type: "object",
+  description: "The topic's policy (https://subetha.us/docs/tokens.html lists every field). Default: private, cached 12 hours, no caps.",
+  properties: {
+    public_read: { type: "boolean", description: "Anyone may read the topic" },
+    retention_s: { type: "integer", minimum: 0, description: "How long messages are cached, in seconds" },
+    daily_cap_micros: micros("The most the topic may spend in a UTC day"),
+    monthly_cap_micros: micros("The most the topic may spend in a month"),
+    max_cost_per_message_micros: micros("The most one message may cost"),
+    rate_per_min: { type: "integer", minimum: 1 }, burst: { type: "integer", minimum: 1 },
+    min_priority: { type: "object", description: "Lowest priority per transport, e.g. {\"sms\": 4}" },
+    dead_letter: { type: "string", description: "Another topic of yours that hears about failed deliveries" },
+    dead_letter_on: { type: "array", items: { enum: ["failed", "not_sent", "unacknowledged"] } },
+    quiet_hours: { type: "object", description: "{start: \"22:00\", end: \"07:00\", tz: \"UTC\"}" },
+    reports: { type: "object", description: "How it takes problem reports, as set_report_settings takes it" },
+  },
+};
 export const TOOLS = [
   {
     name: "publish",
@@ -75,8 +94,8 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     scope: "topics:setup",
     thirdParty: [],
-    description: "Create (or update the policy of) a topic in your namespace (@handle/name) or a secret t_ topic. Available to topics/admin API tokens and to DBA devices or connected clients holding subetha:topics:setup on that topic.",
-    inputSchema: { type: "object", required: ["topic"], properties: { topic: topicProp, policy: { type: "object" } } },
+    description: "Create a topic in your namespace (@handle/name) or a secret t_ topic, or replace the policy of one you have. With an API token the policy given replaces the whole old one, and a field left out is turned off (reports too): read it with list_topics first and send it back with your change. To change only problem reports use set_report_settings. A DBA device or connected client changes only the fields it may set. Available to topics/admin API tokens and to DBA devices or connected clients holding subetha:topics:setup on that topic.",
+    inputSchema: { type: "object", required: ["topic"], properties: { topic: topicProp, policy: topicPolicy } },
   },
   {
     name: "estimate_cost",

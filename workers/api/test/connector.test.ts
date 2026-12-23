@@ -176,7 +176,7 @@ describe("devicebasedauth.org connector tokens", () => {
     const device = await dbaDevice(dbaAccount);
     expect((await SELF.fetch(`${BASE}/@connkeep/x`, { method: "POST", body: "d", headers: await device.headers("POST", `${BASE}/@connkeep/x`) })).status).toBe(200);
     expect((await publish("@connkeep/x", "token", auth(a.token))).status).toBe(200);
-    expect((await (await rpc(a.token, "tools/list")).json() as { result: { tools: unknown[] } }).result.tools.length).toBe(39);
+    expect((await (await rpc(a.token, "tools/list")).json() as { result: { tools: unknown[] } }).result.tools.length).toBe(41);
   });
 
   it("are what the protected-resource metadata asks for: devicebasedauth.org, with subetha's actions", async () => {
@@ -184,7 +184,7 @@ describe("devicebasedauth.org connector tokens", () => {
       const meta = await (await SELF.fetch(`${BASE}${path}`)).json();
       expect(meta).toEqual({
         resource: `${BASE}/mcp`, authorization_servers: [DBA_ISSUER],
-        scopes_supported: ["subetha:publish", "subetha:subscribe", "subetha:notify", "subetha:account:read", "subetha:topics:setup", "subetha:routing:read", "subetha:routing:write", "subetha:tokens:write"],
+        scopes_supported: ["subetha:publish", "subetha:subscribe", "subetha:notify", "subetha:account:read", "subetha:topics:setup", "subetha:routing:read", "subetha:routing:write", "subetha:tokens:write", "subetha:reports:setup"],
         bearer_methods_supported: ["header"], resource_documentation: expect.stringMatching(/\/docs\/agents\.html$/),
       });
     }

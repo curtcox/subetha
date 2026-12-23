@@ -52,6 +52,7 @@ import { registerTokenRoutes } from "./token-routes.ts";
 import { registerTopicRoutes } from "./topic-routes.ts";
 import { ownReports } from "./report-policy.ts";
 import { registerReportRoutes } from "./report-routes.ts";
+import { registerReportSettingsRoutes } from "./report-settings-routes.ts";
 import { doPublish, registerPublishRoutes } from "./publish-routes.ts";
 
 export const app = new Hono<Vars>();
@@ -243,6 +244,8 @@ registerTokenRoutes(app);
 
 registerTopicRoutes(app);
 
+// Before the routes with a report's number, which "settings" would otherwise be taken for.
+registerReportSettingsRoutes(app);
 registerReportRoutes(app);
 
 registerControlRoutes(app, principal);

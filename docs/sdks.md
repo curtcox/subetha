@@ -111,7 +111,7 @@ only the secret to stdout so it pipes cleanly into a secret store). `subetha pub
 uploads an attachment, and `subetha trace` / `subetha ack` inspect or acknowledge messages.
 `subetha reports init @you/myapp-reports` takes [problem reports](problem-reports.md) on a topic and keeps the key
 that opens them on this device; `reports list`, `show`, `handled` and `delete` work through them, and
-`reports mcp` is a local MCP server that lets an agent read them.
+`reports mcp` is a local MCP server that lets an agent read them, and with `--setup` turn them on.
 `subetha chat …` runs [SubEtha Chat](chat.md) workspaces (`subetha chat help`), and `ChatClient`
 from `@subetha/sdk/chat` does the same from code.
 

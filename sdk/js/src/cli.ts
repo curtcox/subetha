@@ -90,7 +90,7 @@ Environment: SUBETHA_TOKEN, SUBETHA_URL, SUBETHA_DBA, SUBETHA_DBA_PROFILE (overr
 
 const DEFAULT_RELAY = "https://subetha.us";
 const COMMAND_WORDS = new Set("pub publish cost route trace ack poll sub subscribe tail lan login logout whoami topics endpoints endpoint subscriptions subscription subs devices reports balance prices token dba chat".split(" "));
-const BOOL_FLAGS = new Set(["all", "undo", "edit", "dba", "sealed", "retain", "json", "sign", "no-sign", "no-ack", "verify", "require-signature", "markdown", "help"]);
+const BOOL_FLAGS = new Set(["all", "undo", "edit", "dba", "sealed", "retain", "json", "sign", "no-sign", "no-ack", "verify", "require-signature", "markdown", "help", "setup"]);
 
 function parseArgs(argv: string[]) {
   const pos: string[] = [];

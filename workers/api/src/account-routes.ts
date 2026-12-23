@@ -47,7 +47,7 @@ export function registerAccountRoutes(app: App) {
   app.get("/v1/whoami", async (c) => {
     const p = await principal(c);
     const id = requireAccount(p);
-    if (p.kind === "device" && p.dba && !p.dba.holdsAny(["publish", "subscribe", "notify", "topics:setup", "routing:read", "routing:write", "tokens:write"])) {
+    if (p.kind === "device" && p.dba && !p.dba.holdsAny(["publish", "subscribe", "notify", "topics:setup", "routing:read", "routing:write", "tokens:write", "reports:setup"])) {
       throw new ApiError("forbidden", "this devicebasedauth.org credential holds no subetha action");
     }
     const price = await meterApiRequest(c.env, id, p, "whoami");

@@ -34,7 +34,7 @@ import type { PrincipalFn, Vars } from "./http.ts";
 
 export const DBA_AUDIENCE = "subetha.us";
 export const DBA_NAMESPACE = "subetha";
-export const DBA_ACTIONS = ["publish", "subscribe", "notify", "account:read", "account:link", "topics:setup", "routing:read", "routing:write", "tokens:write"] as const;
+export const DBA_ACTIONS = ["publish", "subscribe", "notify", "account:read", "account:link", "topics:setup", "routing:read", "routing:write", "tokens:write", "reports:setup"] as const;
 /**
  * What subetha:topics:setup lets a device set on topics its grant names: whether anyone may read them,
  * how long they are kept, spending caps, rate limits, and alert-routing policy (min_priority,

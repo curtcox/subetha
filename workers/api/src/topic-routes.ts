@@ -9,7 +9,7 @@ import { accountTransportsOf, audit, autoCreateOwnerFor, getAccount, recordTopic
 import { actorOf, callerOf, isAdmin, requireAccount, requireAdmin, requireTopics, scopeAllows } from "./auth.ts";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError, unwrap } from "./errors.ts";
-import type { TopicMeta, TopicPolicy } from "./types.ts";
+import type { Principal, TopicMeta, TopicPolicy } from "./types.ts";
 import { DEVICE_POLICY_FIELDS, requireDbaGrant } from "./dba.ts";
 import { dbaDevicePrincipal } from "./notify.ts";
 import { deleteTopic } from "./topic-admin.ts";
@@ -40,6 +40,25 @@ async function refuseChatTopic(c: C, name: string, existing: TopicMeta | null) {
   if (existing?.policy.chat || (room && (await isWorkspace(c.env, room.workspace)))) {
     throw new ApiError("conflict", "this topic belongs to a chat workspace; manage it with /v1/chat");
   }
+}
+
+/** The topic as it is, for its owner to change, or null when it is theirs to create. Refuses everyone else's. */
+export async function ownTopic(c: C, owner: string, name: string): Promise<TopicMeta | null> {
+  const existing = await topicStub(c.env, name).getMeta();
+  if (existing && existing.owner !== owner) throw new ApiError("forbidden", "topic belongs to another account");
+  await refuseChatTopic(c, name, existing);
+  if (!existing && (await autoCreateOwnerFor(c.env, owner, name)) !== owner) throw new ApiError("forbidden", "you can only create topics in your own @handle namespace, secret t_ topics, or global names you own (GET /v1/names/{name})");
+  return existing;
+}
+
+/** Stores a policy that has passed its checks, creating the topic when there is none. */
+export async function saveTopic(c: C, p: Principal, owner: string, name: string, policy: TopicPolicy, existing: TopicMeta | null): Promise<TopicMeta> {
+  const acct = await getAccount(c.env, owner);
+  const meta: TopicMeta & { tier: string } = { name, owner, policy, created_at: existing?.created_at ?? Date.now(), tier: tierFor(PRICES, acct?.topups_12mo_micros ?? 0) };
+  await topicStub(c.env, name).configure(meta, accountTransportsOf(acct));
+  await recordTopic(c.env, meta);
+  await audit(c.env, owner, actorOf(p), existing ? "topic.update" : "topic.create", { name, policy });
+  return meta;
 }
 
 export function registerTopicRoutes(app: App) {
@@ -82,23 +101,14 @@ export function registerTopicRoutes(app: App) {
     const body = (await c.req.json().catch(() => ({}))) as { policy?: unknown };
     const asked = validatePolicy(body.policy ?? {});
     if (asked.dead_letter !== undefined) asked.dead_letter = await resolveMe(c.env, p, asked.dead_letter);
-    const stub = topicStub(c.env, name);
-    const existing = await stub.getMeta();
-    if (existing && existing.owner !== id) throw new ApiError("forbidden", "topic belongs to another account");
+    const existing = await ownTopic(c, id, name);
     const policy = device ? devicePolicy(asked, existing?.policy) : asked;
     await checkReportsPolicy(name, policy);
-    await refuseChatTopic(c, name, existing);
-    if (!existing && (await autoCreateOwnerFor(c.env, id, name)) !== id) throw new ApiError("forbidden", "you can only create topics in your own @handle namespace, secret t_ topics, or global names you own (GET /v1/names/{name})");
     if (policy.dead_letter !== undefined) {
       if (device) requireDbaGrant(p, "topics:setup", policy.dead_letter);
       await checkDeadLetterTopic(c, id, name, policy.dead_letter);
     }
-    const acct = await getAccount(c.env, id);
-    const meta: TopicMeta & { tier: string } = { name, owner: id, policy, created_at: existing?.created_at ?? Date.now(), tier: tierFor(PRICES, acct?.topups_12mo_micros ?? 0) };
-    await stub.configure(meta, accountTransportsOf(acct));
-    await recordTopic(c.env, meta);
-    await audit(c.env, id, actorOf(p), existing ? "topic.update" : "topic.create", { name, policy });
-    return c.json(meta, existing ? 200 : 201);
+    return c.json(await saveTopic(c, p, id, name, policy, existing), existing ? 200 : 201);
   });
 
   app.delete("/v1/topics/:topic{.+}", async (c) => {

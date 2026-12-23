@@ -29,7 +29,8 @@ SVG from `https://subetha.us/static/`). `tools/list` and `resources/list` page w
 | `wait_for_message` | Long-poll: wait up to `timeout_s` (≤ 50) seconds for the next message on a topic after `since` (default: now). Returns the message or `{"timeout": true}`. |
 | `ask` | Ask a question of a topic's recent messages, on topics whose owner turned [asking](transforms.md#asking-a-topic) on. |
 | `list_topics` | Topics the account owns, with their policies (for `topics`/`admin` API tokens, or DBA devices/connectors holding `subetha:topics:setup`, filtered to their grant). |
-| `create_topic` | Create a topic in your namespace (or a secret `t_` topic), or update its policy (`topics`/`admin` tokens, or DBA `subetha:topics:setup`). |
+| `create_topic` | Create a topic in your namespace (or a secret `t_` topic), or replace its policy (`topics`/`admin` tokens, or DBA `subetha:topics:setup`). With a token, a field left out is turned off. |
+| `get_report_settings`, `set_report_settings` | Whether and how a topic takes [problem reports](problem-reports.md), without touching the rest of its policy (`topics`/`admin` tokens, or DBA `subetha:reports:setup`, where the owner approves every change). Takes public keys only: make the key on your own device with `subetha reports init` or its [local MCP server](problem-reports.md#letting-an-agent-set-them-up). |
 | `get_trace` | Inspect a message's delivery trace, plan, acknowledgement, and delivery summary (`subscribe` on the topic; non-admins see redacted addresses and provider errors). |
 | `list_endpoints`, `list_subscriptions` | List endpoints (addresses masked) and subscriptions bound to topics in the grant (`subetha:routing:read`, or `admin`). |
 | `create_endpoint`, `verify_endpoint`, `update_endpoint`, `delete_endpoint` | Manage endpoints bound exclusively to topics in the grant (`subetha:routing:write`, or `admin`). Creating an endpoint or setting `inbound_topic` asks DBA online (`dba_decision`). |
@@ -124,7 +125,7 @@ A connected client is deliberately limited:
   it, from the member's own session ([linking](chat.md#linking-a-client-to-an-existing-member)).
 - It acts strictly within the **actions and topics its grant names** (`subetha:publish`,
   `subetha:subscribe`, `subetha:topics:setup`, `subetha:routing:read`, `subetha:routing:write`,
-  `subetha:tokens:write`), and `tools/list` offers only the tools those actions allow. Billing,
+  `subetha:tokens:write`, `subetha:reports:setup`), and `tools/list` offers only the tools those actions allow. Billing,
   account settings, DBA links, other topics, and `admin` tokens stay with the account's admin.
 - Each client has its own **daily spend cap**: $1 by default. Change it, or set it to 0 to turn
   AI-client access off, with `PATCH /v1/account {"oauth_daily_cap_micros": 5000000}` or in the

@@ -299,7 +299,7 @@
     {
       "name": "create_topic",
       "title": "Create topic",
-      "description": "Create (or update the policy of) a topic in your namespace (@handle/name) or a secret t_ topic. Available to topics/admin API tokens and to DBA devices or connected clients holding subetha:topics:setup on that topic.",
+      "description": "Create a topic in your namespace (@handle/name) or a secret t_ topic, or replace the policy of one you have. With an API token the policy given replaces the whole old one, and a field left out is turned off (reports too): read it with list_topics first and send it back with your change. To change only problem reports use set_report_settings. A DBA device or connected client changes only the fields it may set. Available to topics/admin API tokens and to DBA devices or connected clients holding subetha:topics:setup on that topic.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -311,7 +311,68 @@
             "description": "Topic name: @handle/name (@me/name is your own) or t_<26 base32 chars>"
           },
           "policy": {
-            "type": "object"
+            "type": "object",
+            "description": "The topic's policy (https://subetha.us/docs/tokens.html lists every field). Default: private, cached 12 hours, no caps.",
+            "properties": {
+              "public_read": {
+                "type": "boolean",
+                "description": "Anyone may read the topic"
+              },
+              "retention_s": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "How long messages are cached, in seconds"
+              },
+              "daily_cap_micros": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The most the topic may spend in a UTC day, in millionths of a dollar"
+              },
+              "monthly_cap_micros": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The most the topic may spend in a month, in millionths of a dollar"
+              },
+              "max_cost_per_message_micros": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The most one message may cost, in millionths of a dollar"
+              },
+              "rate_per_min": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "burst": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "min_priority": {
+                "type": "object",
+                "description": "Lowest priority per transport, e.g. {\"sms\": 4}"
+              },
+              "dead_letter": {
+                "type": "string",
+                "description": "Another topic of yours that hears about failed deliveries"
+              },
+              "dead_letter_on": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "failed",
+                    "not_sent",
+                    "unacknowledged"
+                  ]
+                }
+              },
+              "quiet_hours": {
+                "type": "object",
+                "description": "{start: \"22:00\", end: \"07:00\", tz: \"UTC\"}"
+              },
+              "reports": {
+                "type": "object",
+                "description": "How it takes problem reports, as set_report_settings takes it"
+              }
+            }
           }
         }
       },
@@ -1022,6 +1083,147 @@
           "type": "oauth2",
           "scopes": [
             "subetha:tokens:write"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "get_report_settings",
+      "title": "Get problem report settings",
+      "description": "Whether a topic takes problem reports from anyone, and how: its public keys, how long reports are kept and its limits. reports is null when it takes none.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "topic"
+        ],
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "Topic name: @handle/name (@me/name is your own) or t_<26 base32 chars>"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:reports:setup"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "set_report_settings",
+      "title": "Set problem report settings",
+      "description": "Let anyone send problem reports to a topic, at its owner's expense, or stop (reports: null). Replaces the topic's whole reports setting and leaves the rest of its policy alone. Only the holder of a key's private half can read reports, so never make a key here: `subetha reports init` or its local MCP server (subetha reports mcp TOPIC --setup) makes one on the person's own device, saves it and sets this for you. For DBA devices and connected clients the owner approves every change at devicebasedauth.org; on gate_pending, call again with the same arguments once they have.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "topic",
+          "reports"
+        ],
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "Topic name: @handle/name (@me/name is your own) or t_<26 base32 chars>"
+          },
+          "reports": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "keys"
+                ],
+                "additionalProperties": false,
+                "description": "Takes sealed problem reports from anyone, paid by the topic's owner. Not with public_read.",
+                "properties": {
+                  "keys": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 4,
+                    "description": "PUBLIC P-256 keys reports may be sealed to: the current one first, then those older releases still use",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "kty",
+                        "crv",
+                        "x",
+                        "y"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "kty": {
+                          "const": "EC"
+                        },
+                        "crv": {
+                          "const": "P-256"
+                        },
+                        "x": {
+                          "type": "string"
+                        },
+                        "y": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "retention_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 90,
+                    "description": "Default 30"
+                  },
+                  "per_hour": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000,
+                    "description": "Reports an hour from one device (default 5)"
+                  },
+                  "per_day": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000,
+                    "description": "Reports a day from one device (default 20)"
+                  },
+                  "address_per_day": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000,
+                    "description": "Reports a day from one network address (default 60)"
+                  },
+                  "daily_cap_micros": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "The most reports may cost the owner in a UTC day (default 20000, $0.02)"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:reports:setup"
           ]
         }
       ],

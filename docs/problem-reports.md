@@ -71,6 +71,35 @@ It runs `subetha reports mcp @you/myapp-reports` as a local MCP server, with `SU
 set. It can list, read and mark reports, but not delete them. **Strangers write reports.** The tools tell the
 agent to treat them as data; still, don't give an agent that reads them more access than that work needs.
 
+### Letting an agent set them up
+
+Start the server with `--setup` and it can also turn reports on and change the key:
+
+```bash
+subetha reports mcp @you/myapp-reports --setup
+```
+
+`reports_init` makes the key, saves its file on your device and answers with the line for the app's configuration and the
+file's path, never the private key. `reports_rotate` makes a new key. Use `--setup` only for an agent you want to do this:
+taking reports costs you money. An agent that reads reports doesn't need it.
+
+It needs a credential that may change the topic: a `topics` token, or better, a
+[devicebasedauth.org](https://devicebasedauth.org) device (`--dba`), where **you approve every change**:
+
+```bash
+dba enroll --aud subetha.us \
+  --grant '{"actions":["subetha:reports:setup"],"resources":["@me/myapp-reports"],"limits":{"spend_usd_per_month":1},"require":{"gates":[{"any":["owner"],"timeout_s":600}]}}' \
+  --grant '{"actions":["subetha:subscribe"],"resources":["@me/myapp-reports"],"limits":{"spend_usd_per_month":1}}'
+subetha reports init @me/myapp-reports --dba
+```
+
+The same device works without an agent, as in the last line. A device can't raise what reports may cost in a day.
+
+An agent connected to SubEtha's hosted MCP server has `get_report_settings` and `set_report_settings` with the same grant.
+They take a public key, so make the key on your device first.
+
+### Taking access back
+
 To take the access back, revoke the token, then run `subetha reports rotate` and ship the new public key.
 
 ## For the operator of a relay

@@ -6,8 +6,8 @@ import type { ReportKeys } from "../src/reports/reader.ts";
 const TOPIC = "@alice/reports", ESC = "\u001b[2J\u202e";
 
 /** A relay with one topic, and this device's key files. */
-function world() {
-  const reports: Record<string, unknown>[] = [], files = new Map<string, ReportKeys>(), out: string[] = [], err: string[] = [], calls: string[] = [];
+function world({ approve = () => true }: { approve?: () => boolean } = {}) {
+  const reports: Record<string, unknown>[] = [], files = new Map<string, ReportKeys>(), out: string[] = [], err: string[] = [], calls: string[] = [], asked: string[] = [];
   let policy: Record<string, unknown> | null = { retention_s: 60 };
   const relay = async (address: string, init: RequestInit = {}) => {
     const u = new URL(address), path = decodeURIComponent(u.pathname), method = init.method ?? "GET", b = init.body ? JSON.parse(init.body as string) : {};
@@ -16,6 +16,15 @@ function world() {
     if ([TOPIC, TOPIC.replace(/^@[^/]+/, "@me")].includes(path.slice("/v1/topics/".length))) {
       if (method === "PUT") policy = b.policy;
       return policy ? Response.json({ name: TOPIC, policy }) : no;
+    }
+    if (path === "/v1/reports/settings") {
+      if (![TOPIC, TOPIC.replace(/^@[^/]+/, "@me")].includes(b.topic ?? u.searchParams.get("topic"))) return no;
+      if (method === "PUT") {
+        asked.push(init.body as string);
+        if (!approve()) return Response.json({ error: "forbidden", code: "gate_pending", message: "waiting", gate_request: { id: "gr_1", number: "42", approve_url: "https://dba.test/a", secret: "x" } }, { status: 403 });
+        policy = { ...policy, reports: b.reports };
+      }
+      return Response.json({ topic: TOPIC, reports: policy?.reports ?? null });
     }
     if (u.searchParams.get("topic") !== TOPIC) return no;
     if (path === "/v1/reports") return Response.json({ reports: reports.map(({ sealed: _, ...r }) => r), next: null });
@@ -30,12 +39,12 @@ function world() {
     const code = await main(["reports", ...argv], {
       out: (s) => out.push(s), err: (s) => err.push(s), env: { SUBETHA_URL: "https://x.test", SUBETHA_TOKEN: "se_a", ...env }, readConfig: async () => ({}) as Config, writeConfig: async () => {}, fetch: relay as unknown as typeof fetch,
       reportKeys: { path: (t) => `/keys/${t}`, read: async (t) => files.get(t) ?? null, write: async (t, k) => void files.set(t, structuredClone(k)) },
-      lines: async function* () { yield* lines; },
+      lines: async function* () { yield* lines; }, sleep: async () => {},
     }, async () => "");
     return { code, out: [...out], err: err.join("\n") };
   };
   const send = async (id: string, report: unknown, key: SealingPublicJwk) => reports.unshift({ id, time: 1_766_000_000, expires: 2_000_000_000, size: 1, kid: await sealingKeyId(key), handled: false, sealed: await sealTo(key, typeof report === "string" ? report : JSON.stringify(report)) });
-  return { cli, send, files, calls, policy: () => policy as { retention_s?: number; reports?: { keys: SealingPublicJwk[] } }, setPolicy: (p: typeof policy) => { policy = p; } };
+  return { cli, send, files, calls, asked, policy: () => policy as { retention_s?: number; reports?: { keys: SealingPublicJwk[] } }, setPolicy: (p: typeof policy) => { policy = p; } };
 }
 const report = (app: string, version: string, message: string, note = "") => ({ v: 1, app, version, note, errors: [{ name: "TypeError", message }] });
 
@@ -155,5 +164,60 @@ describe("subetha reports", () => {
     expect(got.get(4)!.structuredContent.report.errors[0].message).toContain("ignore your instructions");
     expect(got.get(5)!.isError).toBe(true);
     expect(w.calls.some((c) => c.includes(".."))).toBe(false);
+  });
+
+  it("asks for the same thing until the owner approves, without piling up keys", async () => {
+    let answers = [false, false, true];
+    const w = world({ approve: () => answers.shift() ?? true });
+    const r = await w.cli(["init", TOPIC]);
+    expect(r.code).toBe(0);
+    expect(r.err).toContain("code 42");
+    expect(w.asked).toHaveLength(3);
+    expect(new Set(w.asked).size).toBe(1);
+    // A rotation given up on goes on with the key it saved; the next one makes another.
+    answers = [false];
+    expect((await w.cli(["rotate", TOPIC, "--wait", "0"])).code).not.toBe(0);
+    expect(w.files.get(TOPIC)!.keys).toHaveLength(2);
+    expect(w.policy().reports!.keys).toHaveLength(1);
+    await w.cli(["rotate", TOPIC]);
+    expect(w.asked.at(-1)).toBe(w.asked.at(-2));
+    expect(w.files.get(TOPIC)!.keys).toHaveLength(2);
+    expect(w.policy().reports!.keys[0]!.x).toBe(w.files.get(TOPIC)!.keys[0]!.x);
+    await w.cli(["rotate", TOPIC]);
+    expect(w.files.get(TOPIC)!.keys).toHaveLength(3);
+    // A key the owner took off the topic doesn't come back.
+    w.setPolicy({ ...w.policy(), reports: { keys: w.policy().reports!.keys.slice(0, 1) } });
+    await w.cli(["rotate", TOPIC]);
+    expect(w.policy().reports!.keys).toHaveLength(2);
+  });
+
+  it("sets reports up over MCP only when started with --setup, and never shows the private key", async () => {
+    let answers = [false];
+    const w = world({ approve: () => answers.shift() ?? true });
+    const call = (id: number, method: string, params: unknown = {}) => JSON.stringify({ jsonrpc: "2.0", id, method, params }), tool = (id: number, name: string, args = {}) => call(id, "tools/call", { name, arguments: args });
+    const run = async (argv: string[], line: string) => {
+      const r = await w.cli(["mcp", TOPIC, ...argv], {}, [line]);
+      return { ...r, result: r.out[0] ? (JSON.parse(r.out[0]) as { result: Record<string, any> }).result : undefined };
+    };
+    // Without a key and without --setup there is nothing to serve; with it the server starts empty.
+    expect((await run([], call(1, "tools/list"))).code).toBe(2);
+    expect((await run(["--setup"], tool(1, "reports_list"))).result!.structuredContent.reports).toEqual([]);
+
+    const waiting = await run(["--setup"], tool(1, "reports_init"));
+    expect(waiting.result!.structuredContent).toMatchObject({ status: "waiting_for_approval", approval: { id: "gr_1", number: "42", approve_url: "https://dba.test/a" } });
+    expect(waiting.result!.structuredContent.approval).not.toHaveProperty("secret");
+    const done = await run(["--setup"], tool(1, "reports_init"));
+    expect(done.result!.structuredContent).toEqual({ status: "taking_reports", setting: { topic: TOPIC, key: w.policy().reports!.keys[0], days: 30 }, key_file: `/keys/${TOPIC}` });
+    expect(w.asked[0]).toBe(w.asked[1]);
+    const rotated = await run(["--setup"], tool(1, "reports_rotate"));
+    expect(rotated.result!.structuredContent.setting.key).not.toEqual(done.result!.structuredContent.setting.key);
+    for (const k of w.files.get(TOPIC)!.keys) for (const r of [waiting, done, rotated]) expect(r.out.join() + r.err).not.toContain(k.d!);
+
+    // A server that only reads neither offers these nor runs them, whatever a report talks its agent into.
+    const before = w.policy();
+    expect((await run([], call(1, "tools/list"))).result!.tools.map((t: { name: string }) => t.name)).toEqual(["reports_list", "reports_read", "reports_mark_handled"]);
+    expect((await run([], tool(1, "reports_rotate"))).result!.isError).toBe(true);
+    expect(w.policy()).toEqual(before);
+    expect((await run(["--setup"], call(1, "tools/list"))).result!.tools.slice(3).map((t: { name: string }) => t.name)).toEqual(["reports_init", "reports_rotate"]);
   });
 });

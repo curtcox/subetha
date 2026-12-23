@@ -11,6 +11,23 @@ const DELETE = { readOnlyHint: false, destructiveHint: true, idempotentHint: tru
 const topicProp = { type: "string", description: "Topic name: @handle/name (@me/name is your own) or t_<26 base32 chars>" };
 const enc = encodeURIComponent;
 
+/** A topic's `reports` setting, as report-policy.ts checks it. */
+const reportsSetting = {
+  type: "object", required: ["keys"], additionalProperties: false,
+  description: "Takes sealed problem reports from anyone, paid by the topic's owner. Not with public_read.",
+  properties: {
+    keys: {
+      type: "array", minItems: 1, maxItems: 4, description: "PUBLIC P-256 keys reports may be sealed to: the current one first, then those older releases still use",
+      items: { type: "object", required: ["kty", "crv", "x", "y"], additionalProperties: false, properties: { kty: { const: "EC" }, crv: { const: "P-256" }, x: { type: "string" }, y: { type: "string" } } },
+    },
+    retention_days: { type: "integer", minimum: 1, maximum: 90, description: "Default 30" },
+    per_hour: { type: "integer", minimum: 1, maximum: 1000, description: "Reports an hour from one device (default 5)" },
+    per_day: { type: "integer", minimum: 1, maximum: 1000, description: "Reports a day from one device (default 20)" },
+    address_per_day: { type: "integer", minimum: 1, maximum: 10000, description: "Reports a day from one network address (default 60)" },
+    daily_cap_micros: { type: "integer", minimum: 0, description: "The most reports may cost the owner in a UTC day (default 20000, $0.02)" },
+  },
+};
+
 export interface AlertToolDef {
   name: string;
   title: string;
@@ -228,6 +245,24 @@ export const ALERT_TOOLS: readonly AlertToolDef[] = [
       properties: { id: { type: "string", description: "Token id" } },
     },
   },
+  {
+    name: "get_report_settings",
+    title: "Get problem report settings",
+    annotations: READ,
+    scope: "reports:setup",
+    thirdParty: [],
+    description: "Whether a topic takes problem reports from anyone, and how: its public keys, how long reports are kept and its limits. reports is null when it takes none.",
+    inputSchema: { type: "object", required: ["topic"], properties: { topic: topicProp } },
+  },
+  {
+    name: "set_report_settings",
+    title: "Set problem report settings",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    scope: "reports:setup",
+    thirdParty: [],
+    description: "Let anyone send problem reports to a topic, at its owner's expense, or stop (reports: null). Replaces the topic's whole reports setting and leaves the rest of its policy alone. Only the holder of a key's private half can read reports, so never make a key here: `subetha reports init` or its local MCP server (subetha reports mcp TOPIC --setup) makes one on the person's own device, saves it and sets this for you. For DBA devices and connected clients the owner approves every change at devicebasedauth.org; on gate_pending, call again with the same arguments once they have.",
+    inputSchema: { type: "object", required: ["topic", "reports"], properties: { topic: topicProp, reports: { anyOf: [reportsSetting, { type: "null" }] } } },
+  },
 ];
 
 const ALERT_TOOL_NAMES = new Set(ALERT_TOOLS.map((t) => t.name));
@@ -300,6 +335,10 @@ export async function runAlertTool(name: string, a: Args, call: Call, asJson: (r
       if (!id) throw new Error("id is required");
       return asJson(await call(`/v1/tokens/${enc(id)}`, { method: "DELETE" }));
     }
+    case "get_report_settings":
+      return asJson(await call(`/v1/reports/settings?topic=${enc(String(a.topic ?? ""))}`));
+    case "set_report_settings":
+      return asJson(await call("/v1/reports/settings", jsonInit("PUT", pick(a, ["topic", "reports"]))));
     default:
       throw new Error(`unknown tool: ${name}`);
   }

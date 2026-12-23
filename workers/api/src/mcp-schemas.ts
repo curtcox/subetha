@@ -57,6 +57,8 @@ export const OUTPUT_SCHEMAS: Record<string, Schema> = {
   create_token: obj("Created token with secret sealed as a compact JWE (never plaintext)", {
     id: S("Token id"), sealed_token: S("Compact JWE (ECDH-ES / A256GCM) sealed to seal_to"), scopes: arr("Scopes", { type: "string" }),
   }, ["id", "sealed_token", "scopes"]),
+  get_report_settings: obj("A topic's problem report settings", { topic: S("Topic name"), reports: D("The setting, or null when the topic takes no reports") }, ["topic"]),
+  set_report_settings: obj("The settings as they are now", { topic: S("Topic name"), reports: D("The setting, or null when the topic takes no reports") }, ["topic"]),
   revoke_token: obj("Revocation result", { revoked: B("True when revoked") }, ["revoked"]),
   docs_search: obj("Docs entries matching the query, best first", {
     query: S("The query"),

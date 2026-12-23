@@ -30,7 +30,8 @@ off until its policy has a `reports` object:
 
 `reports` cannot be combined with `public_read`, a secret `t_…` topic or a chat room, where others could
 read. It does not turn on `public_publish`. A devicebasedauth.org device with `subetha:topics:setup` cannot
-set it, since it lets strangers spend the owner's money. `paused` refuses reports too.
+set it, since it lets strangers spend the owner's money. One with `subetha:reports:setup` can, through
+`PUT /v1/reports/settings`, and the owner approves each change; it cannot raise `daily_cap_micros`. `paused` refuses reports too.
 
 ## Sending
 

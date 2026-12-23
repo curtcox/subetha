@@ -54,7 +54,7 @@ export function inProcess(app: App, c: C, preAuth: Principal | undefined, authz:
 export const isMcpStepUpEnabled = (env: Pick<Env, "MCP_STEP_UP_ENABLED">): boolean => env.MCP_STEP_UP_ENABLED === "true";
 
 /** OAuth scopes offered by DBA for `/mcp` connectors (matches connector.ts `connectorScopes`). */
-export const STEP_UP_SCOPES = new Set(["subetha:publish", "subetha:subscribe", "subetha:notify", "subetha:account:read", "subetha:topics:setup", "subetha:routing:read", "subetha:routing:write", "subetha:tokens:write"]);
+export const STEP_UP_SCOPES = new Set(["subetha:publish", "subetha:subscribe", "subetha:notify", "subetha:account:read", "subetha:topics:setup", "subetha:routing:read", "subetha:routing:write", "subetha:tokens:write", "subetha:reports:setup"]);
 
 /** RFC 6750 / RFC 9728 challenge pointing MCP clients at the protected-resource metadata. */
 export function mcpChallenge(origin: string, error?: string, scope?: string): string {

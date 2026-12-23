@@ -1596,6 +1596,58 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /v1/reports/settings:
+    get:
+      tags: [reports]
+      operationId: getReportSettings
+      summary: How a topic takes problem reports
+      description: "For a `topics` or `admin` credential of the topic's owner, or a devicebasedauth.org device with `subetha:reports:setup` on the topic."
+      parameters:
+        - { name: topic, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The topic's name and its setting.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportSettings" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [reports]
+      operationId: setReportSettings
+      summary: Take problem reports on a topic, or stop
+      description: |
+        Replaces the topic's `reports` setting and leaves the rest of its policy as it is, creating the topic when there is
+        none. `reports: null` takes no more; reports already stored stay until they expire. Asking for what is already so
+        changes nothing.
+
+        A devicebasedauth.org device needs `subetha:reports:setup` on the topic, and its owner approves every change: the
+        relay asks DBA online (`POST /api/v1/authorize` with `body_sha256`, billed as `dba_decision`). While it waits the
+        answer is `403` with `code: "gate_pending"`; send the same body again. The approval shows the topic, not the numbers,
+        so a device can't set `daily_cap_micros` over the default or what the topic already has.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReportSettings" }
+      responses:
+        "200":
+          description: The setting as it is now.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportSettings" }
+        "201":
+          description: The topic was created with it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportSettings" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
   /v1/reports/{id}:
     get:
       tags: [reports]
@@ -7847,6 +7899,23 @@ components:
         created_at: { type: integer }
         revoked_at: { type: [integer, "null"] }
 
+    ReportsPolicy:
+      type: object
+      required: [keys]
+      description: "Takes sealed problem reports from anyone (`POST /v1/reports`), charged to the owner. Not with `public_read`, or on a secret `t_` topic. Without it no reports are taken; those already stored stay until they expire."
+      properties:
+        keys: { type: array, minItems: 1, maxItems: 4, items: { $ref: "#/components/schemas/ReportKey" }, description: "Public keys a report may be sealed to: the current one, and those older releases still use." }
+        retention_days: { type: integer, minimum: 1, maximum: 90, default: 30 }
+        per_hour: { type: integer, minimum: 1, maximum: 1000, default: 5, description: Free reports an hour from one device (or one account). }
+        per_day: { type: integer, minimum: 1, maximum: 1000, default: 20 }
+        address_per_day: { type: integer, minimum: 1, maximum: 10000, default: 60, description: "Free reports a day from one network address (an IPv6 /56)." }
+        daily_cap_micros: { type: integer, minimum: 0, default: 20000, description: The most reports may cost the owner in a UTC day. }
+    ReportSettings:
+      type: object
+      required: [topic, reports]
+      properties:
+        topic: { type: string }
+        reports: { anyOf: [{ $ref: "#/components/schemas/ReportsPolicy" }, { type: "null" }] }
     ReportKey:
       type: object
       required: [kty, crv, x, y]
@@ -7898,17 +7967,7 @@ components:
             start: { type: string, pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" }
             end: { type: string, pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" }
             tz: { type: string, description: "Optional IANA timezone (e.g. `America/Chicago`). Defaults to `UTC`." }
-        reports:
-          type: object
-          required: [keys]
-          description: "Takes sealed problem reports from anyone (`POST /v1/reports`), charged to the owner. Not with `public_read`, or on a secret `t_` topic. Without it no reports are taken; those already stored stay until they expire."
-          properties:
-            keys: { type: array, minItems: 1, maxItems: 4, items: { $ref: "#/components/schemas/ReportKey" }, description: "Public keys a report may be sealed to: the current one, and those older releases still use." }
-            retention_days: { type: integer, minimum: 1, maximum: 90, default: 30 }
-            per_hour: { type: integer, minimum: 1, maximum: 1000, default: 5, description: Free reports an hour from one device (or one account). }
-            per_day: { type: integer, minimum: 1, maximum: 1000, default: 20 }
-            address_per_day: { type: integer, minimum: 1, maximum: 10000, default: 60, description: "Free reports a day from one network address (an IPv6 /56)." }
-            daily_cap_micros: { type: integer, minimum: 0, default: 20000, description: The most reports may cost the owner in a UTC day. }
+        reports: { $ref: "#/components/schemas/ReportsPolicy" }
         dead_letter: { type: string, description: "Another existing topic of the same owner (not a chat topic). Deliveries from this topic that can't be made publish a thin event there, tagged `dead-letter`, the reason and the transport." }
         dead_letter_on:
           type: array
