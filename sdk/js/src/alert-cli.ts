@@ -66,6 +66,16 @@ async function withGateWait<T>(fn: () => Promise<T>, io: AlertCliIo, maxWaitS: n
   }
 }
 
+/**
+ * Stops before anyone is asked to approve something this relay can't do (`GET /v1/config`). A relay
+ * that doesn't say, or can't be asked, gets the request and answers for itself.
+ */
+async function requireOnlineDecisions(client: SubEtha, what: string): Promise<void> {
+  const config = await client.config().catch(() => null);
+  if (config?.devicebasedauth?.online_decisions !== false) return;
+  throw new Error(`${what} needs an online devicebasedauth.org decision, which ${client.baseUrl} has not enabled. Its operator must set DBA_API_KEY (infra/secrets.md); nothing was sent`);
+}
+
 export async function topicsCommand(client: SubEtha, pos: string[], flags: Flags, io: AlertCliIo): Promise<number> {
   const sub = pos.shift();
   if (!sub || sub === "list") {
@@ -236,6 +246,7 @@ export async function tokenCommand(client: SubEtha, pos: string[], flags: Flags,
     };
     const sealed = !!flags.sealed || useDba;
     if (sealed) {
+      if (useDba) await requireOnlineDecisions(client, "creating a token from a device");
       const pair = await generateSealingKey();
       const res = await withGateWait(() => client.createToken({ ...base, seal_to: pair.publicJwk }), io, waitSeconds(flags));
       if (!res.sealed_token) throw new Error("server did not return a sealed_token");
@@ -284,6 +295,7 @@ export async function dbaCommand(
     const handle = typeof flags.handle === "string" ? flags.handle : undefined;
     // Device-credential path: new account (no admin token) or existing account (admin token + --dba).
     if (clients.dba) {
+      await requireOnlineDecisions(clients.dba, "linking from a device");
       if (clients.admin) {
         if (handle) throw new Error("--handle is only used when creating a new SubEtha account (without an admin token)");
         const started = await clients.admin.startDbaLink({ mode: "device" });

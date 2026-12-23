@@ -150,3 +150,11 @@ jobs:
           done
           echo "::error::$BASE_URL/v1/health did not answer"
           exit 1
+
+      - name: Warn when online decisions are off
+        if: ${{ inputs.target == 'production' }}
+        run: |
+          on="$(curl -fsS "$BASE_URL/v1/config" | jq -r '.devicebasedauth.online_decisions')" || on=unknown
+          if [ "$on" != "true" ]; then
+            echo "::warning title=Online decisions are off ($on)::$TARGET has no DBA_API_KEY, so devices can't create tokens or route alerts to new destinations (infra/secrets.md)"
+          fi

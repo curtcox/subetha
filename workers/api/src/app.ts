@@ -37,6 +37,7 @@ import { registerTransformRoutes } from "./transforms.ts";
 import { registerNameRoutes } from "./names.ts";
 import { registerAsMeRoutes } from "./as-me.ts";
 import { registerGuardedVoiceRoutes } from "./guarded-voice.ts";
+import { onlineDecisionsEnabled } from "./dba-online.ts";
 import { isGuardedVoiceEnabled } from "./guarded-voice-creds.ts";
 import { registerAskRoute } from "./topic-ask.ts";
 import { registerDbaSigninRoutes } from "./dba-signin.ts";
@@ -221,11 +222,13 @@ app.get("/v1/status", async (c) => {
 });
 // `telephony` says which Twilio transports this deployment can send at all (credentials and a
 // sending number configured), so an app never promises a text or call that would be refused.
+// `devicebasedauth.online_decisions` says the same of actions that need one (dba-online.ts).
 app.get("/v1/config", (c) => {
   const twilio = !!(c.env.TWILIO_ACCOUNT_SID && c.env.TWILIO_AUTH_TOKEN);
   return c.json({
     environment: c.env.ENVIRONMENT, clerk_publishable_key: c.env.CLERK_PUBLISHABLE_KEY ?? null, clerk_signup_mode: c.env.CLERK_SIGNUP_MODE ?? null, vapid_public_key: c.env.VAPID_PUBLIC_KEY ?? null,
     telephony: { sms: twilio && !!c.env.TWILIO_FROM, voice: twilio && !!c.env.TWILIO_FROM, whatsapp: twilio && !!c.env.TWILIO_WHATSAPP_FROM, guarded_voice: isGuardedVoiceEnabled(c.env) },
+    devicebasedauth: { online_decisions: onlineDecisionsEnabled(c.env) },
   });
 });
 

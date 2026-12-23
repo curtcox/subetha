@@ -426,6 +426,12 @@ paths:
                       sms: { type: boolean }
                       voice: { type: boolean }
                       whatsapp: { type: boolean }
+                  devicebasedauth:
+                    type: object
+                    properties:
+                      online_decisions:
+                        type: boolean
+                        description: Whether this relay can ask devicebasedauth.org for an online decision. When false, actions that need one (creating a token from a device, routing to a new destination, linking from a terminal) answer `403` with `code` `online_required` until its operator sets `DBA_API_KEY`.
 
   # ------------------------------------------------------------------ account
   /v1/whoami:

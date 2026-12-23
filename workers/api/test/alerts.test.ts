@@ -5,6 +5,7 @@ import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ulid } from "@subetha/sdk/protocol";
 import { processJob } from "../src/delivery/consumer.ts";
+import { app } from "../src/app.ts";
 import { ackToken, twilioSignature } from "../src/delivery/twilio.ts";
 import { deliveryState } from "../src/durable/topic/model.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
@@ -275,6 +276,16 @@ describe("telephony availability", () => {
     const r = (await (await SELF.fetch(`${BASE}/v1/config`)).json()) as { telephony: Record<string, boolean> };
     // The test environment configures Twilio with an SMS number and a WhatsApp sender; guarded voice is off by default.
     expect(r.telephony).toEqual({ sms: true, voice: true, whatsapp: true, guarded_voice: false });
+  });
+});
+
+describe("online decisions (^online-ready)", () => {
+  it("/v1/config says whether the relay can ask devicebasedauth.org, and nothing about the key", async () => {
+    const ask = async (key?: string) => (await app.request(`${BASE}/v1/config`, {}, { ...env, DBA_API_KEY: key } as never)).text();
+    expect(JSON.parse(await ask())).toMatchObject({ devicebasedauth: { online_decisions: false } });
+    const on = await ask("dbak_secret_value");
+    expect(JSON.parse(on)).toMatchObject({ devicebasedauth: { online_decisions: true } });
+    expect(on).not.toContain("dbak_");
   });
 });
 

@@ -38,6 +38,15 @@ export function parseRawJson<T>(raw: string): T {
   try { return JSON.parse(raw) as T; } catch { throw new ApiError("bad_request", "invalid JSON body"); }
 }
 
+/** Can this relay ask DBA online at all? Only with a key of its own, which only its operator can set. */
+export const onlineDecisionsEnabled = (env: Env): boolean => !!env.DBA_API_KEY;
+
+/** Refuses, before anything is charged or anyone is asked, when this relay can't make online decisions. */
+export function requireOnlineDecisions(env: Env, fullAction: string): void {
+  if (onlineDecisionsEnabled(env)) return;
+  throw new ApiError("forbidden", `${fullAction} needs an online devicebasedauth.org decision, which this relay has not enabled: its operator must set DBA_API_KEY`, { code: "online_required" });
+}
+
 /**
  * Asks DBA online (`POST /api/v1/authorize`) to approve `action` on `topic`, binding any gate
  * approval to `bodySha256`. Fails closed before calling DBA if `topic` is outside the credential's
@@ -57,9 +66,7 @@ export async function authorizeDbaOnline(
   if (isDryRun(c)) {
     throw new ApiError("forbidden", `${fullAction} needs a devicebasedauth.org decision, which dry runs do not make; send the request without dry_run`, { code: "online_decision_required" });
   }
-  if (!c.env.DBA_API_KEY) {
-    throw new ApiError("forbidden", `${fullAction} needs an online devicebasedauth.org decision, which this relay has not enabled`, { code: "online_required" });
-  }
+  requireOnlineDecisions(c.env, fullAction);
   const tier = await accountTier(c.env, p.accountId);
   const unitPrice = actionPriceMicros(PRICES, "dba_decision", tier);
   const caller = callerOf(p);

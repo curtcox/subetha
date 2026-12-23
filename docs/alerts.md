@@ -214,6 +214,9 @@ the topics its DBA grant names without opening the console:
 - **`subetha:subscribe`** lets the device read delivery traces (`GET /v1/traces/{id}?topic=…` or
   MCP `get_trace`), with endpoint addresses and raw provider errors redacted for non-admin callers.
 
+Online decisions need a key that only the relay's operator can set. `GET /v1/config` says whether they
+work (`devicebasedauth.online_decisions`): check it before enrolling a device to create tokens or add routes.
+
 ### From a terminal
 
 <!-- include: samples/cli/alert-setup.sh -->

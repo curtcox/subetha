@@ -9,7 +9,7 @@ import { audit, createAccount, getAccount, handleAvailable, validateHandle } fro
 import { actorOf, requireAdmin } from "./auth.ts";
 import { dbaLinkQueries } from "./dba-links.ts";
 import { authenticateDbaCredential, beginDbaOidc, DBA_AUDIENCE, DBA_NAMESPACE, dbaIssuer, dropLinkCache, finishDbaOidc, linkedAccount, PROOF_REPLAY_MS, siteVerifier, verificationError } from "./dba.ts";
-import { isDryRun, parseRawJson, sha256Base64url, throwOnlineDenial } from "./dba-online.ts";
+import { isDryRun, parseRawJson, requireOnlineDecisions, sha256Base64url, throwOnlineDenial } from "./dba-online.ts";
 import { deviceQueries } from "./device-queries.ts";
 import { accountStub } from "./durable/account.ts";
 import { topicStub } from "./durable/topic.ts";
@@ -95,9 +95,7 @@ async function authorizeDeviceLink(c: C, rawReq: Request, resource: string, body
   if (isDryRun(c)) {
     throw new ApiError("forbidden", `${LINK_ACTION} needs a devicebasedauth.org decision, which dry runs do not make; send the request without dry_run`, { code: "online_decision_required" });
   }
-  if (!c.env.DBA_API_KEY) {
-    throw new ApiError("forbidden", `${LINK_ACTION} needs an online devicebasedauth.org decision, which this relay has not enabled`, { code: "online_required" });
-  }
+  requireOnlineDecisions(c.env, LINK_ACTION);
   await checkDeviceLinkRate(c.env, dbaAccount);
   const verifier = siteVerifier(c.env);
   let result;

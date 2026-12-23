@@ -90,8 +90,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     Added Push key rotation runbook to infra/secrets.md (zero-downtime APNs .p8 and FCM service-account rotation, APNS_RELAY_SECRET, trace diagnostics for revoked keys, and never-rotate VAPID warning) and updated PUSH_PLAN.md step 5. Verified: apps/site tests (35/35), tl check --strict.
 - [ ] Set up devicebasedauth.org keys by API, and say when one is missing ^dba-keys
   Owner request 2026-12-23. Production had no `DBA_API_KEY`, so making a token from a device failed at the last step with "this relay has not enabled", and infra/secrets.md does not say how to make the key.
-  - [/] Say up front whether online decisions work ^online-ready needs:ts,docs,tests who:claude
+  - [x] Say up front whether online decisions work ^online-ready needs:ts,docs,tests who:claude done:2026-12-23
     `GET /v1/config` says whether online decisions are on; the CLI and MCP tools check before asking for anything that needs one, and say which setting the operator is missing. Deploys warn when production lacks the key. Never show the key or its account.
+    GET /v1/config answers devicebasedauth.online_decisions; the CLI asks it, without credentials, before a token or a link from a device; MCP tools and the API refuse at once and name DBA_API_KEY; production deploys warn without it. Tests: alerts.test.ts, cli-alert-setup.test.ts.
   - [ ] One command makes the key, stores it, deploys and checks it ^dba-key-setup needs:ts,docs,tests who:claude after:online-ready
     A script over `dba keys create`: `DBA_API_KEY` (scope `authorize`) or `DBA_EVENTS_KEY` (`events:issue`), into the GitHub environment's secret by a pipe, then a deploy and a check. The owner only approves at devicebasedauth.org. The same command replaces a key and revokes the old one. Use DBA's `^key-to-command`, `^key-one-site` and `^request-account` as they arrive. Self-hosters use it too.
 - [ ] Diagnostic channels: send a problem report from any app through SubEtha ^diagnostics

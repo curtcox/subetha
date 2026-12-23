@@ -116,11 +116,29 @@ describe("SDK sealing and CLI alert setup (^cli-alert-setup)", () => {
     expect(requests.at(-1)!.method).toBe("DELETE");
   });
 
+  it("asks for nothing that needs an online decision when the relay says it can't make one (^online-ready)", async () => {
+    const asked: { url: string; headers: Headers }[] = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
+      asked.push({ url, headers: new Headers(init.headers) });
+      return Response.json({ devicebasedauth: { online_decisions: false } });
+    });
+    for (const command of [["token", "create", "--dba", "--sealed", "--scopes", "publish:@alice/ops"], ["dba", "link", "--dba"]]) {
+      const t = makeIo({ SUBETHA_URL: "https://x.test" });
+      expect(await main(command, { ...t.io, fetch: fetchMock as unknown as typeof fetch }, async () => "")).toBe(2);
+      expect(t.err.join()).toContain("Its operator must set DBA_API_KEY");
+      expect(t.out).toEqual([]);
+      expect(t.dbaCalls).toEqual([]);
+    }
+    expect(asked.map(({ url }) => url)).toEqual(["https://x.test/v1/config", "https://x.test/v1/config"]);
+    expect(asked.every(({ headers }) => !headers.has("authorization") && !headers.has("dpop"))).toBe(true);
+  });
+
   it("token create --sealed waits through gate_pending with fresh DBA proofs, unseals, and writes ONLY the secret to stdout", async () => {
     const secret = "se_sealedtokenid123_secretvalue0123456789012345678901";
     const dpopSeen: string[] = [];
     let attempt = 0;
-    const fetchMock = vi.fn(async (_url: string, init: RequestInit = {}) => {
+    const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
+      if (url.endsWith("/v1/config")) return Response.json({ devicebasedauth: { online_decisions: true } });
       attempt++;
       const h = new Headers(init.headers);
       dpopSeen.push(h.get("dpop") ?? "");

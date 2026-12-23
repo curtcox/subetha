@@ -167,6 +167,8 @@ export class SubEthaBase {
   readonly baseUrl: string;
   protected readonly token?: TokenProvider;
   protected f: typeof fetch;
+  /** fetch without this client's credentials, for what the relay tells anyone. */
+  protected readonly publicFetch: typeof fetch;
   protected readonly signer?: DeviceSigner;
   protected readonly deviceKey?: DeviceKey;
   protected readonly verify: (env: Envelope) => boolean | Promise<boolean>;
@@ -178,6 +180,7 @@ export class SubEthaBase {
     this.baseUrl = (opts.baseUrl ?? "https://subetha.us").replace(/\/+$/, "");
     this.token = opts.token;
     this.f = opts.fetch ?? ((...a) => fetch(...a));
+    this.publicFetch = this.f;
     this.signer = opts.signer ?? (opts.deviceKey ? webCryptoSigner(opts.deviceKey) : undefined);
     this.deviceKey = opts.deviceKey;
     this.verify = opts.verifyEnvelope ?? ((env) => verifyEnvelope(env));
