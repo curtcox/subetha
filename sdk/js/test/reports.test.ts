@@ -46,14 +46,16 @@ function reporter(o: Partial<ReporterOptions> & { key: SealingPublicJwk }, answe
 
 describe("Reporter", () => {
   it("lets no planted secret into a report, whichever way it came in", async () => {
-    const { publicJwk } = await generateSealingKey(), { r } = reporter({ key: publicJwk });
+    // A fixed clock, and the random report number left out: either can hold "555" by chance.
+    const { publicJwk } = await generateSealingKey(), { r } = reporter({ key: publicJwk, now: () => Date.UTC(2026, 0, 2) });
     for (const [text, secret] of PLANTED) {
       r.step(text, { why: text, [text]: 1 });
       const e = new TypeError(text); e.stack = `TypeError: ${text}\n    at f (https://example.com/app.js:1:2)`;
       r.error(e, { requestId: text });
       r.error(text);
       r.request({ method: "POST", url: `https://example.com/x?y=${text}`, status: 500, code: text, requestId: text });
-      expect(r.build(`I saw ${text}`).text, text).not.toContain(secret);
+      const built = r.build(`I saw ${text}`);
+      expect(built.text.replace(built.id, ""), text).not.toContain(secret);
     }
   });
 
