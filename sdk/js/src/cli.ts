@@ -161,6 +161,14 @@ function applyCliKey(client: SubEtha, topics: string[], flags: Record<string, st
   for (const t of topics) client.setTopicKey(t, { kid, key });
 }
 
+/** Why devicebasedauth.org said no, when the server passed it on: its code, then its reasons. */
+function dbaReason(body: Record<string, unknown>): string {
+  if (body.code !== "dba_denied" && body.code !== "dba_unavailable") return "";
+  const reasons = (Array.isArray(body.reasons) ? body.reasons.flat() : []).filter((r) => typeof r === "string");
+  const why = [...new Set([body.dba_code, ...reasons].filter((r) => typeof r === "string"))];
+  return why.length ? ` (${why.join(", ")})` : "";
+}
+
 export async function main(argv: string[], io: Io, readStdin: () => Promise<string>): Promise<number> {
   const { pos, flags } = parseArgs(argv);
   const cmd = pos.shift();
@@ -393,7 +401,7 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
         return 1;
     }
   } catch (e) {
-    if (e instanceof SubEthaError) io.err(`error: ${e.code} (${e.status}): ${e.message}`);
+    if (e instanceof SubEthaError) io.err(`error: ${e.code} (${e.status}): ${e.message}${dbaReason(e.body)}`);
     else io.err(`error: ${(e as Error).message}`);
     return 2;
   }

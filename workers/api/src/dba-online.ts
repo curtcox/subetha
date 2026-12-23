@@ -86,22 +86,33 @@ export async function authorizeDbaOnline(
     await acct.release(ref).catch(() => {});
     throw new ApiError("provider_unavailable", "could not reach devicebasedauth.org for an online decision", { code: "dba_unavailable" });
   }
-  const decided = result.status === 200 || result.status === 401 || result.status === 403;
+  const decided = !relayRefused(result) && (result.status === 200 || result.status === 401 || result.status === 403);
   if (decided) await acct.settle(ref, unitPrice);
   else await acct.release(ref).catch(() => {});
   if (result.allow) return unitPrice;
   throwOnlineDenial(result, fullAction, topic, decided ? unitPrice : 0);
 }
 
+interface OnlineResult { status: number; code?: string; message?: string; reasons?: unknown[]; gate_request?: unknown; cost_microdollars?: unknown }
+
+/**
+ * Did DBA refuse this relay's own key instead of deciding about the caller? A decision always says
+ * what it cost; an error, such as a key of an account that doesn't own the audience, only says why.
+ */
+const relayRefused = (result: OnlineResult) => !("cost_microdollars" in result) && result.message !== undefined && (result.status === 401 || result.status === 403);
+
 /** Maps a non-allowing result from DBA's `/api/v1/authorize` to an ApiError (401/403/503). */
 export function throwOnlineDenial(
-  result: { status: number; code?: string; message?: string; reasons?: unknown[]; gate_request?: unknown },
+  result: OnlineResult,
   fullAction: string,
   resource: string | undefined,
   costMicros: number,
 ): never {
   const decided = result.status === 200 || result.status === 401 || result.status === 403;
   const details = { cost_microdollars: costMicros };
+  if (relayRefused(result)) {
+    throw new ApiError("provider_unavailable", `devicebasedauth.org refused this relay's own key (${result.message}); its operator must check DBA_API_KEY`, { ...details, code: "dba_key_refused", dba_code: result.code ?? null });
+  }
   if (result.code === "gate_pending") {
     throw new ApiError("forbidden", "waiting for this grant's devicebasedauth.org gate to approve; retry with a fresh DPoP proof", { ...details, code: "gate_pending", gate_request: result.gate_request });
   }

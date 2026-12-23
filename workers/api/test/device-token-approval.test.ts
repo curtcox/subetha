@@ -224,4 +224,24 @@ describe("DBA device token approval (^device-token-approval)", () => {
     const entry = data.audience.catalog.find((c) => c.action === "subetha:tokens:write");
     expect(entry).toMatchObject({ action: "subetha:tokens:write", gates: { require: true, fail_open: false } });
   });
+
+  it("says when devicebasedauth.org refuses the relay's own key, and charges nothing", async () => {
+    const a = await bootstrap("relaykey", 5);
+    const device = await dbaDevice(await linkDba(a.account_id), {
+      grants: [{ actions: ["subetha:publish"], resources: ["@me/ops"] }, { actions: ["subetha:tokens:write"], resources: ["@me/ops"], require: { gates: [{ any: ["owner"] }] } }],
+    });
+    const seal = await generateSealingKey();
+    const body = JSON.stringify({ scopes: ["publish:@relaykey/ops"], daily_cap_usd: 0.5, expires_in_s: 1800, seal_to: seal.publicJwk });
+    const create = () => deviceReq(device, "/v1/tokens", { method: "POST", body }, { DBA_API_KEY: "dba_k_other" });
+
+    stubDbaAuthorize(() => Response.json({ error: "You can only ask for decisions for audiences you own", code: "forbidden" }, { status: 403 }));
+    const refused = await create();
+    expect(await refused.json()).toMatchObject({ error: "provider_unavailable", code: "dba_key_refused", dba_code: "forbidden", message: expect.stringContaining("audiences you own"), cost_microdollars: 0 });
+
+    // A decision about the device says what it cost, and stays a refusal of the device.
+    stubDbaAuthorize(() => Response.json({ allow: false, code: "replayed_proof", message: "used", reasons: [], cost_microdollars: 18 }));
+    const denied = await create();
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: "dba_denied", dba_code: "replayed_proof", cost_microdollars: DBA_DECISION_MICROS });
+  });
 });

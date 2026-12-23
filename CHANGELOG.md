@@ -4,6 +4,7 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **A refused online decision says why.** When devicebasedauth.org refuses the relay's own `DBA_API_KEY`, for example because its account doesn't own the audience, the API answers `provider_unavailable` with `code: "dba_key_refused"` and charges nothing, instead of blaming the device. The CLI prints DBA's reasons for other refusals. Tests: relay `device-token-approval.test.ts`, SDK `cli-alert-setup.test.ts`.
 - **Sign in with a device you already have** ([docs](docs/getting-started.md#on-another-phone-or-computer)). The console's first choice puts a new phone or computer on the account of a signed-in one: point one at the other's screen and approve, at devicebasedauth.org. It also gets a browser out of the wrong account. **Devices → Add a phone or computer** says how from the other side, and Google, GitHub and API tokens are under "More ways to sign in". Tests: e2e `multi-device.spec.ts`.
 - **The console says up front when a browser can't get notifications.** An iPhone or iPad tab shows how to add the page to the Home Screen, instead of a button that can't work there. Tests: site `web-push.test.ts`, e2e `multi-device.spec.ts`.
 - **Signing in asks before it creates an account** ([docs](docs/getting-started.md#on-another-phone-or-computer)). A devicebasedauth.org account linked to none, or a new Google or GitHub sign-in, gets "I already have an account" or "Create a new one", and nothing is made until you choose.

@@ -155,6 +155,14 @@ describe("SDK sealing and CLI alert setup (^cli-alert-setup)", () => {
     expect(dpopSeen).toEqual(["proof_1", "proof_2", "proof_3"]);
   });
 
+  it("says why devicebasedauth.org refused", async () => {
+    const t = makeIo({ SUBETHA_URL: "https://x.test" });
+    const answer = { error: "forbidden", code: "dba_denied", message: "devicebasedauth.org did not allow it", dba_code: "forbidden", reasons: [["gate_required"], "forbidden"] };
+    const io = { ...t.io, fetch: (async () => new Response(JSON.stringify(answer), { status: 403 })) as unknown as typeof fetch };
+    expect(await main(["token", "create", "--dba", "--sealed", "--scopes", "publish:@alice/ops", "--daily-cap", "1", "--expires-s", "1800"], io, async () => "")).toBeGreaterThan(0);
+    expect(t.err.join("\n")).toContain("did not allow it (forbidden, gate_required)");
+  });
+
   it("subetha dba link supports terminal OIDC polling, --dba new account, and admin+dba link_code", async () => {
     // 1. Terminal OIDC polling (admin token only, no --dba)
     let pollN = 0;
