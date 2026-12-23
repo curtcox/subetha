@@ -2,7 +2,7 @@
 import type { SubEtha } from "./client.ts";
 import type { Flags } from "./alert-cli.ts";
 import { serveMcpStdio } from "./mcp/stdio.ts";
-import { generateSealingKey, isTopic, REPORT_ID_RE } from "./protocol/index.ts";
+import { generateSealingKey, isTopic, REPORT_DEFAULTS, REPORT_ID_RE } from "./protocol/index.ts";
 import { reportsMcpServer } from "./reports/mcp.ts";
 import { plain, publicOf, REPORTS_ARE_DATA, ReportReader, type OpenedReport, type ReportKeys } from "./reports/reader.ts";
 
@@ -50,11 +50,12 @@ async function newKey(client: SubEtha, topic: string, io: ReportsCliIo, rotate: 
   const keep = !rotate && had.length ? had : [(await generateSealingKey()).privateJwk, ...had];
   if (keep !== had) await io.reportKeys.write(topic, { keys: keep });
   const now = keep.map(publicOf), older = taken.filter((k) => !now.some((n) => n.x === k.x));
-  await client.configureTopic(topic, { ...policy, reports: { ...policy.reports, keys: [...now, ...older].slice(0, MAX_KEYS) } });
+  const set = (await client.configureTopic(topic, { ...policy, reports: { ...policy.reports, keys: [...now, ...older].slice(0, MAX_KEYS) } })) as { name?: string; policy?: { reports?: { retention_days?: number } } };
   io.err(rotate ? `${topic} has a new key. Reports from releases with the old one are still taken until you remove it from the topic's policy.` : `${topic} takes problem reports.`);
   io.err(`Key file: ${io.reportKeys.path(topic)} (keep a copy somewhere safe; without it nobody can read the reports)`);
   io.err("Put this in the app's configuration:");
-  io.out(JSON.stringify({ topic, key: publicOf(keep[0]!) }));
+  // The topic's real name: an app's visitors have no "@me/". Apps tell people the days, and refuse a setting without them.
+  io.out(JSON.stringify({ topic: set.name ?? topic, key: publicOf(keep[0]!), days: set.policy?.reports?.retention_days ?? REPORT_DEFAULTS.retention_days }));
 }
 
 export async function reportsCommand(client: SubEtha, pos: string[], flags: Flags, io: ReportsCliIo): Promise<number> {

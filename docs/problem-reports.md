@@ -38,7 +38,8 @@ somebody else; an app with no topic in its configuration shows no button.
    Or use **Reports → Take reports on a topic** in the [console](https://subetha.us/console/), which gives you the
    key as a file. Keep a copy of the key file somewhere safe. Without it nobody can read the reports, SubEtha included.
 
-2. Put the topic and the public key it prints in the app's configuration, and add the client. Copy
+2. Put the line it prints in the app's configuration, and add the client. It holds the topic, the public key and how
+   many days a report is kept, which the app tells people; print it again if you change the topic's `retention_days`. Copy
    `reports.js` from the [SDK's release](sdks.md) into your own site, so that it loads nothing from elsewhere:
 
    ```js

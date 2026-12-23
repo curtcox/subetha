@@ -121,7 +121,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     docs/problem-reports.md: what is sent, who reads it, how long, removal, forks, agents and relay operators; privacy draft has a row for it.
   - [ ] Create the topics and give agents their read keys ^diag-owner-topics needs:ops who:curt after:diag-read
     One per app, with a daily spending cap; keep a way to read them that doesn't depend on one device.
-  - [/] Print the whole problem report setting, days included, when a topic starts taking reports ^diag-setting who:claude needs:ts,tests
+  - [x] Print the whole problem report setting, days included, when a topic starts taking reports ^diag-setting who:claude needs:ts,tests done:2026-12-23
+    reports init and rotate, and the console, print { topic, key, days } with the topic's real name, so an app that needs every part takes the line as it is. reports-reader.test.ts; e2e reports-console.spec.ts.
 - [ ] One account on every device: DBA alone, DBA + Google, DBA + GitHub ^multi-device
   Owner request 2026-12-22, after a phone's sign-in silently made a second, empty account. A person must be able to add a phone or computer to the account they have, by any of the three ways, and to bring accounts together when they ended up with several. Not done until every part below is.
   - [x] Let browser tests be one person on several devices ^md-test-people needs:ts,tests who:claude done:2026-12-22

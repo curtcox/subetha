@@ -22,6 +22,7 @@ test("the owner makes a key, opens a report, marks it handled and deletes it", a
   await page.locator("#repTurnOn").click();
   await expect(page.locator("#repNewMsg")).toContainText("takes reports");
   const { d, ...pub } = keys.keys[0]!;
+  expect(JSON.parse(/\{.*\}/.exec((await page.locator("#repNewMsg").textContent())!)![0])).toEqual({ topic, key: { kty: pub.kty, crv: pub.crv, x: pub.x, y: pub.y }, days: 30 });
   expect((await policy())!.reports!.keys).toEqual([{ kty: pub.kty, crv: pub.crv, x: pub.x, y: pub.y }]);
   expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain(d!);
   await expect(page.locator("#repMsg")).toHaveText("No reports match.");

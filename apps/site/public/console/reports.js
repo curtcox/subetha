@@ -103,7 +103,7 @@ $("repTurnOn").onclick = async () => {
     held.set(name, { keys: [key] });
     making = null;
     $("repSaved").hidden = true;
-    $("repNewMsg").textContent = `${name} takes reports. Put this in the app's configuration: ${JSON.stringify({ topic: name, key: publicOf(key) })}`;
+    $("repNewMsg").textContent = `${name} takes reports. Put this in the app's configuration: ${JSON.stringify({ topic: name, key: publicOf(key), days: SubEtha.protocol.REPORT_DEFAULTS.retention_days })}`;
     await loadTopics();
   } catch (e) { $("repNewMsg").textContent = errorText(e); }
 };

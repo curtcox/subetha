@@ -13,7 +13,7 @@ function world() {
     const u = new URL(address), path = decodeURIComponent(u.pathname), method = init.method ?? "GET", b = init.body ? JSON.parse(init.body as string) : {};
     calls.push(`${method} ${path}`);
     const no = Response.json({ error: "not_found", message: "none" }, { status: 404 });
-    if (path === `/v1/topics/${TOPIC}`) {
+    if ([TOPIC, TOPIC.replace(/^@[^/]+/, "@me")].includes(path.slice("/v1/topics/".length))) {
       if (method === "PUT") policy = b.policy;
       return policy ? Response.json({ name: TOPIC, policy }) : no;
     }
@@ -43,7 +43,8 @@ describe("subetha reports", () => {
   it("makes the key here, sends the relay only its public half, and keeps the rest of the policy", async () => {
     const w = world(), r = await w.cli(["init", TOPIC]);
     expect(r.code).toBe(0);
-    const printed = JSON.parse(r.out[0]!) as { topic: string; key: SealingPublicJwk };
+    const printed = JSON.parse(r.out[0]!) as { topic: string; key: SealingPublicJwk; days: number };
+    expect({ ...printed, key: 0 }).toEqual({ topic: TOPIC, key: 0, days: 30 });
     expect(w.policy()).toEqual({ retention_s: 60, reports: { keys: [printed.key] } });
     expect(Object.keys(printed.key).sort()).toEqual(["crv", "kty", "x", "y"]);
     const saved = w.files.get(TOPIC)!;
@@ -57,6 +58,14 @@ describe("subetha reports", () => {
     expect(w.policy().reports!.keys).toHaveLength(2);
     expect(w.policy().reports!.keys[1]).toEqual(printed.key);
     expect((await w.cli(["show", TOPIC, "r-000000000001"])).code).toBe(0);
+  });
+
+  it("prints a setting an app can use as it is: the topic's real name, and its own days", async () => {
+    const w = world(), mine = TOPIC.replace(/^@[^/]+/, "@me");
+    await w.cli(["init", mine]);
+    const policy = w.policy();
+    w.setPolicy({ ...policy, reports: { ...policy.reports!, retention_days: 7 } });
+    expect(JSON.parse((await w.cli(["init", mine])).out[0]!)).toMatchObject({ topic: TOPIC, days: 7 });
   });
 
   it("won't replace a key that lives on another device", async () => {
