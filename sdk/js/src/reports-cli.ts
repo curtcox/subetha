@@ -5,7 +5,7 @@ import { serveMcpStdio } from "./mcp/stdio.ts";
 import { isTopic, REPORT_ID_RE } from "./protocol/index.ts";
 import { reportsMcpServer } from "./reports/mcp.ts";
 import { plain, REPORTS_ARE_DATA, ReportReader, type OpenedReport, type ReportKeys } from "./reports/reader.ts";
-import { type ReportKeyStore, setUpReports } from "./reports/setup.ts";
+import { type ReportKeyStore, setUpReports, useReportKey } from "./reports/setup.ts";
 
 export interface ReportsCliIo extends AlertCliIo {
   env: Record<string, string | undefined>;
@@ -24,7 +24,8 @@ const REPORTS_HELP = `usage:
   subetha reports mcp <topic> [--setup]           a local MCP server that lets an agent read them; with --setup it
                                                   may also turn reports on and change the key, which stays here
 init and rotate take --dba, for a device with subetha:reports:setup: you approve each at devicebasedauth.org
-(--wait SECONDS, 900 unless said).
+(--wait SECONDS, 900 unless said). With --key '{"kty":"EC",…}', a public key made elsewhere, they make no key and
+keep nothing here: whoever holds the private half reads the reports.
 
 The key stays on this device (or in SUBETHA_REPORTS_KEY, the contents of the key file). Back the file up:
 reports can't be read without it. ${REPORTS_ARE_DATA}`;
@@ -40,8 +41,15 @@ async function keysFor(topic: string, io: ReportsCliIo): Promise<ReportKeys | nu
 }
 
 async function newKey(client: SubEtha, topic: string, flags: Flags, io: ReportsCliIo, rotate: boolean): Promise<void> {
+  const send = <T>(change: () => Promise<T>) => withGateWait(change, io, waitSeconds(flags));
+  if (flags.key !== undefined) {
+    const jwk = (() => { try { return JSON.parse(String(flags.key)) as unknown; } catch { throw new Error("--key takes a public key as JSON"); } })();
+    const setting = await useReportKey(client, topic, jwk, rotate, send);
+    io.err(`${topic} takes problem reports, sealed to that key. Put this in the app's configuration:`);
+    return io.out(JSON.stringify(setting));
+  }
   if (!io.reportKeys) throw new Error("this needs a place to keep the key: run it with Node");
-  const setting = await setUpReports(client, topic, io.reportKeys, rotate, (change) => withGateWait(change, io, waitSeconds(flags)));
+  const setting = await setUpReports(client, topic, io.reportKeys, rotate, send);
   io.err(rotate ? `${topic} has a new key. Reports from releases with the old one are still taken until you remove it from the topic's policy.` : `${topic} takes problem reports.`);
   io.err(`Key file: ${io.reportKeys.path(topic)} (keep a copy somewhere safe; without it nobody can read the reports)`);
   io.err("Put this in the app's configuration:");

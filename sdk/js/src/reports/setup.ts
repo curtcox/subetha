@@ -1,6 +1,6 @@
 // Turning problem reports on for a topic, and changing its key, for the CLI and the local MCP server.
 import type { SubEtha } from "../client.ts";
-import { generateSealingKey, REPORT_DEFAULTS, type SealingPublicJwk } from "../protocol/index.ts";
+import { checkSealingKey, generateSealingKey, REPORT_DEFAULTS, type SealingPublicJwk } from "../protocol/index.ts";
 import { publicOf, type ReportKeys } from "./reader.ts";
 
 /** This device's private keys for a topic's reports: a file only the user can read. */
@@ -30,5 +30,19 @@ export async function setUpReports(client: SubEtha, topic: string, store: Report
   const key = publicOf(keep[0]!), reports = { ...now, keys: [key, ...taken.filter((k) => k.x !== key.x)].slice(0, MAX_KEYS) };
   const set = await send(() => client.setReportSettings(topic, reports));
   // The topic's real name: an app's visitors have no "@me/". Apps tell people the days, and refuse a setting without them.
+  return { topic: set.topic, key, days: set.reports?.retention_days ?? REPORT_DEFAULTS.retention_days };
+}
+
+/**
+ * Takes reports sealed to a key somebody else keeps, such as a service that opens them for you. Only
+ * its public half is needed. `rotate` puts it before the topic's keys, which stay taken.
+ */
+export async function useReportKey(client: SubEtha, topic: string, jwk: unknown, rotate: boolean, send: <T>(change: () => Promise<T>) => Promise<T> = (change) => change()): Promise<ReportsAppSetting> {
+  const key = await checkSealingKey(jwk);
+  const now = (await client.reportSettings(topic)).reports;
+  const taken = now?.keys ?? [];
+  if (!rotate && taken.length && taken[0]!.x !== key.x) throw new Error(`${topic} already takes reports with another key. To change it, run: subetha reports rotate ${topic} --key …`);
+  const reports = { ...now, keys: [key, ...taken.filter((k) => k.x !== key.x)].slice(0, MAX_KEYS) };
+  const set = await send(() => client.setReportSettings(topic, reports));
   return { topic: set.topic, key, days: set.reports?.retention_days ?? REPORT_DEFAULTS.retention_days };
 }

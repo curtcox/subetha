@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { main, type Config } from "../src/cli.ts";
-import { sealingKeyId, sealTo, type SealingPublicJwk } from "../src/protocol/index.ts";
+import { generateSealingKey, sealingKeyId, sealTo, type SealingPublicJwk } from "../src/protocol/index.ts";
 import type { ReportKeys } from "../src/reports/reader.ts";
 
 const TOPIC = "@alice/reports", ESC = "\u001b[2J\u202e";
@@ -49,6 +49,20 @@ function world({ approve = () => true }: { approve?: () => boolean } = {}) {
 const report = (app: string, version: string, message: string, note = "") => ({ v: 1, app, version, note, errors: [{ name: "TypeError", message }] });
 
 describe("subetha reports", () => {
+  it("takes reports sealed to a public key kept elsewhere, and keeps nothing here", async () => {
+    const w = world(), a = await generateSealingKey(), b = await generateSealingKey();
+    const key = (k: unknown) => ["--key", JSON.stringify(k)];
+    const r = await w.cli(["init", TOPIC, ...key(a.publicJwk)]);
+    expect(JSON.parse(r.out[0]!)).toEqual({ topic: TOPIC, key: a.publicJwk, days: 30 });
+    expect(w.files.size).toBe(0);
+    expect((await w.cli(["init", TOPIC, ...key(b.publicJwk)])).err).toContain("already takes reports with another key");
+    await w.cli(["rotate", TOPIC, ...key(b.publicJwk)]);
+    expect(w.policy()).toEqual({ retention_s: 60, reports: { keys: [b.publicJwk, a.publicJwk] } });
+    const before = w.asked.length;
+    for (const bad of [key(a.privateJwk), key({ kty: "RSA" }), ["--key", "nope"]]) expect((await w.cli(["init", TOPIC, ...bad])).code).not.toBe(0);
+    expect(w.asked).toHaveLength(before);
+  });
+
   it("makes the key here, sends the relay only its public half, and keeps the rest of the policy", async () => {
     const w = world(), r = await w.cli(["init", TOPIC]);
     expect(r.code).toBe(0);
