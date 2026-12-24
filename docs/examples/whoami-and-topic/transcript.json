@@ -56,7 +56,15 @@
    "response": {
     "status": 200,
     "body": {
-     "handle": "joinedowner"
+     "handle": "joinedowner",
+     "credential": {
+      "kind": "dba",
+      "scopes": [
+       "subetha:subscribe",
+       "subetha:topics:setup"
+      ],
+      "expires_at": 1800000000000
+     }
     }
    }
   },
