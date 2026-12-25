@@ -164,7 +164,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     An account holds one clerk_id, so a second sign-in with another email address is refused (clerk-link.ts). Tests: add, list and remove each; the last way in cannot be removed; two devices, one with each, reach the same account.
   - [ ] Test adding every kind of device to an existing account ^md-add-devices needs:ts,tests who:claude after:md-dba
     Browser, second computer, command line, MCP client and a signing key, all on one account that already has topics. Each keeps its own grants and caps; @me/ is the same handle for all; each is listed under Devices with a name that tells it apart; adding one changes nothing for the others. The account's device limit and rent are checked.
-  - [ ] Test that a device on the wrong account is told so ^md-wrong-account needs:ts,tests who:claude after:signin-ask-first
+  - [/] Test that a device on the wrong account is told so ^md-wrong-account needs:ts,tests who:claude after:signin-ask-first
     The console always shows which account and which DBA account it is on. Signing in with another DBA account, linking a DBA account that already opens an account here, and linking one while another is linked each say what happened and what to do. Error texts never suggest a step that would make another account.
   - [x] Test Web Push on several devices ^md-push needs:ts,tests who:claude after:md-dba,chat-push-duplicate done:2026-12-24
     Two browsers on one topic both get a message, once each. Turning one off, a 410 from one, or revoking one leaves the other. Acknowledging on one stops escalation for both. A browser that changes account stops getting the old account's messages.
