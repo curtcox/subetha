@@ -2,6 +2,7 @@
 // see, and the same rules for the move itself (account-moves.ts).
 import { actionPriceMicros } from "@subetha/pricing";
 import { roomsOf } from "./account-move-handle.ts";
+import { joinItems, whyNotJoin } from "./account-join.ts";
 import { linkOf } from "./account-move-money.ts";
 import { handleItem, moneyItem, type MoveSpec } from "./account-move-queries.ts";
 import { signinQueries } from "./account-signins.ts";
@@ -29,12 +30,14 @@ const MAX_OTHER_HANDLES = 5;
 
 /** One thing that depends on a topic that moves. `stops`: it stays behind, or waits for the new owner. */
 export interface MoveItem {
-  kind: "handle" | "workspace" | "link" | "name" | "endpoint" | "source" | "slack" | "transform" | "forward" | "dead_letter";
+  kind: "handle" | "workspace" | "link" | "name" | "endpoint" | "source" | "slack" | "transform" | "forward" | "dead_letter" | "token" | "key" | "signin" | "member" | "encrypted";
   topic: string;
   /** What it is: an address (masked), a webhook source's name, another topic. */
   what: string;
-  result: "moves" | "copied" | "stops";
+  result: "moves" | "copied" | "narrowed" | "stops";
   why?: string;
+  /** For something that moves only if the person says so (`keep`). */
+  id?: string;
 }
 
 export interface MovePlan {
@@ -91,7 +94,9 @@ async function movable(env: Env, account: string) {
 }
 
 /** Reads what to move from a request: `topics`, a list or "all", `handle`, `money` and `keep_access`. */
-export async function readSpec(env: Env, from: string, body: { topics?: unknown; handle?: unknown; money?: unknown; keep_access?: unknown }): Promise<MoveSpec> {
+export async function readSpec(env: Env, from: string, to: string, body: { topics?: unknown; handle?: unknown; money?: unknown; keep_access?: unknown; join?: unknown; keep?: unknown }): Promise<MoveSpec> {
+  if (body.join !== undefined && typeof body.join !== "boolean") throw new ApiError("bad_request", "join must be true or false");
+  if (body.join) return await readJoin(env, from, to, body.keep);
   const own = await movable(env, from);
   const handle = body.handle === undefined ? undefined : String(body.handle).replace(/^@/, "");
   if (handle !== undefined && !heldHandles(await getAccount(env, from)).includes(handle)) throw new ApiError("not_found", `@${handle} isn't a handle of this account`);
@@ -114,6 +119,16 @@ export async function readSpec(env: Env, from: string, body: { topics?: unknown;
   if (topics.length > MAX_MOVE_TOPICS) throw new ApiError("bad_request", `one move takes at most ${MAX_MOVE_TOPICS} topics; move them in parts`);
   if (body.keep_access !== undefined && typeof body.keep_access !== "boolean") throw new ApiError("bad_request", "keep_access must be true or false");
   return { topics: topics.sort(), keep_access: body.keep_access !== false, ...(handle === undefined ? {} : { handle }), ...(dbaAccount ? { dba_account: dbaAccount } : {}) };
+}
+
+/** To bring two accounts together, everything moves; the money only if the other has no one to pay. */
+async function readJoin(env: Env, from: string, to: string, keep: unknown = []): Promise<MoveSpec> {
+  if (!Array.isArray(keep) || keep.length > 1000 || !keep.every((k) => typeof k === "string" && k.length <= 200)) throw new ApiError("bad_request", "keep must be a list of ids from the plan");
+  const [own, acct, theirs, ours] = await Promise.all([movable(env, from), getAccount(env, from), linkOf(env, from), linkOf(env, to)]);
+  const topics = [...new Set([...own.topics.filter((t) => !t.policy.chat).map((t) => t.name), ...own.names])].sort();
+  if (topics.length > MAX_MOVE_TOPICS) throw new ApiError("bad_request", `one move takes at most ${MAX_MOVE_TOPICS} topics; move some of them first`);
+  const [handle] = heldHandles(acct);
+  return { topics, keep_access: false, ...(handle === undefined ? {} : { handle }), ...(theirs && !ours ? { dba_account: theirs } : {}), join: { keep: [...new Set(keep as string[])].sort() } };
 }
 
 export async function planMove(env: Env, from: string, to: string, spec: MoveSpec): Promise<MovePlan> {
@@ -153,6 +168,7 @@ export async function planMove(env: Env, from: string, to: string, spec: MoveSpe
     const target = policy.dead_letter;
     if (target && topics.has(target) && moving.has(name) !== moving.has(target)) items.push({ kind: "dead_letter", topic: name, what: target, result: "stops", why: "a topic's dead letters go only to a topic of the same account" });
   }
+  if (spec.join) items.push(...(await joinItems(env, from, to, spec)));
   // Each topic writes about 12 rows, everything else one or two; `record_change` pays for six.
   const rooms = workspace ? (await roomsOf(env, from, handle!)).length : 0;
   const units = 2 * (spec.topics.length + rooms) + items.length + Math.ceil(((files?.n ?? 0) + (keys?.n ?? 0)) / 6);
@@ -161,7 +177,7 @@ export async function planMove(env: Env, from: string, to: string, spec: MoveSpe
   return {
     spec, items, blocked, payer, price_usd_micros: actionPriceMicros(PRICES, "record_change", await accountTier(env, payer), units),
     notes: [...(behind ? [`${behind} topic${behind === 1 ? "" : "s"} under @${handle}/ stay${behind === 1 ? "s" : ""} with this account`] : []),
-      ...(spec.dba_account ? ["afterwards nothing pays for what stays with this account, until you link another devicebasedauth.org account"] : [])],
+      ...(spec.dba_account && !spec.join ? ["afterwards nothing pays for what stays with this account, until you link another devicebasedauth.org account"] : [])],
     hash: await sha256Hex(JSON.stringify(["move-1", from, to, spec, items])),
   };
 }
@@ -171,15 +187,17 @@ export async function whyNot(env: Env, from: string, to: string, spec: MoveSpec)
   const list = JSON.stringify(spec.topics), out: string[] = [];
   for (const [id, whose] of [[from, "the account that has the topics"], [to, "the account that gets them"]] as const) {
     const [acct, flags] = await Promise.all([getAccount(env, id), accountQueries.frozenSince(env.DB).bind(id).first<{ frozen_since: number | null }>()]);
+    if (acct?.merged_into) out.push(`${whose} is closed`);
     if (acct?.paused) out.push(`${whose} is paused`);
     if (flags?.frozen_since && !(id === to && spec.dba_account)) out.push(`${whose} is frozen until it has money again`);
   }
   if (spec.handle !== undefined && heldHandles(await getAccount(env, to)).length > MAX_OTHER_HANDLES) out.push(`the account that gets them already has ${MAX_OTHER_HANDLES} handles besides its own`);
+  if (spec.join) out.push(...(await whyNotJoin(env, from, to)));
   if (spec.dba_account) {
     const [theirs, mine, signin] = await Promise.all([linkOf(env, from), linkOf(env, to), signinQueries.forAccount(env.DB).bind(from).first()]);
     if (theirs !== spec.dba_account) out.push("the devicebasedauth.org account was unlinked or replaced");
     if (mine) out.push("both accounts have a devicebasedauth.org account, so its money is transferred in tally instead; see Billing");
-    if (!signin) out.push("it is the only way to sign in to the account that has it; add a Google or GitHub sign-in there first, under Devices");
+    if (!signin && !spec.join) out.push("it is the only way to sign in to the account that has it; add a Google or GitHub sign-in there first, under Devices");
   }
   const call = await sessionQueries.openOnTopics(env.DB).bind(list).first<{ topic: string }>();
   if (call) out.push(`${call.topic} has a guarded call open`);

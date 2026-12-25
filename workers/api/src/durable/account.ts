@@ -66,6 +66,10 @@ export class AccountDO extends DurableObject<Env> {
   moneyTail: Promise<void> = Promise.resolve();
 
   async payerChanged(before = false): Promise<boolean> { return tally.payerChanged(this, before); }
+  /** An account that becomes part of another gives it what only SubEtha holds (account-join.ts). */
+  async handOver(ref: string): Promise<tally.HandOver> { return tally.handOver(this, ref); }
+  async takeOver(from: tally.HandOver): Promise<void> { return tally.takeOver(this, from); }
+  async tokenTotals(ids: string[]): Promise<Record<string, number>> { return Object.fromEntries(ids.map((id) => [id, this.store.getSpend(`t:${id}`, "total")])); }
   async releaseMoney(): Promise<{ settled: boolean; reserved: number }> { return tally.release(this); }
 
   insufficient(amount: number): ReserveResult {
@@ -158,7 +162,7 @@ export class AccountDO extends DurableObject<Env> {
   }
 }
 
-export type AccountRpc = Pick<AccountDO, "summary" | "usage" | "balance" | "preTally" | "payerChanged" | "releaseMoney" | "charge" | "hasCharge" | "reserve" | "settle" | "release" | "ensureRentHold" | "settleRentHold" | "releaseRentHold" | "lease" | "returnLease" | "adjust" | "creditSale" | "entries" | "setAccountId" | "trackTokenSpend" | "refundTokenSpend" | "setControls" | "claimNonce">;
+export type AccountRpc = Pick<AccountDO, "summary" | "usage" | "balance" | "preTally" | "payerChanged" | "releaseMoney" | "handOver" | "takeOver" | "tokenTotals" | "charge" | "hasCharge" | "reserve" | "settle" | "release" | "ensureRentHold" | "settleRentHold" | "releaseRentHold" | "lease" | "returnLease" | "adjust" | "creditSale" | "entries" | "setAccountId" | "trackTokenSpend" | "refundTokenSpend" | "setControls" | "claimNonce">;
 
 export function accountStub(env: Env, accountId: string): AccountRpc {
   return env.ACCOUNT.get(env.ACCOUNT.idFromName(accountId)) as unknown as AccountRpc;

@@ -20,6 +20,12 @@ export function readableRoom(wdo: WorkspaceDO, me: MemberRecord, room: string): 
   return r;
 }
 
+/** Tells an inbox topic whose it is. */
+export async function syncInbox(wdo: WorkspaceDO, m: MemberRecord, topic: string): Promise<void> {
+  const access: ChatAccess = { workspace: wdo.info().workspace, room: topic.slice(topic.indexOf("/") + 1), kind: "member", private: true, archived: false, members: { [m.account]: { handle: m.handle, ...(m.name ? { name: m.name } : {}), role: m.role, kind: m.kind } } };
+  await topicStub(wdo.env, topic).setChatAccess(access);
+}
+
 /** The member's inbox topic (`@ws/m-<handle>_inbox`), created on first use: read by them alone, published to by the relay. */
 export async function ensureInbox(wdo: WorkspaceDO, m: MemberRecord): Promise<string> {
   const known = wdo.sql.exec<{ topic: string }>("SELECT topic FROM inboxes WHERE account = ?", m.account).toArray()[0]?.topic;
@@ -31,8 +37,7 @@ export async function ensureInbox(wdo: WorkspaceDO, m: MemberRecord): Promise<st
       const topic = memberTopic(ws, m.handle);
       const room = topic.slice(topic.indexOf("/") + 1);
       await wdo.createTopic(room, "member", m.account);
-      const access: ChatAccess = { workspace: ws, room, kind: "member", private: true, archived: false, members: { [m.account]: { handle: m.handle, ...(m.name ? { name: m.name } : {}), role: m.role, kind: m.kind } } };
-      await topicStub(wdo.env, topic).setChatAccess(access);
+      await syncInbox(wdo, m, topic);
       wdo.sql.exec("INSERT OR IGNORE INTO inboxes (account, topic) VALUES (?, ?)", m.account, topic);
       return topic;
     })().finally(() => wdo.inboxCreating.delete(m.account));

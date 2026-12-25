@@ -3,6 +3,10 @@ export const tokenQueries = {
   byId: (db: D1Database) => db.prepare("SELECT * FROM tokens WHERE id = ?"),
   ownedScopesById: (db: D1Database) => db.prepare("SELECT scopes, revoked_at FROM tokens WHERE id = ? AND account_id = ?"),
   leakedLookupById: (db: D1Database) => db.prepare("SELECT id, account_id, secret_hash, revoked_at FROM tokens WHERE id = ?"),
+  /** API tokens in use; console sign-ins aren't among them. */
+  activeForAccount: (db: D1Database) => db.prepare(
+    "SELECT id, name, scopes, total_cap_micros FROM tokens WHERE account_id = ?1 AND revoked_at IS NULL AND signin_dba_account IS NULL AND (expires_at IS NULL OR expires_at > ?2) ORDER BY created_at, id"
+  ),
   activeIdsForAccount: (db: D1Database) => db.prepare("SELECT id FROM tokens WHERE account_id = ? AND revoked_at IS NULL"),
   listForAccount: (db: D1Database) => db.prepare(
     "SELECT id, name, scopes, transports, deny_transports, daily_cap_micros, total_cap_micros, origins, ips, expires_at, created_at, revoked_at FROM tokens WHERE account_id = ? ORDER BY created_at DESC"
@@ -20,6 +24,9 @@ export const tokenQueries = {
   ),
   /** Sessions a devicebasedauth.org account opened, but for one (the caller's own). */
   revokeSessionsReturning: (db: D1Database) => db.prepare("UPDATE tokens SET revoked_at = ? WHERE account_id = ? AND signin_dba_account IS NOT NULL AND id != ? AND revoked_at IS NULL RETURNING id"),
+  /** To an account this one joins, with what is left of its total cap. */
+  changeAccount: (db: D1Database) => db.prepare("UPDATE tokens SET account_id = ?3, scopes = ?4, total_cap_micros = ?5 WHERE id = ?1 AND account_id = ?2 AND revoked_at IS NULL"),
+  /** Whether signing in at devicebasedauth.org made it. */
   isSession: (db: D1Database) => db.prepare("SELECT 1 AS x FROM tokens WHERE id = ? AND signin_dba_account IS NOT NULL"),
   revokeOwnedById: (db: D1Database) => db.prepare("UPDATE tokens SET revoked_at = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL"),
   revokeForAccount: (db: D1Database) => db.prepare("UPDATE tokens SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL"),

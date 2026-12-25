@@ -53,7 +53,9 @@ function redactSecrets(v: unknown): unknown {
 export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Vars>) => Promise<Principal>) {
   app.get("/v1/export", async (c) => {
     const p = await principal(c);
-    const id = requireAdmin(p);
+    const own = requireAdmin(p), id = c.req.query("account") ?? own;
+    // An account that was brought into this one is closed: this is how its history can still be had.
+    if (id !== own && (await getAccount(c.env, id))?.merged_into !== own) throw new ApiError("not_found", "no account with that id is part of this one");
     const acct = await getAccount(c.env, id);
     if (!acct) throw new ApiError("not_found");
 
@@ -113,6 +115,7 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
         id: acct.id,
         handle: acct.handle,
         former_handle: acct.former_handle ?? null,
+        merged_into: acct.merged_into ?? null,
         other_handles: heldHandles(acct).filter((h) => h !== acct.handle),
         email: acct.email,
         clerk_id: signins.results[0]?.signin_id ?? null,

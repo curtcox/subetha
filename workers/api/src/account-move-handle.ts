@@ -1,5 +1,6 @@
 // Moving a handle, and the chat workspace that is the handle, to another account
 // (ACCOUNT_MOVE_PLAN.md §4). A step of a move (account-moves.ts): it can be repeated.
+import { moveInbox } from "./account-join.ts";
 import { moveQueries } from "./account-move-queries.ts";
 import { getAccount, moveHandleRow } from "./accounts.ts";
 import { emojiTopic, uploadsTopic } from "./chat/media.ts";
@@ -25,12 +26,17 @@ async function queueRooms(env: Env, moveId: string, from: string, handle: string
 
 /**
  * The prefix changes hands in one batch, so nobody else can take it in between. Then the workspace,
+ * (with `join`, the old account's place in it first)
  * whose new rooms belong to the new account from there on, and last the rooms it already has.
  */
-export async function moveHandle(env: Env, move: { id: string; from: string; to: string }, handle: string): Promise<void> {
+export async function moveHandle(env: Env, move: { id: string; from: string; to: string }, handle: string, join = false): Promise<void> {
   const { from, to } = move;
   await moveHandleRow(env, handle, from, to);
   if (!(await chatWorkspaceQueries.exists(env.DB).bind(handle).first())) return;
+  if (join) {
+    const { inbox } = unwrap(await workspaceStub(env, handle).joinMember(from, to));
+    if (inbox) await moveInbox(env, inbox, from, to, new Set());
+  }
   unwrap(await workspaceStub(env, handle).changeOwner(from, to, (await getAccount(env, to))?.handle ?? handle));
   for (const topic of [emojiTopic(handle), uploadsTopic(handle)]) await fileQueries.changeOwner(env.DB).bind(topic, from, to).run();
   await queueRooms(env, move.id, from, handle);

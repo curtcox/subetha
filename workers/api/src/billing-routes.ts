@@ -1,11 +1,8 @@
 // HTTP routes for billing: checkout, and the sign-in provider's account webhook.
+import { endAccess } from "./account-close.ts";
 import { closeSigninStreams, signinQueries } from "./account-signins.ts";
-import { accountQueries, audit, invalidateAccount, syncAccountPaused } from "./accounts.ts";
-import { deviceQueries } from "./device-queries.ts";
-import { tokenQueries } from "./token-queries.ts";
-import { tokensRevoked } from "./token-revoke.ts";
+import { accountQueries, audit, invalidateAccount } from "./accounts.ts";
 import { requireAdmin } from "./auth.ts";
-import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
 import { getSignInProvider } from "./signin-provider.ts";
 import { topupUrl } from "./tally.ts";
@@ -56,18 +53,8 @@ export function registerBillingRoutes(app: App) {
       return c.json({ received: true });
     }
 
-    const now = Date.now();
-    const { results: tokRows } = await tokenQueries.activeIdsForAccount(c.env.DB).bind(acct.id).all<{ id: string }>();
-    await c.env.DB.batch([
-      accountQueries.pauseAndDisableRecharge(c.env.DB).bind(acct.id),
-      tokenQueries.revokeForAccount(c.env.DB).bind(now, acct.id),
-      deviceQueries.revokeForAccount(c.env.DB).bind(now, acct.id),
-    ]);
-    await tokensRevoked(c.env, acct.id, tokRows.map((r) => r.id));
-    await accountStub(c.env, acct.id).setControls({ paused: true, dailyCapMicros: acct.daily_cap_micros, monthlyCapMicros: acct.monthly_cap_micros });
-    await syncAccountPaused(c.env, acct.id, true);
-    await invalidateAccount(c.env, acct.id);
-    await audit(c.env, acct.id, provider.name, "account.clerk_deleted", { event: evt.rawType, revoked_tokens: tokRows.length });
+    const ended = await endAccess(c.env, acct);
+    await audit(c.env, acct.id, provider.name, "account.clerk_deleted", { event: evt.rawType, revoked_tokens: ended });
     await c.env.CACHE.put(dedupeKey, "1", { expirationTtl: 86_400 });
     return c.json({ received: true });
   });

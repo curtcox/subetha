@@ -20,7 +20,7 @@ import { dbaLinkQueries } from "./dba-links.ts";
 import { deviceQueries } from "./device-queries.ts";
 import type { Context, Hono } from "hono";
 import { ME_PREFIX, resolveMeResource } from "@subetha/sdk/protocol";
-import { audit, getAccount, meHandle } from "./accounts.ts";
+import { audit, getAccount, meHandle, mergedError } from "./accounts.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, Principal } from "./types.ts";
@@ -168,13 +168,17 @@ function hasDbaCredential(req: Request): boolean {
   }
 }
 
-/** The subetha account a DBA account is linked to, or null. */
+const MERGED = "merged:";
+/** The subetha account a DBA account is linked to, or null. Refuses for one that was closed into another. */
 export async function linkedAccount(env: Env, dbaAccount: string): Promise<string | null> {
   const cacheKey = `dba-link:${dbaAccount}`;
   const cached = await env.CACHE.get(cacheKey);
+  if (cached?.startsWith(MERGED)) throw await mergedError(env, cached.slice(MERGED.length));
   if (cached !== null) return cached || null;
   const row = await dbaLinkQueries.accountIdByDbaAccount(env.DB).bind(dbaAccount).first<{ account_id: string }>();
-  await env.CACHE.put(cacheKey, row?.account_id ?? "", { expirationTtl: LINK_CACHE_S });
+  const into = row && (await getAccount(env, row.account_id))?.merged_into;
+  await env.CACHE.put(cacheKey, into ? `${MERGED}${into}` : row?.account_id ?? "", { expirationTtl: LINK_CACHE_S });
+  if (into) throw await mergedError(env, into);
   return row?.account_id ?? null;
 }
 
@@ -450,7 +454,7 @@ async function dbaLinkStatus(env: Env, req: Request): Promise<{ site: string; li
     throw new ApiError("unauthorized", `link check refused: ${(e as Error).message}`, { dba_code: (e as Error).message });
   }
   if (payload.svc !== "link-check" || typeof payload.acct !== "string" || !payload.acct || payload.acct.length > 128) throw new ApiError("unauthorized", "link check refused: not a link check");
-  return { site: DBA_AUDIENCE, linked: (await linkedAccount(env, payload.acct)) !== null };
+  return { site: DBA_AUDIENCE, linked: (await linkedAccount(env, payload.acct).catch((e) => { if (e instanceof ApiError) return null; throw e; })) !== null };
 }
 
 export async function dropLinkCache(env: Env, dbaAccount: string) {

@@ -178,3 +178,40 @@ export async function sendCredits(ado: AccountDO): Promise<void> {
   }
   if (retry) await ado.scheduleAlarmAt(Date.now() + 60_000);
 }
+
+export interface HandOver { ref: string; pool: number; credits: [string, PendingCredit][] }
+
+/**
+ * Takes out what the pool holds, and sale credit still to be sent, when no one pays for the account:
+ * otherwise it all goes back to who does. Remembered by `ref`, so asking again answers the same.
+ */
+export async function handOver(ado: AccountDO, ref: string): Promise<HandOver> {
+  return money(ado, async () => {
+    await drain(ado);
+    const key = `handed_over:${ref}`, before = await ado.ctx.storage.get<HandOver>(key);
+    if (before) return before;
+    const out: HandOver = { ref, pool: 0, credits: [] };
+    if (!(await currentPayer(ado))) {
+      out.credits = [...(await ado.ctx.storage.list<PendingCredit>({ prefix: "credit_pending:" }))].filter(([, c]) => c.account === null);
+      out.pool = Math.max(0, ado.ledger.available);
+    }
+    await ado.ctx.storage.transaction(async (tx) => {
+      if (out.pool) ado.ledger.adjust(-out.pool, ref, "account brought into another");
+      for (const [k] of out.credits) await tx.delete(k);
+      await tx.put(key, out);
+    });
+    return out;
+  });
+}
+
+export async function takeOver(ado: AccountDO, from: HandOver): Promise<void> {
+  return money(ado, async () => {
+    if (await ado.ctx.storage.get(`taken_over:${from.ref}`)) return;
+    await ado.ctx.storage.transaction(async (tx) => {
+      if (from.pool) ado.ledger.adjust(from.pool, from.ref, "from an account brought into this one");
+      for (const [k, c] of from.credits) await tx.put(k, c);
+      await tx.put(`taken_over:${from.ref}`, true);
+    });
+    await sendCredits(ado);
+  });
+}

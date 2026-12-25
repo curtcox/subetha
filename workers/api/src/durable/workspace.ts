@@ -31,6 +31,7 @@ import * as attention from "./workspace/attention.ts";
 import * as commands from "./workspace/commands.ts";
 import * as e2ee from "./workspace/e2ee.ts";
 import * as integrations from "./workspace/integrations.ts";
+import * as joinMember from "./workspace/join-member.ts";
 import * as members from "./workspace/members.ts";
 import * as policy from "./workspace/policy.ts";
 import * as profile from "./workspace/profile.ts";
@@ -220,6 +221,9 @@ export class WorkspaceDO extends DurableObject<Env> {
   // ---------- custom emoji ----------
   async listEmoji(actor: string): Promise<RpcResult<EmojiRecord[]>> { return profile.listEmoji(this, actor); }
   async changeOwner(from: string, to: string, handle: string): Promise<RpcResult<{ owner: string }>> { return members.changeOwner(this, from, to, handle); }
+  /** The member's account became part of another (ACCOUNT_MOVE_PLAN.md §6). */
+  async joinMember(from: string, to: string): Promise<RpcResult<{ inbox: string | null }>> { return joinMember.joinMember(this, from, to); }
+  async encryptedRooms(account: string): Promise<number> { return joinMember.encryptedRooms(this, account); }
   async canAddEmoji(actor: string, name: string): Promise<RpcResult<{ owner: string }>> { return profile.canAddEmoji(this, actor, name); }
   async addEmoji(actor: string, e: { name: string; file_id: string; file_name: string; type: string }): Promise<RpcResult<EmojiRecord>> { return profile.addEmoji(this, actor, e); }
   async removeEmoji(actor: string, name: string): Promise<RpcResult<{ file_id: string }>> { return profile.removeEmoji(this, actor, name); }
@@ -338,7 +342,7 @@ export class WorkspaceDO extends DurableObject<Env> {
 
 /** A delivery that retrying won't fix (policy, balance, a 4xx). */
 
-export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "changeOwner" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "previewInvite" | "join" | "joinAsAgent" | "members" | "updateMember" | "addBotDevice" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "publicChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "isEncrypted" | "addChatDevice" | "listChatDevices" | "removeChatDevice" | "addBridgeDevice" | "removeBridgeDevice" | "roomKeys" | "putRoomKeys" | "keyLog" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
+export type WorkspaceRpc = Pick<WorkspaceDO, "create" | "changeOwner" | "joinMember" | "encryptedRooms" | "get" | "update" | "destroy" | "createInvite" | "listInvites" | "revokeInvite" | "previewInvite" | "join" | "joinAsAgent" | "members" | "updateMember" | "addBotDevice" | "removeMember" | "createChannel" | "listChannels" | "getChannel" | "publicChannel" | "updateChannel" | "deleteChannel" | "channelMembers" | "addChannelMember" | "removeChannelMember" | "openDm" | "listDms" | "channelTopic" | "isEncrypted" | "addChatDevice" | "listChatDevices" | "removeChatDevice" | "addBridgeDevice" | "removeBridgeDevice" | "roomKeys" | "putRoomKeys" | "keyLog" | "listEmoji" | "canAddEmoji" | "addEmoji" | "removeEmoji"
   | "onChatEvent" | "unreads" | "markRead" | "setLevel" | "followThread" | "addReminder" | "listReminders" | "updateReminder" | "deleteReminder" | "remindersCalendar"
   | "listLater" | "saveLater" | "updateLater" | "deleteLater" | "listBookmarks" | "addBookmark" | "deleteBookmark"
   | "schedulePost" | "listScheduled" | "cancelScheduled" | "policy" | "setPolicy" | "consent" | "withdrawConsent" | "policyAudit" | "mechanisms" | "searchScope" | "semanticRooms"

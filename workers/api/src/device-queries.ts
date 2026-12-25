@@ -54,6 +54,13 @@ export const deviceQueries = {
   /** The device and the signing keys it attached. */
   revokeReturning: (db: D1Database) => db.prepare("UPDATE devices SET revoked_at = ?1 WHERE account_id = ?2 AND (id = ?3 OR dba_device = ?3) AND revoked_at IS NULL RETURNING id"),
   activeByStatus: (db: D1Database) => db.prepare("SELECT id, account_id FROM devices WHERE dba_status_uri = ? AND dba_status_idx = ? AND revoked_at IS NULL"),
+  /** A signing key goes to an account this one joins. */
+  changeAccount: (db: D1Database) => db.prepare("UPDATE devices SET account_id = ?3 WHERE id = ?1 AND account_id = ?2 AND id NOT LIKE 'dba:%' AND revoked_at IS NULL"),
+  /** The devicebasedauth.org devices of an account, and the signing keys they attached, go where their DBA account does. */
+  changeDbaAccount: (db: D1Database) => db.prepare("UPDATE devices SET account_id = ?2 WHERE account_id = ?1 AND dba_device IS NOT NULL"),
+  /** Signing keys that DBA devices attached: they act for the account only while its DBA account is linked. */
+  revokeAttachedKeys: (db: D1Database) => db.prepare("UPDATE devices SET revoked_at = ?1 WHERE account_id = ?2 AND dba_device IS NOT NULL AND id NOT LIKE 'dba:%' AND revoked_at IS NULL"),
+  inUse: (db: D1Database) => db.prepare("SELECT id, name, dba_device, last_seen_at FROM devices WHERE account_id = ? AND revoked_at IS NULL ORDER BY created_at, id"),
   revokeForAccount: (db: D1Database) => db.prepare("UPDATE devices SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL"),
   revokeLogical: (db: D1Database) => db.prepare(
     "UPDATE devices SET revoked_at = ? WHERE account_id = ? AND COALESCE(dba_device, id) = ? AND revoked_at IS NULL"

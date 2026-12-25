@@ -36,7 +36,12 @@ async function opensAnother(env: Env, accountId: string): Promise<ApiError> {
 async function completeDbaLink(env: Env, accountId: string, dbaAccount: string, actor: string, via?: string): Promise<{ replaced?: string }> {
   await refuseMovingMoney(env, accountId);
   const existing = await dbaLinkQueries.accountIdByDbaAccount(env.DB).bind(dbaAccount).first<{ account_id: string }>();
-  if (existing && existing.account_id !== accountId) throw await opensAnother(env, existing.account_id);
+  if (existing && existing.account_id !== accountId) {
+    if ((await getAccount(env, existing.account_id))?.merged_into !== accountId) throw await opensAnother(env, existing.account_id);
+    // It opened an account that is part of this one now, and is wanted here instead of the one this has.
+    await accountStub(env, existing.account_id).payerChanged(true);
+    await dbaLinkQueries.deleteByAccountId(env.DB).bind(existing.account_id).run();
+  }
   const previous = await dbaLinkQueries.dbaAccountByAccountId(env.DB).bind(accountId).first<{ dba_account: string }>();
   const replacing = !!previous && previous.dba_account !== dbaAccount;
   if (replacing) await stageSiteEvent(env, accountId, { type: "account.link_removed", id: `${previous.dba_account}${Date.now()}`, dbaAccount: previous.dba_account, data: {} });

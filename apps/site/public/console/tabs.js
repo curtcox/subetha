@@ -18,3 +18,8 @@ all("#tabs button").forEach((b) => b.onclick = () => {
   hash.set("tab", b.dataset.tab);
   history.replaceState(null, "", `#${hash}`);
 });
+// A link in the page to another tab.
+addEventListener("hashchange", () => {
+  const tab = new URLSearchParams(location.hash.slice(1)).get("tab");
+  if (tab) showTab(tab);
+});

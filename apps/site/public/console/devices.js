@@ -69,7 +69,7 @@ $("dbaLink").onclick = async () => {
   try { location.assign((await state.client.startDbaLink()).url); } catch (e) { $("dbaMsg").textContent = errorText(e); }
 };
 $("dbaUnlink").onclick = async () => {
-  if (!confirm("Unlink devicebasedauth.org? Signing in with it no longer opens this account, and its devices stop working here, until you link it again from here. Make sure you have another way to sign in first.")) return;
+  if (!confirm("Unlink devicebasedauth.org? Signing in with it no longer opens this account, and its devices and the signing keys they added stop working here. Linking it again brings back the devices, but not the keys. Make sure you have another way to sign in first.")) return;
   try { await state.client.unlinkDba(); $("dbaMsg").textContent = "Unlinked."; } catch (e) { $("dbaMsg").textContent = errorText(e); }
   loadDevices();
 };

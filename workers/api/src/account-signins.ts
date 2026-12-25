@@ -27,6 +27,8 @@ export const signinQueries = {
     NOT EXISTS (SELECT 1 FROM account_signins o WHERE o.account_id = s.account_id AND (o.added_at, o.signin_id) < (s.added_at, s.signin_id)) AS oldest
     FROM account_signins s JOIN accounts a ON a.id = s.account_id WHERE s.signin_id = ?`
   ),
+  /** All of them, to an account this one joins. They come after its own: the oldest one's email address is the account's. */
+  changeAccount: (db: D1Database) => db.prepare("UPDATE account_signins SET account_id = ?2, added_at = MAX(added_at, ?3) WHERE account_id = ?1"),
   /** Removes one unless it is the last way in: ?3 is 1 when the caller holds another (holdsOwnToken). */
   removeUnlessLast: (db: D1Database) => db.prepare(
     `DELETE FROM account_signins WHERE signin_id = ?1 AND account_id = ?2 AND (?3 = 1

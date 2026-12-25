@@ -28,9 +28,18 @@ sign-ins, whatever their email addresses. Sign in with one you have and, under *
 **Add a Google or GitHub sign-in** or **Link devicebasedauth.org**. Do this before creating an
 account the other way. You can remove any of them there again, except the last.
 
-**Have two accounts already?** Topics can move between them. In the account that has them, open
-**Account → Move to another account of yours**, name the other account and look at what would
-change. Its handle can go too, with its chat workspace: the other account can then hold both, and
+**Have two accounts already?** Bring them together. In the one you want to close, open
+**Account → Have two accounts?**, name the other, tick **Bring the two together** and look at the
+list. Everything goes to the other account: topics, the handle and its chat workspace, your place in
+other workspaces, Google and GitHub sign-ins, and API tokens that name their topics, with the same
+secret. Tokens for every topic and signing keys go only if you tick them, and admin tokens end. If
+only the old account has devicebasedauth.org, that moves too, with its money. If both do, the other
+account's stays, and money left in the old one has to be transferred in tally first. Sign in again to
+offer it, then accept in the other account, signing in again there. The old account then closes for
+good. AI clients connected to chat from it, and its browser notifications, have to be set up again. What is in its encrypted rooms can be read only on devices that have the keys.
+
+**To move only some things** and keep both accounts, leave that box empty and choose the topics.
+The handle can go too, with its chat workspace: the other account can then hold both, and
 `@me/` keeps its meaning on each. Sign in again to offer them, then accept in the other account, signing in again there too.
 Money moves too, by handing over the devicebasedauth.org account it is kept under, if the other
 account has none. If both have one, transfer it in tally: **Billing → Move money to another account

@@ -350,7 +350,7 @@ export async function removeMember(wdo: WorkspaceDO, actor: string, handle: stri
   });
 }
 
-async function dropMember(wdo: WorkspaceDO, m: MemberRecord) {
+export async function dropMember(wdo: WorkspaceDO, m: MemberRecord) {
   {
     const rooms = wdo.sql.exec<{ room: string }>("SELECT room FROM rooms WHERE private = 0 UNION SELECT room FROM room_members WHERE account = ?", m.account).toArray();
     const inbox = wdo.sql.exec<{ topic: string }>("SELECT topic FROM inboxes WHERE account = ?", m.account).toArray()[0]?.topic;

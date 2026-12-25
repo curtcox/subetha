@@ -130,3 +130,45 @@ test("the money moves with the devicebasedauth.org account that pays, once there
   await signInWithDba(phone);
   await expect(phone.locator("#who")).toContainText(`@${to.handle}`);
 });
+
+test("two accounts become one, and every sign-in then opens it", async ({ browser, page, request }) => {
+  const old = await bootstrap(request, 5), google = `user_${unique("mv")}`;
+  await request.post("/v1/clerk/link", { headers: auth(old.token), data: { clerk_session_token: await clerkToken(request, google), name: "Google" } });
+  await publish(request, old.token, `@${old.handle}/door`, "ding");
+  const made = await (await request.post("/v1/tokens", { headers: auth(old.token), data: { name: "doorbell", scopes: ["publish"] } })).json();
+  const phone = await device(browser, request, { dba: `acct_${unique("mv")}` });
+  await signInWithDba(phone);
+  await createNewAccount(phone);
+  const handle = unique("mvone");
+  await pickHandle(phone, handle);
+  const { id } = await accountOf(phone, request);
+  await fund(request, id, 5);
+
+  await clerkBrowser(page, await clerkToken(request, google, { fva: [0, -1] }));
+  await page.goto("/console/");
+  await page.locator('#tabs button[data-tab="devices"]').click();
+  await page.getByRole("link", { name: "Bring the two together" }).click();
+  await page.locator("#moveTo").fill(`@${handle}`);
+  await page.locator("#moveJoin").check();
+  await expect(page.locator("#moveParts")).toBeHidden();
+  await page.locator("#moveForm button").click();
+  await expect(page.locator("#movePlanNotes")).toContainText("can't be undone");
+  const token = page.locator("#movePlanRows tr", { hasText: "doorbell" });
+  await expect(token).toContainText("Stops");
+  await token.locator("input").check();
+  await expect(token).toContainText("Is limited");
+  await page.locator("#movePlanGo").click();
+  await expect(page.locator("#moveMsg")).toContainText(`Offered. Sign in as @${handle}`);
+
+  await openAccount(phone);
+  await phone.locator("[data-move-review]").click();
+  await expect(phone.locator("#movePlanTitle")).toHaveText(`@${old.handle} offers you everything`);
+  await expect(phone.locator("#moveHoldings th")).toHaveText(["", `@${old.handle}`, `@${handle}`]);
+  await phone.locator("#movePlanGo").click();
+  await expect(phone.locator("#moveRows")).toContainText(`everything moved here from @${old.handle}`);
+
+  await page.reload();
+  await expect(page.locator("#who")).toContainText(`@${handle}`);
+  await publish(request, made.token, `@${old.handle}/door`, "still");
+  expect((await request.get("/v1/account", { headers: auth(old.token) })).status()).toBe(401);
+});

@@ -24,7 +24,7 @@ export async function moveMoney(env: Env, move: { id: string; from: string; to: 
   }
   if ((await linkOf(env, to)) !== dbaAccount) return; // linked elsewhere since the move was accepted
   await moveConsent(env.DB).bind(dbaAccount, from, to).run();
-  await endDbaAuthority(env, from, dbaAccount, "system");
+  await endDbaAuthority(env, from, dbaAccount, "system", to);
   if (!(await giver.payerChanged())) throw new Error("what the account used while its link moved isn't settled with tally yet");
   await accountStub(env, to).payerChanged();
 }

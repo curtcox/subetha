@@ -1,7 +1,5 @@
-import { slackQueries } from "./slack-routes.ts";
-import { ingestSourceQueries } from "./ingest.ts";
+import { deleteAccountResources, RENT_HOLD_REF } from "./account-close.ts";
 import { ledgerQueries } from "./ledger-queries.ts";
-import { deviceQueries } from "./device-queries.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import { settleMoves } from "./account-moves.ts";
 import { settleNames } from "./names.ts";
@@ -11,7 +9,7 @@ import { meterDbaRent } from "./dba-rent.ts";
 import { livePriceMicros, rentNanos, tierFor, type SkuPrice } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
 import { accountQueries, audit, invalidateAccount, recomputeAccountTopups12mo } from "./accounts.ts";
-import { deleteAccountAttachments, deleteExpiredAttachments } from "./attachments.ts";
+import { deleteExpiredAttachments } from "./attachments.ts";
 import { backupDatabase } from "./backup.ts";
 import { syncAccountEndpoints, verifySendQueries } from "./endpoint-model.ts";
 import { sweepDeviceEndpoints } from "./notify.ts";
@@ -25,8 +23,8 @@ import { billedThrough, daysDue, effectiveRentPeriodDays, rentMinBillMicros, ren
 import type { Env } from "./types.ts";
 import { IDEMPOTENCY_TTL_MS, idempotencyQueries } from "./idempotency.ts";
 import { renewTransforms } from "./transforms.ts";
-import { dropAccountCredentials, renewEndpointCredentials } from "./as-me.ts";
-import { dropAccountVoiceCredentials, renewVoiceCredentials } from "./guarded-voice-creds.ts";
+import { renewEndpointCredentials } from "./as-me.ts";
+import { renewVoiceCredentials } from "./guarded-voice-creds.ts";
 import { sweepExpiredVoiceSessions } from "./guarded-voice-lifecycle.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 
@@ -133,12 +131,11 @@ export async function meterRent(env: Env, now: number) {
   const period = rentPeriodDays(env);
   const minBill = rentMinBillMicros(env);
   const delegated = await meterDbaRent(env, now);
-  const HOLD_REF = ledgerRef("rent_hold", "acct");
   const { results } = await endpointQueries.rentAccounts(env.DB).all<{ id: string; email: string | null; frozen_since: number | null; topups_12mo_micros: number; rent_billed_through: number | null; devices: number; endpoints: number }>();
   for (const a of results) {
     const hasOwn = !!(a.devices || a.endpoints);
     if (!hasOwn && !delegated.has(a.id)) {
-      await accountStub(env, a.id).releaseRentHold(HOLD_REF);
+      await accountStub(env, a.id).releaseRentHold(RENT_HOLD_REF);
       if (a.frozen_since) {
         await accountQueries.clearFreeze(env.DB).bind(a.id).run();
         await invalidateAccount(env, a.id);
@@ -167,25 +164,25 @@ export async function meterRent(env: Env, now: number) {
           const holdDevDays = (due > 0 ? (units?.devices ?? 0) : 0) + activeDevs * remaining;
           const holdEpDays = (due > 0 ? (units?.endpoints ?? 0) : 0) + activeEps * remaining;
           micros = Math.ceil((rentNanos(PRICES, "device_day", holdDevDays, tier) + rentNanos(PRICES, "endpoint_day", holdEpDays, tier)) / 1000);
-          r = micros ? await accountStub(env, a.id).ensureRentHold(micros, HOLD_REF, null, {}) : { ok: true };
+          r = micros ? await accountStub(env, a.id).ensureRentHold(micros, RENT_HOLD_REF, null, {}) : { ok: true };
         } else {
           devices = units?.devices ?? 0; endpoints = units?.endpoints ?? 0;
           devNanos = rentNanos(PRICES, "device_day", devices, tier);
           epNanos = rentNanos(PRICES, "endpoint_day", endpoints, tier);
           micros = Math.ceil((devNanos + epNanos) / 1000);
           // Rent bypasses user pause and spend caps (checking balance only) so funded paused accounts aren't frozen/deleted.
-          r = micros ? await accountStub(env, a.id).settleRentHold(HOLD_REF, micros, ledgerRef("rent", day), null, {}) : { ok: true };
+          r = micros ? await accountStub(env, a.id).settleRentHold(RENT_HOLD_REF, micros, ledgerRef("rent", day), null, {}) : { ok: true };
           if (r.ok) {
             await accountQueries.updateRentBilledThrough(env.DB).bind(now, a.id).run();
             if (effPeriod > 1) {
               const nextMicros = Math.ceil((rentNanos(PRICES, "device_day", activeDevs * effPeriod, tier) + rentNanos(PRICES, "endpoint_day", activeEps * effPeriod, tier)) / 1000);
-              if (nextMicros) r = await accountStub(env, a.id).ensureRentHold(nextMicros, HOLD_REF, null, {});
+              if (nextMicros) r = await accountStub(env, a.id).ensureRentHold(nextMicros, RENT_HOLD_REF, null, {});
             }
           }
         }
       }
     } else if (!failure && !hasOwn) {
-      await accountStub(env, a.id).releaseRentHold(HOLD_REF);
+      await accountStub(env, a.id).releaseRentHold(RENT_HOLD_REF);
     }
     if (r.ok) {
       if (devices) emitMetric(env, { accountId: a.id, event: "rent", sku: "device_day", revenueMicros: Math.ceil(devNanos / 1000), units: devices });
@@ -207,19 +204,7 @@ export async function meterRent(env: Env, now: number) {
       await sendAccountNotice(env, a, "frozen", now, GRACE_DAYS);
       await stageSiteEvent(env, a.id, { type: "account.frozen", id: String(now), data: { reason: "rent_unpaid", grace_days: GRACE_DAYS } });
     } else if (now - a.frozen_since > GRACE_DAYS * 86_400_000) {
-      await accountStub(env, a.id).releaseRentHold(HOLD_REF);
-      await deleteAccountAttachments(env, a.id);
-      await dropAccountCredentials(env, a.id);
-      await dropAccountVoiceCredentials(env, a.id, "cancelled");
-      await env.DB.batch([
-        endpointQueries.deleteSubscriptionsForAccount(env.DB).bind(a.id),
-        slackQueries.deleteBindingsForAccount(env.DB).bind(a.id),
-        ingestSourceQueries.deleteForAccount(env.DB).bind(a.id),
-        endpointQueries.deleteForAccount(env.DB).bind(a.id),
-        deviceQueries.revokeForAccount(env.DB).bind(now, a.id),
-        accountQueries.clearFreeze(env.DB).bind(a.id),
-      ]);
-      await invalidateAccount(env, a.id);
+      await deleteAccountResources(env, a.id, now);
       await audit(env, a.id, "cron", "account.resources_deleted", { after_days: GRACE_DAYS });
       await sendAccountNotice(env, a, "deleted", a.frozen_since, GRACE_DAYS);
     } else {

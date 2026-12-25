@@ -7,15 +7,17 @@
 import type { Hono } from "hono";
 import { ulid } from "@subetha/sdk/protocol";
 import { confirmationQueries, requireConfirmation } from "./account-confirm.ts";
-import { accountNamed, endpointFate, planMove, readSpec, receiverNotes, slackTeams, whyNot, type MovePlan, type MovingBinding, type MovingEndpoint } from "./account-move-plan.ts";
+import { accountNamed, planMove, readSpec, receiverNotes, slackTeams, whyNot, type MovePlan, type MovingBinding } from "./account-move-plan.ts";
 import { finishHandle, moveHandle } from "./account-move-handle.ts";
+import { holdings, joinAccounts } from "./account-join.ts";
+import { endpointRows } from "./account-move-endpoints.ts";
 import { linkOf, moveMoney } from "./account-move-money.ts";
-import { handleItem, moneyItem, moveQueries, refuseMoving, type MoveRow, type MoveSpec } from "./account-move-queries.ts";
+import { handleItem, isLast, joinItem, moneyItem, moveQueries, refuseMoving, type MoveRow, type MoveSpec } from "./account-move-queries.ts";
 import { accountTier, accountTransportsOf, audit, getAccount, meHandle } from "./accounts.ts";
 import { actorOf, callerOf, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
 import { topicStub } from "./durable/topic.ts";
-import { syncTopicSubscriptions, type EndpointRecord } from "./endpoint-model.ts";
+import { syncTopicSubscriptions } from "./endpoint-model.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import { ApiError, unwrap } from "./errors.ts";
 import { fileQueries } from "./file-queries.ts";
@@ -41,7 +43,7 @@ const KEEP_MS = 30 * 86_400_000;
 
 const chargeRef = (move: MoveRow) => ledgerRef("move", move.id, move.accepted_at);
 const specOf = (move: MoveRow) => JSON.parse(move.spec) as MoveSpec;
-const lockedBy = (spec: MoveSpec) => [...(spec.handle === undefined ? [] : [handleItem(spec.handle)]), ...(spec.dba_account ? [moneyItem(spec.dba_account)] : []), ...spec.topics];
+const lockedBy = (move: string, spec: MoveSpec) => [...(spec.join ? [joinItem(move)] : []), ...(spec.handle === undefined ? [] : [handleItem(spec.handle)]), ...(spec.dba_account ? [moneyItem(spec.dba_account)] : []), ...spec.topics];
 /** Who pays for a move: with the money goes the account that could. */
 const payerOfMove = (move: MoveRow) => (specOf(move).dba_account ? move.from_account : move.to_account);
 
@@ -61,9 +63,8 @@ async function moveTopic(env: Env, move: MoveRow, spec: MoveSpec, topic: string)
   }
   await handOverTransform(env, topic, from, to);
 
-  const moving = new Set(spec.topics), one = JSON.stringify([topic]), now = Date.now();
+  const moving = new Set([...spec.topics, topic]), one = JSON.stringify([topic]);
   const teams = await slackTeams(env, to);
-  const endpoints = (await endpointQueries.onTopics(db).bind(one, from).all<MovingEndpoint>()).results;
   const forwards = (await endpointQueries.forwardsInto(db).bind(one, from).all<{ subscription_id: string; topic: string }>()).results.filter((f) => !moving.has(f.topic));
   const bindings = (await slackQueries.bindingsOnTopics(db).bind(one, from).all<MovingBinding>()).results;
   const rows = [
@@ -74,20 +75,8 @@ async function moveTopic(env: Env, move: MoveRow, spec: MoveSpec, topic: string)
     ingestSourceQueries.changeAccount(db).bind(topic, from, to),
     ...forwards.map((f) => endpointQueries.pauseSubscription(db).bind(f.subscription_id)),
   ];
-  const nowAt = new Map<string, string>(); // where each endpoint that goes along is now
-  for (const e of endpoints) {
-    const { result } = endpointFate(e, moving, teams);
-    if (result === "stops") { rows.push(endpointQueries.pauseSubscription(db).bind(e.subscription_id)); continue; }
-    let id = nowAt.get(e.id);
-    if (!id) {
-      const theirs = await endpointQueries.standaloneDestination(db).bind(to, e.kind, e.address).first<EndpointRecord>();
-      id = theirs?.id ?? (result === "moves" ? e.id : `ep_${ulid()}`);
-      if (theirs && !theirs.verified_at) rows.push(endpointQueries.updateVerifiedAt(db).bind(now, id));
-      if (!theirs) rows.push(result === "moves" ? endpointQueries.changeAccount(db).bind(id, from, to) : endpointQueries.copyToAccount(db).bind(e.id, id, to, now));
-      nowAt.set(e.id, id);
-    }
-    if (id !== e.id) rows.push(endpointQueries.repointSubscription(db).bind(e.subscription_id, id));
-  }
+  const { rows: more, nowAt } = await endpointRows(env, topic, from, to, moving, teams);
+  rows.push(...more);
   for (const b of bindings) if (teams.has(b.team_id)) rows.push(slackQueries.moveBinding(db).bind(b.team_id, b.channel, from, to, nowAt.get(b.endpoint_id ?? "") ?? b.endpoint_id));
   await db.batch(rows);
 
@@ -114,10 +103,11 @@ async function advance(env: Env, move: MoveRow, limit: number): Promise<MoveRow>
     const { topic } = waiting, claimed = await moveQueries.claim(env.DB).bind(Date.now(), topic, move.id, stale).run();
     if (!claimed.meta.changes) continue; // another request has it
     try {
-      if (spec.handle !== undefined && topic === handleItem(spec.handle)) await moveHandle(env, sides, spec.handle);
-      else if (spec.dba_account && topic === moneyItem(spec.dba_account)) {
+      if (spec.handle !== undefined && topic === handleItem(spec.handle)) await moveHandle(env, sides, spec.handle, !!spec.join);
+      else if (isLast(topic)) {
         if (spec.handle !== undefined && (await finishHandle(env, sides, spec.handle))) throw new Error("a chat room was made meanwhile; it goes first");
-        await moveMoney(env, sides, spec.dba_account);
+        if (topic === joinItem(move.id)) await joinAccounts(env, sides, spec);
+        else await moveMoney(env, sides, spec.dba_account!);
       } else await moveTopic(env, move, spec, topic);
       await moveQueries.itemDone(env.DB).bind(topic, move.id).run();
     } catch (e) {
@@ -131,7 +121,7 @@ async function advance(env: Env, move: MoveRow, limit: number): Promise<MoveRow>
   if (left || (spec.handle !== undefined && (await finishHandle(env, sides, spec.handle)))) return move;
   const finished = await moveQueries.finish(env.DB).bind(move.id, Date.now()).run();
   if (finished.meta.changes) {
-    const detail = { move: move.id, from: move.from_account, to: move.to_account, topics: spec.topics.length, names: spec.topics.slice(0, 50), ...(spec.handle === undefined ? {} : { handle: spec.handle }), ...(spec.dba_account ? { dba_account: spec.dba_account } : {}), keep_access: spec.keep_access };
+    const detail = { move: move.id, from: move.from_account, to: move.to_account, topics: spec.topics.length, names: spec.topics.slice(0, 50), ...(spec.handle === undefined ? {} : { handle: spec.handle }), ...(spec.dba_account ? { dba_account: spec.dba_account } : {}), ...(spec.join ? { join: true } : {}), keep_access: spec.keep_access };
     await audit(env, move.from_account, "system", "account.moved_out", detail);
     await audit(env, move.to_account, "system", "account.moved_in", detail);
   }
@@ -178,12 +168,12 @@ async function summary(env: Env, move: MoveRow, viewer: string) {
   const left = move.state === "running" || move.state === "paying" ? (await moveQueries.left(env.DB).bind(move.id).first<{ n: number }>())?.n ?? 0 : 0;
   return {
     id: move.id, state: expired(move) ? "expired" : move.state === "paying" ? "running" : move.state, direction: move.from_account === viewer ? "out" : "in",
-    from: await party(env, move.from_account), to: await party(env, move.to_account), keep_access: spec.keep_access, handle: spec.handle ?? null, money: !!spec.dba_account,
+    from: await party(env, move.from_account), to: await party(env, move.to_account), keep_access: spec.keep_access, handle: spec.handle ?? null, money: !!spec.dba_account, join: !!spec.join,
     topic_count: spec.topics.length, topics_left: left, created_at: move.created_at, expires_at: move.expires_at, accepted_at: move.accepted_at, done_at: move.done_at,
   };
 }
 
-const planView = (plan: MovePlan) => ({ topics: plan.spec.topics, keep_access: plan.spec.keep_access, handle: plan.spec.handle ?? null, money: !!plan.spec.dba_account, changes: plan.items, price_usd_micros: plan.price_usd_micros, paid_by: plan.payer, plan_hash: plan.hash, blocked: plan.blocked });
+const planView = (plan: MovePlan) => ({ topics: plan.spec.topics, keep_access: plan.spec.keep_access, handle: plan.spec.handle ?? null, money: !!plan.spec.dba_account, join: !!plan.spec.join, changes: plan.items, price_usd_micros: plan.price_usd_micros, paid_by: plan.payer, plan_hash: plan.hash, blocked: plan.blocked });
 
 export function registerAccountMoveRoutes(app: Hono<Vars>, principal: PrincipalFn) {
   const ownMove = async (env: Env, id: string, account: string) => {
@@ -195,15 +185,15 @@ export function registerAccountMoveRoutes(app: Hono<Vars>, principal: PrincipalF
   /** Offers topics to another account, or with ?dry_run=1 says what that would change. */
   app.post("/v1/account/moves", async (c) => {
     const p = await principal(c), from = requireAdmin(p), { env } = c;
-    const body = (await c.req.json().catch(() => ({}))) as { to?: unknown; topics?: unknown; handle?: unknown; money?: unknown; keep_access?: unknown; plan_hash?: unknown; confirmation?: unknown };
+    const body = (await c.req.json().catch(() => ({}))) as { to?: unknown; topics?: unknown; handle?: unknown; money?: unknown; keep_access?: unknown; join?: unknown; keep?: unknown; plan_hash?: unknown; confirmation?: unknown };
     const to = await accountNamed(env, body.to);
     if (to === from) throw new ApiError("bad_request", "that is this account");
-    const spec = await readSpec(env, from, body);
+    const spec = await readSpec(env, from, to, body);
     const plan = await planMove(env, from, to, spec);
-    if (c.req.query("dry_run") === "1") return c.json({ dry_run: true, from: await party(env, from), to: await party(env, to), ...planView(plan), notes: plan.notes });
+    if (c.req.query("dry_run") === "1") return c.json({ dry_run: true, from: await party(env, from), to: await party(env, to), ...planView(plan), notes: plan.notes, ...(spec.join ? { holdings: [await holdings(env, from)] } : {}) });
     if (body.plan_hash !== plan.hash) throw new ApiError("conflict", "what would change isn't what plan_hash says; look at the dry run again", { plan_hash: plan.hash });
     if (plan.blocked.length) throw new ApiError("conflict", plan.blocked.join("; "));
-    await refuseMoving(env, ...lockedBy(spec));
+    await refuseMoving(env, ...lockedBy("", spec));
     const open = await moveQueries.openOffers(env.DB).bind(from, Date.now()).first<{ n: number }>();
     if ((open?.n ?? 0) >= MAX_OPEN_OFFERS) throw new ApiError("rate_limited", "too many moves offered; cancel one first");
     await requireConfirmation(env, from, plan.hash, body.confirmation);
@@ -234,7 +224,8 @@ export function registerAccountMoveRoutes(app: Hono<Vars>, principal: PrincipalF
     const view = await summary(c.env, move, account);
     if (view.state !== "offered") return c.json({ ...view, topics: specOf(move).topics });
     const plan = await planMove(c.env, move.from_account, move.to_account, specOf(move));
-    return c.json({ ...view, ...planView(plan), changed: plan.hash !== move.plan_hash, ...(view.direction === "in" ? { notes: await receiverNotes(c.env, move.from_account, move.to_account, specOf(move)) } : { notes: plan.notes }) });
+    return c.json({ ...view, ...planView(plan), changed: plan.hash !== move.plan_hash, ...(view.direction === "in" ? { notes: await receiverNotes(c.env, move.from_account, move.to_account, specOf(move)) } : { notes: plan.notes }),
+      ...(view.join ? { holdings: await Promise.all((view.direction === "in" ? [move.from_account, move.to_account] : [move.from_account]).map((id) => holdings(c.env, id))) } : {}) });
   });
 
   app.post("/v1/account/moves/:id/accept", async (c) => {
@@ -249,7 +240,7 @@ export function registerAccountMoveRoutes(app: Hono<Vars>, principal: PrincipalF
     await requireConfirmation(env, to, plan.hash, body.confirmation);
     try {
       const [, accepted] = await env.DB.batch([
-        moveQueries.lock(env.DB).bind(move.id, JSON.stringify(lockedBy(spec))),
+        moveQueries.lock(env.DB).bind(move.id, JSON.stringify(lockedBy(move.id, spec))),
         moveQueries.accept(env.DB).bind(move.id, Date.now(), plan.price_usd_micros),
       ]);
       if (!accepted!.meta.changes) throw new ApiError("conflict", "this move was already accepted or cancelled");

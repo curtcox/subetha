@@ -17,9 +17,10 @@ import type { Env } from "./types.ts";
  * Immediately revokes active DBA-backed authority when a DBA account is unlinked, replaced or moved
  * (PRINCIPLES.md §10.2): close open DBA device streams (including enrolled DBA-attached keys)
  * and stop active transforms and as-me endpoint credentials belonging to the old DBA account. The
+ * signing keys its devices attached end, or go with it to `movedTo`. The
  * sessions it signed in end too, but for the one that asks: that person is still here.
  */
-export async function endDbaAuthority(env: Env, accountId: string, oldDbaAccount: string, actor: string): Promise<void> {
+export async function endDbaAuthority(env: Env, accountId: string, oldDbaAccount: string, actor: string, movedTo?: string): Promise<void> {
   await dropLinkCache(env, oldDbaAccount);
   await deleteDeviceEndpoints(env, accountId, null, "devicebasedauth.org account unlinked");
   await dropAccountVoiceCredentials(env, accountId, "credential_revoked");
@@ -35,6 +36,8 @@ export async function endDbaAuthority(env: Env, accountId: string, oldDbaAccount
     for (const d of dbaDevices.results) await stub.closeDevice(d.id, 4403, "devicebasedauth.org account unlinked");
   }
   const now = Date.now();
+  // A signing key acts by itself, so without this it would go on for an account its device has left.
+  await (movedTo ? deviceQueries.changeDbaAccount(env.DB).bind(accountId, movedTo) : deviceQueries.revokeAttachedKeys(env.DB).bind(now, accountId)).run();
   const sessions = await tokenQueries.revokeSessionsReturning(env.DB).bind(now, accountId, actor.replace(/^token:/, "")).all<{ id: string }>();
   await tokensRevoked(env, accountId, sessions.results.map((s) => s.id), "devicebasedauth.org account unlinked");
   for (const tr of transforms.results) {

@@ -211,6 +211,7 @@ export const slackQueries = {
   unbindEndpoint: (db: D1Database) => db.prepare("UPDATE slack_bindings SET endpoint_id = NULL WHERE endpoint_id = ? AND account_id = ?"),
   deleteBindingsForTopic: (db: D1Database) => db.prepare("DELETE FROM slack_bindings WHERE topic = ? AND account_id = ?"),
   deleteBindingsForAccount: (db: D1Database) => db.prepare("DELETE FROM slack_bindings WHERE account_id = ?"),
+  deleteTeamsForAccount: (db: D1Database) => db.prepare("DELETE FROM slack_teams WHERE account_id = ?"),
   teamsOf: (db: D1Database) => db.prepare("SELECT team_id FROM slack_teams WHERE account_id = ?"),
   bindingsOnTopics: (db: D1Database) => db.prepare("SELECT team_id, channel, topic, endpoint_id FROM slack_bindings WHERE account_id = ?2 AND topic IN (SELECT value FROM json_each(?1)) ORDER BY topic, channel"),
   moveBinding: (db: D1Database) => db.prepare("UPDATE slack_bindings SET account_id = ?4, endpoint_id = ?5 WHERE team_id = ?1 AND channel = ?2 AND account_id = ?3"),

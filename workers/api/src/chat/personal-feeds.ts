@@ -156,5 +156,6 @@ export function registerPersonalFeedRoutes(app: Hono<Vars>, principal: Principal
 
 /** Queries on personal_feeds used outside this module. */
 export const personalFeedQueries = {
+  changeAccount: (db: D1Database) => db.prepare("UPDATE personal_feeds SET account_id = ?2 WHERE account_id = ?1"),
   exportForAccount: (db: D1Database) => db.prepare("SELECT id, scope, query, title, created_at, last_read_at, revoked FROM personal_feeds WHERE account_id = ? ORDER BY created_at DESC"),
 };

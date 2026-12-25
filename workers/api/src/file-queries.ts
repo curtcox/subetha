@@ -20,6 +20,8 @@ export const fileQueries = {
   bindUpload: (db: D1Database) => db.prepare("UPDATE files SET topic = ?, owner_account_id = ?, message_id = ?, expires = ? WHERE id = ? AND message_id = ''"),
   /** Keep the files of `count` archived messages: bind expires, the topic, then the message ids. */
   setExpiresForMessages: (db: D1Database, count: number) => db.prepare(`UPDATE files SET expires = ? WHERE topic = ? AND upper(message_id) IN (${marks(count, ", ")})`),
+  /** All of an account's, also those in rooms that aren't its own. */
+  changeAccount: (db: D1Database) => db.prepare("UPDATE files SET owner_account_id = ?2 WHERE owner_account_id = ?1"),
   changeOwner: (db: D1Database) => db.prepare("UPDATE files SET owner_account_id = ?3 WHERE topic = ?1 AND owner_account_id = ?2"),
   countOnTopics: (db: D1Database) => db.prepare("SELECT COUNT(*) AS n FROM files WHERE owner_account_id = ?2 AND topic IN (SELECT value FROM json_each(?1))"),
   deleteById: (db: D1Database) => db.prepare("DELETE FROM files WHERE id = ?"),

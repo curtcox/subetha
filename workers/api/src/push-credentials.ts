@@ -275,6 +275,7 @@ export function registerPushCredentialRoutes(app: App, principal: PrincipalFn) {
 
 /** Queries on push_credentials used outside this module. */
 export const pushCredentialQueries = {
+  deleteForAccount: (db: D1Database) => db.prepare("DELETE FROM push_credentials WHERE account_id = ?"),
   ownedIdOfKind: (db: D1Database) => db.prepare("SELECT id FROM push_credentials WHERE id = ? AND account_id = ? AND kind = ?"),
   exportForAccount: (db: D1Database) => db.prepare("SELECT id, kind, name, is_default, created_at FROM push_credentials WHERE account_id = ? ORDER BY created_at DESC"),
 };

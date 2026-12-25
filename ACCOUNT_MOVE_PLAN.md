@@ -3,7 +3,7 @@
 > Move topics, a handle or money from one SubEtha account to another, or bring two accounts together,
 > without renaming anything.
 
-Status: **designed 2026-12-24; moving topics (§3), the handle (§4) and money (§5) are built**. The tasks are under `^account-move` in
+Status: **designed 2026-12-24 and built: moving topics (§3), the handle (§4) and money (§5), and joining two accounts (§6)**. The tasks are under `^account-move` in
 [TASKS.md](TASKS.md). The owner decided **M1**; the rest follow from it or from how the relay
 works, and stand unless the owner says otherwise.
 
@@ -179,12 +179,15 @@ tally's limits (its T7 and T30) can leave some behind, and the page says so with
 
 ## 6. Bringing two accounts together
 
-Offered from "I already have an account" and from **Devices**, once both accounts are proven (§2).
+One move of everything, with `join: true`, offered and accepted like any other (§2), from **Account**
+and **Devices**. Closing the old account is its last item, so it waits for all others.
 
-1. **Compare.** Show both side by side: handle, topics, devices and when each was last used, tokens,
-   chat workspaces, money, sign-ins. The person picks which stays. Suggested: the one with more
-   devices in use, since those are the work to redo.
-2. **Money** (§5). It goes first, because closing an account strands what is left in it.
+1. **Compare.** The old account's plan shows what it holds. The new one sees both side by side, once
+   the old one has offered: handle, topics, devices in use, tokens, chat workspaces, sign-ins. If the old
+   one has more devices in use, the page suggests keeping that one instead, since those are the work to redo.
+2. **Money** (§5). If both accounts have devicebasedauth.org, the person transfers it before the move,
+   because closing an account strands what is left in it. Otherwise the link moves with the rest. Credit
+   that only SubEtha holds, with nobody paying for the account, is handed over at the end.
 3. **Handle, workspace and topics** (§3, §4), as one move.
 4. **Credentials**, which is where a closed account differs from M6:
    - an API token limited to topics that moved goes to the new account with the same secret, scopes
@@ -192,7 +195,10 @@ Offered from "I already have an account" and from **Devices**, once both account
    - a token that can publish or subscribe anywhere is offered narrowed to the moved topics, or ended;
    - admin tokens and console sessions end;
    - signing keys and devices have no scope to narrow, so each is listed and moves only if ticked;
-     otherwise it is added again from the new account.
+     otherwise it is added again from the new account. One that a devicebasedauth.org device attached
+     goes where that link goes, in any move, and ends when the link is removed.
+   Places in other people's chat workspaces go too, with direct messages and the inbox. Where both
+   accounts are members, they become one.
 5. **Sign-ins.** Google and GitHub sign-ins move. An account has one devicebasedauth.org account, so
    if both have one, the old one's isn't moved.
 6. **Close the old account:** pause it, end what is left, and record `merged_into`. It isn't deleted,
@@ -200,8 +206,10 @@ Offered from "I already have an account" and from **Devices**, once both account
    and signing in with that says "this account is now part of @new; sign in with …" rather than
    offering to create one.
 
-Closing is refused while the old account has money SubEtha can see, spend-only credit included, or
-owns anything. The person can stop after any step: both accounts work, and the page shows what is left.
+A join is refused while the old account holds more than one handle, has another move under way, has
+money SubEtha can see that wouldn't move (spend-only credit included), or when the two have more than
+10 sign-ins together. What the old account makes while it runs goes along before it closes. Once
+accepted it only goes forward, like any move (§3): there is no stopping halfway, and no moving back.
 
 ## 7. API
 
@@ -209,10 +217,11 @@ All under `/v1/account/moves`, for either account, and refused to agent browsers
 
 | Route | Does |
 |---|---|
-| `POST …?dry_run=1` `{to, topics, handle, keep_access}` | The plan and its hash. Needs only an admin credential |
+| `POST …?dry_run=1` `{to, topics, handle, money, keep_access}` or `{to, join, keep}` | The plan and its hash. Needs only an admin credential |
 | `POST …` with the same and `plan_hash` | Offers it, after a fresh sign-in on the old account |
 | `GET …`, `GET …/{id}` | Offers and moves of either account, with what is done and left |
 | `POST …/{id}/accept` `{plan_hash}` | Starts it, after a fresh sign-in on the new account |
+| `GET /v1/export?account=…` | What an account that was brought into this one left |
 | `DELETE …/{id}` | Cancels an offer that hasn't been accepted, from either side |
 
 Each side's dry run shows only its own things. The old account sees what leaves and what stops there;

@@ -12,11 +12,19 @@ export interface MoveSpec {
   handle?: string;
   /** The devicebasedauth.org account that moves too, with the money it pays from. */
   dba_account?: string;
+  /** Everything moves and the old account closes. `keep`: ids of tokens for every topic, and signing keys, that go along. */
+  join?: { keep: string[] };
 }
 /** The item that stands for a handle: no topic is named like it. */
 export const handleItem = (handle: string) => `@${handle}`;
 /** The item that stands for the money. It comes last: until then the old account pays for what is still its own. */
 export const moneyItem = (dbaAccount: string) => `dba:${dbaAccount}`;
+/** The item that closes the old account, after all others. */
+export const joinItem = (id: string) => `join:${id}`;
+/** The money and the closing, which wait for everything else. */
+export const isLast = (item: string) => /^(join|dba):/.test(item);
+/** Which items wait for the others. */
+const RANK = "CASE WHEN topic LIKE 'join:%' THEN 2 WHEN topic LIKE 'dba:%' THEN 1 ELSE 0 END";
 export interface MoveRow {
   id: string; from_account: string; to_account: string; state: MoveState; spec: string; plan_hash: string; price_micros: number | null;
   created_at: number; expires_at: number; accepted_at: number | null; done_at: number | null;
@@ -48,11 +56,12 @@ export const moveQueries = {
   ),
   left: (db: D1Database) => db.prepare("SELECT COUNT(*) AS n FROM account_move_items WHERE move_id = ?"),
   waiting: (db: D1Database) => db.prepare(`SELECT topic FROM account_move_items i WHERE move_id = ?1 AND (claimed_at IS NULL OR claimed_at < ?2)
-    AND (topic NOT LIKE 'dba:%' OR NOT EXISTS (SELECT 1 FROM account_move_items o WHERE o.move_id = ?1 AND o.topic NOT LIKE 'dba:%')) ORDER BY topic LIMIT ?3`),
+    AND ${RANK} = (SELECT MIN(${RANK}) FROM account_move_items WHERE move_id = ?1) ORDER BY topic LIMIT ?3`),
   claim: (db: D1Database) => db.prepare("UPDATE account_move_items SET claimed_at = ?1 WHERE topic = ?2 AND move_id = ?3 AND (claimed_at IS NULL OR claimed_at < ?4)"),
   release: (db: D1Database) => db.prepare("UPDATE account_move_items SET claimed_at = NULL WHERE topic = ? AND move_id = ?"),
   itemDone: (db: D1Database) => db.prepare("DELETE FROM account_move_items WHERE topic = ? AND move_id = ?"),
   locked: (db: D1Database) => db.prepare("SELECT topic FROM account_move_items WHERE topic IN (SELECT value FROM json_each(?)) LIMIT 1"),
+  running: (db: D1Database) => db.prepare("SELECT id FROM account_moves WHERE (from_account = ?1 OR to_account = ?1) AND state = 'running' LIMIT 1"),
   movingMoney: (db: D1Database) => db.prepare(
     "SELECT 1 FROM account_move_items i JOIN account_moves m ON m.id = i.move_id WHERE i.topic LIKE 'dba:%' AND (m.from_account = ?1 OR m.to_account = ?1) LIMIT 1"
   ),

@@ -1,14 +1,16 @@
 // Moving money between two accounts (ACCOUNT_MOVE_PLAN.md §5): it stays in tally, so the linked
 // devicebasedauth.org account moves, or the person transfers it there once SubEtha has let go of it.
-import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
+import { signRequest } from "@subetha/sdk";
+import { generateDeviceKey, type DeviceKey } from "@subetha/sdk/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { accountStub, type AccountDO } from "../src/durable/account.ts";
 import { setTallyTransportForTests } from "../src/tally.ts";
 import type { Env } from "../src/types.ts";
 import { accept, call, dryRun, moveAll, offer, person, type Account, type Json } from "./account-move-helpers.ts";
-import { dbaDevice, dbaFetch, linkDba } from "./dba.ts";
+import { dbaDevice, dbaFetch, enrollDevice, linkDba } from "./dba.ts";
 import { testTally } from "./fake-tally.ts";
-import { auth, publish } from "./helpers.ts";
+import { auth, BASE, publish } from "./helpers.ts";
 
 const E = env as unknown as Env;
 const account = async (a: Account) => (await call(a.token, "GET", "/v1/account")).body;
@@ -107,6 +109,31 @@ describe("moving the devicebasedauth.org account that pays", () => {
     await linkDba(b.account_id);
     expect((await dryRun(a, "@mm6-b", money)).body.blocked).toEqual([expect.stringContaining("transferred in tally"), expect.stringContaining("only way to sign in")]);
     expect((await dryRun(a, "@mm6-b", { money: "yes" })).status).toBe(400);
+  });
+});
+
+describe("a signing key that a devicebasedauth.org device attached", () => {
+  const signed = async (key: DeviceKey, topic: string) => (await SELF.fetch(`${BASE}/${topic}/json?poll=1`, { headers: await signRequest(key, "GET", `${BASE}/${topic}/json?poll=1`, new Uint8Array()) })).status;
+
+  it("goes with that device to the account its link moves to", async () => {
+    const { a, b } = await pair("mk1");
+    const key = await generateDeviceKey();
+    expect((await enrollDevice(a.account_id, key, { name: "laptop" })).status).toBeLessThan(300);
+    await post(a.token, "@mk1-a/t");
+    expect(await signed(key, "@mk1-a/t")).toBe(200);
+    await moveAll(a, b, money);
+    expect(await post(b.token, "@mk1-b/t")).toBe(200);
+    expect([await signed(key, "@mk1-b/t"), await signed(key, "@mk1-a/t")]).toEqual([200, 403]);
+  });
+
+  it("ends when its link is removed", async () => {
+    const { a } = await pair("mk2");
+    const key = await generateDeviceKey();
+    expect((await enrollDevice(a.account_id, key)).status).toBeLessThan(300);
+    await post(a.token, "@mk2-a/t");
+    expect(await signed(key, "@mk2-a/t")).toBe(200);
+    expect((await call(a.token, "DELETE", "/v1/dba/link")).status).toBe(200);
+    expect(await signed(key, "@mk2-a/t")).toBe(401);
   });
 });
 

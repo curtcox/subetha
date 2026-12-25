@@ -11,29 +11,50 @@ import { onTab, showTab } from "./tabs.js";
 const PENDING = "subetha.pendingMove";
 const say = (t) => { $("moveMsg").textContent = t; };
 const label = (who) => (who.handle ? `@${who.handle}` : who.id);
-const RESULTS = { moves: "Moves", copied: "Is copied", stops: "Stops" };
-const KINDS = { handle: "handle", workspace: "", link: "", name: "global name", endpoint: "endpoint", source: "webhook source", slack: "Slack channel", transform: "transform", forward: "forward", dead_letter: "dead letters" };
+const RESULTS = { moves: "Moves", copied: "Is copied", narrowed: "Is limited", stops: "Stops" };
+const KINDS = { handle: "handle", workspace: "", link: "", name: "global name", endpoint: "endpoint", source: "webhook source", slack: "Slack channel", transform: "transform", forward: "forward", dead_letter: "dead letters", token: "API token", key: "signing key", signin: "sign-in", member: "in chat,", encrypted: "messages in" };
 
 /** "the handle @old and 3 topics". */
-const sizeOf = ({ handle, money, topics, topic_count: n = topics.length }) =>
+const sizeOf = ({ join, handle, money, topics, topic_count: n = topics.length }) => join ? "everything" :
   [...(handle ? [`the handle @${handle}`] : []), ...(money ? ["the money"] : []), ...(n || !(handle || money) ? [`${n} topic${n === 1 ? "" : "s"}`] : [])].join(" and ");
 
 // ---------- what would change ----------
-/** Shows a plan, with a button that does it. */
-function showPlan(plan, { title, action, run }) {
+/** What the accounts being brought together hold, to see which should stay. */
+function showHoldings(all = []) {
+  /** @type {[string, (h: any) => any][]} */
+  const rows = [["Topics", (h) => h.topics], ["Chat workspaces", (h) => h.workspaces.map((w) => `@${w}`).join(", ") || "none"], ["Devices", (h) => `${h.devices}, ${h.devices_in_use} used in the last 30 days`],
+    ["API tokens", (h) => h.tokens], ["Ways to sign in", (h) => h.signins], ["Created", (h) => when(h.created_at)]];
+  $("moveHoldings").hidden = !all.length;
+  $("moveHoldings").innerHTML = `<table><thead><tr><th></th>${all.map((h) => `<th>${esc(label(h))}</th>`).join("")}</tr></thead><tbody>${rows.map(([name, of]) => `<tr><td>${esc(name)}</td>${all.map((h) => `<td>${esc(of(h))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+
+function notesOf(plan) {
+  const [old, stays] = plan.holdings ?? [];
+  if (!plan.join) {
+    return [plan.keep_access ? "The account they leave can go on publishing to them and reading them." : "The account they leave can no longer use them: its devices, tokens and scripts stop working with them.",
+      `The account that ${plan.paid_by === plan.from.id ? "gives" : "gets"} them pays ${usd(plan.price_usd_micros)}.`];
+  }
+  return [`${label(plan.from)} closes afterwards, and this can't be undone. Its sign-ins open ${label(plan.to)}, where its history can still be exported.`,
+    `AI clients connected to chat from ${label(plan.from)}, and its browser notifications, have to be set up again.`,
+    `${label(plan.paid_by === plan.from.id ? plan.from : plan.to)} pays ${usd(plan.price_usd_micros)}.`,
+    ...(stays && old.devices_in_use > stays.devices_in_use ? [`More devices are in use on ${label(old)}. Keeping that one instead, by offering ${label(stays)} to it, leaves fewer to set up again.`] : [])];
+}
+
+/** Shows a plan, with a button that does it. `rechoose` plans again with other things ticked. */
+function showPlan(plan, { title, action, run, rechoose = undefined }) {
+  showHoldings(plan.holdings);
   $("movePlan").hidden = false;
   $("movePlanTitle").textContent = title;
   $("movePlanTopics").textContent = [...(plan.handle ? [`the handle @${plan.handle}`] : []), ...(plan.money ? ["the money"] : []), ...plan.topics].join(", ");
-  $("movePlanRows").innerHTML = plan.changes.map((c) => `<tr><td><b>${esc(RESULTS[c.result])}</b></td><td>${esc(KINDS[c.kind])} ${esc(c.what)}</td><td><code>${esc(c.topic)}</code></td><td>${esc(c.why)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">Nothing else is attached to them.</td></tr>`;
+  $("movePlanRows").innerHTML = plan.changes.map((c) => `<tr><td>${c.id && rechoose ? `<label class="check"><input type="checkbox" data-move-keep="${esc(c.id)}" ${c.result === "stops" ? "" : "checked"}> <b>${esc(RESULTS[c.result])}</b></label>` : `<b>${esc(RESULTS[c.result])}</b>`}</td><td>${esc(KINDS[c.kind])} ${esc(c.what)}</td><td><code>${esc(c.topic)}</code></td><td>${esc(c.why)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">Nothing else is attached to them.</td></tr>`;
   $("movePlanNotes").innerHTML = [
-    plan.keep_access ? "The account they leave can go on publishing to them and reading them." : "The account they leave can no longer use them: its devices, tokens and scripts stop working with them.",
-    `The account that ${plan.paid_by === plan.from.id ? "gives" : "gets"} them pays ${usd(plan.price_usd_micros)}.`,
-    ...(plan.notes ?? []), ...(plan.changed ? ["Something changed since this was offered. Offer it again from the other account."] : []),
+    ...notesOf(plan), ...(plan.notes ?? []), ...(plan.changed ? ["Something changed since this was offered. Offer it again from the other account."] : []),
     ...plan.blocked.map((why) => `It can't be done now: ${why}.`),
   ].map((t) => `<li>${esc(t)}</li>`).join("");
   $("movePlanGo").textContent = action;
   $("movePlanGo").disabled = plan.blocked.length > 0 || !!plan.changed;
   $("movePlanGo").onclick = run;
+  $("movePlanRows").onchange = () => rechoose?.(all("[data-move-keep]").filter((b) => b.checked).map((b) => b.dataset.moveKeep));
 }
 $("movePlanClose").onclick = () => { $("movePlan").hidden = true; };
 
@@ -47,9 +68,20 @@ $("moveAll").onchange = async () => {
     $("moveTopics").innerHTML = list.map((t) => `<label class="check"><input type="checkbox" data-move-topic="${esc(t)}"> <code>${esc(t)}</code></label>`).join("<br>") || "You have no topics.";
   } catch (e) { say(errorText(e)); }
 };
+$("moveJoin").onchange = () => { $("moveParts").hidden = $("moveJoin").checked; };
+async function planJoin(body) {
+  try {
+    const plan = await state.client.request("POST", "/v1/account/moves?dry_run=1", body);
+    showPlan(plan, {
+      title: `Bringing ${label(plan.from)} into ${label(plan.to)}`, action: `Sign in again and offer to ${label(plan.to)}`,
+      run: () => confirmFirst({ path: "/v1/account/moves", body, plan_hash: plan.plan_hash }), rechoose: (keep) => planJoin({ ...body, keep }),
+    });
+  } catch (e) { say(errorText(e)); }
+}
 $("moveForm").onsubmit = async (ev) => {
   ev.preventDefault();
   say("");
+  if ($("moveJoin").checked) { await planJoin({ to: $("moveTo").value.trim(), join: true, keep: [] }); return; }
   const body = { to: $("moveTo").value.trim(), topics: chosen(), keep_access: $("moveKeep").checked, ...($("moveHandle").value ? { handle: $("moveHandle").value } : {}), ...(state.me.dba_account && $("moveMoney").checked ? { money: true } : {}) };
   try {
     const plan = await state.client.request("POST", "/v1/account/moves?dry_run=1", body);

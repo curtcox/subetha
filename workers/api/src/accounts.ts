@@ -14,7 +14,7 @@ import { agentVia } from "./agent-traffic.ts";
 import { accountView, payerOf } from "./tally.ts";
 import { topicQueries } from "./topic-queries.ts";
 
-export interface AccountRow { id: string; handle: string | null; /** Its own handle before that moved to another account. */ former_handle?: string | null; /** Every handle it holds, as JSON (getAccount). */ handles?: string | null; email: string | null; topups_12mo_micros: number; daily_cap_micros: number | null; monthly_cap_micros?: number | null; allow_transports?: string | null; deny_transports?: string | null; oauth_daily_cap_micros?: number | null; mcp_confirm_above_micros?: number | null; telephony_countries?: string | null; stripe_customer_id?: string | null; auto_recharge?: string | null; paused: number; created_at: number }
+export interface AccountRow { id: string; handle: string | null; /** Its own handle before that moved to another account. */ former_handle?: string | null; /** Every handle it holds, as JSON (getAccount). */ handles?: string | null; /** The account it was brought into, if it is closed. */ merged_into?: string | null; email: string | null; topups_12mo_micros: number; daily_cap_micros: number | null; monthly_cap_micros?: number | null; allow_transports?: string | null; deny_transports?: string | null; oauth_daily_cap_micros?: number | null; mcp_confirm_above_micros?: number | null; telephony_countries?: string | null; stripe_customer_id?: string | null; auto_recharge?: string | null; paused: number; created_at: number }
 
 export function accountTransportsOf(acct: AccountRow | null): { allow: Transport[] | null; deny: Transport[] | null } {
   return {
@@ -123,6 +123,18 @@ export function heldHandles(acct: AccountRow | null): string[] {
 
 const holdHandle = (env: Env, handle: string, id: string, now: number) =>
   env.DB.prepare("INSERT INTO handles (handle, account_id, added_at) VALUES (?, ?, ?)").bind(handle, id, now);
+
+/** Closes an account that became part of another. */
+export async function setMergedInto(env: Env, id: string, into: string): Promise<void> {
+  await env.DB.prepare("UPDATE accounts SET merged_into = ? WHERE id = ?").bind(into, id).run();
+  await invalidateAccount(env, id);
+}
+
+/** What someone who still signs in to such an account is told. */
+export async function mergedError(env: Env, into: string): Promise<ApiError> {
+  const handle = meHandle(await getAccount(env, into));
+  return new ApiError("forbidden", `this account is now part of ${handle ? `@${handle}` : into}: sign in with one of that account's other sign-ins`, { code: "account_merged" });
+}
 
 /** Gives an account its handle, once. */
 export async function setHandle(env: Env, id: string, handle: string): Promise<void> {

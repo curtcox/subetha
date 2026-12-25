@@ -1021,6 +1021,8 @@ paths:
         wrapped E2EE topic keys, transforms, ingest sources, push/endpoint credential metadata,
         attachment metadata, SubEtha Chat workspace memberships (with `/v1/chat/{ws}/export` links),
         and the audit log. Write-only secrets and token/verification hashes are redacted.
+      parameters:
+        - { name: account, in: query, schema: { type: string }, description: "The id of an account that was brought into this one, to export what it left; this account when absent" }
       responses:
         "200":
           description: "Account export JSON document (Content-Disposition: attachment)."
@@ -2717,11 +2719,12 @@ paths:
     post:
       operationId: offerAccountMove
       tags: [account]
-      summary: Offer topics, a handle or the money to another account of yours
+      summary: Offer topics, a handle, the money or everything to another account of yours
       description: >-
         Topics keep their names, messages and policy; only the owner changes. With `dry_run=1` it
         answers with what would change and the price. Otherwise it offers the move to the other
-        account for an hour; nothing changes until that account accepts it.
+        account for an hour; nothing changes until that account accepts it. With `join`, the two
+        accounts become one: everything moves, the sign-ins too, and this account closes for good.
       parameters:
         - { name: dry_run, in: query, schema: { type: string, enum: ["1"] } }
       requestBody:
@@ -7314,24 +7317,40 @@ components:
       properties:
         id: { type: string }
         handle: { type: [string, "null"], description: "Its handle, or the one it had before that moved" }
+    AccountHoldings:
+      type: object
+      required: [id, handle, created_at, topics, tokens, devices, devices_in_use, last_device_at, signins, workspaces]
+      properties:
+        id: { type: string }
+        handle: { type: [string, "null"] }
+        created_at: { type: integer }
+        topics: { type: integer, description: Without chat rooms }
+        tokens: { type: integer }
+        devices: { type: integer }
+        devices_in_use: { type: integer, description: Seen in the last 30 days }
+        last_device_at: { type: [integer, "null"] }
+        signins: { type: integer }
+        workspaces: { type: array, items: { type: string }, description: Chat workspaces it is in }
     AccountMoveRequest:
       type: object
-      required: [to, topics]
+      required: [to]
       properties:
         to: { type: string, description: "The account that gets them: its @handle or id" }
         handle: { type: string, description: "A handle of this account that moves too, with its chat workspace. With it, topics may be empty" }
         money: { type: boolean, default: false, description: "Whether its devicebasedauth.org account, which pays from tally, moves too. Refused if the other account has one. With it, topics may be empty" }
         topics:
-          description: Topics and global names of this account, or "all". Chat rooms are refused; they go with their workspace's handle.
+          description: Topics and global names of this account, or "all". Required unless join. Chat rooms are refused; they go with their workspace's handle.
           oneOf:
             - { type: string, enum: [all] }
             - { type: array, items: { type: string }, maxItems: 1000 }
         keep_access: { type: boolean, default: true, description: "Whether this account can go on publishing to them and reading them" }
+        join: { type: boolean, default: false, description: "Bring this account into the other: everything moves, and this one closes. The other fields but keep are then not used" }
+        keep: { type: array, items: { type: string }, maxItems: 1000, description: "With join, ids from the dry run's changes that go along: tokens for every topic, then limited to the topics that move, and signing keys" }
         plan_hash: { type: string, description: "From the dry run. Required unless dry_run=1; refused (409) if what would change is no longer the same" }
         confirmation: { type: string, description: "From confirmAccount, with the plan_hash as its purpose. Required unless dry_run=1" }
     AccountMovePlan:
       type: object
-      required: [topics, handle, money, keep_access, changes, price_usd_micros, paid_by, plan_hash, blocked]
+      required: [topics, handle, money, join, keep_access, changes, price_usd_micros, paid_by, plan_hash, blocked]
       properties:
         dry_run: { type: boolean }
         from: { $ref: "#/components/schemas/AccountMoveParty" }
@@ -7339,6 +7358,8 @@ components:
         topics: { type: array, items: { type: string } }
         handle: { type: [string, "null"] }
         money: { type: boolean }
+        join: { type: boolean }
+        holdings: { type: array, items: { $ref: "#/components/schemas/AccountHoldings" }, description: "With join: what this account holds, and for the one that gets everything, both, the other first" }
         notes: { type: array, items: { type: string }, description: Only this account sees them }
         keep_access: { type: boolean }
         changes:
@@ -7348,10 +7369,11 @@ components:
             type: object
             required: [kind, topic, what, result]
             properties:
-              kind: { type: string, enum: [handle, workspace, link, name, endpoint, source, slack, transform, forward, dead_letter] }
+              kind: { type: string, enum: [handle, workspace, link, name, endpoint, source, slack, transform, forward, dead_letter, token, key, signin, member, encrypted] }
               topic: { type: string }
               what: { type: string }
-              result: { type: string, enum: [moves, copied, stops] }
+              result: { type: string, enum: [moves, copied, narrowed, stops] }
+              id: { type: string, description: "Set when it moves only if listed in keep" }
               why: { type: string }
         price_usd_micros: { type: integer }
         paid_by: { type: string, description: "The id of the account that pays: the one that gets the topics, or with money the one that gives it" }
@@ -7359,7 +7381,7 @@ components:
         blocked: { type: array, items: { type: string }, description: Why it can't be done now; empty when it can }
     AccountMove:
       type: object
-      required: [id, state, direction, from, to, keep_access, handle, money, topic_count, topics_left, created_at, expires_at, accepted_at, done_at]
+      required: [id, state, direction, from, to, keep_access, handle, money, join, topic_count, topics_left, created_at, expires_at, accepted_at, done_at]
       properties:
         id: { type: string }
         state: { type: string, enum: [offered, running, done, cancelled, expired] }
@@ -7369,6 +7391,7 @@ components:
         keep_access: { type: boolean }
         handle: { type: [string, "null"] }
         money: { type: boolean }
+        join: { type: boolean }
         topic_count: { type: integer }
         topics_left: { type: integer, description: "Counts a moving workspace's rooms too" }
         created_at: { type: integer }
