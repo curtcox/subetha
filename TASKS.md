@@ -420,5 +420,5 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     19 clones of 80 tokens in workers/api/test, test-scale, e2e, docs/samples and scripts, none of them scanned: parseArgs in four scripts, chatAs in seven specs, call in twenty Worker tests.
   - [ ] Type-check scripts/ and drop the @ts-expect-error on their imports ^typed-scripts who:claude needs:js,ts,tests
     18 test imports of our own plain JS hide its types; the console is already checked by tsconfig.console.json.
-  - [ ] Renew chat command handlers' devicebasedauth.org credentials, and revoke them on unlink, close and workspace deletion ^cred-commands-life who:claude needs:ts,tests
+  - [/] Renew chat command handlers' devicebasedauth.org credentials, and revoke them on unlink, close and workspace deletion ^cred-commands-life who:claude needs:ts,tests
     command_credentials has no renewal (a command stops after 30 days at most), and dba-unlink.ts, account-close.ts and workspace deletion leave its credentials valid at devicebasedauth.org; the account export omits them and guarded_voice_credentials.
