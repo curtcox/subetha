@@ -177,7 +177,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [x] Test losing a device ^md-lost-device needs:ts,tests who:claude after:md-add-devices done:2026-12-24
     From another device: revoke the lost one here, and at DBA. Its console session (a 30-day token), signed requests, subscriptions and Web Push all stop, the rest carry on, and a replacement can be added. Check that revoking at DBA also ends the console session; nothing does that today.
     Fixed: an attached signing key outlived its revoked or paused device; streams stayed open after a revocation at DBA, a leaked key or a deleted account; sign-out left the session valid. Tests: many-devices.test.ts, e2e multi-device and shared-browser. Revoking at DBA still doesn't end a console session: ^md-dba-session.
-  - [ ] Test encrypted rooms and topic keys on a second device ^md-keys needs:ts,tests who:claude after:md-dba
+  - [/] Test encrypted rooms and topic keys on a second device ^md-keys needs:ts,tests who:claude after:md-dba
     A member's second browser and phone say why older messages are unreadable, get the keys from a device that has them, and lose access when revoked. chat-e2ee.spec.ts covers two people, not one person's two devices.
   - [x] Run the multi-device tests in WebKit at phone size ^md-webkit needs:ts,tests who:claude after:md-dba done:2026-12-24
     e2e runs in desktop Chromium only. Add an iPhone and a desktop Safari project for the ^multi-device tests. WebKit here has no Home Screen or real push, so ^md-real-devices still counts.
