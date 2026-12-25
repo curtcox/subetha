@@ -413,7 +413,7 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
   - [x] Declare the chat API's response types once, in the SDK ^chat-wire-types who:claude needs:ts,tests done:2026-12-25
     The Worker's ChatMessageView, SearchResultView, SearchPageView, SearchSkipReason, MechanismView, PolicyView and OptIn repeat ChatMessage, ChatSearchResult, ChatSearchPage, ChatSearchSkipReason, ChatMechanismView and ChatPolicy in sdk/js/src/chat/client.ts.
     the Worker imports every chat response type from @subetha/sdk/chat (28 declarations gone, with the role, member-kind and level lists); fields the relay always sends are required in the SDK. typecheck, 864 Worker tests, app tests
-  - [ ] Share the enrollment columns and public view of the four delegated devicebasedauth.org credential tables ^cred-view-once who:claude needs:ts,tests
+  - [/] Share the enrollment columns and public view of the four delegated devicebasedauth.org credential tables ^cred-view-once who:claude needs:ts,tests
     endpoint_credentials, command_credentials, guarded_voice_credentials and topic_transforms each write out the same approval_url, credential and last_error view and row type. Also constantEq in sdk/js/src/chat/bridge-state.ts repeats timingSafeEqual.
   - [ ] Share the helpers copied between tests, scripts and e2e specs, and scan them for clones ^clones-tests who:claude needs:ts,js,tests
     19 clones of 80 tokens in workers/api/test, test-scale, e2e, docs/samples and scripts, none of them scanned: parseArgs in four scripts, chatAs in seven specs, call in twenty Worker tests.
