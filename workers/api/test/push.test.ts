@@ -247,6 +247,55 @@ describe("webpush sender", () => {
     expect(again).toHaveLength(0);
   });
 
+  it("reaches each of an account's browsers once; losing one, or acking on one, leaves the other right", async () => {
+    const vapid = await generateVapidKeys();
+    const envx = { ...E, VAPID_PUBLIC_KEY: vapid.publicKey, VAPID_PRIVATE_KEY: vapid.privateKey } as Env;
+    const a = await bootstrap("pushtwo", 1);
+    const topic = "@pushtwo/door";
+    const call = async (path: string, method = "GET", body?: unknown, headers = {}) =>
+      (await (await SELF.fetch(`${BASE}${path}`, { method, headers: auth(a.token, headers), ...(body ? { body: JSON.stringify(body) } : {}) })).json()) as any;
+    await publish(topic, "init", auth(a.token));
+    const ua = await uaKeys();
+    const add = async (name: string) => {
+      const address = JSON.stringify({ endpoint: `https://push.example.net/wp/${name}`, keys: { p256dh: base64urlEncode(ua.pub), auth: base64urlEncode(ua.auth) } });
+      // Twice, as a browser does when its button is pressed again.
+      const [ep, again] = [await call("/v1/endpoints", "POST", { kind: "webpush", address, topics: [topic] }), await call("/v1/endpoints", "POST", { kind: "webpush", address, topics: [topic] })];
+      expect(again.id).toBe(ep.id);
+      return ep.id as string;
+    };
+    const laptop = await add("laptop"), phone = await add("phone");
+    const plan = async () => (await call(`/${topic}`, "POST", "ding", { "X-Dry-Run": "1" })).plan.map((d: { transport: string }) => d.transport);
+    expect(await plan()).toEqual(["webpush", "webpush"]);
+
+    const job = async (endpoint: string, id: string): Promise<DeliveryJob> => ({
+      topic, owner: a.account_id, message: { topic, id, message: "ding" }, sub: { id: "s", transport: "webpush", endpoint, after_s: 60 },
+      reservation: { ref: await reserve(E, a.account_id, 1000), micros: 1000 }, attempt: 0,
+    });
+    const send = async () => ((await (await publish(topic, "ding", auth(a.token))).json()) as { id: string }).id;
+    const both = async (id: string) => [await processJob(await job(laptop, id), envx), await processJob(await job(phone, id), envx)];
+    const calls = stubProviders(() => new Response(null, { status: 201 }));
+    expect(await both(await send())).toEqual(["delivered", "delivered"]);
+    expect(calls.map((c) => c.url)).toEqual(["https://push.example.net/wp/laptop", "https://push.example.net/wp/phone"]);
+
+    // Clicking it on one browser stops what still waits for the other.
+    const seen = await send();
+    const ctx = createExecutionContext();
+    const q = new URLSearchParams({ topic, id: seen, t: await webpushAckToken(envx, topic, seen) });
+    expect((await app.fetch(new Request(`${BASE}/v1/hooks/webpush/ack?${q}`, { method: "POST" }), envx, ctx)).status).toBe(200);
+    await waitOnExecutionContext(ctx);
+    expect(await both(seen)).toEqual(["skipped", "skipped"]);
+
+    // The push service says the laptop is gone, and only it stops.
+    stubProviders((c) => new Response(null, { status: c.url.endsWith("laptop") ? 410 : 201 }));
+    expect(await both(await send())).toEqual(["failed", "delivered"]);
+    expect(await plan()).toEqual(["webpush"]);
+    // Registering again brings it back; deleting one leaves the other.
+    expect(await add("laptop")).toBe(laptop);
+    expect(await plan()).toEqual(["webpush", "webpush"]);
+    expect(await call(`/v1/endpoints/${phone}`, "DELETE")).toMatchObject({ deleted: true });
+    expect(await plan()).toEqual(["webpush"]);
+  });
+
   it("maps priority to Urgency and fails permanently without VAPID keys", async () => {
     const ua = await uaKeys();
     const address = JSON.stringify({ endpoint: "https://push.example.net/wp/low", keys: { p256dh: base64urlEncode(ua.pub), auth: base64urlEncode(ua.auth) } });

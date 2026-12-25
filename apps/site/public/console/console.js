@@ -71,6 +71,7 @@ async function refresh() {
     }
     throw e;
   }
+  if (await SubEtha.enterBrowserAccount(state.me.id)) { location.reload(); return; }
   // SubEtha Chat sends people here to sign in (apps/chat/src/store/state.ts); send them back once the
   // browser holds a token the chat can use.
   const back = session("subetha.returnTo");
@@ -109,6 +110,7 @@ $("createExisting").onclick = () => {
 $("signout").onclick = signOut;
 async function signOut() {
   $("signout").disabled = true;
+  await SubEtha.leaveBrowserAccount(state.client);
   store("subetha.token", null);
   if (!(await signOutOfClerk())) alert("Signing out didn't go through, so you are still signed in with Google or GitHub. Check the connection and try again.");
   location.reload();

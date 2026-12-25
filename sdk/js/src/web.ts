@@ -7,6 +7,7 @@ import { Outbox } from "./outbox.ts";
 import * as protocol from "./protocol/index.ts";
 import { intersectPolicies, planDelivery, planForEnvelope } from "./routing.ts";
 import { ReportReader } from "./reports/reader.ts";
+import { enterBrowserAccount, leaveBrowserAccount } from "./browser-account.ts";
 import { browserPushProblem, turnOnBrowserPush } from "./browser-push.ts";
 import { subscribeWebPush } from "./webpush.ts";
 
@@ -181,4 +182,4 @@ if (typeof customElements !== "undefined") {
 
 export { SubEthaFeed, SubEthaSend };
 
-(globalThis as Record<string, unknown>).SubEtha = Object.assign(SubEtha, { protocol, subscribeWebPush, browserPushProblem, turnOnBrowserPush, enrollmentProof, ReportReader, Outbox, planDelivery, planForEnvelope, intersectPolicies });
+(globalThis as Record<string, unknown>).SubEtha = Object.assign(SubEtha, { protocol, subscribeWebPush, browserPushProblem, turnOnBrowserPush, enterBrowserAccount, leaveBrowserAccount, enrollmentProof, ReportReader, Outbox, planDelivery, planForEnvelope, intersectPolicies });

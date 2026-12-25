@@ -7,6 +7,7 @@ import { keyring, rememberKeys, saveKeyring, state, syncBrowserDeviceControls } 
 const newKid = () => `k${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${SubEtha.protocol.base64urlEncode(crypto.getRandomValues(new Uint8Array(3)))}`;
 let keyDevices = [];
 export async function loadKeys(topics) {
+  renderLocalKeys(); // first: these need nothing from the relay
   const sel = $("keyTopic");
   const current = sel.value;
   sel.innerHTML = topics.map((t) => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join("") || `<option value="">No topics yet</option>`;
@@ -16,7 +17,6 @@ export async function loadKeys(topics) {
   keyDevices = devices.filter((d) => !d.revoked_at && d.id.startsWith("dev_"));
   $("keyDevices").innerHTML = `<legend>Wrap new keys for these devices</legend>` + (keyDevices.map((d) => `<label class="check"><input type="checkbox" data-keydev="${esc(d.id)}" checked> ${esc(d.name || d.id.slice(0, 14) + "…")}</label>`).join("") || `<span class="muted">No devices with a signing key: the key can only be shared by hand.</span>`);
   await loadKeyRows();
-  renderLocalKeys();
 }
 async function loadKeyRows() {
   const topic = $("keyTopic").value;

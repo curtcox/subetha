@@ -27,6 +27,11 @@ To reach one account with both sign-in methods, sign in with the one you use and
 **Devices**, choose **Link this Clerk sign-in** or **Link devicebasedauth.org**. Do this before
 creating an account the other way: separate accounts can't be merged yet.
 
+**Signing out** ends the sign-in in that browser only, console and chat together, and stops push
+notifications to it. Topic keys, drafts and unsent messages it kept for the account are set aside:
+the next account to sign in there doesn't see them, and they are back when you are. They stay in the
+browser's storage, so on a computer that isn't yours, clear the site's data too.
+
 ```bash
 export SUBETHA_TOKEN=se_xxxxxxxxxxxxxxxx_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 ```

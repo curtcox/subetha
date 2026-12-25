@@ -1,13 +1,13 @@
 // Signing in and out: the clients, Clerk and devicebasedauth.org sessions, and the first load.
 import { batch } from "@preact/signals";
-import { SubEtha } from "@subetha/sdk";
+import { enterBrowserAccount, leaveBrowserAccount, SubEtha } from "@subetha/sdk";
 import { initClerk, loadBrowserDeviceKey } from "../auth.ts";
 import { parseRoute } from "../route.ts";
-import { crypts, keyTimer } from "./e2ee.ts";
+import { crypts } from "./e2ee.ts";
 import { closeLive } from "./live.ts";
 import { flushOutbox } from "./messages.ts";
 import { applyRoute } from "./navigation.ts";
-import { RETURN_KEY, TOKEN_KEY, type WorkspaceEntry, booting, browserDevice, chat, clerkError, clerkInstance, clerkRestricted, customEmoji, customEmojiList, fail, inboxTopic, laterItems, me, needsCredit, online, outbox, panel, reminders, room, route, say, setClients, store, thread, token, unreads, workspace, workspaces } from "./state.ts";
+import { RETURN_KEY, TOKEN_KEY, type WorkspaceEntry, booting, browserDevice, chat, clerkError, clerkInstance, clerkRestricted, fail, me, needsCredit, online, outbox, relay, route, say, setClients, store, token, workspaces } from "./state.ts";
 
 export async function start() {
   addEventListener("popstate", () => void applyRoute(parseRoute(location.pathname, location.search)));
@@ -40,6 +40,7 @@ export async function connect(t: string | (() => Promise<string | null>)): Promi
   crypts.clear();
   try {
     const a = await relayClient.account();
+    if (await enterBrowserAccount(a.id)) { location.reload(); return false; }
     // SubEtha is prepaid: an account with no credit can sign in, but chat answers 402 until it tops up.
     let list: { workspaces: WorkspaceEntry[] } = { workspaces: [] };
     try {
@@ -76,29 +77,15 @@ export async function signIn(t: string) {
   if (await connect(t)) await applyRoute(route.value, true);
 }
 
-export function signOut() {
+/** Signs out of this browser, then reloads: nothing of the account stays in memory. */
+export async function signOut() {
   closeLive();
-  clearTimeout(keyTimer);
-  crypts.clear();
+  await leaveBrowserAccount(relay());
   store(TOKEN_KEY, null);
-  const ck = clerkInstance.value;
-  if (ck?.session) void ck.signOut(() => {}).catch(() => {});
-  batch(() => {
-    token.value = null;
-    me.value = null;
-    workspaces.value = [];
-    workspace.value = null;
-    room.value = null;
-    thread.value = null;
-    customEmoji.value = new Map();
-    customEmojiList.value = [];
-    unreads.value = new Map();
-    inboxTopic.value = null;
-    reminders.value = [];
-    laterItems.value = [];
-    panel.value = null;
-  });
-  setClients(null);
+  // Reloading before its server has ended the session would sign straight back in.
+  try { await clerkInstance.value?.signOut(() => {}); }
+  catch { say("Signing out didn't go through, so you are still signed in with Google or GitHub. Check the connection and try again.", true); return; }
+  location.reload();
 }
 
 /** Hands sign-in to the console (devicebasedauth.org, or a token), which sends people back here. */

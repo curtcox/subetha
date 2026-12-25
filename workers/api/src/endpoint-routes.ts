@@ -154,10 +154,17 @@ export function registerEndpointRoutes(app: App, principal: PrincipalFn) {
       if (kind === "apns" || kind === "fcm" || kind === "webpush") {
         const old = await endpointQueries.standaloneDestination(c.env.DB).bind(accountId, kind, address).first<EndpointRecord>();
         if (old) {
-          const canEdit = !device || (await topicsForEndpoint(c.env, old.id)).every((t) => device.dba.canRequestOnline("routing:write", t));
+          const oldTopics = await topicsForEndpoint(c.env, old.id);
+          const canEdit = !device || oldTopics.every((t) => device.dba.canRequestOnline("routing:write", t));
           const merged = canEdit ? JSON.stringify({ ...JSON.parse(old.config || "{}"), credential_id: config.credential_id, ...(config.name ? { name: config.name } : {}) }) : old.config;
           if (merged !== old.config) await endpointQueries.updateConfig(c.env.DB).bind(merged, old.id).run();
-          return c.json({ ...publicEndpoint({ ...old, config: merged }), ...(await withSubscriptions(old.id)) }, 200, costHeaders);
+          // The push service had said it was gone (retireEndpoint); its client says it is back.
+          const verified_at = old.verified_at ?? (canEdit ? Date.now() : null);
+          if (verified_at !== old.verified_at) {
+            await endpointQueries.updateVerifiedAt(c.env.DB).bind(verified_at, old.id).run();
+            for (const t of oldTopics) await syncTopicSubscriptions(c.env, t);
+          }
+          return c.json({ ...publicEndpoint({ ...old, config: merged, verified_at }), ...(await withSubscriptions(old.id)) }, 200, costHeaders);
         }
       }
       let secret: string | undefined;

@@ -4,7 +4,7 @@ import { type ServiceWorkerRegistrationLike, subscriptionAddress, subscribeWebPu
 
 type Rows<K extends string> = Promise<{ [P in K]: Record<string, unknown>[] }>;
 /** The calls of a SubEtha client that this needs. */
-interface PushClient {
+export interface PushClient {
   createEndpoint(body: { kind: string; address: string; name?: string }): Promise<Record<string, unknown>>;
   deleteEndpoint(id: string): Promise<unknown>;
   listSubscriptions(): Rows<"subscriptions">;
@@ -12,7 +12,7 @@ interface PushClient {
   deleteSubscription(id: string): Promise<unknown>;
 }
 /** The parts of `window` this needs, so the SDK type-checks outside the DOM. */
-interface PushWindow {
+export interface PushWindow {
   navigator: {
     userAgent: string; platform?: string; maxTouchPoints?: number; standalone?: boolean;
     serviceWorker?: { register(url: string): Promise<ServiceWorkerRegistrationLike>; getRegistration(url: string): Promise<ServiceWorkerRegistrationLike | undefined>; ready: Promise<unknown> };
@@ -76,8 +76,7 @@ const pushSubscription = async (win: PushWindow) =>
 
 /**
  * This browser's own endpoint, or null when push is off here. The relay lists every browser's
- * address as "(browser)", so the browser keeps which one is its own. It may belong to another
- * account that was signed in here: look for it among the account's endpoints.
+ * address as "(browser)", so the browser keeps which one is its own.
  */
 export async function browserPushEndpoint(win = page()): Promise<string | null> {
   try {
@@ -98,7 +97,19 @@ export async function turnOffBrowserPush({ client, topic, win = page() }: { clie
   if (!own.some((s) => s.topic === topic)) return; // never this account's, or already off
   for (const s of own) if (s.topic === topic) await client.deleteSubscription(String(s.id));
   if (own.some((s) => s.topic !== topic)) return;
-  await client.deleteEndpoint(id);
-  win.localStorage.removeItem(KEY);
-  await (await pushSubscription(win))?.unsubscribe();
+  await endBrowserPush(client, win);
+}
+
+/**
+ * Stops every push to this browser. Ending the push subscription is enough by itself (the push
+ * service then tells the relay it is gone); with the account's client the endpoint goes at once.
+ */
+export async function endBrowserPush(client: PushClient | null, win = page()): Promise<void> {
+  const id = await browserPushEndpoint(win);
+  if (!id) return;
+  try {
+    await (await pushSubscription(win))?.unsubscribe();
+    win.localStorage.removeItem(KEY);
+    await client?.deleteEndpoint(id);
+  } catch { /* the relay retires it at the next push */ }
 }

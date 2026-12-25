@@ -45,6 +45,8 @@ const vars = {
   TALLY_KEY: E2E_TALLY_KEY,
   DBA_ISSUER: `http://localhost:${dbaPort}`,
   DBA_STATUS_TTL: "0",
+  // Lets browsers subscribe; without the private key, nothing is ever pushed.
+  VAPID_PUBLIC_KEY: "BK0RdqGr2bQ3tdVhA-kUUW73nHAtrHvDjCE7p0Ar7eBOzJ00UlUfjy4zQydOV_wUvi2iRqCOqRQSEn9bmoiGW0I",
   CLERK_ISSUER: `http://localhost:${clerkPort}`,
   CLERK_AUTHORIZED_PARTIES: `http://localhost:${port}`,
 };

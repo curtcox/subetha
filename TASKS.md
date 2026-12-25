@@ -166,10 +166,12 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     Browser, second computer, command line, MCP client and a signing key, all on one account that already has topics. Each keeps its own grants and caps; @me/ is the same handle for all; each is listed under Devices with a name that tells it apart; adding one changes nothing for the others. The account's device limit and rent are checked.
   - [ ] Test that a device on the wrong account is told so ^md-wrong-account needs:ts,tests who:claude after:signin-ask-first
     The console always shows which account and which DBA account it is on. Signing in with another DBA account, linking a DBA account that already opens an account here, and linking one while another is linked each say what happened and what to do. Error texts never suggest a step that would make another account.
-  - [/] Test Web Push on several devices ^md-push needs:ts,tests who:claude after:md-dba,chat-push-duplicate
+  - [x] Test Web Push on several devices ^md-push needs:ts,tests who:claude after:md-dba,chat-push-duplicate done:2026-12-24
     Two browsers on one topic both get a message, once each. Turning one off, a 410 from one, or revoking one leaves the other. Acknowledging on one stops escalation for both. A browser that changes account stops getting the old account's messages.
-  - [/] Test signing out and switching accounts on one device ^md-signout needs:ts,tests who:claude after:md-dba
+    Two browsers each get a message once; a 410, a click or turning one off acts as it should. Fixed on the way: an endpoint retired by its push service stayed dead after registering again. Tests: push.test.ts, browser-push.test.ts, shared-browser.spec.ts. No real push service yet (^md-real-devices).
+  - [x] Test signing out and switching accounts on one device ^md-signout needs:ts,tests who:claude after:md-dba done:2026-12-24
     Signing out on one device leaves the others signed in and does not come back after a reload. Then signing in as another account shows nothing of the first: topics, inbox, keys, push endpoint. Covers all three ways of signing in.
+    sdk/js/src/browser-account.ts sets what a browser keeps for an account aside when it signs out or another signs in, and ends push to it. Tests: shared-browser.spec.ts for all three ways, browser-account.test.ts.
   - [ ] Test losing a device ^md-lost-device needs:ts,tests who:claude after:md-add-devices
     From another device: revoke the lost one here, and at DBA. Its console session (a 30-day token), signed requests, subscriptions and Web Push all stop, the rest carry on, and a replacement can be added. Check that revoking at DBA also ends the console session; nothing does that today.
   - [ ] Test encrypted rooms and topic keys on a second device ^md-keys needs:ts,tests who:claude after:md-dba
