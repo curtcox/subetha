@@ -2,7 +2,10 @@
 // in each WorkspaceDO (spec/chat.md §6, CHAT_PLAN.md §7). A layer row keeps a version that moves
 // whenever its state changes, and a consent counts only for the version it was given at, so
 // turning a mechanism off and on again asks everyone afresh.
-import { validateLayer, type LayerPolicy, type MechanismState, type Effective } from "@subetha/sdk/chat";
+import {
+  validateLayer, type LayerPolicy, type MechanismState, type ChatMechanismView, type ChatPolicy,
+  type ChatPolicyChange, type ChatOptIn, type ChatPolicyAuditEntry,
+} from "@subetha/sdk/chat";
 import { rpcError } from "../errors.ts";
 import { REGISTRY, effectiveOf, isState, layersOf, verdict, type ChatPolicySnapshot, type ConsentScope } from "../chat/policy.ts";
 
@@ -13,9 +16,6 @@ export const POLICY_TABLES = ["policy", "consents", "policy_audit"];
 /** The workspace layer's scope key; a channel's is its room (`c_<name>`). */
 export const WS_SCOPE = "workspace";
 const MAX_AUDIT_PAGE = 200;
-
-export interface PolicyChange { mechanism: string; from: MechanismState; to: MechanismState }
-export interface PolicyAuditEntry { id: number; time: number; actor: string | null; action: string; scope: string; mechanism: string | null; detail: Record<string, unknown> | null }
 
 /** One layer's settings (missing = inherit). */
 export function layerOf(sql: SqlStorage, scope: string): LayerPolicy {
@@ -67,8 +67,8 @@ export function checkPatch(kind: ConsentScope, patch: unknown): Record<string, M
 }
 
 /** Writes a patch to one layer; returns what changed (versions move only on change). */
-export function applyPatch(sql: SqlStorage, scope: string, patch: Record<string, MechanismState>, actor: string, now: number): PolicyChange[] {
-  const changes: PolicyChange[] = [];
+export function applyPatch(sql: SqlStorage, scope: string, patch: Record<string, MechanismState>, actor: string, now: number): ChatPolicyChange[] {
+  const changes: ChatPolicyChange[] = [];
   for (const [id, to] of Object.entries(patch)) {
     const row = sql.exec<{ state: MechanismState; version: number }>("SELECT state, version FROM policy WHERE scope = ? AND mechanism = ?", scope, id).toArray()[0];
     const from = row?.state ?? "inherit";
@@ -108,7 +108,7 @@ function audit(sql: SqlStorage, actor: string | null, action: string, scope: str
 }
 
 /** Newest first; `before` is an entry id. */
-export function auditPage(sql: SqlStorage, limit: number, before?: number | null, scope?: string | null): { entries: PolicyAuditEntry[]; has_more: boolean } {
+export function auditPage(sql: SqlStorage, limit: number, before?: number | null, scope?: string | null): { entries: Omit<ChatPolicyAuditEntry, "actor_handle">[]; has_more: boolean } {
   const n = Math.max(1, Math.min(limit, MAX_AUDIT_PAGE));
   const where: string[] = [];
   const args: (string | number)[] = [];
@@ -120,21 +120,7 @@ export function auditPage(sql: SqlStorage, limit: number, before?: number | null
   return { entries: rows.slice(0, n).map((r) => ({ ...r, detail: r.detail ? JSON.parse(r.detail) : null })), has_more: rows.length > n };
 }
 
-/** One mechanism as a member sees it in a workspace or channel (GET …/policy). */
-export interface MechanismView {
-  id: string; title: string; description: string; risk: string; default: MechanismState; consent: "member" | "unanimous";
-  operator: MechanismState | null; workspace: MechanismState | null; channel?: MechanismState | null;
-  effective: Effective;
-  /** Whether it applies to you here; `reason` says why not. */
-  applies: boolean; reason?: string;
-  /** When it needs consent: whether you accepted, and how many of the scope's members have. */
-  accepted?: boolean; accepted_count?: number; of?: number;
-}
-export interface PolicyView { workspace: string; channel: string | null; can_edit: boolean; mechanisms: MechanismView[] }
-/** A mechanism to accept when joining. */
-export interface OptIn { id: string; title: string; description: string; risk: string; consent: "member" | "unanimous" }
-
-export function policyOptIns(operator: LayerPolicy, snapshot: ChatPolicySnapshot, scope: ConsentScope): OptIn[] {
+export function policyOptIns(operator: LayerPolicy, snapshot: ChatPolicySnapshot, scope: ConsentScope): ChatOptIn[] {
   const layers = layersOf(operator, snapshot);
   if (scope === "workspace") layers.channel = {};
   return REGISTRY.mechanisms.filter((m) => effectiveOf(m.id, layers).consent_scope === scope)
@@ -142,7 +128,7 @@ export function policyOptIns(operator: LayerPolicy, snapshot: ChatPolicySnapshot
 }
 
 /** Checks that a joiner accepted every opt-in at the scope; returns them to record. */
-export function requireAccepted(list: OptIn[], room: string | null, accept: unknown): string[] {
+export function requireAccepted(list: ChatOptIn[], room: string | null, accept: unknown): string[] {
   if (!list.length) return [];
   const got = Array.isArray(accept) ? new Set(accept.filter((x) => typeof x === "string")) : new Set<string>();
   const missing = list.filter((o) => !got.has(o.id));
@@ -154,13 +140,13 @@ export function requireAccepted(list: OptIn[], room: string | null, accept: unkn
 
 export function memberPolicyView(operator: LayerPolicy, snap: ChatPolicySnapshot, account: string, scope: {
   workspace: string; channel: string | null; inChannel: boolean; canEdit: boolean; members: Record<ConsentScope, string[]>;
-}): PolicyView {
+}): ChatPolicy {
   const layers = layersOf(operator, snap);
   if (!scope.inChannel) layers.channel = {};
-  const mechanisms = REGISTRY.mechanisms.map((def): MechanismView => {
+  const mechanisms = REGISTRY.mechanisms.map((def): ChatMechanismView => {
     const v = verdict(def.id, layers, snap, account);
     const s = v.effective.consent_scope;
-    const view: MechanismView = {
+    const view: ChatMechanismView = {
       id: def.id, title: def.title, description: def.description, risk: def.risk, default: def.default, consent: def.consent,
       operator: operator[def.id] ?? null, workspace: snap.workspace[def.id] ?? null,
       ...(scope.inChannel ? { channel: snap.channel[def.id] ?? null } : {}),

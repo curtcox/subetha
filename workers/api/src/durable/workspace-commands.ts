@@ -19,15 +19,6 @@ export type CommandRow = {
   token: string | null; secret: string; bot: string; created_by: string; created_at: number; updated_at: number;
 };
 
-/** A command as members see it (never its secret or token). */
-export interface CommandView {
-  name: string; description: string; usage: string; args: CommandArgsSchema | null;
-  handler: { type: HandlerType; url?: string; tool?: string };
-  /** The channel it's limited to, or null for the whole workspace. */
-  channel: string | null;
-  topic: string; bot: string | null; created_by: string | null; created_at: number; updated_at: number;
-}
-
 /** What the relay needs to run a command (internal: carries the handler's secrets). */
 export interface ResolvedCommand {
   name: string; handler: HandlerType; url: string | null; tool: string | null; token: string | null; secret: string;

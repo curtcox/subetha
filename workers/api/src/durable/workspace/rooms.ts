@@ -1,16 +1,15 @@
 // WorkspaceDO operations: channels, their membership, and direct messages.
-import { CHANNEL_NAME_RE, dmTopic } from "@subetha/sdk/chat";
+import { CHANNEL_NAME_RE, dmTopic, type ChatChannel, type ChatChannelChange, type ChatDm, type ChatMemberKind, type ChatRole } from "@subetha/sdk/chat";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
-import type { ChatRole, MemberKind } from "../../chat/types.ts";
 import { recordConsent, requireAccepted } from "../workspace-policy.ts";
 import { chatLimits } from "../../chat/limits.ts";
 import { forgetRoomKeys } from "../workspace-e2ee.ts";
 import type { WorkspaceDO } from "../workspace.ts";
-import { MAX_ROOMS, ADMIN, type ChannelView, type ChannelChange, channelChangeNotice, type DmView, type RoomRow, text } from "./model.ts";
+import { MAX_ROOMS, ADMIN, channelChangeNotice, type RoomRow, text } from "./model.ts";
 import * as policy from "./policy.ts";
 import * as profile from "./profile.ts";
 
-export async function createChannel(wdo: WorkspaceDO, actor: string, o: { name?: unknown; private?: unknown; public_read?: unknown; encrypted?: unknown; description?: unknown; topic_line?: unknown; guidelines?: unknown }): Promise<RpcResult<ChannelView>> {
+export async function createChannel(wdo: WorkspaceDO, actor: string, o: { name?: unknown; private?: unknown; public_read?: unknown; encrypted?: unknown; description?: unknown; topic_line?: unknown; guidelines?: unknown }): Promise<RpcResult<ChatChannel>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     if (me.role === "guest") throw rpcError("forbidden", "guests can't create channels");
@@ -46,7 +45,7 @@ async function createTopicFor(wdo: WorkspaceDO, room: string, kind: "channel" | 
   await wdo.syncRoom(room);
 }
 
-export async function listChannels(wdo: WorkspaceDO, actor: string): Promise<RpcResult<ChannelView[]>> {
+export async function listChannels(wdo: WorkspaceDO, actor: string): Promise<RpcResult<ChatChannel[]>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     await policy.opLayer(wdo);
@@ -54,7 +53,7 @@ export async function listChannels(wdo: WorkspaceDO, actor: string): Promise<Rpc
   });
 }
 
-export async function getChannel(wdo: WorkspaceDO, actor: string, name: string): Promise<RpcResult<ChannelView>> {
+export async function getChannel(wdo: WorkspaceDO, actor: string, name: string): Promise<RpcResult<ChatChannel>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     await policy.opLayer(wdo);
@@ -92,7 +91,7 @@ export async function publicChannel(wdo: WorkspaceDO, name: string): Promise<Rpc
  *   new messages are in the clear;
  * - an encrypted channel stays private, and #general's privacy and encryption don't change.
  */
-export async function updateChannel(wdo: WorkspaceDO, actor: string, name: string, patch: { description?: unknown; topic_line?: unknown; guidelines?: unknown; archived?: unknown; private?: unknown; public_read?: unknown; encrypted?: unknown }): Promise<RpcResult<ChannelView & { changed?: ChannelChange }>> {
+export async function updateChannel(wdo: WorkspaceDO, actor: string, name: string, patch: { description?: unknown; topic_line?: unknown; guidelines?: unknown; archived?: unknown; private?: unknown; public_read?: unknown; encrypted?: unknown }): Promise<RpcResult<ChatChannel & { changed?: ChatChannelChange }>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const r = wdo.visibleChannel(me, name);
@@ -117,7 +116,7 @@ export async function updateChannel(wdo: WorkspaceDO, actor: string, name: strin
       archived: patch.archived === undefined ? r.archived : patch.archived ? 1 : 0,
     };
     const now = Date.now();
-    const changed: ChannelChange = {};
+    const changed: ChatChannelChange = {};
     wdo.storage.transactionSync(() => {
       wdo.sql.exec("UPDATE rooms SET description = ?, topic_line = ?, guidelines = ?, archived = ? WHERE room = ?", next.description, next.topic_line, next.guidelines, next.archived, r.room);
       if (priv !== wasPrivate) {
@@ -173,11 +172,11 @@ export async function deleteChannel(wdo: WorkspaceDO, actor: string, name: strin
   });
 }
 
-export async function channelMembers(wdo: WorkspaceDO, actor: string, name: string): Promise<RpcResult<{ handle: string; role: ChatRole; kind: MemberKind; joined_at: number }[]>> {
+export async function channelMembers(wdo: WorkspaceDO, actor: string, name: string): Promise<RpcResult<{ handle: string; role: ChatRole; kind: ChatMemberKind; joined_at: number }[]>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const r = wdo.visibleChannel(me, name);
-    return wdo.sql.exec<{ handle: string; role: ChatRole; kind: MemberKind; joined_at: number }>(
+    return wdo.sql.exec<{ handle: string; role: ChatRole; kind: ChatMemberKind; joined_at: number }>(
       "SELECT m.handle, m.role, m.kind, rm.joined_at FROM room_members rm JOIN members m ON m.account = rm.account WHERE rm.room = ? ORDER BY m.handle", r.room,
     ).toArray();
   });
@@ -233,7 +232,7 @@ export async function removeChannelMember(wdo: WorkspaceDO, actor: string, name:
 }
 
 /** The DM topic shared by the caller and `handles` (1–31 others), created on first use. */
-export async function openDm(wdo: WorkspaceDO, actor: string, handles: unknown, encrypted: unknown = false): Promise<RpcResult<DmView>> {
+export async function openDm(wdo: WorkspaceDO, actor: string, handles: unknown, encrypted: unknown = false): Promise<RpcResult<ChatDm>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     if (!Array.isArray(handles) || handles.length > 31 || !handles.every((h) => typeof h === "string")) throw rpcError("bad_request", "members must be 0–31 member handles");
@@ -263,13 +262,13 @@ export async function openDm(wdo: WorkspaceDO, actor: string, handles: unknown, 
   });
 }
 
-function dmView(wdo: WorkspaceDO, room: string): DmView {
+function dmView(wdo: WorkspaceDO, room: string): ChatDm {
   const r = wdo.room(room)!;
   const members = wdo.sql.exec<{ handle: string }>("SELECT m.handle FROM room_members rm JOIN members m ON m.account = rm.account WHERE rm.room = ? ORDER BY m.handle", room).toArray().map((x) => x.handle);
   return { id: room.slice(2), topic: wdo.topicOf(room), members, created_at: r.created_at, encrypted: !!r.encrypted };
 }
 
-export async function listDms(wdo: WorkspaceDO, actor: string): Promise<RpcResult<DmView[]>> {
+export async function listDms(wdo: WorkspaceDO, actor: string): Promise<RpcResult<ChatDm[]>> {
   return asResult(async () => {
     wdo.requireMember(actor);
     return wdo.sql.exec<{ room: string }>("SELECT r.room FROM rooms r JOIN room_members rm ON rm.room = r.room WHERE r.kind = 'dm' AND rm.account = ? ORDER BY r.created_at", actor).toArray().map((x) => dmView(wdo, x.room));

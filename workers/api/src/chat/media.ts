@@ -1,6 +1,7 @@
 // SubEtha Chat media (CHAT_PLAN §3.4–§3.5): uploads that become message attachments, image
 // thumbnails, and custom emoji images. Files live in R2 under `att/<id>` with a D1 `files` row,
 // like ntfy-style attachments, so downloads (/file/:id), rent, purges and expiry work the same.
+import type { ChatUpload, ChatPresignedUpload } from "@subetha/sdk/chat";
 import { fileQueries } from "../file-queries.ts";
 import { ulid, type Envelope } from "@subetha/sdk/protocol";
 import { hmacSha256Hex, sha256Hex, timingSafeEqual } from "../crypto.ts";
@@ -112,10 +113,8 @@ const safeName = (name: string) => {
   return n || "file";
 };
 
-export interface UploadView { id: string; name: string; type: string; size: number; url: string; expires: number; width?: number; height?: number }
-
 /** Stores an upload for a workspace member; it becomes an attachment when a post names its URL. */
-export async function storeUpload(env: Env, ws: string, account: string, file: { name: string; declared: string; bytes: Uint8Array }): Promise<UploadView> {
+export async function storeUpload(env: Env, ws: string, account: string, file: { name: string; declared: string; bytes: Uint8Array }): Promise<ChatUpload> {
   if (!env.FILES) throw new ApiError("unsupported", "uploads are not enabled");
   if (!file.bytes.length) throw new ApiError("bad_request", "empty upload");
   if (file.bytes.length > MAX_UPLOAD_BYTES) throw new ApiError("message_too_large", `uploads are limited to ${MAX_UPLOAD_BYTES / 1024 / 1024} MB`);
@@ -131,17 +130,6 @@ export async function storeUpload(env: Env, ws: string, account: string, file: {
 }
 
 export const fileUrl = (env: Env, id: string, name: string) => `${env.BASE_URL}/file/${id}/${encodeURIComponent(name)}`;
-
-export interface PresignedUpload {
-  id: string;
-  name: string;
-  upload_url: string;
-  method: "PUT";
-  headers: Record<string, string>;
-  expires_at: number;
-  finalize_url: string;
-  mode: "r2" | "direct";
-}
 
 const PRESIGNED_MARKER = "__presigned__";
 
@@ -208,7 +196,7 @@ export async function initPresignedUpload(
   ws: string,
   account: string,
   o: { name: string; contentType: string; size: number },
-): Promise<PresignedUpload> {
+): Promise<ChatPresignedUpload> {
   if (!env.FILES) throw new ApiError("unsupported", "uploads are not enabled");
   if (!Number.isInteger(o.size) || o.size < 1) throw new ApiError("bad_request", "size must be a positive integer");
   if (o.size > MAX_LARGE_UPLOAD_BYTES) throw new ApiError("message_too_large", `large uploads are limited to ${MAX_LARGE_UPLOAD_BYTES / 1024 / 1024} MB`);
@@ -255,7 +243,7 @@ export async function completePresignedUpload(
   account: string,
   id: string,
   checkMechanisms: (type: string, size: number) => Promise<void>,
-): Promise<UploadView> {
+): Promise<ChatUpload> {
   if (!env.FILES) throw new ApiError("unsupported", "uploads are not enabled");
   const row = await fileQueries.pendingPresigned(env.DB)
     .bind(id, uploadsTopic(ws), account, PRESIGNED_MARKER).first<{ id: string; name: string; type: string; size: number }>();

@@ -1,12 +1,12 @@
 // WorkspaceDO operations on a schedule: reminders, scheduled posts, the server-side "Later" list,
 // channel bookmarks, and the alarm that fires what is due.
-import { CHAT_MARKDOWN } from "@subetha/sdk/chat";
+import { CHAT_MARKDOWN, type ChatReminder, type ChatScheduled, type ChatLaterItem } from "@subetha/sdk/chat";
 import { ULID_RE, ulid, type Envelope } from "@subetha/sdk/protocol";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
 import { topicStub } from "../topic.ts";
 import { memberAccount } from "../../auth.ts";
 import type { Caller } from "../../types.ts";
-import { MAX_REMINDERS, MAX_SAVED_LATER, MAX_SCHEDULED, REASON_PRIORITY, laterView, reminderView, scheduledTime, scheduledView, messageUrl, nextDue, notificationTitle, remindersIcs, type ReminderView, type SavedLaterView, type ScheduledView } from "../workspace-attention.ts";
+import { MAX_REMINDERS, MAX_SAVED_LATER, MAX_SCHEDULED, REASON_PRIORITY, laterView, reminderView, scheduledTime, scheduledView, messageUrl, nextDue, notificationTitle, remindersIcs } from "../workspace-attention.ts";
 import type { WorkspaceDO } from "../workspace.ts";
 import { ADMIN, type InviteRow } from "./model.ts";
 import * as attention from "./attention.ts";
@@ -27,7 +27,7 @@ export async function rearm(wdo: WorkspaceDO) {
   else await wdo.storage.setAlarm(Math.max(due * 1000, Date.now()));
 }
 
-export async function addReminder(wdo: WorkspaceDO, actor: string, o: { at?: unknown; in_s?: unknown; text?: unknown; room?: string | null; message_id?: string | null; target?: unknown }): Promise<RpcResult<ReminderView>> {
+export async function addReminder(wdo: WorkspaceDO, actor: string, o: { at?: unknown; in_s?: unknown; text?: unknown; room?: string | null; message_id?: string | null; target?: unknown }): Promise<RpcResult<ChatReminder>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const at = scheduledTime(o);
@@ -50,7 +50,7 @@ export async function addReminder(wdo: WorkspaceDO, actor: string, o: { at?: unk
   });
 }
 
-export async function listReminders(wdo: WorkspaceDO, actor: string, all = false): Promise<RpcResult<ReminderView[]>> {
+export async function listReminders(wdo: WorkspaceDO, actor: string, all = false): Promise<RpcResult<ChatReminder[]>> {
   return asResult(async () => {
     wdo.requireMember(actor);
     return wdo.sql.exec(`SELECT * FROM reminders WHERE account = ? ${all ? "" : "AND state = 'pending'"} ORDER BY at`, actor).toArray().map(reminderView);
@@ -58,7 +58,7 @@ export async function listReminders(wdo: WorkspaceDO, actor: string, all = false
 }
 
 /** Changes a reminder's text or time; a new time on a fired reminder snoozes it (pending again). */
-export async function updateReminder(wdo: WorkspaceDO, actor: string, id: string, patch: { at?: unknown; in_s?: unknown; text?: unknown }): Promise<RpcResult<ReminderView>> {
+export async function updateReminder(wdo: WorkspaceDO, actor: string, id: string, patch: { at?: unknown; in_s?: unknown; text?: unknown }): Promise<RpcResult<ChatReminder>> {
   return asResult(async () => {
     wdo.requireMember(actor);
     const r = wdo.sql.exec("SELECT * FROM reminders WHERE id = ? AND account = ?", id, actor).toArray()[0];
@@ -92,7 +92,7 @@ export async function remindersCalendar(wdo: WorkspaceDO, actor: string): Promis
   });
 }
 
-export async function listLater(wdo: WorkspaceDO, actor: string, all = false): Promise<RpcResult<SavedLaterView[]>> {
+export async function listLater(wdo: WorkspaceDO, actor: string, all = false): Promise<RpcResult<ChatLaterItem[]>> {
   return asResult(async () => {
     wdo.requireMember(actor);
     return wdo.sql.exec(
@@ -102,7 +102,7 @@ export async function listLater(wdo: WorkspaceDO, actor: string, all = false): P
   });
 }
 
-export async function saveLater(wdo: WorkspaceDO, actor: string, o: { room: string; message_id: string; text?: string | null }): Promise<RpcResult<SavedLaterView>> {
+export async function saveLater(wdo: WorkspaceDO, actor: string, o: { room: string; message_id: string; text?: string | null }): Promise<RpcResult<ChatLaterItem>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     attention.readableRoom(wdo, me, o.room);
@@ -123,7 +123,7 @@ export async function saveLater(wdo: WorkspaceDO, actor: string, o: { room: stri
   });
 }
 
-export async function updateLater(wdo: WorkspaceDO, actor: string, id: string, patch: { status?: unknown; text?: unknown }): Promise<RpcResult<SavedLaterView>> {
+export async function updateLater(wdo: WorkspaceDO, actor: string, id: string, patch: { status?: unknown; text?: unknown }): Promise<RpcResult<ChatLaterItem>> {
   return asResult(async () => {
     wdo.requireMember(actor);
     const r = wdo.sql.exec("SELECT * FROM saved_later WHERE id = ? AND account = ?", id, actor).toArray()[0];
@@ -212,7 +212,7 @@ export async function deleteBookmark(wdo: WorkspaceDO, actor: string, room: stri
 }
 
 /** Holds a post (already checked by a dry run) to publish as its author at `at`. */
-export async function schedulePost(wdo: WorkspaceDO, actor: string, o: { room: string; at?: unknown; in_s?: unknown; envelope: Envelope }): Promise<RpcResult<ScheduledView>> {
+export async function schedulePost(wdo: WorkspaceDO, actor: string, o: { room: string; at?: unknown; in_s?: unknown; envelope: Envelope }): Promise<RpcResult<ChatScheduled>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     attention.readableRoom(wdo, me, o.room);
@@ -226,14 +226,14 @@ export async function schedulePost(wdo: WorkspaceDO, actor: string, o: { room: s
   });
 }
 
-export async function listScheduled(wdo: WorkspaceDO, actor: string, all = false): Promise<RpcResult<ScheduledView[]>> {
+export async function listScheduled(wdo: WorkspaceDO, actor: string, all = false): Promise<RpcResult<ChatScheduled[]>> {
   return asResult(async () => {
     wdo.requireMember(actor);
     return wdo.sql.exec(`SELECT * FROM scheduled WHERE account = ? ${all ? "" : "AND state = 'pending'"} ORDER BY at`, actor).toArray().map(scheduledView);
   });
 }
 
-export async function cancelScheduled(wdo: WorkspaceDO, actor: string, id: string): Promise<RpcResult<ScheduledView>> {
+export async function cancelScheduled(wdo: WorkspaceDO, actor: string, id: string): Promise<RpcResult<ChatScheduled>> {
   return asResult(async () => {
     wdo.requireMember(actor);
     const r = wdo.sql.exec("SELECT * FROM scheduled WHERE id = ? AND account = ?", id, actor).toArray()[0];

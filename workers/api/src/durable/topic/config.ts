@@ -1,5 +1,6 @@
 // TopicDO operations: configuration from the owner and the workspace, the subscriptions it
 // fans out to, and chat history reads.
+import type { ChatMessage } from "@subetha/sdk/chat";
 import type { Transport } from "@subetha/sdk/protocol";
 import { actionPriceMicros } from "@subetha/pricing";
 import { PRICES } from "../../price-table.ts";
@@ -10,7 +11,7 @@ import { CHAT_TABLES, DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT } from "../topic-
 import { exportPage, RoomArchive, roomHistory, roomMessage } from "../topic-archive.ts";
 import { SEARCH_TABLES } from "../topic-search.ts";
 import { searchStub } from "../search.ts";
-import type { ChatAccess, ChatHistoryParams, ChatMessageView } from "../../chat/types.ts";
+import type { ChatAccess, ChatHistoryParams } from "../../chat/types.ts";
 import type { TopicDO } from "../topic.ts";
 import type { WsAttachment } from "./model.ts";
 import * as money from "./money.ts";
@@ -102,7 +103,7 @@ export async function setChatAccess(tdo: TopicDO, access: ChatAccess): Promise<v
  * A page of chat history (topic-chat.ts, and the archive beyond retention), read like a poll:
  * paid by the owner (D2), plus an archive page when it reaches into the archive.
  */
-export async function chatHistory(tdo: TopicDO, caller: Caller, params: ChatHistoryParams): Promise<RpcResult<{ messages: ChatMessageView[]; has_more: boolean }>> {
+export async function chatHistory(tdo: TopicDO, caller: Caller, params: ChatHistoryParams): Promise<RpcResult<{ messages: ChatMessage[]; has_more: boolean }>> {
   return asResult(async () => {
     checkChat(tdo, caller);
     const reads = { n: 0 };
@@ -115,7 +116,7 @@ export async function chatHistory(tdo: TopicDO, caller: Caller, params: ChatHist
 }
 
 /** One chat message's current view (hot or archived), or not_found. */
-export async function chatMessage(tdo: TopicDO, caller: Caller, id: string): Promise<RpcResult<ChatMessageView>> {
+export async function chatMessage(tdo: TopicDO, caller: Caller, id: string): Promise<RpcResult<ChatMessage>> {
   return asResult(async () => {
     checkChat(tdo, caller);
     let touched = false;
@@ -127,7 +128,7 @@ export async function chatMessage(tdo: TopicDO, caller: Caller, id: string): Pro
 }
 
 /** Up to `limit` (1000) posts, replies and system messages after `after` (a seq), oldest first: export. */
-export async function chatExport(tdo: TopicDO, caller: Caller, after: number, limit: number): Promise<RpcResult<{ messages: (ChatMessageView & { seq: number })[]; next: number | null }>> {
+export async function chatExport(tdo: TopicDO, caller: Caller, after: number, limit: number): Promise<RpcResult<{ messages: (ChatMessage & { seq: number })[]; next: number | null }>> {
   return asResult(async () => {
     checkChat(tdo, caller);
     const reads = { n: 0 };

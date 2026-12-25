@@ -2,7 +2,10 @@
 // threads and inboxes by token; incoming webhooks that take Slack's payloads; outgoing webhooks;
 // and the lookup API editors use to complete mentions, channels, emoji and commands.
 import type { Hono } from "hono";
-import { CHAT_MARKDOWN, completeCommandArgs, completionAt, escapeHtml, markdownToHtml, parse, searchSystemEmoji, type SlackPayload, slackToMarkdown, SYSTEM_COMMAND_NAMES, SYSTEM_COMMANDS, toPlainText } from "@subetha/sdk/chat";
+import {
+  CHAT_MARKDOWN, completeCommandArgs, completionAt, escapeHtml, markdownToHtml, parse, searchSystemEmoji, slackToMarkdown,
+  SYSTEM_COMMAND_NAMES, SYSTEM_COMMANDS, toPlainText, type SlackPayload, type ChatMessage, type ChatSearchResult,
+} from "@subetha/sdk/chat";
 import { ULID_RE, type Envelope } from "@subetha/sdk/protocol";
 import { audit } from "../accounts.ts";
 import { actorOf, requireTopics } from "../auth.ts";
@@ -14,8 +17,7 @@ import { meterApiRequest, type MeterSku } from "../keys.ts";
 import type { Caller } from "../types.ts";
 import { FEED_FORMATS, isFeedFormat, itemTitle, renderFeed, type FeedDoc, type FeedFormat, type FeedItem } from "./feeds.ts";
 import { body, requireReader, ROUTE, wsParam } from "./route-helpers.ts";
-import { searchWorkspace, type SearchResultView } from "./history.ts";
-import type { ChatMessageView } from "./types.ts";
+import { searchWorkspace } from "./history.ts";
 import type { C, PrincipalFn, Vars } from "../http.ts";
 
 export const FEED_ITEMS = 50;
@@ -23,7 +25,7 @@ const MAX_HOOK_BYTES = 64 * 1024;
 const caller = (account: string): Caller => ({ accountId: account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null });
 
 /** A stored chat message as a feed item, or null if it shouldn't be in one. */
-function chatItem(m: ChatMessageView, f: Pick<ResolvedFeed, "workspace" | "channel" | "dm">, base: string): FeedItem | null {
+function chatItem(m: ChatMessage, f: Pick<ResolvedFeed, "workspace" | "channel" | "dm">, base: string): FeedItem | null {
   if (m.deleted_at || m.deny?.includes("feeds") || (m.kind !== "post" && m.kind !== "reply")) return null;
   const room = f.channel ? `c_${f.channel}` : `d_${f.dm}`;
   const from = m.from as { handle?: string; name?: string } | undefined;
@@ -62,7 +64,7 @@ export function inboxItem(e: Envelope, base: string): FeedItem {
 }
 
 /** A search result as a feed item: its snippet, linking to the message. */
-export function searchItem(r: SearchResultView): FeedItem {
+export function searchItem(r: ChatSearchResult): FeedItem {
   const where = r.channel ? `#${r.channel}` : "a direct message";
   const author = r.from.handle ? `@${r.from.handle}` : undefined;
   let html = "", at = 0;

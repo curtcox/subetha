@@ -1,7 +1,7 @@
 // Feeds and webhooks in a WorkspaceDO (spec/chat.md §9, CHAT_PLAN.md §8): feed tokens (read-only,
 // one room, revocable) and incoming/outgoing webhooks of channels. Tokens are stored hashed; a
 // feed reads as the member who made it, so it stops working when they lose access.
-import { CHAT_MARKDOWN, slackToMarkdown, type SlackPayload } from "@subetha/sdk/chat";
+import { CHAT_MARKDOWN, slackToMarkdown, type ChatFeed, type ChatWebhook, type SlackPayload } from "@subetha/sdk/chat";
 import { rpcError } from "../errors.ts";
 import { unfurlRefusal } from "../chat/unfurl.ts";
 
@@ -19,13 +19,13 @@ export const HOOK_RETRIES_S = [10, 60, 300, 1800];
 /** Consecutive failed deliveries (after retries) that disable an outgoing webhook. */
 export const HOOK_DISABLE_AFTER = 20;
 
-export const FEED_SCOPES = ["room", "thread", "inbox", "search"] as const;
+export const FEED_SCOPES: readonly FeedScope[] = ["room", "thread", "inbox", "search"];
 /** Longest saved search a feed keeps. */
 export const MAX_FEED_QUERY = 500;
-export type FeedScope = (typeof FEED_SCOPES)[number];
-const OUTGOING_FORMATS = ["subetha", "slack"] as const;
-export type OutgoingFormat = (typeof OUTGOING_FORMATS)[number];
-const OUTGOING_KINDS = ["post", "reply"] as const;
+export type FeedScope = ChatFeed["scope"];
+export type OutgoingFormat = NonNullable<ChatWebhook["format"]>;
+const OUTGOING_FORMATS: readonly OutgoingFormat[] = ["subetha", "slack"];
+const OUTGOING_KINDS: NonNullable<ChatWebhook["kinds"]> = ["post", "reply"];
 
 export type FeedRow = { id: string; hash: string; account: string; scope: FeedScope; room: string | null; thread: string | null; query: string | null; title: string; created_at: number; last_read_at: number | null; revoked: number };
 export type WebhookRow = {
@@ -33,16 +33,6 @@ export type WebhookRow = {
   format: OutgoingFormat | null; kinds: string | null; triggers: string | null; created_by: string; created_at: number;
   last_at: number | null; last_status: string | null; failures: number; disabled: number;
 };
-
-export interface FeedView {
-  id: string; scope: FeedScope; channel?: string; dm?: string; thread?: string; query?: string; title: string;
-  created_by: string | null; created_at: number; last_read_at: number | null; revoked: boolean;
-}
-export interface WebhookView {
-  id: string; direction: "incoming" | "outgoing"; name: string; channel: string; bot: string | null;
-  url?: string; format?: OutgoingFormat; kinds?: string[]; triggers?: string[];
-  created_by: string | null; created_at: number; last_at: number | null; last_status: string | null; failures: number; disabled: boolean;
-}
 
 /** What the relay needs to serve a feed (internal). */
 export interface ResolvedFeed {

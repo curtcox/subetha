@@ -4,7 +4,7 @@
 // keeps all of it (one object per workspace, capped at 1,000 members) so a single call can work
 // out who to notify about a message. These are its tables and the queries over them.
 
-import { parseNaturalTime } from "@subetha/sdk/chat";
+import { parseNaturalTime, type ChatReminder, type ChatScheduled, type ChatLaterItem, type ChatRoomUnread, type ChatLevel } from "@subetha/sdk/chat";
 import type { Envelope } from "@subetha/sdk/protocol";
 import { rpcError } from "../errors.ts";
 import type { ChatActivity } from "../chat/types.ts";
@@ -25,10 +25,6 @@ export const ATTENTION_SCHEMA = `
   CREATE INDEX IF NOT EXISTS saved_later_acct ON saved_later(account, status, created_at);`;
 export const ATTENTION_TABLES = ["room_prefs", "read_cursors", "room_log", "thread_follows", "notifications", "inboxes", "reminders", "scheduled", "saved_later"];
 
-/** follow: unreads and notifications; mute: unreads, notified only when mentioned by name; ignore: neither. */
-export const LEVELS = ["follow", "mute", "ignore"] as const;
-export type Level = (typeof LEVELS)[number];
-
 /** Why a member is notified, strongest first; a message notifies each member once, for the strongest. */
 const REASONS = ["dm", "mention", "channel", "thread"] as const;
 export type Reason = (typeof REASONS)[number] | "reminder" | "scheduled" | "reaction";
@@ -43,8 +39,8 @@ export const MAX_SAVED_LATER = 500;
 /** Reminders and scheduled posts are at most a year ahead. */
 const MAX_AHEAD_S = 366 * 86400;
 
-export function levelOf(sql: SqlStorage, account: string, room: string): Level {
-  return (sql.exec<{ level: Level }>("SELECT level FROM room_prefs WHERE account = ? AND room = ?", account, room).toArray()[0]?.level) ?? "follow";
+export function levelOf(sql: SqlStorage, account: string, room: string): ChatLevel {
+  return (sql.exec<{ level: ChatLevel }>("SELECT level FROM room_prefs WHERE account = ? AND room = ?", account, room).toArray()[0]?.level) ?? "follow";
 }
 
 /** Records a main-list message (posts, broadcast replies, system messages) for unread counts. */
@@ -120,21 +116,8 @@ export function recipients(sql: SqlStorage, a: ChatActivity, o: {
   return result;
 }
 
-export interface RoomUnread {
-  room: string;
-  level: Level;
-  /** Main-list messages after the read cursor, not counting the member's own. */
-  unread: number;
-  /** Unacknowledged mention, DM and @channel notifications (in the main list or a thread). */
-  mentions: number;
-  /** Unacknowledged notifications about replies in threads the member follows. */
-  threads: number;
-  last_read: string | null;
-  last_id: string | null;
-}
-
 /** Unread state for one member's rooms (`joinedAt` in ms decides where a never-read room starts). */
-export function unreadFor(sql: SqlStorage, account: string, rooms: { room: string; joinedAt: number }[]): RoomUnread[] {
+export function unreadFor(sql: SqlStorage, account: string, rooms: { room: string; joinedAt: number }[]): Omit<ChatRoomUnread, "kind" | "channel" | "dm">[] {
   return rooms.map(({ room, joinedAt }) => {
     const level = levelOf(sql, account, room);
     const cursor = sql.exec<{ last_read: string }>("SELECT last_read FROM read_cursors WHERE account = ? AND room = ?", account, room).toArray()[0]?.last_read ?? null;
@@ -193,10 +176,6 @@ export function messageUrl(base: string, ws: string, room: string, id: string, t
 
 // ---------- reminders and scheduled posts ----------
 
-export interface ReminderView { id: string; at: number; text: string; room: string | null; message_id: string | null; target: "inbox" | "channel"; created_at: number; state: "pending" | "fired" | "canceled"; fired_at: number | null }
-export interface ScheduledView { id: string; room: string; at: number; message: string; created_at: number; state: "pending" | "sent" | "failed" | "canceled"; message_id: string | null; error: string | null }
-export interface SavedLaterView { id: string; room: string; message_id: string; text: string | null; status: "open" | "done"; created_at: number; updated_at: number }
-
 /** The next time the workspace's alarm must run: the earliest pending reminder or scheduled post. */
 export function nextDue(sql: SqlStorage): number | null {
   const r = sql.exec<{ at: number | null }>("SELECT MIN(at) AS at FROM (SELECT at FROM reminders WHERE state = 'pending' UNION ALL SELECT at FROM scheduled WHERE state = 'pending')").one().at;
@@ -222,7 +201,7 @@ function fold(line: string): string {
 }
 
 /** A member's pending reminders as an iCalendar feed (RFC 5545), each an event with an alarm. */
-export function remindersIcs(ws: string, list: ReminderView[], link: (r: ReminderView) => string | null, now = Math.floor(Date.now() / 1000)): string {
+export function remindersIcs(ws: string, list: ChatReminder[], link: (r: ChatReminder) => string | null, now = Math.floor(Date.now() / 1000)): string {
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//SubEtha//Chat reminders//EN", "CALSCALE:GREGORIAN", `X-WR-CALNAME:SubEtha Chat reminders (@${ws})`];
   for (const r of list) {
     const url = link(r);
@@ -253,11 +232,11 @@ export function scheduledTime(o: { at?: unknown; in_s?: unknown }): number {
   return Math.max(at, now);
 }
 
-export function reminderView(r: Record<string, SqlStorageValue>): ReminderView {
-  return { id: r.id as string, at: r.at as number, text: r.text as string, room: (r.room as string | null) ?? null, message_id: (r.message_id as string | null) ?? null, target: (r.target === "channel" ? "channel" : "inbox"), created_at: r.created_at as number, state: r.state as ReminderView["state"], fired_at: (r.fired_at as number | null) ?? null };
+export function reminderView(r: Record<string, SqlStorageValue>): ChatReminder {
+  return { id: r.id as string, at: r.at as number, text: r.text as string, room: (r.room as string | null) ?? null, message_id: (r.message_id as string | null) ?? null, target: (r.target === "channel" ? "channel" : "inbox"), created_at: r.created_at as number, state: r.state as ChatReminder["state"], fired_at: (r.fired_at as number | null) ?? null };
 }
 
-export function laterView(r: Record<string, SqlStorageValue>): SavedLaterView {
+export function laterView(r: Record<string, SqlStorageValue>): ChatLaterItem {
   return {
     id: r.id as string,
     room: r.room as string,
@@ -269,7 +248,7 @@ export function laterView(r: Record<string, SqlStorageValue>): SavedLaterView {
   };
 }
 
-export function scheduledView(r: Record<string, SqlStorageValue>): ScheduledView {
+export function scheduledView(r: Record<string, SqlStorageValue>): ChatScheduled {
   const body = JSON.parse(r.body as string) as Envelope;
-  return { id: r.id as string, room: r.room as string, at: r.at as number, message: body.message ?? "", created_at: r.created_at as number, state: r.state as ScheduledView["state"], message_id: (r.message_id as string | null) ?? null, error: (r.error as string | null) ?? null };
+  return { id: r.id as string, room: r.room as string, at: r.at as number, message: body.message ?? "", created_at: r.created_at as number, state: r.state as ChatScheduled["state"], message_id: (r.message_id as string | null) ?? null, error: (r.error as string | null) ?? null };
 }

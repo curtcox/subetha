@@ -4,9 +4,8 @@
 // from the inviter's balance when the invite is made, each join gives its share to the new member,
 // and what nobody claimed goes back to the inviter once the invite is revoked, expires or the
 // workspace is deleted.
+import type { ChatInvitePreview, ChatInviteState } from "@subetha/sdk/chat";
 import { rpcError } from "../errors.ts";
-import type { ChatRole, MemberKind } from "../chat/types.ts";
-import type { OptIn } from "./workspace-policy.ts";
 
 /** The most credit one invite may give each person who joins with it (µ$): $25. */
 const MAX_INVITE_CREDIT_MICROS = 25_000_000;
@@ -40,8 +39,7 @@ export function parseCredit(v: unknown, maxUses: number | null): number {
 
 export const inviteUrl = (base: string, ws: string, code: string) => `${base}/join/@${ws}/${code}`;
 
-export type InviteState = "open" | "used_up" | "expired" | "revoked";
-export function inviteState(r: { revoked: number; expires: number | null; max_uses: number | null; uses: number }, nowS = Math.floor(Date.now() / 1000)): InviteState {
+export function inviteState(r: { revoked: number; expires: number | null; max_uses: number | null; uses: number }, nowS = Math.floor(Date.now() / 1000)): ChatInviteState {
   if (r.revoked) return "revoked";
   if (r.expires !== null && r.expires < nowS) return "expired";
   if (r.max_uses !== null && r.uses >= r.max_uses) return "used_up";
@@ -49,8 +47,4 @@ export function inviteState(r: { revoked: number; expires: number | null; max_us
 }
 
 /** What anyone holding the code may see before joining (GET /join/@ws/<code>). */
-export interface InvitePreview {
-  workspace: string; name: string; description: string; invited_by: string | null;
-  role: ChatRole; kind: MemberKind; credit_usd_micros: number; expires: number | null; uses_left: number | null;
-  member_count: number; opt_ins: OptIn[];
-}
+export type InvitePreview = Omit<ChatInvitePreview, "type" | "v" | "url" | "summary" | "expires_at" | "join" | "next">;

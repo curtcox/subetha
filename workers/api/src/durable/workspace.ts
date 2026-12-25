@@ -17,16 +17,20 @@ import { accountTransportsOf, getAccount, recordTopic } from "../accounts.ts";
 import { topicStub } from "./topic.ts";
 import { memberAccount } from "../auth.ts";
 import { INVITE_GIFTS_SCHEMA, migrateInvites, type InvitePayer, type InvitePreview } from "./workspace-invites.ts";
-import { INTEGRATIONS_SCHEMA, type FeedView, type ResolvedFeed, type ResolvedIncoming, type WebhookView } from "./workspace-integrations.ts";
-import type { ChatAccess, ChatActivity, ChatMemberInfo, ChatRole, MemberKind } from "../chat/types.ts";
+import { INTEGRATIONS_SCHEMA, type ResolvedFeed, type ResolvedIncoming } from "./workspace-integrations.ts";
+import type { ChatAccess, ChatActivity, ChatMemberInfo } from "../chat/types.ts";
 import type { Env, TopicMeta } from "../types.ts";
 import type { CommandResponse } from "../chat/types.ts";
-import { COMMANDS_SCHEMA, type CommandView, type ResolvedCommand } from "./workspace-commands.ts";
-import { ATTENTION_SCHEMA, type Level, type ReminderView, type RoomUnread, type SavedLaterView, type ScheduledView } from "./workspace-attention.ts";
-import type { LayerPolicy } from "@subetha/sdk/chat";
-import { POLICY_SCHEMA, type PolicyView, type PolicyAuditEntry, type PolicyChange } from "./workspace-policy.ts";
-import { E2EE_SCHEMA, type ChatDeviceView, type KeyLogHead, type RoomKeysView } from "./workspace-e2ee.ts";
-import { CHAT_RETENTION_S, ADMIN, type WorkspaceInfo, type MemberRecord, type ChannelView, type ChannelChange, type DmView, type EmojiRecord, type InviteView, type RoomRow, type MemberRow } from "./workspace/model.ts";
+import { COMMANDS_SCHEMA, type ResolvedCommand } from "./workspace-commands.ts";
+import { ATTENTION_SCHEMA } from "./workspace-attention.ts";
+import type {
+  LayerPolicy, ChatPolicy, ChatPolicyChange, ChatReminder, ChatScheduled, ChatLaterItem, ChatCommand, ChatFeed, ChatWebhook,
+  ChatDevice, ChatRoomKeys, ChatChannel, ChatChannelChange, ChatDm, ChatInvite, ChatMember, ChatWorkspace, ChatUnreads,
+  ChatMemberKind, ChatPolicyAuditEntry, ChatLevel, ChatRole,
+} from "@subetha/sdk/chat";
+import { POLICY_SCHEMA } from "./workspace-policy.ts";
+import { E2EE_SCHEMA, type KeyLogHead } from "./workspace-e2ee.ts";
+import { CHAT_RETENTION_S, ADMIN, type EmojiRecord, type RoomRow, type MemberRow } from "./workspace/model.ts";
 import * as attention from "./workspace/attention.ts";
 import * as commands from "./workspace/commands.ts";
 import * as e2ee from "./workspace/e2ee.ts";
@@ -95,22 +99,22 @@ export class WorkspaceDO extends DurableObject<Env> {
   }
 
   // ---------- helpers ----------
-  info(): WorkspaceInfo {
-    const info = this.kv.get<WorkspaceInfo>("info");
+  info(): ChatWorkspace {
+    const info = this.kv.get<ChatWorkspace>("info");
     if (!info) throw rpcError("not_found", "no such workspace");
     return info;
   }
-  putInfo(info: WorkspaceInfo) { this.kv.put("info", info); }
-  member(account: string): MemberRecord | null {
+  putInfo(info: ChatWorkspace) { this.kv.put("info", info); }
+  member(account: string): ChatMember | null {
     return this.sql.exec<MemberRow>("SELECT account, handle, name, role, kind, agent, joined_at, rate_per_min, burst FROM members WHERE account = ?", account).toArray()[0] ?? null;
   }
-  memberByHandle(handle: string): MemberRecord {
+  memberByHandle(handle: string): ChatMember {
     const m = this.sql.exec<MemberRow>("SELECT account, handle, name, role, kind, agent, joined_at, rate_per_min, burst FROM members WHERE handle = ?", handle.replace(/^@/, "")).toArray()[0];
     if (!m) throw rpcError("not_found", `no member @${handle.replace(/^@/, "")} in this workspace`);
     return m;
   }
   /** The caller's membership; workspaces are invisible to non-members. */
-  requireMember(actor: string): MemberRecord {
+  requireMember(actor: string): ChatMember {
     this.info();
     const m = this.member(actor);
     if (!m) {
@@ -122,7 +126,7 @@ export class WorkspaceDO extends DurableObject<Env> {
     }
     return m;
   }
-  requireAdmin(actor: string): MemberRecord {
+  requireAdmin(actor: string): ChatMember {
     const m = this.requireMember(actor);
     if (!ADMIN.has(m.role)) throw rpcError("forbidden", "workspace admins only");
     return m;
@@ -134,12 +138,12 @@ export class WorkspaceDO extends DurableObject<Env> {
     return this.sql.exec("SELECT 1 FROM room_members WHERE room = ? AND account = ?", room, account).toArray().length > 0;
   }
   /** A channel the actor can see: public ones (not for guests unless added) and private ones they're in. */
-  visibleChannel(actor: MemberRecord, name: string): RoomRow {
+  visibleChannel(actor: ChatMember, name: string): RoomRow {
     const r = this.room(`c_${name}`);
     if (!r || (!this.canSee(actor, r))) throw rpcError("not_found", `no channel #${name}`);
     return r;
   }
-  canSee(actor: MemberRecord, r: RoomRow): boolean {
+  canSee(actor: ChatMember, r: RoomRow): boolean {
     if (r.private || actor.role === "guest") return this.inRoom(r.room, actor.account);
     return true;
   }
@@ -193,13 +197,13 @@ export class WorkspaceDO extends DurableObject<Env> {
     await recordTopic(this.env, meta);
   }
 
-  async d1Member(m: MemberRecord) {
+  async d1Member(m: ChatMember) {
     const ws = this.info().workspace;
     await chatMemberQueries.upsert(this.env.DB)
       .bind(ws, m.account, m.handle, m.role, m.joined_at).run();
   }
 
-  channelView(actor: MemberRecord, r: RoomRow): ChannelView {
+  channelView(actor: ChatMember, r: RoomRow): ChatChannel {
     const count = r.private
       ? this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM room_members WHERE room = ?", r.room).one().n
       : this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM members m WHERE m.role != 'guest' OR EXISTS (SELECT 1 FROM room_members rm WHERE rm.room = ? AND rm.account = m.account)", r.room).one().n;
@@ -213,9 +217,9 @@ export class WorkspaceDO extends DurableObject<Env> {
   }
 
   // ---------- workspace ----------
-  async create(init: { workspace: string; owner: string; handle: string; displayName?: string | null; name?: string; description?: string }): Promise<RpcResult<{ workspace: WorkspaceInfo; general: ChannelView }>> { return profile.create(this, init); }
-  async get(actor: string): Promise<RpcResult<WorkspaceInfo & { member_count: number; you: MemberRecord }>> { return profile.get(this, actor); }
-  async update(actor: string, patch: { name?: unknown; description?: unknown; semantic_search?: unknown }): Promise<RpcResult<WorkspaceInfo>> { return profile.update(this, actor, patch); }
+  async create(init: { workspace: string; owner: string; handle: string; displayName?: string | null; name?: string; description?: string }): Promise<RpcResult<{ workspace: ChatWorkspace; general: ChatChannel }>> { return profile.create(this, init); }
+  async get(actor: string): Promise<RpcResult<ChatWorkspace & { member_count: number; you: ChatMember }>> { return profile.get(this, actor); }
+  async update(actor: string, patch: { name?: unknown; description?: unknown; semantic_search?: unknown }): Promise<RpcResult<ChatWorkspace>> { return profile.update(this, actor, patch); }
   async destroy(actor: string): Promise<RpcResult<{ deleted: true; topics: number }>> { return profile.destroy(this, actor); }
 
   // ---------- custom emoji ----------
@@ -229,61 +233,61 @@ export class WorkspaceDO extends DurableObject<Env> {
   async removeEmoji(actor: string, name: string): Promise<RpcResult<{ file_id: string }>> { return profile.removeEmoji(this, actor, name); }
 
   // ---------- invites and members ----------
-  async createInvite(actor: string, o: { role?: unknown; kind?: unknown; max_uses?: unknown; expires_in_s?: unknown; credit_usd?: unknown }, payer?: InvitePayer): Promise<RpcResult<InviteView & { code: string; url: string }>> { return members.createInvite(this, actor, o, payer); }
-  async listInvites(actor: string): Promise<RpcResult<InviteView[]>> { return members.listInvites(this, actor); }
+  async createInvite(actor: string, o: { role?: unknown; kind?: unknown; max_uses?: unknown; expires_in_s?: unknown; credit_usd?: unknown }, payer?: InvitePayer): Promise<RpcResult<ChatInvite & { code: string; url: string }>> { return members.createInvite(this, actor, o, payer); }
+  async listInvites(actor: string): Promise<RpcResult<ChatInvite[]>> { return members.listInvites(this, actor); }
   async revokeInvite(actor: string, id: string): Promise<RpcResult<{ revoked: true; refunded_usd_micros: number }>> { return members.revokeInvite(this, actor, id); }
   async previewInvite(code: string): Promise<RpcResult<InvitePreview>> { return members.previewInvite(this, code); }
-  async join(account: string, o: { code: string; handle?: string | null; name?: unknown; agent?: unknown; accept?: unknown; check?: boolean; asAgent?: boolean }): Promise<RpcResult<MemberRecord & { credit_usd_micros: number }>> { return members.join(this, account, o); }
-  async joinAsAgent(owner: string, key: string, o: { handle?: unknown; name?: unknown; agent?: unknown; accept?: unknown }): Promise<RpcResult<MemberRecord>> { return members.joinAsAgent(this, owner, key, o); }
-  async members(actor: string): Promise<RpcResult<(MemberRecord & { invited_by: string | null })[]>> { return members.members(this, actor); }
-  async updateMember(actor: string, handle: string, patch: { role?: unknown; kind?: unknown; name?: unknown; agent?: unknown; rate_per_min?: unknown; burst?: unknown }): Promise<RpcResult<MemberRecord>> { return members.updateMember(this, actor, handle, patch); }
-  async addBotDevice(actor: string, o: { handle?: unknown; device_id?: unknown; name?: unknown; rate_per_min?: unknown; burst?: unknown }): Promise<RpcResult<MemberRecord>> { return members.addBotDevice(this, actor, o); }
+  async join(account: string, o: { code: string; handle?: string | null; name?: unknown; agent?: unknown; accept?: unknown; check?: boolean; asAgent?: boolean }): Promise<RpcResult<ChatMember & { credit_usd_micros: number }>> { return members.join(this, account, o); }
+  async joinAsAgent(owner: string, key: string, o: { handle?: unknown; name?: unknown; agent?: unknown; accept?: unknown }): Promise<RpcResult<ChatMember>> { return members.joinAsAgent(this, owner, key, o); }
+  async members(actor: string): Promise<RpcResult<(ChatMember & { invited_by: string | null })[]>> { return members.members(this, actor); }
+  async updateMember(actor: string, handle: string, patch: { role?: unknown; kind?: unknown; name?: unknown; agent?: unknown; rate_per_min?: unknown; burst?: unknown }): Promise<RpcResult<ChatMember>> { return members.updateMember(this, actor, handle, patch); }
+  async addBotDevice(actor: string, o: { handle?: unknown; device_id?: unknown; name?: unknown; rate_per_min?: unknown; burst?: unknown }): Promise<RpcResult<ChatMember>> { return members.addBotDevice(this, actor, o); }
   async removeMember(actor: string, handle: string): Promise<RpcResult<{ removed: true }>> { return members.removeMember(this, actor, handle); }
 
   // ---------- channels ----------
-  async createChannel(actor: string, o: { name?: unknown; private?: unknown; public_read?: unknown; encrypted?: unknown; description?: unknown; topic_line?: unknown; guidelines?: unknown }): Promise<RpcResult<ChannelView>> { return rooms.createChannel(this, actor, o); }
-  async listChannels(actor: string): Promise<RpcResult<ChannelView[]>> { return rooms.listChannels(this, actor); }
-  async getChannel(actor: string, name: string): Promise<RpcResult<ChannelView>> { return rooms.getChannel(this, actor, name); }
+  async createChannel(actor: string, o: { name?: unknown; private?: unknown; public_read?: unknown; encrypted?: unknown; description?: unknown; topic_line?: unknown; guidelines?: unknown }): Promise<RpcResult<ChatChannel>> { return rooms.createChannel(this, actor, o); }
+  async listChannels(actor: string): Promise<RpcResult<ChatChannel[]>> { return rooms.listChannels(this, actor); }
+  async getChannel(actor: string, name: string): Promise<RpcResult<ChatChannel>> { return rooms.getChannel(this, actor, name); }
   async publicChannel(name: string): Promise<RpcResult<{ workspace: string; name: string; topic: string; description: string; topic_line: string; guidelines: string; archived: boolean; public_read: true }>> { return rooms.publicChannel(this, name); }
-  async updateChannel(actor: string, name: string, patch: { description?: unknown; topic_line?: unknown; guidelines?: unknown; archived?: unknown; private?: unknown; public_read?: unknown; encrypted?: unknown }): Promise<RpcResult<ChannelView & { changed?: ChannelChange }>> { return rooms.updateChannel(this, actor, name, patch); }
+  async updateChannel(actor: string, name: string, patch: { description?: unknown; topic_line?: unknown; guidelines?: unknown; archived?: unknown; private?: unknown; public_read?: unknown; encrypted?: unknown }): Promise<RpcResult<ChatChannel & { changed?: ChatChannelChange }>> { return rooms.updateChannel(this, actor, name, patch); }
   async deleteChannel(actor: string, name: string): Promise<RpcResult<{ deleted: true }>> { return rooms.deleteChannel(this, actor, name); }
-  async channelMembers(actor: string, name: string): Promise<RpcResult<{ handle: string; role: ChatRole; kind: MemberKind; joined_at: number }[]>> { return rooms.channelMembers(this, actor, name); }
+  async channelMembers(actor: string, name: string): Promise<RpcResult<{ handle: string; role: ChatRole; kind: ChatMemberKind; joined_at: number }[]>> { return rooms.channelMembers(this, actor, name); }
   async addChannelMember(actor: string, name: string, handle?: string | null, accept?: unknown): Promise<RpcResult<{ added: true }>> { return rooms.addChannelMember(this, actor, name, handle, accept); }
   async removeChannelMember(actor: string, name: string, handle?: string | null): Promise<RpcResult<{ removed: true }>> { return rooms.removeChannelMember(this, actor, name, handle); }
 
   // ---------- direct messages ----------
-  async openDm(actor: string, handles: unknown, encrypted: unknown = false): Promise<RpcResult<DmView>> { return rooms.openDm(this, actor, handles, encrypted); }
-  async listDms(actor: string): Promise<RpcResult<DmView[]>> { return rooms.listDms(this, actor); }
+  async openDm(actor: string, handles: unknown, encrypted: unknown = false): Promise<RpcResult<ChatDm>> { return rooms.openDm(this, actor, handles, encrypted); }
+  async listDms(actor: string): Promise<RpcResult<ChatDm[]>> { return rooms.listDms(this, actor); }
 
   // ---------- end-to-end encrypted rooms (spec/chat.md §5.1) ----------
-  async addChatDevice(actor: string, o: { device?: unknown; proof?: unknown; name?: unknown }): Promise<RpcResult<ChatDeviceView>> { return e2ee.addChatDevice(this, actor, o); }
-  async listChatDevices(actor: string): Promise<RpcResult<ChatDeviceView[]>> { return e2ee.listChatDevices(this, actor); }
+  async addChatDevice(actor: string, o: { device?: unknown; proof?: unknown; name?: unknown }): Promise<RpcResult<ChatDevice>> { return e2ee.addChatDevice(this, actor, o); }
+  async listChatDevices(actor: string): Promise<RpcResult<ChatDevice[]>> { return e2ee.listChatDevices(this, actor); }
   async removeChatDevice(actor: string, device: string): Promise<RpcResult<{ removed: true }>> { return e2ee.removeChatDevice(this, actor, device); }
-  async addBridgeDevice(actor: string, device: string, name: string): Promise<RpcResult<ChatDeviceView>> { return e2ee.addBridgeDevice(this, actor, device, name); }
+  async addBridgeDevice(actor: string, device: string, name: string): Promise<RpcResult<ChatDevice>> { return e2ee.addBridgeDevice(this, actor, device, name); }
   async removeBridgeDevice(account: string, device: string): Promise<{ rotated: string[] }> { return e2ee.removeBridgeDevice(this, account, device); }
   async isEncrypted(room: string): Promise<boolean> { return e2ee.isEncrypted(this, room); }
-  async roomKeys(actor: string, room: string): Promise<RpcResult<RoomKeysView>> { return e2ee.roomKeys(this, actor, room); }
+  async roomKeys(actor: string, room: string): Promise<RpcResult<ChatRoomKeys>> { return e2ee.roomKeys(this, actor, room); }
   async putRoomKeys(actor: string, room: string, keys: unknown): Promise<RpcResult<{ stored: number }>> { return e2ee.putRoomKeys(this, actor, room, keys); }
   async keyLog(actor: string, after = 0, limit = 200): Promise<RpcResult<{ entries: import("@subetha/sdk/chat").KeyLogEntry[]; head: KeyLogHead }>> { return e2ee.keyLog(this, actor, after, limit); }
   async channelTopic(actor: string, name: string): Promise<RpcResult<string>> { return e2ee.channelTopic(this, actor, name); }
 
   // ---------- commands (spec/chat.md §3.5, CHAT_PLAN.md §3.9) ----------
-  async setCommand(actor: string, name: string, o: Record<string, unknown>): Promise<RpcResult<CommandView & { secret?: string }>> { return commands.setCommand(this, actor, name, o); }
+  async setCommand(actor: string, name: string, o: Record<string, unknown>): Promise<RpcResult<ChatCommand & { secret?: string }>> { return commands.setCommand(this, actor, name, o); }
   async deleteCommand(actor: string, name: string): Promise<RpcResult<{ deleted: true }>> { return commands.deleteCommand(this, actor, name); }
-  async listCommands(actor: string, channel?: string | null): Promise<RpcResult<CommandView[]>> { return commands.listCommands(this, actor, channel); }
+  async listCommands(actor: string, channel?: string | null): Promise<RpcResult<ChatCommand[]>> { return commands.listCommands(this, actor, channel); }
   async resolveCommand(actor: string, room: string, name: string): Promise<RpcResult<ResolvedCommand & { from: Record<string, unknown>; workspace: string }>> { return commands.resolveCommand(this, actor, room, name); }
   async commandHandler(name: string): Promise<RpcResult<{ secret: string; bot: string; topic: string }>> { return commands.commandHandler(this, name); }
   async onCommandResponse(r: CommandResponse): Promise<void> { return commands.onCommandResponse(this, r); }
 
   // ---------- feeds and webhooks (spec/chat.md §9, CHAT_PLAN.md §8) ----------
-  async createFeed(actor: string, o: Record<string, unknown>): Promise<RpcResult<FeedView & { token: string }>> { return integrations.createFeed(this, actor, o); }
-  async listFeeds(actor: string, all = false): Promise<RpcResult<FeedView[]>> { return integrations.listFeeds(this, actor, all); }
-  async revokeFeed(actor: string, id: string): Promise<RpcResult<FeedView>> { return integrations.revokeFeed(this, actor, id); }
+  async createFeed(actor: string, o: Record<string, unknown>): Promise<RpcResult<ChatFeed & { token: string }>> { return integrations.createFeed(this, actor, o); }
+  async listFeeds(actor: string, all = false): Promise<RpcResult<ChatFeed[]>> { return integrations.listFeeds(this, actor, all); }
+  async revokeFeed(actor: string, id: string): Promise<RpcResult<ChatFeed>> { return integrations.revokeFeed(this, actor, id); }
   async resolveFeed(hash: string): Promise<RpcResult<ResolvedFeed>> { return integrations.resolveFeed(this, hash); }
   async personalFeed(account: string): Promise<RpcResult<{ inbox: string }>> { return integrations.personalFeed(this, account); }
-  async createWebhook(actor: string, o: Record<string, unknown>): Promise<RpcResult<WebhookView & { token?: string; secret?: string }>> { return integrations.createWebhook(this, actor, o); }
-  async listWebhooks(actor: string, channel?: string | null): Promise<RpcResult<WebhookView[]>> { return integrations.listWebhooks(this, actor, channel); }
-  async updateWebhook(actor: string, id: string, o: Record<string, unknown>): Promise<RpcResult<WebhookView & { token?: string; secret?: string }>> { return integrations.updateWebhook(this, actor, id, o); }
+  async createWebhook(actor: string, o: Record<string, unknown>): Promise<RpcResult<ChatWebhook & { token?: string; secret?: string }>> { return integrations.createWebhook(this, actor, o); }
+  async listWebhooks(actor: string, channel?: string | null): Promise<RpcResult<ChatWebhook[]>> { return integrations.listWebhooks(this, actor, channel); }
+  async updateWebhook(actor: string, id: string, o: Record<string, unknown>): Promise<RpcResult<ChatWebhook & { token?: string; secret?: string }>> { return integrations.updateWebhook(this, actor, id, o); }
   async deleteWebhook(actor: string, id: string): Promise<RpcResult<{ deleted: true }>> { return integrations.deleteWebhook(this, actor, id); }
   async resolveIncoming(hash: string): Promise<RpcResult<ResolvedIncoming>> { return integrations.resolveIncoming(this, hash); }
 
@@ -291,11 +295,11 @@ export class WorkspaceDO extends DurableObject<Env> {
   /** The operator's layer as last read (refreshed by opLayer before anything that decides). */
   op: LayerPolicy = {};
 
-  async policy(actor: string, channel?: string | null): Promise<RpcResult<PolicyView>> { return policy.policy(this, actor, channel); }
-  async setPolicy(actor: string, channel: string | null, mechanisms: unknown): Promise<RpcResult<{ changes: PolicyChange[]; policy: PolicyView }>> { return policy.setPolicy(this, actor, channel, mechanisms); }
-  async consent(actor: string, channel: string | null, mechanisms: unknown): Promise<RpcResult<PolicyView>> { return policy.consent(this, actor, channel, mechanisms); }
-  async withdrawConsent(actor: string, channel: string | null, mechanism: string): Promise<RpcResult<PolicyView>> { return policy.withdrawConsent(this, actor, channel, mechanism); }
-  async policyAudit(actor: string, o: { limit?: number; before?: number | null; channel?: string | null }): Promise<RpcResult<{ entries: (PolicyAuditEntry & { actor_handle: string | null })[]; has_more: boolean }>> { return policy.policyAudit(this, actor, o); }
+  async policy(actor: string, channel?: string | null): Promise<RpcResult<ChatPolicy>> { return policy.policy(this, actor, channel); }
+  async setPolicy(actor: string, channel: string | null, mechanisms: unknown): Promise<RpcResult<{ changes: ChatPolicyChange[]; policy: ChatPolicy }>> { return policy.setPolicy(this, actor, channel, mechanisms); }
+  async consent(actor: string, channel: string | null, mechanisms: unknown): Promise<RpcResult<ChatPolicy>> { return policy.consent(this, actor, channel, mechanisms); }
+  async withdrawConsent(actor: string, channel: string | null, mechanism: string): Promise<RpcResult<ChatPolicy>> { return policy.withdrawConsent(this, actor, channel, mechanism); }
+  async policyAudit(actor: string, o: { limit?: number; before?: number | null; channel?: string | null }): Promise<RpcResult<{ entries: ChatPolicyAuditEntry[]; has_more: boolean }>> { return policy.policyAudit(this, actor, o); }
   async mechanisms(actor: string, ids: string[], channel?: string | null): Promise<RpcResult<Record<string, { applies: boolean; reason?: string }>>> { return policy.mechanisms(this, actor, ids, channel); }
 
   async searchScope(actor: string, o: { in: string[]; from: string[]; with?: string[]; mentions?: string[]; toMe?: boolean; kinds?: ("channel" | "dm")[]; lenient?: boolean }): Promise<RpcResult<{
@@ -312,31 +316,31 @@ export class WorkspaceDO extends DurableObject<Env> {
   inboxCreating = new Map<string, Promise<string>>();
 
   async onChatEvent(a: ChatActivity): Promise<void> { return attention.onChatEvent(this, a); }
-  async unreads(actor: string): Promise<RpcResult<{ inbox: string; rooms: (RoomUnread & { kind: "channel" | "dm"; channel?: string; dm?: string })[] }>> { return attention.unreads(this, actor); }
+  async unreads(actor: string): Promise<RpcResult<ChatUnreads>> { return attention.unreads(this, actor); }
   async markRead(actor: string, room: string, id: string, thread?: string | null): Promise<RpcResult<{ acked: number }>> { return attention.markRead(this, actor, room, id, thread); }
-  async setLevel(actor: string, room: string, level: unknown): Promise<RpcResult<{ level: Level }>> { return attention.setLevel(this, actor, room, level); }
+  async setLevel(actor: string, room: string, level: unknown): Promise<RpcResult<{ level: ChatLevel }>> { return attention.setLevel(this, actor, room, level); }
   async followThread(actor: string, room: string, root: string, on?: boolean): Promise<RpcResult<{ following: boolean }>> { return attention.followThread(this, actor, room, root, on); }
 
   // ---------- reminders and scheduled posts ----------
-  async addReminder(actor: string, o: { at?: unknown; in_s?: unknown; text?: unknown; room?: string | null; message_id?: string | null; target?: unknown }): Promise<RpcResult<ReminderView>> { return reminders.addReminder(this, actor, o); }
-  async listReminders(actor: string, all = false): Promise<RpcResult<ReminderView[]>> { return reminders.listReminders(this, actor, all); }
-  async updateReminder(actor: string, id: string, patch: { at?: unknown; in_s?: unknown; text?: unknown }): Promise<RpcResult<ReminderView>> { return reminders.updateReminder(this, actor, id, patch); }
+  async addReminder(actor: string, o: { at?: unknown; in_s?: unknown; text?: unknown; room?: string | null; message_id?: string | null; target?: unknown }): Promise<RpcResult<ChatReminder>> { return reminders.addReminder(this, actor, o); }
+  async listReminders(actor: string, all = false): Promise<RpcResult<ChatReminder[]>> { return reminders.listReminders(this, actor, all); }
+  async updateReminder(actor: string, id: string, patch: { at?: unknown; in_s?: unknown; text?: unknown }): Promise<RpcResult<ChatReminder>> { return reminders.updateReminder(this, actor, id, patch); }
   async deleteReminder(actor: string, id: string): Promise<RpcResult<{ deleted: true }>> { return reminders.deleteReminder(this, actor, id); }
   async remindersCalendar(actor: string): Promise<RpcResult<string>> { return reminders.remindersCalendar(this, actor); }
 
   // ---------- server-side "Later" list (^chat-app-compose) ----------
-  async listLater(actor: string, all = false): Promise<RpcResult<SavedLaterView[]>> { return reminders.listLater(this, actor, all); }
-  async saveLater(actor: string, o: { room: string; message_id: string; text?: string | null }): Promise<RpcResult<SavedLaterView>> { return reminders.saveLater(this, actor, o); }
-  async updateLater(actor: string, id: string, patch: { status?: unknown; text?: unknown }): Promise<RpcResult<SavedLaterView>> { return reminders.updateLater(this, actor, id, patch); }
+  async listLater(actor: string, all = false): Promise<RpcResult<ChatLaterItem[]>> { return reminders.listLater(this, actor, all); }
+  async saveLater(actor: string, o: { room: string; message_id: string; text?: string | null }): Promise<RpcResult<ChatLaterItem>> { return reminders.saveLater(this, actor, o); }
+  async updateLater(actor: string, id: string, patch: { status?: unknown; text?: unknown }): Promise<RpcResult<ChatLaterItem>> { return reminders.updateLater(this, actor, id, patch); }
   async deleteLater(actor: string, id: string): Promise<RpcResult<{ deleted: true }>> { return reminders.deleteLater(this, actor, id); }
 
   // ---------- channel bookmarks (^chat-app-bookmarks-files) ----------
   async listBookmarks(actor: string, room: string): Promise<RpcResult<{ id: string; room: string; title: string; url: string; added_by: string | null; created_at: number }[]>> { return reminders.listBookmarks(this, actor, room); }
   async addBookmark(actor: string, room: string, o: { title?: unknown; url?: unknown }): Promise<RpcResult<{ id: string; room: string; title: string; url: string; added_by: string | null; created_at: number }>> { return reminders.addBookmark(this, actor, room, o); }
   async deleteBookmark(actor: string, room: string, id: string): Promise<RpcResult<{ deleted: true }>> { return reminders.deleteBookmark(this, actor, room, id); }
-  async schedulePost(actor: string, o: { room: string; at?: unknown; in_s?: unknown; envelope: Envelope }): Promise<RpcResult<ScheduledView>> { return reminders.schedulePost(this, actor, o); }
-  async listScheduled(actor: string, all = false): Promise<RpcResult<ScheduledView[]>> { return reminders.listScheduled(this, actor, all); }
-  async cancelScheduled(actor: string, id: string): Promise<RpcResult<ScheduledView>> { return reminders.cancelScheduled(this, actor, id); }
+  async schedulePost(actor: string, o: { room: string; at?: unknown; in_s?: unknown; envelope: Envelope }): Promise<RpcResult<ChatScheduled>> { return reminders.schedulePost(this, actor, o); }
+  async listScheduled(actor: string, all = false): Promise<RpcResult<ChatScheduled[]>> { return reminders.listScheduled(this, actor, all); }
+  async cancelScheduled(actor: string, id: string): Promise<RpcResult<ChatScheduled>> { return reminders.cancelScheduled(this, actor, id); }
   override async alarm() { return reminders.alarm(this); }
 }
 

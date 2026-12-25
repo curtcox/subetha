@@ -5,7 +5,10 @@
 // and merges the pages. Export pages through a room's hot and archived messages, oldest first, as
 // JSON pages or one NDJSON stream.
 import type { Hono } from "hono";
-import { CHANNEL_NAME_RE, CHAT_MARKDOWN, channelTopic, parseSearchQuery, searchIsEmpty, searchMatch, searchPlacesIn, WORKSPACE_RE, type ChatSearchQuery } from "@subetha/sdk/chat";
+import {
+  CHANNEL_NAME_RE, CHAT_MARKDOWN, channelTopic, parseSearchQuery, searchIsEmpty, searchMatch, searchPlacesIn, WORKSPACE_RE,
+  type ChatSearchQuery, type ChatSearchResult, type ChatSearchAllPage, type ChatSearchPage, type ChatSearchSkipReason,
+} from "@subetha/sdk/chat";
 import type { Envelope } from "@subetha/sdk/protocol";
 import { callerOf, chatMember, requireAccount, scopeAllows } from "../auth.ts";
 import { requireDbaGrant } from "../dba.ts";
@@ -16,19 +19,6 @@ import { meterApiRequest } from "../keys.ts";
 import type { Env, Principal } from "../types.ts";
 import { memberWorkspaces, requireReader, roomTopic, ROUTE, wsParam } from "./route-helpers.ts";
 import type { C, PrincipalFn, Vars } from "../http.ts";
-
-export interface SearchResultView {
-  workspace?: string; id: string; channel?: string; dm?: string; thread?: string; kind: string; time: number;
-  from: { account: string | null; handle?: string }; snippet: string; marks: [number, number][]; permalink: string;
-}
-export interface SearchPageView { results: SearchResultView[]; has_more: boolean; cursor?: string; sort: "recent" | "relevant" | "semantic"; query: string }
-/** Why a workspace wasn't searched: its search is off for the member, its owner can't pay, there were too many, or it failed. */
-export type SearchSkipReason = "search_off" | "insufficient_balance" | "spend_cap_exceeded" | "too_many" | "unavailable";
-export interface CrossSearchPageView extends SearchPageView {
-  /** The workspaces this search covers (whether or not they matched). */
-  searched: string[];
-  skipped: { workspace: string; reason: SearchSkipReason }[];
-}
 
 /** Export pages are at most this many messages; the NDJSON stream reads them in turn. */
 export const EXPORT_PAGE = 1000;
@@ -67,7 +57,7 @@ function resolved(query: ChatSearchQuery, scope: Scope): ChatSearchQuery {
   return { ...query, from: scope.from, mentions: scope.mentions };
 }
 
-function viewOf(env: Env, ws: string, h: Hit, withWorkspace: boolean): SearchResultView {
+function viewOf(env: Env, ws: string, h: Hit, withWorkspace: boolean): ChatSearchResult {
   return {
     ...(withWorkspace ? { workspace: ws } : {}), id: h.id, ...(h.room.startsWith("c_") ? { channel: h.room.slice(2) } : { dm: h.room.slice(2) }), ...(h.thread ? { thread: h.thread } : {}),
     kind: h.kind, time: h.time, from: { account: h.author, ...(h.handle ? { handle: h.handle } : {}) }, snippet: h.snippet, marks: h.marks as [number, number][],
@@ -81,7 +71,7 @@ function viewOf(env: Env, ws: string, h: Hit, withWorkspace: boolean): SearchRes
  */
 export async function searchWorkspace(env: Env, account: string, ws: string, o: {
   q: string; sort?: WorkspaceSort; limit?: number; cursor?: string; canRead?: (topic: string) => boolean;
-}): Promise<SearchPageView> {
+}): Promise<ChatSearchPage> {
   const query = readQuery(o.q);
   const sort = o.sort ?? "recent";
   if (searchIsEmpty(query)) return { results: [], has_more: false, sort, query: o.q };
@@ -110,7 +100,7 @@ export async function searchWorkspace(env: Env, account: string, ws: string, o: 
  * `r<rowid>` newest-first, `o<offset>` by relevance), the ones it has finished, the ones it
  * skipped and why, and how many results it has given (relevance pages stop at 1,000).
  */
-interface CrossCursor { v: 1; h: string; at: Record<string, string>; done: string[]; skip: Record<string, SearchSkipReason>; n: number }
+interface CrossCursor { v: 1; h: string; at: Record<string, string>; done: string[]; skip: Record<string, ChatSearchSkipReason>; n: number }
 
 /** FNV-1a: ties a cursor to its query and order (not a secret: access is checked on every page). */
 function queryHash(q: string, sort: Sort): string {
@@ -158,11 +148,11 @@ export async function searchAcross(env: Env, p: Principal, o: {
   payer?: string;
   /** Workspaces not to search, which the caller accounts for itself. */
   leaveOut?: ReadonlySet<string>;
-}): Promise<CrossSearchPageView> {
+}): Promise<ChatSearchAllPage> {
   const query = readQuery(o.q);
   const sort = o.sort ?? "recent";
   const limit = o.limit ?? 20;
-  const empty: CrossSearchPageView = { results: [], has_more: false, sort, query: o.q, searched: [], skipped: [] };
+  const empty: ChatSearchAllPage = { results: [], has_more: false, sort, query: o.q, searched: [], skipped: [] };
   if (searchIsEmpty(query)) return empty;
   const h = queryHash(o.q, sort);
   const prev = o.cursor ? decodeCursor(o.cursor, h) : null;
@@ -176,7 +166,7 @@ export async function searchAcross(env: Env, p: Principal, o: {
   if (named.length) throw new ApiError("bad_request", `can't search for that: ${named.map((w) => `in:@${w} isn't a workspace you're in`).join("; ")}`);
 
   let candidates: string[];
-  const skip: Record<string, SearchSkipReason> = {};
+  const skip: Record<string, ChatSearchSkipReason> = {};
   const at: Record<string, string> = {};
   const done = new Set<string>();
   let n = 0;

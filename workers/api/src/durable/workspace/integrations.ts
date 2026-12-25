@@ -1,6 +1,6 @@
 // WorkspaceDO operations for feeds and webhooks (spec/chat.md §9, CHAT_PLAN.md §8), outgoing
 // deliveries included.
-import { parseSearchQuery, searchIsEmpty, searchPlacesIn } from "@subetha/sdk/chat";
+import { parseSearchQuery, searchIsEmpty, searchPlacesIn, type ChatFeed, type ChatWebhook, type ChatMember } from "@subetha/sdk/chat";
 import { actionPriceMicros } from "@subetha/pricing";
 import { PRICES } from "../../price-table.ts";
 import { ULID_RE, ulid, type Envelope } from "@subetha/sdk/protocol";
@@ -11,21 +11,21 @@ import { topicStub } from "../topic.ts";
 import { accountStub } from "../account.ts";
 import { memberAccount } from "../../auth.ts";
 import { signWebhook } from "../../delivery/webhook.ts";
-import { FEED_SCOPES, MAX_FEED_QUERY, MAX_FEEDS_PER_MEMBER, MAX_WEBHOOKS, HOOK_DISABLE_AFTER, HOOK_RETRIES_S, checkIncomingName, checkOutgoing, feedTitle, outgoingAnswer, outgoingBody, triggerOf, type FeedRow, type FeedScope, type FeedView, type OutgoingMessage, type ResolvedFeed, type ResolvedIncoming, type WebhookRow, type WebhookView } from "../workspace-integrations.ts";
+import { FEED_SCOPES, MAX_FEED_QUERY, MAX_FEEDS_PER_MEMBER, MAX_WEBHOOKS, HOOK_DISABLE_AFTER, HOOK_RETRIES_S, checkIncomingName, checkOutgoing, feedTitle, outgoingAnswer, outgoingBody, triggerOf, type FeedRow, type FeedScope, type OutgoingMessage, type ResolvedFeed, type ResolvedIncoming, type WebhookRow } from "../workspace-integrations.ts";
 import type { ChatActivity } from "../../chat/types.ts";
 import type { Caller } from "../../types.ts";
 import { messageUrl } from "../workspace-attention.ts";
 import { layersOf, verdict } from "../../chat/policy.ts";
 import { ledgerRef } from "../../ledger-refs.ts";
 import type { WorkspaceDO } from "../workspace.ts";
-import { ADMIN, type MemberRecord, type RoomRow } from "./model.ts";
+import { ADMIN, type RoomRow } from "./model.ts";
 import * as attention from "./attention.ts";
 import * as policy from "./policy.ts";
 import * as reminders from "./reminders.ts";
 
 class HookRefused extends Error {}
 
-function feedView(wdo: WorkspaceDO, f: FeedRow): FeedView {
+function feedView(wdo: WorkspaceDO, f: FeedRow): ChatFeed {
   const r = f.room ? wdo.room(f.room) : null;
   return {
     id: f.id, scope: f.scope, ...(r?.kind === "channel" ? { channel: r.name! } : f.room?.startsWith("d_") ? { dm: f.room.slice(2) } : {}), ...(f.thread ? { thread: f.thread } : {}), ...(f.query ? { query: f.query } : {}),
@@ -34,14 +34,14 @@ function feedView(wdo: WorkspaceDO, f: FeedRow): FeedView {
 }
 
 /** A room named by a request: `channel` (a name) or `dm` (an id). */
-function namedRoom(wdo: WorkspaceDO, me: MemberRecord, o: { channel?: unknown; dm?: unknown }): RoomRow {
+function namedRoom(wdo: WorkspaceDO, me: ChatMember, o: { channel?: unknown; dm?: unknown }): RoomRow {
   if (typeof o.channel === "string" && o.channel) return wdo.visibleChannel(me, o.channel.replace(/^#/, ""));
   if (typeof o.dm === "string" && /^[a-z2-7]{26}$/.test(o.dm)) return attention.readableRoom(wdo, me, `d_${o.dm}`);
   throw rpcError("bad_request", "name a channel (or a dm)");
 }
 
 /** Makes a feed token for a room, a thread or the caller's inbox. The token is returned only now. */
-export async function createFeed(wdo: WorkspaceDO, actor: string, o: Record<string, unknown>): Promise<RpcResult<FeedView & { token: string }>> {
+export async function createFeed(wdo: WorkspaceDO, actor: string, o: Record<string, unknown>): Promise<RpcResult<ChatFeed & { token: string }>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const scope = (o.scope ?? (o.thread ? "thread" : o.channel || o.dm ? "room" : undefined)) as FeedScope | undefined;
@@ -76,7 +76,7 @@ export async function createFeed(wdo: WorkspaceDO, actor: string, o: Record<stri
 }
 
 /** The caller's feeds (admins: everyone's with `all`). */
-export async function listFeeds(wdo: WorkspaceDO, actor: string, all = false): Promise<RpcResult<FeedView[]>> {
+export async function listFeeds(wdo: WorkspaceDO, actor: string, all = false): Promise<RpcResult<ChatFeed[]>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     if (all && !ADMIN.has(me.role)) throw rpcError("forbidden", "workspace admins only");
@@ -85,7 +85,7 @@ export async function listFeeds(wdo: WorkspaceDO, actor: string, all = false): P
   });
 }
 
-export async function revokeFeed(wdo: WorkspaceDO, actor: string, id: string): Promise<RpcResult<FeedView>> {
+export async function revokeFeed(wdo: WorkspaceDO, actor: string, id: string): Promise<RpcResult<ChatFeed>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const f = wdo.sql.exec<FeedRow>("SELECT * FROM feeds WHERE id = ?", id).toArray()[0];
@@ -142,16 +142,16 @@ function webhookRow(wdo: WorkspaceDO, id: string): WebhookRow | null {
   return wdo.sql.exec<WebhookRow>("SELECT * FROM webhooks WHERE id = ?", id).toArray()[0] ?? null;
 }
 
-function webhookView(wdo: WorkspaceDO, w: WebhookRow): WebhookView {
+function webhookView(wdo: WorkspaceDO, w: WebhookRow): ChatWebhook {
   return {
     id: w.id, direction: w.direction, name: w.name, channel: wdo.room(w.room)?.name ?? w.room.slice(2), bot: wdo.member(w.bot)?.handle ?? null,
-    ...(w.direction === "outgoing" ? { url: w.url!, format: w.format!, kinds: JSON.parse(w.kinds ?? "[]") as string[], triggers: JSON.parse(w.triggers ?? "[]") as string[] } : {}),
+    ...(w.direction === "outgoing" ? { url: w.url!, format: w.format!, kinds: JSON.parse(w.kinds ?? "[]") as ChatWebhook["kinds"], triggers: JSON.parse(w.triggers ?? "[]") as string[] } : {}),
     created_by: wdo.member(w.created_by)?.handle ?? null, created_at: w.created_at, last_at: w.last_at, last_status: w.last_status, failures: w.failures, disabled: !!w.disabled,
   };
 }
 
 /** Who may manage a channel's webhooks: admins, the channel's creator, and the webhook's creator. */
-function canEditHook(wdo: WorkspaceDO, me: MemberRecord, r: RoomRow, w: WebhookRow | null): boolean {
+function canEditHook(wdo: WorkspaceDO, me: ChatMember, r: RoomRow, w: WebhookRow | null): boolean {
   return ADMIN.has(me.role) || r.created_by === me.account || (!!w && w.created_by === me.account);
 }
 
@@ -166,7 +166,7 @@ function hookBot(wdo: WorkspaceDO, actor: string, o: Record<string, unknown>, pr
  * Adds a webhook to a channel. Incoming: returns its secret token once (the URL embeds it).
  * Outgoing: returns its signing secret once.
  */
-export async function createWebhook(wdo: WorkspaceDO, actor: string, o: Record<string, unknown>): Promise<RpcResult<WebhookView & { token?: string; secret?: string }>> {
+export async function createWebhook(wdo: WorkspaceDO, actor: string, o: Record<string, unknown>): Promise<RpcResult<ChatWebhook & { token?: string; secret?: string }>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     if (typeof o.channel !== "string") throw rpcError("bad_request", "channel is required (webhooks belong to channels)");
@@ -197,7 +197,7 @@ export async function createWebhook(wdo: WorkspaceDO, actor: string, o: Record<s
 }
 
 /** Webhooks of the channels the caller can see (or of one channel). */
-export async function listWebhooks(wdo: WorkspaceDO, actor: string, channel?: string | null): Promise<RpcResult<WebhookView[]>> {
+export async function listWebhooks(wdo: WorkspaceDO, actor: string, channel?: string | null): Promise<RpcResult<ChatWebhook[]>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const only = channel ? wdo.visibleChannel(me, channel.replace(/^#/, "")).room : null;
@@ -208,7 +208,7 @@ export async function listWebhooks(wdo: WorkspaceDO, actor: string, channel?: st
 }
 
 /** Changes a webhook: name, bot, enabled; for outgoing ones url, format, kinds, triggers; rotate its secret or token. */
-export async function updateWebhook(wdo: WorkspaceDO, actor: string, id: string, o: Record<string, unknown>): Promise<RpcResult<WebhookView & { token?: string; secret?: string }>> {
+export async function updateWebhook(wdo: WorkspaceDO, actor: string, id: string, o: Record<string, unknown>): Promise<RpcResult<ChatWebhook & { token?: string; secret?: string }>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const w = webhookRow(wdo, id);

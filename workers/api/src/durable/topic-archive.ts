@@ -4,8 +4,9 @@
 // permalinks, threads and deletes find it without reading R2. Archived messages can be deleted
 // (the index says so at once; the segment is rewritten after) but not edited or reacted to; their
 // threads still take replies. Attachments are kept with them.
+import type { ChatMessage } from "@subetha/sdk/chat";
 import { fileQueries } from "../file-queries.ts";
-import type { ChatHistoryParams, ChatMessageView } from "../chat/types.ts";
+import type { ChatHistoryParams } from "../chat/types.ts";
 import { rpcError } from "../errors.ts";
 import { archivedRow, messageView, row, type ArchivedRow, type ChatRow } from "./topic-chat.ts";
 
@@ -24,7 +25,7 @@ const D1_IDS = 90;
 
 const segmentKey = (topic: string, seg: number) => `chat-archive/${encodeURIComponent(topic)}/${seg}.ndjson`;
 
-type View = ChatMessageView & { seq: number };
+type View = ChatMessage & { seq: number };
 
 /** A deleted archived message as history shows it: who and when, nothing of what it said. */
 function tombstone(v: View, a: ArchivedRow): View {
@@ -221,7 +222,7 @@ type Source = { seq: number; hot?: ChatRow; arch?: ArchivedRow };
  * A page of history across the hot projection and the archive, oldest first (the same contract
  * the history API has always had). `reads.n` counts segments fetched from R2.
  */
-export async function roomHistory(sql: SqlStorage, archive: RoomArchive, topic: string, p: ChatHistoryParams & { limit: number }, reads: { n: number }, allowArchive: () => void): Promise<{ messages: ChatMessageView[]; has_more: boolean }> {
+export async function roomHistory(sql: SqlStorage, archive: RoomArchive, topic: string, p: ChatHistoryParams & { limit: number }, reads: { n: number }, allowArchive: () => void): Promise<{ messages: ChatMessage[]; has_more: boolean }> {
   const limit = p.limit;
   const seqOf = (id: string) => {
     const s = row(sql, id)?.seq ?? archivedRow(sql, id)?.seq;
@@ -258,7 +259,7 @@ export async function roomHistory(sql: SqlStorage, archive: RoomArchive, topic: 
 }
 
 /** One message, hot or archived. */
-export async function roomMessage(sql: SqlStorage, archive: RoomArchive, topic: string, id: string, reads: { n: number }, allowArchive: () => void): Promise<ChatMessageView | null> {
+export async function roomMessage(sql: SqlStorage, archive: RoomArchive, topic: string, id: string, reads: { n: number }, allowArchive: () => void): Promise<ChatMessage | null> {
   const h = row(sql, id);
   if (h) return messageView(sql, topic, h);
   const a = archivedRow(sql, id);
@@ -280,7 +281,7 @@ export async function exportPage(sql: SqlStorage, archive: RoomArchive, topic: s
   return { messages, next: merged.length > limit ? page[page.length - 1]!.seq : null };
 }
 
-function stripSeq(v: View): ChatMessageView {
+function stripSeq(v: View): ChatMessage {
   const { seq: _seq, ...rest } = v;
   return rest;
 }

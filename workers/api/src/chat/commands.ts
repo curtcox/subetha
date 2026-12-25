@@ -5,7 +5,7 @@
 import type { Hono } from "hono";
 import {
   CHANNEL_NAME_RE, CHAT_MARKDOWN, SYSTEM_COMMANDS, SYSTEM_COMMAND_NAMES, parseCommandArgs, parseCommandLine, parseNaturalTimePrefix,
-  type CommandInvocation, type SystemCommand,
+  type CommandInvocation, type SystemCommand, type ChatCommandAnswer, type ChatCommandResult, type ChatDm,
 } from "@subetha/sdk/chat";
 import { ULID_RE, ulid, type Envelope } from "@subetha/sdk/protocol";
 import { audit } from "../accounts.ts";
@@ -23,32 +23,15 @@ import {
   type Access,
 } from "../transform-keys.ts";
 import type { Caller, Env } from "../types.ts";
-import { callMcp, callWebhook, type HandlerAnswer } from "./command-handlers.ts";
+import { callMcp, callWebhook } from "./command-handlers.ts";
 import { body, requireReader, roomTopic, ROUTE, wsParam } from "./route-helpers.ts";
 import type { C, PrincipalFn, Vars } from "../http.ts";
-
-/** What running a command returns: an id for registered ones, text only you see, what it posted. */
-export interface CommandResult {
-  command: string;
-  /** The command event on its topic (registered commands). */
-  id?: string;
-  handler?: string;
-  /** Shown only to the person who ran it (Markdown). */
-  ephemeral?: string;
-  /** A webhook or MCP handler's immediate answer (also delivered as a response). */
-  response?: HandlerAnswer;
-  /** The handler couldn't be reached or failed. */
-  error?: string;
-  /** What a built-in command posted or opened. */
-  message?: unknown;
-  dm?: unknown;
-}
 
 const responseSig = (secret: string, id: string) => hmacSha256Hex(secret, `subetha-response-v1\n${id}`);
 const systemCaller = (account: string): Caller => ({ accountId: account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null });
 
 /** Publishes a response on a command topic as `account` (its handler). */
-async function publishResponse(env: Vars["Bindings"], topic: string, caller: Caller, target: string, a: HandlerAnswer, idem: string | null) {
+async function publishResponse(env: Vars["Bindings"], topic: string, caller: Caller, target: string, a: ChatCommandAnswer, idem: string | null) {
   const envelope: Envelope = { topic, message: a.message, content_type: a.content_type, chat: { v: 1, kind: "response", target, ...(a.visibility === "in_channel" ? { visibility: "in_channel" } : {}) } };
   return unwrap(await topicStub(env, topic).publish({ envelope, caller, autoCreateOwner: null, chatWorkspace: true, idempotencyKey: idem, bodyHash: idem ?? "", dryRun: false, route: ROUTE }));
 }
@@ -263,10 +246,10 @@ export function registerCommandRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     };
     // The person who runs it pays for its publish, like a post.
     unwrap(await topicStub(c.env, rc.topic).publish({ envelope, caller: callerOf(p), autoCreateOwner: null, chatWorkspace: true, chatCommand: { from: rc.from }, idempotencyKey: null, bodyHash: "", dryRun: false, route: ROUTE }));
-    const result: CommandResult = { command: cmd.name, id: commandId, handler: rc.handler };
+    const result: ChatCommandResult = { command: cmd.name, id: commandId, handler: rc.handler };
     if (rc.handler === "topic") return c.json(result);
     try {
-      let answer: HandlerAnswer | null;
+      let answer: ChatCommandAnswer | null;
       if (rc.handler === "webhook") {
         answer = await callWebhook(rc.url!, rc.secret, inv, commandId, id);
       } else {
@@ -363,24 +346,24 @@ export function parseRemind(text: string, nowMs = Date.now()): { in_s?: number; 
 }
 
 /** Calls one of the relay's routes in-process; refusals come back as the route's own error. */
-async function json(call: Call, method: string, path: string, body?: unknown): Promise<Record<string, unknown>> {
+async function json<T = Record<string, unknown>>(call: Call, method: string, path: string, body?: unknown): Promise<T> {
   const r = await call(path, { method, ...(body !== undefined ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } } : {}) });
   const text = await r.text();
   const j = (text ? JSON.parse(text) : {}) as Record<string, unknown>;
   if (!r.ok) throw new ApiError((j.error as ConstructorParameters<typeof ApiError>[0]) ?? "bad_request", String(j.message ?? j.error ?? `HTTP ${r.status}`), Object.fromEntries(Object.entries(j).filter(([k]) => k !== "error" && k !== "message")));
-  return j;
+  return j as T;
 }
 
 const handleOf = (s: string) => s.trim().replace(/^@/, "");
 const channelOf = (s: string) => s.trim().replace(/^#/, "");
 
-async function runSystem(c: C, call: Call, w: Where, def: SystemCommand, text: string): Promise<CommandResult> {
-  const out: CommandResult = { command: def.name };
+async function runSystem(c: C, call: Call, w: Where, def: SystemCommand, text: string): Promise<ChatCommandResult> {
+  const out: ChatCommandResult = { command: def.name };
   const base = `/v1/chat/${w.workspace}`;
   const roomPath = w.channel ? `${base}/channels/${w.channel}` : `${base}/dms/${w.dm}`;
   if (def.where === "channel" && !w.channel) throw new ApiError("bad_request", `/${def.name} works in channels`);
   const need = (v: string, usage = def.usage) => { if (!v.trim()) throw new ApiError("bad_request", `usage: /${def.name} ${usage}`); return v.trim(); };
-  const post = (message: string, content_type = CHAT_MARKDOWN) => json(call, "POST", `${roomPath}/messages`, { message, content_type, ...(w.thread ? { thread: w.thread } : {}) });
+  const post = (message: string, content_type = CHAT_MARKDOWN) => json<Envelope>(call, "POST", `${roomPath}/messages`, { message, content_type, ...(w.thread ? { thread: w.thread } : {}) });
   switch (def.name) {
     case "help": {
       const list = await json(call, "GET", `${base}/commands${w.channel ? `?channel=${w.channel}` : ""}`);
@@ -465,9 +448,9 @@ async function runSystem(c: C, call: Call, w: Where, def: SystemCommand, text: s
     case "dm": {
       const m = /^(@?[a-z0-9-]+)(?:\s+([\s\S]+))?$/.exec(need(text));
       if (!m) throw new ApiError("bad_request", `usage: /dm ${def.usage}`);
-      const dm = await json(call, "POST", `${base}/dms`, { members: [handleOf(m[1]!)] });
+      const dm = await json<ChatDm>(call, "POST", `${base}/dms`, { members: [handleOf(m[1]!)] });
       out.dm = dm;
-      if (m[2]) out.message = await json(call, "POST", `${base}/dms/${dm.id as string}/messages`, { message: m[2], content_type: CHAT_MARKDOWN });
+      if (m[2]) out.message = await json<Envelope>(call, "POST", `${base}/dms/${dm.id}/messages`, { message: m[2], content_type: CHAT_MARKDOWN });
       return out;
     }
     case "policy": {

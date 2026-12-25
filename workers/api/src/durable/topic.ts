@@ -5,6 +5,7 @@
 // The class keeps state, the small shared helpers and one line per RPC or runtime method; each
 // method's work is in durable/topic/<section>.ts, a function taking the TopicDO first. Pure helpers
 // with no state of their own stay in durable/topic-<section>.ts.
+import type { ChatMessage } from "@subetha/sdk/chat";
 import { DurableObject } from "cloudflare:workers";
 import { JSON_KV_SCHEMA, JsonKv } from "./json-kv.ts";
 import type { Envelope, Transport } from "@subetha/sdk/protocol";
@@ -17,7 +18,7 @@ import { chatWho } from "../member.ts";
 import { CHAT_SCHEMA } from "./topic-chat.ts";
 import { RoomArchive } from "./topic-archive.ts";
 import { SEARCH_OUTBOX_SCHEMA } from "./topic-search.ts";
-import type { ChatAccess, ChatHistoryParams, ChatMessageView } from "../chat/types.ts";
+import type { ChatAccess, ChatHistoryParams } from "../chat/types.ts";
 import { Buckets } from "../chat/limits.ts";
 import { ALARM_MS, type DeadLetterInfo, type Lease, type SubscribeParams, idMatch } from "./topic/model.ts";
 import * as config from "./topic/config.ts";
@@ -120,9 +121,9 @@ export class TopicDO extends DurableObject<Env> {
     if (this.kv.get<boolean>("archive_unpaid")) throw rpcError("insufficient_balance", "the workspace owner's balance doesn't cover the history archive");
   };
 
-  async chatHistory(caller: Caller, params: ChatHistoryParams): Promise<RpcResult<{ messages: ChatMessageView[]; has_more: boolean }>> { return config.chatHistory(this, caller, params); }
-  async chatMessage(caller: Caller, id: string): Promise<RpcResult<ChatMessageView>> { return config.chatMessage(this, caller, id); }
-  async chatExport(caller: Caller, after: number, limit: number): Promise<RpcResult<{ messages: (ChatMessageView & { seq: number })[]; next: number | null }>> { return config.chatExport(this, caller, after, limit); }
+  async chatHistory(caller: Caller, params: ChatHistoryParams): Promise<RpcResult<{ messages: ChatMessage[]; has_more: boolean }>> { return config.chatHistory(this, caller, params); }
+  async chatMessage(caller: Caller, id: string): Promise<RpcResult<ChatMessage>> { return config.chatMessage(this, caller, id); }
+  async chatExport(caller: Caller, after: number, limit: number): Promise<RpcResult<{ messages: (ChatMessage & { seq: number })[]; next: number | null }>> { return config.chatExport(this, caller, after, limit); }
   async getMeta(): Promise<TopicMeta | null> { return config.getMeta(this); }
   async subscriberCounts(): Promise<{ live: number; queued: number }> { return config.subscriberCounts(this); }
   async setSubscriptions(subs: QueuedSubscription[]): Promise<void> { return config.setSubscriptions(this, subs); }

@@ -15,13 +15,17 @@ export interface ChatTransport {
   requestBytes?<T = unknown>(method: string, path: string, bytes: Uint8Array, headers?: Record<string, string>): Promise<T>;
 }
 
-export type ChatRole = "owner" | "admin" | "member" | "guest" | "bot";
+export const CHAT_ROLES = ["owner", "admin", "member", "guest", "bot"] as const;
+export type ChatRole = (typeof CHAT_ROLES)[number];
+/** How a member's messages are labelled (`from.kind`); gateways and anonymous posters aren't members. */
+export const CHAT_MEMBER_KINDS = ["human", "bot", "agent"] as const;
+export type ChatMemberKind = (typeof CHAT_MEMBER_KINDS)[number];
 export interface ChatWorkspace { workspace: string; owner: string; name: string; description: string; created_at: number;
   /** The owner turned on search by meaning (`sort: "semantic"`). */
   semantic_search?: boolean;
 }
 export interface ChatMember {
-  account: string; handle: string; name: string | null; role: ChatRole; kind: "human" | "bot" | "agent"; agent: string | null; joined_at: number;
+  account: string; handle: string; name: string | null; role: ChatRole; kind: ChatMemberKind; agent: string | null; joined_at: number;
   /** Who vouched for this member, as a handle (in the workspace's member list): null for the owner, or once they left. */
   invited_by?: string | null;
   /** Optional admin-configured rate limit overrides (events/min and burst). */
@@ -29,19 +33,19 @@ export interface ChatMember {
   burst?: number | null;
 }
 export interface ChatChannel {
-  name: string; topic: string; private: boolean; public_read?: boolean; description: string; topic_line: string; guidelines: string;
+  name: string; topic: string; private: boolean; public_read: boolean; description: string; topic_line: string; guidelines: string;
   created_by: string | null; created_at: number; archived: boolean; member: boolean; member_count: number;
   /** End-to-end encrypted (spec/chat.md §5); such channels are private. The owner can turn it on or off. */
-  encrypted?: boolean;
+  encrypted: boolean;
   /** When encryption was last turned on or off after creation, and by whom (handle); null if never. */
-  encryption_changed_at?: number | null;
-  encryption_changed_by?: string | null;
+  encryption_changed_at: number | null;
+  encryption_changed_by: string | null;
   /** Mechanisms the channel enabled with consent: joining means accepting them. */
-  opt_ins?: string[];
+  opt_ins: string[];
 }
 /** What a channel update changed in its privacy or encryption. */
 export interface ChatChannelChange { private?: boolean; public_read?: boolean; encrypted?: boolean; feeds_revoked?: number; webhooks_disabled?: number }
-export interface ChatDm { id: string; topic: string; members: string[]; created_at: number; encrypted?: boolean }
+export interface ChatDm { id: string; topic: string; members: string[]; created_at: number; encrypted: boolean }
 /** A device registered for encrypted rooms (spec/chat.md §5.1). */
 export interface ChatDevice { device: string; name: string; created_at: number }
 /** An encrypted room's key directory: keys sealed to your devices, and whom to seal keys to. */
@@ -54,20 +58,23 @@ export interface ChatRoomKeys {
   /** false when the room's encryption was turned off: these keys only read its encrypted history. */
   encrypted?: false;
 }
+export type ChatInviteState = "open" | "used_up" | "expired" | "revoked";
 export interface ChatInvite {
   id: string; role: ChatRole; kind: string; max_uses: number | null; uses: number; expires: number | null; created_by: string | null; created_at: number; revoked: boolean;
-  state?: "open" | "used_up" | "expired" | "revoked";
+  state: ChatInviteState;
   /** Credit each person who joins gets (µ$), held from the inviter when the invite was made. */
-  credit_usd_micros?: number;
+  credit_usd_micros: number;
   /** Only when made: the code, and the invite link to share (`…/join/@ws/<code>`). */
   code?: string; url?: string;
 }
+/** A mechanism to accept when joining (`accept`). */
+export type ChatOptIn = Pick<MechanismDef, "id" | "title" | "description" | "risk" | "consent">;
 /** What an invite link says about itself (GET /join/@ws/<code>?format=json, spec/chat.md §3.2). */
 export interface ChatInvitePreview {
   type: "subetha.chat.invite"; v: 1; url: string; summary: string;
-  workspace: string; name: string; description: string; invited_by: string | null; role: ChatRole; kind: "human" | "bot" | "agent";
+  workspace: string; name: string; description: string; invited_by: string | null; role: ChatRole; kind: ChatMemberKind;
   credit_usd_micros: number; expires: number | null; expires_at: string | null; uses_left: number | null; member_count: number;
-  opt_ins: { id: string; title: string; description: string; risk: string; consent: "member" | "unanimous" }[];
+  opt_ins: ChatOptIn[];
   join: { method: "POST"; url: string; new_account: { note?: string }; existing_account: Record<string, unknown> };
   next: Record<string, string>;
 }
@@ -109,7 +116,8 @@ export interface ChatPreview { url: string; title?: string; description?: string
 export type ChatRoom = { channel: string } | { dm: string };
 
 /** follow: unreads and notifications; mute: unreads, notified only when @-mentioned; ignore: neither (spec/chat.md §8.1). */
-export type ChatLevel = "follow" | "mute" | "ignore";
+export const CHAT_LEVELS = ["follow", "mute", "ignore"] as const;
+export type ChatLevel = (typeof CHAT_LEVELS)[number];
 export interface ChatRoomUnread {
   room: string; kind: "channel" | "dm"; channel?: string; dm?: string; level: ChatLevel;
   /** Main-list messages after your read cursor, not counting your own. */
@@ -121,17 +129,17 @@ export interface ChatRoomUnread {
   last_read: string | null; last_id: string | null;
 }
 export interface ChatUnreads { inbox: string; rooms: ChatRoomUnread[] }
-export interface ChatReminder { id: string; at: number; text: string; room: string | null; message_id: string | null; target?: "inbox" | "channel"; created_at: number; state: "pending" | "fired" | "canceled"; fired_at: number | null }
+export interface ChatReminder { id: string; at: number; text: string; room: string | null; message_id: string | null; target: "inbox" | "channel"; created_at: number; state: "pending" | "fired" | "canceled"; fired_at: number | null }
 export interface ChatScheduled { id: string; room: string; at: number; message: string; created_at: number; state: "pending" | "sent" | "failed" | "canceled"; message_id: string | null; error: string | null }
 export interface ChatLaterItem { id: string; room: string; message_id: string; text: string | null; status: "open" | "done"; created_at: number; updated_at: number }
 export interface ChatBookmark { id: string; room: string; title: string; url: string; added_by: string | null; created_at: number }
-/** When: `at` (Unix seconds or an RFC 3339 time) or `in_s` seconds from now. */
 /** One mechanism as a member sees it in a workspace or channel (spec/chat.md §6). */
 export interface ChatMechanismView extends MechanismDef {
   operator: MechanismState | null; workspace: MechanismState | null; channel?: MechanismState | null;
   effective: Effective;
   /** Whether it applies to you here; `reason` says why not. */
   applies: boolean; reason?: string;
+  /** When it needs consent: whether you accepted, and how many of the scope's members have. */
   accepted?: boolean; accepted_count?: number; of?: number;
 }
 export interface ChatPolicy { workspace: string; channel: string | null; can_edit: boolean; mechanisms: ChatMechanismView[] }
@@ -164,6 +172,8 @@ export interface ChatCommandDef {
   channel?: string | null;
   rotate_secret?: boolean;
 }
+/** A webhook or MCP handler's immediate answer to a command. */
+export interface ChatCommandAnswer { message: string; visibility: "ephemeral" | "in_channel"; content_type: "text/plain" | "text/x-subetha-markdown" }
 /** What running a command returned. */
 export interface ChatCommandResult {
   command: string;
@@ -173,12 +183,13 @@ export interface ChatCommandResult {
   /** Shown only to you (Markdown). */
   ephemeral?: string;
   /** A webhook or MCP handler's immediate answer. */
-  response?: { message: string; visibility: "ephemeral" | "in_channel"; content_type: string };
+  response?: ChatCommandAnswer;
   error?: string;
   /** What a built-in command posted (/shrug, /me) or opened (/dm). */
   message?: Envelope;
   dm?: ChatDm;
 }
+/** When: `at` (Unix seconds or an RFC 3339 time) or `in_s` seconds from now. */
 export type ChatWhen = { at: number | string; in_s?: never } | { in_s: number; at?: never };
 
 /** A feed of a room, a thread or your notifications (spec/chat.md §9.1). */
@@ -208,8 +219,8 @@ export interface ChatSearchResult {
   id: string; channel?: string; dm?: string; thread?: string; kind: string; time: number;
   from: { account: string | null; handle?: string }; snippet: string; marks: [number, number][]; permalink: string;
 }
-export interface ChatSearchPage { results: ChatSearchResult[]; has_more: boolean; cursor?: string; sort: "recent" | "relevant" | "semantic"; query?: string }
-/** Why searchAll left a workspace out. */
+export interface ChatSearchPage { results: ChatSearchResult[]; has_more: boolean; cursor?: string; sort: "recent" | "relevant" | "semantic"; query: string }
+/** Why searchAll left a workspace out: its search is off for you, its owner can't pay, there were too many, or it failed. */
 export type ChatSearchSkipReason = "search_off" | "insufficient_balance" | "spend_cap_exceeded" | "too_many" | "unavailable";
 /** A page of a search across workspaces: also which workspaces it covers and which it skipped. */
 export interface ChatSearchAllPage extends ChatSearchPage { searched: string[]; skipped: { workspace: string; reason: ChatSearchSkipReason }[] }

@@ -1,12 +1,13 @@
 // WorkspaceDO operations for end-to-end encrypted rooms (spec/chat.md §5.1): chat devices,
 // bridge devices, wrapped room keys and the key log.
+import type { ChatDevice, ChatRoomKeys, ChatMember } from "@subetha/sdk/chat";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
-import { MAX_CHAT_DEVICES, appendKeyLog, checkDeviceProof, checkWrappedKeys, pruneRoomKids, readKeyLog, type ChatDeviceView, type KeyLogHead, type RoomKeysView, type RoomKeyView } from "../workspace-e2ee.ts";
+import { MAX_CHAT_DEVICES, appendKeyLog, checkDeviceProof, checkWrappedKeys, pruneRoomKids, readKeyLog, type KeyLogHead } from "../workspace-e2ee.ts";
 import type { WorkspaceDO } from "../workspace.ts";
-import { type MemberRecord, type RoomRow, text } from "./model.ts";
+import { type RoomRow, text } from "./model.ts";
 
 /** Registers one of the caller's devices for encrypted rooms, with its signature as proof of holding the key. */
-export async function addChatDevice(wdo: WorkspaceDO, actor: string, o: { device?: unknown; proof?: unknown; name?: unknown }): Promise<RpcResult<ChatDeviceView>> {
+export async function addChatDevice(wdo: WorkspaceDO, actor: string, o: { device?: unknown; proof?: unknown; name?: unknown }): Promise<RpcResult<ChatDevice>> {
   return asResult(async () => {
     wdo.requireMember(actor);
     const device = await checkDeviceProof(wdo.info().workspace, actor, o.device, o.proof);
@@ -18,14 +19,14 @@ export async function addChatDevice(wdo: WorkspaceDO, actor: string, o: { device
     const now = Date.now();
     wdo.sql.exec("INSERT INTO chat_devices (account, device, name, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(account, device) DO UPDATE SET name = excluded.name", actor, device, name, now);
     if (!known) await appendKeyLog(wdo.sql, { action: "device.add", actor, account: actor, device, detail: name || null, time: now });
-    return wdo.sql.exec<ChatDeviceView>("SELECT device, name, created_at FROM chat_devices WHERE account = ? AND device = ?", actor, device).one();
+    return wdo.sql.exec<Pick<ChatDevice, keyof ChatDevice>>("SELECT device, name, created_at FROM chat_devices WHERE account = ? AND device = ?", actor, device).one();
   });
 }
 
-export async function listChatDevices(wdo: WorkspaceDO, actor: string): Promise<RpcResult<ChatDeviceView[]>> {
+export async function listChatDevices(wdo: WorkspaceDO, actor: string): Promise<RpcResult<ChatDevice[]>> {
   return asResult(async () => {
     wdo.requireMember(actor);
-    return wdo.sql.exec<ChatDeviceView>("SELECT device, name, created_at FROM chat_devices WHERE account = ? ORDER BY created_at", actor).toArray();
+    return wdo.sql.exec<Pick<ChatDevice, keyof ChatDevice>>("SELECT device, name, created_at FROM chat_devices WHERE account = ? ORDER BY created_at", actor).toArray();
   });
 }
 
@@ -60,7 +61,7 @@ export async function removeChatDevice(wdo: WorkspaceDO, actor: string, device: 
  * Registers a chat bridge's device for a member (chat/bridges.ts): the member approved it from
  * its own session and the bridge proved it holds the key, so no registration proof is needed here.
  */
-export async function addBridgeDevice(wdo: WorkspaceDO, actor: string, device: string, name: string): Promise<RpcResult<ChatDeviceView>> {
+export async function addBridgeDevice(wdo: WorkspaceDO, actor: string, device: string, name: string): Promise<RpcResult<ChatDevice>> {
   return asResult(async () => {
     wdo.requireMember(actor);
     const known = wdo.sql.exec("SELECT 1 FROM chat_devices WHERE account = ? AND device = ?", actor, device).toArray().length > 0;
@@ -70,7 +71,7 @@ export async function addBridgeDevice(wdo: WorkspaceDO, actor: string, device: s
     const now = Date.now();
     wdo.sql.exec("INSERT INTO chat_devices (account, device, name, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(account, device) DO UPDATE SET name = excluded.name", actor, device, name.slice(0, 80), now);
     if (!known) await appendKeyLog(wdo.sql, { action: "bridge.add", actor, account: actor, device, detail: name.slice(0, 80) || null, time: now });
-    return wdo.sql.exec<ChatDeviceView>("SELECT device, name, created_at FROM chat_devices WHERE account = ? AND device = ?", actor, device).one();
+    return wdo.sql.exec<Pick<ChatDevice, keyof ChatDevice>>("SELECT device, name, created_at FROM chat_devices WHERE account = ? AND device = ?", actor, device).one();
   });
 }
 
@@ -86,7 +87,7 @@ export async function isEncrypted(wdo: WorkspaceDO, room: string): Promise<boole
 }
 
 /** An encrypted room the actor is in. */
-function encryptedRoom(wdo: WorkspaceDO, me: MemberRecord, room: string): RoomRow {
+function encryptedRoom(wdo: WorkspaceDO, me: ChatMember, room: string): RoomRow {
   const r = wdo.room(room);
   if (!r || !wdo.inRoom(room, me.account)) throw rpcError("not_found", room.startsWith("c_") ? `no channel #${room.slice(2)}` : "no such DM");
   // A room whose encryption was turned off keeps its keys, for reading its encrypted history.
@@ -95,19 +96,19 @@ function encryptedRoom(wdo: WorkspaceDO, me: MemberRecord, room: string): RoomRo
 }
 
 /** The room's keys sealed to the caller's devices, and everyone's devices to seal keys to. */
-export async function roomKeys(wdo: WorkspaceDO, actor: string, room: string): Promise<RpcResult<RoomKeysView>> {
+export async function roomKeys(wdo: WorkspaceDO, actor: string, room: string): Promise<RpcResult<ChatRoomKeys>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const r = encryptedRoom(wdo, me, room);
     const keys = wdo.sql.exec<{ wrapped: string; by: string; created_at: number }>(
       "SELECT k.wrapped, k.by, k.created_at FROM room_keys k JOIN chat_devices d ON d.account = k.account AND d.device = k.device WHERE k.room = ? AND k.account = ? ORDER BY k.created_at DESC", r.room, actor,
-    ).toArray().map((k): RoomKeyView => ({ ...JSON.parse(k.wrapped), by: wdo.member(k.by)?.handle ?? null, created_at: k.created_at }));
+    ).toArray().map((k): ChatRoomKeys["keys"][number] => ({ ...JSON.parse(k.wrapped), by: wdo.member(k.by)?.handle ?? null, created_at: k.created_at }));
     const devs = wdo.sql.exec<{ handle: string; device: string; name: string }>(
       "SELECT m.handle, d.device, d.name FROM room_members rm JOIN members m ON m.account = rm.account JOIN chat_devices d ON d.account = rm.account WHERE rm.room = ? ORDER BY m.handle, d.created_at", r.room,
     ).toArray();
     const held = new Map<string, string[]>();
     for (const k of wdo.sql.exec<{ device: string; kid: string }>("SELECT device, kid FROM room_keys WHERE room = ? ORDER BY created_at", r.room).toArray()) held.set(k.device, [...(held.get(k.device) ?? []), k.kid]);
-    const members = new Map<string, RoomKeysView["members"][number]>();
+    const members = new Map<string, ChatRoomKeys["members"][number]>();
     for (const h of wdo.sql.exec<{ handle: string }>("SELECT m.handle FROM room_members rm JOIN members m ON m.account = rm.account WHERE rm.room = ? ORDER BY m.handle", r.room).toArray()) members.set(h.handle, { handle: h.handle, devices: [] });
     for (const d of devs) members.get(d.handle)?.devices.push({ device: d.device, name: d.name, kids: held.get(d.device) ?? [] });
     return { room: r.room, topic: wdo.topicOf(r.room), rotate_after: r.key_reset_at, keys, members: [...members.values()], ...(r.encrypted ? {} : { encrypted: false }) };

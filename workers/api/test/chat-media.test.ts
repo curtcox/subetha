@@ -312,7 +312,7 @@ describe("presigned direct uploads (large_media)", () => {
     const put = await SELF.fetch(pre.body.upload_url, { method: "PUT", headers: pre.body.headers, body: video });
     expect(put.status).toBe(200);
 
-    // Complete verifies bytes in R2, sniffs video/mp4, and returns a standard UploadView.
+    // Complete verifies bytes in R2, sniffs video/mp4, and returns a standard ChatUpload.
     const done = await call(bob.token, "POST", `/v1/chat/large1/uploads/${pre.body.id}/complete`, {});
     expect(done.status).toBe(201);
     expect(done.body).toMatchObject({ id: pre.body.id, name: "demo.mp4", type: "video/mp4", size: video.length });

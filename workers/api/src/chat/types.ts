@@ -1,12 +1,6 @@
 // Shared shapes for SubEtha Chat on the relay (spec/chat.md, CHAT_PLAN.md §4).
-import type { CommandInvocation } from "@subetha/sdk/chat";
+import type { CommandInvocation, ChatMemberKind, ChatRole } from "@subetha/sdk/chat";
 import type { ChatPolicySnapshot } from "./policy.ts";
-
-export const CHAT_ROLES = ["owner", "admin", "member", "guest", "bot"] as const;
-export type ChatRole = (typeof CHAT_ROLES)[number];
-/** How a member's messages are labelled (`from.kind`); gateways and anonymous posters aren't members. */
-export const MEMBER_KINDS = ["human", "bot", "agent"] as const;
-export type MemberKind = (typeof MEMBER_KINDS)[number];
 
 /** `policy.chat` on a topic: which workspace it belongs to and what it is. */
 export interface ChatPolicy {
@@ -19,7 +13,7 @@ export interface ChatMemberInfo {
   handle: string;
   name?: string;
   role: ChatRole;
-  kind: MemberKind;
+  kind: ChatMemberKind;
   agent?: string;
   /** Optional per-member rate limit overrides (events/min and burst), configured by admins (primarily for bots). */
   rate_per_min?: number;
@@ -47,38 +41,6 @@ export interface ChatAccess {
   members: Record<string, ChatMemberInfo>;
   /** The workspace and channel policy layers with members' consent (spec/chat.md §6); absent on inboxes. */
   policy?: ChatPolicySnapshot;
-}
-
-/** One message as the history API returns it: the current body plus the projection's state. */
-export interface ChatMessageView {
-  id: string;
-  topic: string;
-  time: number;
-  kind: string;
-  thread?: string;
-  broadcast?: boolean;
-  from?: Record<string, unknown>;
-  message?: string;
-  title?: string;
-  content_type?: string;
-  attachments?: unknown[];
-  attachment?: unknown;
-  enc?: unknown;
-  /** Encrypted messages: the rest of the event as published; decrypt `{ ...sealed, enc, message }` (spec/chat.md §5). */
-  sealed?: Record<string, unknown>;
-  mentions?: string[];
-  /** Mechanisms the message turned off for itself (the message layer, spec/chat.md §6). */
-  deny?: string[];
-  reply_count: number;
-  last_reply_at?: number;
-  edited_at?: number;
-  deleted_at?: number;
-  deleted_by?: string;
-  /** Past retention, read from the archive (spec/chat.md §10.1). */
-  archived?: boolean;
-  reactions: { emoji: string; count: number; accounts: string[] }[];
-  pinned_by?: string;
-  pinned_at?: number;
 }
 
 export interface ChatHistoryParams {

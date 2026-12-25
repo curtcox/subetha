@@ -1,4 +1,5 @@
 // WorkspaceDO operations for registered slash commands (spec/chat.md §3.5, CHAT_PLAN.md §3.9).
+import type { ChatCommand, ChatMember } from "@subetha/sdk/chat";
 import type { Envelope } from "@subetha/sdk/protocol";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
 import { randomBase32 } from "../../crypto.ts";
@@ -7,9 +8,9 @@ import { memberAccount } from "../../auth.ts";
 import type { ChatAccess, ChatMemberInfo } from "../../chat/types.ts";
 import type { Caller } from "../../types.ts";
 import type { CommandResponse } from "../../chat/types.ts";
-import { HANDLER_MECHANISM, MAX_COMMANDS, checkCommandDef, checkCommandName, type CommandRow, type CommandView, type ResolvedCommand } from "../workspace-commands.ts";
+import { HANDLER_MECHANISM, MAX_COMMANDS, checkCommandDef, checkCommandName, type CommandRow, type ResolvedCommand } from "../workspace-commands.ts";
 import type { WorkspaceDO } from "../workspace.ts";
-import { ADMIN, type MemberRecord, type RoomRow, type MemberRow } from "./model.ts";
+import { ADMIN, type RoomRow, type MemberRow } from "./model.ts";
 import * as attention from "./attention.ts";
 import * as policy from "./policy.ts";
 import * as profile from "./profile.ts";
@@ -33,7 +34,7 @@ export async function syncCommand(wdo: WorkspaceDO, name: string) {
   if (c) await topicStub(wdo.env, wdo.topicOf(`k_${name}`)).setChatAccess(commandAccess(wdo, c));
 }
 
-function commandView(wdo: WorkspaceDO, c: CommandRow): CommandView {
+function commandView(wdo: WorkspaceDO, c: CommandRow): ChatCommand {
   return {
     name: c.name, description: c.description, usage: c.usage, args: c.args ? JSON.parse(c.args) : null,
     handler: { type: c.handler, ...(c.url ? { url: c.url } : {}), ...(c.tool ? { tool: c.tool } : {}) },
@@ -43,14 +44,14 @@ function commandView(wdo: WorkspaceDO, c: CommandRow): CommandView {
 }
 
 /** Who may change a command: admins, for a channel's command its creator, and the command's own creator. */
-function canEditCommand(wdo: WorkspaceDO, me: MemberRecord, room: RoomRow | null, c: CommandRow | null): boolean {
+function canEditCommand(wdo: WorkspaceDO, me: ChatMember, room: RoomRow | null, c: CommandRow | null): boolean {
   if (ADMIN.has(me.role)) return true;
   if (c && c.created_by === me.account) return true;
   return !!room && room.created_by === me.account;
 }
 
 /** Registers or changes a command. Returns its view, and the signing secret when new or rotated. */
-export async function setCommand(wdo: WorkspaceDO, actor: string, name: string, o: Record<string, unknown>): Promise<RpcResult<CommandView & { secret?: string }>> {
+export async function setCommand(wdo: WorkspaceDO, actor: string, name: string, o: Record<string, unknown>): Promise<RpcResult<ChatCommand & { secret?: string }>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     checkCommandName(name);
@@ -99,7 +100,7 @@ export async function deleteCommand(wdo: WorkspaceDO, actor: string, name: strin
 }
 
 /** Commands the actor can see: the workspace's, and those of channels they can see (or just `channel`'s). */
-export async function listCommands(wdo: WorkspaceDO, actor: string, channel?: string | null): Promise<RpcResult<CommandView[]>> {
+export async function listCommands(wdo: WorkspaceDO, actor: string, channel?: string | null): Promise<RpcResult<ChatCommand[]>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const only = channel ? wdo.visibleChannel(me, channel).room : null;

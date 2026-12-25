@@ -1,12 +1,12 @@
 // The chat profile inside a TopicDO (spec/chat.md §2–§3, CHAT_PLAN.md §4.2): checks chat events
 // before they are paid for, attests `from`, and keeps the projection (threads, reply counts,
 // reactions, pins, edit history, delete tombstones) that the history API reads.
-import { validateChatEvent, withMentions } from "@subetha/sdk/chat";
+import { validateChatEvent, withMentions, type ChatMessage } from "@subetha/sdk/chat";
 import type { Envelope } from "@subetha/sdk/protocol";
 import { rpcError } from "../errors.ts";
 import type { Caller } from "../types.ts";
 import { chatWho, topicWorkspace } from "../member.ts";
-import type { ChatAccess, ChatMessageView } from "../chat/types.ts";
+import type { ChatAccess } from "../chat/types.ts";
 import { layersOf, mediaMechanisms, mentionMechanisms, requireMechanism } from "../chat/policy.ts";
 import type { LayerPolicy } from "@subetha/sdk/chat";
 
@@ -268,8 +268,8 @@ export function applyChatEvent(sql: SqlStorage, env: Envelope, seq: number, expi
 }
 
 /** A projection row as the history API shows it. */
-export function messageView(sql: SqlStorage, topic: string, r: ChatRow): ChatMessageView {
-  const v: ChatMessageView = { id: r.id, topic, time: r.time, kind: r.kind, reply_count: r.reply_count, reactions: [] };
+export function messageView(sql: SqlStorage, topic: string, r: ChatRow): ChatMessage {
+  const v: ChatMessage = { id: r.id, topic, time: r.time, kind: r.kind, reply_count: r.reply_count, reactions: [] };
   if (r.thread) v.thread = r.thread;
   if (r.broadcast) v.broadcast = true;
   if (r.from_json) v.from = JSON.parse(r.from_json);
@@ -291,7 +291,7 @@ export function messageView(sql: SqlStorage, topic: string, r: ChatRow): ChatMes
 }
 
 /** One message's view, or null. */
-export function chatMessage(sql: SqlStorage, topic: string, id: string): ChatMessageView | null {
+export function chatMessage(sql: SqlStorage, topic: string, id: string): ChatMessage | null {
   const r = row(sql, id);
   return r ? messageView(sql, topic, r) : null;
 }

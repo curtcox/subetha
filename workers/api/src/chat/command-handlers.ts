@@ -2,15 +2,13 @@
 // nothing here: they subscribe to the command topic. A webhook gets Slack's slash-command form
 // fields, signed like SubEtha's webhooks, and has 3 seconds to answer; an MCP server gets a
 // tools/call, with 10 seconds. What either answers becomes the command's first response.
-import { CHAT_MARKDOWN, type CommandInvocation } from "@subetha/sdk/chat";
+import { CHAT_MARKDOWN, type ChatCommandAnswer, type CommandInvocation } from "@subetha/sdk/chat";
 import { signWebhook } from "../delivery/webhook.ts";
 
 export const WEBHOOK_TIMEOUT_MS = 3000;
 export const MCP_TIMEOUT_MS = 10_000;
 const MAX_ANSWER_BYTES = 16 * 1024;
 const MCP_VERSION = "2025-06-18";
-
-export interface HandlerAnswer { message: string; visibility: "ephemeral" | "in_channel"; content_type: "text/plain" | "text/x-subetha-markdown" }
 
 async function readCapped(r: Response): Promise<string> {
   const text = await r.text();
@@ -29,7 +27,7 @@ export function slackForm(inv: CommandInvocation, id: string, account: string): 
 }
 
 /** Reads a Slack-style answer: JSON {text|message, response_type|visibility}, or plain text. */
-export function answerOf(body: string, contentType: string | null): HandlerAnswer | null {
+export function answerOf(body: string, contentType: string | null): ChatCommandAnswer | null {
   const t = body.trim();
   if (!t) return null;
   if ((contentType ?? "").includes("json") || t.startsWith("{")) {
@@ -45,7 +43,7 @@ export function answerOf(body: string, contentType: string | null): HandlerAnswe
 }
 
 /** POSTs the invocation to a webhook handler; resolves to its answer (null when it will use response_url). */
-export async function callWebhook(url: string, secret: string, inv: CommandInvocation, id: string, account: string): Promise<HandlerAnswer | null> {
+export async function callWebhook(url: string, secret: string, inv: CommandInvocation, id: string, account: string): Promise<ChatCommandAnswer | null> {
   const body = slackForm(inv, id, account).toString();
   let r: Response;
   try {
@@ -89,7 +87,7 @@ export async function callMcp(
   tool: string,
   args: Record<string, unknown>,
   fetcher: (url: string, init: RequestInit) => Promise<Response> = fetch,
-): Promise<HandlerAnswer | null> {
+): Promise<ChatCommandAnswer | null> {
   const deadline = AbortSignal.timeout(MCP_TIMEOUT_MS);
   let session: string | null = null;
   const post = async (msg: Record<string, unknown>) => {

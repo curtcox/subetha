@@ -1,9 +1,9 @@
 // A chat room's side of workspace search (spec/chat.md §10.2, CHAT_PLAN.md C8): what to index,
 // queued in an outbox inside the publish transaction so nothing is lost, and sent to the
 // workspace's SearchDO after (and from the alarm, until it gets through).
-import { parse, toPlainText } from "@subetha/sdk/chat";
+import { parse, toPlainText, type ChatMessage } from "@subetha/sdk/chat";
 import type { Envelope } from "@subetha/sdk/protocol";
-import type { ChatAccess, ChatMessageView } from "../chat/types.ts";
+import type { ChatAccess } from "../chat/types.ts";
 import type { RoomArchive } from "./topic-archive.ts";
 import { chatMessage } from "./topic-chat.ts";
 
@@ -62,7 +62,7 @@ function attachmentKind(a: { type?: unknown; name?: unknown }): number {
 }
 
 /** The indexable form of a message, or null (deleted, encrypted, nothing to find). */
-export function searchDocOf(room: string, v: ChatMessageView): SearchDoc | null {
+export function searchDocOf(room: string, v: ChatMessage): SearchDoc | null {
   if (v.deleted_at !== undefined || v.enc !== undefined) return null;
   if (v.kind !== "post" && v.kind !== "reply" && v.kind !== "system") return null;
   const msg = typeof v.message === "string" ? v.message : "";
@@ -153,7 +153,7 @@ export async function reindexChatSearch(options: ReindexChatSearch): Promise<voi
   const { storage, topic, room, version, canIndex, read, write } = options;
   const { sql } = storage;
   if (version >= SEARCH_INDEX_VERSION) return;
-  const queue = (v: ChatMessageView | null) => {
+  const queue = (v: ChatMessage | null) => {
     const doc = v && canIndex(v.deny) ? searchDocOf(room, v) : null;
     if (doc) (version === 0 ? queueSearchPut : queueSearchReput)(sql, doc);
   };
@@ -174,7 +174,7 @@ export async function reindexChatSearch(options: ReindexChatSearch): Promise<voi
     const segs = sql.exec<{ seg: number }>("SELECT seg FROM chat_archive_segments WHERE seg > ? ORDER BY seg LIMIT ?", after, REINDEX_SEGMENTS).toArray().map((r) => r.seg);
     for (const seg of segs) {
       // A segment that can't be read is passed over: its messages keep what the index had.
-      const views = await archive.segment(seg).catch((e) => { console.error("chat search reindex segment", topic, seg, e); return new Map<string, ChatMessageView>(); });
+      const views = await archive.segment(seg).catch((e) => { console.error("chat search reindex segment", topic, seg, e); return new Map<string, ChatMessage>(); });
       storage.transactionSync(() => {
         const deleted = new Set(sql.exec<{ id: string }>("SELECT id FROM chat_archive WHERE seg = ? AND deleted_at IS NOT NULL", seg).toArray().map((r) => r.id));
         for (const v of views.values()) if (!deleted.has(v.id)) queue(v);

@@ -1,33 +1,33 @@
 // WorkspaceDO operations for attention (spec/chat.md §8): each member's inbox, notifications,
 // unreads, levels and thread follows.
-import { memberTopic } from "@subetha/sdk/chat";
+import { memberTopic, CHAT_LEVELS, type ChatMember, type ChatUnreads, type ChatLevel } from "@subetha/sdk/chat";
 import { ULID_RE, type Envelope } from "@subetha/sdk/protocol";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
 import { topicStub } from "../topic.ts";
 import type { ChatAccess, ChatActivity } from "../../chat/types.ts";
 import type { Caller, PublishInput } from "../../types.ts";
-import { LEVELS, REASON_PRIORITY, autoFollow, isFollowing, levelOf, logActivity, markRead as markRoomRead, messageUrl, notificationTitle, recipients, setFollow, unreadFor, type Level, type Reason, type RoomUnread } from "../workspace-attention.ts";
+import { REASON_PRIORITY, autoFollow, isFollowing, levelOf, logActivity, markRead as markRoomRead, messageUrl, notificationTitle, recipients, setFollow, unreadFor, type Reason } from "../workspace-attention.ts";
 import { layersOf, verdict } from "../../chat/policy.ts";
 import type { WorkspaceDO } from "../workspace.ts";
-import type { MemberRecord, RoomRow } from "./model.ts";
+import type { RoomRow } from "./model.ts";
 import * as integrations from "./integrations.ts";
 import * as policy from "./policy.ts";
 
 /** A channel or DM the member can read: `c_<name>` or `d_<id>`. */
-export function readableRoom(wdo: WorkspaceDO, me: MemberRecord, room: string): RoomRow {
+export function readableRoom(wdo: WorkspaceDO, me: ChatMember, room: string): RoomRow {
   const r = wdo.room(room);
   if (!r || (r.kind === "channel" ? !wdo.canSee(me, r) : !wdo.inRoom(room, me.account))) throw rpcError("not_found", room.startsWith("c_") ? `no channel #${room.slice(2)}` : "no such DM");
   return r;
 }
 
 /** Tells an inbox topic whose it is. */
-export async function syncInbox(wdo: WorkspaceDO, m: MemberRecord, topic: string): Promise<void> {
+export async function syncInbox(wdo: WorkspaceDO, m: ChatMember, topic: string): Promise<void> {
   const access: ChatAccess = { workspace: wdo.info().workspace, room: topic.slice(topic.indexOf("/") + 1), kind: "member", private: true, archived: false, members: { [m.account]: { handle: m.handle, ...(m.name ? { name: m.name } : {}), role: m.role, kind: m.kind } } };
   await topicStub(wdo.env, topic).setChatAccess(access);
 }
 
 /** The member's inbox topic (`@ws/m-<handle>_inbox`), created on first use: read by them alone, published to by the relay. */
-export async function ensureInbox(wdo: WorkspaceDO, m: MemberRecord): Promise<string> {
+export async function ensureInbox(wdo: WorkspaceDO, m: ChatMember): Promise<string> {
   const known = wdo.sql.exec<{ topic: string }>("SELECT topic FROM inboxes WHERE account = ?", m.account).toArray()[0]?.topic;
   if (known) return known;
   let p = wdo.inboxCreating.get(m.account);
@@ -47,7 +47,7 @@ export async function ensureInbox(wdo: WorkspaceDO, m: MemberRecord): Promise<st
 }
 
 /** The relay's publish to a member's inbox, paid by the workspace owner (D2). Returns the inbox message id. */
-export async function publishToInbox(wdo: WorkspaceDO, m: MemberRecord, env: Omit<Envelope, "topic">, idem: string, paid: boolean): Promise<string | null> {
+export async function publishToInbox(wdo: WorkspaceDO, m: ChatMember, env: Omit<Envelope, "topic">, idem: string, paid: boolean): Promise<string | null> {
   const topic = await ensureInbox(wdo, m);
   const owner = wdo.info().owner;
   const caller: Caller = { accountId: owner, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
@@ -61,7 +61,7 @@ export async function publishToInbox(wdo: WorkspaceDO, m: MemberRecord, env: Omi
 }
 
 /** Publishes one notification and records it for unread counts and ack-on-read. */
-async function notify(wdo: WorkspaceDO, m: MemberRecord, n: { reason: Reason; room: string; message_id: string; event_id?: string; thread?: string; by?: string; emoji?: string; text: string }, paid: boolean) {
+async function notify(wdo: WorkspaceDO, m: ChatMember, n: { reason: Reason; room: string; message_id: string; event_id?: string; thread?: string; by?: string; emoji?: string; text: string }, paid: boolean) {
   const r = wdo.room(n.room);
   if (!r) return;
   const ws = wdo.info().workspace;
@@ -166,7 +166,7 @@ export async function onChatEvent(wdo: WorkspaceDO, a: ChatActivity): Promise<vo
   if (a.kind !== "post" && a.kind !== "reply") return;
   await integrations.queueOutgoing(wdo, a, r).catch((e) => console.error("chat outgoing webhooks", a.room, e));
   const root = a.kind === "reply" && a.thread ? a.thread : a.id;
-  const mentioned = a.mentions.map((h) => wdo.member(wdo.sql.exec<{ account: string }>("SELECT account FROM members WHERE handle = ?", h).toArray()[0]?.account ?? "")).filter((m): m is MemberRecord => !!m);
+  const mentioned = a.mentions.map((h) => wdo.member(wdo.sql.exec<{ account: string }>("SELECT account FROM members WHERE handle = ?", h).toArray()[0]?.account ?? "")).filter((m): m is ChatMember => !!m);
   if (a.author) {
     // Posting (or replying) follows the thread and means you've read up to there.
     autoFollow(wdo.sql, a.room, root, [a.author]);
@@ -202,7 +202,7 @@ export async function onChatEvent(wdo: WorkspaceDO, a: ChatActivity): Promise<vo
 }
 
 /** The member's rooms with unread counts and levels, and their inbox topic (to subscribe to). */
-export async function unreads(wdo: WorkspaceDO, actor: string): Promise<RpcResult<{ inbox: string; rooms: (RoomUnread & { kind: "channel" | "dm"; channel?: string; dm?: string })[] }>> {
+export async function unreads(wdo: WorkspaceDO, actor: string): Promise<RpcResult<ChatUnreads>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const inbox = await ensureInbox(wdo, me);
@@ -226,14 +226,14 @@ export async function markRead(wdo: WorkspaceDO, actor: string, room: string, id
 }
 
 /** follow (the default), mute (notified only for @-mentions of you) or ignore (no unreads, no notifications). */
-export async function setLevel(wdo: WorkspaceDO, actor: string, room: string, level: unknown): Promise<RpcResult<{ level: Level }>> {
+export async function setLevel(wdo: WorkspaceDO, actor: string, room: string, level: unknown): Promise<RpcResult<{ level: ChatLevel }>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     readableRoom(wdo, me, room);
-    if (!LEVELS.includes(level as Level)) throw rpcError("bad_request", "level must be follow, mute or ignore");
+    if (!CHAT_LEVELS.includes(level as ChatLevel)) throw rpcError("bad_request", "level must be follow, mute or ignore");
     if (level === "follow") wdo.sql.exec("DELETE FROM room_prefs WHERE account = ? AND room = ?", actor, room);
     else wdo.sql.exec("INSERT INTO room_prefs (account, room, level) VALUES (?, ?, ?) ON CONFLICT(account, room) DO UPDATE SET level = excluded.level", actor, room, level);
-    return { level: level as Level };
+    return { level: level as ChatLevel };
   });
 }
 

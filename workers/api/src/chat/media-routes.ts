@@ -1,14 +1,14 @@
 // Chat REST routes for uploads, custom emoji and link previews.
 import { fileQueries } from "../file-queries.ts";
 import type { Hono } from "hono";
-import { CUSTOM_EMOJI_RE, isSystemShortcode } from "@subetha/sdk/chat";
+import { CUSTOM_EMOJI_RE, isSystemShortcode, type ChatPreview } from "@subetha/sdk/chat";
 import { ulid } from "@subetha/sdk/protocol";
 import { audit } from "../accounts.ts";
 import { actorOf } from "../auth.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { sha256Hex } from "../crypto.ts";
 import { completePresignedUpload, deleteR2Files, EMOJI_EXPIRES, emojiTopic, fileUrl, imageSize, initPresignedUpload, MAX_EMOJI_BYTES, MAX_EMOJI_SIDE, MAX_LARGE_UPLOAD_BYTES, MAX_UPLOAD_BYTES, sniffType, storeUpload, verifyDirectUpload } from "./media.ts";
-import { fetchPreview, unfurlRefusal, type Preview } from "./unfurl.ts";
+import { fetchPreview, unfurlRefusal } from "./unfurl.ts";
 import { mediaMechanisms } from "./policy.ts";
 import { wsParam, body, type ChatRouteKit } from "./route-helpers.ts";
 import type { Vars } from "../http.ts";
@@ -151,10 +151,10 @@ export function registerMediaRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
     if (refused) throw new ApiError("bad_request", refused);
     await meter(c, id, p);
     const key = `unfurl:v1:${await sha256Hex(new URL(url).toString())}`;
-    const cached = await c.env.CACHE.get<Preview & { unavailable?: string }>(key, "json");
+    const cached = await c.env.CACHE.get<ChatPreview>(key, "json");
     if (cached) return c.json(cached);
     await meter(c, id, p, "chat_link_preview");
-    let preview: Preview & { unavailable?: string };
+    let preview: ChatPreview;
     try {
       preview = await fetchPreview(url);
     } catch (e) {

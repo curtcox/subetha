@@ -3,8 +3,7 @@
 // HTML tags. Server-side fetches of arbitrary URLs are guarded: http(s) on standard ports only,
 // no IP literals in private, loopback or link-local ranges, no internal host names, every
 // redirect re-checked, 5 s and 512 KB limits, HTML only.
-
-export interface Preview { url: string; title?: string; description?: string; site_name?: string; image?: string }
+import type { ChatPreview } from "@subetha/sdk/chat";
 
 const MAX_BYTES = 512 * 1024;
 const MAX_REDIRECTS = 3;
@@ -49,7 +48,7 @@ const clean = (s: string | undefined, max: number) => {
 };
 
 /** The preview fields of an HTML page. */
-export function parsePreview(html: string, url: string): Preview {
+export function parsePreview(html: string, url: string): ChatPreview {
   const head = html.slice(0, MAX_BYTES);
   const meta = new Map<string, string>();
   for (const tag of head.match(/<meta\b[^>]*>/gi) ?? []) {
@@ -67,7 +66,7 @@ export function parsePreview(html: string, url: string): Preview {
     try { image = new URL(decode(image), url).toString(); } catch { image = undefined; }
     if (image && !/^https?:/.test(image)) image = undefined;
   }
-  const p: Preview = { url };
+  const p: ChatPreview = { url };
   const t = clean(title, 200), d = clean(description, 400), s = clean(meta.get("og:site_name"), 100);
   if (t) p.title = t;
   if (d) p.description = d;
@@ -77,7 +76,7 @@ export function parsePreview(html: string, url: string): Preview {
 }
 
 /** Fetches a page's preview, or throws a short reason. */
-export async function fetchPreview(raw: string, fetcher: typeof fetch = fetch): Promise<Preview> {
+export async function fetchPreview(raw: string, fetcher: typeof fetch = fetch): Promise<ChatPreview> {
   let url = raw;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const refused = unfurlRefusal(url);

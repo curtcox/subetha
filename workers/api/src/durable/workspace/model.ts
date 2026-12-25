@@ -1,8 +1,6 @@
 // WorkspaceDO's records, rows, limits and the small checks its operations share.
-import { MENTION_KEYWORDS, WORKSPACE_RE } from "@subetha/sdk/chat";
+import { MENTION_KEYWORDS, WORKSPACE_RE, type ChatChannelChange, type ChatMemberKind, type ChatRole } from "@subetha/sdk/chat";
 import { rpcError } from "../../errors.ts";
-import type { InviteState } from "../workspace-invites.ts";
-import type { ChatRole, MemberKind } from "../../chat/types.ts";
 
 /** Every member is in each public channel's access snapshot, so workspaces are bounded. */
 export const MAX_MEMBERS = 1000;
@@ -12,32 +10,13 @@ export const CHAT_RETENTION_S = 30 * 86400;
 export const MAX_TEXT = { name: 128, description: 1024, topic_line: 256, guidelines: 8192, agent: 256 };
 export const ADMIN: ReadonlySet<string> = new Set(["owner", "admin"]);
 
-export interface WorkspaceInfo {
-  workspace: string; owner: string; name: string; description: string; created_at: number;
-  /** The owner turned on search by meaning (spec/chat.md §10.2.2). */
-  semantic_search?: boolean;
-}
-export interface MemberRecord { account: string; handle: string; name: string | null; role: ChatRole; kind: MemberKind; agent: string | null; joined_at: number; rate_per_min?: number | null; burst?: number | null }
 export interface RoomRecord {
   room: string; kind: "channel" | "dm"; name: string | null; private: boolean; description: string; topic_line: string; guidelines: string;
   created_by: string; created_at: number; archived: boolean; encrypted: boolean;
 }
-export interface ChannelView {
-  name: string; topic: string; private: boolean; public_read: boolean; description: string; topic_line: string; guidelines: string;
-  created_by: string | null; created_at: number; archived: boolean; member: boolean; member_count: number;
-  /** End-to-end encrypted (spec/chat.md §5); such channels are private. The owner can change it. */
-  encrypted: boolean;
-  /** When encryption was last turned on or off after creation, and by whom (handle); null if never. */
-  encryption_changed_at: number | null;
-  encryption_changed_by: string | null;
-  /** Mechanisms this channel enabled with consent: joining means accepting them (spec/chat.md §6). */
-  opt_ins: string[];
-}
-/** What a channel update changed in its privacy or encryption (PATCH …/channels/{c}). */
-export interface ChannelChange { private?: boolean; public_read?: boolean; encrypted?: boolean; feeds_revoked?: number; webhooks_disabled?: number }
 
 /** The `system` message announcing a privacy or encryption change (docs/chat-privacy.md). */
-export function channelChangeNotice(by: string, c: ChannelChange, wasPrivate: boolean, docs = "/docs/chat-privacy"): string {
+export function channelChangeNotice(by: string, c: ChatChannelChange, wasPrivate: boolean, docs = "/docs/chat-privacy"): string {
   const parts: string[] = [];
   if (c.encrypted === true) {
     parts.push(`@${by} turned on end-to-end encryption.${wasPrivate ? "" : " The channel is now private: only its members can see it."} From now on messages are encrypted on members' devices and the relay stores only ciphertext. Earlier messages stay as they were: stored in the clear. Search, link previews, feeds, webhooks and commands are off here.`);
@@ -52,15 +31,13 @@ export function channelChangeNotice(by: string, c: ChannelChange, wasPrivate: bo
   return `${parts.join(" ")} Details: ${docs}`;
 }
 
-export interface DmView { id: string; topic: string; members: string[]; created_at: number; encrypted: boolean }
 export interface EmojiRecord { name: string; file_id: string; file_name: string; type: string; created_by: string | null; created_at: number }
 /** Custom emoji per workspace (CHAT_PLAN §3.5, decision C5). */
 export const MAX_EMOJI = 500;
-export interface InviteView { id: string; role: ChatRole; kind: MemberKind; max_uses: number | null; uses: number; expires: number | null; created_by: string | null; created_at: number; revoked: boolean; state: InviteState; credit_usd_micros: number }
 
 export type RoomRow = { room: string; kind: "channel" | "dm"; name: string | null; private: number; public_read: number; description: string; topic_line: string; guidelines: string; created_by: string; created_at: number; archived: number; encrypted: number; key_reset_at: number | null; encryption_changed_at: number | null; encryption_changed_by: string | null };
-export type MemberRow = { account: string; handle: string; name: string | null; role: ChatRole; kind: MemberKind; agent: string | null; joined_at: number; rate_per_min?: number | null; burst?: number | null };
-export type InviteRow = { id: string; hash: string; role: ChatRole; kind: MemberKind; max_uses: number | null; uses: number; expires: number | null; created_by: string; created_at: number; revoked: number; fund_micros: number; settled: number };
+export type MemberRow = { account: string; handle: string; name: string | null; role: ChatRole; kind: ChatMemberKind; agent: string | null; joined_at: number; rate_per_min?: number | null; burst?: number | null };
+export type InviteRow = { id: string; hash: string; role: ChatRole; kind: ChatMemberKind; max_uses: number | null; uses: number; expires: number | null; created_by: string; created_at: number; revoked: number; fund_micros: number; settled: number };
 
 export const text = (field: keyof typeof MAX_TEXT, v: unknown): string => {
   if (typeof v !== "string" || [...v].length > MAX_TEXT[field]) throw rpcError("bad_request", `${field} must be a string of at most ${MAX_TEXT[field]} characters`);

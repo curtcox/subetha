@@ -143,7 +143,7 @@ describe("message lists", () => {
 
 describe("composer", () => {
   const member = (handle: string, name: string | null = null): ChatMember => ({ account: `acct_${handle}`, handle, name, role: "member", kind: "human", agent: null, joined_at: 0 });
-  const channel = (name: string, priv = false): ChatChannel => ({ name, topic: `@acme/c_${name}`, private: priv, description: "", topic_line: "", guidelines: "", created_by: null, created_at: 0, archived: false, member: true, member_count: 1 });
+  const channel = (name: string, priv = false): ChatChannel => ({ name, topic: `@acme/c_${name}`, private: priv, public_read: false, encrypted: false, encryption_changed_at: null, encryption_changed_by: null, opt_ins: [], description: "", topic_line: "", guidelines: "", created_by: null, created_at: 0, archived: false, member: true, member_count: 1 });
   const data = { ws: "acme", members: [member("alice", "Alice"), member("bob")], channels: [channel("general"), channel("ops", true)], emoji: new Map([["tacocat", "https://x.test/file/e1/tacocat.png"]]) };
 
   it("completes @members, #channels and :emoji:", () => {

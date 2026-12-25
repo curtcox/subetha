@@ -19,21 +19,6 @@ export const MAX_ROOM_KEYS_PER_REQUEST = 200;
 const MAX_ROOM_KIDS = 50;
 const DEVICE_PROOF_DOMAIN = "subetha-chat-device-v1\n";
 
-export type ChatDeviceView = { device: string; name: string; created_at: number };
-export interface RoomKeyView extends WrappedKey { by: string | null; created_at: number }
-export interface RoomKeysView {
-  room: string;
-  topic: string;
-  /** Rotate when the newest key is older than this (ms): someone left since it was made. */
-  rotate_after: number | null;
-  /** Keys sealed to the caller's devices, newest first. */
-  keys: RoomKeyView[];
-  /** Every member's devices and the key ids each already holds: whom to seal a key to. */
-  members: { handle: string; devices: { device: string; name: string; kids: string[] }[] }[];
-  /** false when the room's encryption was turned off: the keys only read its encrypted history. */
-  encrypted?: false;
-}
-
 /** What a device signs to show the member holds its key: the domain, workspace, account and device id, each on a line. */
 function deviceProofMessage(workspace: string, account: string, device: string): Uint8Array {
   return utf8.encode(`${DEVICE_PROOF_DOMAIN}${workspace}\n${account}\n${device}`);

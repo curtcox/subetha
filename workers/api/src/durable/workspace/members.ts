@@ -1,18 +1,19 @@
 // WorkspaceDO operations: invitations (funded ones included), joining, and the member directory.
 import { chatMemberQueries, chatWorkspaceQueries } from "../../chat-directory-queries.ts";
-import { MENTION_KEYWORDS, WORKSPACE_RE } from "@subetha/sdk/chat";
+import {
+  MENTION_KEYWORDS, WORKSPACE_RE, CHAT_MEMBER_KINDS, CHAT_ROLES, type ChatInvite, type ChatMember, type ChatMemberKind, type ChatRole,
+} from "@subetha/sdk/chat";
 import { ulid } from "@subetha/sdk/protocol";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
 import { randomBase32, sha256Hex } from "../../crypto.ts";
 import { accountStub } from "../account.ts";
 import { memberAccount } from "../../auth.ts";
 import { inviteState, inviteUrl, parseCredit, type InvitePayer, type InvitePreview } from "../workspace-invites.ts";
-import { CHAT_ROLES, MEMBER_KINDS, type ChatRole, type MemberKind } from "../../chat/types.ts";
 import { WS_SCOPE, recordConsent, requireAccepted } from "../workspace-policy.ts";
 import { chatLimits } from "../../chat/limits.ts";
 import { ledgerRef } from "../../ledger-refs.ts";
 import type { WorkspaceDO } from "../workspace.ts";
-import { MAX_MEMBERS, ADMIN, type MemberRecord, type InviteView, type MemberRow, type InviteRow, text, checkMemberHandle } from "./model.ts";
+import { MAX_MEMBERS, ADMIN, type MemberRow, type InviteRow, text, checkMemberHandle } from "./model.ts";
 import * as commands from "./commands.ts";
 import * as policy from "./policy.ts";
 import * as profile from "./profile.ts";
@@ -24,7 +25,7 @@ import * as reminders from "./reminders.ts";
  * isn't claimed goes back when the invite is revoked or expires. Only an admin-scoped credential
  * may fund one (the route passes `payer` only for those).
  */
-export async function createInvite(wdo: WorkspaceDO, actor: string, o: { role?: unknown; kind?: unknown; max_uses?: unknown; expires_in_s?: unknown; credit_usd?: unknown }, payer?: InvitePayer): Promise<RpcResult<InviteView & { code: string; url: string }>> {
+export async function createInvite(wdo: WorkspaceDO, actor: string, o: { role?: unknown; kind?: unknown; max_uses?: unknown; expires_in_s?: unknown; credit_usd?: unknown }, payer?: InvitePayer): Promise<RpcResult<ChatInvite & { code: string; url: string }>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const role = (o.role ?? "member") as ChatRole;
@@ -39,8 +40,8 @@ export async function createInvite(wdo: WorkspaceDO, actor: string, o: { role?: 
     }
     const open = wdo.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM invites WHERE revoked = 0 AND (expires IS NULL OR expires > ?) AND (max_uses IS NULL OR uses < max_uses)", Math.floor(now / 1000)).one().n;
     if (open >= L.openInvites) throw rpcError("conflict", `this workspace has ${L.openInvites} open invites: revoke some first`);
-    const kind = (o.kind ?? (role === "bot" ? "bot" : "human")) as MemberKind;
-    if (!MEMBER_KINDS.includes(kind)) throw rpcError("bad_request", "kind must be human, bot or agent");
+    const kind = (o.kind ?? (role === "bot" ? "bot" : "human")) as ChatMemberKind;
+    if (!CHAT_MEMBER_KINDS.includes(kind)) throw rpcError("bad_request", "kind must be human, bot or agent");
     const maxUses = o.max_uses === undefined || o.max_uses === null ? null : Number(o.max_uses);
     if (maxUses !== null && !(Number.isSafeInteger(maxUses) && maxUses >= 1 && maxUses <= 10_000)) throw rpcError("bad_request", "max_uses must be 1–10000");
     const ttl = o.expires_in_s === undefined || o.expires_in_s === null ? 7 * 86400 : Number(o.expires_in_s);
@@ -64,11 +65,11 @@ export async function createInvite(wdo: WorkspaceDO, actor: string, o: { role?: 
   });
 }
 
-function inviteView(wdo: WorkspaceDO, r: InviteRow): InviteView {
+function inviteView(wdo: WorkspaceDO, r: InviteRow): ChatInvite {
   return { id: r.id, role: r.role, kind: r.kind, max_uses: r.max_uses, uses: r.uses, expires: r.expires, created_by: wdo.member(r.created_by)?.handle ?? null, created_at: r.created_at, revoked: !!r.revoked, state: inviteState(r), credit_usd_micros: r.fund_micros };
 }
 
-export async function listInvites(wdo: WorkspaceDO, actor: string): Promise<RpcResult<InviteView[]>> {
+export async function listInvites(wdo: WorkspaceDO, actor: string): Promise<RpcResult<ChatInvite[]>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const rows = ADMIN.has(me.role)
@@ -145,7 +146,7 @@ export async function previewInvite(wdo: WorkspaceDO, code: string): Promise<Rpc
  * it as a member of its own (`account` is its key, `<owner>:<credential>`): it takes the
  * invite's role but is always labelled an agent, and its owner's account gets any credit.
  */
-export async function join(wdo: WorkspaceDO, account: string, o: { code: string; handle?: string | null; name?: unknown; agent?: unknown; accept?: unknown; check?: boolean; asAgent?: boolean }): Promise<RpcResult<MemberRecord & { credit_usd_micros: number }>> {
+export async function join(wdo: WorkspaceDO, account: string, o: { code: string; handle?: string | null; name?: unknown; agent?: unknown; accept?: unknown; check?: boolean; asAgent?: boolean }): Promise<RpcResult<ChatMember & { credit_usd_micros: number }>> {
   return asResult(async () => {
     wdo.info();
     await policy.opLayer(wdo);
@@ -161,7 +162,7 @@ export async function join(wdo: WorkspaceDO, account: string, o: { code: string;
     const agent = o.agent === undefined || o.agent === null ? null : text("agent", o.agent);
     // Joining a workspace whose policy has opt-ins means accepting them (spec/chat.md §6).
     const accepted = requireAccepted(policy.optIns(wdo, null), null, o.accept);
-    const rec: MemberRecord = { account, handle, name, role: inv.role, kind: o.asAgent ? "agent" : inv.kind, agent, joined_at: Date.now() };
+    const rec: ChatMember = { account, handle, name, role: inv.role, kind: o.asAgent ? "agent" : inv.kind, agent, joined_at: Date.now() };
     if (o.check) return { ...rec, credit_usd_micros: inv.fund_micros };
     wdo.storage.transactionSync(() => {
       for (const id of accepted) recordConsent(wdo.sql, account, WS_SCOPE, id, rec.joined_at);
@@ -191,7 +192,7 @@ export async function join(wdo: WorkspaceDO, account: string, o: { code: string;
  * kind, role member), brought by the person whose account connected it, so the workspace can
  * tell who is talking. `key` is `<owner>:<credential>` (auth.ts chatMember); the owner pays.
  */
-export async function joinAsAgent(wdo: WorkspaceDO, owner: string, key: string, o: { handle?: unknown; name?: unknown; agent?: unknown; accept?: unknown }): Promise<RpcResult<MemberRecord>> {
+export async function joinAsAgent(wdo: WorkspaceDO, owner: string, key: string, o: { handle?: unknown; name?: unknown; agent?: unknown; accept?: unknown }): Promise<RpcResult<ChatMember>> {
   return asResult(async () => {
     if (memberAccount(key) !== owner || key === owner) throw rpcError("bad_request", "not an AI client's member key");
     const me = wdo.member(owner);
@@ -206,7 +207,7 @@ export async function joinAsAgent(wdo: WorkspaceDO, owner: string, key: string, 
     const name = o.name === undefined || o.name === null ? null : text("name", o.name);
     const agent = o.agent === undefined || o.agent === null ? null : text("agent", o.agent);
     const accepted = requireAccepted(policy.optIns(wdo, null), null, o.accept);
-    const rec: MemberRecord = { account: key, handle, name, role: "member", kind: "agent", agent, joined_at: Date.now() };
+    const rec: ChatMember = { account: key, handle, name, role: "member", kind: "agent", agent, joined_at: Date.now() };
     wdo.storage.transactionSync(() => {
       for (const id of accepted) recordConsent(wdo.sql, key, WS_SCOPE, id, rec.joined_at);
       wdo.sql.exec("INSERT INTO members (account, handle, name, role, kind, agent, joined_at, invited_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", key, handle, name, rec.role, rec.kind, agent, rec.joined_at, owner);
@@ -223,7 +224,7 @@ export async function joinAsAgent(wdo: WorkspaceDO, owner: string, key: string, 
  * invite's creator, or the person who brought an AI client in (null for the owner, or once
  * that member has left). The server records it; members can't set it.
  */
-export async function members(wdo: WorkspaceDO, actor: string): Promise<RpcResult<(MemberRecord & { invited_by: string | null })[]>> {
+export async function members(wdo: WorkspaceDO, actor: string): Promise<RpcResult<(ChatMember & { invited_by: string | null })[]>> {
   return asResult(async () => {
     wdo.requireMember(actor);
     return wdo.sql.exec<MemberRow & { invited_by: string | null }>("SELECT m.account, m.handle, m.name, m.role, m.kind, m.agent, m.joined_at, m.rate_per_min, m.burst, i.handle AS invited_by FROM members m LEFT JOIN members i ON i.account = m.invited_by AND i.account != m.account ORDER BY m.handle").toArray();
@@ -231,7 +232,7 @@ export async function members(wdo: WorkspaceDO, actor: string): Promise<RpcResul
 }
 
 /** Members change their own name and agent label; admins change roles, kinds, and per-member rate limits. */
-export async function updateMember(wdo: WorkspaceDO, actor: string, handle: string, patch: { role?: unknown; kind?: unknown; name?: unknown; agent?: unknown; rate_per_min?: unknown; burst?: unknown }): Promise<RpcResult<MemberRecord>> {
+export async function updateMember(wdo: WorkspaceDO, actor: string, handle: string, patch: { role?: unknown; kind?: unknown; name?: unknown; agent?: unknown; rate_per_min?: unknown; burst?: unknown }): Promise<RpcResult<ChatMember>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const m = wdo.memberByHandle(handle);
@@ -249,8 +250,8 @@ export async function updateMember(wdo: WorkspaceDO, actor: string, handle: stri
     }
     if (patch.kind !== undefined && patch.kind !== m.kind) {
       if (!ADMIN.has(me.role)) throw rpcError("forbidden", "only admins change how a member is labelled");
-      if (!MEMBER_KINDS.includes(patch.kind as MemberKind)) throw rpcError("bad_request", "kind must be human, bot or agent");
-      next.kind = patch.kind as MemberKind;
+      if (!CHAT_MEMBER_KINDS.includes(patch.kind as ChatMemberKind)) throw rpcError("bad_request", "kind must be human, bot or agent");
+      next.kind = patch.kind as ChatMemberKind;
     }
     if (patch.rate_per_min !== undefined) {
       if (!ADMIN.has(me.role)) throw rpcError("forbidden", "only admins set per-member rate limits");
@@ -272,7 +273,7 @@ export async function updateMember(wdo: WorkspaceDO, actor: string, handle: stri
 }
 
 /** Registers a bot member backed by a DBA or enrolled device (admins only). Charges go to the admin's account. */
-export async function addBotDevice(wdo: WorkspaceDO, actor: string, o: { handle?: unknown; device_id?: unknown; name?: unknown; rate_per_min?: unknown; burst?: unknown }): Promise<RpcResult<MemberRecord>> {
+export async function addBotDevice(wdo: WorkspaceDO, actor: string, o: { handle?: unknown; device_id?: unknown; name?: unknown; rate_per_min?: unknown; burst?: unknown }): Promise<RpcResult<ChatMember>> {
   return asResult(async () => {
     const me = wdo.requireAdmin(actor);
     if (typeof o.handle !== "string" || !WORKSPACE_RE.test(o.handle) || (MENTION_KEYWORDS as readonly string[]).includes(o.handle) || o.handle === "chat") {
@@ -350,7 +351,7 @@ export async function removeMember(wdo: WorkspaceDO, actor: string, handle: stri
   });
 }
 
-export async function dropMember(wdo: WorkspaceDO, m: MemberRecord) {
+export async function dropMember(wdo: WorkspaceDO, m: ChatMember) {
   {
     const rooms = wdo.sql.exec<{ room: string }>("SELECT room FROM rooms WHERE private = 0 UNION SELECT room FROM room_members WHERE account = ?", m.account).toArray();
     const inbox = wdo.sql.exec<{ topic: string }>("SELECT topic FROM inboxes WHERE account = ?", m.account).toArray()[0]?.topic;

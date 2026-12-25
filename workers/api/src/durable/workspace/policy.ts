@@ -1,15 +1,15 @@
 // WorkspaceDO operations for policies (spec/chat.md §6, CHAT_PLAN.md §7): layers, consent,
 // the audit log, and the mechanism checks other operations ask for.
-import { MENTION_KEYWORDS } from "@subetha/sdk/chat";
+import { MENTION_KEYWORDS, type ChatPolicy, type ChatPolicyChange, type ChatOptIn, type ChatMember, type ChatPolicyAuditEntry } from "@subetha/sdk/chat";
 import type { Envelope } from "@subetha/sdk/protocol";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
 import { topicStub } from "../topic.ts";
 import type { Caller } from "../../types.ts";
 import { effectiveOf, layersOf, mechanismDef, operatorPolicy, requireMechanism, verdict, type ChatPolicySnapshot, type ConsentScope } from "../../chat/policy.ts";
 import type { LayerPolicy } from "@subetha/sdk/chat";
-import { WS_SCOPE, applyPatch, auditPage, checkPatch, layerOf, recordConsent, snapshotOf, withdrawConsent as withdrawConsentRow, memberPolicyView, policyOptIns, type OptIn, type PolicyView, type PolicyAuditEntry, type PolicyChange } from "../workspace-policy.ts";
+import { WS_SCOPE, applyPatch, auditPage, checkPatch, layerOf, recordConsent, snapshotOf, withdrawConsent as withdrawConsentRow, memberPolicyView, policyOptIns } from "../workspace-policy.ts";
 import type { WorkspaceDO } from "../workspace.ts";
-import { ADMIN, type MemberRecord, type RoomRow } from "./model.ts";
+import { ADMIN, type RoomRow } from "./model.ts";
 
 export async function opLayer(wdo: WorkspaceDO): Promise<LayerPolicy> {
   wdo.op = await operatorPolicy(wdo.env);
@@ -48,7 +48,7 @@ export async function paidFor(wdo: WorkspaceDO, account: string, room: string | 
   return verdict("paid_escalation", layersOf(await opLayer(wdo), snap), snap, account).ok;
 }
 
-export function optIns(wdo: WorkspaceDO, room: string | null): OptIn[] {
+export function optIns(wdo: WorkspaceDO, room: string | null): ChatOptIn[] {
   return policyOptIns(wdo.op, policySnap(wdo, room), room ? "channel" : "workspace");
 }
 
@@ -71,12 +71,12 @@ export async function announce(wdo: WorkspaceDO, room: string, message: string, 
   if (!r.ok) console.error("chat announce", topic, r.error);
 }
 
-function policyScope(wdo: WorkspaceDO, me: MemberRecord, channel: string | null | undefined): { r: RoomRow | null; scope: string; kind: ConsentScope } {
+function policyScope(wdo: WorkspaceDO, me: ChatMember, channel: string | null | undefined): { r: RoomRow | null; scope: string; kind: ConsentScope } {
   const r = channel ? wdo.visibleChannel(me, channel) : null;
   return { r, scope: r?.room ?? WS_SCOPE, kind: r ? "channel" : "workspace" };
 }
 
-function policyView(wdo: WorkspaceDO, me: MemberRecord, r: RoomRow | null): PolicyView {
+function policyView(wdo: WorkspaceDO, me: ChatMember, r: RoomRow | null): ChatPolicy {
   return memberPolicyView(wdo.op, policySnap(wdo, r?.room ?? null), me.account, {
     workspace: wdo.info().workspace, channel: r?.name ?? null, inChannel: !!r,
     canEdit: ADMIN.has(me.role) || (!!r && r.created_by === me.account),
@@ -85,7 +85,7 @@ function policyView(wdo: WorkspaceDO, me: MemberRecord, r: RoomRow | null): Poli
 }
 
 /** The workspace's (or a channel's) policy as the member sees it. */
-export async function policy(wdo: WorkspaceDO, actor: string, channel?: string | null): Promise<RpcResult<PolicyView>> {
+export async function policy(wdo: WorkspaceDO, actor: string, channel?: string | null): Promise<RpcResult<ChatPolicy>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const { r } = policyScope(wdo, me, channel);
@@ -99,7 +99,7 @@ export async function policy(wdo: WorkspaceDO, actor: string, channel?: string |
  * mechanism denied above asks members for consent, and the one enabling it accepts it. The
  * change is announced in the channel (#general for the workspace) and audited.
  */
-export async function setPolicy(wdo: WorkspaceDO, actor: string, channel: string | null, mechanisms: unknown): Promise<RpcResult<{ changes: PolicyChange[]; policy: PolicyView }>> {
+export async function setPolicy(wdo: WorkspaceDO, actor: string, channel: string | null, mechanisms: unknown): Promise<RpcResult<{ changes: ChatPolicyChange[]; policy: ChatPolicy }>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const { r, scope, kind } = policyScope(wdo, me, channel);
@@ -140,7 +140,7 @@ export async function setPolicy(wdo: WorkspaceDO, actor: string, channel: string
 }
 
 /** Accepts mechanisms that ask for consent at the workspace or a channel. */
-export async function consent(wdo: WorkspaceDO, actor: string, channel: string | null, mechanisms: unknown): Promise<RpcResult<PolicyView>> {
+export async function consent(wdo: WorkspaceDO, actor: string, channel: string | null, mechanisms: unknown): Promise<RpcResult<ChatPolicy>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const { r, scope, kind } = policyScope(wdo, me, channel);
@@ -161,7 +161,7 @@ export async function consent(wdo: WorkspaceDO, actor: string, channel: string |
 }
 
 /** Withdraws consent; it takes effect at once. */
-export async function withdrawConsent(wdo: WorkspaceDO, actor: string, channel: string | null, mechanism: string): Promise<RpcResult<PolicyView>> {
+export async function withdrawConsent(wdo: WorkspaceDO, actor: string, channel: string | null, mechanism: string): Promise<RpcResult<ChatPolicy>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const { r, scope } = policyScope(wdo, me, channel);
@@ -173,7 +173,7 @@ export async function withdrawConsent(wdo: WorkspaceDO, actor: string, channel: 
 }
 
 /** Policy changes and consents, newest first (admins). */
-export async function policyAudit(wdo: WorkspaceDO, actor: string, o: { limit?: number; before?: number | null; channel?: string | null }): Promise<RpcResult<{ entries: (PolicyAuditEntry & { actor_handle: string | null })[]; has_more: boolean }>> {
+export async function policyAudit(wdo: WorkspaceDO, actor: string, o: { limit?: number; before?: number | null; channel?: string | null }): Promise<RpcResult<{ entries: ChatPolicyAuditEntry[]; has_more: boolean }>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const { r } = policyScope(wdo, me, o.channel);

@@ -1,4 +1,5 @@
 // WorkspaceDO operations: the workspace record (create, read, update, destroy) and its custom emoji.
+import type { ChatChannel, ChatMember, ChatWorkspace } from "@subetha/sdk/chat";
 import { chatMemberQueries, chatWorkspaceQueries } from "../../chat-directory-queries.ts";
 import { semanticAvailable } from "../search-semantic.ts";
 import { searchStub } from "../search.ts";
@@ -11,15 +12,15 @@ import { topicStub } from "../topic.ts";
 import { ATTENTION_TABLES } from "../workspace-attention.ts";
 import { POLICY_TABLES } from "../workspace-policy.ts";
 import type { WorkspaceDO } from "../workspace.ts";
-import { ADMIN, type WorkspaceInfo, type MemberRecord, type ChannelView, type EmojiRecord, MAX_EMOJI, type InviteRow, text } from "./model.ts";
+import { ADMIN, type EmojiRecord, MAX_EMOJI, type InviteRow, text } from "./model.ts";
 import * as members from "./members.ts";
 import * as policy from "./policy.ts";
 
 /** Creates the workspace (owner = the handle's account) with a public #general. */
-export async function create(wdo: WorkspaceDO, init: { workspace: string; owner: string; handle: string; displayName?: string | null; name?: string; description?: string }): Promise<RpcResult<{ workspace: WorkspaceInfo; general: ChannelView }>> {
+export async function create(wdo: WorkspaceDO, init: { workspace: string; owner: string; handle: string; displayName?: string | null; name?: string; description?: string }): Promise<RpcResult<{ workspace: ChatWorkspace; general: ChatChannel }>> {
   return asResult(async () => {
     if (wdo.sql.exec("SELECT 1 FROM kv WHERE k = 'info'").toArray().length) throw rpcError("conflict", "workspace already exists");
-    const info: WorkspaceInfo = { workspace: init.workspace, owner: init.owner, name: init.name === undefined ? init.workspace : text("name", init.name), description: init.description === undefined ? "" : text("description", init.description), created_at: Date.now() };
+    const info: ChatWorkspace = { workspace: init.workspace, owner: init.owner, name: init.name === undefined ? init.workspace : text("name", init.name), description: init.description === undefined ? "" : text("description", init.description), created_at: Date.now() };
     const now = Date.now();
     wdo.storage.transactionSync(() => {
       wdo.putInfo(info);
@@ -35,7 +36,7 @@ export async function create(wdo: WorkspaceDO, init: { workspace: string; owner:
   });
 }
 
-export async function get(wdo: WorkspaceDO, actor: string): Promise<RpcResult<WorkspaceInfo & { member_count: number; you: MemberRecord }>> {
+export async function get(wdo: WorkspaceDO, actor: string): Promise<RpcResult<ChatWorkspace & { member_count: number; you: ChatMember }>> {
   return asResult(async () => {
     const you = wdo.requireMember(actor);
     const n = wdo.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM members").one().n;
@@ -43,7 +44,7 @@ export async function get(wdo: WorkspaceDO, actor: string): Promise<RpcResult<Wo
   });
 }
 
-export async function update(wdo: WorkspaceDO, actor: string, patch: { name?: unknown; description?: unknown; semantic_search?: unknown }): Promise<RpcResult<WorkspaceInfo>> {
+export async function update(wdo: WorkspaceDO, actor: string, patch: { name?: unknown; description?: unknown; semantic_search?: unknown }): Promise<RpcResult<ChatWorkspace>> {
   return asResult(async () => {
     wdo.requireAdmin(actor);
     const info = wdo.info();
