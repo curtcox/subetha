@@ -29,13 +29,25 @@ export async function clerkBrowser(page: Page, token: string | null, failure?: "
       sessionStorage.setItem("test.clerk.initialized", "1");
       if (token) sessionStorage.setItem("test.clerk.token", token);
     }
-    const session = () => current() ? { id: "sess_test", getToken: async () => current() } : null;
+    // A test's deliberately bad token has no subject to read.
+    const subject = (t: string) => { try { return JSON.parse(atob(t.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/"))).sub as string; } catch { return "user_unknown"; } };
+    // Another person's session has another id, as Clerk's do.
+    const session = () => { const t = current(); return t ? { id: `sess_${subject(t)}`, getToken: async () => current() } : null; };
+    // Its id is the session's subject; "user_github…" signed in with GitHub, any other with Google.
+    const user = () => {
+      const t = current();
+      if (!t) return null;
+      const id = subject(t);
+      return { id, primaryEmailAddress: { emailAddress: `${id}@example.com` }, externalAccounts: [{ provider: id.startsWith("user_github") ? "github" : "google" }] };
+    };
     w.Clerk = {
       session: session(),
+      get user() { return user(); },
+      openSignIn: () => { w.testClerkSignInOpened = true; },
       load: async () => { if (failure === "load") throw new Error("provider unavailable"); },
       addListener: (fn: typeof listener) => { listener = fn; },
       mountSignIn: (node: HTMLElement) => { node.textContent = "Clerk sign-in"; },
-      get client() { return { signedInSessions: current() ? [{ id: "sess_test" }] : [] }; },
+      get client() { return { signedInSessions: current() ? [session()] : [] }; },
       // Like clerk-js: it reports the session gone, and only then asks its server to end it. A reload
       // in between cancels the request. A network error is swallowed, with the session still there.
       signOut: async (after?: () => unknown) => {

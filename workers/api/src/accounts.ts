@@ -1,4 +1,5 @@
 // Account directory (D1) helpers.
+import { signinQueries } from "./account-signins.ts";
 import { validReports } from "./report-policy.ts";
 import { topicNameQueries } from "./names.ts";
 import { memberAccount } from "./member.ts";
@@ -13,7 +14,7 @@ import { agentVia } from "./agent-traffic.ts";
 import { accountView, payerOf } from "./tally.ts";
 import { topicQueries } from "./topic-queries.ts";
 
-export interface AccountRow { id: string; handle: string | null; clerk_id: string | null; email: string | null; topups_12mo_micros: number; daily_cap_micros: number | null; monthly_cap_micros?: number | null; allow_transports?: string | null; deny_transports?: string | null; oauth_daily_cap_micros?: number | null; mcp_confirm_above_micros?: number | null; telephony_countries?: string | null; stripe_customer_id?: string | null; auto_recharge?: string | null; paused: number; created_at: number }
+export interface AccountRow { id: string; handle: string | null; email: string | null; topups_12mo_micros: number; daily_cap_micros: number | null; monthly_cap_micros?: number | null; allow_transports?: string | null; deny_transports?: string | null; oauth_daily_cap_micros?: number | null; mcp_confirm_above_micros?: number | null; telephony_countries?: string | null; stripe_customer_id?: string | null; auto_recharge?: string | null; paused: number; created_at: number }
 
 export function accountTransportsOf(acct: AccountRow | null): { allow: Transport[] | null; deny: Transport[] | null } {
   return {
@@ -114,9 +115,12 @@ export async function handleAvailable(env: Env, handle: string): Promise<boolean
 
 export async function createAccount(env: Env, opts: { handle: string | null; clerkId: string | null; email?: string | null }): Promise<AccountRow> {
   const id = `acct_${ulid()}`;
-  const row: AccountRow = { id, handle: opts.handle, clerk_id: opts.clerkId, email: opts.email ?? null, topups_12mo_micros: 0, daily_cap_micros: null, paused: 0, created_at: Date.now() };
+  const row: AccountRow = { id, handle: opts.handle, email: opts.email ?? null, topups_12mo_micros: 0, daily_cap_micros: null, paused: 0, created_at: Date.now() };
   try {
-    await env.DB.prepare("INSERT INTO accounts (id, handle, clerk_id, email, created_at) VALUES (?, ?, ?, ?, ?)").bind(id, row.handle, row.clerk_id, row.email, row.created_at).run();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO accounts (id, handle, email, created_at) VALUES (?, ?, ?, ?)").bind(id, row.handle, row.email, row.created_at),
+      ...(opts.clerkId ? [signinQueries.insert(env.DB).bind(opts.clerkId, id, row.email, row.created_at)] : []),
+    ]);
   } catch (e) {
     if (String(e).includes("UNIQUE")) throw new ApiError("conflict", "handle or account already exists");
     throw e;
@@ -217,18 +221,11 @@ export const accountQueries = {
   controls: (db: D1Database) => db.prepare("SELECT paused, daily_cap_micros, monthly_cap_micros FROM accounts WHERE id = ?"),
   frozenSince: (db: D1Database) => db.prepare("SELECT frozen_since FROM accounts WHERE id = ?"),
   clearFreezeIfSet: (db: D1Database) => db.prepare("UPDATE accounts SET frozen_since = NULL WHERE id = ? AND frozen_since IS NOT NULL"),
-  billingByClerkId: (db: D1Database) => db.prepare(
-    "SELECT id, email, daily_cap_micros, monthly_cap_micros FROM accounts WHERE clerk_id = ?"
-  ),
   updateEmail: (db: D1Database) => db.prepare("UPDATE accounts SET email = ? WHERE id = ?"),
   pauseAndDisableRecharge: (db: D1Database) => db.prepare("UPDATE accounts SET paused = 1, auto_recharge = NULL WHERE id = ?"),
-  handleByClerkId: (db: D1Database) => db.prepare("SELECT id, handle FROM accounts WHERE clerk_id = ?"),
-  idByClerkId: (db: D1Database) => db.prepare("SELECT id FROM accounts WHERE clerk_id = ?"),
   oauthDailyCap: (db: D1Database) => db.prepare("SELECT oauth_daily_cap_micros FROM accounts WHERE id = ?"),
   handleAndOAuthDailyCap: (db: D1Database) => db.prepare("SELECT handle, oauth_daily_cap_micros FROM accounts WHERE id = ?"),
   deleteById: (db: D1Database) => db.prepare("DELETE FROM accounts WHERE id = ?"),
-  clerkId: (db: D1Database) => db.prepare("SELECT clerk_id FROM accounts WHERE id = ?"),
-  attachClerkId: (db: D1Database) => db.prepare("UPDATE accounts SET clerk_id = ? WHERE id = ? AND clerk_id IS NULL RETURNING id"),
   telephonyCountries: (db: D1Database) => db.prepare("SELECT telephony_countries FROM accounts WHERE id = ?"),
   accountsWithPayerOrTopups: (db: D1Database) => db.prepare(
     "SELECT account_id FROM dba_links UNION SELECT id FROM accounts WHERE topups_12mo_micros > 0"
@@ -252,7 +249,6 @@ export const accountQueries = {
   deliveryControls: (db: D1Database) => db.prepare("SELECT paused, frozen_since, telephony_countries FROM accounts WHERE id = ?"),
   mcpConfirmAbove: (db: D1Database) => db.prepare("SELECT mcp_confirm_above_micros AS v FROM accounts WHERE id = ?"),
   idByHandle: (db: D1Database) => db.prepare("SELECT id FROM accounts WHERE handle = ?"),
-  oauthByClerkId: (db: D1Database) => db.prepare("SELECT id, oauth_daily_cap_micros FROM accounts WHERE clerk_id = ?"),
 };
 
 /** Reads of audit_log (audit() writes it). */

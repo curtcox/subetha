@@ -4,7 +4,7 @@ import { authenticate, requireAdmin } from "../src/auth.ts";
 import { app } from "../src/app.ts";
 import { getSignInProvider, registerSignInProvider, signInProviders, type SignInProvider } from "../src/signin-provider.ts";
 import type { Env } from "../src/types.ts";
-import { bootstrap } from "./helpers.ts";
+import { addSignin, bootstrap } from "./helpers.ts";
 
 const E = env as unknown as Env;
 
@@ -53,7 +53,7 @@ describe("sign-in provider adapter (PRINCIPLES.md §3.3.2)", () => {
       customEnv,
     );
     expect(linkRes.status).toBe(200);
-    expect(await linkRes.json()).toEqual({ linked: true, clerk_id: "oidc_user_1" });
+    expect(await linkRes.json()).toMatchObject({ linked: true, clerk_id: "oidc_user_1" });
 
     // Authenticate with the custom provider's session token.
     const p = await authenticate(new Request("https://api.test/v1/account", { headers: { authorization: "Bearer eyJstub.user" } }), customEnv);
@@ -61,7 +61,7 @@ describe("sign-in provider adapter (PRINCIPLES.md §3.3.2)", () => {
 
     // Custom org admin role check flows through requireAdmin without referencing Clerk roles.
     const orgAcct = await bootstrap("oidcorg1");
-    await E.DB.prepare("UPDATE accounts SET clerk_id = ? WHERE id = ?").bind("oidc_org_1", orgAcct.account_id).run();
+    await addSignin(orgAcct.account_id, "oidc_org_1");
     const adminP = await authenticate(new Request("https://api.test/v1/account", { headers: { authorization: "Bearer eyJstub.org.admin" } }), customEnv);
     expect(requireAdmin(adminP)).toBe(orgAcct.account_id);
     const memberP = await authenticate(new Request("https://api.test/v1/account", { headers: { authorization: "Bearer eyJstub.org.member" } }), customEnv);

@@ -92,7 +92,7 @@ export interface Lease { ref: string; granted: number; remaining: number; at: nu
 /** The capped token or DBA credential/month identity a connection's hourly rent also counts against. */
 export interface RentToken { id: string; account: string; daily: number | null; total: number | null }
 /** One live connection. HTTP streams are held by the Worker (stream.ts), which reads the topic over a socket with `sse` set. `since`: rent is owed from here (ms). */
-export interface WsAttachment { id: string; since: number; sse?: boolean; filter: SubscriptionFilter; tokenId?: string | null; deviceId?: string | null; account?: string | null; rentToken?: RentToken | null }
+export interface WsAttachment { id: string; since: number; sse?: boolean; filter: SubscriptionFilter; tokenId?: string | null; deviceId?: string | null; signin?: string; account?: string | null; rentToken?: RentToken | null }
 /** As capTokenRead: capped tokens and every DBA credential identity carry what their connections cost. */
 export const rentTokenOf = (c: Caller): RentToken | null =>
   c.tokenId && c.accountId && (c.caps.daily != null || c.caps.total != null || c.tokenId.startsWith("dba:")) ? { id: c.tokenId, account: c.accountId, daily: c.caps.daily, total: c.caps.total } : null;

@@ -2638,28 +2638,23 @@ paths:
     get:
       operationId: getClerkLink
       tags: [devices]
-      summary: Check whether this account has Clerk sign-in
+      summary: The Google and GitHub sign-ins that open this account
       responses:
         "200":
-          description: Clerk link (admin only)
+          description: The account's sign-ins, oldest first (admin only)
           content:
             application/json:
-              schema:
-                type: object
-                required: [linked, clerk_id]
-                properties:
-                  linked: { type: boolean }
-                  clerk_id: { type: [string, "null"] }
+              schema: { $ref: "#/components/schemas/ClerkSignins" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
     post:
       operationId: linkClerk
       tags: [devices]
-      summary: Add Clerk sign-in to the current account
+      summary: Add a Google or GitHub sign-in to the current account
       description: >-
         Requires the current account's admin credential and a verified personal Clerk browser
-        session. OAuth tokens, devices and agent browsers cannot link accounts. Existing Clerk
-        sign-ins cannot be replaced or merged with another account. A repeated identical link is
+        session. OAuth tokens, devices and agent browsers cannot link accounts. An account can have
+        10 sign-ins; one that opens another account is refused, and accounts are never merged. A repeated identical link is
         idempotent. No token is stored and no email-based matching is performed.
       requestBody:
         required: true
@@ -2670,11 +2665,37 @@ paths:
               required: [clerk_session_token]
               properties:
                 clerk_session_token: { type: string, maxLength: 16384, writeOnly: true }
+                name: { type: string, maxLength: 200, description: "What tells it apart in the list; its email address when left out" }
       responses:
-        "200": { description: Clerk linked; balance, handle and resources are preserved }
+        "200":
+          description: Added; balance, handle and resources are preserved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClerkSignins" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/clerk/link/{id}:
+    delete:
+      operationId: unlinkClerk
+      tags: [devices]
+      summary: Remove a Google or GitHub sign-in from the current account
+      description: >-
+        It no longer opens the account, and what it has open closes. The last way in is refused
+        (409): another sign-in or a devicebasedauth.org account must be left, unless the caller uses
+        an API token of its own that doesn't expire.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The sign-ins that are left
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClerkSignins" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
 
   /v1/dba/link:
@@ -7085,6 +7106,22 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    ClerkSignins:
+      type: object
+      required: [linked, clerk_id, signins]
+      properties:
+        linked: { type: boolean }
+        clerk_id: { type: [string, "null"], description: The oldest sign-in's id }
+        signins:
+          type: array
+          items:
+            type: object
+            required: [id, name, added_at, current]
+            properties:
+              id: { type: string }
+              name: { type: [string, "null"] }
+              added_at: { type: integer, description: Milliseconds since 1970 }
+              current: { type: boolean, description: Whether this request came through it }
     DbaSession:
       type: object
       required: [token, expires_at, account_id, dba_account, created]

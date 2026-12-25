@@ -8,7 +8,7 @@ import { handleInboundEmail, parseEmail } from "../src/email-inbound.ts";
 import { accountStub } from "../src/durable/account.ts";
 import { topicStub } from "../src/durable/topic.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
-import { auth, balance, BASE, bootstrap, clerkJwt, publish } from "./helpers.ts";
+import { addSignin, auth, balance, BASE, bootstrap, clerkJwt, publish } from "./helpers.ts";
 
 const E = env as unknown as Env;
 
@@ -19,7 +19,7 @@ afterEach(() => {
 describe("P1 relay flows, MCP, delivery, and policy hardening", () => {
   it("allows OAuth MCP clients to call list_topics and create_topic while blocking admin routes, and enforces mcp transport policy", async () => {
     const a = await bootstrap("mcpoauth", 5);
-    await E.DB.prepare("UPDATE accounts SET clerk_id = ? WHERE id = ?").bind("user_mcpoauth", a.account_id).run();
+    await addSignin(a.account_id, "user_mcpoauth");
     const at = await clerkJwt("user_mcpoauth", { typ: "at+jwt", claims: { client_id: "claude", aud: `${BASE}/mcp` } });
     const rpc = (method: string, params: Record<string, unknown>) =>
       SELF.fetch(`${BASE}/mcp`, {

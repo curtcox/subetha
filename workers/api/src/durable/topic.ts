@@ -198,6 +198,7 @@ export class TopicDO extends DurableObject<Env> {
 
   async closeDevice(deviceId: string, code = 4403, reason = "device revoked"): Promise<void> { return rent.closeDevice(this, deviceId, code, reason); }
   async closeToken(tokenId: string, code = 4403, reason = "token revoked"): Promise<void> { return rent.closeToken(this, tokenId, code, reason); }
+  async closeSignin(signin: string): Promise<void> { return rent.closeSignin(this, signin); }
   async closeDbaDevices(code = 4403, reason = "devicebasedauth.org account unlinked"): Promise<void> { return rent.closeDbaDevices(this, code, reason); }
 }
 

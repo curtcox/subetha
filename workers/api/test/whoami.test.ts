@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { dbaDevice, dbaFetch, linkDba } from "./dba.ts";
-import { auth, balance, BASE, bootstrap, clerkJwt } from "./helpers.ts";
+import { addSignin, auth, balance, BASE, bootstrap, clerkJwt } from "./helpers.ts";
 
 const E = env as unknown as { DB: D1Database; CACHE: KVNamespace };
 const PRICE = actionPriceMicros(prices as unknown as PriceTable, "api_request", "standard");
@@ -85,7 +85,7 @@ describe("GET /v1/whoami", () => {
     expect(Math.abs(dba.expires_at! - Date.now() - 600_000)).toBeLessThan(5000);
 
     // A person's session is renewed by the sign-in provider, so the relay doesn't claim an expiry.
-    await E.DB.prepare("UPDATE accounts SET clerk_id = 'user_whoamiexp' WHERE id = ?").bind(a.account_id).run();
+    await addSignin(a.account_id, "user_whoamiexp");
     expect(await own(await SELF.fetch(`${BASE}/v1/whoami`, { headers: auth(await clerkJwt("user_whoamiexp")) }))).toEqual({ kind: "session" });
   });
 });

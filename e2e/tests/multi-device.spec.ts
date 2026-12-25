@@ -93,7 +93,7 @@ for (const provider of ["google", "github"] as const) {
     await laptop.locator('#tabs button[data-tab="devices"]').click();
     await signInWithClerk(laptop, request, user);
     await laptop.locator("#clerkLinkBtn").click();
-    await expect(laptop.locator("#clerkLinkStatus")).toHaveText("Clerk is linked to this account.");
+    await expect(laptop.locator("#clerkSignins li")).toContainText(`(${user}@example.com)`);
 
     const phone = await device(browser, request, { clerk: user }, PHONE);
     await signInWithClerk(phone, request, user);
@@ -122,6 +122,50 @@ for (const provider of ["google", "github"] as const) {
     await expect(laptop.locator("#who")).toHaveText(`@${handle}`);
   });
 }
+
+test("Google on one device and GitHub on another reach one account, until one is removed", async ({ browser, request }) => {
+  const handle = unique("both"), google = `user_${unique("google")}`, github = `user_${unique("github")}`;
+  const laptop = await device(browser, request, { dba: `acct_${unique("both")}`, clerk: google });
+  await signInWithDba(laptop);
+  await createNewAccount(laptop);
+  await pickHandle(laptop, handle);
+  await laptop.locator('#tabs button[data-tab="devices"]').click();
+  await signInWithClerk(laptop, request, google);
+  await laptop.locator("#clerkLinkBtn").click();
+  const listed = laptop.locator("#clerkSignins li");
+  await expect(listed).toContainText(`Google (${google}@example.com)`);
+
+  // The next one: the first makes way in this browser, and stays on the account.
+  await laptop.locator("#clerkLinkBtn").click();
+  await laptop.waitForFunction(() => (window as any).testClerkSignInOpened === true);
+  await signInWithClerk(laptop, request, github);
+  await expect(laptop.locator("#clerkLinkStatus")).toContainText(`GitHub (${github}@example.com), which isn't added yet`);
+  await laptop.locator("#clerkLinkBtn").click();
+  await expect(listed).toHaveCount(2);
+
+  const phone = await device(browser, request, { clerk: google }, PHONE), tablet = await device(browser, request, { clerk: github });
+  await signInWithClerk(phone, request, google);
+  await signInWithClerk(tablet, request, github);
+  for (const d of [phone, tablet]) await expect(d.locator("#who")).toHaveText(`@${handle}`);
+
+  laptop.once("dialog", (d) => void d.accept());
+  await laptop.locator(`[data-signin="${github}"]`).click();
+  await expect(listed).toHaveCount(1);
+  await tablet.reload();
+  await expect(tablet.locator("#choiceWho")).toContainText("Google or GitHub sign-in");
+  await phone.reload();
+  await expect(phone.locator("#who")).toHaveText(`@${handle}`);
+  await phone.locator('#tabs button[data-tab="devices"]').click();
+  await expect(phone.locator("#clerkSignins")).toContainText("signed in with it now");
+
+  // With devicebasedauth.org unlinked too, Google is the last way in, and stays.
+  laptop.once("dialog", (d) => void d.accept());
+  await laptop.locator("#dbaUnlink").click();
+  await expect(laptop.locator("#dbaMsg")).toHaveText("Unlinked.");
+  laptop.once("dialog", (d) => void d.accept());
+  await laptop.locator(`[data-signin="${google}"]`).click();
+  await expect(laptop.locator("#clerkLinkMsg")).toContainText("last way to sign in");
+});
 
 test("an iPhone tab says how to get notifications, and its Home Screen app offers them", async ({ browser, request }) => {
   const dba = `acct_${unique("push")}`;

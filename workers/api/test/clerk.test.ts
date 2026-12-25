@@ -5,41 +5,29 @@ import { generateDeviceKey } from "@subetha/sdk/protocol";
 import { signClerkWebhook, verifyClerkWebhook } from "../src/clerk.ts";
 import { accountStub } from "../src/durable/account.ts";
 import type { Env } from "../src/types.ts";
-import { auth, BASE, bootstrap, clerkJwt, publish } from "./helpers.ts";
+import { addSignin, auth, BASE, bootstrap, CLERK_HOOK_SECRET, clerkJwt, postClerkHook, publish } from "./helpers.ts";
 import { testTally } from "./fake-tally.ts";
 
 const E = env as unknown as Env;
-const SECRET = "whsec_dGVzdC1jbGVyay13ZWJob29rLXNlY3JldA==";
-
-async function postClerkHook(body: unknown, opts: { id?: string; ts?: string; sig?: string } = {}) {
-  const payload = JSON.stringify(body);
-  const id = opts.id ?? `msg_${Math.random().toString(36).slice(2, 12)}`;
-  const ts = opts.ts ?? String(Math.floor(Date.now() / 1000));
-  const sig = opts.sig ?? (await signClerkWebhook(payload, SECRET, id, ts));
-  return SELF.fetch(`${BASE}/v1/hooks/clerk`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "svix-id": id, "svix-timestamp": ts, "svix-signature": sig },
-    body: payload,
-  });
-}
 
 describe("Clerk webhooks and organization roles", () => {
   it("verifies Svix signatures and rejects stale or tampered payloads", async () => {
     const now = Math.floor(Date.now() / 1000);
     const payload = '{"type":"user.updated","data":{"id":"user_1"}}';
-    const sig = await signClerkWebhook(payload, SECRET, "msg_1", String(now));
-    expect(await verifyClerkWebhook(payload, { id: "msg_1", timestamp: String(now), signature: sig }, SECRET, now)).toBe(true);
+    const sig = await signClerkWebhook(payload, CLERK_HOOK_SECRET, "msg_1", String(now));
+    expect(await verifyClerkWebhook(payload, { id: "msg_1", timestamp: String(now), signature: sig }, CLERK_HOOK_SECRET, now)).toBe(true);
     // Multiple space-separated signatures (key rotation): second one valid.
-    expect(await verifyClerkWebhook(payload, { id: "msg_1", timestamp: String(now), signature: `v1,deadbeef ${sig}` }, SECRET, now)).toBe(true);
+    expect(await verifyClerkWebhook(payload, { id: "msg_1", timestamp: String(now), signature: `v1,deadbeef ${sig}` }, CLERK_HOOK_SECRET, now)).toBe(true);
     // Tampered payload fails.
-    expect(await verifyClerkWebhook(payload + " ", { id: "msg_1", timestamp: String(now), signature: sig }, SECRET, now)).toBe(false);
+    expect(await verifyClerkWebhook(payload + " ", { id: "msg_1", timestamp: String(now), signature: sig }, CLERK_HOOK_SECRET, now)).toBe(false);
     // Stale timestamp (>300s) fails.
-    expect(await verifyClerkWebhook(payload, { id: "msg_1", timestamp: String(now - 301), signature: sig }, SECRET, now)).toBe(false);
+    expect(await verifyClerkWebhook(payload, { id: "msg_1", timestamp: String(now - 301), signature: sig }, CLERK_HOOK_SECRET, now)).toBe(false);
   });
 
   it("syncs email on user.updated and dedupes by svix-id", async () => {
     const a = await bootstrap("clerkemail", 5);
-    await E.DB.prepare("UPDATE accounts SET clerk_id = ?, email = ? WHERE id = ?").bind("user_email_sync", "old@example.com", a.account_id).run();
+    await addSignin(a.account_id, "user_email_sync");
+    await E.DB.prepare("UPDATE accounts SET email = ? WHERE id = ?").bind("old@example.com", a.account_id).run();
 
     // Bad signature rejected.
     expect((await postClerkHook({ type: "user.updated", data: { id: "user_email_sync" } }, { sig: "v1,bad" })).status).toBe(401);
@@ -71,14 +59,21 @@ describe("Clerk webhooks and organization roles", () => {
 
   it("pauses the account and revokes tokens and devices on user.deleted and organization.deleted", async () => {
     const a = await bootstrap("clerkdel", 5);
-    await E.DB.prepare("UPDATE accounts SET clerk_id = ?, stripe_customer_id = 'cus_x', auto_recharge = '{\"threshold_micros\":1000000,\"amount_micros\":5000000}' WHERE id = ?")
-      .bind("user_to_delete", a.account_id).run();
+    await E.DB.prepare("UPDATE accounts SET stripe_customer_id = 'cus_x', auto_recharge = '{\"threshold_micros\":1000000,\"amount_micros\":5000000}' WHERE id = ?")
+      .bind(a.account_id).run();
 
     // Enroll a device on this account.
     const key = await generateDeviceKey();
     expect((await enrollDevice(a.account_id, key, { name: "laptop" })).status).toBe(201);
 
-    // Trigger user.deleted webhook.
+    // Its devicebasedauth.org account still opens it, so it stays open…
+    await addSignin(a.account_id, "user_with_dba");
+    expect((await postClerkHook({ type: "user.deleted", data: { id: "user_with_dba" } })).status).toBe(200);
+    expect((await SELF.fetch(`${BASE}/v1/account`, { headers: auth(a.token) })).status).toBe(200);
+
+    // …until the deleted sign-in is the last.
+    await E.DB.prepare("DELETE FROM dba_links WHERE account_id = ?").bind(a.account_id).run();
+    await addSignin(a.account_id, "user_to_delete");
     const r = await postClerkHook({ type: "user.deleted", data: { id: "user_to_delete" } });
     expect(r.status).toBe(200);
 
@@ -97,7 +92,7 @@ describe("Clerk webhooks and organization roles", () => {
 
     // Also test organization.deleted.
     const org = await bootstrap("orgdel", 5);
-    await E.DB.prepare("UPDATE accounts SET clerk_id = ? WHERE id = ?").bind("org_to_delete", org.account_id).run();
+    await addSignin(org.account_id, "org_to_delete");
     expect((await postClerkHook({ type: "organization.deleted", data: { id: "org_to_delete" } })).status).toBe(200);
     expect((await SELF.fetch(`${BASE}/v1/account`, { headers: auth(org.token) })).status).toBe(401);
   });

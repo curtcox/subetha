@@ -1,6 +1,7 @@
 import { env, SELF } from "cloudflare:test";
 import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
+import { signClerkWebhook } from "../src/clerk.ts";
 import { base64urlEncode, utf8 } from "@subetha/sdk/protocol";
 
 export const BASE = "https://subetha.test";
@@ -82,4 +83,23 @@ export async function expectConforms(name: string, result: { isError?: boolean; 
   if (!schema) throw new Error(`${name} has no outputSchema`);
   const problems = schemaProblems(schema, result.structuredContent);
   if (problems.length) throw new Error(`${name}'s structuredContent breaks its outputSchema: ${problems.join("; ")}`);
+}
+
+/** Gives an account a Google or GitHub sign-in, as if its owner had added it in the console. */
+export async function addSignin(accountId: string, signinId: string): Promise<void> {
+  await (env as unknown as { DB: D1Database }).DB.prepare("INSERT INTO account_signins (signin_id, account_id, added_at) VALUES (?, ?, ?)").bind(signinId, accountId, Date.now()).run();
+}
+
+export const CLERK_HOOK_SECRET = "whsec_dGVzdC1jbGVyay13ZWJob29rLXNlY3JldA==";
+/** Sends the sign-in provider's webhook, signed as Clerk signs it. */
+export async function postClerkHook(body: unknown, opts: { id?: string; ts?: string; sig?: string } = {}) {
+  const payload = JSON.stringify(body);
+  const id = opts.id ?? `msg_${Math.random().toString(36).slice(2, 12)}`;
+  const ts = opts.ts ?? String(Math.floor(Date.now() / 1000));
+  const sig = opts.sig ?? (await signClerkWebhook(payload, CLERK_HOOK_SECRET, id, ts));
+  return SELF.fetch(`${BASE}/v1/hooks/clerk`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "svix-id": id, "svix-timestamp": ts, "svix-signature": sig },
+    body: payload,
+  });
 }

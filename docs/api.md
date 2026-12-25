@@ -30,7 +30,7 @@ list a route that doesn't exist. Where to start in it, by area:
   and [destination prices](subetha:op/destinationPrices).
 - **Sign-in:** [sign in with devicebasedauth.org](dba:concept/sign-in)
   ([start](subetha:op/startDbaSignin), [finish](subetha:op/finishDbaSignin)), or
-  [link a Clerk sign-in](subetha:op/linkClerk).
+  [add](subetha:op/linkClerk) and [remove](subetha:op/unlinkClerk) Google and GitHub sign-ins.
 - **Account and billing:** [whoami](subetha:op/whoami), [the account](subetha:op/getAccount),
   [the free self-serve export](subetha:op/exportAccount), [balance](subetha:op/getBalance) and
   [ledger](subetha:op/getLedger). Money is added in tally ([Pricing](pricing.md)).

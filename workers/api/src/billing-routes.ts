@@ -1,4 +1,5 @@
 // HTTP routes for billing: checkout, and the sign-in provider's account webhook.
+import { closeSigninStreams, signinQueries } from "./account-signins.ts";
 import { accountQueries, audit, invalidateAccount, syncAccountPaused } from "./accounts.ts";
 import { deviceQueries } from "./device-queries.ts";
 import { tokenQueries } from "./token-queries.ts";
@@ -29,20 +30,28 @@ export function registerBillingRoutes(app: App) {
       return c.json({ received: true, ignored: true });
     }
 
-    const acct = await accountQueries.billingByClerkId(c.env.DB)
+    const acct = await signinQueries.billing(c.env.DB)
       .bind(evt.subject)
-      .first<{ id: string; email: string | null; daily_cap_micros: number | null; monthly_cap_micros: number | null }>();
+      .first<{ id: string; email: string | null; daily_cap_micros: number | null; monthly_cap_micros: number | null; oldest: number }>();
     if (!acct) {
       await c.env.CACHE.put(dedupeKey, "1", { expirationTtl: 86_400 });
       return c.json({ received: true, ignored: true });
     }
 
     if (evt.kind === "email_updated") {
-      if (evt.email !== acct.email) {
+      if (acct.oldest && evt.email !== acct.email) {
         await accountQueries.updateEmail(c.env.DB).bind(evt.email, acct.id).run();
         await invalidateAccount(c.env, acct.id);
         await audit(c.env, acct.id, provider.name, "account.email_updated", { via: `${provider.name}_webhook` });
       }
+      await c.env.CACHE.put(dedupeKey, "1", { expirationTtl: 86_400 });
+      return c.json({ received: true });
+    }
+
+    // One of several ways in: only that one goes. The account closes with its last.
+    if ((await signinQueries.removeUnlessLast(c.env.DB).bind(evt.subject, acct.id, 0).run()).meta.changes) {
+      await closeSigninStreams(c.env, acct.id, evt.subject);
+      await audit(c.env, acct.id, provider.name, "clerk.unlink", { clerk_id: evt.subject, event: evt.rawType });
       await c.env.CACHE.put(dedupeKey, "1", { expirationTtl: 86_400 });
       return c.json({ received: true });
     }

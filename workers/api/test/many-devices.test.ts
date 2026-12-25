@@ -10,7 +10,7 @@ import type { Env } from "../src/types.ts";
 import { signJws } from "../src/vendor/devicebasedauth/jose.js";
 import { signLeakedKeys } from "../src/vendor/devicebasedauth/leaked-keys.js";
 import { DBA_ISSUER, dbaConnector, dbaDevice, dbaFetch, dbaSigner, linkDba, signIn, type DbaDevice } from "./dba.ts";
-import { auth, balance, BASE, bootstrap, publish } from "./helpers.ts";
+import { addSignin, auth, balance, BASE, bootstrap, publish } from "./helpers.ts";
 
 const E = env as unknown as Env;
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
@@ -204,6 +204,7 @@ describe("a console session ends", () => {
 
   it("when the account unlinks the devicebasedauth.org account that opened it, but for the one that asks", async () => {
     const { a, door, phone, laptop } = await household("unlinkdev");
+    await addSignin(a.account_id, "user_unlinkdev"); // the last way in can't be unlinked
     const open = await stream(door, withToken(phone.token));
     expect(await works(remove(laptop.token, "/v1/dba/link"))).toBe(200);
     await expect.poll(open.closed).toEqual({ code: 4403, reason: "devicebasedauth.org account unlinked" });

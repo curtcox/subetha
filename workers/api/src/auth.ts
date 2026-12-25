@@ -1,7 +1,8 @@
 // Request authentication: device signatures, devicebasedauth.org credentials (dba.ts) and MCP
 // connector tokens (connector.ts), API tokens, Clerk session JWTs, anonymous (PLAN §9).
+import { signinQueries } from "./account-signins.ts";
 import { chatMemberQueries } from "./chat-directory-queries.ts";
-import { accountQueries } from "./accounts.ts";
+import {  } from "./accounts.ts";
 import { isTopic, isTopicPattern, TOPIC_WILDCARD_RE, topicPatternMatches, TRANSPORTS, type Transport } from "@subetha/sdk/protocol";
 import "./clerk.ts";
 import { getSignInProvider } from "./signin-provider.ts";
@@ -139,7 +140,7 @@ export async function authenticate(req: Request, env: Env): Promise<Principal> {
     const oauth = fromSession(session);
     if (oauth) return await oauthPrincipal(env, oauth, new URL(req.url).origin);
     const clerkId = session.orgId ?? session.subject;
-    const row = await accountQueries.idByClerkId(env.DB).bind(clerkId).first<{ id: string }>();
+    const row = await signinQueries.account(env.DB).bind(clerkId).first<{ id: string }>();
     return {
       kind: "user",
       accountId: row?.id ?? null,
@@ -230,8 +231,8 @@ export function callerOf(p: Principal): Caller {
   const dbaBudget = p.kind === "device" ? p.dba ?? p.dbaSpend : undefined;
   switch (p.kind) {
     case "anonymous": return { accountId: null, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
-    case "token": return { accountId: p.accountId, tokenId: p.tokenId, deviceId: null, caps: p.caps, transports: p.transports, denyTransports: p.denyTransports ?? null };
-    case "user": return { accountId: p.accountId, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
+    case "token": return { accountId: p.accountId, tokenId: p.tokenId, deviceId: null, caps: p.caps, transports: p.transports, denyTransports: p.denyTransports ?? null, ...(p.signin ? { signin: p.signin } : {}) };
+    case "user": return { accountId: p.accountId, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null, signin: p.clerkId };
     // Credential/month identities reuse the ledger's atomic token cap across topics,
     // reservations and leases; renewals and access tokens share the same credential id.
     case "device": return { accountId: p.accountId,

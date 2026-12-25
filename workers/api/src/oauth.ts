@@ -11,7 +11,8 @@
 // more than publish + subscribe on the user's account, under a per-client daily spend cap
 // (accounts.oauth_daily_cap_micros; default $1, 0 turns OAuth access off). Managing the account
 // (tokens, endpoints, billing) still needs a session or an admin API token.
-import { accountQueries } from "./accounts.ts";
+import { signinQueries } from "./account-signins.ts";
+import {  } from "./accounts.ts";
 import type { VerifiedSession } from "./signin-provider.ts";
 import { sha256Hex } from "./crypto.ts";
 import { ApiError } from "./errors.ts";
@@ -78,10 +79,10 @@ export async function introspect(env: Env, token: string, nowSec = Math.floor(Da
 export async function oauthPrincipal(env: Env, t: OAuthToken, requestOrigin?: string): Promise<Principal> {
   if (!audienceOk(env, t.aud, requestOrigin)) throw new ApiError("unauthorized", "access token was issued for another resource");
   const clerkId = t.org_id ?? t.sub;
-  const row = await accountQueries.oauthByClerkId(env.DB).bind(clerkId).first<{ id: string; oauth_daily_cap_micros: number | null }>();
+  const row = await signinQueries.account(env.DB).bind(clerkId).first<{ id: string; oauth_daily_cap_micros: number | null }>();
   if (!row) throw new ApiError("not_found", "no SubEtha account for this user yet: sign in at the console first");
   const cap = row.oauth_daily_cap_micros ?? DEFAULT_OAUTH_DAILY_CAP_MICROS;
   if (cap <= 0) throw new ApiError("forbidden", "OAuth access is turned off for this account");
   const client = t.client_id.replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 64);
-  return { kind: "token", accountId: row.id, tokenId: `oauth_${client}`, scopes: OAUTH_SCOPES, caps: { daily: cap, total: null }, transports: null };
+  return { kind: "token", accountId: row.id, tokenId: `oauth_${client}`, scopes: OAUTH_SCOPES, caps: { daily: cap, total: null }, transports: null, signin: clerkId };
 }

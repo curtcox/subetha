@@ -1,16 +1,14 @@
-import { env, SELF } from "cloudflare:test";
+import { SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Env } from "../src/types.ts";
-import { auth, BASE, bootstrap, clerkJwt, publish, price } from "./helpers.ts";
+import { addSignin, auth, BASE, bootstrap, clerkJwt, price, publish } from "./helpers.ts";
 
-const E = env as unknown as Env;
 const rpc = (authz: string | null, method: string, params: Record<string, unknown> = {}) =>
   SELF.fetch(`${BASE}/mcp`, { method: "POST", headers: { "content-type": "application/json", ...(authz ? { authorization: authz } : {}) }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
 
 /** A funded account linked to a Clerk user, as if they had signed in to the console. */
 async function linked(handle: string, clerkUser: string) {
   const a = await bootstrap(handle, 5);
-  await E.DB.prepare("UPDATE accounts SET clerk_id = ? WHERE id = ?").bind(clerkUser, a.account_id).run();
+  await addSignin(a.account_id, clerkUser);
   return a;
 }
 const accessToken = (sub: string, claims: Record<string, unknown> = {}) => clerkJwt(sub, { typ: "at+jwt", claims: { client_id: "mcp-client-1", scope: "openid profile", ...claims } });

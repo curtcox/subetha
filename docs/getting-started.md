@@ -23,9 +23,11 @@ Screen, which is signed in separately from Safari.
 If the console asks **Do you already have an account?**, your sign-in opens no account yet, and
 nothing has been created. Choose **I already have an account**, then **Use my other device**.
 
-To reach one account with both sign-in methods, sign in with the one you use and, under
-**Devices**, choose **Link this Clerk sign-in** or **Link devicebasedauth.org**. Do this before
-creating an account the other way: separate accounts can't be merged yet.
+One account can have several ways in: devicebasedauth.org, and any number of Google and GitHub
+sign-ins, whatever their email addresses. Sign in with one you have and, under **Devices**, choose
+**Add a Google or GitHub sign-in** or **Link devicebasedauth.org**. Do this before creating an
+account the other way: separate accounts can't be merged yet. You can remove any of them there
+again, except the last.
 
 **Lost a device?** On another one, open **Tokens** and revoke its sign-in, which is named after its
 browser ("Console sign-in: Safari on iPhone"), then **Devices** and revoke it there too if it is

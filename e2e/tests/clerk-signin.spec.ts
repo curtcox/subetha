@@ -88,12 +88,12 @@ test("a DBA customer links Clerk and returns to the same account through Clerk",
   const dbaToken = await page.evaluate(() => localStorage.getItem("subetha.token"));
   const original = await (await request.get("/v1/account", { headers: auth(dbaToken!) })).json();
   await page.locator('#tabs button[data-tab="devices"]').click();
-  await expect(page.locator("#clerkLinkBtn")).toHaveText("Sign in with Clerk to link");
+  await expect(page.locator("#clerkLinkBtn")).toHaveText("Add a Google or GitHub sign-in");
   const token = await sessionToken(request, `user_${crypto.randomUUID()}`);
   await page.evaluate((t) => (window as any).testClerkSignIn(t), token);
-  await expect(page.locator("#clerkLinkBtn")).toHaveText("Link this Clerk sign-in");
+  await expect(page.locator("#clerkLinkBtn")).toHaveText("Add this sign-in");
   await page.locator("#clerkLinkBtn").click();
-  await expect(page.locator("#clerkLinkStatus")).toHaveText("Clerk is linked to this account.");
+  await expect(page.locator("#clerkLinkStatus")).toHaveText("The sign-in this browser is using is added.");
   await page.locator("#signout").click();
   await expect(page.locator("#signin")).toBeVisible();
   await page.evaluate((t) => (window as any).testClerkSignIn(t), token);

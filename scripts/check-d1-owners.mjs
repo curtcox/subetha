@@ -5,6 +5,7 @@ import ts from "typescript";
 const root = "workers/api/src";
 // Every D1 table in workers/api/migrations has one module that holds its queries.
 const owners = {
+  account_signins: "account-signins.ts",
   accounts: "accounts.ts",
   audit_log: "accounts.ts",
   chat_bridges: "chat/bridges.ts",

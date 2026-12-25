@@ -167,7 +167,7 @@ export interface TopicMeta {
 
 export type Principal =
   | { kind: "anonymous" }
-  | { kind: "token"; accountId: string; tokenId: string; scopes: string[]; caps: { daily: number | null; total: number | null }; transports: Transport[] | null; denyTransports?: Transport[] | null; origins?: string[] | null; ips?: string[] | null; expiresAt?: number | null }
+  | { kind: "token"; accountId: string; tokenId: string; scopes: string[]; caps: { daily: number | null; total: number | null }; transports: Transport[] | null; denyTransports?: Transport[] | null; origins?: string[] | null; ips?: string[] | null; expiresAt?: number | null; /** The sign-in an OAuth client acts for (oauth.ts). */ signin?: string }
   | { kind: "user"; accountId: string | null; clerkId: string; orgId?: string; orgRole?: string; orgAdmin?: boolean }
   | { kind: "device"; accountId: string; deviceId: string; transports: Transport[] | null; denyTransports: Transport[] | null; dba?: DbaGrant; dbaSpend?: { credentialId: string; monthlySpendMicros: number | null }; /** When a signing key attached by a DBA device stops working (ms); null for one that never does. */ expiresAt?: number | null; botWorkspaces?: Record<string, string> };
 
@@ -176,6 +176,8 @@ export interface Caller {
   accountId: string | null;
   tokenId: string | null;
   deviceId: string | null;
+  /** The Google or GitHub sign-in it came through, if any (account-signins.ts). */
+  signin?: string;
   caps: { daily: number | null; total: number | null };
   transports: Transport[] | null;
   denyTransports?: Transport[] | null;

@@ -81,34 +81,29 @@ function closeRentToken(tdo: TopicDO, tokenId: string) {
   }
 }
 
-/** Close live connections matching a specific device (e.g. on device pause/revocation). */
-export async function closeDevice(tdo: TopicDO, deviceId: string, code = 4403, reason = "device revoked"): Promise<void> {
+function closeWhere(tdo: TopicDO, matches: (a: WsAttachment) => boolean, code: number, reason: string) {
   for (const ws of tdo.ctx.getWebSockets()) {
     const a = ws.deserializeAttachment() as WsAttachment | null;
-    if (a?.deviceId === deviceId) {
-      try { ws.close(code, reason); } catch { /* already closed */ }
-    }
+    if (a && matches(a)) { try { ws.close(code, reason); } catch { /* already closed */ } }
   }
+}
+
+/** Close live connections matching a specific device (e.g. on device pause/revocation). */
+export async function closeDevice(tdo: TopicDO, deviceId: string, code = 4403, reason = "device revoked"): Promise<void> {
+  closeWhere(tdo, (a) => a.deviceId === deviceId, code, reason);
 }
 
 /** Close live connections opened with a revoked API token (PRINCIPLES.md §10.2). */
 export async function closeToken(tdo: TopicDO, tokenId: string, code = 4403, reason = "token revoked"): Promise<void> {
-  for (const ws of tdo.ctx.getWebSockets()) {
-    const a = ws.deserializeAttachment() as WsAttachment | null;
-    if (a?.tokenId === tokenId) {
-      try { ws.close(code, reason); } catch { /* already closed */ }
-    }
-  }
+  closeWhere(tdo, (a) => a.tokenId === tokenId, code, reason);
+}
+
+/** Close live connections opened through a Google or GitHub sign-in the account no longer has. */
+export async function closeSignin(tdo: TopicDO, signin: string): Promise<void> {
+  closeWhere(tdo, (a) => a.signin === signin, 4403, "sign-in removed");
 }
 
 /** Close live connections authenticated through devicebasedauth.org (on unlink/replace, PRINCIPLES.md §10.2). */
 export async function closeDbaDevices(tdo: TopicDO, code = 4403, reason = "devicebasedauth.org account unlinked"): Promise<void> {
-  const isDba = (d?: string | null, t?: string | null) =>
-    Boolean(d?.startsWith("dba:") || t?.startsWith("dba:"));
-  for (const ws of tdo.ctx.getWebSockets()) {
-    const a = ws.deserializeAttachment() as WsAttachment | null;
-    if (a && isDba(a.deviceId, a.tokenId)) {
-      try { ws.close(code, reason); } catch { /* already closed */ }
-    }
-  }
+  closeWhere(tdo, (a) => !!(a.deviceId?.startsWith("dba:") || a.tokenId?.startsWith("dba:")), code, reason);
 }

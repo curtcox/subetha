@@ -1,5 +1,6 @@
 // Self-serve whole-account data export (GET /v1/export; PRINCIPLES.md §3.1.1, §10.4).
 // Always free (no metering), admin-only, and redacts all write-only secrets and password/token hashes.
+import { signinQueries, type SigninRow } from "./account-signins.ts";
 import { topicNameQueries } from "./names.ts";
 import { personalFeedQueries } from "./chat/personal-feeds.ts";
 import { paymentQueries } from "./payments.ts";
@@ -104,6 +105,7 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
 
     await audit(c.env, id, actorOf(p), "account.export", {});
 
+    const signins = await signinQueries.forAccount(c.env.DB).bind(id).all<SigninRow>();
     const payload = {
       version: 1,
       exported_at: new Date().toISOString(),
@@ -111,7 +113,8 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
         id: acct.id,
         handle: acct.handle,
         email: acct.email,
-        clerk_id: acct.clerk_id,
+        clerk_id: signins.results[0]?.signin_id ?? null,
+        signins: signins.results.map((r) => ({ id: r.signin_id, name: r.name, added_at: r.added_at })),
         topups_12mo_micros: acct.topups_12mo_micros,
         daily_cap_micros: acct.daily_cap_micros,
         monthly_cap_micros: acct.monthly_cap_micros ?? null,
