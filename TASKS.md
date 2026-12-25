@@ -166,7 +166,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     Browser, second computer, command line, MCP client and a signing key, all on one account that already has topics. Each keeps its own grants and caps; @me/ is the same handle for all; each is listed under Devices with a name that tells it apart; adding one changes nothing for the others. The account's device limit and rent are checked.
   - [ ] Test that a device on the wrong account is told so ^md-wrong-account needs:ts,tests who:claude after:signin-ask-first
     The console always shows which account and which DBA account it is on. Signing in with another DBA account, linking a DBA account that already opens an account here, and linking one while another is linked each say what happened and what to do. Error texts never suggest a step that would make another account.
-  - [ ] Test Web Push on several devices ^md-push needs:ts,tests who:claude after:md-dba,chat-push-duplicate
+  - [/] Test Web Push on several devices ^md-push needs:ts,tests who:claude after:md-dba,chat-push-duplicate
     Two browsers on one topic both get a message, once each. Turning one off, a 410 from one, or revoking one leaves the other. Acknowledging on one stops escalation for both. A browser that changes account stops getting the old account's messages.
   - [ ] Test signing out and switching accounts on one device ^md-signout needs:ts,tests who:claude after:md-dba
     Signing out on one device leaves the others signed in and does not come back after a reload. Then signing in as another account shows nothing of the first: topics, inbox, keys, push endpoint. Covers all three ways of signing in.
