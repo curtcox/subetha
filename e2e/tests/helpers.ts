@@ -126,3 +126,6 @@ export async function enrollDevice(request: APIRequestContext, token: string, ke
   const url = `${BASE}/v1/devices/dba`;
   return request.post(url, { headers: await device.headers("POST", url), data: { ...(await enrollmentProof(key)), ...extra } });
 }
+
+/** An address of its own: the relay limits signed-out requests by address, and all tests come from one. */
+export const ownAddress = () => ({ "cf-connecting-ip": `198.18.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}` });

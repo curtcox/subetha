@@ -98,3 +98,36 @@ test("an encrypted channel: messages are readable in members' browsers, not on t
   const s = (await (await request.get(`/v1/chat/${ws}/search?q=4711`, { headers: auth(alice.token) })).json()) as { results: unknown[] };
   expect(s.results).toEqual([]);
 });
+
+test("one person's second browser gets the keys from the first, and nothing after it is removed", async ({ browser, request }) => {
+  const alice = await bootstrap(request, 5), ws = alice.handle;
+  expect((await request.post("/v1/chat/workspaces", { headers: auth(alice.token), data: { name: "Diary" } })).status()).toBe(201);
+  expect((await request.post(`/v1/chat/${ws}/channels`, { headers: auth(alice.token), data: { name: "diary", encrypted: true } })).status()).toBe(201);
+  const room = `/chat/@${ws}/diary`, said = (page: Page, text: string) => page.locator(".main .msg", { hasText: text });
+
+  const laptop = await chatAs(browser, alice);
+  await laptop.goto(room);
+  await expect(laptop.locator(".main .live-dot.on")).toBeVisible();
+  await send(laptop, "written on the laptop");
+  await expect(said(laptop, "written on the laptop")).toBeVisible();
+
+  // The same account in a second browser: it says why it can't read yet, until the first shares the key.
+  await laptop.goto(`/chat/@${ws}/general`);
+  const phone = await chatAs(browser, alice);
+  await phone.goto(room);
+  await expect(phone.locator("#keyWaiting")).toContainText("another of yours");
+  await expect(phone.locator(".main .msg").first()).toContainText("this device wasn't given its key");
+  await laptop.goto(room);
+  await expect(said(phone, "written on the laptop")).toBeVisible({ timeout: 15_000 });
+
+  // Removed from the laptop, it keeps what it read and can't read what comes next.
+  await laptop.locator("#roomSettingsBtn").click();
+  laptop.once("dialog", (d) => void d.accept());
+  await laptop.locator("[data-remove-device]").click();
+  await expect(laptop.locator("[data-remove-device]")).toHaveCount(0);
+  await laptop.goto(room);
+  await expect(laptop.locator(".main .live-dot.on")).toBeVisible();
+  await send(laptop, "written after it was lost");
+  await expect(said(laptop, "written after it was lost")).toBeVisible();
+  await expect(phone.locator(".main .msg .body")).toHaveText(["written on the laptop", "Encrypted message: this device wasn't given its key."]);
+});

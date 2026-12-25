@@ -2,7 +2,7 @@
 // them but the accounts they sign in to.
 import { expect, type APIRequestContext, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
 import { clerkBrowser, clerkToken } from "./clerk-browser.ts";
-import { auth, BASE } from "./helpers.ts";
+import { auth, BASE, ownAddress } from "./helpers.ts";
 
 const DBA = `http://localhost:${Number(process.env.E2E_PORT ?? 8788) + 3}`;
 export const unique = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -16,9 +16,7 @@ interface Who {
 
 /** A new device of someone's, at the console's sign-in page. */
 export async function device(browser: Browser, request: APIRequestContext, who: Who, options: BrowserContextOptions = {}): Promise<Page> {
-  // Signing in is limited by address, so each device has its own.
-  const ip = `198.18.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
-  const context = await browser.newContext({ baseURL: BASE, extraHTTPHeaders: { "cf-connecting-ip": ip }, ...options });
+  const context = await browser.newContext({ baseURL: BASE, extraHTTPHeaders: ownAddress(), ...options });
   if (who.dba) await context.addCookies([{ name: "e2e_dba", value: encodeURIComponent(who.dba), url: DBA }]);
   const page = await context.newPage();
   if (who.clerk) await clerkBrowser(page, null);

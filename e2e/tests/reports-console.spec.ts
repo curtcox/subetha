@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { Reporter } from "@subetha/sdk/reports";
-import { BASE, bootstrap, signIn } from "./helpers";
+import { BASE, bootstrap, ownAddress, signIn } from "./helpers";
 
 test("the owner makes a key, opens a report, marks it handled and deletes it", async ({ page, request }) => {
   const errors: string[] = [];
@@ -27,7 +27,7 @@ test("the owner makes a key, opens a report, marks it handled and deletes it", a
   expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain(d!);
   await expect(page.locator("#repMsg")).toHaveText("No reports match.");
 
-  const reporter = new Reporter({ app: "Example <b>", version: "1.2", topic, key: pub as never, relay: BASE });
+  const reporter = new Reporter({ app: "Example <b>", version: "1.2", topic, key: pub as never, relay: BASE, fetch: (url, init) => fetch(url, { ...init, headers: { ...init?.headers as Record<string, string>, ...ownAddress() } }) });
   reporter.error(new Error('<img src=x onerror="document.title=1">'));
   const { id } = await reporter.send(await reporter.build("It <i>froze</i>"));
 
