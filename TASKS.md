@@ -162,8 +162,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     Devices → Add a phone or computer opens the code at devicebasedauth.org/pair.html, or says to link that account first. (2026-12-22)
   - [ ] Let one account have both Google and GitHub sign-ins ^several-signins needs:ts,tests who:claude after:md-google,md-github
     An account holds one clerk_id, so a second sign-in with another email address is refused (clerk-link.ts). Tests: add, list and remove each; the last way in cannot be removed; two devices, one with each, reach the same account.
-  - [/] Test adding every kind of device to an existing account ^md-add-devices needs:ts,tests who:claude after:md-dba
+  - [x] Test adding every kind of device to an existing account ^md-add-devices needs:ts,tests who:claude after:md-dba done:2026-12-24
     Browser, second computer, command line, MCP client and a signing key, all on one account that already has topics. Each keeps its own grants and caps; @me/ is the same handle for all; each is listed under Devices with a name that tells it apart; adding one changes nothing for the others. The account's device limit and rent are checked.
+    workers/api/test/many-devices.test.ts: two browsers, a command line, an MCP client, a signing key and a limited sensor on one account. There is no per-account device limit to check, only 5 push endpoints per device; rent is one device-day per physical device. A connected MCP client is listed at devicebasedauth.org, not here.
   - [x] Test that a device on the wrong account is told so ^md-wrong-account needs:ts,tests who:claude after:signin-ask-first done:2026-12-24
     The console always shows which account and which DBA account it is on. Signing in with another DBA account, linking a DBA account that already opens an account here, and linking one while another is linked each say what happened and what to do. Error texts never suggest a step that would make another account.
     The console header shows the account and its devicebasedauth.org account; linking, replacing and unlinking say what they do and name the other account. Tests: relay devicebasedauth.test.ts, e2e multi-device.spec.ts.
@@ -173,8 +174,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [x] Test signing out and switching accounts on one device ^md-signout needs:ts,tests who:claude after:md-dba done:2026-12-24
     Signing out on one device leaves the others signed in and does not come back after a reload. Then signing in as another account shows nothing of the first: topics, inbox, keys, push endpoint. Covers all three ways of signing in.
     sdk/js/src/browser-account.ts sets what a browser keeps for an account aside when it signs out or another signs in, and ends push to it. Tests: shared-browser.spec.ts for all three ways, browser-account.test.ts.
-  - [ ] Test losing a device ^md-lost-device needs:ts,tests who:claude after:md-add-devices
+  - [x] Test losing a device ^md-lost-device needs:ts,tests who:claude after:md-add-devices done:2026-12-24
     From another device: revoke the lost one here, and at DBA. Its console session (a 30-day token), signed requests, subscriptions and Web Push all stop, the rest carry on, and a replacement can be added. Check that revoking at DBA also ends the console session; nothing does that today.
+    Fixed: an attached signing key outlived its revoked or paused device; streams stayed open after a revocation at DBA, a leaked key or a deleted account; sign-out left the session valid. Tests: many-devices.test.ts, e2e multi-device and shared-browser. Revoking at DBA still doesn't end a console session: ^md-dba-session.
   - [ ] Test encrypted rooms and topic keys on a second device ^md-keys needs:ts,tests who:claude after:md-dba
     A member's second browser and phone say why older messages are unreadable, get the keys from a device that has them, and lose access when revoked. chat-e2ee.spec.ts covers two people, not one person's two devices.
   - [x] Run the multi-device tests in WebKit at phone size ^md-webkit needs:ts,tests who:claude after:md-dba done:2026-12-24
@@ -194,6 +196,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       The account that receives it may already have one. Tests: @me/ on every device of both accounts, stored token scopes, links and bookmarks to old names, and nobody else able to take the handle in between.
     - [ ] Bring two accounts together in one guided step ^account-unify needs:ts,tests who:claude after:account-move-topics,account-move-balance,account-move-handle,several-signins
       From "I already have an account": shows what each account holds, moves it, attaches both sign-ins to the one that stays, and closes the empty one. Tests: each of the three ways of signing in then opens the same account on every device.
+  - [ ] End a console session when its device is revoked at devicebasedauth.org ^md-dba-session needs:ts,tests #external
+    Waits on devicebasedauth.org: its sign-in token names the account but no device or session, and it sends no event when a sign-in is revoked. Once it does, keep that id in tokens beside signin_dba_account and end the session from POST /v1/dba/events (revokeToken). Until then people revoke the sign-in under Tokens, as docs/getting-started.md says.
 - [/] Static web apps through DBA ^static-apps
   - [ ] Live check through DBA's frame needs:ops who:curt
 - [/] Email, Slack ^email-slack

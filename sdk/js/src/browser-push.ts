@@ -1,5 +1,6 @@
 // Web Push for the browser a page runs in: ask, subscribe, send topics to it, and stop. The console
 // and chat share a site, so they share one push subscription and one endpoint for it.
+import { browserName } from "./protocol/browser-name.ts";
 import { type ServiceWorkerRegistrationLike, subscriptionAddress, subscribeWebPush } from "./webpush.ts";
 
 type Rows<K extends string> = Promise<{ [P in K]: Record<string, unknown>[] }>;
@@ -61,7 +62,7 @@ export async function turnOnBrowserPush({ client, topics, app = "SubEtha", onSte
   const registration = await win.navigator.serviceWorker!.register(WORKER);
   await win.navigator.serviceWorker!.ready;
   const address = await subscribeWebPush(registration, cfg.vapid_public_key);
-  const id = String((await client.createEndpoint({ kind: "webpush", address, name: win.navigator.userAgent.slice(0, 60) })).id);
+  const id = String((await client.createEndpoint({ kind: "webpush", address, name: browserName(win.navigator.userAgent) ?? "Browser" })).id);
   try { win.localStorage.setItem(KEY, JSON.stringify({ address, id })); } catch { /* storage is off: it works, but shows as off */ }
   const { subscriptions } = await client.listSubscriptions();
   for (const t of topics) {

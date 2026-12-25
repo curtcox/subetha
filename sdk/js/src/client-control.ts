@@ -166,6 +166,8 @@ export class SubEthaControl extends SubEthaReceiver {
   linkDbaDevice(body: { link_code?: string; handle?: string } = {}) {
     return this.request<{ linked: true; created: boolean; account_id: string; handle: string | null; dba_account: string }>("POST", "/v1/dba/link", body);
   }
+  /** Ends the devicebasedauth.org session this client signs in with; any other credential is left alone. */
+  endSignin() { return this.request<{ ended: boolean }>("POST", "/v1/dba/signin/end"); }
   unlinkDba() { return this.request<{ linked: false }>("DELETE", "/v1/dba/link"); }
   listEndpoints() { return this.request<{ endpoints: Record<string, unknown>[] }>("GET", "/v1/endpoints"); }
   createEndpoint(body: { kind: string; address: string; name?: string; credential_id?: string; topics?: string[]; format?: string; secret?: string; bot_token?: string; homeserver?: string; access_token?: string; qos?: number; retain?: boolean; config?: Record<string, unknown>; inbound_topic?: string | null }, opts: { idempotencyKey?: string } = {}) {

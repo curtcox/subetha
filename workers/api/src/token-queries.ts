@@ -10,13 +10,17 @@ export const tokenQueries = {
   insertFull: (db: D1Database) => db.prepare(
     "INSERT INTO tokens (id, account_id, secret_hash, name, scopes, transports, deny_transports, daily_cap_micros, total_cap_micros, origins, ips, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
   ),
+  /** A console sign-in (dba-signin.ts). */
   insertSession: (db: D1Database) => db.prepare(
-    "INSERT INTO tokens (id, account_id, secret_hash, name, scopes, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    "INSERT INTO tokens (id, account_id, secret_hash, name, scopes, expires_at, created_at, signin_dba_account) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
   ),
-  insertBootstrap: (db: D1Database) => db.prepare(
+  /** A new account's first token: no expiry, no caps. */
+  insertForNewAccount: (db: D1Database) => db.prepare(
     "INSERT INTO tokens (id, account_id, secret_hash, name, scopes, created_at) VALUES (?, ?, ?, ?, ?, ?)"
   ),
-  revokeById: (db: D1Database) => db.prepare("UPDATE tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL"),
+  /** Sessions a devicebasedauth.org account opened, but for one (the caller's own). */
+  revokeSessionsReturning: (db: D1Database) => db.prepare("UPDATE tokens SET revoked_at = ? WHERE account_id = ? AND signin_dba_account IS NOT NULL AND id != ? AND revoked_at IS NULL RETURNING id"),
+  isSession: (db: D1Database) => db.prepare("SELECT 1 AS x FROM tokens WHERE id = ? AND signin_dba_account IS NOT NULL"),
   revokeOwnedById: (db: D1Database) => db.prepare("UPDATE tokens SET revoked_at = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL"),
   revokeForAccount: (db: D1Database) => db.prepare("UPDATE tokens SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL"),
 };

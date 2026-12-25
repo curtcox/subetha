@@ -10,6 +10,8 @@ const KEPT = "subetha.kept.";
 /** Entries of the browser rather than of an account. Any other `subetha.` entry is the account's. */
 const BROWSER_WIDE = new Set([ACCOUNT, "subetha.token", "subetha.copyLang", "subetha.chat.locale", "subetha.chat.skinTone", "subetha.chat.emojiStyle"]);
 
+/** The calls of a SubEtha client that signing out needs. */
+export interface SignedInClient extends PushClient { endSignin(): Promise<unknown> }
 type AccountWindow = PushWindow & { localStorage: { readonly length: number; key(index: number): string | null } };
 const page = () => globalThis as unknown as AccountWindow;
 
@@ -49,8 +51,12 @@ export async function enterBrowserAccount(account: string, win = page()): Promis
   } catch { return false; /* storage is off: nothing is kept */ }
 }
 
-/** Call before the sign-in is dropped, with its client: ends push to this browser and sets the account's entries aside. */
-export async function leaveBrowserAccount(client: PushClient | null, win = page()): Promise<void> {
+/**
+ * Call before the sign-in is dropped, with its client: ends push to this browser and the session at
+ * the relay, and sets the account's entries aside. An API token somebody pasted keeps working.
+ */
+export async function leaveBrowserAccount(client: SignedInClient | null, win = page()): Promise<void> {
   await endBrowserPush(client, win);
+  try { await client?.endSignin(); } catch { /* offline, or it ended already: it expires by itself */ }
   try { setAside(win); } catch { /* storage is off: nothing is kept */ }
 }

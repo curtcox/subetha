@@ -40,7 +40,8 @@ export const deviceQueries = {
   updateLastSeen: (db: D1Database) => db.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?"),
   updateName: (db: D1Database) => db.prepare("UPDATE devices SET name = ? WHERE id = ?"),
   updateCapabilities: (db: D1Database) => db.prepare("UPDATE devices SET capabilities = ? WHERE id = ?"),
-  updatePaused: (db: D1Database) => db.prepare("UPDATE devices SET paused = ? WHERE id = ?"),
+  /** The device and the signing keys it attached. */
+  setPausedReturning: (db: D1Database) => db.prepare("UPDATE devices SET paused = ?1 WHERE account_id = ?2 AND (id = ?3 OR dba_device = ?3) AND revoked_at IS NULL RETURNING id"),
   updateAllowTransports: (db: D1Database) => db.prepare("UPDATE devices SET allow_transports = ? WHERE id = ?"),
   updateDenyTransports: (db: D1Database) => db.prepare("UPDATE devices SET deny_transports = ? WHERE id = ?"),
   initRentBilledThrough: (db: D1Database) => db.prepare(
@@ -50,7 +51,9 @@ export const deviceQueries = {
     "UPDATE devices SET rent_billed_through = ? WHERE account_id = ? AND COALESCE(dba_device, id) = ?"
   ),
   revokeById: (db: D1Database) => db.prepare("UPDATE devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL"),
-  revokeOwnedById: (db: D1Database) => db.prepare("UPDATE devices SET revoked_at = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL"),
+  /** The device and the signing keys it attached. */
+  revokeReturning: (db: D1Database) => db.prepare("UPDATE devices SET revoked_at = ?1 WHERE account_id = ?2 AND (id = ?3 OR dba_device = ?3) AND revoked_at IS NULL RETURNING id"),
+  activeByStatus: (db: D1Database) => db.prepare("SELECT id, account_id FROM devices WHERE dba_status_uri = ? AND dba_status_idx = ? AND revoked_at IS NULL"),
   revokeForAccount: (db: D1Database) => db.prepare("UPDATE devices SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL"),
   revokeLogical: (db: D1Database) => db.prepare(
     "UPDATE devices SET revoked_at = ? WHERE account_id = ? AND COALESCE(dba_device, id) = ? AND revoked_at IS NULL"

@@ -36,6 +36,8 @@ async function loadWrappedKeysForBrowser(say) {
 // ---------- devicebasedauth.org ----------
 const BROWSER_DBA = "subetha.browserDbaDevice";
 const DBA_SDK_VERSION = "v1.4.0";
+const THIS_BROWSER = SubEtha.protocol.browserName(navigator.userAgent) ?? "This browser";
+$("thisDevName").value = THIS_BROWSER;
 let dbaLinkState = null;
 async function loadDbaLink() {
   try { dbaLinkState = await state.client.dbaLink(); } catch (e) { $("dbaStatus").textContent = errorText(e); return null; }
@@ -84,7 +86,7 @@ async function browserDba() {
 $("thisDevEnroll").onclick = async () => {
   const say = (t) => { $("thisDevMsg").textContent = t; };
   try {
-    const name = $("thisDevName").value.trim() || "This browser";
+    const name = $("thisDevName").value.trim() || THIS_BROWSER;
     const { dba, link } = await browserDba();
     if (!dba.credential || dba.expiresIn() <= 0) {
       say("Approve this browser in the devicebasedauth.org window…");

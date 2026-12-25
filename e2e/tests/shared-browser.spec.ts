@@ -82,8 +82,11 @@ for (const way of ["devicebasedauth.org", "Google or GitHub", "an API token"] as
     }).toPass();
     await shared.locator("#keyRemember").check();
 
+    const sharedToken = await tokenOf(shared);
     await shared.locator("#signout").click();
     await expect(shared.locator("#signin")).toBeVisible();
+    // A copy of the session is no use after it signs out. A pasted API token still is.
+    if (way !== "Google or GitHub") expect((await request.get("/v1/account", { headers: auth(sharedToken) })).status()).toBe(way === "an API token" ? 200 : 401);
     await shared.reload();
     await expect(shared.locator("#signin")).toBeVisible();
     await expect(shared.locator("#app")).toBeHidden();

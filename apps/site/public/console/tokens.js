@@ -1,5 +1,5 @@
 // The Tokens tab.
-import { $, all, errorText, listOf, usd, when } from "./dom.js";
+import { $, all, errorText, listOf, load, usd, when } from "./dom.js";
 import { esc } from "./html.js";
 import { state } from "./state.js";
 import { onTab } from "./tabs.js";
@@ -15,7 +15,8 @@ async function loadTokens() {
     t.ips?.length ? `ips: ${t.ips.join(",")}` : "",
   ].filter(Boolean).join(" · ");
   const statusOf = (t) => t.revoked_at ? '<span class="bad">revoked</span>' : (t.expires_at && t.expires_at < Date.now() ? '<span class="bad">expired</span>' : '<span class="ok">active</span>');
-  $("tokenRows").innerHTML = tokens.map((t) => `<tr><td>${esc(t.name || t.id)}</td><td><code>${esc(t.scopes.join(" "))}</code></td><td>${esc(capsOf(t))}</td><td>${esc(t.expires_at ? when(t.expires_at) : "never")}</td><td>${statusOf(t)}</td><td>${t.revoked_at ? "" : `<button class="secondary" data-revoke="${esc(t.id)}">Revoke</button>`}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No API tokens yet.</td></tr>`;
+  const mine = load("subetha.token")?.split("_")[1];
+  $("tokenRows").innerHTML = tokens.map((t) => `<tr><td>${esc(t.name || t.id)}${t.id === mine ? " <b>(this browser)</b>" : ""}</td><td><code>${esc(t.scopes.join(" "))}</code></td><td>${esc(capsOf(t))}</td><td>${esc(t.expires_at ? when(t.expires_at) : "never")}</td><td>${statusOf(t)}</td><td>${t.revoked_at ? "" : `<button class="secondary" data-revoke="${esc(t.id)}">Revoke</button>`}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No API tokens yet.</td></tr>`;
   all("[data-revoke]").forEach((b) => b.onclick = async () => { await state.client.revokeToken(b.dataset.revoke); loadTokens(); });
 }
 $("tokCreate").onclick = async () => {

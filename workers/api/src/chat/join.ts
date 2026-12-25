@@ -78,8 +78,8 @@ async function joinAsNewAccount(c: C, ws: string, code: string, b: Record<string
     throw e;
   }
   const t = await newTokenSecret();
-  await tokenQueries.insertSession(c.env.DB)
-    .bind(t.id, acct.id, t.hash, `Joined @${ws} by invite link`, JSON.stringify(["admin"]), null, Date.now()).run();
+  await tokenQueries.insertForNewAccount(c.env.DB)
+    .bind(t.id, acct.id, t.hash, `Joined @${ws} by invite link`, JSON.stringify(["admin"]), Date.now()).run();
   const actor = `invite:${ws}`;
   await audit(c.env, acct.id, actor, "account.create", { via: "invite", workspace: ws, handle });
   await audit(c.env, acct.id, actor, "token.create", { id: t.id, scopes: ["admin"] });

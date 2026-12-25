@@ -27,6 +27,12 @@ To reach one account with both sign-in methods, sign in with the one you use and
 **Devices**, choose **Link this Clerk sign-in** or **Link devicebasedauth.org**. Do this before
 creating an account the other way: separate accounts can't be merged yet.
 
+**Lost a device?** On another one, open **Tokens** and revoke its sign-in, which is named after its
+browser ("Console sign-in: Safari on iPhone"), then **Devices** and revoke it there too if it is
+listed. What it had open closes at once, and your other devices carry on. Also revoke it at
+devicebasedauth.org, so that it can't sign in again: that alone stops the device's own requests but
+not a console it is signed in to.
+
 **Signing out** ends the sign-in in that browser only, console and chat together, and stops push
 notifications to it. Topic keys, drafts and unsent messages it kept for the account are set aside:
 the next account to sign in there doesn't see them, and they are back when you are. They stay in the

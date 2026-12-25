@@ -1,41 +1,23 @@
 // Sign in with devicebasedauth.org (dba-signin.ts, PLAN D5), against the stand-in issuer in test/dba.ts.
 import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { signJws } from "../src/vendor/devicebasedauth/jose.js";
-import { DBA_ISSUER, dbaDevice, dbaFetch, dbaSigner, linkDba } from "./dba.ts";
+import { dbaDevice, dbaFetch, linkDba, serveIdToken, signIn, startSignin } from "./dba.ts";
 import { auth, BASE, bootstrap } from "./helpers.ts";
 
-const E = env as unknown as { DB: D1Database; CACHE: KVNamespace };
-const discovery = { issuer: DBA_ISSUER, authorization_endpoint: `${DBA_ISSUER}/oauth/authorize`, token_endpoint: `${DBA_ISSUER}/oauth/token`, jwks_uri: `${DBA_ISSUER}/.well-known/jwks.json` };
-
-async function idToken(nonce: string, acct: string, aud = "subetha.us") {
-  const now = Math.floor(Date.now() / 1000);
-  return signJws({ typ: "JWT", kid: "dba-test" }, { iss: DBA_ISSUER, sub: acct, acct, aud, nonce, iat: now, exp: now + 300 }, (await dbaSigner()).key);
-}
-async function start() {
-  await E.CACHE.put(`dba-fixture:${DBA_ISSUER}/.well-known/openid-configuration`, JSON.stringify(discovery));
-  const r = await SELF.fetch(`${BASE}/v1/dba/signin/start`, { method: "POST" });
-  expect(r.status).toBe(200);
-  const url = new URL(((await r.json()) as { url: string }).url);
-  expect(url.searchParams.get("client_id")).toBe("subetha.us");
-  expect(url.searchParams.get("code_challenge_method")).toBe("S256");
-  const state = url.searchParams.get("state")!;
-  const saved = await E.DB.prepare("SELECT nonce FROM dba_signin_states WHERE state = ?").bind(state).first<{ nonce: string }>();
-  return { state, nonce: saved!.nonce };
-}
+const E = env as unknown as { DB: D1Database };
 type Session = { token: string; account_id: string; dba_account: string; created: boolean; expires_at: number };
-async function signIn(acct: string, aud?: string): Promise<Response> {
-  const s = await start();
-  await E.CACHE.put(`dba-fixture:${DBA_ISSUER}/oauth/token`, JSON.stringify({ id_token: await idToken(s.nonce, acct, aud) }));
-  return SELF.fetch(`${BASE}/v1/dba/signin/finish`, { method: "POST", body: JSON.stringify({ code: "c0de", state: s.state }) });
-}
-
 type Choice = { choice_required: true; dba_account: string; ticket: string; expires_at: number; token?: string };
 const create = (ticket: unknown) => SELF.fetch(`${BASE}/v1/dba/signin/create`, { method: "POST", body: JSON.stringify({ ticket }) });
 const count = async (table: string) => (await E.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
 const counts = async () => ({ accounts: await count("accounts"), links: await count("dba_links"), tokens: await count("tokens") });
 
 describe("signing in with devicebasedauth.org", () => {
+  it("asks devicebasedauth.org for a code only this relay can use", async () => {
+    const { url } = await startSignin();
+    expect(url.searchParams.get("client_id")).toBe("subetha.us");
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+  });
+
   it("creates nothing until the person says they are new", async () => {
     const before = await counts();
     const r = await signIn("acct_choice1");
@@ -106,20 +88,20 @@ describe("signing in with devicebasedauth.org", () => {
   });
 
   it("uses each attempt once and refuses a wrong nonce or audience", async () => {
-    const s = await start();
-    await E.CACHE.put(`dba-fixture:${DBA_ISSUER}/oauth/token`, JSON.stringify({ id_token: await idToken(s.nonce, "acct_signin3") }));
+    const s = await startSignin();
+    await serveIdToken(s.nonce, "acct_signin3");
     const finish = () => SELF.fetch(`${BASE}/v1/dba/signin/finish`, { method: "POST", body: JSON.stringify({ code: "c0de", state: s.state }) });
     expect((await finish()).status).toBe(200);
     expect((await finish()).status).toBe(400);
-    expect((await signIn("acct_signin4", "cronly.org")).status).toBe(401);
-    const bad = await start();
-    await E.CACHE.put(`dba-fixture:${DBA_ISSUER}/oauth/token`, JSON.stringify({ id_token: await idToken("not-the-nonce", "acct_signin4") }));
+    expect((await signIn("acct_signin4", { aud: "cronly.org" })).status).toBe(401);
+    const bad = await startSignin();
+    await serveIdToken("not-the-nonce", "acct_signin4");
     expect((await SELF.fetch(`${BASE}/v1/dba/signin/finish`, { method: "POST", body: JSON.stringify({ code: "c0de", state: bad.state }) })).status).toBe(401);
     expect(await E.DB.prepare("SELECT 1 FROM dba_links WHERE dba_account = 'acct_signin4'").first()).toBeNull();
   });
 
   it("sends the callback to the console's sign-in, not to linking", async () => {
-    const s = await start();
+    const s = await startSignin();
     const r = await SELF.fetch(`${BASE}/auth/dba/callback?code=abc&state=${s.state}`, { redirect: "manual" });
     expect(r.headers.get("location")).toBe(`/console/#dba-signin=1&code=abc&state=${s.state}`);
   });

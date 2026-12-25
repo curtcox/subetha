@@ -293,7 +293,7 @@ app.post("/v1/dev/bootstrap", async (c) => {
     if (!payer || !(await devFund(c.env, payer, Math.round(body.credit_usd * 100) * 10_000, `bootstrap-${acct.id}`))) throw new ApiError("provider_unavailable", "the local tally did not take the starting credit");
   }
   const t = await newTokenSecret();
-  await tokenQueries.insertBootstrap(c.env.DB).bind(t.id, acct.id, t.hash, "dev", JSON.stringify(["admin"]), Date.now()).run();
+  await tokenQueries.insertForNewAccount(c.env.DB).bind(t.id, acct.id, t.hash, "dev", JSON.stringify(["admin"]), Date.now()).run();
   return c.json({ account_id: acct.id, handle: acct.handle, token: t.token }, 201);
 });
 

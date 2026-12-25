@@ -4,8 +4,7 @@ import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { generateDeviceKey } from "@subetha/sdk/protocol";
 import { SubEtha } from "@subetha/sdk";
-import { signJws } from "../src/vendor/devicebasedauth/jose.js";
-import { ALL_TOPICS, DBA_ISSUER, dbaDevice, dbaFetch, dbaSigner, enrollDevice, linkDba } from "./dba.ts";
+import { ALL_TOPICS, DBA_ISSUER, dbaDevice, dbaFetch, enrollDevice, linkDba, serveIdToken, serveOidc } from "./dba.ts";
 import { auth, BASE, bootstrap } from "./helpers.ts";
 
 const E = env as unknown as { DB: D1Database; CACHE: KVNamespace };
@@ -175,13 +174,8 @@ describe("signing keys attached by devicebasedauth.org devices", () => {
 });
 
 describe("linking a devicebasedauth.org account", () => {
-  const discovery = { issuer: DBA_ISSUER, authorization_endpoint: `${DBA_ISSUER}/oauth/authorize`, token_endpoint: `${DBA_ISSUER}/oauth/token`, jwks_uri: `${DBA_ISSUER}/.well-known/jwks.json` };
-  async function idToken(nonce: string, acct: string, aud = "subetha.us") {
-    const now = Math.floor(Date.now() / 1000);
-    return signJws({ typ: "JWT", kid: "dba-test" }, { iss: DBA_ISSUER, sub: acct, acct, aud, nonce, iat: now, exp: now + 300 }, (await dbaSigner()).key);
-  }
   async function start(token: string) {
-    await E.CACHE.put(`dba-fixture:${DBA_ISSUER}/.well-known/openid-configuration`, JSON.stringify(discovery));
+    await serveOidc();
     const r = await SELF.fetch(`${BASE}/v1/dba/link/start`, { method: "POST", headers: auth(token), body: "{}" });
     expect(r.status).toBe(200);
     const url = new URL(((await r.json()) as { url: string }).url);
@@ -199,7 +193,7 @@ describe("linking a devicebasedauth.org account", () => {
     const a = await bootstrap("dbalink", 1);
     const b = await bootstrap("dbalink2", 1);
     const s = await start(a.token);
-    await E.CACHE.put(`dba-fixture:${DBA_ISSUER}/oauth/token`, JSON.stringify({ id_token: await idToken(s.nonce, "acct_linkme1") }));
+    await serveIdToken(s.nonce, "acct_linkme1");
     const r = await finish(a.token, s.state);
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({ linked: true, dba_account: "acct_linkme1" });
@@ -209,7 +203,7 @@ describe("linking a devicebasedauth.org account", () => {
 
     // Another subetha account can't take that DBA account, and can't use a's attempt.
     const sb = await start(b.token);
-    await E.CACHE.put(`dba-fixture:${DBA_ISSUER}/oauth/token`, JSON.stringify({ id_token: await idToken(sb.nonce, "acct_linkme1") }));
+    await serveIdToken(sb.nonce, "acct_linkme1");
     const taken = await finish(b.token, sb.state);
     expect(taken.status).toBe(409);
     expect(((await taken.json()) as { message: string }).message).toContain("already opens another SubEtha account (@dbalink)");
@@ -220,7 +214,7 @@ describe("linking a devicebasedauth.org account", () => {
     const device = await dbaDevice("acct_linkme1");
     expect((await post(device, "@dbalink/x", "linked")).status).toBe(200);
     const again = await start(a.token);
-    await E.CACHE.put(`dba-fixture:${DBA_ISSUER}/oauth/token`, JSON.stringify({ id_token: await idToken(again.nonce, "acct_linkme2") }));
+    await serveIdToken(again.nonce, "acct_linkme2");
     expect(await (await finish(a.token, again.state)).json()).toEqual({ linked: true, dba_account: "acct_linkme2", replaced: "acct_linkme1" });
     expect(await (await SELF.fetch(`${BASE}/v1/account`, { headers: auth(a.token) })).json()).toMatchObject({ handle: "dbalink", dba_linked: true, dba_account: "acct_linkme2" });
     expect((await post(device, "@dbalink/x", "replaced")).status).toBe(403);
@@ -229,10 +223,10 @@ describe("linking a devicebasedauth.org account", () => {
   it("refuses an ID token with the wrong nonce or audience", async () => {
     const a = await bootstrap("dbalinkbad", 1);
     let s = await start(a.token);
-    await E.CACHE.put(`dba-fixture:${DBA_ISSUER}/oauth/token`, JSON.stringify({ id_token: await idToken("not-the-nonce", "acct_badlink1") }));
+    await serveIdToken("not-the-nonce", "acct_badlink1");
     expect((await finish(a.token, s.state)).status).toBe(401);
     s = await start(a.token);
-    await E.CACHE.put(`dba-fixture:${DBA_ISSUER}/oauth/token`, JSON.stringify({ id_token: await idToken(s.nonce, "acct_badlink1", "cronly.org") }));
+    await serveIdToken(s.nonce, "acct_badlink1", "cronly.org");
     expect((await finish(a.token, s.state)).status).toBe(401);
     expect(((await (await SELF.fetch(`${BASE}/v1/dba/link`, { headers: auth(a.token) })).json()) as { linked: boolean }).linked).toBe(false);
   });

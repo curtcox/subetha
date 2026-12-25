@@ -2932,6 +2932,28 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/DbaSession" }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/dba/signin/end:
+    post:
+      tags: [account]
+      operationId: endDbaSignin
+      summary: Sign out of a devicebasedauth.org session
+      description: >-
+        Ends the session this request is signed in with, and closes its streams. A session comes from
+        `POST /v1/dba/signin/finish` or `/v1/dba/signin/create`. Any other credential, such as an API
+        token, is left as it is, and the answer is `ended: false`; revoke a token with
+        `DELETE /v1/tokens/{id}`. Unlinking or replacing the devicebasedauth.org account ends the
+        other sessions it opened.
+      responses:
+        "200":
+          description: Whether a session was ended.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ended]
+                properties:
+                  ended: { type: boolean }
+        "401": { $ref: "#/components/responses/Error" }
   /auth/dba/callback:
     get:
       tags: [devices]

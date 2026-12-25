@@ -26,7 +26,9 @@ function browser(entries: Record<string, string> = {}) {
   return { win, store, seen, pushes: () => sub !== null };
 }
 const deleted: string[] = [];
+let ended = 0;
 const client = {
+  endSignin: async () => { ended++; },
   createEndpoint: async () => ({ id: "ep_1" }), deleteEndpoint: async (id: string) => { deleted.push(id); },
   listSubscriptions: async () => ({ subscriptions: [] }), createSubscription: async () => ({}), deleteSubscription: async () => ({}),
 };

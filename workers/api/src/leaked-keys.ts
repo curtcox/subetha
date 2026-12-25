@@ -6,8 +6,9 @@
 // `false_positive`. Tokens are never logged or stored; only their secret hashes are compared.
 import type { Hono } from "hono";
 import type { Env } from "./types.ts";
-import { TOKEN_RE, invalidateToken } from "./auth.ts";
+import { TOKEN_RE } from "./auth.ts";
 import { tokenQueries } from "./token-queries.ts";
+import { revokeToken } from "./token-revoke.ts";
 import { sha256Hex, timingSafeEqual } from "./crypto.ts";
 import { dbaLeakedKeys } from "./dba.ts";
 import { stageSiteEvent } from "./site-event-producer.ts";
@@ -21,9 +22,7 @@ async function judge(env: Env, entry: LeakedKey): Promise<Label> {
   const row = await tokenQueries.leakedLookupById(env.DB).bind(m[1]).first<{ id: string; account_id: string; secret_hash: string; revoked_at: number | null }>();
   if (!row || !timingSafeEqual(row.secret_hash, await sha256Hex(m[2]!))) return "false_positive";
   if (row.revoked_at) return "true_positive";
-  const changed = await tokenQueries.revokeById(env.DB).bind(Date.now(), row.id).run();
-  await invalidateToken(env, row.id);
-  if (changed.meta.changes > 0) {
+  if (await revokeToken(env, row.account_id, row.id)) {
     const url = typeof entry.url === "string" && entry.url.startsWith("https://github.com/") ? entry.url.slice(0, 300) : undefined;
     await stageSiteEvent(env, row.account_id, { type: "credential.revoked", id: `leaked${row.id}`, data: { token_id: row.id, reason: "leaked", ...(url ? { url } : {}) } });
   }

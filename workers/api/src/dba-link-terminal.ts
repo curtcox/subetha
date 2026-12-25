@@ -19,6 +19,8 @@ import { dropAccountVoiceCredentials } from "./guarded-voice-creds.ts";
 import type { C, PrincipalFn, Vars } from "./http.ts";
 import { deleteDeviceEndpoints } from "./notify.ts";
 import { stageSiteEvent } from "./site-event-producer.ts";
+import { tokenQueries } from "./token-queries.ts";
+import { tokensRevoked } from "./token-revoke.ts";
 import { topicQueries } from "./topic-queries.ts";
 import type { Env } from "./types.ts";
 
@@ -30,9 +32,10 @@ const MAX_ONLINE_LINKS_PER_HOUR = 20;
 /**
  * Immediately revoke active DBA-backed authority when a DBA account is unlinked or replaced
  * (PRINCIPLES.md §10.2): close open DBA device streams (including enrolled DBA-attached keys)
- * and stop active transforms and as-me endpoint credentials belonging to the old DBA account.
+ * and stop active transforms and as-me endpoint credentials belonging to the old DBA account. The
+ * sessions it signed in end too, but for the one that asks: that person is still here.
  */
-async function revokeUnlinkedDbaAuthority(env: Env, accountId: string, oldDbaAccount: string): Promise<void> {
+async function revokeUnlinkedDbaAuthority(env: Env, accountId: string, oldDbaAccount: string, actor: string): Promise<void> {
   const [topics, dbaDevices, transforms, asMeRows] = await Promise.all([
     topicQueries.namesByOwner(env.DB).bind(accountId).all<{ name: string }>(),
     deviceQueries.activeDbaIdsForAccount(env.DB).bind(accountId).all<{ id: string }>(),
@@ -45,6 +48,8 @@ async function revokeUnlinkedDbaAuthority(env: Env, accountId: string, oldDbaAcc
     for (const d of dbaDevices.results) await stub.closeDevice(d.id, 4403, "devicebasedauth.org account unlinked");
   }
   const now = Date.now();
+  const sessions = await tokenQueries.revokeSessionsReturning(env.DB).bind(now, accountId, actor.replace(/^token:/, "")).all<{ id: string }>();
+  await tokensRevoked(env, accountId, sessions.results.map((s) => s.id), "devicebasedauth.org account unlinked");
   for (const tr of transforms.results) {
     await transformQueries.revokeForUnlinkedDba(env.DB).bind(now, tr.topic, oldDbaAccount).run();
     await topicStub(env, tr.topic).setTransform(null);
@@ -80,7 +85,7 @@ async function completeDbaLink(env: Env, accountId: string, dbaAccount: string, 
   if (replacing && previous) {
     await deleteDeviceEndpoints(env, accountId, null, "devicebasedauth.org account unlinked");
     await dropAccountVoiceCredentials(env, accountId, "credential_revoked");
-    await revokeUnlinkedDbaAuthority(env, accountId, previous.dba_account);
+    await revokeUnlinkedDbaAuthority(env, accountId, previous.dba_account, actor);
   }
   await accountStub(env, accountId).payerChanged();
   await dropLinkCache(env, dbaAccount);
@@ -312,7 +317,7 @@ export function registerDbaLinkTerminalRoutes(app: Hono<Vars>, principal: Princi
     await dropLinkCache(c.env, row.dba_account);
     await deleteDeviceEndpoints(c.env, accountId, null, "devicebasedauth.org account unlinked");
     await dropAccountVoiceCredentials(c.env, accountId, "credential_revoked");
-    await revokeUnlinkedDbaAuthority(c.env, accountId, row.dba_account);
+    await revokeUnlinkedDbaAuthority(c.env, accountId, row.dba_account, actorOf(p));
     await audit(c.env, accountId, actorOf(p), "dba.unlink", { dba_account: row.dba_account });
     return c.json({ linked: false });
   });

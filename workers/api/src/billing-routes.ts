@@ -2,7 +2,8 @@
 import { accountQueries, audit, invalidateAccount, syncAccountPaused } from "./accounts.ts";
 import { deviceQueries } from "./device-queries.ts";
 import { tokenQueries } from "./token-queries.ts";
-import { invalidateToken, requireAdmin } from "./auth.ts";
+import { tokensRevoked } from "./token-revoke.ts";
+import { requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
 import { getSignInProvider } from "./signin-provider.ts";
@@ -53,7 +54,7 @@ export function registerBillingRoutes(app: App) {
       tokenQueries.revokeForAccount(c.env.DB).bind(now, acct.id),
       deviceQueries.revokeForAccount(c.env.DB).bind(now, acct.id),
     ]);
-    for (const r of tokRows) await invalidateToken(c.env, r.id);
+    await tokensRevoked(c.env, acct.id, tokRows.map((r) => r.id));
     await accountStub(c.env, acct.id).setControls({ paused: true, dailyCapMicros: acct.daily_cap_micros, monthlyCapMicros: acct.monthly_cap_micros });
     await syncAccountPaused(c.env, acct.id, true);
     await invalidateAccount(c.env, acct.id);

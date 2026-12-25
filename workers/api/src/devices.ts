@@ -103,8 +103,7 @@ export async function authenticateDevice(req: Request, env: Env, nowSec = Math.f
     let revoked: boolean;
     try { revoked = await attachedCredentialRevoked(env, row.dba_status_uri, row.dba_status_idx); } catch { throw new ApiError("provider_unavailable", "devicebasedauth.org status list is unavailable; try again shortly"); }
     if (revoked) {
-      await deviceQueries.revokeById(env.DB).bind(Date.now(), id).run();
-      await audit(env, row.account_id, `device:${id}`, "device.revoke", { id, via: "devicebasedauth.org" });
+      await revokeDevice(env, row.account_id, id, `device:${id}`, "devicebasedauth.org");
       throw new ApiError("unauthorized", "device credential was revoked at devicebasedauth.org");
     }
   }
@@ -160,6 +159,29 @@ function publicDevice(d: Record<string, unknown>) {
   };
 }
 
+/**
+ * Ends a device's authority here at once (PRINCIPLES.md §10.2): itself, the signing keys it
+ * attached, their open streams and their push endpoints. False when there was nothing to revoke.
+ */
+async function revokeDevice(env: Env, accountId: string, id: string, actor: string, via?: string): Promise<boolean> {
+  const { results } = await deviceQueries.revokeReturning(env.DB).bind(Date.now(), accountId, id).all<{ id: string }>();
+  for (const r of results) {
+    await closeDeviceStreams(env, accountId, r.id, "device revoked");
+    await deleteDeviceEndpoints(env, accountId, r.id, "device revoked");
+    await audit(env, accountId, actor, "device.revoke", { id: r.id, ...(via ? { via } : {}) });
+  }
+  return results.length > 0;
+}
+
+/** devicebasedauth.org says these credentials are revoked: so is each device whose current one is among them. */
+export async function revokeDevicesByCredential(env: Env, credentials: ReadonlyArray<{ status?: { uri?: string; idx?: number } }>): Promise<void> {
+  for (const { status } of credentials) {
+    if (typeof status?.uri !== "string" || typeof status.idx !== "number") continue;
+    const { results } = await deviceQueries.activeByStatus(env.DB).bind(status.uri, status.idx).all<{ id: string; account_id: string }>();
+    for (const d of results) await revokeDevice(env, d.account_id, d.id, `device:${d.id}`, "devicebasedauth.org");
+  }
+}
+
 /** Close active streams when a device loses its local authority. */
 export async function closeDeviceStreams(env: Env, accountId: string, deviceId: string, reason: string) {
   const { results } = await topicQueries.namesByOwner(env.DB).bind(accountId).all<{ name: string }>();
@@ -192,8 +214,8 @@ export function registerDeviceRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     }
     if (body.paused !== undefined) {
       if (typeof body.paused !== "boolean") throw new ApiError("bad_request", "paused must be a boolean");
-      await deviceQueries.updatePaused(c.env.DB).bind(body.paused ? 1 : 0, id).run();
-      if (body.paused) await closeDeviceStreams(c.env, accountId, id, "device paused");
+      const { results } = await deviceQueries.setPausedReturning(c.env.DB).bind(body.paused ? 1 : 0, accountId, id).all<{ id: string }>();
+      if (body.paused) for (const d of results) await closeDeviceStreams(c.env, accountId, d.id, "device paused");
     }
     if (body.allow_transports !== undefined) {
       const list = validateTransports(body.allow_transports);
@@ -237,12 +259,7 @@ export function registerDeviceRoutes(app: Hono<Vars>, principal: PrincipalFn) {
   app.delete("/v1/devices/:id", async (c) => {
     const p = await principal(c);
     const accountId = requireAdmin(p);
-    const id = c.req.param("id");
-    const r = await deviceQueries.revokeOwnedById(c.env.DB).bind(Date.now(), id, accountId).run();
-    if (!r.meta.changes) throw new ApiError("not_found");
-    await closeDeviceStreams(c.env, accountId, id, "device revoked");
-    await deleteDeviceEndpoints(c.env, accountId, id, "device revoked");
-    await audit(c.env, accountId, actorOf(p), "device.revoke", { id });
+    if (!(await revokeDevice(c.env, accountId, c.req.param("id"), actorOf(p)))) throw new ApiError("not_found");
     return c.json({ revoked: true });
   });
 }

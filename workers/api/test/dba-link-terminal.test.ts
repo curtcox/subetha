@@ -11,18 +11,11 @@ import { app } from "../src/app.ts";
 import { sha256Base64url } from "../src/dba-online.ts";
 import { devFund, payerOf } from "../src/tally.ts";
 import type { Env } from "../src/types.ts";
-import { signJws } from "../src/vendor/devicebasedauth/jose.js";
-import { DBA_ISSUER, dbaDevice, dbaSigner, linkDba, type DbaDevice } from "./dba.ts";
+import { DBA_ISSUER, dbaDevice, linkDba, serveIdToken, serveOidc, type DbaDevice } from "./dba.ts";
 import { auth, BASE, bootstrap } from "./helpers.ts";
 
 const E = env as unknown as Env;
 const realFetch = globalThis.fetch;
-const discovery = {
-  issuer: DBA_ISSUER,
-  authorization_endpoint: `${DBA_ISSUER}/oauth/authorize`,
-  token_endpoint: `${DBA_ISSUER}/oauth/token`,
-  jwks_uri: `${DBA_ISSUER}/.well-known/jwks.json`,
-};
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -34,11 +27,6 @@ async function deviceReq(device: DbaDevice, path: string, init: RequestInit = {}
   const url = `${BASE}${path}`;
   const headers = { ...(init.headers as Record<string, string> | undefined), ...(await device.headers(init.method ?? "GET", url)) };
   return app.request(url, { ...init, headers }, { ...E, ...extraEnv } as Env);
-}
-
-async function idToken(nonce: string, acct: string) {
-  const now = Math.floor(Date.now() / 1000);
-  return signJws({ typ: "JWT", kid: "dba-test" }, { iss: DBA_ISSUER, sub: acct, acct, aud: "subetha.us", nonce, iat: now, exp: now + 300 }, (await dbaSigner()).key);
 }
 
 interface AuthorizeCall {
@@ -63,7 +51,7 @@ describe("terminal and device DBA account linking (^dba-link-terminal)", () => {
   it("Flow 1: links an existing account via terminal OIDC polling without opening the console", async () => {
     const a = await bootstrap("termlink1", 1);
     const other = await bootstrap("termlink2", 1);
-    await E.CACHE.put(`dba-fixture:${DBA_ISSUER}/.well-known/openid-configuration`, JSON.stringify(discovery));
+    await serveOidc();
 
     const startRes = await req("/v1/dba/link/start", {
       method: "POST",
@@ -101,7 +89,7 @@ describe("terminal and device DBA account linking (^dba-link-terminal)", () => {
 
     // Seed the OIDC token response matching the stored nonce, then poll again to finish.
     const saved = await E.DB.prepare("SELECT nonce FROM dba_link_states WHERE state = ?").bind(started.state).first<{ nonce: string }>();
-    await E.CACHE.put(`dba-fixture:${DBA_ISSUER}/oauth/token`, JSON.stringify({ id_token: await idToken(saved!.nonce, "acct_term_oidc_1") }));
+    await serveIdToken(saved!.nonce, "acct_term_oidc_1");
 
     const finished = await req("/v1/dba/link/finish", {
       method: "POST",

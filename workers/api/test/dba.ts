@@ -4,7 +4,7 @@
 import { env, SELF } from "cloudflare:test";
 import { enrollmentProof, type DeviceKey } from "@subetha/sdk";
 import { issuerSigner, signConnectorToken, signCredential, signStatusList, type IssuerSigner } from "../src/vendor/devicebasedauth/issuer.js";
-import { exportPublicJwk, generateKeyPair, jwkThumbprint } from "../src/vendor/devicebasedauth/jose.js";
+import { exportPublicJwk, generateKeyPair, jwkThumbprint, signJws } from "../src/vendor/devicebasedauth/jose.js";
 import { createProof } from "../src/vendor/devicebasedauth/credential.js";
 import { BASE } from "./helpers.ts";
 
@@ -99,4 +99,32 @@ export async function enrollDevice(accountId: string, key: DeviceKey, extra: { n
   const dbaAccount = row?.dba_account ?? (await linkDba(accountId));
   const device = await dbaDevice(dbaAccount);
   return dbaFetch(device, "/v1/devices/dba", { method: "POST", body: JSON.stringify({ ...(await enrollmentProof(key)), ...extra }) });
+}
+
+/** Serves DBA's OpenID Connect discovery document; call before starting a sign-in or link. */
+export const serveOidc = () => e.CACHE.put(`dba-fixture:${DBA_ISSUER}/.well-known/openid-configuration`, JSON.stringify({
+  issuer: DBA_ISSUER, authorization_endpoint: `${DBA_ISSUER}/oauth/authorize`, token_endpoint: `${DBA_ISSUER}/oauth/token`, jwks_uri: `${DBA_ISSUER}/.well-known/jwks.json`,
+}));
+
+/** Serves the ID token DBA gives for the code of that attempt. */
+export async function serveIdToken(nonce: string, acct: string, aud = "subetha.us"): Promise<void> {
+  const now = Math.floor(Date.now() / 1000);
+  const id_token = await signJws({ typ: "JWT", kid: "dba-test" }, { iss: DBA_ISSUER, sub: acct, acct, aud, nonce, iat: now, exp: now + 300 }, (await dbaSigner()).key);
+  await e.CACHE.put(`dba-fixture:${DBA_ISSUER}/oauth/token`, JSON.stringify({ id_token }));
+}
+
+export async function startSignin(): Promise<{ url: URL; state: string; nonce: string }> {
+  await serveOidc();
+  const r = await SELF.fetch(`${BASE}/v1/dba/signin/start`, { method: "POST" });
+  if (r.status !== 200) throw new Error(`sign-in did not start: ${r.status}`);
+  const url = new URL(((await r.json()) as { url: string }).url), state = url.searchParams.get("state")!;
+  const saved = await e.DB.prepare("SELECT nonce FROM dba_signin_states WHERE state = ?").bind(state).first<{ nonce: string }>();
+  return { url, state, nonce: saved!.nonce };
+}
+
+/** Signs in to the console with DBA, from a browser with that User-Agent. */
+export async function signIn(acct: string, opts: { aud?: string; userAgent?: string } = {}): Promise<Response> {
+  const s = await startSignin();
+  await serveIdToken(s.nonce, acct, opts.aud);
+  return SELF.fetch(`${BASE}/v1/dba/signin/finish`, { method: "POST", headers: opts.userAgent ? { "user-agent": opts.userAgent } : {}, body: JSON.stringify({ code: "c0de", state: s.state }) });
 }

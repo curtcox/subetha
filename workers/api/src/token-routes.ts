@@ -8,14 +8,13 @@
 //   returning the secret sealed to the caller's P-256 public key (`seal_to`, compact JWE);
 // - revoke non-admin tokens within its grant without gate approval (`DELETE /v1/tokens/:id`, offline).
 import { audit } from "./accounts.ts";
-import { actorOf, invalidateToken, isPublishableScope, newTokenSecret, requireAdmin, scopeAllows, validateScopes, validateTransports } from "./auth.ts";
+import { actorOf, isPublishableScope, newTokenSecret, requireAdmin, scopeAllows, validateScopes, validateTransports } from "./auth.ts";
 import { authorizeDbaOnline, parseRawJson, sha256Base64url } from "./dba-online.ts";
 import { parseCidr } from "./ip.ts";
-import { topicStub } from "./durable/topic.ts";
 import { dbaDevicePrincipal, type DbaDevicePrincipal } from "./notify.ts";
 import { checkSealingKey, sealTo, type SealingPublicJwk } from "@subetha/sdk/protocol";
-import { topicQueries } from "./topic-queries.ts";
 import { tokenQueries } from "./token-queries.ts";
+import { revokeToken } from "./token-revoke.ts";
 import { ApiError } from "./errors.ts";
 import { principal, type App } from "./http.ts";
 import { resolveMeScopes } from "./me-topic.ts";
@@ -182,12 +181,7 @@ export function registerTokenRoutes(app: App) {
       if (!checked.ok) throw new ApiError("forbidden", checked.reason, { required_scope: "subetha:tokens:write" });
     }
     const id = device ? device.accountId : requireAdmin(p);
-    const r = await tokenQueries.revokeOwnedById(c.env.DB).bind(Date.now(), tokenId, id).run();
-    if (!r.meta.changes) throw new ApiError("not_found");
-    await invalidateToken(c.env, tokenId);
-    // Promptly close any live WebSocket/SSE streams opened with this token (PRINCIPLES.md §10.2).
-    const topics = await topicQueries.namesByOwner(c.env.DB).bind(id).all<{ name: string }>();
-    for (const t of topics.results) await topicStub(c.env, t.name).closeToken(tokenId, 4403, "token revoked");
+    if (!(await revokeToken(c.env, id, tokenId))) throw new ApiError("not_found");
     await audit(c.env, id, actorOf(p), "token.revoke", { id: tokenId });
     return c.json({ revoked: true });
   });

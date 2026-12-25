@@ -266,3 +266,32 @@ test("the console says which account it is on, and what linking another deviceba
   await signInWithDba(phone);
   await expect(phone.locator("#who")).toHaveText(`@${mine.handle}`);
 });
+
+test("a lost phone's sign-in is picked out and ended from another device", async ({ browser, request }) => {
+  const dba = `acct_${unique("lost")}`, handle = unique("lost");
+  const laptop = await device(browser, request, { dba });
+  await signInWithDba(laptop);
+  await createNewAccount(laptop);
+  await pickHandle(laptop, handle);
+  const phone = await device(browser, request, { dba }, PHONE);
+  await signInWithDba(phone);
+  await expect(phone.locator("#who")).toHaveText(`@${handle}`);
+
+  await laptop.locator('#tabs button[data-tab="tokens"]').click();
+  // In the iphone project the laptop is one too, so its own row is marked.
+  await expect(laptop.locator("#tokenRows tr", { hasText: "(this browser)" })).toHaveCount(1);
+  const lost = laptop.locator("#tokenRows tr", { hasText: "Console sign-in: Safari on iPhone", hasNotText: "(this browser)" });
+  await expect(lost).toHaveCount(1);
+  await lost.locator("button").click();
+  await expect(lost).toContainText("revoked");
+
+  await phone.reload();
+  await expect(phone.locator("#signin")).toBeVisible();
+  await expect(phone.locator("#app")).toBeHidden();
+  await laptop.reload();
+  await expect(laptop.locator("#who")).toHaveText(`@${handle}`);
+  // The phone that replaces it signs in to the same account.
+  const replacement = await device(browser, request, { dba }, PHONE);
+  await signInWithDba(replacement);
+  await expect(replacement.locator("#who")).toHaveText(`@${handle}`);
+});
