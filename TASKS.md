@@ -160,7 +160,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [x] Show a code for a new device in the console ^console-add-device needs:ts,tests who:claude after:signin-simplify done:2026-12-22
     Devices → Add a phone or computer, on the device that is already signed in, using the same pairing.
     Devices → Add a phone or computer opens the code at devicebasedauth.org/pair.html, or says to link that account first. (2026-12-22)
-  - [ ] Let one account have both Google and GitHub sign-ins ^several-signins needs:ts,tests who:claude after:md-google,md-github
+  - [/] Let one account have both Google and GitHub sign-ins ^several-signins needs:ts,tests who:claude after:md-google,md-github
     An account holds one clerk_id, so a second sign-in with another email address is refused (clerk-link.ts). Tests: add, list and remove each; the last way in cannot be removed; two devices, one with each, reach the same account.
   - [x] Test adding every kind of device to an existing account ^md-add-devices needs:ts,tests who:claude after:md-dba done:2026-12-24
     Browser, second computer, command line, MCP client and a signing key, all on one account that already has topics. Each keeps its own grants and caps; @me/ is the same handle for all; each is listed under Devices with a name that tells it apart; adding one changes nothing for the others. The account's device limit and rent are checked.
