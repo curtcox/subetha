@@ -31,17 +31,18 @@ export async function onLive(key: string, env: Envelope) {
   let r = room.value;
   const c = env.chat;
   if (!r || roomKey(r.ws, r.room) !== key || !c || !env.id) return;
-  let e2ee = false;
+  let how: Pick<Shown, "e2ee" | "undecryptable"> = {};
   if (env.enc !== undefined && (c.kind === "post" || c.kind === "reply")) {
     // Encrypted: open it with this device's keys (a key made since needs fetching first).
     const e = await e2eeFor(r.ws);
     let open = await e.decryptEnvelope(env);
     if (!open) { await e.refresh(r.room).catch(() => {}); open = await e.decryptEnvelope(env); }
-    if (open) { env = open; e2ee = true; }
+    if (open) env = open;
+    how = open ? { e2ee: true } : { undecryptable: true };
     r = room.value;
     if (!r || roomKey(r.ws, r.room) !== key) return;
   }
-  const viewOf = (x: Envelope): Shown => (e2ee ? { ...view(x), e2ee: true } : view(x));
+  const viewOf = (x: Envelope): Shown => ({ ...view(x), ...how });
   switch (c.kind) {
     case "post":
     case "system":

@@ -55,8 +55,9 @@ decrypted on the readers' devices. The relay stores and delivers only ciphertext
 - **Encrypted to whom.** Each message is encrypted with the channel's room key. The room key
   itself is sealed separately to each device of each channel member: each browser, CLI or app that
   registered with the workspace. A member's own client does the sealing; the relay never holds the
-  key in a form it can open. A device that wasn't given the key yet shows *Waiting for a member to
-  share this room's key*; it arrives when another member has the channel open.
+  key in a form it can open. A device that wasn't given the key yet shows *Waiting for this
+  room's key*; it arrives when a device that has it, your own or another member's, has the channel
+  open.
 - **Encrypted:** the message text, title, attachments and actions.
 - **Not encrypted (metadata):** who posted, when, which thread, who reacted with which emoji, who
   is mentioned, and who the members are. The relay needs these to deliver messages, count unreads

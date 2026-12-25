@@ -48,13 +48,9 @@ function consequences(from: Plan, to: Plan, ws: string): { text: string; section
 }
 
 /** Key verification (safety numbers) and hash-chained key transparency log for encrypted rooms. */
-function KeyVerificationSection({ verification, busy, verifiedSet, onToggle, onReload }: {
-  verification: S.RoomVerification | null;
-  busy: boolean;
-  verifiedSet: ReadonlySet<string>;
-  onToggle: (deviceId: string, verified: boolean) => void;
-  onReload: () => void;
-}) {
+function KeyVerificationSection({ me }: { me: string }) {
+  const verification = S.roomVerification.value, busy = S.roomVerificationBusy.value, verifiedSet = S.verifiedDevices.value;
+  const onReload = () => void S.loadRoomVerification();
   if (busy && !verification) return <p class="muted small" role="status">Checking room keys and transparency log…</p>;
   if (!verification) return <p class="muted small"><button type="button" class="secondary small" onClick={onReload}>Check room keys and safety numbers</button></p>;
   const { roomSafetyNumber, members, log } = verification;
@@ -93,9 +89,14 @@ function KeyVerificationSection({ verification, busy, verifiedSet, onToggle, onR
                         <div class="small">Safety number: <code>{d.safetyNumber}</code></div>
                         {!d.self && (
                           <div class="check-row">
-                            <input type="checkbox" id={id} checked={isVerified} onChange={(e) => onToggle(d.device, e.currentTarget.checked)} />
+                            <input type="checkbox" id={id} checked={isVerified} onChange={(e) => S.toggleVerifiedDevice(d.device, e.currentTarget.checked)} />
                             <label for={id}>Mark @{m.handle}'s device ({d.hex}) as verified</label>
                           </div>
+                        )}
+                        {!d.self && m.handle === me && (
+                          <button type="button" class="secondary small" data-remove-device={d.device} disabled={busy} onClick={() => {
+                            if (confirm(`Remove your device "${d.name || "Unnamed device"}" (${d.hex})? It can't read what is posted in this workspace's encrypted rooms from now on. If you lost it, revoke its sign-in in the console first (Tokens), or it adds itself again.`)) void S.removeOwnDevice(d.device);
+                          }}>Remove this device of yours</button>
                         )}
                       </li>
                     );
@@ -156,13 +157,7 @@ export function ChannelSettingsPanel() {
         </header>
         <div class="panel-body">
           <p class="small">This direct message is end-to-end encrypted: only members' devices can read its messages and files. <DocLink section="encrypted-direct-messages">How encrypted DMs work</DocLink></p>
-          <KeyVerificationSection
-            verification={S.roomVerification.value}
-            busy={S.roomVerificationBusy.value}
-            verifiedSet={S.verifiedDevices.value}
-            onToggle={S.toggleVerifiedDevice}
-            onReload={() => void S.loadRoomVerification()}
-          />
+          <KeyVerificationSection me={w.you.handle} />
         </div>
       </div>
     );
@@ -203,13 +198,7 @@ export function ChannelSettingsPanel() {
         <p class="small"><DocLink section="at-a-glance" id="privacyDocsLink">Compare public, private and encrypted channels: visible to whom, encrypted to whom</DocLink></p>
 
         {channel.encrypted && (
-          <KeyVerificationSection
-            verification={S.roomVerification.value}
-            busy={S.roomVerificationBusy.value}
-            verifiedSet={S.verifiedDevices.value}
-            onToggle={S.toggleVerifiedDevice}
-            onReload={() => void S.loadRoomVerification()}
-          />
+          <KeyVerificationSection me={w.you.handle} />
         )}
 
         <h3>Change</h3>

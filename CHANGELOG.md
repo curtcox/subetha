@@ -4,6 +4,7 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **Removing a chat device keeps it out of what comes next** ([docs](docs/chat.md#encrypted-channels-and-dms)). Taking your own device out of a workspace deleted its copies of the room keys, but the rooms went on using keys it already had. They now change keys, as they did for a bridge, and a removed device can't be the one that makes the new key. The app can remove one of your other devices (**⚙** in an encrypted channel), and names each after its browser. Tests: relay `chat-e2ee.test.ts`, `keys.test.ts`, e2e `chat-e2ee.spec.ts`.
 - **Losing a device is one step per list** ([docs](docs/getting-started.md#on-another-phone-or-computer)). Revoking or pausing a devicebasedauth.org device now also stops the signing key it attached, which went on working. Revoking it at devicebasedauth.org closes the streams it has open as soon as the relay is told, not only its next request. Tests: relay `many-devices.test.ts`.
 - **A console sign-in ends when you sign out,** at the relay and not only in the browser, and when the devicebasedauth.org account that opened it is unlinked or replaced (but for the one that does it). Each is listed under Tokens by its browser ("Console sign-in: Safari on iPhone"), as are enrolled browsers and push endpoints. A pasted API token keeps working after signing out.
   - **API change:** `POST /v1/dba/signin/end` ends the session it is called with. Tests: relay `many-devices.test.ts`, e2e `shared-browser.spec.ts`, `multi-device.spec.ts`.

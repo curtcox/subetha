@@ -249,10 +249,12 @@ export class ChatEncryption {
    * since the newest was made (when a member's device holds no key at all, the room has never had
    * one it can read, so a new one is made too); and seals the keys it holds to members' devices
    * that lack them. Returns the current key, or null when the room has a key this device wasn't
-   * given yet (another member's client shares it when it next gets ready).
+   * given yet (another device of a member shares it when it next gets ready), or this device was
+   * removed: it must not make or share the key that leaves it out.
    */
   async ready(room: ChatRoom): Promise<RoomKey | null> {
     let dir = await this.refresh(room);
+    if (!dir.members.some((m) => m.devices.some((d) => d.device === this.device.deviceId))) return null;
     const mine = this.keys.get(dir.topic) ?? [];
     const anyKey = dir.members.some((m) => m.devices.some((d) => d.kids.length > 0));
     const stale = mine.length > 0 && dir.rotate_after !== null && mine[0]!.created_at < dir.rotate_after;

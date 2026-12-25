@@ -1,7 +1,7 @@
 // Actions for end-to-end encrypted rooms (spec/chat.md §5): this browser's chat device, room keys
 // and safety numbers.
 import { signal } from "@preact/signals";
-import { base64urlDecode, base64urlEncode, deviceKeyFromSeed, generateDeviceKey, type DeviceKey } from "@subetha/sdk";
+import { base64urlDecode, base64urlEncode, browserName, deviceKeyFromSeed, generateDeviceKey, type DeviceKey } from "@subetha/sdk";
 import { ChatEncryption, deviceFingerprint, roomFingerprint, verifyKeyLog, type KeyLogEntry, type ChatMessage, type ChatRoom } from "@subetha/sdk/chat";
 import { roomKey } from "../route.ts";
 import { noteEncrypted } from "./privacy.ts";
@@ -109,6 +109,17 @@ export async function loadRoomVerification() {
   }
 }
 
+/** Removes another of your own devices, such as a lost one: this one then makes keys that leave it out. */
+export async function removeOwnDevice(id: string) {
+  const r = room.value;
+  if (!r) return;
+  try {
+    await api().removeDevice(r.ws, id);
+    await prepareKeys(r.ws, r.room);
+  } catch (err) { fail(err); }
+  await loadRoomVerification();
+}
+
 let device: Promise<DeviceKey> | null = null;
 export const crypts = new Map<string, Promise<ChatEncryption>>();
 export let keyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -129,7 +140,7 @@ export function e2eeFor(ws: string): Promise<ChatEncryption> {
   if (!p) {
     p = (async () => {
       const e = new ChatEncryption(api(), ws, await chatDevice());
-      await e.register(`Browser (${navigator.platform || "web"})`);
+      await e.register(browserName(navigator.userAgent) ?? "Browser");
       return e;
     })();
     p.catch(() => crypts.delete(ws));

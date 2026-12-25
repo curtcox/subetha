@@ -101,7 +101,7 @@ export function RoomPane() {
           {S.encryptionTurnedOff.value ? (
             <EncryptionOffNotice off={S.encryptionTurnedOff.value} />
           ) : encrypted && keyState === "waiting" ? (
-            <p class="key-waiting muted" id="keyWaiting" role="status">Waiting for a member to share this room's key with this browser. It arrives when one of them has the room open. <DocLink section="end-to-end-encrypted-channels">Why?</DocLink></p>
+            <p class="key-waiting muted" id="keyWaiting" role="status">Waiting for this room's key. It comes from a device that has it, another of yours or another member's, when the room is open there. <DocLink section="end-to-end-encrypted-channels">Why?</DocLink></p>
           ) : (
             <Composer
               key={routePath({ view: "room", ws: r.ws, room: r.room })}

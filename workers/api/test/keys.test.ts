@@ -58,6 +58,28 @@ describe("wrapped topic keys", () => {
     expect((await owner.listWrappedKeys()).keys.map((k) => k.kid)).toEqual(["k2"]);
   });
 
+  it("a second device reads what came before once it is given the key, and gets no key after it is revoked", async () => {
+    const a = await bootstrap("keysecond", 1), topic = "@keysecond/vault";
+    expect((await SELF.fetch(`${BASE}/v1/topics/${topic}`, { method: "PUT", headers: auth(a.token), body: "{}" })).status).toBe(201);
+    const laptop = await enroll(a.account_id, 45), phone = await enroll(a.account_id, 46);
+    const owner = new SubEtha({ baseUrl: BASE, fetch: f, token: a.token }), key = crypto.getRandomValues(new Uint8Array(32));
+    const open = (d: DeviceKey) => new SubEtha({ baseUrl: BASE, fetch: f, deviceKey: d, signRequests: true });
+    await owner.shareTopicKey(topic, "k1", key, [laptop.deviceId]);
+    await new SubEtha({ baseUrl: BASE, fetch: f, token: a.token, topicKeys: { [topic]: { kid: "k1", key } } }).publish(topic, "before the phone");
+
+    const client = open(phone);
+    expect(await client.loadTopicKeys()).toEqual({});
+    expect((await client.poll(topic))[0]!.enc).toBeDefined();
+    await owner.shareTopicKey(topic, "k1", key, [phone.deviceId]);
+    await client.loadTopicKeys();
+    expect((await client.poll(topic)).map((m) => m.message)).toEqual(["before the phone"]);
+
+    expect((await SELF.fetch(`${BASE}/v1/devices/${phone.deviceId}`, { method: "DELETE", headers: auth(a.token) })).status).toBe(200);
+    await expect(open(phone).loadTopicKeys()).rejects.toMatchObject({ code: "unauthorized" });
+    await expect(client.poll(topic)).rejects.toMatchObject({ code: "unauthorized" });
+    expect(Object.keys(await open(laptop).loadTopicKeys())).toEqual([topic]);
+  });
+
   it("charges the caller and rejects keys for topics it doesn't own or malformed ones", async () => {
     const a = await bootstrap("keyguard", 1);
     const b = await bootstrap("keyother", 1);

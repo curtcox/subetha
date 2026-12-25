@@ -137,6 +137,38 @@ describe("encrypted rooms", () => {
     expect(all.find((m) => m.message === "after bob")?.enc).toBeUndefined();
   });
 
+  it("one person's second device gets the history from the first, and loses what comes after it is removed", async () => {
+    const { owner } = await workspace("e2e5");
+    const alice = chatFor(owner.token), room = { channel: "diary" } as const;
+    await alice.createChannel("e2e5", { name: "diary", encrypted: true });
+    const laptop = new ChatEncryption(alice, "e2e5", await generateDeviceKey()), phone = new ChatEncryption(alice, "e2e5", await generateDeviceKey());
+    const read = async (e: ChatEncryption) => (await e.decrypt(room, (await alice.history("e2e5", room)).messages)).map((m) => (m.undecryptable ? null : m.message));
+    await laptop.register("Chrome on Mac");
+    await laptop.ready(room);
+    await laptop.post(room, "before the phone");
+
+    // The same account, and still no key: the phone waits for a device that has it.
+    await phone.register("Safari on iPhone");
+    expect(await phone.ready(room)).toBeNull();
+    expect(await read(phone)).toEqual([null]);
+    await laptop.ready(room);
+    const shared = await phone.ready(room);
+    expect(shared).not.toBeNull();
+    await phone.post(room, "from the phone");
+    expect(await read(phone)).toEqual(["before the phone", "from the phone"]);
+    expect(await read(laptop)).toEqual(["before the phone", "from the phone"]);
+
+    // Lost: even while it is still signed in, it can't be the one that makes or shares the next key.
+    await alice.removeDevice("e2e5", phone.device.deviceId);
+    expect(await phone.ready(room)).toBeNull();
+    const next = await laptop.ready(room);
+    expect(next!.kid).not.toBe(shared!.kid);
+    await laptop.post(room, "after the phone");
+    expect(await phone.ready(room)).toBeNull();
+    expect(await read(phone)).toEqual(["before the phone", "from the phone", null]);
+    expect(await read(laptop)).toEqual(["before the phone", "from the phone", "after the phone"]);
+  });
+
   it("an encrypted DM is a separate room with the same people", async () => {
     const { owner, bob } = await workspace("e2e3");
     const alice = chatFor(owner.token), bobChat = chatFor(bob.token);

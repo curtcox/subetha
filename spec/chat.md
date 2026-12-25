@@ -433,9 +433,9 @@ keeper:
 4. **Who makes a key.** The first member to get the room ready makes the first key. A member's
    client that holds the current key seals it (and older ones it holds) to devices that lack them,
    so newcomers and new devices get it from whoever opens the room next.
-5. **Rotation.** When someone leaves (or is removed from the workspace), the relay drops the copies
-   sealed to their devices and sets `rotate_after`; the next client to get ready makes a new key
-   for the members that remain. Older messages stay readable with older keys. A room keeps its
+5. **Rotation.** When someone leaves (or is removed from the workspace), or a member removes a device
+   that held a key, the relay drops the copies sealed to those devices and sets `rotate_after`; the next client to get ready makes a new key
+   for the devices that remain. A device no longer in the directory must not make or share one. Older messages stay readable with older keys. A room keeps its
    newest 50 key ids.
 
 ### 5.2 Bridges

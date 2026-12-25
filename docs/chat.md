@@ -372,8 +372,12 @@ threads, unread counts and notifications still work.
   (`GET`/`PUT …/channels/{c}/keys`). When someone joins, or adds a device, the next member client
   to open the room seals the keys to them, so new members read the history from before they
   joined. Until then the app says *this device wasn't given its key* and checks again every few
-  seconds. When someone leaves, their copies are deleted and the next client to post makes a new
-  key that leaves them out (older messages stay readable to everyone still there).
+  seconds; your own other device can share it as well as another member's. When someone leaves, or
+  removes a device, those copies are deleted and the next client to post makes a new key that
+  leaves them out (older messages stay readable to everyone still there).
+- **A lost device.** Revoke its sign-in first (console, **Tokens**), or it adds itself again. Then
+  remove it: **⚙** in an encrypted channel, *Member devices*, or `subetha chat device remove acme
+  ID`. It keeps what it had already read, and can't read anything posted afterwards.
 - **What's off.** Whatever would make the relay read messages: search, link previews, feeds,
   webhooks, slash commands (built-in and registered) and AI transforms; the app also turns off
   attaching files, which the relay would store unencrypted. Posting

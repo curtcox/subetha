@@ -29,16 +29,29 @@ export async function listChatDevices(wdo: WorkspaceDO, actor: string): Promise<
   });
 }
 
-/** Removes a device and every key sealed to it. */
+/**
+ * Takes a device out of the key directory: its sealed keys go, and every encrypted room it held a
+ * key for rotates (the next member client to get ready makes a new key that leaves it out), because
+ * it saw those rooms' keys. Older messages stay readable to members.
+ */
+async function dropDevice(wdo: WorkspaceDO, account: string, device: string, action: "device.remove" | "bridge.remove"): Promise<string[]> {
+  const rooms = wdo.sql.exec<{ room: string }>("SELECT DISTINCT room FROM room_keys WHERE account = ? AND device = ?", account, device).toArray().map((r) => r.room);
+  const now = Date.now();
+  wdo.storage.transactionSync(() => {
+    wdo.sql.exec("DELETE FROM chat_devices WHERE account = ? AND device = ?", account, device);
+    wdo.sql.exec("DELETE FROM room_keys WHERE account = ? AND device = ?", account, device);
+    for (const room of rooms) wdo.sql.exec("UPDATE rooms SET key_reset_at = ? WHERE room = ? AND encrypted = 1", now, room);
+  });
+  await appendKeyLog(wdo.sql, { action, actor: account, account, device, detail: rooms.length ? `rotated:${rooms.join(",")}` : null, time: now });
+  return rooms;
+}
+
+/** Removes one of the caller's devices, such as a lost one. */
 export async function removeChatDevice(wdo: WorkspaceDO, actor: string, device: string): Promise<RpcResult<{ removed: true }>> {
   return asResult(async () => {
     wdo.requireMember(actor);
     if (!wdo.sql.exec("SELECT 1 FROM chat_devices WHERE account = ? AND device = ?", actor, device).toArray().length) throw rpcError("not_found", "no such device");
-    wdo.storage.transactionSync(() => {
-      wdo.sql.exec("DELETE FROM chat_devices WHERE account = ? AND device = ?", actor, device);
-      wdo.sql.exec("DELETE FROM room_keys WHERE account = ? AND device = ?", actor, device);
-    });
-    await appendKeyLog(wdo.sql, { action: "device.remove", actor, account: actor, device });
+    await dropDevice(wdo, actor, device, "device.remove");
     return { removed: true as const };
   });
 }
@@ -61,23 +74,10 @@ export async function addBridgeDevice(wdo: WorkspaceDO, actor: string, device: s
   });
 }
 
-/**
- * Takes a revoked bridge's device out of the key directory: its sealed keys go, and every
- * encrypted room it held a key for rotates (the next member client to get ready makes a new key
- * that leaves it out), because it saw those rooms' keys. Older messages stay readable to members.
- * Works whether or not the member is still here (it may have left).
- */
+/** Removes a revoked bridge's device, whether or not the member is still here (it may have left). */
 export async function removeBridgeDevice(wdo: WorkspaceDO, account: string, device: string): Promise<{ rotated: string[] }> {
   if (!wdo.sql.exec("SELECT 1 FROM kv WHERE k = 'info'").toArray().length) return { rotated: [] };
-  const rooms = wdo.sql.exec<{ room: string }>("SELECT DISTINCT room FROM room_keys WHERE account = ? AND device = ?", account, device).toArray().map((r) => r.room);
-  const now = Date.now();
-  wdo.storage.transactionSync(() => {
-    wdo.sql.exec("DELETE FROM chat_devices WHERE account = ? AND device = ?", account, device);
-    wdo.sql.exec("DELETE FROM room_keys WHERE account = ? AND device = ?", account, device);
-    for (const room of rooms) wdo.sql.exec("UPDATE rooms SET key_reset_at = ? WHERE room = ? AND encrypted = 1", now, room);
-  });
-  await appendKeyLog(wdo.sql, { action: "bridge.remove", actor: account, account, device, detail: rooms.length ? `rotated:${rooms.join(",")}` : null, time: now });
-  return { rotated: rooms };
+  return { rotated: await dropDevice(wdo, account, device, "bridge.remove") };
 }
 
 /** Whether a room is end-to-end encrypted (false for no such room). */
