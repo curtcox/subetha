@@ -198,7 +198,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     - [ ] Move the balance ^account-move-balance needs:ts,tests who:claude after:account-move-design
       Through tally's own transfer between users, under its limits (minimum, hold on new deposits). SubEtha moves no money itself. Tests: messages in flight, held amounts, and tally refusing.
       Design: ACCOUNT_MOVE_PLAN.md §5. When only the old account has devicebasedauth.org linked, move the link and transfer nothing. Also test spend-only credit and money added in the last 7 days.
-    - [ ] Move the handle ^account-move-handle needs:ts,tests who:claude after:account-move-design,account-move-topics
+    - [/] Move the handle ^account-move-handle needs:ts,tests who:claude after:account-move-design,account-move-topics
       The account that receives it may already have one. Tests: @me/ on every device of both accounts, stored token scopes, links and bookmarks to old names, and nobody else able to take the handle in between.
       Design: ACCOUNT_MOVE_PLAN.md §4. Names never change; an account can hold several handles, and @me/ keeps its meaning on both. The chat workspace moves with its handle: test encrypted rooms and connected AI clients too.
     - [ ] Bring two accounts together in one guided step ^account-unify needs:ts,tests who:claude after:account-move-topics,account-move-balance,account-move-handle,several-signins
