@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import pytest
-from fakes import FakeLxmf, FakeRelay, dest_hash
+from fakes import FakeLxmf, dest_hash
 
 from subetha import SubEthaError
 from subetha.protocol import is_ulid
-from subetha_reticulum import Bridge, SubscriberStore, TopicMapping, format_for_lxmf
+from subetha.gateway import SubscriberStore
+from subetha.gateway.testing import FakeRelay
+from subetha_reticulum import Bridge, TopicMapping, format_for_lxmf
 
 TOPIC = "@alice/doorbell"
 ALICE = "a" * 32

@@ -16,22 +16,15 @@ if (base) {
   }
 }
 
-const ROOTS = [
-  "workers/api/src",
-  "workers/chat-bridge/src",
-  "sdk/js/src",
-  "sdk/react-native/src",
-  "apps/chat/src",
-  "apps/site/src",
-  "apps/site/public/console",
-  "pricing/src",
-  "editors/chat-lsp/src",
-  "editors/vscode/src",
-  "gateways/apns-relay/src",
-];
+// Everything in the repository but other people's code, what tools write, and (until ^clones-tests) tests
+// and scripts.
+const ignore = [
+  "vendor", "generated", "dist", "build", "target", "ffi", "SubEthaCoreFFI", "cargokit",
+  "scripts", "test", "tests", "Tests", "test-scale", "__tests__",
+].map((dir) => `**/${dir}/**`).concat("**/*.d.ts", "**/frb_generated*");
 
 const result = spawnSync("jscpd", [
-  ...ROOTS, "--format", "typescript,tsx,javascript", "--ignore", "**/vendor/**,**/generated/**,**/*.d.ts",
+  ".", "--format", "typescript,tsx,javascript,python,rust,swift,kotlin,java,dart", "--ignore", ignore.join(","),
   "--min-tokens", "80", "--min-lines", "12", "--fail-on-empty", "--baseline", baseline,
   "--fail-on-new-clones", "--new-only",
 ], { stdio: "inherit" });

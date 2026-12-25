@@ -4,17 +4,15 @@ from __future__ import annotations
 
 import logging
 import re
-import threading
-from collections import OrderedDict
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
 
 from subetha import SubEthaError
+from subetha.gateway import RelayPort, RelaySeen, SubscriberStore
 from subetha.protocol import Deduper, is_ulid, ulid
 
-from .ports import MeshPacket, MeshPort, RelayPort
-from .store import SubscriberStore
+from .ports import MeshPacket, MeshPort
 
 log = logging.getLogger(__name__)
 
@@ -97,11 +95,9 @@ class Bridge:
         self.mappings = {m.topic: m for m in mappings}
         self._by_channel = {m.channel: m for m in mappings}
         self.store = store if store is not None else SubscriberStore()
-        self._relay_seen = Deduper(dedupe_capacity)
-        self._packet_seen: OrderedDict[str, None] = OrderedDict()
-        self._origins: OrderedDict[str, str] = OrderedDict()
-        self._cap = dedupe_capacity
-        self._lock = threading.Lock()
+        self._seen = RelaySeen(dedupe_capacity)
+        self._sent_direct = Deduper(dedupe_capacity)
+        self._packets = Deduper(dedupe_capacity)
         self._started = False
 
     def start(self) -> None:
@@ -136,23 +132,14 @@ class Bridge:
         if not is_valid_destination(dest):
             raise ValueError(f"invalid Meshtastic destination: {destination}")
         mid = message.get("id")
-        if isinstance(mid, str):
-            key = f"direct:{dest}:{mid.upper()}"
-            with self._lock:
-                if key in self._packet_seen:
-                    return
-                self._remember_packet(key)
+        if isinstance(mid, str) and not self._sent_direct.accept({"id": f"{dest}:{mid}"}):
+            return
         text = format_for_meshtastic(message)
         if dest.startswith("channel:"):
             ch = int(dest.split(":", 1)[1])
             self.mesh.send(text, destination="^all", channel=ch)
         else:
             self.mesh.send(text, destination=dest, channel=0)
-
-    def _remember_packet(self, key: str) -> None:
-        self._packet_seen[key] = None
-        while len(self._packet_seen) > self._cap:
-            self._packet_seen.popitem(last=False)
 
     # ---- SubEtha -> Meshtastic ----
 
@@ -163,11 +150,9 @@ class Bridge:
         mid = msg.get("id")
         if isinstance(mid, str):
             self.store.set_cursor(topic, mid)
-        with self._lock:
-            if not self._relay_seen.accept(msg):
-                return
-            origin = self._origins.get(mid.upper()) if isinstance(mid, str) else None
-        from_node = (origin or (str(msg.get(MESHTASTIC_FROM)) if msg.get(MESHTASTIC_FROM) else "")).lower()
+        if not self._seen.accept(msg):
+            return
+        from_node = (self._seen.origin(msg, MESHTASTIC_FROM) or "").lower()
         text = format_for_meshtastic(msg)
         if m.broadcast and not from_node:
             self.mesh.send(text, destination="^all", channel=m.channel)
@@ -183,12 +168,8 @@ class Bridge:
         local = self.mesh.local_node_id()
         if local and sender == local.lower():
             return
-        if pkt.packet_id:
-            pkey = f"{sender}:{pkt.packet_id}"
-            with self._lock:
-                if pkey in self._packet_seen:
-                    return
-                self._remember_packet(pkey)
+        if pkt.packet_id and not self._packets.accept({"id": f"{sender}:{pkt.packet_id}"}):
+            return
 
         m = self._by_channel.get(pkt.channel)
         if m is None:
@@ -208,10 +189,7 @@ class Bridge:
             return
 
         new_id = ulid()
-        with self._lock:
-            self._origins[new_id.upper()] = sender
-            while len(self._origins) > self._cap:
-                self._origins.popitem(last=False)
+        self._seen.remember_origin(new_id, sender)
         try:
             self.relay.publish(m.topic, text, id=new_id, extra={MESHTASTIC_FROM: sender})
         except SubEthaError as e:

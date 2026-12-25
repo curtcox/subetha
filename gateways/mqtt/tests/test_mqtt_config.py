@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from subetha_mqtt import ConfigError, load_config
+from subetha.gateway import ConfigError
+from subetha_mqtt import load_config
 
 
 def test_load_valid_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

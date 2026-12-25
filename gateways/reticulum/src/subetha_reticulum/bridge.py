@@ -3,17 +3,15 @@
 from __future__ import annotations
 
 import logging
-import threading
-from collections import OrderedDict
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
 
 from subetha import SubEthaError
+from subetha.gateway import RelayPort, RelaySeen, SubscriberStore
 from subetha.protocol import Deduper, is_ulid, ulid
 
-from .ports import LxmfMessage, LxmfPort, RelayPort
-from .store import SubscriberStore
+from .ports import LxmfMessage, LxmfPort
 
 log = logging.getLogger(__name__)
 
@@ -82,11 +80,8 @@ class Bridge:
         self.store = store if store is not None else SubscriberStore()
         self._by_dest: dict[str, TopicMapping] = {}
         self._dest_of: dict[str, str] = {}
-        self._relay_seen = Deduper(dedupe_capacity)
+        self._seen = RelaySeen(dedupe_capacity)
         self._lxmf_seen = Deduper(dedupe_capacity)
-        self._origins: OrderedDict[str, str] = OrderedDict()  # message id -> LXMF source
-        self._origins_cap = dedupe_capacity
-        self._lock = threading.Lock()
         self._started = False
 
     # ---- lifecycle ----
@@ -156,15 +151,15 @@ class Bridge:
             return
 
         id_ = ulid()
-        self._remember_origin(id_, source)  # before publishing: the echo can beat the response
+        self._seen.remember_origin(id_, source)  # before publishing: the echo can beat the response
         try:
             self.relay.publish(mapping.topic, text, title=title, id=id_, extra={LXMF_FROM: source})
         except SubEthaError as e:
-            self._forget_origin(id_)
+            self._seen.forget_origin(id_)
             log.warning("publish to %s failed: %s", mapping.topic, e)
             self._reply(mapping, source, f"Publish failed: {e.code}" + (f": {e.message}" if e.message else ""))
         except Exception as e:  # noqa: BLE001 - report any relay failure back to the sender
-            self._forget_origin(id_)
+            self._seen.forget_origin(id_)
             log.exception("publish to %s failed", mapping.topic)
             self._reply(mapping, source, f"Publish failed: {e.__class__.__name__}")
 
@@ -212,22 +207,12 @@ class Bridge:
         except Exception:  # noqa: BLE001
             log.exception("LXMF reply to %s failed", to)
 
-    def _remember_origin(self, id_: str, source: str) -> None:
-        with self._lock:
-            self._origins[id_.upper()] = source
-            while len(self._origins) > self._origins_cap:
-                self._origins.popitem(last=False)
-
-    def _forget_origin(self, id_: str) -> None:
-        with self._lock:
-            self._origins.pop(id_.upper(), None)
-
     # ---- relay -> LXMF ----
 
     def on_relay(self, topic: str, msg: dict[str, Any]) -> None:
         if msg.get("event", "message") != "message":
             return
-        if not self._relay_seen.accept(msg):
+        if not self._seen.accept(msg):
             log.debug("duplicate relay message %s", msg.get("id"))
             return
         id_ = msg.get("id")
@@ -240,12 +225,7 @@ class Bridge:
             self.store.set_cursor(topic, id_)
         if not mapping.deliver:
             return
-        origin = None
-        if isinstance(id_, str):
-            with self._lock:
-                origin = self._origins.pop(id_.upper(), None)
-        if origin is None and isinstance(msg.get(LXMF_FROM), str):
-            origin = msg[LXMF_FROM].lower()
+        origin = (self._seen.origin(msg, LXMF_FROM) or "").lower()
         title, content = format_for_lxmf(msg)
         for sub in self.store.subscribers(topic):
             if sub == origin:
@@ -255,7 +235,6 @@ class Bridge:
             except Exception:  # noqa: BLE001 - one bad peer must not block the others
                 log.exception("LXMF delivery of %s to %s failed", id_, sub)
 
-
     def deliver_direct(self, destination: str, msg: dict[str, Any], default_topic: str | None = None) -> None:
         """Relay-pushed delivery to one LXMF address (endpoint subscriptions). Sent from the
         destination of the message's topic if it is mapped here, else from `default_topic`."""
@@ -263,7 +242,7 @@ class Bridge:
         if topic is None:
             raise RuntimeError("no topic destination to send from")
         key = {"id": f"{msg.get('id')}:{destination}"} if msg.get("id") else {}
-        if key and not self._relay_seen.accept(key):
+        if key and not self._seen.accept(key):
             return
         title, content = format_for_lxmf(msg)
         self.lxmf.send(topic, destination, content, title=title)

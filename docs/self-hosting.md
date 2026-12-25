@@ -80,7 +80,9 @@ Tips:
 - Use a dedicated token scoped to the bridged topics, with a daily cap and a transport allow-list.
 - Tag bridged messages (`tags=["lora"]`) and deny expensive transports on them if they can be
   noisy (`route={"deny": ["sms", "voice"]}`).
-- Persist the last message id and resume with `since=<id>` after restarts.
+- Persist the last message id and resume with `since=<id>` after restarts. In Python, `subetha.gateway`
+  does this and echo suppression, and checks the signature on deliveries the relay pushes; ours are
+  built on it.
 - Sign messages with the gateway's device key if downstream devices require signatures; E2EE
   messages pass through unreadable, which is the point.
 

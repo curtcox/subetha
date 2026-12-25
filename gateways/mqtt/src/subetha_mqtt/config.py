@@ -3,17 +3,12 @@
 from __future__ import annotations
 
 import os
-import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from subetha.protocol import is_topic
+from subetha.gateway import ConfigError, read_toml, relay_settings, topic_tables
 
 from .bridge import TopicMapping, is_valid_mqtt_topic
-
-
-class ConfigError(ValueError):
-    pass
 
 
 @dataclass(frozen=True)
@@ -34,15 +29,7 @@ class GatewayConfig:
 
 
 def load_config(path: str | Path) -> GatewayConfig:
-    p = Path(path)
-    try:
-        raw = tomllib.loads(p.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as e:
-        raise ConfigError(f"could not read config {p}: {e}") from e
-
-    relay_url = str(raw.get("relay_url", "https://subetha.us")).rstrip("/")
-    token_env = raw.get("token_env", "SUBETHA_TOKEN")
-    token = raw.get("token") or (os.environ.get(str(token_env)) if token_env else None)
+    raw = read_toml(path)
 
     broker_host = str(raw.get("broker_host") or os.environ.get("MQTT_BROKER_HOST") or "").strip()
     if not broker_host:
@@ -55,30 +42,20 @@ def load_config(path: str | Path) -> GatewayConfig:
     broker_password = raw.get("broker_password") or os.environ.get(str(raw.get("broker_password_env", "MQTT_PASSWORD")))
     client_id = str(raw.get("client_id", "subetha-mqtt-gateway"))
 
-    data_dir = Path(str(raw.get("data_dir", "./data")))
-    health_port = int(raw["health_port"]) if raw.get("health_port") is not None else None
-    health_host = str(raw.get("health_host", "0.0.0.0"))
-    deliver_secret = raw.get("deliver_secret") or os.environ.get(str(raw.get("deliver_secret_env", "SUBETHA_DELIVER_SECRET")))
-
     topics: list[TopicMapping] = []
-    for i, entry in enumerate(raw.get("topics", [])):
-        if not isinstance(entry, dict):
-            raise ConfigError(f"topics[{i}] must be a table")
-        topic = str(entry.get("topic", ""))
+    for where, topic, entry in topic_tables(raw):
         mqtt_topic = str(entry.get("mqtt_topic", ""))
-        if not is_topic(topic):
-            raise ConfigError(f"topics[{i}].topic is not a valid SubEtha topic: {topic!r}")
         if not is_valid_mqtt_topic(mqtt_topic):
-            raise ConfigError(f"topics[{i}].mqtt_topic is not a valid MQTT topic: {mqtt_topic!r}")
+            raise ConfigError(f"{where}.mqtt_topic is not a valid MQTT topic: {mqtt_topic!r}")
         qos = int(entry.get("qos", 1))
         if qos not in (0, 1, 2):
-            raise ConfigError(f"topics[{i}].qos must be 0, 1, or 2")
+            raise ConfigError(f"{where}.qos must be 0, 1, or 2")
         payload_format = str(entry.get("payload_format", "json"))
         if payload_format not in ("json", "text"):
-            raise ConfigError(f"topics[{i}].payload_format must be 'json' or 'text'")
+            raise ConfigError(f"{where}.payload_format must be 'json' or 'text'")
         ack_topic = entry.get("ack_topic")
         if ack_topic is not None and not is_valid_mqtt_topic(str(ack_topic)):
-            raise ConfigError(f"topics[{i}].ack_topic is not a valid MQTT topic: {ack_topic!r}")
+            raise ConfigError(f"{where}.ack_topic is not a valid MQTT topic: {ack_topic!r}")
         topics.append(
             TopicMapping(
                 topic=topic,
@@ -92,21 +69,18 @@ def load_config(path: str | Path) -> GatewayConfig:
             )
         )
 
-    if not topics and not deliver_secret:
+    common = relay_settings(raw)
+    if not topics and not common["deliver_secret"]:
         raise ConfigError("configure at least one [[topics]] mapping or deliver_secret")
 
     return GatewayConfig(
-        relay_url=relay_url,
-        token=token,
+        **common,
         broker_host=broker_host,
         broker_port=broker_port,
         broker_tls=broker_tls,
         broker_username=broker_username,
         broker_password=broker_password,
         client_id=client_id,
-        data_dir=data_dir,
-        health_port=health_port,
-        health_host=health_host,
-        deliver_secret=deliver_secret,
+        data_dir=Path(str(raw.get("data_dir", "./data"))),
         topics=topics,
     )

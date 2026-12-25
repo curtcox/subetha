@@ -68,7 +68,7 @@ See [`gateway.example.toml`](gateway.example.toml). The main keys:
 | `announce_interval` | Seconds between announces of every topic address (0 = only at startup). |
 | `delivery_method` | `direct`, `opportunistic`, or `propagated` (with `propagation_node`). |
 | `health_port` | Serves `GET /health` with the topic → address map, and `POST /deliver` when `deliver_secret` is set. |
-| `deliver_secret` (or env `SUBETHA_DELIVER_SECRET`) | Shared secret with the relay's `LXMF_GATEWAY_SECRET`. The relay pushes deliveries for `lxmf` endpoints (any LXMF address an account has subscribed to a topic) to `POST /deliver`, HMAC-signed as `X-SubEtha-Signature: t=…,v1=…`. They are sent from the topic's destination if it is mapped here, otherwise from the first mapped topic. |
+| `deliver_secret` / `deliver_secret_env` (default `SUBETHA_DELIVER_SECRET`) | Shared secret with the relay's `LXMF_GATEWAY_SECRET`. The relay pushes deliveries for `lxmf` endpoints (any LXMF address an account has subscribed to a topic) to `POST /deliver`, HMAC-signed as `X-SubEtha-Signature: t=…,v1=…`. They are sent from the topic's destination if it is mapped here, otherwise from the first mapped topic. |
 | `[[topics]]` | `topic`, `name` (announced display name), `publish` (LXMF → topic), `deliver` (topic → LXMF), `allow` (LXMF addresses allowed to use it; empty means anyone). |
 
 The gateway publishes with its own token, so the token's account pays for what mesh users publish.
@@ -127,8 +127,8 @@ other gateways won't send them back to their author.
 ## Development
 
 The bridge logic (`Bridge`) is pure and talks to two ports: `LxmfPort` and `RelayPort`. The real
-adapters are `RnsLxmfPort` (imports `RNS`/`LXMF` lazily) and `HttpRelayPort` (the SubEtha Python
-SDK, with NDJSON subscriptions running in threads). Tests use fake ports and don't need Reticulum:
+adapters are `RnsLxmfPort` (imports `RNS`/`LXMF` lazily) and `HttpRelayPort` (from
+the SDK's `subetha.gateway`, with NDJSON subscriptions running in threads). Tests use fake ports and don't need Reticulum:
 
 ```bash
 pip install -e "sdk/python[test]" -e "gateways/reticulum[test]"

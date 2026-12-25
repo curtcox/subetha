@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from meshtastic_fakes import FakeMeshPort, FakeRelayPort
+from meshtastic_fakes import FakeMeshPort
+from subetha.gateway import SubscriberStore
+from subetha.gateway.testing import FakeRelay
 from subetha.protocol import ulid
 from subetha_meshtastic import (
     MAX_LORA_BYTES,
     MESHTASTIC_FROM,
     Bridge,
-    SubscriberStore,
     TopicMapping,
     format_for_meshtastic,
     truncate_utf8,
@@ -34,7 +35,7 @@ def test_utf8_byte_safe_truncation_and_formatting() -> None:
 def test_commands_subscribe_ack_and_echo_suppression(tmp_path: Path) -> None:
     store = SubscriberStore(tmp_path / "state.json")
     mesh = FakeMeshPort("!deadbeef")
-    relay = FakeRelayPort()
+    relay = FakeRelay()
     b = Bridge(
         mesh,
         relay,
@@ -76,7 +77,7 @@ def test_commands_subscribe_ack_and_echo_suppression(tmp_path: Path) -> None:
     mid = ulid()
     mesh.sent.clear()
     mesh.inject(BOB, f"/ack {mid}")
-    assert relay.acks == [("@alice/trail", mid, "meshtastic")]
+    assert relay.acked == [("@alice/trail", mid, "meshtastic")]
     assert "Acked" in mesh.sent[-1]["text"]
 
     # Unsubscribe removes Bob
@@ -88,11 +89,11 @@ def test_commands_subscribe_ack_and_echo_suppression(tmp_path: Path) -> None:
 
 def test_broadcast_and_direct_deliver() -> None:
     mesh = FakeMeshPort()
-    relay = FakeRelayPort()
+    relay = FakeRelay()
     b = Bridge(mesh, relay, [TopicMapping(topic="@alice/wx", channel=2, broadcast=True)])
     b.start()
 
-    relay.emit("@alice/wx", {"id": ulid(), "topic": "@alice/wx", "title": "Storm", "message": "Take cover"})
+    relay.emit({"id": ulid(), "topic": "@alice/wx", "title": "Storm", "message": "Take cover"})
     assert mesh.sent == [{"text": "Storm: Take cover", "destination": "^all", "channel": 2}]
 
     mesh.sent.clear()

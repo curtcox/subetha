@@ -5,17 +5,15 @@ from __future__ import annotations
 import json
 import logging
 import re
-import threading
-from collections import OrderedDict
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
 from subetha import SubEthaError
-from subetha.protocol import Deduper, is_ulid, ulid
+from subetha.gateway import CursorStore, RelayPort, RelaySeen
+from subetha.protocol import is_ulid, ulid
 
-from .ports import MqttMessage, MqttPort, RelayPort
-from .store import CursorStore
+from .ports import MqttMessage, MqttPort
 
 log = logging.getLogger(__name__)
 
@@ -90,10 +88,7 @@ class Bridge:
         self._by_mqtt = {m.mqtt_topic: m for m in mappings}
         self._by_ack = {m.ack_topic: m for m in mappings if m.ack_topic}
         self.store = store if store is not None else CursorStore()
-        self._relay_seen = Deduper(dedupe_capacity)
-        self._origins: OrderedDict[str, str] = OrderedDict()
-        self._origins_cap = dedupe_capacity
-        self._lock = threading.Lock()
+        self._seen = RelaySeen(dedupe_capacity)
         self._started = False
 
     def start(self) -> None:
@@ -127,7 +122,6 @@ class Bridge:
         self,
         mqtt_topic: str,
         message: dict[str, Any],
-        *,
         qos: int = 1,
         retain: bool = False,
         payload_format: str = "json",
@@ -149,11 +143,7 @@ class Bridge:
         mid = msg.get("id")
         if isinstance(mid, str):
             self.store.set_cursor(topic, mid)
-        with self._lock:
-            if not self._relay_seen.accept(msg):
-                return
-            origin = self._origins.get(mid.upper()) if isinstance(mid, str) else None
-        if origin == m.mqtt_topic or msg.get(MQTT_FROM) == m.mqtt_topic:
+        if not self._seen.accept(msg) or self._seen.origin(msg, MQTT_FROM) == m.mqtt_topic:
             return
         payload = format_mqtt_payload(msg, m.payload_format)
         self.mqtt.publish(m.mqtt_topic, payload, qos=m.qos, retain=m.retain)
@@ -185,10 +175,8 @@ class Bridge:
         if isinstance(parsed, dict):
             # Ignore echoes of our own relay->MQTT JSON envelopes.
             mid = parsed.get("id")
-            if isinstance(mid, str) and is_ulid(mid):
-                with self._lock:
-                    if self._relay_seen.has(mid):
-                        return
+            if isinstance(mid, str) and is_ulid(mid) and self._seen.has(mid):
+                return
             if parsed.get("topic") == m.topic and isinstance(parsed.get("message"), str):
                 body = parsed["message"]
                 if isinstance(parsed.get("title"), str):
@@ -200,10 +188,7 @@ class Bridge:
             if isinstance(parsed.get("message"), str):
                 passthrough = _chat_fields(parsed)
         new_id = ulid()
-        with self._lock:
-            self._origins[new_id.upper()] = m.mqtt_topic
-            while len(self._origins) > self._origins_cap:
-                self._origins.popitem(last=False)
+        self._seen.remember_origin(new_id, m.mqtt_topic)
         try:
             self.relay.publish(
                 m.topic,

@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from subetha_reticulum.config import ConfigError, load_config, parse_config
+from subetha.gateway import ConfigError
+from subetha_reticulum.config import load_config, parse_config
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "gateway.example.toml"
 

@@ -4,22 +4,17 @@ from __future__ import annotations
 
 import os
 import re
-import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
 from subetha import DEFAULT_BASE_URL
-from subetha.protocol import is_topic
+from subetha.gateway import ConfigError, read_toml, relay_settings, topic_tables
 
 from .bridge import TopicMapping
 from .lxmf_rns import DELIVERY_METHODS
 
 _HASH_RE = re.compile(r"[0-9a-f]{32}")
-
-
-class ConfigError(ValueError):
-    pass
 
 
 @dataclass
@@ -35,6 +30,7 @@ class GatewayConfig:
     stamp_cost: int | None = None
     #: Port for a tiny HTTP health endpoint (needed by Cloudflare Containers). None = off.
     health_port: int | None = None
+    health_host: str = "0.0.0.0"
     #: Shared secret for POST /deliver (relay LXMF_GATEWAY_SECRET). None = /deliver disabled.
     deliver_secret: str | None = None
     topics: list[TopicMapping] = field(default_factory=list)
@@ -47,12 +43,7 @@ def _hash(value: Any, where: str) -> str:
 
 
 def parse_config(data: Mapping[str, Any], base_dir: Path = Path("."), env: Mapping[str, str] | None = None) -> GatewayConfig:
-    env = os.environ if env is None else env
-    cfg = GatewayConfig()
-    cfg.relay_url = str(data.get("relay_url", DEFAULT_BASE_URL)).rstrip("/")
-
-    token_env = data.get("token_env", "SUBETHA_TOKEN")
-    cfg.token = data.get("token") or env.get(token_env) or None
+    cfg = GatewayConfig(**relay_settings(data, env))
 
     def path(key: str, default: Path | None) -> Path | None:
         v = data.get(key)
@@ -78,24 +69,8 @@ def parse_config(data: Mapping[str, Any], base_dir: Path = Path("."), env: Mappi
         raise ConfigError("delivery_method = 'propagated' needs propagation_node")
     if data.get("stamp_cost") is not None:
         cfg.stamp_cost = int(data["stamp_cost"])
-    if data.get("health_port") is not None:
-        cfg.health_port = int(data["health_port"])
-    cfg.deliver_secret = (env or {}).get("SUBETHA_DELIVER_SECRET") or data.get("deliver_secret") or None
 
-    topics = data.get("topics", [])
-    if not isinstance(topics, list) or not topics:
-        raise ConfigError("at least one [[topics]] entry is required")
-    seen: set[str] = set()
-    for i, t in enumerate(topics):
-        where = f"topics[{i}]"
-        if not isinstance(t, dict):
-            raise ConfigError(f"{where}: must be a table")
-        topic = t.get("topic")
-        if not is_topic(topic):
-            raise ConfigError(f"{where}: invalid topic {topic!r} (expected @handle/name or t_<26 base32>)")
-        if topic in seen:
-            raise ConfigError(f"{where}: duplicate topic {topic}")
-        seen.add(topic)
+    for where, topic, t in topic_tables(data):
         allow = t.get("allow", [])
         if not isinstance(allow, list):
             raise ConfigError(f"{where}.allow: must be a list of LXMF addresses")
@@ -108,11 +83,10 @@ def parse_config(data: Mapping[str, Any], base_dir: Path = Path("."), env: Mappi
                 allow=frozenset(_hash(a, f"{where}.allow") for a in allow),
             )
         )
+    if not cfg.topics:
+        raise ConfigError("at least one [[topics]] entry is required")
     return cfg
 
 
 def load_config(path: str | Path, env: Mapping[str, str] | None = None) -> GatewayConfig:
-    p = Path(path)
-    with p.open("rb") as f:
-        data = tomllib.load(f)
-    return parse_config(data, base_dir=p.resolve().parent, env=env)
+    return parse_config(read_toml(path), base_dir=Path(path).resolve().parent, env=env)

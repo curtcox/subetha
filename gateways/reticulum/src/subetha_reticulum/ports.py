@@ -23,7 +23,6 @@ class LxmfMessage:
 
 
 LxmfHandler = Callable[[LxmfMessage], None]
-RelayHandler = Callable[[dict[str, Any]], None]
 
 
 class LxmfPort(ABC):
@@ -50,33 +49,3 @@ class LxmfPort(ABC):
     @abstractmethod
     def announce(self, topic: str | None = None) -> None:
         """Announces one topic's destination, or all of them."""
-
-
-class RelayPort(ABC):
-    """The SubEtha relay side."""
-
-    @abstractmethod
-    def start(self) -> None: ...
-
-    @abstractmethod
-    def stop(self) -> None: ...
-
-    @abstractmethod
-    def publish(
-        self,
-        topic: str,
-        message: str,
-        *,
-        title: str | None = None,
-        id: str | None = None,
-        extra: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """Publishes and returns the stored envelope. Raises on failure."""
-
-    @abstractmethod
-    def subscribe(self, topic: str, handler: RelayHandler, since: str | None = None) -> None:
-        """Starts delivering the topic's messages to ``handler`` (from any thread)."""
-
-    def ack(self, topic: str, message_id: str, via: str = "lxmf") -> None:
-        """Acknowledges a message on the relay to stop escalation."""
-        raise NotImplementedError("ack is not supported by this relay port")

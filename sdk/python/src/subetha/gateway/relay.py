@@ -1,19 +1,55 @@
-"""RelayPort over SubEtha's HTTP API using the Python SDK."""
+"""The relay side of a gateway: a port that tests can fake, and its implementation over the SDK."""
 
 from __future__ import annotations
 
 import logging
 import threading
+from abc import ABC, abstractmethod
 from typing import Any, Callable
 
-from subetha import Client, SubEthaError
-
-from .ports import RelayHandler, RelayPort
+from ..client import Client
+from ..errors import SubEthaError
 
 log = logging.getLogger(__name__)
 
+RelayHandler = Callable[[dict[str, Any]], None]
+
+
+class RelayPort(ABC):
+    @abstractmethod
+    def start(self) -> None: ...
+
+    @abstractmethod
+    def stop(self) -> None: ...
+
+    @abstractmethod
+    def publish(
+        self,
+        topic: str,
+        message: str,
+        *,
+        title: str | None = None,
+        id: str | None = None,
+        extra: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Publishes and returns the stored envelope. Raises on failure."""
+
+    @abstractmethod
+    def subscribe(self, topic: str, handler: RelayHandler, since: str | None = None) -> None:
+        """Starts delivering the topic's messages to ``handler`` (from any thread)."""
+
+    @abstractmethod
+    def ack(self, topic: str, message_id: str, via: str) -> None:
+        """Acknowledges a message on the relay to stop escalation; ``via`` names the gateway's network."""
+
 
 class HttpRelayPort(RelayPort):
+    """RelayPort over the relay's HTTP API.
+
+    Each subscribed topic gets a daemon thread that consumes the SDK's NDJSON ``subscribe``
+    generator (which dedupes and reconnects with ``since=<last id>``).
+    """
+
     def __init__(
         self,
         base_url: str,
@@ -47,6 +83,12 @@ class HttpRelayPort(RelayPort):
         self._streams.clear()
         self._client = None
 
+    def _started(self) -> Client:
+        if self._client is None:
+            self.start()
+        assert self._client is not None
+        return self._client
+
     def publish(
         self,
         topic: str,
@@ -56,23 +98,16 @@ class HttpRelayPort(RelayPort):
         id: str | None = None,
         extra: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        if self._client is None:
-            self.start()
-        assert self._client is not None
-        return self._client.publish(topic, message, title=title, id=id, extra=extra)
+        return self._started().publish(topic, message, title=title, id=id, extra=extra)
 
-    def ack(self, topic: str, message_id: str, via: str = "mqtt") -> None:
-        if self._client is None:
-            self.start()
-        assert self._client is not None
-        self._client.ack(topic, message_id, via=via)
+    def ack(self, topic: str, message_id: str, via: str) -> None:
+        self._started().ack(topic, message_id, via=via)
 
     def subscribe(self, topic: str, handler: RelayHandler, since: str | None = None) -> None:
+        # One client per stream so a long-lived response never starves publishes of connections.
         client = self._factory()
         self._streams.append(client)
-        t = threading.Thread(
-            target=self._run, args=(client, topic, handler, since), name=f"mqtt-relay-sub {topic}", daemon=True
-        )
+        t = threading.Thread(target=self._run, args=(client, topic, handler, since), name=f"relay-sub {topic}", daemon=True)
         self._threads.append(t)
         t.start()
 
@@ -85,7 +120,7 @@ class HttpRelayPort(RelayPort):
                         last = msg["id"]
                     try:
                         handler(msg)
-                    except Exception:  # noqa: BLE001
+                    except Exception:  # noqa: BLE001 - keep the stream alive
                         log.exception("handler failed for message %s on %s", msg.get("id"), topic)
             except SubEthaError as e:
                 log.error("subscription to %s failed: %s; retrying in %ss", topic, e, self.error_backoff)

@@ -5,15 +5,17 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from subetha.gateway import CursorStore
+from subetha.gateway.testing import FakeRelay
 from subetha.protocol import ulid
-from subetha_mqtt import Bridge, CursorStore, MQTT_FROM, TopicMapping
+from subetha_mqtt import Bridge, MQTT_FROM, TopicMapping
 
-from mqtt_fakes import FakeMqttPort, FakeRelayPort
+from mqtt_fakes import FakeMqttPort
 
 
 def test_bidirectional_bridge_and_echo_suppression() -> None:
     mqtt = FakeMqttPort()
-    relay = FakeRelayPort()
+    relay = FakeRelay()
     b = Bridge(
         mqtt,
         relay,
@@ -25,7 +27,7 @@ def test_bidirectional_bridge_and_echo_suppression() -> None:
 
     # SubEtha -> MQTT
     mid = ulid()
-    relay.emit("@alice/sensors", {"id": mid, "topic": "@alice/sensors", "title": "Temp", "message": "21.5C"})
+    relay.emit({"id": mid, "topic": "@alice/sensors", "title": "Temp", "message": "21.5C"})
     assert len(mqtt.sent) == 1
     assert mqtt.sent[0].topic == "home/sensors/temp"
     assert mqtt.sent[0].qos == 2
@@ -33,7 +35,7 @@ def test_bidirectional_bridge_and_echo_suppression() -> None:
     assert json.loads(mqtt.sent[0].payload)["message"] == "21.5C"
 
     # Duplicate relay message is deduped
-    relay.emit("@alice/sensors", {"id": mid, "topic": "@alice/sensors", "message": "21.5C"})
+    relay.emit({"id": mid, "topic": "@alice/sensors", "message": "21.5C"})
     assert len(mqtt.sent) == 1
 
     # Echo of our own relay->MQTT JSON back from broker is ignored
@@ -49,12 +51,12 @@ def test_bidirectional_bridge_and_echo_suppression() -> None:
 
     # Ack topic acknowledges SubEtha message
     mqtt.inject("home/sensors/ack", f"/ack {mid}")
-    assert relay.acks == [("@alice/sensors", mid, "mqtt")]
+    assert relay.acked == [("@alice/sensors", mid, "mqtt")]
 
     # JSON ack also works
     mid2 = ulid()
     mqtt.inject("home/sensors/ack", json.dumps({"id": mid2}))
-    assert relay.acks[-1] == ("@alice/sensors", mid2, "mqtt")
+    assert relay.acked[-1] == ("@alice/sensors", mid2, "mqtt")
 
     b.stop()
 
@@ -62,7 +64,7 @@ def test_bidirectional_bridge_and_echo_suppression() -> None:
 def test_text_format_e2ee_and_cursor_persistence(tmp_path: Path) -> None:
     store = CursorStore(tmp_path / "state.json")
     mqtt = FakeMqttPort()
-    relay = FakeRelayPort()
+    relay = FakeRelay()
     b = Bridge(
         mqtt,
         relay,
@@ -71,16 +73,14 @@ def test_text_format_e2ee_and_cursor_persistence(tmp_path: Path) -> None:
     )
     b.start()
     mid = ulid()
-    relay.emit(
-        "@alice/door",
-        {"id": mid, "topic": "@alice/door", "title": "Front", "message": "ciphertext", "enc": {"alg": "xchacha20poly1305", "kid": "k1", "nonce": "n"}},
+    relay.emit({"id": mid, "topic": "@alice/door", "title": "Front", "message": "ciphertext", "enc": {"alg": "xchacha20poly1305", "kid": "k1", "nonce": "n"}},
     )
     assert mqtt.sent[0].payload.decode() == "Front: [encrypted message]"
     b.stop()
 
     # Restart picks up saved cursor
     store2 = CursorStore(tmp_path / "state.json")
-    relay2 = FakeRelayPort()
+    relay2 = FakeRelay()
     b2 = Bridge(FakeMqttPort(), relay2, [TopicMapping(topic="@alice/door", mqtt_topic="home/door")], store=store2)
     b2.start()
     assert relay2.since["@alice/door"] == mid
@@ -89,7 +89,7 @@ def test_text_format_e2ee_and_cursor_persistence(tmp_path: Path) -> None:
 
 def test_deliver_direct() -> None:
     mqtt = FakeMqttPort()
-    relay = FakeRelayPort()
+    relay = FakeRelay()
     b = Bridge(mqtt, relay, [])
     b.start()
     b.deliver_direct("custom/out", {"id": ulid(), "topic": "@alice/x", "message": "hi"}, qos=0, retain=True)
@@ -103,7 +103,7 @@ def test_deliver_direct() -> None:
 def test_chat_fields_pass_through() -> None:
     """A bot answering a slash command over MQTT: its `chat` header and content type reach the relay."""
     mqtt = FakeMqttPort()
-    relay = FakeRelayPort()
+    relay = FakeRelay()
     Bridge(mqtt, relay, [TopicMapping(topic="@acme/k_deploy", mqtt_topic="bots/deploy")]).start()
     target = ulid()
     answer = {

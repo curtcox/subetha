@@ -47,6 +47,15 @@ Client(device_key=key, dba=my_dba_device).attach_device_key(name="garage-pi")
 device = Client(device_key=key, sign_requests=True)   # X-Device-* headers, no token
 ```
 
+## Gateways
+
+`subetha.gateway` has what a bridge between SubEtha and another network needs: `HttpRelayPort` (publish,
+subscribe and acknowledge, resuming after errors), `CursorStore` and `SubscriberStore` (what must survive a
+restart), `RelaySeen` (dedupe and echo suppression), `relay_settings` and `topic_tables` (the shared part
+of a `gateway.toml`), `serve_health` (`GET /health`, and `POST /deliver` with the relay's signature
+checked) and `run_gateway` (the command). `subetha.gateway.testing` has a `FakeRelay`. The gateways in
+[`gateways/`](../../gateways) are built on it.
+
 ## Protocol
 
 `subetha.protocol` has canonical JSON, base32/base64url, ULIDs, the topic grammar, envelope

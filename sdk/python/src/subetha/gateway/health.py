@@ -1,5 +1,5 @@
-"""HTTP server for container health checks (GET /health) and relay-pushed MQTT deliveries
-(POST /deliver), HMAC-signed via X-SubEtha-Signature: t=<unix>,v1=<hex>."""
+"""A gateway's HTTP server: ``GET /health`` for container health checks, and ``POST /deliver`` for
+deliveries the relay pushes, signed with ``X-SubEtha-Signature: t=<unix>,v1=<hex>``."""
 
 from __future__ import annotations
 
@@ -11,8 +11,6 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 
-from .bridge import is_valid_mqtt_topic
-
 MAX_BODY = 64 * 1024
 TOLERANCE_S = 300
 
@@ -20,31 +18,33 @@ TOLERANCE_S = 300
 def verify_signature(secret: str, body: bytes, header: str | None, now: float | None = None) -> bool:
     if not header or not secret:
         return False
-    parts = dict(p.split("=", 1) for p in header.split(",") if "=" in p)
+    pairs = [p.split("=", 1) for p in header.split(",") if "=" in p]
     try:
-        t = int(parts.get("t", ""))
+        t = int(dict(pairs).get("t", ""))
     except ValueError:
         return False
     if abs((now if now is not None else time.time()) - t) > TOLERANCE_S:
         return False
     expected = hmac.new(secret.encode(), f"{t}.".encode() + body, hashlib.sha256).hexdigest()
-    return any(
-        hmac.compare_digest(expected, v)
-        for k, v in (p.split("=", 1) for p in header.split(",") if "=" in p)
-        if k == "v1"
-    )
+    return any(hmac.compare_digest(expected, v) for k, v in pairs if k == "v1")
 
 
 def serve_health(
     port: int,
     status: Callable[[], dict[str, Any]],
     host: str = "0.0.0.0",
-    deliver: Callable[[str, dict[str, Any], int, bool], None] | None = None,
+    *,
+    parse: Callable[[dict[str, Any]], tuple[Any, ...]] | None = None,
+    deliver: Callable[..., None] | None = None,
     deliver_secret: str | None = None,
 ) -> ThreadingHTTPServer:
+    """Serves in the background. ``parse`` turns a ``/deliver`` body into ``deliver``'s arguments, and
+    raises ValueError, KeyError or TypeError for a bad one (400). A failing ``deliver`` answers 503,
+    which the relay retries. Without all of ``parse``, ``deliver`` and the secret, ``/deliver`` is 404."""
+
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:  # noqa: N802
-            if self.path != "/deliver" or deliver is None or not deliver_secret:
+            if self.path != "/deliver" or parse is None or deliver is None or not deliver_secret:
                 self.send_error(404)
                 return
             try:
@@ -60,20 +60,12 @@ def serve_health(
                 self.send_error(401)
                 return
             try:
-                data = json.loads(body)
-                mqtt_topic = data["mqtt_topic"]
-                msg = data["message"]
-                qos = data.get("qos", 1)
-                retain = data.get("retain", False)
-                if not is_valid_mqtt_topic(mqtt_topic) or not isinstance(msg, dict):
-                    raise ValueError("bad payload")
-                if qos not in (0, 1, 2) or not isinstance(retain, bool):
-                    raise ValueError("bad mqtt options")
+                args = parse(json.loads(body))
             except (ValueError, KeyError, TypeError):
                 self.send_error(400)
                 return
             try:
-                deliver(mqtt_topic, msg, qos, retain)
+                deliver(*args)
             except Exception:  # noqa: BLE001
                 self.send_error(503)
                 return
@@ -95,5 +87,5 @@ def serve_health(
             pass
 
     server = ThreadingHTTPServer((host, port), Handler)
-    threading.Thread(target=server.serve_forever, name="mqtt-health", daemon=True).start()
+    threading.Thread(target=server.serve_forever, name="gateway-health", daemon=True).start()
     return server

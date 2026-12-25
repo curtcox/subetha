@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import argparse
 import logging
-import signal
 import sys
 import threading
 
+from subetha.gateway import HttpRelayPort, SubscriberStore, serve_health, stop_on_signal
+from subetha.gateway.run import LOG_FORMAT
+
 from . import __version__
 from .bridge import Bridge
-from .config import ConfigError, load_config
-from .health import serve_health
+from .config import load_config
+from .delivery import parse_delivery
 from .lxmf_rns import RnsLxmfPort
-from .relay_http import HttpRelayPort
-from .store import SubscriberStore
 
 log = logging.getLogger("subetha_reticulum")
 
@@ -26,13 +26,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = ap.parse_args(argv)
 
-    logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format=LOG_FORMAT)
     try:
         cfg = load_config(args.config)
-    except (OSError, ConfigError, ValueError) as e:
+    except ValueError as e:
         print(f"subetha-reticulum: {e}", file=sys.stderr)
         return 2
     if not cfg.token:
@@ -48,10 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     bridge = Bridge(lxmf, relay, cfg.topics, SubscriberStore(cfg.data_dir / "state.json"))
 
-    stop = threading.Event()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(sig, lambda *_: stop.set())
-
+    stop = stop_on_signal()
     ready = threading.Event()
 
     def deliver_when_ready(dest: str, msg: dict) -> None:
@@ -63,6 +57,8 @@ def main(argv: list[str] | None = None) -> int:
         serve_health(
             cfg.health_port,
             lambda: {"ok": True, "ready": ready.is_set(), "version": __version__, "topics": bridge.destinations()},
+            cfg.health_host,
+            parse=parse_delivery,
             deliver=deliver_when_ready,
             deliver_secret=cfg.deliver_secret,
         )
