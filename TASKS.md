@@ -168,7 +168,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     The console always shows which account and which DBA account it is on. Signing in with another DBA account, linking a DBA account that already opens an account here, and linking one while another is linked each say what happened and what to do. Error texts never suggest a step that would make another account.
   - [/] Test Web Push on several devices ^md-push needs:ts,tests who:claude after:md-dba,chat-push-duplicate
     Two browsers on one topic both get a message, once each. Turning one off, a 410 from one, or revoking one leaves the other. Acknowledging on one stops escalation for both. A browser that changes account stops getting the old account's messages.
-  - [ ] Test signing out and switching accounts on one device ^md-signout needs:ts,tests who:claude after:md-dba
+  - [/] Test signing out and switching accounts on one device ^md-signout needs:ts,tests who:claude after:md-dba
     Signing out on one device leaves the others signed in and does not come back after a reload. Then signing in as another account shows nothing of the first: topics, inbox, keys, push endpoint. Covers all three ways of signing in.
   - [ ] Test losing a device ^md-lost-device needs:ts,tests who:claude after:md-add-devices
     From another device: revoke the lost one here, and at DBA. Its console session (a 30-day token), signed requests, subscriptions and Web Push all stop, the rest carry on, and a replacement can be added. Check that revoking at DBA also ends the console session; nothing does that today.
