@@ -81,7 +81,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [x] Signing out of the console leaves a Google or GitHub session signed in ^console-signout needs:ts,tests who:claude done:2026-12-22
     clerk-js reports the session gone before it asks its server to end it, and the console's listener reloads the page on that report, which cancels the request. Reported from a phone, 2026-12-22.
     The console and chat ignore clerk-js's undefined session (a change under way), so the reload waits until its server has ended the session; the console says when that didn't go through. e2e/tests/clerk-signin.spec.ts now reports the session gone first, as clerk-js does, and failed before the fix.
-  - [ ] Turning chat's browser push on again adds a second endpoint, so each notification arrives twice ^chat-push-duplicate needs:ts,tests who:claude
+  - [/] Turning chat's browser push on again adds a second endpoint, so each notification arrives twice ^chat-push-duplicate needs:ts,tests who:claude
     enableBrowserPush() looks for its endpoint by address, but the relay lists every webpush address as "(browser)". The console remembers its own endpoint instead (apps/site/public/console/web-push.js).
   - [ ] Web Push checks on real devices (PUSH_PLAN.md step 1, items 5–6) ^push-devices needs:ops who:curt
   - [ ] Apple and Firebase accounts (PUSH_PLAN.md step 2) ^push-accounts needs:ops,secrets who:curt #external
