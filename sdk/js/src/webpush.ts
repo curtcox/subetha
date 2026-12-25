@@ -30,6 +30,11 @@ export async function subscribeWebPush(registration: ServiceWorkerRegistrationLi
     sub = null;
   }
   sub ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key as BufferSource });
+  return subscriptionAddress(sub);
+}
+
+/** A push subscription as an endpoint's address. */
+export function subscriptionAddress(sub: Pick<PushSubscriptionLike, "toJSON">): string {
   const json = sub.toJSON();
   if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) throw new Error("push subscription is missing endpoint or keys");
   return JSON.stringify({ endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } });

@@ -51,7 +51,7 @@ are `SubEthaError` with `code`, `status`, and the JSON `body`.
 The protocol layer (`@subetha/sdk/protocol`) has canonical JSON, ULIDs, the topic grammar, device
 keys, Ed25519 signatures, XChaCha20-Poly1305 encryption, wrapped topic keys (`wrapTopicKey`,
 `unwrapTopicKey`), compact JWE token sealing (`generateSealingKey`, `sealTo`, `openSealed` — used
-with `createToken({ seal_to })`), and the `Deduper`. `subscribeWebPush()` registers a browser for [Web Push](transports.md#web-push).
+with `createToken({ seal_to })`), and the `Deduper`. `turnOnBrowserPush()` and `turnOffBrowserPush()` send topics to the browser a page runs in by [Web Push](transports.md#web-push); `subscribeWebPush()` makes only the push subscription.
 
 ## Web components
 

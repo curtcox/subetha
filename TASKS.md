@@ -81,14 +81,15 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [x] Signing out of the console leaves a Google or GitHub session signed in ^console-signout needs:ts,tests who:claude done:2026-12-22
     clerk-js reports the session gone before it asks its server to end it, and the console's listener reloads the page on that report, which cancels the request. Reported from a phone, 2026-12-22.
     The console and chat ignore clerk-js's undefined session (a change under way), so the reload waits until its server has ended the session; the console says when that didn't go through. e2e/tests/clerk-signin.spec.ts now reports the session gone first, as clerk-js does, and failed before the fix.
-  - [/] Turning chat's browser push on again adds a second endpoint, so each notification arrives twice ^chat-push-duplicate needs:ts,tests who:claude
+  - [x] Turning chat's browser push on again adds a second endpoint, so each notification arrives twice ^chat-push-duplicate needs:ts,tests who:claude done:2026-12-24
     enableBrowserPush() looks for its endpoint by address, but the relay lists every webpush address as "(browser)". The console remembers its own endpoint instead (apps/site/public/console/web-push.js).
+    The relay has given a known push subscription its endpoint back since 2026-12-06, so nothing arrived twice. What was wrong: chat took any device's browser push for this one's, and turning it off stopped the other device and the console's topics here. The console and chat now share sdk/js/src/browser-push.ts. Tests: browser-push.test.ts.
   - [ ] Web Push checks on real devices (PUSH_PLAN.md step 1, items 5–6) ^push-devices needs:ops who:curt
   - [ ] Apple and Firebase accounts (PUSH_PLAN.md step 2) ^push-accounts needs:ops,secrets who:curt #external
   - [ ] FCM and APNs keys, sample-app registration, SDK helpers (PUSH_PLAN.md steps 3–5) ^push-native after:push-accounts
   - [x] Push key-rotation runbook in infra/secrets.md (PUSH_PLAN.md step 5) ^push-rotation-runbook who:claude done:2026-12-14
     Added Push key rotation runbook to infra/secrets.md (zero-downtime APNs .p8 and FCM service-account rotation, APNS_RELAY_SECRET, trace diagnostics for revoked keys, and never-rotate VAPID warning) and updated PUSH_PLAN.md step 5. Verified: apps/site tests (35/35), tl check --strict.
-- [ ] Set up devicebasedauth.org keys by API, and say when one is missing ^dba-keys
+- [x] Set up devicebasedauth.org keys by API, and say when one is missing ^dba-keys done:2026-12-24
   Owner request 2026-12-23. Production had no `DBA_API_KEY`, so making a token from a device failed at the last step with "this relay has not enabled", and infra/secrets.md does not say how to make the key.
   - [x] Say up front whether online decisions work ^online-ready needs:ts,docs,tests who:claude done:2026-12-23
     `GET /v1/config` says whether online decisions are on; the CLI and MCP tools check before asking for anything that needs one, and say which setting the operator is missing. Deploys warn when production lacks the key. Never show the key or its account.
@@ -96,6 +97,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [x] One command makes the key, stores it, deploys and checks it ^dba-key-setup needs:ts,docs,tests who:claude after:online-ready done:2026-12-23
     A script over `dba keys create`: `DBA_API_KEY` (scope `authorize`) or `DBA_EVENTS_KEY` (`events:issue`), into the GitHub environment's secret by a pipe, then a deploy and a check. The owner only approves at devicebasedauth.org. The same command replaces a key and revokes the old one. Use DBA's `^key-to-command`, `^key-one-site` and `^request-account` as they arrive. Self-hosters use it too.
     scripts/dba-key.mjs, infra/secrets.md; dba-key.test.ts plays the programs it runs. Not yet run for real: it needs @devicebasedauth/cli 0.3.0 on npm and the owner's approvals.
+  Both parts are done; dba-key.mjs has not been run for real yet.
 - [ ] Diagnostic channels: send a problem report from any app through SubEtha ^diagnostics
   Owner decisions 2026-12-22. An app sends a log only when the person agrees: they press "Report a problem", or accept the offer made after an error. They see exactly what will be sent first. Tokens, keys and message contents are always removed. Reports are encrypted on the sender's device; only the topic's owner, and agents the owner gives a read-only key, can read them. Everyone can report, signed in or not. An unpaid user can send 5 reports an hour and 20 a day from one device; a report sent in parts counts once.
   - [x] Design the report, the topic and the limits ^diag-design needs:docs who:claude done:2026-12-23

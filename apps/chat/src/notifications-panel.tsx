@@ -19,9 +19,10 @@ export function NotificationsPanel() {
   const reload = () => S.loadRouting().then(setData).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   useEffect(() => { void reload(); }, [S.inboxTopic.value]);
   const kindLabel = (k: string) => ({ sms: "SMS", voice: "Voice call", webpush: "Browser push", email: "Email", whatsapp: "WhatsApp", topic: "Forward to topic" } as Record<string, string>)[k] ?? k;
+  const label = (e: S.EndpointRow) => `${kindLabel(e.kind)} ${e.here ? "(this device)" : e.address}`;
   const routed = new Set(data?.routes.map((r) => r.endpoint_id));
   const usable = data?.endpoints.filter((e) => e.verified && !routed.has(e.id)) ?? [];
-  const webpushRoute = data?.routes.find((r) => data.endpoints.find((e) => e.id === r.endpoint_id)?.kind === "webpush") ?? null;
+  const webpushRoute = data?.routes.find((r) => data.endpoints.find((e) => e.id === r.endpoint_id)?.here) ?? null;
   // SMS, calls and WhatsApp from chat need mechanism paid_escalation (workspace-wide here).
   const paid = S.wsPolicy.value?.mechanisms.find((m) => m.id === "paid_escalation");
   const phone = (k: string) => k === "sms" || k === "voice" || k === "whatsapp";
@@ -30,15 +31,15 @@ export function NotificationsPanel() {
     setPushStatus(null);
     try {
       if (webpushRoute) {
-        if (await S.disableBrowserPush(webpushRoute.id)) {
+        if (await S.disableBrowserPush()) {
           setPushStatus("Browser push turned off for this device.");
           void reload();
         }
       } else {
         const res = await S.enableBrowserPush();
         setPushStatus(res.message);
-        step("notifications", { on: res.ok, said: res.message, permission: globalThis.Notification?.permission ?? "none" });
-        if (res.ok) void reload();
+        step("notifications", { on: res.on, said: res.message, permission: globalThis.Notification?.permission ?? "none" });
+        if (res.on) void reload();
       }
     } finally {
       setPushBusy(false);
@@ -73,7 +74,7 @@ export function NotificationsPanel() {
                   const e = data!.endpoints.find((x) => x.id === r.endpoint_id);
                   return (
                     <li key={r.id}>
-                      <span>{e ? `${kindLabel(e.kind)} ${e.address}` : r.endpoint_id}</span>
+                      <span>{e ? label(e) : r.endpoint_id}</span>
                       {e && phone(e.kind) && paid && !paid.applies && <span class="warn small" title={paid.reason}> · paused by policy</span>}
                       <span class="muted small"> · {DELAYS.find(([d]) => d === r.after_s)?.[1] ?? `after ${r.after_s} s unread`} · {PRIORITIES.find(([p]) => p === (r.min_priority ?? ""))?.[1] ?? `priority ≥ ${r.min_priority}`}</span>
                       <button class="link small" onClick={async () => { if (await S.unrouteInbox(r.id)) void reload(); }}>Remove</button>
@@ -87,7 +88,7 @@ export function NotificationsPanel() {
                 <label for="routeEndpoint">Also send to</label>
                 <select id="routeEndpoint" value={ep} onChange={(e) => setEp(e.currentTarget.value)} required>
                   <option value="">Choose…</option>
-                  {usable.map((e) => <option key={e.id} value={e.id}>{kindLabel(e.kind)} {e.address}{phone(e.kind) && paid && !paid.applies ? " (needs paid escalation)" : ""}</option>)}
+                  {usable.map((e) => <option key={e.id} value={e.id}>{label(e)}{phone(e.kind) && paid && !paid.applies ? " (needs paid escalation)" : ""}</option>)}
                 </select>
                 <label for="routeDelay">When</label>
                 <select id="routeDelay" value={String(delay)} onChange={(e) => setDelay(Number(e.currentTarget.value))}>

@@ -68,7 +68,9 @@ credential in the service worker. A service worker of your own should do the sam
 
 <!-- include: samples/web/webpush.js -->
 
-The console's "Notify this browser for these topics" button does exactly this. A static web app
+On the relay's own site, where `/sw.js` is served, the SDK's `turnOnBrowserPush({ client, topics })` does all of
+this from a button press, asking for permission first because Safari requires it, and
+`turnOffBrowserPush({ client, topic })` undoes it. The console and chat use them. A static web app
 does the same through the [devicebasedauth.org](https://devicebasedauth.org) (DBA) frame, with an
 endpoint owned by its device (`subetha:notify`): see [Static web apps](static-web-apps.md#live-while-open-web-push-when-closed).
 

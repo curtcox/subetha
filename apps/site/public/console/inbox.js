@@ -4,7 +4,6 @@ import { esc } from "./html.js";
 import { problem, step } from "./report.js";
 import { state } from "./state.js";
 import { openTrace, redeliverWith, rememberRecentMessage } from "./traces.js";
-import { notifyThisBrowser, unsupported } from "./web-push.js";
 
 const safeHref = (u) => {
   if (typeof u !== "string") return null;
@@ -103,13 +102,18 @@ $("subStop").onclick = () => { state.sub?.close(); state.sub = null; $("subStop"
 $("inboxClear").onclick = () => { $("inbox").replaceChildren(); };
 
 // Say so before the button is pressed: one that can't work looks broken.
-const noPush = unsupported();
+const noPush = SubEtha.browserPushProblem();
 $("pushBtn").hidden = !!noPush;
 if (noPush) $("pushMsg").textContent = noPush;
 $("pushBtn").onclick = async () => {
-  const say = (t) => { $("pushMsg").textContent = t; step("notifications", { said: t.startsWith("This browser will") ? "on" : t, permission: globalThis.Notification?.permission }); };
+  const topics = listOf($("subTopic").value).map((topic) => ({ topic }));
+  const say = (t, on = false) => { $("pushMsg").textContent = t; step("notifications", { said: on ? "on" : t, permission: globalThis.Notification?.permission }); };
+  if (!topics.length) return say("Enter the topics to be notified about first, above.");
   $("pushBtn").disabled = true;
-  try { await notifyThisBrowser({ topics: listOf($("subTopic").value), client: state.client, subscribeWebPush: SubEtha.subscribeWebPush, say }); }
+  try {
+    const r = await SubEtha.turnOnBrowserPush({ client: state.client, topics, onStep: say });
+    say(r.message, r.on);
+  }
   catch (e) { say(errorText(e)); problem("notifications failed", e); }
   finally { $("pushBtn").disabled = false; }
 };

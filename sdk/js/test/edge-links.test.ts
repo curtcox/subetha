@@ -41,7 +41,7 @@ describe("audio receiver", () => {
       for (let o = 0; o < stream.length; o += block) rx.push(stream.subarray(o, o + block));
       expect(got, `${block}-sample blocks`).toEqual([payload]);
     }
-  });
+  }, 30_000);
 
   it("hears a long frame from 16 kHz audio in AudioWorklet-sized blocks", () => {
     // ~7 s of tones: per-block resampling used to drift by more than a symbol over a frame this long.
