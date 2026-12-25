@@ -18,16 +18,13 @@
 // and pays DBA's fee from the owner's balance (limits.payers ["balance"]), not a provider link.
 import { transformQueries } from "./transform-queries.ts";
 import type { Hono } from "hono";
-import { actionPriceMicros } from "@subetha/pricing";
-import { PRICES } from "./price-table.ts";
 import { isTopic } from "@subetha/sdk/protocol";
 import { dbaLinkQueries } from "./dba-links.ts";
-import { accountTier, audit } from "./accounts.ts";
+import { audit } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
-import { accountStub } from "./durable/account.ts";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
-import { beginEnrollment, DBA_LINK_ID, delegatedView, finishEnrollment, lifetimeDays, monthlyBudget, RENEW_WITHIN_S, renewDelegated, revokeDelegated, type DelegatedRow, type IssuedCredential } from "./delegated-credentials.ts";
+import { beginEnrollment, chargeSetup, DBA_LINK_ID, delegatedView, finishEnrollment, lifetimeDays, monthlyBudget, RENEW_WITHIN_S, renewDue, revokeDelegated, type DelegatedRow, type IssuedCredential } from "./delegated-credentials.ts";
 import { requireTransformKeys, type Access } from "./transform-keys.ts";
 import type { Env, Principal, TransformSummary } from "./types.ts";
 import { resolveMe } from "./me-topic.ts";
@@ -106,18 +103,6 @@ const sameAccess = (a: TransformConfig, b: TransformConfig) => JSON.stringify(ac
 const summaryOf = (c: TransformConfig): TransformSummary | null => (c.kind === "none" ? null : { kind: c.kind, provider: c.provider, model: c.model });
 
 const transformView = (row: TransformRow) => ({ topic: row.topic, ...(JSON.parse(row.config) as TransformConfig), ...delegatedView(row) });
-
-/** Charge one credential lifecycle step (transform_setup); also used by as_me endpoints (as-me.ts). */
-export async function chargeSetup(env: Env, p: Principal, account: string, ref: string) {
-  const price = actionPriceMicros(PRICES, "transform_setup", await accountTier(env, account));
-  const token = p.kind === "token" ? p : null;
-  const r = await accountStub(env, account).charge(price, ref, token?.tokenId ?? null, token ? { tokenDaily: token.caps.daily, tokenTotal: token.caps.total } : {});
-  if (!r.ok) {
-    if (r.code === "insufficient_balance") throw new ApiError("insufficient_balance", undefined, { required_microdollars: price });
-    throw new ApiError(r.cap === "account_paused" ? "topic_paused" : "spend_cap_exceeded", r.cap === "account_paused" ? "account is paused" : `spend cap reached: ${r.cap}`);
-  }
-  return price;
-}
 
 async function ownedTopic(env: Env, p: Principal, account: string, named: string | undefined): Promise<string> {
   const topic = await resolveMe(env, p, named);
@@ -225,30 +210,20 @@ export function registerTransformRoutes(app: Hono<Vars>, principal: PrincipalFn)
   });
 }
 
-/**
- * Daily: renew credentials ending within a week (each renewal charged transform_setup), and
- * stop transforms whose credential ended or was refused renewal; the owner approves again.
- */
+/** Daily: renews credentials in their last week; a transform whose credential ended or was refused stops until its owner approves again. */
 export async function renewTransforms(env: Env, now = Date.now(), limit = 50): Promise<{ renewed: number; stopped: number }> {
   const { results } = await transformQueries.dueForRenewal(env.DB).bind(Math.floor(now / 1000) + RENEW_WITHIN_S, limit).all<TransformRow>();
-  let renewed = 0; let stopped = 0;
-  const stop = async (row: TransformRow, state: string, error: string) => {
-    await transformQueries.stop(env.DB).bind(state, error, now, row.topic).run();
-    await topicStub(env, row.topic).setTransform(null);
-    stopped++;
-  };
-  for (const row of results) {
-    if (row.exp !== null && row.exp * 1000 <= now) { await stop(row, "expired", "the credential ended before it could be renewed"); continue; }
-    const price = actionPriceMicros(PRICES, "transform_setup", await accountTier(env, row.account_id));
-    const paid = await accountStub(env, row.account_id).charge(price, ledgerRef("xfr", row.topic, row.exp), null, {}, true);
-    if (!paid.ok) { await transformQueries.setLastError(env.DB).bind("renewal waits for funds", now, row.topic).run(); continue; }
-    const config = JSON.parse(row.config) as TransformConfig;
-    const result = await renewDelegated(env, row.topic, row, accessOf(config));
-    if (result.status === "refused") { await stop(row, "needs_approval", "devicebasedauth.org refused the renewal; set the transform up again"); continue; }
-    if (result.status === "mismatch") { await stop(row, "needs_approval", "the renewed credential did not match this transform; set it up again"); continue; }
-    if (result.status !== "renewed") { await transformQueries.setLastError(env.DB).bind("renewal failed; retrying tomorrow", now, row.topic).run(); continue; }
-    await activate(env, row, result, config);
-    renewed++;
-  }
-  return { renewed, stopped };
+  const configOf = (row: TransformRow) => JSON.parse(row.config) as TransformConfig;
+  return renewDue(env, results, {
+    what: "transform",
+    name: (row) => row.topic,
+    access: (row) => accessOf(configOf(row)),
+    ref: (row) => ledgerRef("xfr", row.topic, row.exp),
+    store: (row, credential) => activate(env, row, credential, configOf(row)),
+    note: (row, error) => transformQueries.setLastError(env.DB).bind(error, now, row.topic).run(),
+    stop: async (row, state, error) => {
+      await transformQueries.stop(env.DB).bind(state, error, now, row.topic).run();
+      await topicStub(env, row.topic).setTransform(null);
+    },
+  }, now);
 }

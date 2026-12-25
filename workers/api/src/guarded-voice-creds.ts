@@ -17,11 +17,10 @@ import { phoneCountry } from "./delivery/destinations.ts";
 import { verifyTwilioSignature } from "./delivery/twilio.ts";
 import { ApiError } from "./errors.ts";
 import {
-  beginEnrollment, DBA_LINK_ID, delegatedView, finishEnrollment, lifetimeDays, monthlyBudget, RENEW_WITHIN_S, renewDelegated, revokeDelegated,
+  beginEnrollment, chargeSetup, DBA_LINK_ID, delegatedView, finishEnrollment, lifetimeDays, monthlyBudget, RENEW_WITHIN_S, renewDue, revokeDelegated,
   type DelegatedRow, type IssuedCredential,
 } from "./delegated-credentials.ts";
 import { credentialRevoked, requireTransformKeys, signedFetch, unseal, type Access } from "./transform-keys.ts";
-import { chargeSetup } from "./transforms.ts";
 import type { Env } from "./types.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 import type { PrincipalFn, Vars } from "./http.ts";
@@ -269,37 +268,27 @@ export async function dropAccountVoiceCredentials(env: Env, accountId: string, r
   return results.length;
 }
 
-/** Daily cron: renew active DBA voice credentials expiring within 7 days and expire elapsed ones. */
-export async function renewVoiceCredentials(env: Env, now = Date.now()): Promise<{ renewed: number; stopped: number }> {
-  let renewed = 0, stopped = 0;
-  const nowSec = Math.floor(now / 1000);
-  const { results } = await env.DB.prepare("SELECT * FROM guarded_voice_credentials WHERE state = 'active' AND exp IS NOT NULL").all<VoiceCredRow>();
-  for (const row of results) {
-    if (row.exp! <= nowSec) {
-      await env.DB.prepare("UPDATE guarded_voice_credentials SET state = 'expired', updated_at = ? WHERE id = ?").bind(now, row.id).run();
+/** Daily: renews voice credentials in their last week. One that ended or was refused also ends its sessions. */
+export async function renewVoiceCredentials(env: Env, now = Date.now(), limit = 50): Promise<{ renewed: number; stopped: number }> {
+  const { results } = await env.DB.prepare("SELECT * FROM guarded_voice_credentials WHERE state = 'active' AND exp < ? ORDER BY exp LIMIT ?").bind(Math.floor(now / 1000) + RENEW_WITHIN_S, limit).all<VoiceCredRow>();
+  return renewDue(env, results, {
+    what: "voice credential",
+    name: (row) => sealedForVoiceCred(row.id),
+    access: (row) => JSON.parse(row.access) as Access,
+    ref: (row) => ledgerRef("gvcr", row.id, row.exp),
+    store: (row, credential) => activateVoiceCred(env, row, credential),
+    note: (row, error) => env.DB.prepare("UPDATE guarded_voice_credentials SET last_error = ?, updated_at = ? WHERE id = ?").bind(error, now, row.id).run(),
+    stop: async (row, state, error) => {
+      await env.DB.prepare("UPDATE guarded_voice_credentials SET state = ?, last_error = ?, updated_at = ? WHERE id = ?").bind(state, error, now, row.id).run();
       if (onCredDropped) await onCredDropped(env, row.id, "credential_revoked").catch(() => {});
-      stopped++;
-      continue;
-    }
-    if (row.exp! - nowSec > RENEW_WITHIN_S || !row.cid) continue;
-    try {
-      const res = await renewDelegated(env, sealedForVoiceCred(row.id), row, JSON.parse(row.access) as Access);
-      if (res.status === "renewed") {
-        await activateVoiceCred(env, row, res);
-        renewed++;
-      } else if (res.status === "refused") {
-        await env.DB.prepare("UPDATE guarded_voice_credentials SET state = 'needs_approval', last_error = 'renewal refused by devicebasedauth.org', updated_at = ? WHERE id = ?").bind(now, row.id).run();
-        if (onCredDropped) await onCredDropped(env, row.id, "credential_revoked").catch(() => {});
-        stopped++;
-      } else if (res.status === "mismatch") {
-        throw new Error("the renewed credential did not match this one");
-      }
-    } catch (e) {
-      await env.DB.prepare("UPDATE guarded_voice_credentials SET last_error = ?, updated_at = ? WHERE id = ?").bind(String((e as Error).message ?? e).slice(0, 200), now, row.id).run();
-    }
-  }
-  return { renewed, stopped };
+    },
+  }, now);
 }
+
+/** Queries on guarded_voice_credentials used outside this module. */
+export const voiceCredentialQueries = {
+  exportForAccount: (db: D1Database) => db.prepare("SELECT id, dba_account, provider, link_id, from_number, name, state, access, jkt, cid, exp, last_error, created_at, updated_at FROM guarded_voice_credentials WHERE account_id = ? ORDER BY id"),
+};
 
 export function registerVoiceCredRoutes(app: Hono<Vars>, principal: PrincipalFn) {
   app.post("/v1/voice/credentials", async (c) => {

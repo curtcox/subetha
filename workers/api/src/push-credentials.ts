@@ -18,9 +18,8 @@ import { pemToDer } from "./delivery/push.ts";
 import { PermanentError } from "./delivery/senders.ts";
 import { ApiError } from "./errors.ts";
 import { completeEnrollment, dropEndpointCredential, getCred, pendingCredential } from "./as-me.ts";
-import { DBA_LINK_ID, delegatedView, lifetimeDays, monthlyBudget } from "./delegated-credentials.ts";
+import { chargeSetup, DBA_LINK_ID, delegatedView, lifetimeDays, monthlyBudget } from "./delegated-credentials.ts";
 import { requireTransformKeys, type Access } from "./transform-keys.ts";
-import { chargeSetup } from "./transforms.ts";
 import type { Env } from "./types.ts";
 
 

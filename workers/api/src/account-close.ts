@@ -3,6 +3,7 @@
 import { accountQueries, invalidateAccount, syncAccountPaused, type AccountRow } from "./accounts.ts";
 import { dropAccountCredentials } from "./as-me.ts";
 import { deleteAccountAttachments } from "./attachments.ts";
+import { dropAccountGrants } from "./chat/command-grants.ts";
 import { deviceQueries } from "./device-queries.ts";
 import { accountStub } from "./durable/account.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
@@ -38,6 +39,7 @@ export async function deleteAccountResources(env: Env, id: string, now = Date.no
   await deleteAccountAttachments(env, id);
   await dropAccountCredentials(env, id);
   await dropAccountVoiceCredentials(env, id, "cancelled");
+  await dropAccountGrants(env, id);
   await env.DB.batch([
     endpointQueries.deleteSubscriptionsForAccount(env.DB).bind(id),
     slackQueries.deleteBindingsForAccount(env.DB).bind(id),

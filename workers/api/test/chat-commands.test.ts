@@ -4,6 +4,7 @@
 import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Envelope } from "@subetha/sdk/protocol";
+import { renewCommandGrants } from "../src/chat/command-grants.ts";
 import type { Env } from "../src/types.ts";
 import { hmacSha256Hex } from "../src/crypto.ts";
 import { decodeJws } from "../src/vendor/devicebasedauth/jose.js";
@@ -227,46 +228,49 @@ describe("webhook and MCP handlers", () => {
       expect(inbox.messages.find((m) => m.chat?.reason === "response")?.message).toBe("Ticket 42: open");
     });
   });
+});
 
-  it("enrolls and uses a DBA-brokered grant (DBA + DPoP) for an MCP command handler", async () => {
-    const { owner, bob } = await workspace("cmd5dba");
+describe("devicebasedauth.org grants for MCP commands", () => {
+  /** A workspace whose /status command calls an MCP server; the grant isn't started. */
+  async function statusCommand(ws: string) {
+    const { owner, bob } = await workspace(ws);
     await operator({ mcp_commands: "allow" });
     await linkDba(owner.account_id);
-    const reg = await call(owner.token, "PUT", "/v1/chat/cmd5dba/commands/status", {
-      description: "Check deploy status",
-      handler: { type: "mcp", url: "https://mcp-dba.example.com/mcp", tool: "deploy_status" },
-    });
-    expect(reg.status).toBe(200);
-
-    // Start and finish DBA grant enrollment via the mock DBA issuer.
+    expect((await call(owner.token, "PUT", `/v1/chat/${ws}/commands/status`, {
+      description: "Check deploy status", handler: { type: "mcp", url: "https://mcp-dba.example.com/mcp", tool: "deploy_status" },
+    })).status).toBe(200);
     const broker = fakeDba();
     const dbaFetch = globalThis.fetch;
     const mcpCalls: { method: string; auth: string | null; dpop: string | null }[] = [];
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
-      if (url.startsWith("https://mcp-dba.example.com/")) {
-        const h = new Headers(init?.headers);
-        const msg = JSON.parse(String(init?.body)) as Json;
-        mcpCalls.push({ method: msg.method, auth: h.get("authorization"), dpop: h.get("dpop") });
-        if (msg.method === "initialize") return Response.json({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "t", version: "1" } } });
-        if (msg.method === "notifications/initialized") return new Response(null, { status: 202 });
-        return Response.json({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: "All green" }] } });
-      }
-      return dbaFetch(input, init);
+      if (!url.startsWith("https://mcp-dba.example.com/")) return dbaFetch(input, init);
+      const h = new Headers(init?.headers);
+      const msg = JSON.parse(String(init?.body)) as Json;
+      mcpCalls.push({ method: msg.method, auth: h.get("authorization"), dpop: h.get("dpop") });
+      if (msg.method === "initialize") return Response.json({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "t", version: "1" } } });
+      if (msg.method === "notifications/initialized") return new Response(null, { status: 202 });
+      return Response.json({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: "All green" }] } });
     });
+    const grant = `/v1/chat/${ws}/commands/status/grant`;
+    return {
+      owner, bob, broker, mcpCalls, grant,
+      approve: async () => { await call(owner.token, "POST", grant, {}); return call(owner.token, "POST", `${grant}/finish`, {}); },
+      run: async () => (await call(bob.token, "POST", `/v1/chat/${ws}/channels/general/commands`, { text: "/status prod" })).body,
+    };
+  }
 
-    const started = await call(owner.token, "POST", "/v1/chat/cmd5dba/commands/status/grant", { budget_usd_per_month: 2 });
+  it("enrolls and uses a grant (DBA + DPoP) for an MCP command handler", async () => {
+    const { owner, broker, mcpCalls, grant, run } = await statusCommand("cmd5dba");
+    const started = await call(owner.token, "POST", grant, { budget_usd_per_month: 2 });
     expect(started.status).toBe(201);
     expect(started.body).toMatchObject({ state: "pending", audience: "mcp-dba.example.com", action: "mcp:tools:call", resource: "tool:deploy_status", approval_url: expect.stringContaining("/approve.html") });
-
-    const finished = await call(owner.token, "POST", "/v1/chat/cmd5dba/commands/status/grant/finish", {});
+    const finished = await call(owner.token, "POST", `${grant}/finish`, {});
     expect(finished.status).toBe(200);
     expect(finished.body).toMatchObject({ state: "active", credential: { id: expect.any(String) } });
 
     // Running /status signs every MCP request with DBA + DPoP instead of a static bearer token.
-    const ran = await call(bob.token, "POST", "/v1/chat/cmd5dba/channels/general/commands", { text: "/status prod" });
-    expect(ran.status).toBe(200);
-    expect(ran.body).toMatchObject({ handler: "mcp", response: { message: "All green", visibility: "ephemeral" } });
+    expect(await run()).toMatchObject({ handler: "mcp", response: { message: "All green", visibility: "ephemeral" } });
     expect(mcpCalls).toHaveLength(3);
     for (const c of mcpCalls) {
       expect(c.auth).toMatch(/^DBA /);
@@ -277,9 +281,45 @@ describe("webhook and MCP handlers", () => {
     }
 
     // Revoking the grant calls DBA revocation and removes it.
-    expect((await call(owner.token, "DELETE", "/v1/chat/cmd5dba/commands/status/grant")).status).toBe(200);
+    expect((await call(owner.token, "DELETE", grant)).status).toBe(200);
     expect(broker.revoked.length).toBe(1);
-    expect((await call(owner.token, "GET", "/v1/chat/cmd5dba/commands/status/grant")).status).toBe(404);
+    expect((await call(owner.token, "GET", grant)).status).toBe(404);
+  });
+
+  it("renews in its last week, and calls nobody once the grant is over", async () => {
+    const { owner, broker, mcpCalls, grant, approve, run } = await statusCommand("cmd5renew");
+    await approve();
+    const setExp = (exp: number) => E.DB.prepare("UPDATE command_credentials SET exp = ? WHERE workspace = 'cmd5renew'").bind(Math.floor(Date.now() / 1000) + exp).run();
+    await setExp(86400);
+    expect(await renewCommandGrants(E)).toEqual({ renewed: 1, stopped: 0 });
+    expect(broker.renewed).toHaveLength(1);
+    expect(await run()).toMatchObject({ response: { message: "All green" } });
+    const calls = mcpCalls.length;
+    await setExp(-10);
+    expect(await renewCommandGrants(E)).toEqual({ renewed: 0, stopped: 1 });
+    expect((await call(owner.token, "GET", grant)).body).toMatchObject({ state: "expired", last_error: "the credential ended before it could be renewed" });
+    expect((await run()).error).toMatch(/grant is over \(expired\)/);
+    expect(mcpCalls).toHaveLength(calls);
+  });
+
+  it("is revoked when the owner unlinks devicebasedauth.org or deletes the workspace, and is in the account export", async () => {
+    const { owner, broker, mcpCalls, grant, approve, run } = await statusCommand("cmd5end");
+    await approve();
+    const exported = (await call(owner.token, "GET", "/v1/export")).body.command_credentials as Json[];
+    expect(exported).toMatchObject([{ workspace: "cmd5end", command: "status", state: "active", access: { audience: "mcp-dba.example.com" } }]);
+    expect(exported[0]).not.toHaveProperty("sealed");
+    expect((await call(owner.token, "DELETE", "/v1/dba/link")).status).toBe(200);
+    expect(broker.revoked).toHaveLength(1);
+    expect((await call(owner.token, "GET", grant)).body).toMatchObject({ state: "revoked", last_error: "devicebasedauth.org account unlinked" });
+    expect((await run()).error).toMatch(/grant is over \(revoked\)/);
+    expect(mcpCalls).toHaveLength(0);
+
+    await linkDba(owner.account_id);
+    expect((await approve()).body).toMatchObject({ state: "active" });
+    const before = broker.revoked.length;
+    expect((await call(owner.token, "DELETE", "/v1/chat/cmd5end")).status).toBe(200);
+    expect(broker.revoked).toHaveLength(before + 1);
+    expect(await E.DB.prepare("SELECT 1 FROM command_credentials WHERE workspace = 'cmd5end'").first()).toBeNull();
   });
 });
 

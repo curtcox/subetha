@@ -8,6 +8,7 @@ import { ApiError, unwrap } from "../errors.ts";
 import type { Env } from "../types.ts";
 import { forgetOperatorPolicy, isState, mechanismDef, operatorPolicy, operatorPolicyQueries, REGISTRY } from "./policy.ts";
 import { timingSafeEqual } from "../crypto.ts";
+import { dropWorkspaceGrants } from "./command-grants.ts";
 import { wsParam, body, requireReader, memberWorkspaces, workspacesOf, type ChatRouteKit } from "./route-helpers.ts";
 import type { Vars } from "../http.ts";
 
@@ -111,6 +112,7 @@ export function registerWorkspaceRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
     const id = requireTopics(p);
     await meter(c, id, p, "chat_workspace");
     const r = unwrap(await ws(c).destroy(id));
+    await dropWorkspaceGrants(c.env, wsParam(c));
     await audit(c.env, id, actorOf(p), "chat.workspace.delete", { workspace: wsParam(c), topics: r.topics });
     return c.json(r);
   });

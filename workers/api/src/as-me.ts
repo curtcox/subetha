@@ -33,9 +33,8 @@ import { EMAIL_RE } from "./delivery/email.ts";
 import { httpFailure, PermanentError, renderText, type EndpointRow } from "./delivery/senders.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
-import { beginEnrollment, delegatedView, finishEnrollment, lifetimeDays, monthlyBudget, RENEW_WITHIN_S, renewDelegated, revokeDelegated, type DelegatedRow, type IssuedCredential } from "./delegated-credentials.ts";
+import { beginEnrollment, chargeSetup, delegatedView, finishEnrollment, lifetimeDays, monthlyBudget, RENEW_WITHIN_S, renewDue, revokeDelegated, type DelegatedRow, type IssuedCredential } from "./delegated-credentials.ts";
 import { requireTransformKeys, signedFetch, unseal, type Access, type CredentialPayload } from "./transform-keys.ts";
-import { chargeSetup } from "./transforms.ts";
 import type { DeliveryJob, Env } from "./types.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 import type { PrincipalFn, Vars } from "./http.ts";
@@ -286,29 +285,21 @@ export async function sendAsMe(job: DeliveryJob, env: Env, ep: EndpointRow & { c
   return { detail: { status: response.status, dba_cost_microdollars: Number(response.headers.get("dba-cost-microdollars") ?? 0) || 0, surcharge_microdollars: price } };
 }
 
-/** Daily: renew credentials ending within a week (each charged transform_setup); stop those refused. */
+/** Daily: renews credentials in their last week; an endpoint whose credential ended or was refused stops delivering. */
 export async function renewEndpointCredentials(env: Env, now = Date.now(), limit = 50): Promise<{ renewed: number; stopped: number }> {
   const { results } = await env.DB.prepare("SELECT * FROM endpoint_credentials WHERE state = 'active' AND exp < ? ORDER BY exp LIMIT ?").bind(Math.floor(now / 1000) + RENEW_WITHIN_S, limit).all<CredRow>();
-  let renewed = 0; let stopped = 0;
-  const note = (row: CredRow, error: string) => env.DB.prepare("UPDATE endpoint_credentials SET last_error = ?, updated_at = ? WHERE endpoint_id = ?").bind(error, now, row.endpoint_id).run();
-  const stop = async (row: CredRow, state: string, error: string) => {
-    await env.DB.prepare("UPDATE endpoint_credentials SET state = ?, last_error = ?, updated_at = ? WHERE endpoint_id = ?").bind(state, error, now, row.endpoint_id).run();
-    await setVerified(env, row.endpoint_id, null);
-    stopped++;
-  };
-  for (const row of results) {
-    if (row.exp !== null && row.exp * 1000 <= now) { await stop(row, "expired", "the credential ended before it could be renewed"); continue; }
-    const price = actionPriceMicros(PRICES, "transform_setup", await accountTier(env, row.account_id));
-    const paid = await accountStub(env, row.account_id).charge(price, ledgerRef("asmr", row.endpoint_id, row.exp), null, {}, true);
-    if (!paid.ok) { await note(row, "renewal waits for funds"); continue; }
-    const result = await renewDelegated(env, sealedFor(row.endpoint_id), row, JSON.parse(row.access) as Access);
-    if (result.status === "refused") { await stop(row, "needs_approval", "devicebasedauth.org refused the renewal; set the endpoint up again"); continue; }
-    if (result.status === "mismatch") { await stop(row, "needs_approval", "the renewed credential did not match this endpoint; set it up again"); continue; }
-    if (result.status !== "renewed") { await note(row, "renewal failed; retrying tomorrow"); continue; }
-    await activate(env, row, result);
-    renewed++;
-  }
-  return { renewed, stopped };
+  return renewDue(env, results, {
+    what: "endpoint",
+    name: (row) => sealedFor(row.endpoint_id),
+    access: (row) => JSON.parse(row.access) as Access,
+    ref: (row) => ledgerRef("asmr", row.endpoint_id, row.exp),
+    store: (row, credential) => activate(env, row, credential),
+    note: (row, error) => env.DB.prepare("UPDATE endpoint_credentials SET last_error = ?, updated_at = ? WHERE endpoint_id = ?").bind(error, now, row.endpoint_id).run(),
+    stop: async (row, state, error) => {
+      await env.DB.prepare("UPDATE endpoint_credentials SET state = ?, last_error = ?, updated_at = ? WHERE endpoint_id = ?").bind(state, error, now, row.endpoint_id).run();
+      await setVerified(env, row.endpoint_id, null);
+    },
+  }, now);
 }
 
 /** Queries on endpoint_credentials used outside this module. */

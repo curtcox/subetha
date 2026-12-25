@@ -1,6 +1,7 @@
 // What ends when an account's devicebasedauth.org account goes: unlinked, replaced by another
 // (dba-link-terminal.ts) or moved to another SubEtha account (account-move-money.ts).
 import { endpointCredentialQueries } from "./as-me.ts";
+import { endGrantsForUnlinkedDba } from "./chat/command-grants.ts";
 import { dropLinkCache } from "./dba.ts";
 import { deviceQueries } from "./device-queries.ts";
 import { topicStub } from "./durable/topic.ts";
@@ -16,7 +17,7 @@ import type { Env } from "./types.ts";
 /**
  * Immediately revokes active DBA-backed authority when a DBA account is unlinked, replaced or moved
  * (PRINCIPLES.md §10.2): close open DBA device streams (including enrolled DBA-attached keys)
- * and stop active transforms and as-me endpoint credentials belonging to the old DBA account. The
+ * and stop active transforms, as-me endpoint credentials and chat commands' grants belonging to the old DBA account. The
  * signing keys its devices attached end, or go with it to `movedTo`. The
  * sessions it signed in end too, but for the one that asks: that person is still here.
  */
@@ -24,6 +25,7 @@ export async function endDbaAuthority(env: Env, accountId: string, oldDbaAccount
   await dropLinkCache(env, oldDbaAccount);
   await deleteDeviceEndpoints(env, accountId, null, "devicebasedauth.org account unlinked");
   await dropAccountVoiceCredentials(env, accountId, "credential_revoked");
+  await endGrantsForUnlinkedDba(env, accountId, oldDbaAccount);
   const [topics, dbaDevices, transforms, asMeRows] = await Promise.all([
     topicQueries.namesByOwner(env.DB).bind(accountId).all<{ name: string }>(),
     deviceQueries.activeDbaIdsForAccount(env.DB).bind(accountId).all<{ id: string }>(),

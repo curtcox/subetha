@@ -18,7 +18,7 @@ const owners = {
   chat_operator_audit: "chat/workspace-routes.ts",
   chat_operator_policy: "chat/policy.ts",
   chat_workspaces: "chat-directory-queries.ts",
-  command_credentials: "chat/commands.ts",
+  command_credentials: "chat/command-grants.ts",
   dba_link_states: "dba-link-terminal.ts",
   dba_links: "dba-links.ts",
   dba_signin_choices: "dba-signin.ts",

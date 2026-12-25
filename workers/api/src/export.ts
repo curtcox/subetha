@@ -8,6 +8,8 @@ import { ingestSourceQueries } from "./ingest.ts";
 import { topicKeyQueries } from "./keys.ts";
 import { pushCredentialQueries } from "./push-credentials.ts";
 import { endpointCredentialQueries } from "./as-me.ts";
+import { commandGrantQueries } from "./chat/command-grants.ts";
+import { voiceCredentialQueries } from "./guarded-voice-creds.ts";
 import { chatMemberQueries, chatWorkspaceQueries } from "./chat-directory-queries.ts";
 import { fileQueries } from "./file-queries.ts";
 import { transformQueries } from "./transform-queries.ts";
@@ -30,6 +32,8 @@ import type { Vars } from "./http.ts";
 /** The newest reports in one export; GET /v1/reports pages through all of them. */
 const MAX_EXPORTED_REPORTS = 200;
 const SECRET_KEYS = /secret|token|password|private|key|auth/i;
+
+const withAccess = (r: Record<string, unknown>) => ({ ...r, access: parseJson(r.access as string, {}) });
 
 function parseJson(s: string | null | undefined, fallback: unknown = null): unknown {
   if (!s) return fallback;
@@ -64,7 +68,7 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
 
     const [
       dbaLink, topics, devices, endpoints, subscriptions, tokens,
-      topicKeys, topicTransforms, ingestSources, pushCredentials, endpointCredentials,
+      topicKeys, topicTransforms, ingestSources, pushCredentials, endpointCredentials, commandGrants, voiceCredentials,
       files, stripePayments, chatWorkspaces, chatMemberships, personalFeeds, topicNames, auditRows,
       balance, ledgerEntries,
     ] = await Promise.all([
@@ -79,6 +83,8 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
       ingestSourceQueries.exportForAccount(db).bind(id).all(),
       pushCredentialQueries.exportForAccount(db).bind(id).all(),
       endpointCredentialQueries.exportForAccount(db).bind(id).all(),
+      commandGrantQueries.exportForAccount(db).bind(id).all(),
+      voiceCredentialQueries.exportForAccount(db).bind(id).all(),
       fileQueries.exportForAccount(db).bind(id).all<{ id: string; topic: string; name: string; type: string; size: number; message_id: string; expires: number; created_at: number }>(),
       paymentQueries.exportForAccount(db).bind(id).all(),
       chatWorkspaceQueries.exportForOwner(db).bind(id).all<{ handle: string; created_at: number }>(),
@@ -151,7 +157,9 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
       topic_transforms: topicTransforms.results.map((t) => ({ ...t, config: parseJson(t.config as string, {}) })),
       ingest_sources: ingestSources.results,
       push_credentials: pushCredentials.results.map((r) => ({ ...r, is_default: !!r.is_default })),
-      endpoint_credentials: endpointCredentials.results.map((r) => ({ ...r, access: parseJson(r.access as string, {}) })),
+      endpoint_credentials: endpointCredentials.results.map(withAccess),
+      command_credentials: commandGrants.results.map(withAccess),
+      guarded_voice_credentials: voiceCredentials.results.map(withAccess),
       files: files.results.map((f) => ({ ...f, url: `${base}/file/${f.id}/${encodeURIComponent(f.name)}` })),
       ledger: ledgerEntries,
       stripe_payments: stripePayments.results,

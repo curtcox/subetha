@@ -52,6 +52,8 @@ const kinds = {
   asmr: { sku: "transform_setup" },
   gvcs: { sku: "transform_setup" },
   gvcf: { sku: "transform_setup" },
+  gvcr: { sku: "transform_setup" },
+  cmdr: { sku: "transform_setup" },
   pcrs: { sku: "transform_setup" },
   pcrf: { sku: "transform_setup" },
   gvscr: { sku: "guarded_voice_screen" },

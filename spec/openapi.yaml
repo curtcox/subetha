@@ -1018,7 +1018,7 @@ paths:
         Self-serve whole-account export as JSON (always free, admin-only, `Cache-Control: no-store`).
         Includes the account profile, linked DBA identity, balance, ledger, card payment history,
         topics and unexpired retained messages, devices, endpoints, subscriptions, token metadata,
-        wrapped E2EE topic keys, transforms, ingest sources, push/endpoint credential metadata,
+        wrapped E2EE topic keys, transforms, ingest sources, the metadata of push, endpoint, chat command and guarded-voice credentials,
         attachment metadata, SubEtha Chat workspace memberships (with `/v1/chat/{ws}/export` links),
         and the audit log. Write-only secrets and token/verification hashes are redacted.
       parameters:
@@ -5445,7 +5445,10 @@ paths:
       description: |
         Starts a devicebasedauth.org enrollment so SubEtha can call the command's MCP handler URL
         with an audience-bound DPoP credential. Permitted for workspace admins or the command's
-        creator after linking their DBA account.
+        creator after linking their DBA account. Once approved, the credential renews itself in its
+        last week (`transform_setup` each time, charged to whoever started the grant). It is revoked
+        when they unlink that DBA account or the command or workspace is deleted; a command whose
+        grant is over answers with an `error` and calls nobody.
       requestBody:
         required: false
         content:

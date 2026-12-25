@@ -24,6 +24,7 @@ import type { Env } from "./types.ts";
 import { IDEMPOTENCY_TTL_MS, idempotencyQueries } from "./idempotency.ts";
 import { renewTransforms } from "./transforms.ts";
 import { renewEndpointCredentials } from "./as-me.ts";
+import { renewCommandGrants } from "./chat/command-grants.ts";
 import { renewVoiceCredentials } from "./guarded-voice-creds.ts";
 import { sweepExpiredVoiceSessions } from "./guarded-voice-lifecycle.ts";
 import { ledgerRef } from "./ledger-refs.ts";
@@ -107,6 +108,7 @@ export async function runCron(cron: string, env: Env, now: number) {
     await settleMoves(env, now).catch((e) => console.error("settleMoves", e));
     await renewEndpointCredentials(env, now).catch((e) => console.error("renewEndpointCredentials", e));
     await renewVoiceCredentials(env, now).catch((e) => console.error("renewVoiceCredentials", e));
+    await renewCommandGrants(env, now).catch((e) => console.error("renewCommandGrants", e));
     await sweepExpiredVoiceSessions(env, now).catch((e) => console.error("sweepExpiredVoiceSessions", e));
     await verifySendQueries.deleteBefore(env.DB).bind(now - 86_400_000).run();
     await idempotencyQueries.deleteBefore(env.DB).bind(now - IDEMPOTENCY_TTL_MS).run();

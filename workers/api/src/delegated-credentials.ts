@@ -3,12 +3,16 @@
 // voice (guarded-voice-creds.ts) and MCP command handlers (chat/commands.ts). Each keeps its rows
 // in its own table with these columns; this is their enrollment, renewal, revocation and public
 // view. The cryptography and the calls to devicebasedauth.org are transform-keys.ts.
+import { actionPriceMicros } from "@subetha/pricing";
+import { accountTier } from "./accounts.ts";
+import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
+import { PRICES } from "./price-table.ts";
 import {
   enrollmentRequest, newIdentity, pollEnrollment, renewCredential, revokeCredential, seal, startEnrollment, unseal, verifyCredential,
   type Access, type CredentialPayload, type TransformSecret,
 } from "./transform-keys.ts";
-import type { Env } from "./types.ts";
+import type { Env, Principal } from "./types.ts";
 
 /** Credentials are renewed in their last week. */
 export const RENEW_WITHIN_S = 7 * 86400;
@@ -50,6 +54,18 @@ export function monthlyBudget(value: unknown, max: number, spends: string): numb
   return value;
 }
 
+/** Charges one step of a credential's life (`transform_setup`) to the caller. */
+export async function chargeSetup(env: Env, p: Principal, account: string, ref: string) {
+  const price = actionPriceMicros(PRICES, "transform_setup", await accountTier(env, account));
+  const token = p.kind === "token" ? p : null;
+  const r = await accountStub(env, account).charge(price, ref, token?.tokenId ?? null, token ? { tokenDaily: token.caps.daily, tokenTotal: token.caps.total } : {});
+  if (!r.ok) {
+    if (r.code === "insufficient_balance") throw new ApiError("insufficient_balance", undefined, { required_microdollars: price });
+    throw new ApiError(r.cap === "account_paused" ? "topic_paused" : "spend_cap_exceeded", r.cap === "account_paused" ? "account is paused" : `spend cap reached: ${r.cap}`);
+  }
+  return price;
+}
+
 /**
  * Makes a key and asks devicebasedauth.org to enroll it. Returns a pending row's `jkt`, `sealed`,
  * `enrollment_id`, `approval_url` and `enrollment_expires`, in that order, to bind to its insert.
@@ -80,7 +96,7 @@ export async function finishEnrollment(env: Env, name: string, row: DelegatedRow
  * Renews an active row's credential. "refused": the owner must approve again; "mismatch": the new
  * credential isn't the one asked for; "failed": devicebasedauth.org couldn't answer, try later.
  */
-export async function renewDelegated(env: Env, name: string, row: DelegatedRow, access: Access): Promise<{ status: "refused" | "failed" | "mismatch" } | { status: "renewed" } & IssuedCredential> {
+async function renewDelegated(env: Env, name: string, row: DelegatedRow, access: Access): Promise<{ status: "refused" | "failed" | "mismatch" } | { status: "renewed" } & IssuedCredential> {
   const secret = await unseal(env, name, row.sealed);
   const result = await renewCredential(env, secret, row.cid!);
   if (result.status !== "renewed") return { status: result.status };
@@ -90,6 +106,41 @@ export async function renewDelegated(env: Env, name: string, row: DelegatedRow, 
   } catch (e) {
     return { status: e instanceof ApiError && e.code === "provider_unavailable" ? "failed" : "mismatch" };
   }
+}
+
+/** One kind of credential, to `renewDue`: how its rows are named, charged and changed. */
+export interface Renewable<R extends DelegatedRow> {
+  /** What the owner sets up again when the credential can't go on: "transform", "endpoint". */
+  what: string;
+  /** What the row's secret is sealed for. */
+  name(row: R): string;
+  access(row: R): Access;
+  /** The ledger ref of this renewal's charge. */
+  ref(row: R): string;
+  store(row: R, credential: IssuedCredential): Promise<unknown>;
+  /** Records why it wasn't renewed today; it goes on. */
+  note(row: R, error: string): Promise<unknown>;
+  /** Ends it, in this state, until the owner approves again. */
+  stop(row: R, state: "expired" | "needs_approval", error: string): Promise<unknown>;
+}
+
+/** Daily: renews active rows near their end, each charged `transform_setup`. One row's trouble never holds up the rest. */
+export async function renewDue<R extends DelegatedRow>(env: Env, rows: R[], kind: Renewable<R>, now: number): Promise<{ renewed: number; stopped: number }> {
+  let renewed = 0, stopped = 0;
+  const one = async (row: R) => {
+    const stop = async (state: "expired" | "needs_approval", error: string) => { await kind.stop(row, state, error); stopped++; };
+    if (row.exp !== null && row.exp * 1000 <= now) return stop("expired", "the credential ended before it could be renewed");
+    const price = actionPriceMicros(PRICES, "transform_setup", await accountTier(env, row.account_id));
+    if (!(await accountStub(env, row.account_id).charge(price, kind.ref(row), null, {}, true)).ok) return kind.note(row, "renewal waits for funds");
+    const result = await renewDelegated(env, kind.name(row), row, kind.access(row));
+    if (result.status === "refused") return stop("needs_approval", `devicebasedauth.org refused the renewal; set the ${kind.what} up again`);
+    if (result.status === "mismatch") return stop("needs_approval", `the renewed credential did not match this ${kind.what}; set it up again`);
+    if (result.status !== "renewed") return kind.note(row, "renewal failed; retrying tomorrow");
+    await kind.store(row, result);
+    renewed++;
+  };
+  for (const row of rows) await one(row).catch((e) => console.error("renewing the credential of", kind.what, kind.name(row), e));
+  return { renewed, stopped };
 }
 
 /** Revokes a removed row's credential at devicebasedauth.org, if it had one (best effort). */
