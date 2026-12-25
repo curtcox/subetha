@@ -2,15 +2,15 @@
 import { all } from "./dom.js";
 
 const loaders = new Map();
-/** Runs load each time the tab is shown. */
-export function onTab(name, load) { loaders.set(name, load); }
+/** Runs load each time the tab is shown, with any others the tab has. */
+export function onTab(name, load) { loaders.set(name, [...(loaders.get(name) ?? []), load]); }
 
 export function showTab(name) {
   const b = document.querySelector(`#tabs button[data-tab="${name}"]`);
   if (!b) return;
   all("#tabs button").forEach((x) => x.classList.toggle("active", x === b));
   all("[data-panel]").forEach((p) => p.hidden = p.dataset.panel !== name);
-  loaders.get(name)?.();
+  for (const load of loaders.get(name) ?? []) load();
 }
 all("#tabs button").forEach((b) => b.onclick = () => {
   showTab(b.dataset.tab);

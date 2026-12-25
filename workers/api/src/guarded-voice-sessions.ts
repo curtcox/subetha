@@ -313,6 +313,7 @@ export const sessionQueries = {
       WHERE id = ? AND state = 'created'`),
   hold: (db: D1Database) => db.prepare("UPDATE guarded_voice_sessions SET state = 'holding', hold_expires_at = ?, updated_at = ? WHERE id = ? AND state != 'ended'"),
   advanceConsentState: (db: D1Database) => db.prepare("UPDATE guarded_voice_sessions SET state = ?, updated_at = ? WHERE id = ? AND state IN ('announcing', 'consent_pending')"),
+  openOnTopics: (db: D1Database) => db.prepare("SELECT topic FROM guarded_voice_sessions WHERE state != 'ended' AND topic IN (SELECT value FROM json_each(?)) LIMIT 1"),
   countOpenForAccount: (db: D1Database) => db.prepare("SELECT COUNT(*) AS n FROM guarded_voice_sessions WHERE account_id = ? AND state != 'ended'"),
   countCreatedSince: (db: D1Database) => db.prepare("SELECT COUNT(*) AS n FROM guarded_voice_sessions WHERE account_id = ? AND created_at > ?"),
   insert: (db: D1Database) => db.prepare(`INSERT INTO guarded_voice_sessions

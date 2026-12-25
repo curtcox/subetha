@@ -74,7 +74,7 @@
       <button data-tab="billing">Billing</button>
       <button data-tab="traces">Traces</button>
       <button data-tab="reports">Reports</button>
-      <button data-tab="audit">Audit log</button>
+      <button data-tab="audit">Account</button>
       <button data-tab="explorer">API explorer</button>
     </div>
 
@@ -445,6 +445,26 @@ subetha login                                                # or: give the sube
     </section>
 
     <section data-panel="audit" hidden>
+      <div class="card" id="moveCard">
+        <h3>Move topics to another account of yours</h3>
+        <p class="muted">Topics keep their names, messages and settings; only the account they belong to changes. You offer them here and accept them there, and sign in again on each.</p>
+        <ul id="moveRows"></ul>
+        <form id="moveForm">
+          <label for="moveTo">The other account's handle or id</label><input id="moveTo" placeholder="@other" autocomplete="off" required>
+          <p><label class="check"><input id="moveAll" type="checkbox" checked> All topics and global names</label></p>
+          <div id="moveTopics" hidden></div>
+          <p><label class="check"><input id="moveKeep" type="checkbox" checked> This account can go on using them, so its devices and scripts keep working</label></p>
+          <p><button class="secondary">See what would change</button></p>
+        </form>
+        <p id="moveMsg" class="muted" role="status"></p>
+        <div id="movePlan" hidden>
+          <h4 id="movePlanTitle"></h4>
+          <p id="movePlanTopics"></p>
+          <div class="scroll"><table><thead><tr><th></th><th>What</th><th>Topic</th><th>Why</th></tr></thead><tbody id="movePlanRows"></tbody></table></div>
+          <ul id="movePlanNotes"></ul>
+          <p class="row"><button id="movePlanGo"></button><button id="movePlanClose" class="secondary">Not now</button></p>
+        </div>
+      </div>
       <div class="card">
         <h3>Export account data</h3>
         <p class="muted">Download a free JSON copy of your account, topics, retained messages, devices, endpoints, subscriptions, token metadata, ledger, and audit log (secrets and hashes are omitted). For full SubEtha Chat workspace archives, use each workspace's export route.</p>

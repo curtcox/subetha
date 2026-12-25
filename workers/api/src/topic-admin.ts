@@ -12,7 +12,7 @@ import type { Env } from "./types.ts";
 
 export async function deleteTopic(env: Env, owner: string, name: string, wait: (w: Promise<unknown>) => void = () => {}): Promise<void> {
   await dropTransform(env, name, wait);
-  await topicStub(env, name).destroy();
+  await topicStub(env, name).destroy(owner);
   await deleteTopicAttachments(env, name);
   await env.DB.batch([
     endpointQueries.deleteSubscriptionsByTopic(env.DB).bind(name),

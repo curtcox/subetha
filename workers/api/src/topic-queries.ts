@@ -16,6 +16,8 @@ export const topicQueries = {
   upsert: (db: D1Database) => db.prepare(
     "INSERT INTO topics (name, owner_account_id, policy, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET policy = excluded.policy"
   ),
+  /** `upsert` never changes an owner; a move does (account-moves.ts). */
+  changeOwner: (db: D1Database) => db.prepare("UPDATE topics SET owner_account_id = ?3, policy = ?4 WHERE name = ?1 AND owner_account_id = ?2"),
   deleteByName: (db: D1Database) => db.prepare("DELETE FROM topics WHERE name = ?"),
   deleteOwned: (db: D1Database) => db.prepare("DELETE FROM topics WHERE name = ? AND owner_account_id = ?"),
 };

@@ -26,11 +26,12 @@ import * as deadletters from "./deadletters.ts";
 import * as housekeeping from "./housekeeping.ts";
 import * as limits from "./limits.ts";
 import * as money from "./money.ts";
+import { whileOwned } from "./owner.ts";
 import * as subscribe from "./subscribe.ts";
 import * as traces from "./traces.ts";
 
 export async function publish(tdo: TopicDO, input: PublishInput): Promise<RpcResult<PublishResult>> {
-  return asResult(() => publishInner(tdo, input));
+  return asResult(() => whileOwned(tdo, () => publishInner(tdo, input)));
 }
 
 async function publishInner(tdo: TopicDO, input: PublishInput): Promise<PublishResult> {

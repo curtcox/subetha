@@ -63,7 +63,7 @@ export function startMockDba(port) {
       // "Use the account on your other device": e2e_other is the account the other device approves.
       const other = url.searchParams.get("prompt") === "select_account" ? /(?:^|;\s*)e2e_other=([^;]+)/.exec(req.headers.cookie ?? "")?.[1] : null;
       const account = other ?? signedInAs(req);
-      codes.set(code, { nonce: url.searchParams.get("nonce"), account, client_id: url.searchParams.get("client_id") });
+      codes.set(code, { nonce: url.searchParams.get("nonce"), account, client_id: url.searchParams.get("client_id"), confirmed: url.searchParams.get("prompt") === "login" });
       const back = new URL(url.searchParams.get("redirect_uri"));
       back.searchParams.set("code", code);
       back.searchParams.set("state", url.searchParams.get("state"));
@@ -77,7 +77,7 @@ export function startMockDba(port) {
       codes.delete(form.get("code"));
       if (!c) return send(res, 400, { error: "invalid_grant" });
       const now = Math.floor(Date.now() / 1000);
-      return send(res, 200, { token_type: "Bearer", id_token: jws({ typ: "JWT" }, { iss: origin, sub: c.account, acct: c.account, aud: c.client_id, nonce: c.nonce, iat: now, exp: now + 600 }) });
+      return send(res, 200, { token_type: "Bearer", id_token: jws({ typ: "JWT" }, { iss: origin, sub: c.account, acct: c.account, aud: c.client_id, nonce: c.nonce, iat: now, exp: now + 600, ...(c.confirmed ? { dba_confirmed_at: now } : {}) }) });
     }
     if (url.pathname.startsWith("/status/")) return send(res, 200, statusList(url.pathname.slice(8)), "application/statuslist+jwt");
     if (url.pathname === "/test/identity" && req.method === "POST") {

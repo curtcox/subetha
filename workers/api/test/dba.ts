@@ -107,9 +107,9 @@ export const serveOidc = () => e.CACHE.put(`dba-fixture:${DBA_ISSUER}/.well-know
 }));
 
 /** Serves the ID token DBA gives for the code of that attempt. */
-export async function serveIdToken(nonce: string, acct: string, aud = "subetha.us"): Promise<void> {
+export async function serveIdToken(nonce: string, acct: string, aud = "subetha.us", claims: Record<string, unknown> = {}): Promise<void> {
   const now = Math.floor(Date.now() / 1000);
-  const id_token = await signJws({ typ: "JWT", kid: "dba-test" }, { iss: DBA_ISSUER, sub: acct, acct, aud, nonce, iat: now, exp: now + 300 }, (await dbaSigner()).key);
+  const id_token = await signJws({ typ: "JWT", kid: "dba-test" }, { iss: DBA_ISSUER, sub: acct, acct, aud, nonce, iat: now, exp: now + 300, ...claims }, (await dbaSigner()).key);
   await e.CACHE.put(`dba-fixture:${DBA_ISSUER}/oauth/token`, JSON.stringify({ id_token }));
 }
 

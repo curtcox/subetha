@@ -33,7 +33,8 @@ list a route that doesn't exist. Where to start in it, by area:
   [add](subetha:op/linkClerk) and [remove](subetha:op/unlinkClerk) Google and GitHub sign-ins.
 - **Account and billing:** [whoami](subetha:op/whoami), [the account](subetha:op/getAccount),
   [the free self-serve export](subetha:op/exportAccount), [balance](subetha:op/getBalance) and
-  [ledger](subetha:op/getLedger). Money is added in tally ([Pricing](pricing.md)).
+  [ledger](subetha:op/getLedger). Topics can [move to another account](subetha:op/offerAccountMove)
+  of yours, which [accepts them](subetha:op/acceptAccountMove). Money is added in tally ([Pricing](pricing.md)).
 - **Tokens, topics, endpoints, subscriptions:** [tokens](subetha:op/createToken),
   [topics](subetha:op/putTopic), [endpoints](subetha:op/createEndpoint) (and
   [`as_me`](transports.md#posting-as-you-as_me) endpoints), [subscriptions](subetha:op/createSubscription),

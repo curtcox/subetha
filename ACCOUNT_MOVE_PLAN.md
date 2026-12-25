@@ -3,7 +3,7 @@
 > Move topics, a handle or money from one SubEtha account to another, or bring two accounts together,
 > without renaming anything.
 
-Status: **designed 2026-12-24, nothing built**. The tasks are under `^account-move` in
+Status: **designed 2026-12-24; moving topics (§3) is built**. The tasks are under `^account-move` in
 [TASKS.md](TASKS.md). The owner decided **M1**; the rest follow from it or from how the relay
 works, and stand unless the owner says otherwise.
 
@@ -68,6 +68,7 @@ their workspace and move only with it (§4).
 | Problem reports | Kept. They are sealed to keys in the policy, which only holders of the key file can open |
 | Webhook sources (`ingest_sources`) that post to it | Move, with the same address and secrets, so the sender changes nothing |
 | Endpoints subscribed to it | Moved when every topic they serve moves, else copied. They stay verified: one person has just proved both accounts |
+| Slack bindings | Move when the new account has the same Slack workspace connected |
 | Global name (`topic_names`) | Moves with its topic, free, and off sale. Refused while someone is buying it. A name with no topic can be moved too |
 
 ### What doesn't, and is listed in the dry run
@@ -76,7 +77,7 @@ their workspace and move only with it (§4).
 |---|---|
 | Browser push endpoints | Belong to a browser signed in to the old account. Paused until that browser signs in to the new one |
 | "As me" and app endpoints, transforms, guarded-voice credentials | Hold a devicebasedauth.org approval paid by the old account. Paused until the new owner approves again (PRINCIPLES.md §11.4) |
-| Slack bindings | Paused unless the new account has the same Slack team connected |
+| Slack bindings, otherwise | The channel's messages stop going out; what is posted there still comes in while the old account has access (M6) |
 | Dead-letter topics and forwards between a topic that moves and one that stays | Paused, as when their target is deleted: both ends must have one owner |
 | Phone endpoints outside the US | Deliver only if the new account has that country on |
 | Tokens and devices of the old account | Stay with it, and work through M6. With M6 off they stop |
@@ -91,7 +92,7 @@ already has for the same address: the existing one is used, and its settings are
 **If a moved topic is deleted,** its name goes back to whoever holds the handle, who may make it
 again. The delete confirmation says so when that is another account.
 
-**Price.** One `record_change` for each row changed, paid by the new account and shown in the dry run.
+**Price.** Two `record_change` for each topic and about one for each other thing, paid by the new account and shown in the dry run.
 
 **Moving back** restores all of the first table. What was paused stays paused until turned on.
 
@@ -100,7 +101,7 @@ again. The delete confirmation says so when that is another account.
 A move touches a Durable Object for each topic and rows in D1, so it can stop halfway. It uses the
 pattern of `names.ts` (N11): a row in `account_moves` alone says how to finish.
 
-1. **Lock.** Accepting writes the move with its topics. Until it is done, neither account can delete
+1. **Lock.** `account_move_items` has a row for each topic until it has moved. Accepting writes the move with its topics. Until it is done, neither account can delete
    or edit those topics, sell their names, or start another move of them.
 2. **Hand over each topic**, in one call to its Durable Object, `changeOwner(move, from, to)`:
    - bill connection rent so far, settle rounded-off debt and return every credit lease, all to the
@@ -109,7 +110,8 @@ pattern of `names.ts` (N11): a row in `account_moves` alone says how to finish.
    - then, in one storage write, set the owner, tier, account transports and pause state;
    - then close the streams that lost access.
 
-   Repeating it for the same move does nothing. Publishes queue behind it in the same object, so
+   Repeating it for the same move only applies the new owner's settings again. Publishes under way
+   finish first and new ones wait (`whileOwned`), so
    each one is billed to exactly one owner. Deliveries already queued stay reserved on, and settle
    to, the old account.
 3. **Move the rows** in one D1 batch for each topic. `topicQueries.upsert` never changes an owner, on

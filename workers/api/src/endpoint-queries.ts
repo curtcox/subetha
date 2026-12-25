@@ -170,5 +170,25 @@ export const endpointQueries = {
   ),
   deleteSubscriptionById: (db: D1Database) => db.prepare("DELETE FROM subscriptions WHERE id = ?"),
   deleteSubscriptionsByEndpoint: (db: D1Database) => db.prepare("DELETE FROM subscriptions WHERE endpoint_id = ?"),
+  /** An account's endpoints on the topics in a JSON list, each with every topic it is on (account-moves). */
+  onTopics: (db: D1Database) => db.prepare(
+    `SELECT s.id AS subscription_id, s.topic, e.id, e.account_id, e.kind, e.address, e.config, e.owner_device, e.verified_at, e.created_at,
+    (SELECT json_group_array(DISTINCT o.topic) FROM subscriptions o WHERE o.endpoint_id = e.id) AS topics
+    FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id
+    WHERE s.topic IN (SELECT value FROM json_each(?1)) AND e.account_id = ?2 ORDER BY s.topic, s.id`
+  ),
+  /** An account's subscriptions that forward into the topics in a JSON list. */
+  forwardsInto: (db: D1Database) => db.prepare(
+    `SELECT s.id AS subscription_id, s.topic, e.address AS target FROM subscriptions s JOIN endpoints e ON e.id = s.endpoint_id
+    WHERE e.kind = 'topic' AND e.address IN (SELECT value FROM json_each(?1)) AND e.account_id = ?2 ORDER BY s.topic, s.id`
+  ),
+  changeAccount: (db: D1Database) => db.prepare("UPDATE endpoints SET account_id = ?3 WHERE id = ?1 AND account_id = ?2"),
+  /** The same destination, verified as it is, for another account. What arrives from it stays with the first. */
+  copyToAccount: (db: D1Database) => db.prepare(
+    `INSERT INTO endpoints (id, account_id, kind, address, config, verified_at, created_at)
+    SELECT ?2, ?3, kind, address, json_remove(config, '$.inbound_topic'), verified_at, ?4 FROM endpoints WHERE id = ?1`
+  ),
+  repointSubscription: (db: D1Database) => db.prepare("UPDATE subscriptions SET endpoint_id = ?2 WHERE id = ?1"),
+  pauseSubscription: (db: D1Database) => db.prepare("UPDATE subscriptions SET paused = 1 WHERE id = ?"),
   deleteSubscriptionsByTopic: (db: D1Database) => db.prepare("DELETE FROM subscriptions WHERE topic = ?"),
 };

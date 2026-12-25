@@ -52,6 +52,16 @@ export async function signOutOfClerk() {
   return !state.clerk.client?.signedInSessions?.length;
 }
 
+/** A new Google or GitHub sign-in in this browser, which proves who is there; the console then opens the tab. */
+export async function signInAgainWithClerk(tab) {
+  if (!state.clerk) throw new Error("sign in with Google or GitHub is unavailable; reload to try again");
+  const back = `${location.origin}/console/#tab=${tab}`;
+  if (state.clerk.session && !(await signOutOfClerk())) throw new Error("signing out didn't go through; try again");
+  // Signed in with nothing else, this page is now signed out: loaded again, it asks for the sign-in itself.
+  if (!load("subetha.token")) { location.reload(); return; }
+  state.clerk.openSignIn({ forceRedirectUrl: back, signUpForceRedirectUrl: back });
+}
+
 /** The ids of the sign-ins this account has. */
 let signinsHere = new Set();
 export async function loadClerkLink() {

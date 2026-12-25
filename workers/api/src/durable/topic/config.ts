@@ -19,6 +19,8 @@ import { REPORT_TABLES } from "./reports.ts";
 import * as subscribe from "./subscribe.ts";
 
 export async function configure(tdo: TopicDO, meta: TopicMeta, accountTransports?: { allow: Transport[] | null; deny: Transport[] | null }): Promise<void> {
+  // Someone read the topic, it changed hands, and now they write it back.
+  if (tdo.meta && tdo.meta.owner !== meta.owner) throw rpcError("conflict", `${meta.name} belongs to another account`);
   if (tdo.meta?.policy.rate_per_min !== meta.policy.rate_per_min || tdo.meta?.policy.burst !== meta.policy.burst) {
     tdo.rateBucket = null;
   }
@@ -31,8 +33,9 @@ export async function configure(tdo: TopicDO, meta: TopicMeta, accountTransports
   if (meta.policy.paused) subscribe.closeAll(tdo, 4403, "topic paused");
 }
 
-/** Tears down a deleted topic: closes live connections, returns credit leases, wipes state. */
-export async function destroy(tdo: TopicDO): Promise<void> {
+/** Tears down a deleted topic (of `owner`, when given): closes live connections, returns credit leases, wipes state. */
+export async function destroy(tdo: TopicDO, owner?: string): Promise<void> {
+  if (owner !== undefined && tdo.meta && tdo.meta.owner !== owner) throw rpcError("conflict", `${tdo.meta.name} belongs to another account`);
   await rent.billRent(tdo, Date.now(), true);
   subscribe.closeAll(tdo, 4404, "topic deleted");
   await money.returnLeases(tdo, true);

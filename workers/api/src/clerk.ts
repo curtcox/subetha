@@ -34,6 +34,8 @@ export interface ClerkClaims {
   /** Clerk JWT v2 compact org claim: `{ id, rol }`. */
   o?: { id?: string; rol?: string };
   email?: string;
+  /** Minutes since the first and second factor were last verified; -1 when that factor never was. */
+  fva?: unknown;
   /** OAuth access tokens (RFC 9068): the client the token was issued to, its scopes, and audience. */
   client_id?: string;
   scope?: string;
@@ -126,11 +128,13 @@ const clerkSignInProvider: SignInProvider = {
     const claims = await verifyClerkJwt(token, env, nowSec);
     if (!claims) return null;
     const { orgId, orgRole } = orgContext(claims);
+    const ages = Array.isArray(claims.fva) ? claims.fva.filter((n): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0) : [];
     return {
       subject: claims.sub,
       ...(orgId ? { orgId } : {}),
       ...(orgRole ? { orgRole } : {}),
       ...(claims.email ? { email: claims.email } : {}),
+      ...(ages.length ? { signedInMinutesAgo: Math.min(...ages) } : {}),
       ...(isOAuthAccessToken(claims) ? { oauth: { clientId: claims.client_id ?? claims.azp ?? "unknown", aud: claims.aud, exp: claims.exp } } : {}),
     };
   },

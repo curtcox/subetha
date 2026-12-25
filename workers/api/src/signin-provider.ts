@@ -13,6 +13,8 @@ export interface VerifiedSession {
   orgRole?: string;
   /** Email address carried in the session, if any. */
   email?: string;
+  /** Minutes since the person last proved who they are, when the session says. */
+  signedInMinutesAgo?: number;
   /** Present when the token is an OAuth access token (RFC 9068) rather than a browser session. */
   oauth?: {
     clientId: string;

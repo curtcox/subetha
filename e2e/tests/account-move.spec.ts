@@ -1,0 +1,80 @@
+// Moving topics between two accounts of one person in the console: offered by one, accepted by the
+// other, each signing in again, at devicebasedauth.org or with Google.
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { clerkBrowser, clerkToken } from "./clerk-browser.ts";
+import { auth, bootstrap, signIn } from "./helpers.ts";
+import { accountOf, createNewAccount, device, fund, pickHandle, signInWithClerk, signInWithDba, unique } from "./people.ts";
+
+const publish = async (request: APIRequestContext, token: string, topic: string, message: string) =>
+  expect((await request.post(`/${topic}`, { headers: auth(token), data: message })).status()).toBe(200);
+const openAccount = (page: Page) => page.locator('#tabs button[data-tab="audit"]').click();
+
+test("topics move from an account with Google to one with devicebasedauth.org", async ({ browser, page, request }) => {
+  // The old account: a console token, with a Google sign-in added.
+  const old = await bootstrap(request, 5), google = `user_${unique("mv")}`;
+  expect((await request.post("/v1/clerk/link", { headers: auth(old.token), data: { clerk_session_token: await clerkToken(request, google), name: "Google" } })).ok()).toBe(true);
+  await publish(request, old.token, `@${old.handle}/door`, "ding");
+  // The new one, on another device.
+  const phone = await device(browser, request, { dba: `acct_${unique("mv")}` });
+  await signInWithDba(phone);
+  await createNewAccount(phone);
+  const handle = unique("mvnew");
+  await pickHandle(phone, handle);
+  const { id } = await accountOf(phone, request);
+  await fund(request, id, 5);
+
+  // An old Google session doesn't do: the person signs in again.
+  await clerkBrowser(page, await clerkToken(request, google, { fva: [90, -1] }));
+  await page.goto("/console/");
+  await expect(page.locator("#who")).toHaveText(`@${old.handle}`);
+  await openAccount(page);
+  await page.locator("#moveTo").fill(`@${handle}`);
+  await page.locator("#moveForm button").click();
+  await expect(page.locator("#movePlanTopics")).toHaveText(`@${old.handle}/door`);
+  await expect(page.locator("#movePlanNotes")).toContainText("can go on publishing");
+  await page.locator("#movePlanGo").click();
+  await expect(page.locator("#authMsg")).toContainText("go on with the move");
+  await signInWithClerk(page, request, google, { fva: [0, -1] });
+  await expect(page.locator("#moveMsg")).toContainText(`Offered. Sign in as @${handle}`);
+
+  // The new account reviews it and accepts, confirming at devicebasedauth.org.
+  await openAccount(phone);
+  await phone.locator("[data-move-review]").click();
+  await expect(phone.locator("#movePlanTitle")).toHaveText(`@${old.handle} offers you 1`);
+  await phone.locator("#movePlanGo").click();
+  await expect(phone.locator("#moveRows")).toContainText(`1 topic moved here from @${old.handle}`);
+  await expect(phone).toHaveURL(/#tab=audit$/);
+
+  await phone.locator('#tabs button[data-tab="topics"]').click();
+  await expect(phone.locator("#topicRows")).toContainText(`@${old.handle}/door`);
+  await openAccount(page);
+  await expect(page.locator("#moveRows")).toContainText(`1 topic moved to @${handle}`);
+  // The old account's script goes on.
+  await publish(request, old.token, `@${old.handle}/door`, "still");
+  expect((await accountOf(phone, request)).id).toBe(id);
+});
+
+test("a console signed in with a token asks for Google again, and an offer can be refused", async ({ page, request }) => {
+  const old = await bootstrap(request, 1), other = await bootstrap(request, 1), google = `user_${unique("mv")}`;
+  await request.post("/v1/clerk/link", { headers: auth(old.token), data: { clerk_session_token: await clerkToken(request, google) } });
+  await publish(request, old.token, `@${old.handle}/a`, "one");
+  await publish(request, old.token, `@${old.handle}/b`, "two");
+  await clerkBrowser(page, null);
+  await signIn(page, old.token);
+  await openAccount(page);
+  await page.locator("#moveTo").fill(other.account_id);
+  await page.locator("#moveAll").uncheck();
+  await page.locator(`[data-move-topic="@${old.handle}/a"]`).check();
+  await page.locator("#moveKeep").uncheck();
+  await page.locator("#moveForm button").click();
+  await expect(page.locator("#movePlanTopics")).toHaveText(`@${old.handle}/a`);
+  await expect(page.locator("#movePlanNotes")).toContainText("can no longer use them");
+  await page.locator("#movePlanGo").click();
+  await expect.poll(() => page.evaluate(() => (window as any).testClerkSignInOpened)).toBe(true);
+  // Clerk goes back to the console once the person has signed in.
+  await signInWithClerk(page, request, google, { fva: [0, -1] });
+  await page.reload();
+  await expect(page.locator("#moveMsg")).toContainText(`Offered. Sign in as @${other.handle}`);
+  await page.locator("[data-move-cancel]").click();
+  await expect(page.locator("#moveRows li")).toHaveCount(0);
+});

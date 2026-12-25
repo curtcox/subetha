@@ -16,5 +16,8 @@ export const transformQueries = {
   stop: (db: D1Database) => db.prepare("UPDATE topic_transforms SET state = ?, last_error = ?, updated_at = ? WHERE topic = ?"),
   setLastError: (db: D1Database) => db.prepare("UPDATE topic_transforms SET last_error = ?, updated_at = ? WHERE topic = ?"),
   revokeForUnlinkedDba: (db: D1Database) => db.prepare("UPDATE topic_transforms SET state = 'revoked', last_error = 'devicebasedauth.org account unlinked', updated_at = ? WHERE topic = ? AND dba_account = ?"),
+  /** With the topic, but off: the new owner's devicebasedauth.org account has to approve it. */
+  changeAccount: (db: D1Database) => db.prepare(`UPDATE topic_transforms SET account_id = ?3, dba_account = '', state = 'revoked', last_error = 'the topic moved here from another account; set the transform up again to approve it',
+      cid = NULL, exp = NULL, enrollment_id = NULL, approval_url = NULL, enrollment_expires = NULL, updated_at = ?4 WHERE topic = ?1 AND account_id = ?2`),
   deleteByTopic: (db: D1Database) => db.prepare("DELETE FROM topic_transforms WHERE topic = ?"),
 };

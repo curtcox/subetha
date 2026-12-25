@@ -116,6 +116,8 @@ export function registerSubscriptionRoutes(app: App, principal: PrincipalFn) {
     if (body.paused !== undefined) {
       if (typeof body.paused !== "boolean") throw new ApiError("bad_request", "paused must be a boolean");
       paused = body.paused;
+      // An endpoint that stayed behind when its topic moved to another account stays off.
+      if (row.paused && !paused) await requireSubscribableTopic(c.env, accountId, row.topic);
     }
     const decisionCost = device ? await authorizeTopicRouting(c, device, row.topic, await sha256Base64url(rawBody)) : 0;
     await endpointQueries.updateSubscription(c.env.DB)

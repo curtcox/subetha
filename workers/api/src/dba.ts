@@ -24,7 +24,7 @@ import { audit, getAccount } from "./accounts.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, Principal } from "./types.ts";
-import { createOidcClient, createSiteAuth, type DbaPayload, type SiteAuth, type SiteAuthResult } from "./vendor/devicebasedauth/site.js";
+import { createOidcClient, createSiteAuth, type DbaPayload, type OidcState, type SiteAuth, type SiteAuthResult } from "./vendor/devicebasedauth/site.js";
 import { verifyLeakedKeys, type LeakedKeysPayload } from "./vendor/devicebasedauth/leaked-keys.js";
 import { verifyJwt } from "./vendor/devicebasedauth/jwt.js";
 import { verifyMessage, type DbaMessage } from "./vendor/devicebasedauth/message.js";
@@ -392,9 +392,9 @@ function oidcClient(env: Env) {
   return createOidcClient({ clientId: DBA_AUDIENCE, redirectUri: `${env.BASE_URL}/auth/dba/callback`, issuer: dbaIssuer(env), fetch: dbaFetch(env) });
 }
 
-export async function beginDbaOidc(env: Env) {
+export async function beginDbaOidc(env: Env, asks: { account?: string; prompt?: string } = {}) {
   try {
-    return await oidcClient(env).begin({ scope: "openid" });
+    return await oidcClient(env).begin({ scope: "openid", ...asks });
   } catch (e) {
     throw new ApiError("provider_unavailable", `devicebasedauth.org is unavailable: ${(e as Error).message}`);
   }
@@ -414,10 +414,10 @@ export async function readDbaOidcCallback(req: Context<Vars>["req"]): Promise<Oi
   return { state: body.state, params };
 }
 
-export async function finishDbaOidc(env: Env, callback: OidcCallback, saved: { nonce: string; verifier: string }): Promise<string> {
+export async function finishDbaOidc(env: Env, callback: OidcCallback, saved: Omit<OidcState, "state">): Promise<string> {
   let claims;
   try {
-    claims = await oidcClient(env).finish(callback.params, { state: callback.state, nonce: saved.nonce, verifier: saved.verifier });
+    claims = await oidcClient(env).finish(callback.params, { ...saved, state: callback.state });
   } catch (e) {
     const code = (e as { code?: string }).code;
     if (code === "issuer_unavailable") throw new ApiError("provider_unavailable", "devicebasedauth.org is unavailable; try again");

@@ -63,7 +63,7 @@ see traces of their own topics, including masked destination addresses.
 
 ## Your rights
 You can export your account data at any time for free using **Export my data** in the console
-(under the **Audit log** tab) or by calling `GET /v1/export` with an admin credential (SubEtha
+(under the **Account** tab) or by calling `GET /v1/export` with an admin credential (SubEtha
 Chat workspaces also provide `GET /v1/chat/{ws}/export` for full archived room history). To request
 account deletion, contact [CONTACT EMAIL]. [GDPR/CCPA rights, legal bases, and international
 transfer language to be completed by counsel.]

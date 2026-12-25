@@ -3,6 +3,7 @@
 import { problem } from "./report.js";
 import { loadClerk, signOutOfClerk } from "./clerk.js";
 import { finishDbaLink } from "./devices.js";
+import { moveWaits, resumeMove } from "./move.js";
 import { $, load, session, store } from "./dom.js";
 import { slackInstalled } from "./endpoints.js";
 import { subscribe } from "./inbox.js";
@@ -54,6 +55,7 @@ async function refresh() {
       $("authMsg").textContent = "Sign in with devicebasedauth.org to create a subetha.us account linked to it. Already have an account here with Google or GitHub? Sign in that way under “More ways to sign in”, then link devicebasedauth.org under Devices.";
       $("dbaSignin").focus();
     }
+    if (moveWaits()) $("authMsg").textContent = "Sign in to the same account again to go on with the move.";
     if (state.clerk && !state.clerk.session) state.clerk.mountSignIn($("clerk-signin"), { routing: "hash", forceRedirectUrl: "/console/", signUpForceRedirectUrl: "/console/" });
     return;
   }
@@ -132,7 +134,7 @@ $("createBtn").onclick = async () => {
   }
 };
 
-/** Deep links: #tab=…, #topic=…, #dba-callback (devicebasedauth.org linking), #signin=dba (from devicebasedauth.org), #device, #slack=installed (Slack OAuth), #topup=ok (Stripe). */
+/** Deep links: #tab=…, #topic=…, #dba-callback (devicebasedauth.org linking), #dba-confirm (signing in again to move topics), #signin=dba (from devicebasedauth.org), #device, #slack=installed (Slack OAuth), #topup=ok (Stripe). */
 function routeHash(hash) {
   // Already signed in: linking devicebasedauth.org is under Devices.
   if (hash.get("signin") === "dba") { showTab("devices"); return; }
@@ -143,11 +145,17 @@ function routeHash(hash) {
     finishDbaLink(hash.get("code"), hash.get("state"), hash.get("error"));
     return;
   }
+  if (hash.has("dba-confirm")) {
+    history.replaceState(null, "", "#tab=audit");
+    resumeMove(hash);
+    return;
+  }
   if (hash.has("device")) { showTab("devices"); return; }
   if (hash.get("slack") === "installed") {
     slackInstalled(hash.get("team"), hash.get("team_id"));
   }
   if (hash.get("tab")) showTab(hash.get("tab"));
+  resumeMove(null);
 }
 
 init().catch((e) => {

@@ -5,6 +5,7 @@ import { isWorkspace } from "./chat/route-helpers.ts";
 import { isTopic } from "@subetha/sdk/protocol";
 import { tierFor } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
+import { refuseMoving } from "./account-move-queries.ts";
 import { accountTransportsOf, audit, autoCreateOwnerFor, getAccount, recordTopic, validatePolicy } from "./accounts.ts";
 import { actorOf, callerOf, isAdmin, requireAccount, requireAdmin, requireTopics, scopeAllows } from "./auth.ts";
 import { topicStub } from "./durable/topic.ts";
@@ -47,6 +48,7 @@ export async function ownTopic(c: C, owner: string, name: string): Promise<Topic
   const existing = await topicStub(c.env, name).getMeta();
   if (existing && existing.owner !== owner) throw new ApiError("forbidden", "topic belongs to another account");
   await refuseChatTopic(c, name, existing);
+  await refuseMoving(c.env, name);
   if (!existing && (await autoCreateOwnerFor(c.env, owner, name)) !== owner) throw new ApiError("forbidden", "you can only create topics in your own @handle namespace, secret t_ topics, or global names you own (GET /v1/names/{name})");
   return existing;
 }
@@ -120,6 +122,7 @@ export function registerTopicRoutes(app: App) {
     const existing = await stub.getMeta();
     if (!existing || existing.owner !== id) throw new ApiError("not_found");
     await refuseChatTopic(c, name, existing);
+    await refuseMoving(c.env, name);
     await deleteTopic(c.env, id, name, (w) => c.executionCtx.waitUntil(w));
     await audit(c.env, id, actorOf(p), "topic.delete", { name });
     return c.json({ deleted: true });

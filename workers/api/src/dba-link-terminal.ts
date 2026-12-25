@@ -1,5 +1,6 @@
 // DBA account linking routes (console OIDC, terminal OIDC polling, and DBA device-credential
 // linking with `subetha:account:link`, ^dba-link-terminal).
+import { confirmationQueries } from "./account-confirm.ts";
 import { signinStateQueries } from "./dba-signin.ts";
 import { endpointCredentialQueries } from "./as-me.ts";
 import { transformQueries } from "./transform-queries.ts";
@@ -133,6 +134,9 @@ export function registerDbaLinkTerminalRoutes(app: Hono<Vars>, principal: Princi
     const signin = state ? await signinStateQueries.exists(c.env.DB).bind(state).first() : null;
     if (signin) {
       return new Response(null, { status: 302, headers: { location: `/console/#dba-signin=1&${keep.toString()}`, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+    }
+    if (state && (await confirmationQueries.exists(c.env.DB).bind(state).first())) {
+      return new Response(null, { status: 302, headers: { location: `/console/#dba-confirm=1&${keep.toString()}`, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
     }
     const linkRow = state
       ? await c.env.DB.prepare("SELECT mode, expires_at FROM dba_link_states WHERE state = ?").bind(state).first<{ mode: string; expires_at: number }>()

@@ -143,5 +143,7 @@ export function registerKeyRoutes(app: Hono<Vars>, principal: PrincipalFn) {
 /** Queries on topic_keys used outside this module. */
 export const topicKeyQueries = {
   exportForAccount: (db: D1Database) => db.prepare("SELECT topic, kid, device_id, wrapped, created_at FROM topic_keys WHERE account_id = ? ORDER BY created_at DESC"),
+  changeAccount: (db: D1Database) => db.prepare("UPDATE topic_keys SET account_id = ?3 WHERE topic = ?1 AND account_id = ?2"),
+  countOnTopics: (db: D1Database) => db.prepare("SELECT COUNT(*) AS n FROM topic_keys WHERE account_id = ?2 AND topic IN (SELECT value FROM json_each(?1))"),
   deleteForTopic: (db: D1Database) => db.prepare("DELETE FROM topic_keys WHERE topic = ?"),
 };

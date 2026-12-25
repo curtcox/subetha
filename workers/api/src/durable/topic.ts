@@ -12,7 +12,7 @@ import { rentNanos } from "@subetha/pricing";
 import { PRICES } from "../price-table.ts";
 import { rpcError, type RpcResult } from "../errors.ts";
 import type { DestinationPrices } from "../delivery/destinations.ts";
-import type { Caller, Env, PublishInput, PublishResult, QueuedSubscription, TopicMeta, TransformSummary } from "../types.ts";
+import type { Caller, Env, PublishInput, PublishResult, QueuedSubscription, TopicMeta, TopicPolicy, TransformSummary } from "../types.ts";
 import { chatWho } from "../member.ts";
 import { CHAT_SCHEMA } from "./topic-chat.ts";
 import { RoomArchive } from "./topic-archive.ts";
@@ -24,6 +24,7 @@ import * as config from "./topic/config.ts";
 import * as deadletters from "./topic/deadletters.ts";
 import * as housekeeping from "./topic/housekeeping.ts";
 import * as limits from "./topic/limits.ts";
+import { changeOwner, type OwnerChange } from "./topic/owner.ts";
 import * as publish from "./topic/publish.ts";
 import * as rent from "./topic/rent.ts";
 import * as reports from "./topic/reports.ts";
@@ -101,7 +102,8 @@ export class TopicDO extends DurableObject<Env> {
 
   // ---------- configuration ----------
   async configure(meta: TopicMeta, accountTransports?: { allow: Transport[] | null; deny: Transport[] | null }): Promise<void> { return config.configure(this, meta, accountTransports); }
-  async destroy(): Promise<void> { return config.destroy(this); }
+  async changeOwner(change: OwnerChange): Promise<RpcResult<TopicPolicy | null>> { return changeOwner(this, change); }
+  async destroy(owner?: string): Promise<void> { return config.destroy(this, owner); }
   async setAccountTransports(allow: Transport[] | null, deny: Transport[] | null): Promise<void> { return config.setAccountTransports(this, allow, deny); }
   async setAccountPaused(paused: boolean): Promise<void> { return config.setAccountPaused(this, paused); }
   async setTier(tier: string): Promise<void> { return config.setTier(this, tier); }
@@ -126,6 +128,12 @@ export class TopicDO extends DurableObject<Env> {
   async setSubscriptions(subs: QueuedSubscription[]): Promise<void> { return config.setSubscriptions(this, subs); }
 
   destCache: { at: number; prices: DestinationPrices | null } | null = null;
+
+  // ---------- changing hands (topic/owner.ts) ----------
+  /** Publishes under way. */
+  publishing = 0;
+  /** Set while the topic changes hands; publishes wait for it. */
+  handingOver: Promise<void> | null = null;
 
   // ---------- money ----------
   /** Lease bookkeeping spans awaits (input gates stay open during RPC), so it is serialized. */

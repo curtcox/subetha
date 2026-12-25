@@ -27,8 +27,8 @@ export async function device(browser: Browser, request: APIRequestContext, who: 
 
 export const signInWithDba = (page: Page) => page.locator("#dbaSignin").click();
 /** The console's own Google or GitHub button. */
-export async function signInWithClerk(page: Page, request: APIRequestContext, user: string): Promise<void> {
-  const token = await clerkToken(request, user);
+export async function signInWithClerk(page: Page, request: APIRequestContext, user: string, claims?: Record<string, unknown>): Promise<void> {
+  const token = await clerkToken(request, user, claims);
   await page.waitForFunction(() => typeof (window as any).testClerkSignIn === "function");
   await page.evaluate((t) => (window as any).testClerkSignIn(t), token);
 }
@@ -57,4 +57,14 @@ export async function accountOf(page: Page, request: APIRequestContext): Promise
   const r = await request.get("/v1/account", { headers: auth(token!) });
   expect(r.ok()).toBe(true);
   return (await r.json()) as { id: string; handle: string; balance_usd_micros: number };
+}
+
+/** Gives an account money in tally, where a local relay calls it `local_<id>` (payerOf). */
+export async function fund(request: APIRequestContext, account: string, usd: number): Promise<void> {
+  const tally = `http://localhost:${Number(process.env.E2E_PORT ?? 8788) + 5}`, micros = usd * 1e6;
+  for (const [path, data] of [["/v1/dev/topups", { credit_microdollars: micros }], ["/v1/allowances/subetha", { amount_microdollars: micros }]] as const) {
+    const headers = { authorization: `LocalDev local_${account}`, "idempotency-key": `e2e-${path}-${account}` };
+    const r = await request.fetch(`${tally}${path}`, { method: path.includes("allowances") ? "PUT" : "POST", headers, data });
+    expect(r.ok(), await r.text()).toBe(true);
+  }
 }

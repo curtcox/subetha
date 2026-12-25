@@ -2634,6 +2634,177 @@ paths:
                   http: { const: 410 }
                   message: { type: string }
                   docs: { type: string }
+  /v1/account/confirm:
+    post:
+      operationId: confirmAccount
+      tags: [account]
+      summary: Sign in again, to do something a token alone can't
+      description: >-
+        For moving topics to another account. With `clerk_session_token`, a Google or GitHub session of
+        this account whose person signed in within the last 10 minutes, it answers with the
+        confirmation. Without, it starts a devicebasedauth.org sign-in at `url` that the person must
+        confirm there; finish it with confirmAccountFinish. Needs an admin credential.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [purpose]
+              properties:
+                purpose: { type: string, maxLength: 100, description: The plan_hash of the move }
+                clerk_session_token: { type: string, maxLength: 16384, writeOnly: true }
+      responses:
+        "200":
+          description: The confirmation, or where to sign in
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/AccountConfirmation" }
+                  - type: object
+                    required: [url, expires_in]
+                    properties:
+                      url: { type: string, format: uri }
+                      expires_in: { type: integer }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /v1/account/confirm/finish:
+    post:
+      operationId: confirmAccountFinish
+      tags: [account]
+      summary: Finish signing in again at devicebasedauth.org
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state]
+              properties:
+                state: { type: string }
+                code: { type: string, writeOnly: true }
+                error: { type: string }
+      responses:
+        "200":
+          description: The confirmation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountConfirmation" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/account/moves:
+    get:
+      operationId: listAccountMoves
+      tags: [account]
+      summary: Offers to move topics, and moves of the last 30 days, to and from this account
+      responses:
+        "200":
+          description: Newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [moves]
+                properties:
+                  moves: { type: array, items: { $ref: "#/components/schemas/AccountMove" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: offerAccountMove
+      tags: [account]
+      summary: Offer topics to another account of yours
+      description: >-
+        Topics keep their names, messages and policy; only the owner changes. With `dry_run=1` it
+        answers with what would change and the price. Otherwise it offers the move to the other
+        account for an hour; nothing changes until that account accepts it.
+      parameters:
+        - { name: dry_run, in: query, schema: { type: string, enum: ["1"] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccountMoveRequest" }
+      responses:
+        "200":
+          description: The dry run
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountMovePlan" }
+        "201":
+          description: Offered
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountMove" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /v1/account/moves/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getAccountMove
+      tags: [account]
+      summary: One move; reading one that is under way continues it
+      description: >-
+        An offer comes with its plan as it is now; `changed` says it differs from what was offered,
+        and the receiving account also gets `notes` about its own endpoints.
+      responses:
+        "200":
+          description: The move
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountMove" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: cancelAccountMove
+      tags: [account]
+      summary: Cancel or refuse an offer
+      responses:
+        "200":
+          description: Cancelled
+          content:
+            application/json:
+              schema: { type: object, properties: { cancelled: { type: boolean } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/account/moves/{id}/accept:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: acceptAccountMove
+      tags: [account]
+      summary: Accept an offer, as the account it was made to
+      description: >-
+        Charges this account and starts the move. A big one goes on while either account reads it, and
+        overnight otherwise. Publishing and subscribing work throughout.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan_hash, confirmation]
+              properties:
+                plan_hash: { type: string }
+                confirmation: { type: string, description: "From confirmAccount on this account" }
+      responses:
+        "200":
+          description: The move, under way or done
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccountMove" }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /v1/clerk/link:
     get:
       operationId: getClerkLink
@@ -7106,6 +7277,72 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    AccountConfirmation:
+      type: object
+      required: [confirmation, expires_in]
+      properties:
+        confirmation: { type: string, description: "Works once, for this account and purpose" }
+        purpose: { type: string }
+        expires_in: { type: integer, description: Seconds }
+    AccountMoveParty:
+      type: object
+      required: [id, handle]
+      properties:
+        id: { type: string }
+        handle: { type: [string, "null"] }
+    AccountMoveRequest:
+      type: object
+      required: [to, topics]
+      properties:
+        to: { type: string, description: "The account that gets them: its @handle or id" }
+        topics:
+          description: Topics and global names of this account, or "all". Chat rooms are refused.
+          oneOf:
+            - { type: string, enum: [all] }
+            - { type: array, items: { type: string }, minItems: 1, maxItems: 1000 }
+        keep_access: { type: boolean, default: true, description: "Whether this account can go on publishing to them and reading them" }
+        plan_hash: { type: string, description: "From the dry run. Required unless dry_run=1; refused (409) if what would change is no longer the same" }
+        confirmation: { type: string, description: "From confirmAccount, with the plan_hash as its purpose. Required unless dry_run=1" }
+    AccountMovePlan:
+      type: object
+      required: [topics, keep_access, changes, price_usd_micros, plan_hash, blocked]
+      properties:
+        dry_run: { type: boolean }
+        from: { $ref: "#/components/schemas/AccountMoveParty" }
+        to: { $ref: "#/components/schemas/AccountMoveParty" }
+        topics: { type: array, items: { type: string } }
+        keep_access: { type: boolean }
+        changes:
+          type: array
+          description: What is attached to the topics, and what happens to it
+          items:
+            type: object
+            required: [kind, topic, what, result]
+            properties:
+              kind: { type: string, enum: [name, endpoint, source, slack, transform, forward, dead_letter] }
+              topic: { type: string }
+              what: { type: string }
+              result: { type: string, enum: [moves, copied, stops] }
+              why: { type: string }
+        price_usd_micros: { type: integer, description: What the receiving account pays }
+        plan_hash: { type: string }
+        blocked: { type: array, items: { type: string }, description: Why it can't be done now; empty when it can }
+    AccountMove:
+      type: object
+      required: [id, state, direction, from, to, keep_access, topic_count, topics_left, created_at, expires_at, accepted_at, done_at]
+      properties:
+        id: { type: string }
+        state: { type: string, enum: [offered, running, done, cancelled, expired] }
+        direction: { type: string, enum: [in, out], description: Whether this account gets the topics or gives them }
+        from: { $ref: "#/components/schemas/AccountMoveParty" }
+        to: { $ref: "#/components/schemas/AccountMoveParty" }
+        keep_access: { type: boolean }
+        topic_count: { type: integer }
+        topics_left: { type: integer }
+        created_at: { type: integer }
+        expires_at: { type: integer, description: When the offer ends }
+        accepted_at: { type: [integer, "null"] }
+        done_at: { type: [integer, "null"] }
     ClerkSignins:
       type: object
       required: [linked, clerk_id, signins]

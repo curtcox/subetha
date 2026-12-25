@@ -156,6 +156,14 @@ export async function dropTransform(env: Env, topic: string, wait: (p: Promise<u
   return true;
 }
 
+/** The transform of a topic that moves to another account: its credential ends, its settings go along. */
+export async function handOverTransform(env: Env, topic: string, from: string, to: string): Promise<void> {
+  const row = await getRow(env, topic);
+  if (row?.account_id !== from) return;
+  if (row.cid) await unseal(env, topic, row.sealed).then((s) => revokeCredential(env, s)).catch(() => false);
+  await transformQueries.changeAccount(env.DB).bind(topic, from, to, Date.now()).run();
+}
+
 async function activate(env: Env, row: TransformRow, credential: string, payload: CredentialPayload, config: TransformConfig) {
   const secret = await unseal(env, row.topic, row.sealed);
   const sealed = await seal(env, row.topic, { private_jwk: secret.private_jwk, credential });

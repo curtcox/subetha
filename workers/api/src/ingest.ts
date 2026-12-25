@@ -229,5 +229,6 @@ export function registerIngestRoutes(app: Hono<Vars>, principal: PrincipalFn) {
 /** Queries on ingest_sources used outside this module. */
 export const ingestSourceQueries = {
   exportForAccount: (db: D1Database) => db.prepare("SELECT id, provider, topic, name, created_at, last_delivery_at FROM ingest_sources WHERE account_id = ? ORDER BY created_at DESC"),
+  changeAccount: (db: D1Database) => db.prepare("UPDATE ingest_sources SET account_id = ?3 WHERE topic = ?1 AND account_id = ?2"),
   deleteForAccount: (db: D1Database) => db.prepare("DELETE FROM ingest_sources WHERE account_id = ?"),
 };

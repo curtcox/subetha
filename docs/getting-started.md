@@ -26,8 +26,15 @@ nothing has been created. Choose **I already have an account**, then **Use my ot
 One account can have several ways in: devicebasedauth.org, and any number of Google and GitHub
 sign-ins, whatever their email addresses. Sign in with one you have and, under **Devices**, choose
 **Add a Google or GitHub sign-in** or **Link devicebasedauth.org**. Do this before creating an
-account the other way: separate accounts can't be merged yet. You can remove any of them there
-again, except the last.
+account the other way. You can remove any of them there again, except the last.
+
+**Have two accounts already?** Topics can move between them. In the account that has them, open
+**Account → Move topics to another account of yours**, name the other account and look at what would
+change. Sign in again to offer them, then accept in the other account, signing in again there too.
+Topics keep their names (`@old/door` stays `@old/door`), messages and settings, and unless you turn
+that off, the old account's devices and scripts go on working with them. Browser notifications,
+transforms and a few other things hold the old account's approval and have to be set up again; the
+list says which.
 
 **Lost a device?** On another one, open **Tokens** and revoke its sign-in, which is named after its
 browser ("Console sign-in: Safari on iPhone"), then **Devices** and revoke it there too if it is

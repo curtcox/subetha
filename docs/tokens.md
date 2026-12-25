@@ -130,4 +130,4 @@ device, token, and message settings. Nothing a publisher sends can widen what th
 `allow_transports` / `deny_transports`, and an account kill switch (`paused`).
 `PATCH /v1/devices/{id}` pauses or resumes a single device (`paused`) and sets per-device
 `allow_transports` / `deny_transports`. Every change to tokens, topics, endpoints, and devices is
-written to an audit log: `GET /v1/audit` (admin), or the console's **Audit log** tab.
+written to an audit log: `GET /v1/audit` (admin), or the console's **Account** tab.

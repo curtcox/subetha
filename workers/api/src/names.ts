@@ -5,6 +5,7 @@
 // purchase's ref, charge the buyer once under that ref, then hand the name over. `settle` finishes
 // or undoes a purchase from the row alone, so a retry, the next reader or the nightly cron can.
 import type { Hono } from "hono";
+import { refuseMoving } from "./account-move-queries.ts";
 import { actionPriceMicros } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
 import { isGlobalName, ulid } from "@subetha/sdk/protocol";
@@ -147,6 +148,8 @@ async function buy(env: Env, p: Principal, account: string, name: string, max: n
         .bind(account, ref, price, Date.now(), name, row.owner_account_id, price).run()
       : await env.DB.prepare("INSERT OR IGNORE INTO topic_names (name, buyer, purchase_ref, purchase_micros, purchase_at) VALUES (?, ?, ?, ?, ?)").bind(name, account, ref, price, Date.now()).run();
     if (!lock.meta.changes) throw new ApiError("conflict", "someone else bought this name, or its price changed: look again");
+    // The locks of a purchase and of a move are taken before either looks for the other.
+    try { await refuseMoving(env, name); } catch (e) { await settle(env, (await rowOf(env, name))!); throw e; }
   }
   const caller = callerOf(p);
   const r = await accountStub(env, account).charge(price, ref, caller.tokenId, { tokenDaily: caller.caps.daily, tokenTotal: caller.caps.total }, true, `topic name ${name}`);
@@ -216,6 +219,7 @@ export function registerNameRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const ask = b.ask_usd_micros;
     if (ask !== null && !(Number.isSafeInteger(ask) && (ask as number) >= MIN_ASK_MICROS && (ask as number) <= MAX_ASK_MICROS)) throw new ApiError("bad_request", `ask_usd_micros must be ${MIN_ASK_MICROS}-${MAX_ASK_MICROS}, or null to stop selling`);
     if (ask !== null && !resaleOn(c.env)) throw new ApiError("forbidden", "selling names to other accounts isn't open on this relay yet");
+    await refuseMoving(c.env, name);
     await meterApiRequest(c.env, id, p, "names", "record_change");
     const r = await c.env.DB.prepare("UPDATE topic_names SET ask_micros = ? WHERE name = ? AND owner_account_id = ? AND purchase_ref IS NULL").bind(ask as number | null, name, id).run();
     if (!r.meta.changes) throw new ApiError((await nameOwner(c.env, name)) === id ? "conflict" : "not_found", (await nameOwner(c.env, name)) === id ? "someone is buying this name right now" : "you don't own this name");
@@ -227,5 +231,8 @@ export function registerNameRoutes(app: Hono<Vars>, principal: PrincipalFn) {
 /** Queries on topic_names used outside this module. */
 export const topicNameQueries = {
   exportForOwner: (db: D1Database) => db.prepare("SELECT name, bought_at, paid_micros, ask_micros FROM topic_names WHERE owner_account_id = ? ORDER BY name"),
+  /** A name that moves to another account of its owner is no longer for sale. */
+  changeOwner: (db: D1Database) => db.prepare("UPDATE topic_names SET owner_account_id = ?3, ask_micros = NULL WHERE name = ?1 AND owner_account_id = ?2 AND purchase_ref IS NULL"),
+  beingBought: (db: D1Database) => db.prepare("SELECT name FROM topic_names WHERE purchase_ref IS NOT NULL AND name IN (SELECT value FROM json_each(?)) LIMIT 1"),
   ownerOf: (db: D1Database) => db.prepare("SELECT owner_account_id FROM topic_names WHERE name = ?"),
 };

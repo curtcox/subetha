@@ -191,9 +191,10 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     - [x] Design moving between accounts ^account-move-design needs:docs who:claude done:2026-12-24
       Topic names contain the handle, so moving the handle renames topics, or leaves the old names working; say which. Decide what follows a topic (policy, subscriptions, endpoints, retained messages, wrapped keys, token scopes, transforms), what happens on a name clash, whether it can be undone, and what is left of the old account. Proof of control of both accounts is required, each confirmed recently; an agent or a leaked token must not be able to do it.
       ACCOUNT_MOVE_PLAN.md. Owner decision 2026-12-24: names never change, only the owner does. Two things to check while building are in its §9.
-    - [/] Move topics ^account-move-topics needs:ts,tests who:claude after:account-move-design
+    - [x] Move topics ^account-move-topics needs:ts,tests who:claude after:account-move-design done:2026-12-24
       One, several or all, with a dry run that lists what changes. Tests: publishers and subscribers on both sides during the move, a failure halfway, a clash, and refusal without control of both accounts.
       Design: ACCOUNT_MOVE_PLAN.md §2, §3 and §7. Also test: the old account's tokens and devices with keep_access on and off, each publish billed to one owner, a lease return that fails, chat rooms refused, and a dry run that shows neither side the other's things.
+      Console Account tab and /v1/account/moves. 19 relay tests and 2 browser tests. Not seen with a real Clerk session: that production tokens carry fva; without it, Google and GitHub can't confirm a move.
     - [ ] Move the balance ^account-move-balance needs:ts,tests who:claude after:account-move-design
       Through tally's own transfer between users, under its limits (minimum, hold on new deposits). SubEtha moves no money itself. Tests: messages in flight, held amounts, and tally refusing.
       Design: ACCOUNT_MOVE_PLAN.md §5. When only the old account has devicebasedauth.org linked, move the link and transfer nothing. Also test spend-only credit and money added in the last 7 days.
