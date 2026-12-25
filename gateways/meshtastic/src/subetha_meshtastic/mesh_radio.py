@@ -28,7 +28,7 @@ class RadioMeshPort(MeshPort):
             import meshtastic.serial_interface  # type: ignore[import-not-found]
             import meshtastic.tcp_interface  # type: ignore[import-not-found]
         except ImportError as e:
-            raise RuntimeError("meshtastic and pypubsub are required: pip install 'subetha-meshtastic-gateway[radio]'") from e
+            raise RuntimeError("meshtastic and pypubsub are required: pip install 'meshtastic>=2.5' 'pypubsub>=4.0'") from e
 
         if self.interface_kind == "tcp":
             self._iface = meshtastic.tcp_interface.TCPInterface(hostname=self.tcp_host)

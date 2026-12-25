@@ -117,6 +117,10 @@ from `@subetha/sdk/chat` does the same from code.
 
 ## Python
 
+**Don't run `pip install subetha`.** That name on PyPI belongs to an unrelated package. Install ours from a
+checkout, `pip install ./sdk/python`, or from the wheel in a
+[release](https://github.com/curtcox/subetha/releases).
+
 <!-- include: samples/python/publish.py -->
 
 <!-- include: samples/python/subscribe.py -->

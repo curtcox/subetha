@@ -41,7 +41,7 @@ class PahoMqttPort(MqttPort):
         try:
             import paho.mqtt.client as paho  # type: ignore[import-not-found]
         except ImportError as e:
-            raise RuntimeError("paho-mqtt is required to connect to a broker: pip install 'subetha-mqtt-gateway[mqtt]'") from e
+            raise RuntimeError("paho-mqtt is required to connect to a broker: pip install 'paho-mqtt>=2.1'") from e
 
         client = paho.Client(paho.CallbackAPIVersion.VERSION2, client_id=self.client_id)
         if self.username is not None:

@@ -1,7 +1,7 @@
 """LxmfPort backed by the real Reticulum (``rns``) and ``lxmf`` packages.
 
 Both are imported lazily, on ``start()``, so the rest of the gateway (and its tests) work
-without them. Install with ``pip install "subetha-reticulum-gateway[rns]"``.
+without them. Install with ``pip install 'rns>=0.9' 'lxmf>=0.6'``.
 
 LXMF routers support one delivery identity each, so every topic gets its own ``LXMRouter``
 (sharing the one Reticulum instance) and its own identity file under ``<data_dir>/identities``.
@@ -80,7 +80,7 @@ class RnsLxmfPort(LxmfPort):
             import LXMF  # noqa: N811
             import RNS  # noqa: N811
         except ImportError as e:  # pragma: no cover - depends on the optional extra
-            raise RuntimeError('Reticulum support needs: pip install "subetha-reticulum-gateway[rns]"') from e
+            raise RuntimeError("Reticulum support needs: pip install 'rns>=0.9' 'lxmf>=0.6'") from e
         self.RNS, self.LXMF = RNS, LXMF
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self._reticulum = RNS.Reticulum(str(self.reticulum_config_dir) if self.reticulum_config_dir else None)

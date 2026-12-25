@@ -289,17 +289,17 @@ function buildInfo() {
   const gradleVersion = (p) => /^\s*version\s*=\s*"([^"]+)"/m.exec(readFileSync(join(repo, p), "utf8"))?.[1] ?? "?";
   const swiftVersion = (p) => /public\s+static\s+let\s+version\s*=\s*"([^"]+)"/.exec(readFileSync(join(repo, p), "utf8"))?.[1] ?? "?";
   const sdks = [
-    ["TypeScript SDK + CLI + web components", "@subetha/sdk", json("sdk/js/package.json").version, "https://www.npmjs.com/package/@subetha/sdk", "sdk/js"],
-    ["Rust core", "subetha-core", tomlVersion("sdk/core/Cargo.toml"), "https://crates.io/crates/subetha-core", "sdk/core"],
-    ["Python SDK", "subetha", tomlVersion("sdk/python/pyproject.toml"), "https://pypi.org/project/subetha/", "sdk/python"],
-    ["Swift SDK", "SubEtha", swiftVersion("sdk/swift/Sources/SubEtha/SubEtha.swift"), null, "sdk/swift"],
-    ["Kotlin SDK", "us.subetha:subetha", gradleVersion("sdk/kotlin/build.gradle.kts"), null, "sdk/kotlin"],
-    ["Dart / Flutter SDK", "subetha", yamlVersion("sdk/flutter/pubspec.yaml"), "https://pub.dev/packages/subetha", "sdk/flutter"],
-    ["Flutter native core plugin", "subetha_core", yamlVersion("sdk/flutter_core/pubspec.yaml"), null, "sdk/flutter_core"],
-    ["React Native SDK", "@subetha/react-native", json("sdk/react-native/package.json").version, "https://www.npmjs.com/package/@subetha/react-native", "sdk/react-native"],
-    ["React Native Turbo Module", "@subetha/react-native-core", json("sdk/react-native-core/package.json").version, null, "sdk/react-native-core"],
-    ["Reticulum/LXMF gateway", "subetha-reticulum-gateway", tomlVersion("gateways/reticulum/pyproject.toml"), null, "gateways/reticulum"],
-    ["APNs HTTP/2 relay", "@subetha/apns-relay", json("gateways/apns-relay/package.json").version, null, "gateways/apns-relay"],
+    ["TypeScript SDK + CLI + web components", "@subetha/sdk", json("sdk/js/package.json").version, "sdk/js"],
+    ["Rust core", "subetha-core", tomlVersion("sdk/core/Cargo.toml"), "sdk/core"],
+    ["Python SDK", "subetha", tomlVersion("sdk/python/pyproject.toml"), "sdk/python"],
+    ["Swift SDK", "SubEtha", swiftVersion("sdk/swift/Sources/SubEtha/SubEtha.swift"), "sdk/swift"],
+    ["Kotlin SDK", "us.subetha:subetha", gradleVersion("sdk/kotlin/build.gradle.kts"), "sdk/kotlin"],
+    ["Dart / Flutter SDK", "subetha", yamlVersion("sdk/flutter/pubspec.yaml"), "sdk/flutter"],
+    ["Flutter native core plugin", "subetha_core", yamlVersion("sdk/flutter_core/pubspec.yaml"), "sdk/flutter_core"],
+    ["React Native SDK", "@subetha/react-native", json("sdk/react-native/package.json").version, "sdk/react-native"],
+    ["React Native Turbo Module", "@subetha/react-native-core", json("sdk/react-native-core/package.json").version, "sdk/react-native-core"],
+    ["Reticulum/LXMF gateway", "subetha-reticulum-gateway", tomlVersion("gateways/reticulum/pyproject.toml"), "gateways/reticulum"],
+    ["APNs HTTP/2 relay", "@subetha/apns-relay", json("gateways/apns-relay/package.json").version, "gateways/apns-relay"],
   ];
   const workflows = readdirSync(join(repo, ".github/workflows")).filter((f) => /\.ya?ml$/.test(f)).sort();
   const badges = workflows.map((w) => `<a href="${REPO_URL}/actions/workflows/${w}"><img alt="${w}" src="${REPO_URL}/actions/workflows/${w}/badge.svg"></a>`).join(" ");
@@ -330,7 +330,7 @@ function buildInfo() {
 ${testTable}
 <h2>SDKs and packages</h2>
 <table><tr><th>Package</th><th>Name</th><th>Version</th><th>Links</th></tr>
-${sdks.map(([what, name, v, registry, dir]) => `<tr><td>${what}</td><td><code>${name}</code></td><td>${escapeHtml(v)}</td><td><a href="${REPO_URL}/tree/main/${dir}">source</a>${registry ? ` · <a href="${registry}">registry</a> <span class="muted">(publishing pending)</span>` : ""}</td></tr>`).join("\n")}
+${sdks.map(([what, name, v, dir]) => `<tr><td>${what}</td><td><code>${name}</code></td><td>${escapeHtml(v)}</td><td><a href="${REPO_URL}/tree/main/${dir}">source</a></td></tr>`).join("\n")}
 </table>
 <h2>Changelog</h2>
 ${changelogHtml}

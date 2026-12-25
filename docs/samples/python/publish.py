@@ -1,4 +1,4 @@
-"""Publish with the Python SDK (pip install subetha)."""
+"""Publish with the Python SDK (install it from a checkout: docs/sdks.md#python)."""
 import os
 
 from subetha import Client, SubEthaError
