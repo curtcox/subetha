@@ -146,5 +146,5 @@ describe("Worker literals", () => {
       }
     }
     expect(failures.sort()).toEqual([]);
-  });
+  }, 30_000); // it parses the whole relay, about 2 s of work, which a busy machine can stretch past 5
 });

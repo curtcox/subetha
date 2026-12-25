@@ -15,7 +15,7 @@ or card payments are made.
 Each test creates its own account through the local-only `/v1/dev/bootstrap` endpoint.
 
 ```bash
-pnpm --filter @subetha/e2e exec playwright install chromium   # once
+pnpm --filter @subetha/e2e exec playwright install chromium webkit   # once
 pnpm --filter @subetha/e2e e2e
 ```
 
@@ -23,7 +23,7 @@ pnpm --filter @subetha/e2e e2e
 |---|---|
 | `E2E_PORT` | Port for `wrangler dev` (default 8788) |
 | `E2E_SKIP_BUILD=1` | Skip the SDK, site and chat builds |
-| `E2E_CHROMIUM` | Path to a Chromium binary to use instead of Playwright's download |
+| `E2E_CHROMIUM`, `E2E_WEBKIT` | Paths to browsers to use instead of Playwright's downloads (for WebKit, its `pw_run.sh`) |
 | `E2E_PYTHON` | Python for the chat bot test (default `python3`; it needs `pip install -e sdk/python -e "gateways/mqtt[mqtt]"`, and is skipped without them outside CI) |
 
 Outside CI, a server already listening on the port is reused, so you can keep one running with

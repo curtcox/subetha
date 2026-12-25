@@ -22,7 +22,7 @@ export class SubEthaControl extends SubEthaReceiver {
     if (!r.ok) throw new SubEthaError(r.status, {});
     return r.json();
   }
-  account() { return this.request<{ id: string; handle: string | null; email?: string | null; balance_usd_micros: number; reserved_usd_micros?: number; tier: string; topup_url?: string; dba_linked?: boolean; daily_cap_micros?: number | null; monthly_cap_micros?: number | null; allow_transports?: Transport[] | null; deny_transports?: Transport[] | null; oauth_daily_cap_micros?: number | null; paused?: boolean; telephony_countries?: string[]; telephony_circuit?: string | null }>("GET", "/v1/account"); }
+  account() { return this.request<{ id: string; handle: string | null; email?: string | null; balance_usd_micros: number; reserved_usd_micros?: number; tier: string; topup_url?: string; dba_linked?: boolean; dba_account?: string | null; daily_cap_micros?: number | null; monthly_cap_micros?: number | null; allow_transports?: Transport[] | null; deny_transports?: Transport[] | null; oauth_daily_cap_micros?: number | null; paused?: boolean; telephony_countries?: string[]; telephony_circuit?: string | null }>("GET", "/v1/account"); }
   updateAccount(body: { handle?: string; paused?: boolean; daily_cap_micros?: number | null; monthly_cap_micros?: number | null; oauth_daily_cap_micros?: number | null; daily_cap_usd?: number | null; monthly_cap_usd?: number | null; oauth_daily_cap_usd?: number | null; allow_transports?: Transport[] | null; deny_transports?: Transport[] | null; telephony_countries?: string[] }) {
     const { daily_cap_usd, monthly_cap_usd, oauth_daily_cap_usd, ...rest } = body;
     const payload: Record<string, unknown> = { ...rest };
@@ -152,10 +152,10 @@ export class SubEthaControl extends SubEthaReceiver {
   startDbaLink(opts: { mode?: "console" | "terminal" | "device" } = {}) {
     return this.request<Record<string, unknown>>("POST", "/v1/dba/link/start", opts) as Promise<never>;
   }
-  finishDbaLink(code: string, state: string) { return this.request<{ linked: true; dba_account: string }>("POST", "/v1/dba/link/finish", { code, state }); }
+  finishDbaLink(code: string, state: string) { return this.request<{ linked: true; dba_account: string; replaced?: string }>("POST", "/v1/dba/link/finish", { code, state }); }
   /** Poll a terminal-mode OIDC link (`startDbaLink({ mode: "terminal" })`) until the owner approves at devicebasedauth.org. */
   pollDbaLink(state: string) {
-    return this.request<{ linked: true; dba_account: string } | { linked: false; pending: true; retry_after: number; expires_in: number }>("POST", "/v1/dba/link/finish", { state });
+    return this.request<{ linked: true; dba_account: string; replaced?: string } | { linked: false; pending: true; retry_after: number; expires_in: number }>("POST", "/v1/dba/link/finish", { state });
   }
   /**
    * Link this device's devicebasedauth.org account from a terminal (requires a DBA device credential

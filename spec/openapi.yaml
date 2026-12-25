@@ -2803,7 +2803,7 @@ paths:
         `mode: "terminal"`, poll with `{ state }` alone: returns `202` `{ linked: false, pending: true }`
         until the owner approves at devicebasedauth.org, then completes the link and returns `200`.
         One devicebasedauth.org account links to at most one subetha account; linking another
-        replaces this account's previous link.
+        replaces this account's previous link, and the answer names it in `replaced`.
       requestBody:
         required: true
         content:
@@ -2825,6 +2825,7 @@ paths:
                 properties:
                   linked: { const: true }
                   dba_account: { type: string }
+                  replaced: { type: string, description: "The devicebasedauth.org account linked before, when this one took its place." }
         "202":
           description: 'Waiting for owner approval at devicebasedauth.org (`mode: "terminal"`).'
           content:
@@ -7854,6 +7855,7 @@ components:
         telephony_circuit: { type: [string, "null"], description: "Set when global or per-account SMS/voice circuit breaker is open." }
         topup_url: { type: string, format: uri, description: "Where money is added: tally's page for subetha." }
         dba_linked: { type: boolean, description: "Whether a devicebasedauth.org identity is linked; it pays for this account in tally." }
+        dba_account: { type: [string, "null"], description: "The linked devicebasedauth.org account, whose sign-in opens this account." }
         pre_tally_balance_usd_micros: { type: integer, description: "What the account held before money moved to tally; the operator carries it into tally as an opening entry." }
         paused: { type: boolean }
         created_at: { type: integer }

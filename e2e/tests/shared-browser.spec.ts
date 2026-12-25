@@ -4,7 +4,10 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { auth, bootstrap } from "./helpers.ts";
 import { accountOf, createNewAccount, device, pickHandle, signInWithClerk, signInWithDba, unique } from "./people.ts";
 
-/** Chromium under test has no push service: a push subscription of its own for each browser. */
+/**
+ * Browsers under test have no push service: a push subscription of its own for each. The service
+ * worker is a stand-in too, since WebKit pages with a real one get past page.route (clerk-browser.ts).
+ */
 const withPush = (page: Page) => page.addInitScript((id) => {
   const KEY = "test.push"; // outside "subetha.", as the browser's own state is
   const sub = (n: string) => ({
@@ -15,8 +18,10 @@ const withPush = (page: Page) => page.addInitScript((id) => {
     getSubscription: async () => { const n = localStorage.getItem(KEY); return n ? sub(n) : null; },
     subscribe: async () => { const n = String(Date.now()); localStorage.setItem(KEY, n); return sub(n); },
   };
-  Object.defineProperty(ServiceWorkerRegistration.prototype, "pushManager", { get: () => pushManager });
-  Notification.requestPermission = async () => "granted";
+  const registration = { pushManager };
+  const serviceWorker = { register: async () => registration, getRegistration: async () => registration, ready: Promise.resolve(registration) };
+  Object.defineProperty(navigator, "serviceWorker", { get: () => serviceWorker });
+  Object.assign(window, { PushManager: class {}, Notification: { permission: "granted", requestPermission: async () => "granted" } });
 }, unique("browser"));
 
 const notify = async (page: Page, topic: string) => {
@@ -67,12 +72,15 @@ for (const way of ["devicebasedauth.org", "Google or GitHub", "an API token"] as
     await notify(shared, topic); // pressed again: still one for this browser
     expect(await browsersOf(request, aliceToken)).toBe(2);
     await shared.locator('#tabs button[data-tab="topics"]').click();
-    await shared.locator("#keyAddTopic").fill(topic);
-    await shared.locator("#keyAddKid").fill("k-alice");
-    await shared.locator("#keyAddKey").fill("A".repeat(43));
-    await shared.locator("#keyAdd").click();
+    // The lists above are still loading, and can move the button from under a click.
+    await expect(async () => {
+      await shared.locator("#keyAddTopic").fill(topic);
+      await shared.locator("#keyAddKid").fill("k-alice");
+      await shared.locator("#keyAddKey").fill("A".repeat(43));
+      await shared.locator("#keyAdd").click();
+      await expect(shared.locator("#localKeyRows")).toContainText("k-alice", { timeout: 1000 });
+    }).toPass();
     await shared.locator("#keyRemember").check();
-    await expect(shared.locator("#localKeyRows")).toContainText("k-alice");
 
     await shared.locator("#signout").click();
     await expect(shared.locator("#signin")).toBeVisible();

@@ -2,7 +2,7 @@
 import { loadClerkLink } from "./clerk.js";
 import { $, all, errorText, listOf, listOrNull, load, store, when } from "./dom.js";
 import { esc } from "./html.js";
-import { BROWSER_SEED, browserCapabilities, makeClient, state, syncBrowserDeviceControls } from "./state.js";
+import { BROWSER_SEED, browserCapabilities, makeClient, state, showWho, syncBrowserDeviceControls } from "./state.js";
 import { useKey } from "./topic-keys.js";
 import { onTab } from "./tabs.js";
 
@@ -39,6 +39,7 @@ const DBA_SDK_VERSION = "v1.4.0";
 let dbaLinkState = null;
 async function loadDbaLink() {
   try { dbaLinkState = await state.client.dbaLink(); } catch (e) { $("dbaStatus").textContent = errorText(e); return null; }
+  if (state.me) showWho(state.me = { ...state.me, dba_account: dbaLinkState.dba_account });
   $("dbaStatus").textContent = dbaLinkState.linked
     ? `Linked to devicebasedauth.org account ${dbaLinkState.dba_account} since ${when(dbaLinkState.linked_at)}.`
     : "Not linked yet. Devices enrolled at devicebasedauth.org can't use this account until you link it.";
@@ -53,15 +54,20 @@ export async function finishDbaLink(code, oauthState, error) {
   try {
     if (!state.client) state.client = await makeClient();
     const r = error ? await state.client.request("POST", "/v1/dba/link/finish", { state: oauthState, error }) : await state.client.finishDbaLink(code ?? "", oauthState ?? "");
-    say(`Linked devicebasedauth.org account ${r.dba_account}.`);
+    say(r.replaced
+      ? `Linked devicebasedauth.org account ${r.dba_account} in place of ${r.replaced}, which no longer opens this account.`
+      : `Linked devicebasedauth.org account ${r.dba_account}.`);
   } catch (e) { say(errorText(e)); }
   loadDevices();
 }
 $("dbaLink").onclick = async () => {
+  const now = dbaLinkState?.dba_account;
+  if (now && !confirm(`This account has one devicebasedauth.org account at a time. Linking another takes the place of ${now}: signing in with ${now} no longer opens this account, its devices stop working here, and the new one pays. Go on?`)) return;
+  $("dbaMsg").textContent = ""; // the last attempt's answer isn't this one's
   try { location.assign((await state.client.startDbaLink()).url); } catch (e) { $("dbaMsg").textContent = errorText(e); }
 };
 $("dbaUnlink").onclick = async () => {
-  if (!confirm("Unlink devicebasedauth.org? Its devices stop working here until you link it again.")) return;
+  if (!confirm("Unlink devicebasedauth.org? Signing in with it no longer opens this account, and its devices stop working here, until you link it again from here. Make sure you have another way to sign in first.")) return;
   try { await state.client.unlinkDba(); $("dbaMsg").textContent = "Unlinked."; } catch (e) { $("dbaMsg").textContent = errorText(e); }
   loadDevices();
 };

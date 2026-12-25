@@ -210,13 +210,20 @@ describe("linking a devicebasedauth.org account", () => {
     // Another subetha account can't take that DBA account, and can't use a's attempt.
     const sb = await start(b.token);
     await E.CACHE.put(`dba-fixture:${DBA_ISSUER}/oauth/token`, JSON.stringify({ id_token: await idToken(sb.nonce, "acct_linkme1") }));
-    expect((await finish(b.token, sb.state)).status).toBe(409);
+    const taken = await finish(b.token, sb.state);
+    expect(taken.status).toBe(409);
+    expect(((await taken.json()) as { message: string }).message).toContain("already opens another SubEtha account (@dbalink)");
     const sa = await start(a.token);
     expect((await finish(b.token, sa.state)).status).toBe(400);
 
-    // The linked account's devices work.
+    // The linked account's devices work, until another DBA account takes its place.
     const device = await dbaDevice("acct_linkme1");
     expect((await post(device, "@dbalink/x", "linked")).status).toBe(200);
+    const again = await start(a.token);
+    await E.CACHE.put(`dba-fixture:${DBA_ISSUER}/oauth/token`, JSON.stringify({ id_token: await idToken(again.nonce, "acct_linkme2") }));
+    expect(await (await finish(a.token, again.state)).json()).toEqual({ linked: true, dba_account: "acct_linkme2", replaced: "acct_linkme1" });
+    expect(await (await SELF.fetch(`${BASE}/v1/account`, { headers: auth(a.token) })).json()).toMatchObject({ handle: "dbalink", dba_linked: true, dba_account: "acct_linkme2" });
+    expect((await post(device, "@dbalink/x", "replaced")).status).toBe(403);
   });
 
   it("refuses an ID token with the wrong nonce or audience", async () => {

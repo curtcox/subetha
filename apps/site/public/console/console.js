@@ -7,7 +7,7 @@ import { $, load, session, store } from "./dom.js";
 import { slackInstalled } from "./endpoints.js";
 import { subscribe } from "./inbox.js";
 import { askFirst, choosing, finishDbaSignin, showExisting } from "./signin.js";
-import { makeClient, showBalance, state } from "./state.js";
+import { makeClient, showBalance, showWho, state } from "./state.js";
 import { showTab } from "./tabs.js";
 import "./account.js";
 import "./billing.js";
@@ -41,6 +41,7 @@ async function refresh() {
   $("app").hidden = true;
   $("create").hidden = true;
   $("who").textContent = "";
+  $("whoDba").hidden = true;
   $("bal").textContent = "";
   $("held").hidden = true;
   state.client = await makeClient();
@@ -83,7 +84,7 @@ async function refresh() {
   // Accounts made by signing in with devicebasedauth.org start without a handle.
   $("create").hidden = !!state.me.handle;
   $("app").hidden = false;
-  $("who").textContent = state.me.handle ? `@${state.me.handle}` : state.me.id;
+  showWho(state.me);
   showBalance(state.me);
   const h = state.me.handle ? `@${state.me.handle}/` : "";
   $("pubTopic").value ||= `${h}test`;

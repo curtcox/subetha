@@ -4,6 +4,7 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **The console always says which account this browser is on,** and which devicebasedauth.org account opens it. Linking a devicebasedauth.org account that opens another SubEtha account names that account, linking one in place of another asks first and says which it replaced, and unlinking warns that its sign-in stops working. `GET /v1/account` answers `dba_account`, and `POST /v1/dba/link/finish` answers `replaced`. Tests: relay `devicebasedauth.test.ts`, e2e `multi-device.spec.ts`, now also run in WebKit as an iPhone and a Mac.
 - **Accounts that share a browser are kept apart** ([docs](docs/getting-started.md#on-another-phone-or-computer)). After signing out, or in as someone else, the console and chat showed the next account the last one's topic keys, device key and drafts, could send its unsent chat messages, and left its push notifications on. Those are now set aside for the account they belong to, and push to that browser ends. Tests: SDK `browser-account.test.ts`, e2e `shared-browser.spec.ts`.
 - **A push endpoint works again when its client registers it again.** After a push service reported it gone, registering the same token or subscription returned the endpoint, but nothing was delivered to it. Tests: relay `push.test.ts`.
 - **The console lists the topic keys kept in the browser even when the relay can't be asked.**

@@ -55,9 +55,19 @@ async function revokeUnlinkedDbaAuthority(env: Env, accountId: string, oldDbaAcc
   }
 }
 
-async function completeDbaLink(env: Env, accountId: string, dbaAccount: string, actor: string, via?: string): Promise<void> {
+/**
+ * One DBA account opens one SubEtha account. Whoever gets this has just proved the DBA account is
+ * theirs, so naming the account it opens tells them nothing they couldn't see by signing in.
+ */
+async function opensAnother(env: Env, accountId: string): Promise<ApiError> {
+  const other = await getAccount(env, accountId);
+  return new ApiError("conflict", `that devicebasedauth.org account already opens another SubEtha account (${other?.handle ? `@${other.handle}` : accountId}). To use that one, sign in with it. To use it here instead, unlink it there first, under Devices`);
+}
+
+/** Links the DBA account, in place of any other the account had; returns the one it replaced. */
+async function completeDbaLink(env: Env, accountId: string, dbaAccount: string, actor: string, via?: string): Promise<{ replaced?: string }> {
   const existing = await dbaLinkQueries.accountIdByDbaAccount(env.DB).bind(dbaAccount).first<{ account_id: string }>();
-  if (existing && existing.account_id !== accountId) throw new ApiError("conflict", "that devicebasedauth.org account is linked to another subetha account; unlink it there first");
+  if (existing && existing.account_id !== accountId) throw await opensAnother(env, existing.account_id);
   const previous = await dbaLinkQueries.dbaAccountByAccountId(env.DB).bind(accountId).first<{ dba_account: string }>();
   const replacing = !!previous && previous.dba_account !== dbaAccount;
   if (replacing) await stageSiteEvent(env, accountId, { type: "account.link_removed", id: `${previous.dba_account}${Date.now()}`, dbaAccount: previous.dba_account, data: {} });
@@ -75,6 +85,7 @@ async function completeDbaLink(env: Env, accountId: string, dbaAccount: string, 
   await accountStub(env, accountId).payerChanged();
   await dropLinkCache(env, dbaAccount);
   await audit(env, accountId, actor, "dba.link", { dba_account: dbaAccount, replaced: previous?.dba_account ?? null, ...(via ? { via } : {}) });
+  return replacing ? { replaced: previous.dba_account } : {};
 }
 
 function terminalCallbackPage(ok: boolean, message: string, status = 200): Response {
@@ -200,8 +211,8 @@ export function registerDbaLinkTerminalRoutes(app: Hono<Vars>, principal: Princi
       if (typeof body.error === "string") params.set("error", body.error);
     }
     const dbaAccount = await finishDbaOidc(c.env, { state: body.state, params }, saved);
-    await completeDbaLink(c.env, accountId, dbaAccount, actorOf(p), polling ? "terminal" : undefined);
-    return c.json({ linked: true, dba_account: dbaAccount });
+    const replaced = await completeDbaLink(c.env, accountId, dbaAccount, actorOf(p), polling ? "terminal" : undefined);
+    return c.json({ linked: true, dba_account: dbaAccount, ...replaced });
   });
 
   app.post("/v1/dba/link", async (c) => {
@@ -232,7 +243,7 @@ export function registerDbaLinkTerminalRoutes(app: Hono<Vars>, principal: Princi
       }
       const existing = await linkedAccount(c.env, r.dbaAccount);
       if (existing && existing !== pending.account_id) {
-        throw new ApiError("conflict", "that devicebasedauth.org account is linked to another subetha account; unlink it there first");
+        throw await opensAnother(c.env, existing);
       }
       const targetAcct = await getAccount(c.env, pending.account_id);
       const resource = targetAcct?.handle ? `@${targetAcct.handle}` : pending.account_id;
@@ -246,8 +257,8 @@ export function registerDbaLinkTerminalRoutes(app: Hono<Vars>, principal: Princi
       if (!consumed || consumed.expires_at < Date.now()) {
         throw new ApiError("conflict", "link code was already used or expired");
       }
-      await completeDbaLink(c.env, consumed.account_id, r.dbaAccount, `device:dba:${r.deviceId}`, "device");
-      return c.json({ linked: true, created: false, account_id: consumed.account_id, handle: targetAcct?.handle ?? null, dba_account: r.dbaAccount }, 200, { "cache-control": "no-store" });
+      const replaced = await completeDbaLink(c.env, consumed.account_id, r.dbaAccount, `device:dba:${r.deviceId}`, "device");
+      return c.json({ linked: true, created: false, account_id: consumed.account_id, handle: targetAcct?.handle ?? null, dba_account: r.dbaAccount, ...replaced }, 200, { "cache-control": "no-store" });
     }
 
     const resource = handle ? `@${handle}` : "new";
@@ -262,7 +273,7 @@ export function registerDbaLinkTerminalRoutes(app: Hono<Vars>, principal: Princi
       }
       const acct = await getAccount(c.env, existing);
       if (handle && acct?.handle !== handle) {
-        throw new ApiError("conflict", "this devicebasedauth.org account is already linked to a SubEtha account");
+        throw new ApiError("conflict", `this devicebasedauth.org account already opens a SubEtha account (${acct?.handle ? `@${acct.handle}` : existing}); link without a handle to use it`);
       }
       return c.json({ linked: true, created: false, account_id: existing, handle: acct?.handle ?? null, dba_account: r.dbaAccount }, 200, { "cache-control": "no-store" });
     }

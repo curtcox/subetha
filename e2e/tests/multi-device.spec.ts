@@ -127,10 +127,11 @@ test("an iPhone tab says how to get notifications, and its Home Screen app offer
   const dba = `acct_${unique("push")}`;
   for (const homeScreen of [false, true]) {
     const phone = await device(browser, request, { dba }, PHONE);
-    // iOS has Web Push only in apps opened from the Home Screen; Chromium has it everywhere.
+    // iOS has Web Push only in apps opened from the Home Screen; Chromium under test has it everywhere, WebKit nowhere.
     await phone.addInitScript((standalone) => {
       Object.defineProperty(navigator, "standalone", { value: standalone });
-      if (!standalone) { delete (window as any).PushManager; delete (window as any).Notification; }
+      if (standalone) Object.assign(window, { PushManager: class {}, Notification: { permission: "default" } });
+      else { delete (window as any).PushManager; delete (window as any).Notification; }
     }, homeScreen);
     await phone.reload();
     await signInWithDba(phone);
@@ -215,4 +216,53 @@ test("a phone reaches the account on another device in one press, from no accoun
   await approves(google);
   await google.locator("#existingOther").click();
   await expect(google.locator("#who")).toHaveText(`@${handle}`);
+});
+
+test("the console says which account it is on, and what linking another devicebasedauth.org account does", async ({ browser, request }) => {
+  const person = async (name: string) => {
+    const dba = `acct_${unique(name)}`, handle = unique(name);
+    const page = await device(browser, request, { dba });
+    await signInWithDba(page);
+    await createNewAccount(page);
+    await pickHandle(page, handle);
+    return { dba, handle, page };
+  };
+  const mine = await person("mine"), other = await person("other");
+  const { page } = mine;
+  await expect(page.locator("#whoDba")).toHaveText(`devicebasedauth.org ${mine.dba}`);
+
+  /** Presses Link while this browser is in `dba` at devicebasedauth.org; answers the question with `go`. */
+  const link = async (dba: string, go = true) => {
+    await page.context().addCookies([{ name: "e2e_dba", value: dba, domain: "localhost", path: "/" }]);
+    let asked = "";
+    page.once("dialog", (d) => { asked = d.message(); void (go ? d.accept() : d.dismiss()); });
+    await page.locator('#tabs button[data-tab="devices"]').click();
+    await expect(page.locator("#dbaStatus")).toContainText("Linked to");
+    const answered = go ? page.waitForResponse((r) => r.url().endsWith("/v1/dba/link/finish")) : null;
+    await page.locator("#dbaLink").click();
+    await answered;
+    return asked;
+  };
+  // One that opens another account here: refused, by name, and nothing changes.
+  await link(other.dba);
+  await expect(page.locator("#dbaMsg")).toContainText(`already opens another SubEtha account (@${other.handle})`);
+  await expect(page.locator("#whoDba")).toContainText(mine.dba);
+  await other.page.reload();
+  await expect(other.page.locator("#who")).toHaveText(`@${other.handle}`);
+
+  // A free one takes the place of the one linked, after asking.
+  const fresh = `acct_${unique("fresh")}`;
+  expect(await link(fresh, false)).toContain(`signing in with ${mine.dba} no longer opens this account`);
+  await expect(page.locator("#whoDba")).toContainText(mine.dba);
+  await link(fresh);
+  await expect(page.locator("#dbaMsg")).toContainText(`${fresh} in place of ${mine.dba}`);
+  await expect(page.locator("#whoDba")).toHaveText(`devicebasedauth.org ${fresh}`);
+
+  // The old one is asked before anything is made, and the new one opens the account.
+  const old = await device(browser, request, { dba: mine.dba });
+  await signInWithDba(old);
+  await expect(old.locator("#choiceWho")).toContainText(`${mine.dba}. It doesn't open an account here yet`);
+  const phone = await device(browser, request, { dba: fresh }, PHONE);
+  await signInWithDba(phone);
+  await expect(phone.locator("#who")).toHaveText(`@${mine.handle}`);
 });

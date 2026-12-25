@@ -240,9 +240,9 @@ describe("money in tally", () => {
     const payer = `local_${a.account_id}`;
     expect(testTally.hold(payer)).toBe(2_000_000);
     expect(await balance(a.token)).toBe(2_000_000);
-    const me = (await (await SELF.fetch(`${BASE}/v1/account`, { headers: auth(a.token) })).json()) as { topup_url: string; dba_linked: boolean };
+    const me = (await (await SELF.fetch(`${BASE}/v1/account`, { headers: auth(a.token) })).json()) as { topup_url: string };
     expect(me.topup_url).toMatch(/\?service=subetha$/);
-    expect(me.dba_linked).toBe(false);
+    expect(me).toMatchObject({ dba_linked: false, dba_account: null });
   });
 
   it("sends old top-up clients to tally", async () => {

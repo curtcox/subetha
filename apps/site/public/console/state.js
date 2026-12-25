@@ -66,6 +66,13 @@ export async function makeClient() {
   return token ? new SubEtha({ baseUrl: location.origin, token: getToken, deviceKey: state.browserDeviceKey ?? undefined, topicKeys: topicKeysFor() }) : null;
 }
 
+/** Which account this browser is on, and which devicebasedauth.org account opens it. */
+export function showWho({ handle, id, dba_account: dba }) {
+  $("who").textContent = handle ? `@${handle}` : id;
+  $("whoDba").textContent = dba ? `devicebasedauth.org ${dba}` : "";
+  $("whoDba").hidden = !dba;
+}
+
 // Available balance, plus what's held: open reservations and the credit leases topics draw on (PLAN §7).
 export function showBalance(a) {
   $("bal").textContent = usd(a.balance_usd_micros);

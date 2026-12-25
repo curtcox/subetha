@@ -75,8 +75,8 @@ pnpm -r test                 # spec, pricing, TS SDK, relay (Miniflare), docs sa
 cargo test --workspace       # Rust core (+ builds the Rust docs sample)
 pip install -e "sdk/python[test]" -e "gateways/reticulum[test]"
 pytest sdk/python gateways/reticulum
-pnpm --filter @subetha/e2e exec playwright install chromium   # once
-pnpm --filter @subetha/e2e e2e   # console E2E: builds, starts wrangler dev on :8788, drives Chromium
+pnpm --filter @subetha/e2e exec playwright install chromium webkit   # once
+pnpm --filter @subetha/e2e e2e   # console E2E: builds, starts wrangler dev on :8788, drives Chromium and WebKit
 ```
 
 `pnpm vectors` and `pnpm pricing` regenerate the conformance vectors and the price table; CI
