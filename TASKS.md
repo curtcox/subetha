@@ -188,16 +188,21 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     Safari, and the console opened from the Home Screen, which keeps its own sign-in; Chrome, Safari and the command line on the Mac. Each way of signing in reaches the same account; a push arrives on both; signing out on one leaves the other. Write the steps first as a checklist in docs/ (claude), then run them.
   - [ ] Move topics, balance and handle from one account to another ^account-move
     Owner request 2026-12-22. SubEtha never merges accounts today (clerk-link.ts). Needed by anyone who already has two.
-    - [/] Design moving between accounts ^account-move-design needs:docs who:claude
+    - [x] Design moving between accounts ^account-move-design needs:docs who:claude done:2026-12-24
       Topic names contain the handle, so moving the handle renames topics, or leaves the old names working; say which. Decide what follows a topic (policy, subscriptions, endpoints, retained messages, wrapped keys, token scopes, transforms), what happens on a name clash, whether it can be undone, and what is left of the old account. Proof of control of both accounts is required, each confirmed recently; an agent or a leaked token must not be able to do it.
+      ACCOUNT_MOVE_PLAN.md. Owner decision 2026-12-24: names never change, only the owner does. Two things to check while building are in its §9.
     - [ ] Move topics ^account-move-topics needs:ts,tests who:claude after:account-move-design
       One, several or all, with a dry run that lists what changes. Tests: publishers and subscribers on both sides during the move, a failure halfway, a clash, and refusal without control of both accounts.
+      Design: ACCOUNT_MOVE_PLAN.md §2, §3 and §7. Also test: the old account's tokens and devices with keep_access on and off, each publish billed to one owner, a lease return that fails, chat rooms refused, and a dry run that shows neither side the other's things.
     - [ ] Move the balance ^account-move-balance needs:ts,tests who:claude after:account-move-design
       Through tally's own transfer between users, under its limits (minimum, hold on new deposits). SubEtha moves no money itself. Tests: messages in flight, held amounts, and tally refusing.
+      Design: ACCOUNT_MOVE_PLAN.md §5. When only the old account has devicebasedauth.org linked, move the link and transfer nothing. Also test spend-only credit and money added in the last 7 days.
     - [ ] Move the handle ^account-move-handle needs:ts,tests who:claude after:account-move-design,account-move-topics
       The account that receives it may already have one. Tests: @me/ on every device of both accounts, stored token scopes, links and bookmarks to old names, and nobody else able to take the handle in between.
+      Design: ACCOUNT_MOVE_PLAN.md §4. Names never change; an account can hold several handles, and @me/ keeps its meaning on both. The chat workspace moves with its handle: test encrypted rooms and connected AI clients too.
     - [ ] Bring two accounts together in one guided step ^account-unify needs:ts,tests who:claude after:account-move-topics,account-move-balance,account-move-handle,several-signins
       From "I already have an account": shows what each account holds, moves it, attaches both sign-ins to the one that stays, and closes the empty one. Tests: each of the three ways of signing in then opens the same account on every device.
+      Design: ACCOUNT_MOVE_PLAN.md §6. Also test: which tokens move and which end, two devicebasedauth.org accounts, stopping after each step, and refusing to close an account that still holds something.
   - [ ] End a console session when its device is revoked at devicebasedauth.org ^md-dba-session needs:ts,tests #external
     Waits on devicebasedauth.org: its sign-in token names the account but no device or session, and it sends no event when a sign-in is revoked. Once it does, keep that id in tokens beside signin_dba_account and end the session from POST /v1/dba/events (revokeToken). Until then people revoke the sign-in under Tokens, as docs/getting-started.md says.
 - [/] Static web apps through DBA ^static-apps

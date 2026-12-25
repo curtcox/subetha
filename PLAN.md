@@ -189,6 +189,8 @@ task per area (`^core`, `^push`, `^mcp`, `^chat`, `^routing` …), with a part p
 - [ROUTING_PLAN.md](ROUTING_PLAN.md): any-of tag filters, dead-letter topics and topic forwarding.
 - [REPORTS_PLAN.md](REPORTS_PLAN.md): problem reports from any app, sealed to the topic's owner.
 - [NAMES_PLAN.md](NAMES_PLAN.md): global topic names, bought from subetha.us and resold.
+- [ACCOUNT_MOVE_PLAN.md](ACCOUNT_MOVE_PLAN.md): moving topics, a handle or money between accounts, and
+  bringing two together.
 - [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md): encrypted-room bridges for every MCP
   client, with no operator able to read encrypted rooms.
 - **Telephone-band machine channel research**: requirements in
