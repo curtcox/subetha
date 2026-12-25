@@ -186,7 +186,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     multi-device and shared-browser specs also run in WebKit at iPhone and desktop size, here and in CI. The linking test failed once in WebKit under heavy load, cause not found; it passed 22 repeats there since and now waits for each attempt's answer.
   - [ ] Check on a real iPhone or iPad and a Mac ^md-real-devices needs:ops who:curt after:signin-ask-first,md-push,md-signout
     Safari, and the console opened from the Home Screen, which keeps its own sign-in; Chrome, Safari and the command line on the Mac. Each way of signing in reaches the same account; a push arrives on both; signing out on one leaves the other. Write the steps first as a checklist in docs/ (claude), then run them.
-  - [ ] Move topics, balance and handle from one account to another ^account-move
+  - [x] Move topics, balance and handle from one account to another ^account-move done:2026-12-25
     Owner request 2026-12-22. SubEtha never merges accounts today (clerk-link.ts). Needed by anyone who already has two.
     - [x] Design moving between accounts ^account-move-design needs:docs who:claude done:2026-12-24
       Topic names contain the handle, so moving the handle renames topics, or leaves the old names working; say which. Decide what follows a topic (policy, subscriptions, endpoints, retained messages, wrapped keys, token scopes, transforms), what happens on a name clash, whether it can be undone, and what is left of the old account. Proof of control of both accounts is required, each confirmed recently; an agent or a leaked token must not be able to do it.
@@ -207,6 +207,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       From "I already have an account": shows what each account holds, moves it, attaches both sign-ins to the one that stays, and closes the empty one. Tests: each of the three ways of signing in then opens the same account on every device.
       Design: ACCOUNT_MOVE_PLAN.md §6. Also test: which tokens move and which end, two devicebasedauth.org accounts, stopping after each step, and refusing to close an account that still holds something.
       Relay 864, browser 127 passed. account-join.test.ts: each of the three sign-ins opens the account that stays, tokens and keys that move or end, two devicebasedauth.org accounts, refusals, and a stop at every few database calls. A signing key a devicebasedauth.org device added now ends when its link is removed
+    All five parts are built; ACCOUNT_MOVE_PLAN.md
   - [ ] End a console session when its device is revoked at devicebasedauth.org ^md-dba-session needs:ts,tests #external
     Waits on devicebasedauth.org: its sign-in token names the account but no device or session, and it sends no event when a sign-in is revoked. Once it does, keep that id in tokens beside signin_dba_account and end the session from POST /v1/dba/events (revokeToken). Until then people revoke the sign-in under Tokens, as docs/getting-started.md says.
 - [/] Static web apps through DBA ^static-apps
