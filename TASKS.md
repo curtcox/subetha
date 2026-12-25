@@ -188,7 +188,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     Safari, and the console opened from the Home Screen, which keeps its own sign-in; Chrome, Safari and the command line on the Mac. Each way of signing in reaches the same account; a push arrives on both; signing out on one leaves the other. Write the steps first as a checklist in docs/ (claude), then run them.
   - [ ] Move topics, balance and handle from one account to another ^account-move
     Owner request 2026-12-22. SubEtha never merges accounts today (clerk-link.ts). Needed by anyone who already has two.
-    - [ ] Design moving between accounts ^account-move-design needs:docs who:claude
+    - [/] Design moving between accounts ^account-move-design needs:docs who:claude
       Topic names contain the handle, so moving the handle renames topics, or leaves the old names working; say which. Decide what follows a topic (policy, subscriptions, endpoints, retained messages, wrapped keys, token scopes, transforms), what happens on a name clash, whether it can be undone, and what is left of the old account. Proof of control of both accounts is required, each confirmed recently; an agent or a leaked token must not be able to do it.
     - [ ] Move topics ^account-move-topics needs:ts,tests who:claude after:account-move-design
       One, several or all, with a dry run that lists what changes. Tests: publishers and subscribers on both sides during the move, a failure halfway, a clash, and refusal without control of both accounts.
