@@ -6,38 +6,23 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { deviceKeyFromSeed, hexDecode, signEnvelope, ulid, type Envelope } from "@subetha/sdk/protocol";
 import type { Env } from "../src/types.ts";
 import { signStandardWebhook } from "../src/vendor/devicebasedauth/standard-webhooks.js";
-import { auth, BASE, bootstrap } from "./helpers.ts";
+import { auth, BASE, bootstrap, call, type Json, until } from "./helpers.ts";
+import { clearOperatorPolicy, join, operator, workspace as pair } from "./chat.ts";
 
 const E = env as unknown as Env;
-type Json = Record<string, any>;
-const OPERATOR = { "x-operator-token": "operator-test", "content-type": "application/json" };
 const MD = "text/x-subetha-markdown";
-
-async function call(token: string, method: string, path: string, body?: unknown): Promise<{ status: number; body: Json }> {
-  const r = await SELF.fetch(`${BASE}${path}`, { method, headers: auth(token, { "content-type": "application/json" }), ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  let parsed: Json = {};
-  try { parsed = text ? JSON.parse(text) : {}; } catch { /* not JSON */ }
-  return { status: r.status, body: parsed };
-}
-
-const operator = async (mechanisms: Record<string, string | null>, reason?: string) =>
-  SELF.fetch(`${BASE}/v1/chat/operator/policy`, { method: "PUT", headers: OPERATOR, body: JSON.stringify({ mechanisms, ...(reason ? { reason } : {}) }) });
 
 afterEach(async () => {
   vi.unstubAllGlobals();
-  await E.DB.prepare("DELETE FROM chat_operator_policy").run();
+  await clearOperatorPolicy();
 });
 
+/** Its owner, Bob and Carol, and an invite code. */
 async function workspace(ws: string) {
-  const owner = await bootstrap(ws, 5);
-  const bob = await bootstrap(`${ws}-bob`, 5);
+  const w = await pair(ws);
   const carol = await bootstrap(`${ws}-carol`, 5);
-  expect((await call(owner.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);
-  const inv = await call(owner.token, "POST", `/v1/chat/${ws}/invites`, { max_uses: 5 });
-  expect((await call(bob.token, "POST", `/v1/chat/${ws}/join`, { code: inv.body.code, handle: "bob" })).status).toBe(201);
-  expect((await call(carol.token, "POST", `/v1/chat/${ws}/join`, { code: inv.body.code, handle: "carol" })).status).toBe(201);
-  return { owner, bob, carol, code: inv.body.code as string };
+  await join(ws, w.owner, carol, "carol");
+  return { ...w, carol };
 }
 
 const post = (token: string, ws: string, room: string, message: string, extra: Json = {}) => call(token, "POST", `/v1/chat/${ws}/${room}/messages`, { message, ...extra });
@@ -47,7 +32,6 @@ const poll = async (token: string, topic: string) => {
   const r = await SELF.fetch(`${BASE}/${topic}/json?poll=1&since=all`, { headers: auth(token) });
   return (await r.text()).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Envelope).filter((m) => m.event === "message" || m.event === undefined);
 };
-const until = <T>(fn: () => Promise<T>) => vi.waitFor(fn, { timeout: 3000, interval: 25 });
 
 describe("the operator layer", () => {
   it("publishes the registry with the operator's states and takes changes only with the operator token", async () => {

@@ -7,35 +7,18 @@ import type { Envelope } from "@subetha/sdk/protocol";
 import { processJob } from "../src/delivery/consumer.ts";
 import { topicStub } from "../src/durable/topic.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
-import { auth, balance, BASE, bootstrap } from "./helpers.ts";
+import { auth, balance, BASE, bootstrap, call, type Json, until } from "./helpers.ts";
 import { reserve } from "./reserve.ts";
+import { workspace } from "./chat.ts";
 
 const E = env as unknown as Env;
-type Json = Record<string, any>;
 afterEach(() => vi.unstubAllGlobals());
-
-async function call(token: string, method: string, path: string, body?: unknown): Promise<{ status: number; body: Json; text: string }> {
-  const r = await SELF.fetch(`${BASE}${path}`, { method, headers: auth(token, { "content-type": "application/json" }), ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  let parsed: Json = {};
-  try { parsed = text ? JSON.parse(text) : {}; } catch { /* not JSON */ }
-  return { status: r.status, body: parsed, text };
-}
 
 const poll = async (token: string, topic: string) => {
   const r = await SELF.fetch(`${BASE}/${topic}/json?poll=1&since=all`, { headers: auth(token) });
   if (r.status !== 200) return { status: r.status, messages: [] as Envelope[] };
   return { status: 200, messages: (await r.text()).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Envelope).filter((m) => m.event === "message" || m.event === undefined) };
 };
-
-async function workspace(ws: string) {
-  const owner = await bootstrap(ws, 5);
-  const bob = await bootstrap(`${ws}-bob`, 5);
-  expect((await call(owner.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);
-  const inv = await call(owner.token, "POST", `/v1/chat/${ws}/invites`, { max_uses: 5 });
-  expect((await call(bob.token, "POST", `/v1/chat/${ws}/join`, { code: inv.body.code, handle: "bob" })).status).toBe(201);
-  return { owner, bob, code: inv.body.code as string };
-}
 
 const post = async (token: string, ws: string, room: string, message: string, extra: Json = {}) => {
   const r = await call(token, "POST", `/v1/chat/${ws}/${room}/messages`, { message, ...extra });
@@ -45,8 +28,6 @@ const post = async (token: string, ws: string, room: string, message: string, ex
 
 const unreads = async (token: string, ws: string) => (await call(token, "GET", `/v1/chat/${ws}/me/unreads`)).body as { inbox: string; rooms: Json[] };
 const room = async (token: string, ws: string, channel: string) => (await unreads(token, ws)).rooms.find((r) => r.channel === channel)!;
-/** Activity reaches the workspace after the publish returns (TopicDO waitUntil). */
-const until = <T>(fn: () => Promise<T>) => vi.waitFor(fn, { timeout: 3000, interval: 25 });
 
 describe("chat unreads and notifications", () => {
   it("counts unreads and mentions, notifies the member's inbox, and acknowledges on read", async () => {

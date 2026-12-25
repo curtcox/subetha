@@ -4,25 +4,14 @@ import { processJob } from "../src/delivery/consumer.ts";
 import { topicStub } from "../src/durable/topic.ts";
 import { deliveryState } from "../src/durable/topic/model.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
-import { auth, balance, BASE, bootstrap, publish } from "./helpers.ts";
+import { auth, balance, BASE, bootstrap, json, publish, stubOutbound } from "./helpers.ts";
 import { reserve } from "./reserve.ts";
 
 const E = env as unknown as Env;
-const realFetch = globalThis.fetch;
 afterEach(() => vi.unstubAllGlobals());
 
 /** Outbound provider calls answer with `status`; requests to the relay itself pass through. */
-function stubProviders(status: number) {
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (url.startsWith(BASE)) return realFetch(input, init);
-    return new Response("provider says no", { status });
-  });
-}
-
-async function json<T = Record<string, unknown>>(r: Response): Promise<T> {
-  return (await r.json()) as T;
-}
+const stubProviders = (status: number) => stubOutbound(() => new Response("provider says no", { status }));
 
 const putPolicy = (token: string, topic: string, policy: Record<string, unknown>) =>
   SELF.fetch(`${BASE}/v1/topics/${topic}`, { method: "PUT", headers: auth(token), body: JSON.stringify({ policy }) });

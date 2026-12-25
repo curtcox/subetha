@@ -5,21 +5,12 @@ import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Env } from "../src/types.ts";
 import { FILE_FOREVER } from "../src/durable/topic-archive.ts";
-import { auth, BASE, bootstrap } from "./helpers.ts";
+import { auth, BASE, call, type Json } from "./helpers.ts";
+import { clearOperatorPolicy, operator, workspace } from "./chat.ts";
 
 const E = env as unknown as Env;
-type Json = Record<string, any>;
-const OPERATOR = { "x-operator-token": "operator-test", "content-type": "application/json" };
 const YEAR = 400 * 86400;
 
-async function call(token: string, method: string, path: string, body?: unknown): Promise<{ status: number; body: Json; text: string }> {
-  const r = await SELF.fetch(`${BASE}${path}`, { method, headers: auth(token, { "content-type": "application/json" }), ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  let parsed: Json = {};
-  try { parsed = text ? JSON.parse(text) : {}; } catch { /* not JSON */ }
-  return { status: r.status, body: parsed, text };
-}
-const operator = (mechanisms: Record<string, string | null>) => SELF.fetch(`${BASE}/v1/chat/operator/policy`, { method: "PUT", headers: OPERATOR, body: JSON.stringify({ mechanisms }) });
 const topic = (name: string) => E.TOPIC.get(E.TOPIC.idFromName(name)) as unknown as { chatHousekeepingAt(now: number): Promise<void> };
 /** Runs the room's alarm work as if it were a year from now, so everything is past retention. */
 const later = (ws: string, room = "c_general") => topic(`@${ws}/${room}`).chatHousekeepingAt(Math.floor(Date.now() / 1000) + YEAR);
@@ -27,17 +18,8 @@ const post = (token: string, ws: string, body: Json) => call(token, "POST", `/v1
 const history = async (token: string, ws: string, q = "") => (await call(token, "GET", `/v1/chat/${ws}/channels/general/messages${q}`)).body as { messages: Json[]; has_more: boolean };
 
 afterEach(async () => {
-  await E.DB.prepare("DELETE FROM chat_operator_policy").run();
+  await clearOperatorPolicy();
 });
-
-async function workspace(ws: string) {
-  const owner = await bootstrap(ws, 5);
-  const bob = await bootstrap(`${ws}-bob`, 5);
-  expect((await call(owner.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);
-  const inv = await call(owner.token, "POST", `/v1/chat/${ws}/invites`, { max_uses: 5 });
-  expect((await call(bob.token, "POST", `/v1/chat/${ws}/join`, { code: inv.body.code, handle: "bob" })).status).toBe(201);
-  return { owner, bob };
-}
 
 async function segments(ws: string): Promise<string[]> {
   const list = await E.FILES!.list({ prefix: `chat-archive/${encodeURIComponent(`@${ws}/c_general`)}/` });

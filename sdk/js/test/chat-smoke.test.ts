@@ -1,21 +1,12 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error ESM script without .d.ts
-import { parseArgs, runChatSmoke } from "../../../scripts/chat-smoke.mjs";
+import { runChatSmoke } from "../../../scripts/chat-smoke.mjs";
 
 function jsonRes(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 }
 
 describe("SubEtha Chat staging smoke runner (^chat-launch-prep)", () => {
-  it("parses CLI flags cleanly", () => {
-    expect(parseArgs(["--workspace", "acme", "--timeout-ms=15000", "--keep", "--test-operator-policy"])).toEqual({
-      workspace: "acme",
-      "timeout-ms": "15000",
-      keep: "1",
-      "test-operator-policy": "1",
-    });
-  });
-
   it("runs all chat launch smoke checks end to end and cleans up created resources", async () => {
     const deleted: string[] = [];
     const messages: Record<string, unknown>[] = [];

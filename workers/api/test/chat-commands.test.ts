@@ -10,46 +10,22 @@ import { hmacSha256Hex } from "../src/crypto.ts";
 import { decodeJws } from "../src/vendor/devicebasedauth/jose.js";
 import { linkDba } from "./dba.ts";
 import { fakeDba } from "./fake-broker.ts";
-import { auth, BASE, bootstrap } from "./helpers.ts";
+import { auth, BASE, call, type Json, until } from "./helpers.ts";
+import { clearOperatorPolicy, operator, workspaceWithBot } from "./chat.ts";
 
 const E = env as unknown as Env;
-type Json = Record<string, any>;
-const OPERATOR = { "x-operator-token": "operator-test", "content-type": "application/json" };
 const realFetch = globalThis.fetch;
 
-async function call(token: string | null, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: Json }> {
-  const h = token ? auth(token, { "content-type": "application/json", ...headers }) : { "content-type": "application/json", ...headers };
-  const r = await SELF.fetch(`${BASE}${path}`, { method, headers: h, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  let parsed: Json = {};
-  try { parsed = text ? JSON.parse(text) : {}; } catch { /* not JSON */ }
-  return { status: r.status, body: parsed };
-}
-const operator = (mechanisms: Record<string, string | null>) => SELF.fetch(`${BASE}/v1/chat/operator/policy`, { method: "PUT", headers: OPERATOR, body: JSON.stringify({ mechanisms }) });
 const poll = async (token: string, topic: string) => {
   const r = await SELF.fetch(`${BASE}/${topic}/json?poll=1&since=all`, { headers: auth(token) });
   return { status: r.status, messages: (await r.text()).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Envelope).filter((m) => m.event === "message") };
 };
 const history = async (token: string, ws: string, room: string) => (await call(token, "GET", `/v1/chat/${ws}/${room}/messages`)).body.messages as Json[];
-const until = <T>(fn: () => Promise<T>) => vi.waitFor(fn, { timeout: 3000, interval: 25 });
 
 afterEach(async () => {
   vi.unstubAllGlobals();
-  await E.DB.prepare("DELETE FROM chat_operator_policy").run();
+  await clearOperatorPolicy();
 });
-
-/** A workspace with Bob and a bot member (`<ws>-bot`, role and kind bot). */
-async function workspace(ws: string) {
-  const owner = await bootstrap(ws, 5);
-  const bob = await bootstrap(`${ws}-bob`, 5);
-  const bot = await bootstrap(`${ws}-bot`, 5);
-  expect((await call(owner.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);
-  const inv = await call(owner.token, "POST", `/v1/chat/${ws}/invites`, { max_uses: 5 });
-  const botInv = await call(owner.token, "POST", `/v1/chat/${ws}/invites`, { role: "bot", kind: "bot" });
-  expect((await call(bob.token, "POST", `/v1/chat/${ws}/join`, { code: inv.body.code, handle: "bob" })).status).toBe(201);
-  expect((await call(bot.token, "POST", `/v1/chat/${ws}/join`, { code: botInv.body.code, handle: "deploybot" })).status).toBe(201);
-  return { owner, bob, bot };
-}
 
 const DEPLOY = {
   description: "Deploy the app",
@@ -59,7 +35,7 @@ const DEPLOY = {
 
 describe("topic commands", () => {
   it("are registered by admins, run by members and answered by their bot on the command topic", async () => {
-    const { owner, bob, bot } = await workspace("cmd1");
+    const { owner, bob, bot } = await workspaceWithBot("cmd1", "deploybot");
     await operator({ user_commands: "allow" });
     // Members can't register workspace commands; built-in names are taken.
     expect((await call(bob.token, "PUT", "/v1/chat/cmd1/commands/deploy", DEPLOY)).status).toBe(403);
@@ -127,7 +103,7 @@ describe("topic commands", () => {
   });
 
   it("can be limited to a channel, run in threads, and answered in the thread", async () => {
-    const { owner, bob, bot } = await workspace("cmd2");
+    const { owner, bob, bot } = await workspaceWithBot("cmd2", "deploybot");
     await operator({ user_commands: "allow" });
     expect((await call(owner.token, "POST", "/v1/chat/cmd2/channels", { name: "ops" })).status).toBe(201);
     expect((await call(bob.token, "POST", "/v1/chat/cmd2/channels/ops/members", {})).status).toBe(201);
@@ -148,7 +124,7 @@ describe("topic commands", () => {
 
 describe("mechanisms", () => {
   it("gate registering and running commands, with every member's consent for a workspace opt-in", async () => {
-    const { owner, bob, bot } = await workspace("cmd3");
+    const { owner, bob, bot } = await workspaceWithBot("cmd3", "deploybot");
     // user_commands is off by default: registering works, running doesn't.
     expect((await call(owner.token, "PUT", "/v1/chat/cmd3/commands/deploy", DEPLOY)).status).toBe(200);
     const off = await call(bob.token, "POST", "/v1/chat/cmd3/channels/general/commands", { text: "/deploy prod" });
@@ -168,7 +144,7 @@ describe("mechanisms", () => {
 
 describe("webhook and MCP handlers", () => {
   it("POSTs Slack's slash-command form, signed, and posts its answer", async () => {
-    const { owner, bob } = await workspace("cmd4");
+    const { owner, bob } = await workspaceWithBot("cmd4", "deploybot");
     await operator({ webhook_commands: "allow" });
     expect((await call(owner.token, "PUT", "/v1/chat/cmd4/commands/weather", { description: "Weather", handler: { type: "webhook", url: "http://10.0.0.1/hook" } })).status).toBe(400);
     const reg = await call(owner.token, "PUT", "/v1/chat/cmd4/commands/weather", { description: "Weather", handler: { type: "webhook", url: "https://hooks.example.com/weather" } });
@@ -200,7 +176,7 @@ describe("webhook and MCP handlers", () => {
   });
 
   it("calls a tool on an MCP server and gives its answer to the person who ran it", async () => {
-    const { owner, bob } = await workspace("cmd5");
+    const { owner, bob } = await workspaceWithBot("cmd5", "deploybot");
     await operator({ mcp_commands: "allow" });
     const reg = await call(owner.token, "PUT", "/v1/chat/cmd5/commands/lookup", {
       description: "Look up a ticket", args: { type: "object", properties: { ticket: { type: "integer" } }, required: ["ticket"] },
@@ -233,7 +209,7 @@ describe("webhook and MCP handlers", () => {
 describe("devicebasedauth.org grants for MCP commands", () => {
   /** A workspace whose /status command calls an MCP server; the grant isn't started. */
   async function statusCommand(ws: string) {
-    const { owner, bob } = await workspace(ws);
+    const { owner, bob } = await workspaceWithBot(ws, "deploybot");
     await operator({ mcp_commands: "allow" });
     await linkDba(owner.account_id);
     expect((await call(owner.token, "PUT", `/v1/chat/${ws}/commands/status`, {
@@ -325,7 +301,7 @@ describe("devicebasedauth.org grants for MCP commands", () => {
 
 describe("built-in commands", () => {
   it("post, set the channel up, remind, open DMs and explain", async () => {
-    const { owner, bob } = await workspace("cmd6");
+    const { owner, bob } = await workspaceWithBot("cmd6", "deploybot");
     const run = (token: string, text: string, room = "channels/general", extra: Json = {}) => call(token, "POST", `/v1/chat/cmd6/${room}/commands`, { text, ...extra });
     expect((await run(bob.token, "/me waves")).body.message).toMatchObject({ message: "_waves_" });
     expect((await run(bob.token, "/shrug ok")).body.message).toMatchObject({ message: "ok ¯\\_(ツ)_/¯", content_type: "text/plain" });

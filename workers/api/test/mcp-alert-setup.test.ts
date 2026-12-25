@@ -6,11 +6,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { app } from "../src/app.ts";
 import { generateSealingKey, openSealed } from "@subetha/sdk/protocol";
 import type { Env } from "../src/types.ts";
-import { DBA_ISSUER, dbaConnector, dbaDevice, linkDba, type DbaDevice } from "./dba.ts";
+import { dbaConnector, dbaDevice, type DbaDevice, linkDba, stubDbaAuthorize } from "./dba.ts";
 import { auth, BASE, bootstrap, expectConforms } from "./helpers.ts";
 
 const E = env as unknown as Env;
-const realFetch = globalThis.fetch;
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -39,33 +38,6 @@ async function callTool(headers: Record<string, string>, name: string, args: Rec
   const res = body.result as ToolResult;
   await expectConforms(name, res);
   return res;
-}
-
-interface AuthorizeCall {
-  auth: string | null;
-  body: {
-    audience: string;
-    action: string;
-    resource?: string;
-    credential: string;
-    proof?: string;
-    request?: { method?: string; url?: string; body_sha256?: string };
-  };
-}
-
-function stubDbaAuthorize(handler: (call: AuthorizeCall) => Response = () => Response.json({ allow: true })) {
-  const calls: AuthorizeCall[] = [];
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (url === `${DBA_ISSUER}/api/v1/authorize`) {
-      const headers = new Headers(init.headers);
-      const call: AuthorizeCall = { auth: headers.get("authorization"), body: JSON.parse(String(init.body ?? "{}")) as AuthorizeCall["body"] };
-      calls.push(call);
-      return handler(call);
-    }
-    return realFetch(input, init);
-  });
-  return calls;
 }
 
 describe("MCP alert setup tools (^mcp-alert-setup)", () => {

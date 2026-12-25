@@ -2,7 +2,7 @@
 // them but the accounts they sign in to.
 import { expect, type APIRequestContext, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
 import { clerkBrowser, clerkToken } from "./clerk-browser.ts";
-import { auth, BASE, ownAddress } from "./helpers.ts";
+import { auth, BASE, type DevAccount, ownAddress } from "./helpers.ts";
 
 const DBA = `http://localhost:${Number(process.env.E2E_PORT ?? 8788) + 3}`;
 export const unique = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -67,4 +67,27 @@ export async function fund(request: APIRequestContext, account: string, usd: num
     const r = await request.fetch(`${tally}${path}`, { method: path.includes("allowances") ? "PUT" : "POST", headers, data });
     expect(r.ok(), await r.text()).toBe(true);
   }
+}
+
+/** Someone signed in to the chat app with their token, in a browser context of their own. */
+export async function chatAs(browser: Browser, who: DevAccount, options: BrowserContextOptions = {}): Promise<Page> {
+  const page = await (await browser.newContext(options)).newPage();
+  await page.goto("/chat/");
+  await page.locator("#token").fill(who.token);
+  await page.locator("#tokenSignin").click();
+  await expect(page.locator(".sidebar")).toBeVisible();
+  return page;
+}
+
+/** Types into a pane's composer (CodeMirror) the way a person does. */
+export async function type(page: Page, pane: ".main" | ".thread", text: string) {
+  const editor = page.locator(`${pane} .composer .cm-content`);
+  await editor.click();
+  await editor.pressSequentially(text);
+}
+
+/** Types a message into the main pane and sends it. */
+export async function send(page: Page, text: string) {
+  await type(page, ".main", text);
+  await page.keyboard.press("Enter");
 }

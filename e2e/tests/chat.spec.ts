@@ -2,24 +2,9 @@
 // each in their own browser, with live updates between them. Phase 3 exit: upload a video and
 // react with a custom emoji. Phase 4 exit: an unread mention escalates to SMS, and reading it in
 // the app stops the escalation. Phase 5: policies explained in the app, and opt-in joins.
-import { expect, test, type Browser, type Page } from "@playwright/test";
-import { auth, bootstrap, callsTo, verifiedPhone, type DevAccount } from "./helpers.ts";
-
-async function chatAs(browser: Browser, who: DevAccount): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto("/chat/");
-  await page.locator("#token").fill(who.token);
-  await page.locator("#tokenSignin").click();
-  await expect(page.locator(".sidebar")).toBeVisible();
-  return page;
-}
-
-/** Types into a pane's composer (CodeMirror) the way a person does. */
-async function type(page: Page, pane: ".main" | ".thread", text: string) {
-  const editor = page.locator(`${pane} .composer .cm-content`);
-  await editor.click();
-  await editor.pressSequentially(text);
-}
+import { expect, test, type Page } from "@playwright/test";
+import { auth, bootstrap, callsTo, verifiedPhone } from "./helpers.ts";
+import { chatAs, type } from "./people.ts";
 
 const message = (page: Page, pane: ".main" | ".thread", text: string) => page.locator(`${pane} .msg`, { hasText: text });
 

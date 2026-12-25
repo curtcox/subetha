@@ -1,17 +1,13 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error ESM script without .d.ts
-import { discoverTokenEndpoint, normalizeResourceUrl, parseArgs, runDoubleRefreshCheck } from "../../../scripts/mcp-double-refresh.mjs";
+import { discoverTokenEndpoint, normalizeResourceUrl, runDoubleRefreshCheck } from "../../../scripts/mcp-double-refresh.mjs";
 
 function jsonRes(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 }
 
 describe("nightly MCP double-refresh check (^mcp-nightly-script)", () => {
-  it("parses CLI args and enforces /mcp resource path", () => {
-    expect(parseArgs(["--url", "https://staging.subetha.us", "--stagger-ms=100"])).toEqual({
-      url: "https://staging.subetha.us",
-      "stagger-ms": "100",
-    });
+  it("enforces /mcp resource path", () => {
     expect(normalizeResourceUrl("https://staging.subetha.us/")).toBe("https://staging.subetha.us/mcp");
     expect(normalizeResourceUrl("https://staging.subetha.us", "https://staging.subetha.us/mcp")).toBe("https://staging.subetha.us/mcp");
     expect(() => normalizeResourceUrl("https://staging.subetha.us", "https://staging.subetha.us/")).toThrow(/must point to \/mcp/);

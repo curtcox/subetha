@@ -4,22 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
 import PRICES from "@subetha/pricing/prices.json";
 import { signWebhook } from "../src/delivery/webhook.ts";
-import { auth, balance, BASE, bootstrap } from "./helpers.ts";
+import { auth, balance, BASE, bootstrap, stubOutbound } from "./helpers.ts";
 
-const realFetch = globalThis.fetch;
 afterEach(() => vi.unstubAllGlobals());
 const WEBHOOK_PRICE = actionPriceMicros(PRICES as unknown as PriceTable, "deliver_webhook");
-
-function stubOutbound(handler: (url: string, init: RequestInit) => Response) {
-  const calls: { url: string; init: RequestInit }[] = [];
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (url.startsWith(BASE)) return realFetch(input, init);
-    calls.push({ url, init });
-    return handler(url, init);
-  });
-  return calls;
-}
 
 async function webhook(token: string, address = "https://hooks.example.com/in") {
   const r = await SELF.fetch(`${BASE}/v1/endpoints`, { method: "POST", headers: auth(token), body: JSON.stringify({ kind: "webhook", address }) });

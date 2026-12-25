@@ -9,7 +9,7 @@ import { app } from "../src/app.ts";
 import { ackToken, twilioSignature } from "../src/delivery/twilio.ts";
 import { deliveryState } from "../src/durable/topic/model.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
-import { auth, balance, BASE, bootstrap, publish } from "./helpers.ts";
+import { auth, balance, BASE, bootstrap, publish, stubOutbound } from "./helpers.ts";
 import { dbaDevice, dbaFetch, linkDba } from "./dba.ts";
 import { reserve } from "./reserve.ts";
 
@@ -18,24 +18,12 @@ afterEach(() => vi.unstubAllGlobals());
 
 type Trace = { ack: { via: string } | null; delivery: ReturnType<typeof deliveryState>; plan: { subscriber: string; transport: string; after_s: number }[]; events?: { sub?: string; transport?: string; result: string; error?: string; detail?: Record<string, unknown> }[] };
 
-/** Outside calls answer `provider`; calls to the relay itself go through. */
-function stubProviders(provider: (url: string) => Response) {
-  const calls: string[] = [];
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input instanceof Request ? input.url : input);
-    if (url.startsWith(BASE)) return SELF.fetch(input, init);
-    calls.push(url);
-    return provider(url);
-  });
-  return calls;
-}
-
 /**
  * The calls made to one endpoint's address. The fetch stub is global to the isolate, so it also
  * records background requests still finishing from earlier tests (more of them under a loaded
  * full-suite run); counting only this test's own address keeps the assertion about this test.
  */
-const callsTo = (calls: string[], address: string) => calls.filter((u) => u.startsWith(address));
+const callsTo = (calls: { url: string }[], address: string) => calls.filter((c) => c.url.startsWith(address));
 
 const ok = () => new Response(JSON.stringify({ sid: "SM1", num_segments: "1" }), { status: 201 });
 
@@ -72,7 +60,7 @@ async function jobFor(t: { a: { account_id: string }; topic: string }, msg: { id
 describe("alert delivery states", () => {
   it("a provider receipt is not an acknowledgement: pending → unacknowledged (exhausted) → acknowledged", async () => {
     const t = await alertTopic("alertstate");
-    stubProviders(ok);
+    stubOutbound(ok);
     const hook = await t.mk({ kind: "webhook", address: "https://hooks.example.com/a" });
     const hook2 = await t.mk({ kind: "webhook", address: "https://hooks.example.com/b" });
     const s1 = await t.subscribe(hook.id, 0);
@@ -101,7 +89,7 @@ describe("alert delivery states", () => {
 
   it("an acknowledgement stops the remaining steps and releases their reservations", async () => {
     const t = await alertTopic("alertstop");
-    const calls = stubProviders(ok);
+    const calls = stubOutbound(ok);
     const hook = await t.mk({ kind: "webhook", address: "https://hooks.example.com/late" });
     const s = await t.subscribe(hook.id, 120);
     const msg = (await (await publish(t.topic, "call me", auth(t.a.token, { "X-Priority": "5" }))).json()) as { id: string };
@@ -152,7 +140,7 @@ describe("acknowledgements", () => {
 describe("stop sharing", () => {
   it("removing a subscription stops its queued steps and future fan-out to that person", async () => {
     const t = await alertTopic("alertshare");
-    const calls = stubProviders(ok);
+    const calls = stubOutbound(ok);
     const hook = await t.mk({ kind: "webhook", address: "https://hooks.example.com/helper" });
     const s = await t.subscribe(hook.id, 30);
     const msg = (await (await publish(t.topic, "call me", auth(t.a.token, { "X-Priority": "5" }))).json()) as { id: string };
@@ -178,7 +166,7 @@ describe("refused and failed providers", () => {
   it("an SMS the provider refuses is recorded as failed, never as sent", async () => {
     const t = await alertTopic("alertsms");
     let refuse = false;
-    stubProviders(() => (refuse ? new Response(JSON.stringify({ code: 21610, message: "unsubscribed recipient" }), { status: 400 }) : ok()));
+    stubOutbound(() => (refuse ? new Response(JSON.stringify({ code: 21610, message: "unsubscribed recipient" }), { status: 400 }) : ok()));
     const sms = await t.mk({ kind: "sms", address: "+14155550100" });
     refuse = true;
     await E.DB.prepare("UPDATE endpoints SET verified_at = ? WHERE id = ?").bind(Date.now(), sms.id).run();
@@ -196,7 +184,7 @@ describe("refused and failed providers", () => {
   it("a push service failure leaves the alert undelivered; the next step still runs", async () => {
     const t = await alertTopic("alertpush");
     let pushGone = true;
-    stubProviders((url) => (url.includes("hooks.example.com/push") && pushGone ? new Response("gone", { status: 410 }) : ok()));
+    stubOutbound((url) => (url.includes("hooks.example.com/push") && pushGone ? new Response("gone", { status: 410 }) : ok()));
     const push = await t.mk({ kind: "webhook", address: "https://hooks.example.com/push" });
     const next = await t.mk({ kind: "webhook", address: "https://hooks.example.com/next" });
     const s1 = await t.subscribe(push.id, 0);
@@ -215,7 +203,7 @@ describe("refused and failed providers", () => {
 describe("expiry and funds", () => {
   it("no escalation step runs after the publisher's expiry", async () => {
     const t = await alertTopic("alertexp");
-    const calls = stubProviders(ok);
+    const calls = stubOutbound(ok);
     const hook = await t.mk({ kind: "webhook", address: "https://hooks.example.com/exp" });
     const s = await t.subscribe(hook.id, 60);
     const msg = (await (await publish(t.topic, "call me", auth(t.a.token, { "X-Priority": "5", "X-Expires": String(Math.floor(Date.now() / 1000) + 120) }))).json()) as { id: string; expires: number };
@@ -230,7 +218,7 @@ describe("expiry and funds", () => {
 
   it("a short retention still keeps the alert ackable until its last step has run", async () => {
     const t = await alertTopic("alertretain");
-    stubProviders(ok);
+    stubOutbound(ok);
     expect((await SELF.fetch(`${BASE}/v1/topics/${t.topic}`, { method: "PUT", headers: auth(t.a.token), body: JSON.stringify({ policy: { retention_s: 0 } }) })).ok).toBe(true);
     const hook = await t.mk({ kind: "webhook", address: "https://hooks.example.com/retain" });
     await t.subscribe(hook.id, 300);
@@ -242,7 +230,7 @@ describe("expiry and funds", () => {
 
   it("without funds the step is not sent and the alert is never shown as delivered", async () => {
     const t = await alertTopic("alertfunds", 1);
-    stubProviders(ok);
+    stubOutbound(ok);
     const sms = await t.mk({ kind: "sms", address: "+14155550101" });
     await E.DB.prepare("UPDATE endpoints SET verified_at = ? WHERE id = ?").bind(Date.now(), sms.id).run();
     await t.subscribe(sms.id, 60);
@@ -302,7 +290,7 @@ describe("subscribe trace access (^device-traces)", () => {
     // Allow public_read to prove another account still cannot read traces.
     expect((await SELF.fetch(`${BASE}/v1/topics/${t.topic}`, { method: "PUT", headers: auth(t.a.token), body: JSON.stringify({ policy: { public_read: true } }) })).status).toBe(200);
 
-    stubProviders(() => new Response(`rejected webhook ${hookUrl} for +14155550199 alice@example.com`, { status: 400 }));
+    stubOutbound(() => new Response(`rejected webhook ${hookUrl} for +14155550199 alice@example.com`, { status: 400 }));
     const msg = (await (await publish(t.topic, "alert", auth(t.a.token, { "X-Priority": "5", "X-Max-Cost": "50000" }))).json()) as { id: string };
     // Failed webhook (400 body echoes URL, phone, email) + successful topic forward (detail.topic = ep.address).
     expect(await processJob(await jobFor(t, msg, sHook, "webhook", hook.id, 0), E)).toBe("failed");

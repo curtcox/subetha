@@ -11,13 +11,12 @@
 //     [--serve-only] [--port 0]
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   handleMcp,
   isLocalhostRequest,
   parseErrorAnswer,
 } from "../sdk/js/src/mcp/server.ts";
+import { isMain, isOn, parseArgs } from "./lib/cli.mjs";
 import { createConformanceDefinition } from "./mcp-conformance/definition.mjs";
 
 export { createConformanceDefinition };
@@ -70,23 +69,6 @@ export const DEFAULT_SCENARIOS = [
   "input-required-result-ignore-extra-params",
   "input-required-result-validate-input",
 ];
-
-export function parseArgs(argv) {
-  const out = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (!a.startsWith("--")) continue;
-    const eq = a.indexOf("=");
-    if (eq > 0) out[a.slice(2, eq)] = a.slice(eq + 1);
-    else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith("--")) {
-      out[a.slice(2)] = argv[i + 1];
-      i++;
-    } else {
-      out[a.slice(2)] = "1";
-    }
-  }
-  return out;
-}
 
 /** Handles one HTTP request to the conformance server (usable in-process or via node:http). */
 export async function handleConformanceHttpRequest(def, method, headers, rawBody) {
@@ -201,8 +183,7 @@ export async function runConformanceSuite({
   };
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
+if (isMain(import.meta.url)) {
   const args = parseArgs(process.argv.slice(2));
   if (args["serve-only"]) {
     const srv = await startConformanceServer({ port: Number(args.port ?? 0) });
@@ -213,7 +194,7 @@ if (isMain) {
       scenarios,
       pkg: args["conformance-pkg"] || process.env.MCP_CONFORMANCE_PKG || DEFAULT_CONFORMANCE_PKG,
       specVersion: args["spec-version"] || DEFAULT_SPEC_VERSION,
-      offline: args.offline === "1" || args.offline === "true",
+      offline: isOn(args.offline),
       port: Number(args.port ?? 0),
     });
     for (const r of summary.results) {

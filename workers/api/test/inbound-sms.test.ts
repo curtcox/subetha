@@ -6,28 +6,20 @@ import PRICES from "@subetha/pricing/prices.json";
 import { MAX_MESSAGE_BYTES } from "@subetha/sdk/protocol";
 import { fetchInboundMedia, twilioSignature } from "../src/delivery/twilio.ts";
 import type { Env } from "../src/types.ts";
-import { auth, balance, BASE, bootstrap, publish } from "./helpers.ts";
+import { auth, balance, BASE, bootstrap, publish, stubOutbound } from "./helpers.ts";
 
 const E = env as unknown as Env;
 const P = PRICES as unknown as PriceTable;
-const realFetch = globalThis.fetch;
 afterEach(() => vi.unstubAllGlobals());
 
 const MEDIA = "https://api.twilio.com/2010-04-01/Accounts/ACtest/Messages/MM1/Media/ME1";
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 
 /** Twilio's API: SMS sends succeed; media URLs serve `media` (or 404). */
-function stubTwilio(media: { type: string; bytes: Uint8Array } | null = null) {
-  const calls: { url: string; init: RequestInit }[] = [];
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (url.startsWith(BASE)) return realFetch(input, init);
-    calls.push({ url, init });
-    if (url.includes("/Media/")) return media ? new Response(media.bytes, { headers: { "content-type": media.type } }) : new Response("gone", { status: 404 });
-    return new Response(JSON.stringify({ sid: "SM1", num_segments: "1" }), { status: 201 });
-  });
-  return calls;
-}
+const stubTwilio = (media: { type: string; bytes: Uint8Array } | null = null) => stubOutbound((url) => {
+  if (url.includes("/Media/")) return media ? new Response(media.bytes, { headers: { "content-type": media.type } }) : new Response("gone", { status: 404 });
+  return new Response(JSON.stringify({ sid: "SM1", num_segments: "1" }), { status: 201 });
+});
 
 async function inbound(params: Record<string, string>) {
   const sig = await twilioSignature("twilio-token", "http://localhost:8787/v1/hooks/twilio/sms", params);

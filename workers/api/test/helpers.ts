@@ -1,4 +1,5 @@
 import { env, SELF } from "cloudflare:test";
+import { vi } from "vitest";
 import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { signClerkWebhook } from "../src/clerk.ts";
@@ -17,6 +18,44 @@ export async function bootstrap(handle: string, creditUsd = 1): Promise<{ accoun
 
 export function auth(token: string, extra: Record<string, string> = {}) {
   return { authorization: `Bearer ${token}`, ...extra };
+}
+
+export type Json = Record<string, any>;
+
+let anonymous = 0;
+/**
+ * Calls the relay as `token`, or as nobody, with a JSON body (a string is sent as it is). Requests
+ * without a token are rate limited by address, so each gets its own. Redirects aren't followed, and a body
+ * that isn't JSON reads as {}.
+ */
+export async function call(token: string | null, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: Json; text: string; headers: Headers }> {
+  const h: Record<string, string> = { "content-type": "application/json", accept: "application/json", ...(token ? auth(token) : { "cf-connecting-ip": `203.0.113.${(anonymous++ % 250) + 1}` }), ...headers };
+  const r = await SELF.fetch(path.startsWith("http") ? path : `${BASE}${path}`, { method, redirect: "manual", headers: h, ...(body !== undefined ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}) });
+  const text = await r.text();
+  let parsed: Json = {};
+  try { parsed = JSON.parse(text); } catch { /* not JSON */ }
+  return { status: r.status, body: parsed, text, headers: r.headers };
+}
+
+export async function json<T = Record<string, unknown>>(r: Response): Promise<T> {
+  return (await r.json()) as T;
+}
+
+/** Retries `fn` until its expectations hold: for work the relay does after it answers. */
+export const until = <T>(fn: () => Promise<T>) => vi.waitFor(fn, { timeout: 5000, interval: 25 });
+
+/** Stands in for every host but the relay (undo with vi.unstubAllGlobals), and records what was sent to them. */
+export function stubOutbound(answer: (url: string, init: RequestInit) => Response | Promise<Response>) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const realFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url.startsWith(BASE)) return realFetch(input, init);
+    const sent = input instanceof Request ? { method: input.method, headers: Object.fromEntries(input.headers), body: await input.text() } : init;
+    calls.push({ url, init: sent });
+    return answer(url, sent);
+  });
+  return calls;
 }
 
 export async function publish(topic: string, message: string, headers: Record<string, string> = {}) {

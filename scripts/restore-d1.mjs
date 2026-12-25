@@ -12,11 +12,11 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { gunzipSync } from "node:zlib";
+import { isMain } from "./lib/cli.mjs";
 import { restoreSql } from "../workers/api/src/backup.ts";
 
 const quoteIdent = (name) => `"${String(name).replace(/"/g, '""')}"`;
@@ -119,8 +119,7 @@ function downloadBackupFromR2(bucket, day, dir) {
   for (const t of JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")).tables) get(t.file);
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
+if (isMain(import.meta.url)) {
   const args = parseRestoreArgs(process.argv.slice(2));
   if (!args.dir && !(args.bucket && args.day)) {
     console.error("usage: restore-d1.mjs (--dir <downloaded backup> | --bucket <r2 bucket> --day YYYY-MM-DD) [--verify] [--json] [--out restore.sql]");

@@ -10,21 +10,7 @@
 //   MCP_STAGING_CLIENT_ID=… MCP_STAGING_REFRESH_TOKEN=… \
 //     node scripts/mcp-double-refresh.mjs [--resource https://staging.subetha.us/mcp] [--stagger-ms 0] [--write-refresh-token-file /path]
 import { writeFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-
-export function parseArgs(argv) {
-  const out = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (!a.startsWith("--")) continue;
-    const eq = a.indexOf("=");
-    if (eq > 0) out[a.slice(2, eq)] = a.slice(eq + 1);
-    else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith("--")) { out[a.slice(2)] = argv[i + 1]; i++; }
-    else out[a.slice(2)] = "1";
-  }
-  return out;
-}
+import { isMain, parseArgs, wait } from "./lib/cli.mjs";
 
 /** Validates that the MCP resource URL targets `/mcp` (a bare origin causes DBA refresh failures). */
 export function normalizeResourceUrl(baseUrl, explicitResource) {
@@ -133,7 +119,7 @@ export async function runDoubleRefreshCheck({
   refreshToken,
   staggerMs = 0,
   fetchImpl = globalThis.fetch,
-  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  sleep = wait,
 }) {
   if (!clientId) throw new Error("MCP_STAGING_CLIENT_ID is required");
   if (!refreshToken) throw new Error("MCP_STAGING_REFRESH_TOKEN is required");
@@ -175,8 +161,7 @@ export async function runDoubleRefreshCheck({
   };
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
-if (isMain) {
+if (isMain(import.meta.url)) {
   const args = parseArgs(process.argv.slice(2));
   const baseUrl = args.url ?? process.env.SUBETHA_URL ?? "https://staging.subetha.us";
   const clientId = args["client-id"] ?? process.env.MCP_STAGING_CLIENT_ID;

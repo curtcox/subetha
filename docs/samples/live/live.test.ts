@@ -9,6 +9,7 @@
 // some samples read back the topic's first message. Samples that create billed resources (webhook endpoints,
 // enrolled devices, tokens) run only in CI against the local Worker (workers/api/test/samples.test.ts).
 import { describe, expect, it } from "vitest";
+import { CHECKS } from "../ts/_checks.ts";
 import type { SampleContext } from "../ts/_context.ts";
 
 const baseUrl = process.env.SUBETHA_URL?.replace(/\/+$/, "");
@@ -25,50 +26,11 @@ const run = async (name: string): Promise<any> => {
 };
 
 describe.skipIf(!baseUrl || !token)(`docs samples against ${baseUrl ?? "(SUBETHA_URL unset)"}`, () => {
-  it("publish.ts", async () => {
-    const m = await run("publish");
-    expect(m.id).toMatch(/^[0-9A-Z]{26}$/);
-    expect(m.priority).toBe(4);
-  });
-
-  it("publish-fetch.ts", async () => {
-    const { msg, cost } = await run("publish-fetch");
-    expect(msg.tags).toEqual(["door", "warning"]);
-    expect(cost).toBeGreaterThan(0);
-  });
-
-  it("subscribe.ts", async () => {
-    expect((await run("subscribe")).message).toBe("hello, subscriber");
-  });
+  it.each(Object.keys(CHECKS))("%s.ts", async (name) => CHECKS[name]!(await run(name), expect));
 
   it("poll.ts", async () => {
     const msgs = (await run("poll")) as { message: string }[];
     expect(msgs.map((m) => m.message)).toContain("disk 91% full");
-  });
-
-  it("dry-run.ts", async () => {
-    const est = await run("dry-run");
-    expect(est.dry_run).toBe(true);
-    expect(est.estimate_usd_micros).toBeGreaterThan(0);
-  });
-
-  it("idempotency.ts", async () => {
-    const { a, b } = await run("idempotency");
-    expect(b.id).toBe(a.id);
-  });
-
-  it("signed.ts", async () => {
-    expect((await run("signed")).valid).toBe(true);
-  });
-
-  it("e2ee.ts", async () => {
-    const { plain, wire } = await run("e2ee");
-    expect(plain.message).toBe("The door code is 4721");
-    expect(wire.message).not.toContain("4721");
-  });
-
-  it("topic-policy.ts", async () => {
-    expect((await run("topic-policy")).status).toBe(200);
   });
 
   it("mcp.ts", async () => {

@@ -5,14 +5,10 @@ import { deviceKeyFromSeed, hexDecode, signEnvelope, ulid, verifyEnvelope } from
 import { describe, expect, it } from "vitest";
 import { processJob } from "../src/delivery/consumer.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
-import { auth, BASE, bootstrap, publish } from "./helpers.ts";
+import { auth, BASE, bootstrap, json, publish } from "./helpers.ts";
 import { reserve } from "./reserve.ts";
 
 const E = env as unknown as Env;
-
-async function json<T = Record<string, unknown>>(r: Response): Promise<T> {
-  return (await r.json()) as T;
-}
 
 const post = (token: string, path: string, body: unknown) =>
   SELF.fetch(`${BASE}${path}`, { method: "POST", headers: auth(token), body: JSON.stringify(body) });

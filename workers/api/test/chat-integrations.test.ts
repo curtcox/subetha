@@ -4,49 +4,25 @@ import { env, runDurableObjectAlarm, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/types.ts";
 import { hmacSha256Hex } from "../src/crypto.ts";
-import { auth, BASE, bootstrap } from "./helpers.ts";
+import { BASE, call, type Json, until } from "./helpers.ts";
+import { clearOperatorPolicy, operator, workspaceWithBot } from "./chat.ts";
 
 const E = env as unknown as Env;
-type Json = Record<string, any>;
-const OPERATOR = { "x-operator-token": "operator-test", "content-type": "application/json" };
 const realFetch = globalThis.fetch;
 // Anonymous requests (feed readers, webhook senders) are rate limited per IP: give each its own.
 let ip = 0;
 const anon = (h: Record<string, string> = {}) => ({ ...h, "cf-connecting-ip": `203.0.113.${(ip++ % 250) + 1}` });
 
-async function call(token: string | null, method: string, path: string, body?: unknown): Promise<{ status: number; body: Json; text: string; headers: Headers }> {
-  const h = token ? auth(token, { "content-type": "application/json" }) : anon({ "content-type": "application/json" });
-  const r = await SELF.fetch(path.startsWith("http") ? path : `${BASE}${path}`, { method, headers: h, ...(body !== undefined ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  let parsed: Json = {};
-  try { parsed = text ? JSON.parse(text) : {}; } catch { /* not JSON */ }
-  return { status: r.status, body: parsed, text, headers: r.headers };
-}
-const operator = (mechanisms: Record<string, string | null>) => SELF.fetch(`${BASE}/v1/chat/operator/policy`, { method: "PUT", headers: OPERATOR, body: JSON.stringify({ mechanisms }) });
 const history = async (token: string, ws: string, room = "channels/general") => (await call(token, "GET", `/v1/chat/${ws}/${room}/messages`)).body.messages as Json[];
-const until = <T>(fn: () => Promise<T>) => vi.waitFor(fn, { timeout: 3000, interval: 25 });
 
 afterEach(async () => {
   vi.unstubAllGlobals();
-  await E.DB.prepare("DELETE FROM chat_operator_policy").run();
+  await clearOperatorPolicy();
 });
-
-/** A workspace with Bob and a bot member (@hookbot, role and kind bot). */
-async function workspace(ws: string) {
-  const owner = await bootstrap(ws, 5);
-  const bob = await bootstrap(`${ws}-bob`, 5);
-  const bot = await bootstrap(`${ws}-bot`, 5);
-  expect((await call(owner.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);
-  const inv = await call(owner.token, "POST", `/v1/chat/${ws}/invites`, { max_uses: 5 });
-  const botInv = await call(owner.token, "POST", `/v1/chat/${ws}/invites`, { role: "bot", kind: "bot" });
-  expect((await call(bob.token, "POST", `/v1/chat/${ws}/join`, { code: inv.body.code, handle: "bob" })).status).toBe(201);
-  expect((await call(bot.token, "POST", `/v1/chat/${ws}/join`, { code: botInv.body.code, handle: "hookbot" })).status).toBe(201);
-  return { owner, bob, bot };
-}
 
 describe("feeds", () => {
   it("serve a channel as RSS, Atom and JSON Feed, by token, until revoked", async () => {
-    const { bob } = await workspace("feed1");
+    const { bob } = await workspaceWithBot("feed1", "hookbot");
     const first = await call(bob.token, "POST", "/v1/chat/feed1/channels/general/messages", { message: "**Ship it** on Friday <script>x</script> & :tada: #general" });
     await call(bob.token, "POST", "/v1/chat/feed1/channels/general/messages", { message: "Not for feeds", deny: ["feeds"] });
     await call(bob.token, "POST", "/v1/chat/feed1/channels/general/messages", { message: "a reply", thread: first.body.id });
@@ -101,7 +77,7 @@ describe("feeds", () => {
   });
 
   it("read as their member: no access, no feed; private channels need membership; the mechanism gates them", async () => {
-    const { owner, bob } = await workspace("feed2");
+    const { owner, bob } = await workspaceWithBot("feed2", "hookbot");
     await call(owner.token, "POST", "/v1/chat/feed2/channels", { name: "secret", private: true });
     expect((await call(bob.token, "POST", "/v1/chat/feed2/feeds", { channel: "secret" })).status).toBe(404);
     const mine = await call(owner.token, "POST", "/v1/chat/feed2/feeds", { channel: "secret" });
@@ -120,7 +96,7 @@ describe("feeds", () => {
   });
 
   it("serve a member's notifications", async () => {
-    const { owner, bob } = await workspace("feed3");
+    const { owner, bob } = await workspaceWithBot("feed3", "hookbot");
     const inbox = await call(bob.token, "POST", "/v1/chat/feed3/feeds", { scope: "inbox" });
     expect(inbox.body).toMatchObject({ scope: "inbox", title: "@bob's notifications in @feed3" });
     await call(owner.token, "POST", "/v1/chat/feed3/channels/general/messages", { message: "@bob please review" });
@@ -134,7 +110,7 @@ describe("feeds", () => {
 
 describe("incoming webhooks", () => {
   it("post a Slack payload unchanged, as their bot", async () => {
-    const { owner, bob } = await workspace("hook1");
+    const { owner, bob } = await workspaceWithBot("hook1", "hookbot");
     expect((await call(bob.token, "POST", "/v1/chat/hook1/webhooks", { direction: "incoming", channel: "general" })).status).toBe(403);
     const made = await call(owner.token, "POST", "/v1/chat/hook1/webhooks", { direction: "incoming", channel: "general", bot: "hookbot", name: "CI" });
     expect(made.status).toBe(201);
@@ -189,7 +165,7 @@ describe("incoming webhooks", () => {
 
 describe("outgoing webhooks", () => {
   it("are off until the channel allows them; then send signed events and post answers as their bot", async () => {
-    const { owner, bob, bot } = await workspace("hook2");
+    const { owner, bob, bot } = await workspaceWithBot("hook2", "hookbot");
     const def = { direction: "outgoing", channel: "general", url: "https://out.example.com/hook", bot: "hookbot" };
     expect((await call(owner.token, "POST", "/v1/chat/hook2/webhooks", def)).body.error).toBe("mechanism_off");
     expect((await call(owner.token, "POST", "/v1/chat/hook2/webhooks", { ...def, url: "http://10.0.0.1/x" })).status).toBe(403); // policy first
@@ -234,7 +210,7 @@ describe("outgoing webhooks", () => {
   });
 
   it("retry failures from the workspace's alarm, then disable after too many", async () => {
-    const { owner, bob } = await workspace("hook3");
+    const { owner, bob } = await workspaceWithBot("hook3", "hookbot");
     await operator({ outgoing_webhooks: "allow" });
     await call(owner.token, "POST", "/v1/chat/hook3/webhooks", { direction: "outgoing", channel: "general", url: "https://out.example.com/flaky" });
     let calls = 0;
@@ -268,7 +244,7 @@ describe("outgoing webhooks", () => {
 
 describe("lookup API", () => {
   it("completes mentions, channels, emoji and commands", async () => {
-    const { owner } = await workspace("look1");
+    const { owner } = await workspaceWithBot("look1", "hookbot");
     await call(owner.token, "POST", "/v1/chat/look1/channels", { name: "general-chat", description: "Chit-chat" });
     const q = async (s: string, extra = "") => (await call(owner.token, "GET", `/v1/chat/look1/complete?q=${encodeURIComponent(s)}${extra}`)).body;
     expect((await q("@b")).items.map((i: Json) => i.insert)).toEqual(["@bob"]);
@@ -287,7 +263,7 @@ describe("lookup API", () => {
   });
 
   it("completes /command arguments for registered and built-in commands", async () => {
-    const { owner } = await workspace("look2");
+    const { owner } = await workspaceWithBot("look2", "hookbot");
     await call(owner.token, "POST", "/v1/chat/look2/channels", { name: "ops", description: "Ops room" });
     await call(owner.token, "PUT", "/v1/chat/look2/commands/deploy", {
       description: "Deploy the app",
@@ -325,7 +301,7 @@ describe("lookup API", () => {
 
 describe("world-readable channels (public_read) and anonymous feeds", () => {
   it("allows anonymous reads and RSS/Atom/JSON feeds on public_read channels, and revokes them when made private", async () => {
-    const { owner } = await workspace("pub1");
+    const { owner } = await workspaceWithBot("pub1", "hookbot");
 
     // Private or encrypted channels cannot be world-readable.
     expect((await call(owner.token, "POST", "/v1/chat/pub1/channels", { name: "bad1", private: true, public_read: true })).status).toBe(400);

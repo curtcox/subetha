@@ -3,17 +3,9 @@
 // their share, and give back what nobody claimed.
 import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { auth, balance, BASE, bootstrap } from "./helpers.ts";
+import { balance, BASE, bootstrap, call, type Json } from "./helpers.ts";
 
-type Json = Record<string, any>;
 const E = env as unknown as { BASE_URL: string; WORKSPACE: DurableObjectNamespace };
-
-async function call(token: string | null, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: Json }> {
-  const h: Record<string, string> = { "content-type": "application/json", accept: "application/json", ...headers };
-  const r = await SELF.fetch(`${BASE}${path}`, { method, headers: token ? auth(token, h) : h, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  return { status: r.status, body: text ? JSON.parse(text) : {} };
-}
 
 /** An owner (with `credit` dollars) and their workspace. */
 async function owner(ws: string, credit = 5) {

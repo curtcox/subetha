@@ -11,21 +11,7 @@
 // Chat channel mode:
 //   SUBETHA_URL=http://localhost:8787 SUBETHA_TOKEN=se_… node scripts/loadtest.mjs \
 //     --chat-workspace acme --channel load --transport ws --subscribers 20 --publishers 5 --messages 25
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-
-export function parseArgs(argv) {
-  const out = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (!a.startsWith("--")) continue;
-    const eq = a.indexOf("=");
-    if (eq > 0) out[a.slice(2, eq)] = a.slice(eq + 1);
-    else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith("--")) { out[a.slice(2)] = argv[i + 1]; i++; }
-    else out[a.slice(2)] = "1";
-  }
-  return out;
-}
+import { isMain, parseArgs, wait } from "./lib/cli.mjs";
 
 export function percentile(xs, p) {
   if (!xs.length) return null;
@@ -157,10 +143,10 @@ async function runCli() {
   }
 
   const subs = Array.from({ length: S }, () => (transport === "ws" ? subscriberWs() : subscriberJson()));
-  await new Promise((r) => setTimeout(r, 1500));
+  await wait(1500);
   const start = performance.now();
   await Promise.all(Array.from({ length: P }, (_, p) => publisher(p)));
-  await new Promise((r) => setTimeout(r, 3000));
+  await wait(3000);
   const elapsedS = (performance.now() - start) / 1000;
   closers.forEach((fn) => fn());
   await Promise.allSettled(subs);
@@ -181,6 +167,6 @@ async function runCli() {
   if (!slo.ok) process.exit(1);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   runCli().catch((e) => { console.error(e instanceof Error ? e.message : String(e)); process.exit(1); });
 }

@@ -8,19 +8,10 @@ import { describe, expect, it } from "vitest";
 import { ChatClient, ChatEncryption } from "@subetha/sdk/chat";
 import { SubEtha } from "@subetha/sdk";
 import { generateDeviceKey } from "@subetha/sdk/protocol";
-import { auth, BASE, bootstrap } from "./helpers.ts";
+import { BASE, bootstrap, call, type Json } from "./helpers.ts";
 
-type Json = Record<string, any>;
 const E = env as unknown as { BASE_URL: string };
 
-async function call(token: string | null, method: string, path: string, body?: unknown): Promise<{ status: number; body: Json; text: string }> {
-  const headers = token ? auth(token, { "content-type": "application/json" }) : { "content-type": "application/json" };
-  const r = await SELF.fetch(path.startsWith("http") ? path : `${BASE}${path}`, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  let parsed: Json = {};
-  try { parsed = text ? JSON.parse(text) : {}; } catch { /* not JSON */ }
-  return { status: r.status, body: parsed, text };
-}
 const chatFor = (token: string) => new ChatClient(new SubEtha({ baseUrl: BASE, fetch: SELF.fetch.bind(SELF) as typeof fetch, token }));
 
 /** Owner (admin), Bob (a member who creates #proj) and Carol (a member who never joins it). */

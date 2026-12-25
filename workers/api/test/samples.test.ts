@@ -2,6 +2,7 @@
 // fails the build (PLAN §10). docs/samples/test checks that each sample is exercised here.
 import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CHECKS } from "../../../docs/samples/ts/_checks.ts";
 import type { SampleContext } from "../../../docs/samples/ts/_context.ts";
 import { app } from "../src/app.ts";
 import { signWebhook } from "../src/delivery/webhook.ts";
@@ -59,24 +60,7 @@ async function context(): Promise<SampleContext> {
 const run = async (name: string) => (await sample(name)).run(await context());
 
 describe("docs samples (TypeScript)", () => {
-  it("publish.ts", async () => {
-    const m = await run("publish");
-    expect(m.id).toMatch(/^[0-9A-Z]{26}$/);
-    expect(m.priority).toBe(4);
-    expect(m.tags).toEqual(["backup", "white_check_mark"]);
-  });
-
-  it("publish-fetch.ts", async () => {
-    const { msg, cost } = await run("publish-fetch");
-    expect(msg.priority).toBe(4);
-    expect(msg.tags).toEqual(["door", "warning"]);
-    expect(cost).toBeGreaterThan(0);
-  });
-
-  it("subscribe.ts", async () => {
-    const m = await run("subscribe");
-    expect(m.message).toBe("hello, subscriber");
-  });
+  it.each(Object.keys(CHECKS))("%s.ts", async (name) => CHECKS[name]!(await run(name), expect));
 
   it("poll.ts", async () => {
     const msgs = (await run("poll")) as { message: string }[];
@@ -88,32 +72,6 @@ describe("docs samples (TypeScript)", () => {
     expect(endpointId).toMatch(/^ep_/);
     expect(message.message).toBe(sent.message);
     expect(message.truncated).toBeUndefined();
-  });
-
-  it("dry-run.ts", async () => {
-    const est = await run("dry-run");
-    expect(est.dry_run).toBe(true);
-    expect(est.estimate_usd_micros).toBeGreaterThan(0);
-  });
-
-  it("idempotency.ts", async () => {
-    const { a, b } = await run("idempotency");
-    expect(b.id).toBe(a.id);
-  });
-
-  it("signed.ts", async () => {
-    const r = await run("signed");
-    expect(r.valid).toBe(true);
-    expect(r.sent.sender).toBe(r.deviceId);
-  });
-
-  it("e2ee.ts", async () => {
-    const { plain, wire } = await run("e2ee");
-    expect(plain.message).toBe("The door code is 4721");
-    expect(plain.title).toBe("Secret");
-    expect(wire.enc?.alg).toBe("xchacha20poly1305");
-    expect(wire.title).toBeUndefined();
-    expect(wire.message).not.toContain("4721");
   });
 
   it("key-sharing.ts", async () => {
@@ -207,10 +165,6 @@ describe("docs samples (TypeScript)", () => {
     expect((stored as { message: string; enc?: unknown }[])[0]!.enc).toBeTruthy();
     expect((stored as { message: string }[])[0]!.message).not.toContain("revenue");
     expect((readable as { message?: string }[]).map((m) => m.message)).toEqual(["Q3 numbers are **in**: revenue +18%"]);
-  });
-
-  it("topic-policy.ts", async () => {
-    expect((await run("topic-policy")).status).toBe(200);
   });
 
   it("webhook.ts", async () => {

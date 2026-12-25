@@ -1,24 +1,9 @@
 // SubEtha Chat Phase 9 (CHAT_PLAN.md C3): an end-to-end encrypted channel in the app. Each browser
 // is a chat device; the creator's makes the room key, members' clients seal it to each other's
 // devices, and the relay only ever holds ciphertext and sealed keys.
-import { expect, test, type Browser, type Page } from "@playwright/test";
-import { auth, bootstrap, type DevAccount } from "./helpers.ts";
-
-async function chatAs(browser: Browser, who: DevAccount): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto("/chat/");
-  await page.locator("#token").fill(who.token);
-  await page.locator("#tokenSignin").click();
-  await expect(page.locator(".sidebar")).toBeVisible();
-  return page;
-}
-
-async function send(page: Page, text: string) {
-  const editor = page.locator(".main .composer .cm-content");
-  await editor.click();
-  await editor.pressSequentially(text);
-  await page.keyboard.press("Enter");
-}
+import { expect, test, type Page } from "@playwright/test";
+import { auth, bootstrap } from "./helpers.ts";
+import { chatAs, send } from "./people.ts";
 
 test("an encrypted channel: messages are readable in members' browsers, not on the relay", async ({ browser, request }) => {
   const alice = await bootstrap(request, 5);

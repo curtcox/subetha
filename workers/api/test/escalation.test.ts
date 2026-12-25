@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { processJob } from "../src/delivery/consumer.ts";
 import { topicStub } from "../src/durable/topic.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
-import { auth, balance, BASE, bootstrap, publish } from "./helpers.ts";
+import { auth, balance, BASE, bootstrap, publish, stubOutbound } from "./helpers.ts";
 import { reserve } from "./reserve.ts";
 
 const E = env as unknown as Env;
@@ -13,11 +13,7 @@ describe("escalation", () => {
   it("plans WS → push → SMS → voice for urgent messages, and skips later steps once acked", async () => {
     const a = await bootstrap("alarm", 10);
     await publish("@alarm/smoke", "init", auth(a.token));
-    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input instanceof Request ? input.url : input);
-      if (url.startsWith(BASE)) return SELF.fetch(input, init);
-      return new Response(JSON.stringify({ sid: "SM1", num_segments: "1", MessageId: "x" }), { status: 201 });
-    });
+    stubOutbound(() => new Response(JSON.stringify({ sid: "SM1", num_segments: "1", MessageId: "x" }), { status: 201 }));
     const mk = async (body: Record<string, unknown>) => (await (await SELF.fetch(`${BASE}/v1/endpoints`, { method: "POST", headers: auth(a.token), body: JSON.stringify(body) })).json()) as { id: string };
     const hook = await mk({ kind: "webhook", address: "https://hooks.example.com/a" });
     const sms = await mk({ kind: "sms", address: "+14155550100" });

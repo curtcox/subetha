@@ -38,7 +38,6 @@ describe("payments and receipts", () => {
     expect(((await (await SELF.fetch(`${BASE}/v1/payments`, { headers: auth(b.token) })).json()) as { payments: unknown[] }).payments).toEqual([]);
   });
 
-
   it("recomputes the fee for rows recorded before fees were stored", async () => {
     const a = await bootstrap("oldpay", 0);
     await E.DB.prepare("INSERT INTO stripe_payments (payment_intent, account_id, amount_micros, created_at) VALUES ('pi_old', ?, 50000000, 1)").bind(a.account_id).run();

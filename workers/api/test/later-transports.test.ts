@@ -8,29 +8,11 @@ import { telegramHtml } from "../src/delivery/telegram.ts";
 import { matrixEventContent } from "../src/delivery/matrix.ts";
 import { isValidMqttTopic } from "../src/delivery/mqtt.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
-import { auth, balance, BASE, bootstrap, publish } from "./helpers.ts";
+import { auth, balance, BASE, bootstrap, json, publish, stubOutbound } from "./helpers.ts";
 import { reserve } from "./reserve.ts";
 
 const E = env as unknown as Env;
-const realFetch = globalThis.fetch;
 afterEach(() => vi.unstubAllGlobals());
-
-function stubProviders(handler: (url: string, init: RequestInit) => Response | Promise<Response>) {
-  const calls: { url: string; init: RequestInit }[] = [];
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (url.startsWith(BASE)) return realFetch(input, init);
-    const req = input instanceof Request ? input : null;
-    const i = req ? { method: req.method, headers: Object.fromEntries(req.headers), body: await req.text() } : init;
-    calls.push({ url, init: i });
-    return handler(url, i);
-  });
-  return calls;
-}
-
-async function json<T = Record<string, unknown>>(r: Response): Promise<T> {
-  return (await r.json()) as T;
-}
 
 const DISCORD_URL = "https://discord.com/api/webhooks/123456789012345678/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
 
@@ -103,7 +85,7 @@ describe("Discord transport", () => {
     const dry = await json<{ plan: { transport: string; sku: string }[] }>(await publish("@disc/alerts", "test", auth(a.token, { "X-Dry-Run": "1" })));
     expect(dry.plan).toEqual([expect.objectContaining({ transport: "discord", sku: "deliver_discord" })]);
 
-    const calls = stubProviders(() => new Response(null, { status: 204 }));
+    const calls = stubOutbound(() => new Response(null, { status: 204 }));
     const ref = await reserve(E, a.account_id, 20);
     const job: DeliveryJob = {
       topic: "@disc/alerts", owner: a.account_id,
@@ -121,7 +103,7 @@ describe("Discord transport", () => {
     // 404 from Discord is permanent and releases reservation.
     const ref2 = await reserve(E, a.account_id, 50);
     const balBefore = await balance(a.token);
-    stubProviders(() => new Response("Unknown Webhook", { status: 404 }));
+    stubOutbound(() => new Response("Unknown Webhook", { status: 404 }));
     expect(await processJob({ ...job, reservation: { ref: ref2, micros: 50 } }, E)).toBe("failed");
     expect(await balance(a.token)).toBe(balBefore + 50);
   });
@@ -154,7 +136,7 @@ describe("Telegram transport and inbound webhook", () => {
     }));
 
     // Outbound delivery via BYO bot_token
-    const calls = stubProviders(() => Response.json({ ok: true, result: { message_id: 42 } }));
+    const calls = stubOutbound(() => Response.json({ ok: true, result: { message_id: 42 } }));
     const ref = await reserve(E, a.account_id, 20);
     const job: DeliveryJob = {
       topic: "@tguser/inbox", owner: a.account_id,
@@ -188,7 +170,7 @@ describe("Telegram transport and inbound webhook", () => {
       expect(unauth.status).toBe(401);
 
       // /start replies with chat id
-      const startCalls = stubProviders(() => Response.json({ ok: true, result: { message_id: 99 } }));
+      const startCalls = stubOutbound(() => Response.json({ ok: true, result: { message_id: 99 } }));
       const startRes = await SELF.fetch(`${BASE}/v1/hooks/telegram`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "tg-secret-xyz" },
@@ -262,7 +244,7 @@ describe("Matrix transport", () => {
       body: JSON.stringify({ topic: "@mxuser/ops", endpoint_id: ep.id }),
     }));
 
-    const calls = stubProviders(() => Response.json({ event_id: "$evt_1" }));
+    const calls = stubOutbound(() => Response.json({ event_id: "$evt_1" }));
     const ref = await reserve(E, a.account_id, 20);
     const job: DeliveryJob = {
       topic: "@mxuser/ops", owner: a.account_id,
@@ -323,7 +305,7 @@ describe("MQTT and Meshtastic gateway transports", () => {
     E.MESHTASTIC_GATEWAY_URL = "https://mesh-gw.example.com";
     E.MESHTASTIC_GATEWAY_SECRET = "mesh-gw-sec";
     try {
-      const calls = stubProviders(() => Response.json({ ok: true }));
+      const calls = stubOutbound(() => Response.json({ ok: true }));
       const ref1 = await reserve(E, a.account_id, 50);
       expect(await processJob({
         topic: "@gwuser/sensors", owner: a.account_id,

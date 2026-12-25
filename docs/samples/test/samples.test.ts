@@ -7,6 +7,7 @@ import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { CHECKS } from "../ts/_checks.ts";
 
 const samplesDir = new URL("..", import.meta.url).pathname;
 const docsDir = join(samplesDir, "..");
@@ -72,7 +73,7 @@ describe("coverage", () => {
     for (const f of byExt(".ts")) {
       const name = f.replace(/^ts\//, "").replace(/\.ts$/, "");
       if (name.startsWith("_")) continue;
-      expect(runner.includes(`run("${name}")`) || runner.includes(`sample("${name}")`), `${f} is not exercised by workers/api/test/samples.test.ts`).toBe(true);
+      expect(name in CHECKS || runner.includes(`run("${name}")`) || runner.includes(`sample("${name}")`), `${f} is not exercised by workers/api/test/samples.test.ts`).toBe(true);
     }
   });
 

@@ -18,6 +18,7 @@ import type { Env } from "../src/types.ts";
 import { applyChatEvent, chatMessage } from "../src/durable/topic-chat.ts";
 import { queueSearchPut, SEARCH_INDEX_VERSION, searchDocOf } from "../src/durable/topic-search.ts";
 import { auth, BASE, bootstrap } from "../test/helpers.ts";
+import { median, rng } from "./scale.ts";
 
 const E = env as unknown as Env & { SCALE_MESSAGES?: string };
 const N = Number(E.SCALE_MESSAGES ?? 1_000_000);
@@ -38,16 +39,6 @@ export const TARGETS = {
   search_mentions: 250,
 } as const;
 
-/** A small deterministic PRNG (mulberry32). */
-function rng(seed: number) {
-  return () => {
-    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 /** Pseudo-words with a Zipf-ish frequency, so the index looks like a chat's. */
 function vocabulary(rand: () => number, n = 5000): string[] {
   const syll = ["ka", "lo", "mi", "ren", "to", "sa", "vel", "qu", "dor", "ni", "pex", "ul", "bra", "zo", "fin", "ga", "ter", "on", "is", "ack"];
@@ -59,8 +50,6 @@ function vocabulary(rand: () => number, n = 5000): string[] {
   }
   return [...words];
 }
-
-const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
 
 async function timed(fn: () => Promise<Response>, check?: (body: any) => void): Promise<number> {
   const t0 = performance.now();

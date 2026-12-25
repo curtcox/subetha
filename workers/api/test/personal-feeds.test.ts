@@ -1,23 +1,14 @@
 // Personal feeds (spec/chat.md §9.1.1, CHAT_PLAN.md F1–F7): one URL over every workspace its maker
 // is in, read as the maker and paid for by the maker.
-import { env, SELF } from "cloudflare:test";
-import { describe, expect, it, vi } from "vitest";
+import { env } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
 import type { Env } from "../src/types.ts";
-import { auth, balance, BASE, bootstrap } from "./helpers.ts";
+import { balance, BASE, bootstrap, call as request, type Json, until } from "./helpers.ts";
 
 const E = env as unknown as Env;
-type Json = Record<string, any>;
-let ip = 0;
-async function call(token: string | null, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
-  // Anonymous requests are rate limited per IP: give each its own.
-  const h = token ? auth(token, { "content-type": "application/json", ...headers }) : { "cf-connecting-ip": `198.51.100.${(ip++ % 250) + 1}`, ...headers };
-  const r = await SELF.fetch(path.startsWith("http") ? path.replace(E.BASE_URL, BASE) : `${BASE}${path}`, { method, headers: h, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  let parsed: Json = {};
-  try { parsed = JSON.parse(text); } catch { /* not JSON */ }
-  return { status: r.status, body: parsed, text, headers: r.headers };
-}
-const until = <T>(fn: () => Promise<T>) => vi.waitFor(fn, { timeout: 5000, interval: 50 });
+
+/** The relay names its feeds by its public address. */
+const call: typeof request = (token, method, path, ...rest) => request(token, method, path.replace(E.BASE_URL, BASE), ...rest);
 
 /** Two workspaces with different owners, and Bob (with $5, or `funds`) in both. */
 async function two(n: string, funds = 5) {

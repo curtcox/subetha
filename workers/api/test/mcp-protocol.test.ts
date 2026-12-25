@@ -8,6 +8,7 @@ import type { Env } from "../src/types.ts";
 import { dbaConnector, linkDba } from "./dba.ts";
 import { auth, BASE, bootstrap, publish } from "./helpers.ts";
 import registryEntry from "../../../server.json";
+import { clearOperatorPolicy } from "./chat.ts";
 
 const E = env as unknown as Env;
 
@@ -30,7 +31,7 @@ describe("MCP 2026-07-28 on /mcp", () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
-    await E.DB.prepare("DELETE FROM chat_operator_policy").run();
+    await clearOperatorPolicy();
   });
 
   it("answers server/discover and stateless calls with resultType, cache hints and serverInfo", async () => {

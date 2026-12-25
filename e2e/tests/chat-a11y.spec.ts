@@ -3,8 +3,9 @@
 // notification settings, the policy and integrations panels — plus the keyboard: every message
 // action is reachable without a mouse, and new messages are announced to screen readers.
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Browser, type Page } from "@playwright/test";
-import { auth, bootstrap, type DevAccount } from "./helpers.ts";
+import { expect, test, type Page } from "@playwright/test";
+import { auth, bootstrap } from "./helpers.ts";
+import { chatAs } from "./people.ts";
 
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 
@@ -19,15 +20,6 @@ async function audit(page: Page, screen: string) {
   }
   await page.emulateMedia({ colorScheme: "light" });
   return found;
-}
-
-async function chatAs(browser: Browser, who: DevAccount, o: { reducedMotion?: "reduce" } = {}): Promise<Page> {
-  const page = await (await browser.newContext({ reducedMotion: o.reducedMotion ?? "no-preference" })).newPage();
-  await page.goto("/chat/");
-  await page.locator("#token").fill(who.token);
-  await page.locator("#tokenSignin").click();
-  await expect(page.locator(".sidebar")).toBeVisible();
-  return page;
 }
 
 test("the app's screens pass axe (WCAG 2.1 AA)", async ({ browser, request }) => {

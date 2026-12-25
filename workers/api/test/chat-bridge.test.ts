@@ -9,31 +9,12 @@ import { ChatClient, ChatEncryption } from "@subetha/sdk/chat";
 import { ChatBridge, connectCodeHash, createChatBridgeState, durableObjectBridgeStore, memoryBridgeStore, sharedMemoryBridgeStore } from "@subetha/sdk/chat/bridge";
 import { base64urlEncode, generateDeviceKey } from "@subetha/sdk/protocol";
 import { dbaConnector, linkDba } from "./dba.ts";
-import { auth, balance, BASE, bootstrap, expectConforms } from "./helpers.ts";
+import { balance, BASE, bootstrap, call, type Json } from "./helpers.ts";
+import { rawTool, tool } from "./chat.ts";
 
-type Json = Record<string, any>;
 const E = env as unknown as { DB: D1Database; TOPIC: DurableObjectNamespace; WORKSPACE: DurableObjectNamespace };
 const relayFetch = SELF.fetch.bind(SELF) as typeof fetch;
 
-async function call(token: string | null, method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<{ status: number; body: Json }> {
-  const h: Record<string, string> = { "content-type": "application/json", accept: "application/json", ...extra };
-  const r = await SELF.fetch(`${BASE}${path}`, { method, headers: token ? auth(token, h) : h, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  return { status: r.status, body: text ? JSON.parse(text) : {} };
-}
-let rpcId = 0;
-async function rawTool(token: string, name: string, args: Json): Promise<{ isError: boolean; text: string; data: Json }> {
-  const r = await SELF.fetch(`${BASE}/mcp`, { method: "POST", headers: auth(token, { "content-type": "application/json" }), body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method: "tools/call", params: { name, arguments: args } }) });
-  expect(r.status).toBe(200);
-  const res = ((await r.json()) as { result: Json }).result;
-  await expectConforms(name, res);
-  return { isError: res.isError, text: res.content[0].text, data: res.structuredContent };
-}
-const tool = async (token: string, name: string, args: Json) => {
-  const r = await rawTool(token, name, args);
-  if (r.isError) throw new Error(`${name}: ${r.text}`);
-  return r.data;
-};
 const chatFor = (token: string) => new ChatClient(new SubEtha({ baseUrl: BASE, fetch: relayFetch, token }));
 const codeOf = (url: string) => new URL(url).pathname.split("/").pop()!;
 const CHATGPT = "https://chatgpt.com/connector_platform_oauth_redirect";
@@ -113,7 +94,7 @@ async function connectClient(bridge: ChatBridge, connectCode: string): Promise<s
 }
 
 async function bridgeTool(bridge: ChatBridge, token: string, name: string, args: Json): Promise<{ isError: boolean; data: Json }> {
-  const r = await bridge.handle(new Request("https://bridge.example/mcp", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method: "tools/call", params: { name, arguments: args } }) }));
+  const r = await bridge.handle(new Request("https://bridge.example/mcp", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) }));
   expect(r.status).toBe(200);
   const res = ((await r.json()) as { result: Json }).result;
   return { isError: res.isError, data: res.structuredContent };

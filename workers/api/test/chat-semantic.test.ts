@@ -1,16 +1,15 @@
 // Search by meaning (spec/chat.md §10.2.2, CHAT_PLAN.md V1–V11) with a stand-in model: opt-in by
 // the owner, charged to them, and what must never reach the model.
-import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { actionPriceMicros, tierFor, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { searchStub, type SearchDO } from "../src/durable/search.ts";
 import { embed, quantize, similarity } from "../src/durable/search-semantic.ts";
 import type { Env } from "../src/types.ts";
-import { auth, balance, BASE, bootstrap } from "./helpers.ts";
+import { balance, bootstrap, call, type Json, until } from "./helpers.ts";
 
 const E = env as unknown as Env;
-type Json = Record<string, any>;
 const T1 = tierFor(prices as unknown as PriceTable, 0);
 const INDEX = actionPriceMicros(prices as unknown as PriceTable, "chat_semantic_index", T1);
 const QUERY = actionPriceMicros(prices as unknown as PriceTable, "chat_semantic_query", T1);
@@ -27,13 +26,6 @@ const model = {
   },
 };
 
-async function call(token: string, method: string, path: string, body?: unknown): Promise<{ status: number; body: Json; text: string }> {
-  const r = await SELF.fetch(`${BASE}${path}`, { method, headers: auth(token, { "content-type": "application/json" }), ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  const parsed: Json = text ? JSON.parse(text) : {};
-  return { status: r.status, body: parsed, text };
-}
-const until = <T>(fn: () => Promise<T>) => vi.waitFor(fn, { timeout: 3000, interval: 25 });
 const find = (token: string, ws: string, q: string, extra = "") => call(token, "GET", `/v1/chat/${ws}/search?q=${encodeURIComponent(q)}&sort=semantic${extra}`);
 const texts = (r: { body: Json }) => (r.body.results as Json[]).map((x) => x.snippet as string);
 const stats = (ws: string) => searchStub(E, ws).semanticStats();

@@ -11,29 +11,10 @@ import { smsSegments, twilioSignature, verifyTwilioSignature, voiceTwiml } from 
 import { verifySlackSignature } from "../src/delivery/slack.ts";
 import { hmacSha256Hex } from "../src/crypto.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
-import { auth, balance, BASE, bootstrap, publish } from "./helpers.ts";
+import { auth, balance, BASE, bootstrap, json, publish, stubOutbound } from "./helpers.ts";
 
 const E = env as unknown as Env;
-const realFetch = globalThis.fetch;
 afterEach(() => vi.unstubAllGlobals());
-
-/** Stub outbound fetch for provider hosts; pass everything else (SELF) through. */
-function stubProviders(handler: (url: string, init: RequestInit) => Response | Promise<Response>) {
-  const calls: { url: string; init: RequestInit }[] = [];
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (url.startsWith(BASE)) return realFetch(input, init);
-    const req = input instanceof Request ? input : null;
-    const i = req ? { method: req.method, headers: Object.fromEntries(req.headers), body: await req.text() } : init;
-    calls.push({ url, init: i });
-    return handler(url, i);
-  });
-  return calls;
-}
-
-async function json<T = Record<string, unknown>>(r: Response): Promise<T> {
-  return (await r.json()) as T;
-}
 
 describe("unit helpers", () => {
   it("counts SMS segments for GSM-7 and UCS-2", () => {
@@ -80,7 +61,7 @@ describe("webhook endpoints, subscriptions, and queued delivery", () => {
     expect(reservedAfterPublish).toBeLessThan(before);
 
     // Pull the job the TopicDO queued and run the consumer against a stubbed provider.
-    const calls = stubProviders(() => new Response("ok"));
+    const calls = stubOutbound(() => new Response("ok"));
     const job: DeliveryJob = { topic: "@webby/alerts", owner: a.account_id, message: { topic: "@webby/alerts", id: msg.id, message: "door opened", title: "Door" }, sub: { id: "x", transport: "webhook", endpoint: ep.id }, reservation: { ref: `dlv:${msg.id}:${JSON.parse(await sub.clone().text().catch(() => "{}")).id ?? ""}`, micros: 10 }, attempt: 0 };
     const subs = await json<{ subscriptions: { id: string }[] }>(await SELF.fetch(`${BASE}/v1/subscriptions`, { headers: auth(a.token) }));
     job.sub.id = subs.subscriptions[0]!.id;
@@ -103,13 +84,13 @@ describe("webhook endpoints, subscriptions, and queued delivery", () => {
     const { reserve } = await import("./reserve.ts");
     const ref = await reserve(E, a.account_id, 5000);
     const before = await balance(a.token);
-    stubProviders(() => new Response("nope", { status: 404 }));
+    stubOutbound(() => new Response("nope", { status: 404 }));
     const job: DeliveryJob = { topic: "@flaky/t", owner: a.account_id, message: { topic: "@flaky/t", id: "01JD0000000000000000000099", message: "x" }, sub: { id: "s", transport: "webhook", endpoint: ep.id }, reservation: { ref, micros: 5000 }, attempt: 0 };
     expect(await processJob(job, E)).toBe("failed");
     expect(await balance(a.token)).toBe(before + 5000);
 
     const ref2 = await reserve(E, a.account_id, 5000);
-    stubProviders(() => new Response("busy", { status: 503 }));
+    stubOutbound(() => new Response("busy", { status: 503 }));
     const batch = createMessageBatch("subetha-delivery-local", [{ id: "m1", timestamp: new Date(), attempts: 1, body: { ...job, reservation: { ref: ref2, micros: 5000 } } }]);
     const ctx = createExecutionContext();
     await worker.queue(batch as MessageBatch<DeliveryJob>, E, ctx);
@@ -130,7 +111,7 @@ describe("webhook endpoints, subscriptions, and queued delivery", () => {
 describe("verified paid endpoints", () => {
   it("emails a code (charged), rejects wrong codes, and verifies", async () => {
     const a = await bootstrap("mailer", 1);
-    const calls = stubProviders(() => new Response(JSON.stringify({ MessageId: "m-1" })));
+    const calls = stubOutbound(() => new Response(JSON.stringify({ MessageId: "m-1" })));
     const before = await balance(a.token);
     const r = await SELF.fetch(`${BASE}/v1/endpoints`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ kind: "email", address: "me@example.com" }) });
     expect(r.status).toBe(201);
@@ -151,7 +132,7 @@ describe("verified paid endpoints", () => {
     // Outside the US only after opting in (destinations.test.ts); premium-rate never.
     expect((await SELF.fetch(`${BASE}/v1/endpoints`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ kind: "sms", address: "+447700900123" }) })).status).toBe(403);
     expect((await SELF.fetch(`${BASE}/v1/endpoints`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ kind: "sms", address: "+19005550123" }) })).status).toBe(400);
-    const calls = stubProviders(() => new Response(JSON.stringify({ sid: "SM1", num_segments: "1" }), { status: 201 }));
+    const calls = stubOutbound(() => new Response(JSON.stringify({ sid: "SM1", num_segments: "1" }), { status: 201 }));
     const r = await SELF.fetch(`${BASE}/v1/endpoints`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ kind: "sms", address: "+14155550123" }) });
     expect(r.status).toBe(201);
     expect(calls[0]!.url).toBe("https://api.twilio.com/2010-04-01/Accounts/ACtest/Messages.json");
@@ -160,7 +141,7 @@ describe("verified paid endpoints", () => {
 
   it("refuses to send codes the account can't pay for", async () => {
     const a = await bootstrap("pennyless", 0);
-    stubProviders(() => new Response("{}"));
+    stubOutbound(() => new Response("{}"));
     const r = await SELF.fetch(`${BASE}/v1/endpoints`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ kind: "email", address: "x@example.com" }) });
     expect(r.status).toBe(402);
     const list = await json<{ endpoints: unknown[] }>(await SELF.fetch(`${BASE}/v1/endpoints`, { headers: auth(a.token) }));
@@ -228,7 +209,7 @@ describe("Twilio SMS keywords", () => {
 
 describe("Twilio price check (daily cron)", () => {
   const twilio = (sms: string[], voice: string[]) =>
-    stubProviders((url) => {
+    stubOutbound((url) => {
       if (url.endsWith("/Messaging/Countries/US")) return Response.json({ outbound_sms_prices: [{ carrier: "x", prices: sms.map((p) => ({ number_type: "local", current_price: p })) }] });
       if (url.endsWith("/Voice/Countries/US")) return Response.json({ outbound_prefix_prices: voice.map((p) => ({ prefixes: ["1"], current_price: p })) });
       return new Response("not found", { status: 404 });
@@ -268,7 +249,7 @@ describe("Twilio price check (daily cron)", () => {
 
   it("leaves the circuit alone when Twilio can't be reached", async () => {
     await E.CACHE.put(CIRCUIT_KEY, "open: earlier");
-    stubProviders(() => new Response("down", { status: 503 }));
+    stubOutbound(() => new Response("down", { status: 503 }));
     await checkTwilioPrices(E);
     expect(await E.CACHE.get(CIRCUIT_KEY)).toBe("open: earlier");
     await E.CACHE.delete(CIRCUIT_KEY);

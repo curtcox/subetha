@@ -9,12 +9,11 @@ import { generateVapidKeys } from "../src/delivery/webpush.ts";
 import { sweepDeviceEndpoints } from "../src/notify.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
 import { dbaDevice, dbaFetch, linkDba, type DbaDevice } from "./dba.ts";
-import { auth, BASE, bootstrap } from "./helpers.ts";
+import { auth, BASE, bootstrap, stubOutbound } from "./helpers.ts";
 import { reserve } from "./reserve.ts";
 
 const E = env as unknown as Env;
 const PRICES = prices as unknown as PriceTable;
-const realFetch = globalThis.fetch;
 afterEach(() => vi.unstubAllGlobals());
 
 const NOTIFY = (resources = ["@me/pages_*"]) => [{ actions: ["subetha:publish", "subetha:subscribe", "subetha:notify"], resources }];
@@ -33,16 +32,7 @@ async function setup(handle: string, grants = NOTIFY()) {
 
 const adminEndpoints = async (token: string) => ((await (await SELF.fetch(`${BASE}/v1/endpoints`, { headers: auth(token) })).json()) as { endpoints: { id: string; owner_device?: string }[] }).endpoints;
 
-function stubPush(status: number) {
-  const calls: string[] = [];
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (url.startsWith(BASE)) return realFetch(input, init);
-    calls.push(url);
-    return new Response(null, { status });
-  });
-  return calls;
-}
+const stubPush = (status: number) => stubOutbound(() => new Response(null, { status }));
 
 async function job(accountId: string, topic: string, endpoint: string): Promise<DeliveryJob> {
   return {

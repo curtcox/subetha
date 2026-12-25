@@ -2,18 +2,12 @@
 // requests, thumbnails, custom emoji and guarded link previews.
 import { SELF, env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { auth, BASE, bootstrap } from "./helpers.ts";
+import { auth, BASE, bootstrap, call, type Json } from "./helpers.ts";
 import { imageSize, parseRange, presignR2Put, sniffType } from "../src/chat/media.ts";
 import { fetchPreview, parsePreview, unfurlRefusal } from "../src/chat/unfurl.ts";
+import { workspace } from "./chat.ts";
 
-type Json = Record<string, any>;
 const E = env as unknown as { DB: D1Database; FILES: R2Bucket };
-
-async function call(token: string, method: string, path: string, body?: unknown): Promise<{ status: number; body: Json; headers: Headers }> {
-  const r = await SELF.fetch(`${BASE}${path}`, { method, headers: auth(token, { "content-type": "application/json" }), ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  return { status: r.status, body: text ? JSON.parse(text) : {}, headers: r.headers };
-}
 
 async function upload(token: string, ws: string, bytes: Uint8Array, name: string, type = "application/octet-stream") {
   const r = await SELF.fetch(`${BASE}/v1/chat/${ws}/uploads?name=${encodeURIComponent(name)}`, { method: "POST", headers: auth(token, { "content-type": type }), body: bytes });
@@ -23,15 +17,6 @@ async function upload(token: string, ws: string, bytes: Uint8Array, name: string
 async function putEmoji(token: string, ws: string, name: string, bytes: Uint8Array) {
   const r = await SELF.fetch(`${BASE}/v1/chat/${ws}/emoji/${name}`, { method: "PUT", headers: auth(token, { "content-type": "image/png" }), body: bytes });
   return { status: r.status, body: (await r.json()) as Json };
-}
-
-async function workspace(ws: string) {
-  const owner = await bootstrap(ws, 5);
-  const bob = await bootstrap(`${ws}-bob`, 5);
-  expect((await call(owner.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);
-  const inv = await call(owner.token, "POST", `/v1/chat/${ws}/invites`, {});
-  expect((await call(bob.token, "POST", `/v1/chat/${ws}/join`, { code: inv.body.code, handle: "bob" })).status).toBe(201);
-  return { owner, bob };
 }
 
 // ---------- test files ----------

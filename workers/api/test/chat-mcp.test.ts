@@ -1,35 +1,22 @@
 // SubEtha Chat over MCP (CHAT_PLAN.md §8, Phase 6): an agent member waits for a mention and
 // answers it in the thread; registered commands are tools of their own; channels and threads are
 // resources.
-import { env, SELF } from "cloudflare:test";
+import { SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
-import type { Env } from "../src/types.ts";
-import { auth, BASE, bootstrap, expectConforms } from "./helpers.ts";
+import { auth, BASE, bootstrap, call, expectConforms, type Json } from "./helpers.ts";
+import { clearOperatorPolicy, tool } from "./chat.ts";
 
-const E = env as unknown as Env;
-type Json = Record<string, any>;
 const OPERATOR = { "x-operator-token": "operator-test", "content-type": "application/json" };
 
-async function call(token: string, method: string, path: string, body?: unknown): Promise<{ status: number; body: Json }> {
-  const r = await SELF.fetch(`${BASE}${path}`, { method, headers: auth(token, { "content-type": "application/json" }), ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  return { status: r.status, body: text ? JSON.parse(text) : {} };
-}
 let rpcId = 0;
 async function rpc(token: string, method: string, params?: unknown): Promise<Json> {
   const r = await SELF.fetch(`${BASE}/mcp`, { method: "POST", headers: auth(token, { "content-type": "application/json" }), body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, ...(params ? { params } : {}) }) });
   expect(r.status).toBe(200);
   return (await r.json() as { result: Json }).result;
 }
-const tool = async (token: string, name: string, args: Json) => {
-  const res = await rpc(token, "tools/call", { name, arguments: args });
-  if (res.isError) throw new Error(`${name}: ${res.content[0].text}`);
-  await expectConforms(name, res);
-  return res.structuredContent as Json;
-};
 
 afterEach(async () => {
-  await E.DB.prepare("DELETE FROM chat_operator_policy").run();
+  await clearOperatorPolicy();
 });
 
 /** A workspace with Alice (its owner) and an agent member, @helper (role bot, so it can answer commands). */

@@ -1,21 +1,13 @@
 // Two accounts of one person, and moving things between them (account-moves.test.ts, account-move-handle.test.ts).
-import { env, SELF } from "cloudflare:test";
+import { env } from "cloudflare:test";
 import { expect } from "vitest";
 import { accountStub } from "../src/durable/account.ts";
 import type { Env } from "../src/types.ts";
-import { addSignin, auth, BASE, bootstrap, clerkJwt } from "./helpers.ts";
+import { addSignin, bootstrap, call, clerkJwt, type Json } from "./helpers.ts";
 
 const E = env as unknown as Env;
-export type Json = Record<string, any>;
+export { call, type Json };
 export type Account = Awaited<ReturnType<typeof bootstrap>>;
-
-export async function call(token: string, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
-  const r = await SELF.fetch(`${BASE}${path}`, { method, headers: auth(token, { "content-type": "application/json", ...headers }), ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  let parsed: Json = {};
-  try { parsed = JSON.parse(text); } catch { /* not JSON */ }
-  return { status: r.status, body: parsed, text };
-}
 
 /** An account with a Google sign-in, so its owner can confirm it is them. */
 export async function person(handle: string, usd = 1): Promise<Account> {

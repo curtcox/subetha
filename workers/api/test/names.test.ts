@@ -1,24 +1,16 @@
 // Global topic names (NAMES_PLAN.md): buying from subetha.us, resale between accounts, and purchases
 // interrupted half way.
-import { env, runDurableObjectAlarm, SELF } from "cloudflare:test";
+import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import prices from "@subetha/pricing/prices.json";
 import type { Env } from "../src/types.ts";
 import { settleNames } from "../src/names.ts";
 import { accountStub } from "../src/durable/account.ts";
 import { testTally } from "./fake-tally.ts";
-import { auth, balance, BASE, bootstrap, price } from "./helpers.ts";
+import { balance, bootstrap, call, type Json, price } from "./helpers.ts";
 
 const E = env as unknown as Env;
-type Json = Record<string, any>;
 const FIRST = prices.skus.topic_name.price_nanos.standard / 1000;
-async function call(token: string | null, method: string, path: string, body?: unknown) {
-  const r = await SELF.fetch(`${BASE}${path}`, { method, redirect: "manual", headers: token ? auth(token, { "content-type": "application/json" }) : {}, ...(body !== undefined ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  let parsed: Json = {};
-  try { parsed = JSON.parse(text); } catch { /* not JSON */ }
-  return { status: r.status, body: parsed, text, headers: r.headers };
-}
 const buy = (token: string, name: string, max = 2e12) => call(token, "POST", `/v1/names/${name}/buy`, { max_price_usd_micros: max });
 
 describe("buying a name from subetha.us", () => {

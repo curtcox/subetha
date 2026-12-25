@@ -1,18 +1,10 @@
 // Adding workspace members to a private channel in the app (spec/chat.md §2.2): a member who made
 // the channel finds people in the workspace and adds them; an admin in the channel can remove them.
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { auth, bootstrap, type DevAccount } from "./helpers.ts";
+import { chatAs } from "./people.ts";
 
 const SHOTS = process.env.E2E_SCREENSHOTS;
-
-async function chatAs(browser: Browser, who: DevAccount): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto("/chat/");
-  await page.locator("#token").fill(who.token);
-  await page.locator("#tokenSignin").click();
-  await expect(page.locator(".sidebar")).toBeVisible();
-  return page;
-}
 
 test("a member adds people from the workspace to a private channel; an admin removes one", async ({ browser, request }) => {
   const alice = await bootstrap(request, 5);

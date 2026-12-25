@@ -6,27 +6,10 @@ import { describe, expect, it } from "vitest";
 import { ChatClient, ChatEncryption, chatDeviceProof, verifyKeyLog, type EncryptedAttachmentMeta } from "@subetha/sdk/chat";
 import { SubEtha } from "@subetha/sdk";
 import { generateDeviceKey, ulid } from "@subetha/sdk/protocol";
-import { auth, BASE, bootstrap } from "./helpers.ts";
+import { BASE, call, type Json } from "./helpers.ts";
+import { workspace } from "./chat.ts";
 
-type Json = Record<string, any>;
-
-async function call(token: string, method: string, path: string, body?: unknown): Promise<{ status: number; body: Json; text: string }> {
-  const r = await SELF.fetch(`${BASE}${path}`, { method, headers: auth(token, { "content-type": "application/json" }), ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  let parsed: Json = {};
-  try { parsed = text ? JSON.parse(text) : {}; } catch { /* not JSON */ }
-  return { status: r.status, body: parsed, text };
-}
 const chatFor = (token: string) => new ChatClient(new SubEtha({ baseUrl: BASE, fetch: SELF.fetch.bind(SELF) as typeof fetch, token }));
-
-async function workspace(ws: string) {
-  const owner = await bootstrap(ws, 5);
-  const bob = await bootstrap(`${ws}-bob`, 5);
-  expect((await call(owner.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);
-  const inv = await call(owner.token, "POST", `/v1/chat/${ws}/invites`, { max_uses: 5 });
-  expect((await call(bob.token, "POST", `/v1/chat/${ws}/join`, { code: inv.body.code, handle: "bob" })).status).toBe(201);
-  return { owner, bob };
-}
 
 describe("encrypted rooms", () => {
   it("are chosen at creation, private, and take only ciphertext", async () => {

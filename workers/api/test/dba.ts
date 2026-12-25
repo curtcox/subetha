@@ -2,10 +2,13 @@
 // revocation status lists (served from CACHE "dba-fixture:<uri>", see dba.ts dbaFetch), DPoP
 // proofs, and the OpenID Connect documents for account linking.
 import { env, SELF } from "cloudflare:test";
+import { vi } from "vitest";
 import { enrollmentProof, type DeviceKey } from "@subetha/sdk";
 import { issuerSigner, signConnectorToken, signCredential, signStatusList, type IssuerSigner } from "../src/vendor/devicebasedauth/issuer.js";
 import { exportPublicJwk, generateKeyPair, jwkThumbprint, signJws } from "../src/vendor/devicebasedauth/jose.js";
 import { createProof } from "../src/vendor/devicebasedauth/credential.js";
+import { app } from "../src/app.ts";
+import type { Env } from "../src/types.ts";
 import { BASE } from "./helpers.ts";
 
 const e = env as unknown as { DB: D1Database; CACHE: KVNamespace; TEST_DBA_PRIVATE_JWK: string; DBA_JWKS: string };
@@ -127,4 +130,31 @@ export async function signIn(acct: string, opts: { aud?: string; userAgent?: str
   const s = await startSignin();
   await serveIdToken(s.nonce, acct, opts.aud);
   return SELF.fetch(`${BASE}/v1/dba/signin/finish`, { method: "POST", headers: opts.userAgent ? { "user-agent": opts.userAgent } : {}, body: JSON.stringify({ code: "c0de", state: s.state }) });
+}
+
+/** Calls the app in this isolate, with parts of its environment changed. */
+export const appRequest = async (path: string, init: RequestInit = {}, extraEnv: Partial<Env> = {}): Promise<Response> =>
+  app.request(`${BASE}${path}`, init, { ...(env as unknown as Env), ...extraEnv } as Env);
+
+/** `appRequest`, signed by a device's credential. */
+export async function deviceRequest(device: DbaDevice, path: string, init: RequestInit = {}, extraEnv: Partial<Env> = {}): Promise<Response> {
+  const headers = { ...(init.headers as Record<string, string> | undefined), ...(await device.headers(init.method ?? "GET", `${BASE}${path}`)) };
+  return appRequest(path, { ...init, headers }, extraEnv);
+}
+
+export interface AuthorizeCall {
+  auth: string | null;
+  body: { audience: string; action: string; resource?: string; credential: string; proof?: string; request?: { method?: string; url?: string; body_sha256?: string } };
+}
+/** Stands in for devicebasedauth.org's online decision (undo with vi.unstubAllGlobals), and records what it was asked. */
+export function stubDbaAuthorize(decide: (call: AuthorizeCall) => Response | Promise<Response> = () => Response.json({ allow: true })): AuthorizeCall[] {
+  const calls: AuthorizeCall[] = [];
+  const realFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    if ((input instanceof Request ? input.url : String(input)) !== `${DBA_ISSUER}/api/v1/authorize`) return realFetch(input, init);
+    const call: AuthorizeCall = { auth: new Headers(init.headers).get("authorization"), body: JSON.parse(String(init.body ?? "{}")) as AuthorizeCall["body"] };
+    calls.push(call);
+    return decide(call);
+  });
+  return calls;
 }

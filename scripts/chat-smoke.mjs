@@ -19,31 +19,7 @@
 //   SUBETHA_URL=https://staging.subetha.us SUBETHA_TOKEN=se_… \
 //     [SUBETHA_SECOND_TOKEN=se_…] [CHAT_OPERATOR_TOKEN=…] \
 //     node scripts/chat-smoke.mjs [--workspace handle] [--timeout-ms 30000] [--keep] [--test-operator-policy]
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-
-export function parseArgs(argv) {
-  const out = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (!a.startsWith("--")) continue;
-    const eq = a.indexOf("=");
-    if (eq > 0) out[a.slice(2, eq)] = a.slice(eq + 1);
-    else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith("--")) { out[a.slice(2)] = argv[i + 1]; i++; }
-    else out[a.slice(2)] = "1";
-  }
-  return out;
-}
-
-export async function pollUntil(fn, { timeoutMs = 30_000, intervalMs = 500, label = "condition", sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const res = await fn();
-    if (res !== undefined && res !== null && res !== false) return res;
-    if (Date.now() >= deadline) throw new Error(`timed out after ${timeoutMs}ms waiting for ${label}`);
-    await sleep(intervalMs);
-  }
-}
+import { isMain, isOn, parseArgs, pollUntil, relayClient, wait } from "./lib/cli.mjs";
 
 export async function runChatSmoke({
   baseUrl,
@@ -57,26 +33,12 @@ export async function runChatSmoke({
   keep = false,
   runId = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
   fetchImpl = globalThis.fetch,
-  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  sleep = wait,
 }) {
   if (!token) throw new Error("SUBETHA_TOKEN is required");
   const base = baseUrl.replace(/\/+$/, "");
 
-  async function api(path, init = {}, authToken = token) {
-    const headers = { ...(init.headers ?? {}) };
-    if (authToken) headers.authorization = `Bearer ${authToken}`;
-    if (init.json !== undefined) headers["content-type"] = "application/json";
-    const url = /^https?:\/\//i.test(path) ? path : `${base}${path}`;
-    const r = await fetchImpl(url, {
-      ...init,
-      headers,
-      body: init.json !== undefined ? JSON.stringify(init.json) : init.body,
-    });
-    const text = await r.text();
-    let data;
-    try { data = JSON.parse(text); } catch { data = { raw: text }; }
-    return { status: r.status, ok: r.ok, data, text };
-  }
+  const api = relayClient({ baseUrl: base, token, fetchImpl });
 
   // 1. Health / status & chat mechanisms registry.
   const statusRes = await api("/v1/status", {}, null);
@@ -317,8 +279,7 @@ export async function runChatSmoke({
   return summary;
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
-if (isMain) {
+if (isMain(import.meta.url)) {
   const args = parseArgs(process.argv.slice(2));
   const baseUrl = args.url ?? process.env.SUBETHA_URL ?? "https://staging.subetha.us";
   const token = args.token ?? process.env.SUBETHA_TOKEN;
@@ -333,10 +294,10 @@ if (isMain) {
     token,
     secondToken,
     operatorToken,
-    testOperatorPolicy: args["test-operator-policy"] === "1" || args["test-operator-policy"] === "true",
+    testOperatorPolicy: isOn(args["test-operator-policy"]),
     workspace: args.workspace,
     timeoutMs: args["timeout-ms"] ? Number(args["timeout-ms"]) : 30_000,
-    keep: args.keep === "1" || args.keep === "true",
+    keep: isOn(args.keep),
   }).then(
     (summary) => console.log(JSON.stringify(summary, null, 2)),
     (err) => { console.error(err?.stack ?? String(err)); process.exit(1); },

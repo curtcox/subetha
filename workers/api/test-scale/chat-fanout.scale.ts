@@ -17,6 +17,7 @@ import { MAX_SEARCH_WORKSPACES } from "../src/chat/history.ts";
 import type { SearchDoc } from "../src/durable/topic-search.ts";
 import type { Env } from "../src/types.ts";
 import { auth, BASE, bootstrap } from "../test/helpers.ts";
+import { median, rng } from "./scale.ts";
 
 const E = env as unknown as Env & { FANOUT_WORKSPACES?: string; FANOUT_DOCS?: string };
 const WORKSPACES = Number(E.FANOUT_WORKSPACES || MAX_SEARCH_WORKSPACES + 5);
@@ -32,17 +33,6 @@ export const TARGETS = {
   ws50_recent_page2: 1000,
   ws50_relevant: 1500,
 } as const;
-
-function rng(seed: number) {
-  return () => {
-    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
 
 describe(`search across ${WORKSPACES} workspaces of ${DOCS.toLocaleString("en-US")} messages`, () => {
   it("answers within the targets, and skips workspaces past the limit", { timeout: 3_600_000 }, async ({ annotate }) => {

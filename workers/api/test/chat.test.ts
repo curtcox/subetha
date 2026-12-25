@@ -4,15 +4,7 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { Envelope } from "@subetha/sdk/protocol";
-import { auth, BASE, bootstrap } from "./helpers.ts";
-
-type Json = Record<string, any>;
-
-async function call(token: string, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: Json }> {
-  const r = await SELF.fetch(`${BASE}${path}`, { method, headers: auth(token, { "content-type": "application/json", ...headers }), ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  return { status: r.status, body: text ? JSON.parse(text) : {} };
-}
+import { auth, BASE, bootstrap, call, type Json } from "./helpers.ts";
 
 const poll = async (token: string, topic: string) =>
   (await (await SELF.fetch(`${BASE}/${topic}/json?poll=1&since=all`, { headers: auth(token) })).text()).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Envelope);

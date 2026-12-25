@@ -1,17 +1,9 @@
 // SubEtha Chat Phase 8 (CHAT_PLAN.md): search a workspace from the app. Results show where and
 // who, with the matched words highlighted; one opens the message at its permalink. Private
 // channels stay out of other members' results, and a search can become a feed.
-import { expect, test, type Browser, type Page } from "@playwright/test";
-import { auth, bootstrap, type DevAccount } from "./helpers.ts";
-
-async function chatAs(browser: Browser, who: DevAccount): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto("/chat/");
-  await page.locator("#token").fill(who.token);
-  await page.locator("#tokenSignin").click();
-  await expect(page.locator(".sidebar")).toBeVisible();
-  return page;
-}
+import { expect, test } from "@playwright/test";
+import { auth, bootstrap } from "./helpers.ts";
+import { chatAs } from "./people.ts";
 
 test("search finds messages, highlights matches, and opens them at their permalink", async ({ browser, request }) => {
   const alice = await bootstrap(request, 5);

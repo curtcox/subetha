@@ -3,24 +3,9 @@
 // it read-only; the change is reviewed and confirmed first; members' open apps follow it live; and
 // a member whose browser saw the channel encrypted is told, and must confirm, before their first
 // message goes out in the clear after encryption was turned off.
-import { expect, test, type Browser, type Page } from "@playwright/test";
-import { auth, bootstrap, type DevAccount } from "./helpers.ts";
-
-async function chatAs(browser: Browser, who: DevAccount): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto("/chat/");
-  await page.locator("#token").fill(who.token);
-  await page.locator("#tokenSignin").click();
-  await expect(page.locator(".sidebar")).toBeVisible();
-  return page;
-}
-
-async function send(page: Page, text: string) {
-  const editor = page.locator(".main .composer .cm-content");
-  await editor.click();
-  await editor.pressSequentially(text);
-  await page.keyboard.press("Enter");
-}
+import { expect, test } from "@playwright/test";
+import { auth, bootstrap } from "./helpers.ts";
+import { chatAs, send } from "./people.ts";
 
 test("the owner turns encryption on and off; members follow live and confirm before posting in the clear", async ({ browser, request }) => {
   const alice = await bootstrap(request, 5);

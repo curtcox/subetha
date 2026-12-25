@@ -8,8 +8,9 @@
 //   pnpm dev:local [--port 8787] [--tally-port 8790] [--persist-to <dir>]
 //                  [--skip-migrate] [--no-mock-tally]
 import { execFileSync, spawn } from "node:child_process";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "./lib/cli.mjs";
 import { E2E_TALLY_KEY, startMockTally } from "../e2e/mock-tally.mjs";
 
 export const DEFAULT_PORT = 8787;
@@ -72,8 +73,7 @@ export function wranglerBin(rootDir) {
   return join(rootDir, "workers", "api", "node_modules", ".bin", "wrangler");
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
+if (isMain(import.meta.url)) {
   const opts = parseDevLocalArgs(process.argv.slice(2));
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const apiDir = join(root, "workers", "api");

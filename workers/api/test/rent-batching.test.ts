@@ -14,33 +14,11 @@ import { DEFAULT_RENT_MIN_BILL_MICROS, effectiveRentPeriodDays } from "../src/re
 import type { Env } from "../src/types.ts";
 import { enrollDevice } from "./dba.ts";
 import { auth, balance, BASE, bootstrap } from "./helpers.ts";
+import { measureDoRows } from "./rows.ts";
 
 const E = env as unknown as Env;
 const PRICES = prices as unknown as PriceTable;
 const DAY = 86_400_000;
-
-async function measureDoRows<T>(fn: () => Promise<T>): Promise<{ result: T; doRows: number }> {
-  type Cursor = { rowsWritten: number };
-  const cursors: [string, Cursor][] = [];
-  const proto = await runInDurableObject(
-    E.ACCOUNT.get(E.ACCOUNT.idFromName("probe-rent")) as unknown as DurableObjectStub,
-    (_o, s) => Object.getPrototypeOf(s.storage.sql) as { exec: (...x: unknown[]) => Cursor },
-  );
-  const real = proto.exec;
-  proto.exec = function (...x) {
-    const c = real.apply(this, x);
-    cursors.push([String(x[0]), c]);
-    return c;
-  };
-  let result: T;
-  try {
-    result = await fn();
-  } finally {
-    proto.exec = real;
-  }
-  const doRows = cursors.reduce((n, [q, c]) => (/^\s*(CREATE|ALTER|DROP)/.test(q) ? n : n + c.rowsWritten), 0);
-  return { result, doRows };
-}
 
 describe("batched rent billing (^rent-billing-ledger-writes)", () => {
   it("extends small device rent periods to at least 100 µ$, writes zero rows in between, and still freezes unfunded accounts on day 0", async () => {

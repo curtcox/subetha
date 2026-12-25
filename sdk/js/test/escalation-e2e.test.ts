@@ -1,16 +1,9 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error ESM script without .d.ts
-import { isTraceAcked, isTraceExhausted, isTraceExpired, parseArgs, pollUntil, runEscalationE2e, validateDryRunPlans } from "../../../scripts/escalation-e2e.mjs";
+import { isTraceAcked, isTraceExhausted, isTraceExpired, runEscalationE2e, validateDryRunPlans } from "../../../scripts/escalation-e2e.mjs";
 
 describe("staging escalation E2E runner (^escalation-e2e-harness)", () => {
-  it("parses CLI flags and validates dry-run & trace predicates", () => {
-    expect(parseArgs(["--handle", "alice", "--delay1=3", "--delay2", "6", "--keep-topics"])).toEqual({
-      handle: "alice",
-      delay1: "3",
-      delay2: "6",
-      "keep-topics": "1",
-    });
-
+  it("validates dry-run & trace predicates", () => {
     expect(validateDryRunPlans([{ after_s: 2 }, { after_s: 5 }], [{ after_s: 2 }], 2, 5)).toEqual({
       full_delays: [2, 5],
       pruned_delays: [2],
@@ -22,13 +15,6 @@ describe("staging escalation E2E runner (^escalation-e2e-harness)", () => {
     expect(isTraceAcked({ ack: { via: "duplicate" }, delivery: { state: "acknowledged" }, events: [{ result: "skipped: acked" }, { result: "skipped: acked" }] }, 2)).toBe(false);
     expect(isTraceExhausted({ delivery: { state: "unacknowledged" }, events: [{ result: "delivered" }, { result: "delivered" }] }, 2)).toBe(true);
     expect(isTraceExpired({ delivery: { pending: 0 }, events: [{ result: "skipped: message expired" }] })).toBe(true);
-  });
-
-  it("pollUntil retries until truthy and throws on timeout", async () => {
-    let n = 0;
-    const res = await pollUntil(() => (++n >= 3 ? "ready" : null), { timeoutMs: 100, intervalMs: 1, sleep: async () => {} });
-    expect(res).toBe("ready");
-    await expect(pollUntil(() => null, { timeoutMs: 0, intervalMs: 1, label: "never", sleep: async () => {} })).rejects.toThrow(/waiting for never/);
   });
 
   it("runs all 4 escalation scenarios end to end and cleans up created resources", async () => {

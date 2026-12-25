@@ -1,22 +1,11 @@
 // Idempotency-Key on billable POSTs outside publish (device-based-auth spec/conventions.md, B11 J8).
 import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { auth, balance, BASE, bootstrap } from "./helpers.ts";
+import { auth, balance, BASE, bootstrap, stubOutbound } from "./helpers.ts";
 import { runCron } from "../src/cron.ts";
 import type { Env } from "../src/types.ts";
 
-const realFetch = globalThis.fetch;
 afterEach(() => vi.unstubAllGlobals());
-function stubOutbound(handler: () => Response) {
-  const calls: string[] = [];
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init: RequestInit = {}) => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (url.startsWith(BASE)) return realFetch(input, init);
-    calls.push(url);
-    return handler();
-  });
-  return calls;
-}
 const post = (token: string, path: string, body: unknown, key?: string) =>
   SELF.fetch(`${BASE}${path}`, { method: "POST", headers: auth(token, key ? { "idempotency-key": key } : {}), body: JSON.stringify(body) });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error ESM script without .d.ts
-import { createConformanceDefinition, DEFAULT_SCENARIOS, handleConformanceHttpRequest, parseArgs } from "../../../scripts/mcp-conformance.mjs";
+import { createConformanceDefinition, DEFAULT_SCENARIOS, handleConformanceHttpRequest } from "../../../scripts/mcp-conformance.mjs";
 
 const META = {
   "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -20,11 +20,6 @@ function hdrs(method: string, name?: string, extra: Record<string, string> = {})
 
 describe("scripts/mcp-conformance.mjs", () => {
   it("parses CLI args and exposes curated 2026-07-28 scenarios", () => {
-    expect(parseArgs(["--scenario", "server-stateless,caching", "--offline", "--port=9000"])).toEqual({
-      scenario: "server-stateless,caching",
-      offline: "1",
-      port: "9000",
-    });
     expect(DEFAULT_SCENARIOS).toContain("server-stateless");
     expect(DEFAULT_SCENARIOS).toContain("http-header-validation");
     expect(DEFAULT_SCENARIOS).toContain("input-required-result-tampered-state");

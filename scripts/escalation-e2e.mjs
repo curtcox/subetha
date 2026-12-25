@@ -14,32 +14,7 @@
 // Usage:
 //   SUBETHA_URL=https://staging.subetha.us SUBETHA_TOKEN=se_… \
 //     node scripts/escalation-e2e.mjs [--handle me] [--delay1 2] [--delay2 5] [--timeout-ms 45000] [--keep-topics]
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-
-export function parseArgs(argv) {
-  const out = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (!a.startsWith("--")) continue;
-    const eq = a.indexOf("=");
-    if (eq > 0) out[a.slice(2, eq)] = a.slice(eq + 1);
-    else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith("--")) { out[a.slice(2)] = argv[i + 1]; i++; }
-    else out[a.slice(2)] = "1";
-  }
-  return out;
-}
-
-export async function pollUntil(fn, { timeoutMs = 45_000, intervalMs = 500, label = "condition", sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
-  const deadline = Date.now() + timeoutMs;
-  let last;
-  for (;;) {
-    last = await fn();
-    if (last !== undefined && last !== null && last !== false) return last;
-    if (Date.now() >= deadline) throw new Error(`timed out after ${timeoutMs}ms waiting for ${label}`);
-    await sleep(intervalMs);
-  }
-}
+import { isMain, isOn, parseArgs, pollUntil, relayClient, wait } from "./lib/cli.mjs";
 
 export function validateDryRunPlans(fullPlan, prunedPlan, delay1, delay2) {
   const fullDelays = (fullPlan ?? []).map((d) => d.after_s).sort((a, b) => a - b);
@@ -79,7 +54,7 @@ export async function runEscalationE2e({
   keepTopics = false,
   runId = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
   fetchImpl = globalThis.fetch,
-  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  sleep = wait,
   nowMs = () => Date.now(),
 }) {
   if (!token) throw new Error("SUBETHA_TOKEN is required");
@@ -87,23 +62,7 @@ export async function runEscalationE2e({
     throw new Error(`invalid delays: need integers 1 <= delay1 < delay2 (got ${delay1}, ${delay2})`);
   }
   const base = baseUrl.replace(/\/+$/, "");
-  const authHeaders = { authorization: `Bearer ${token}` };
-
-  async function api(path, init = {}) {
-    const headers = { ...authHeaders, ...(init.headers ?? {}) };
-    if (init.json !== undefined) {
-      headers["content-type"] = "application/json";
-    }
-    const r = await fetchImpl(`${base}${path}`, {
-      ...init,
-      headers,
-      body: init.json !== undefined ? JSON.stringify(init.json) : init.body,
-    });
-    const text = await r.text();
-    let data;
-    try { data = JSON.parse(text); } catch { data = { raw: text }; }
-    return { status: r.status, ok: r.ok, data, text };
-  }
+  const api = relayClient({ baseUrl: base, token, fetchImpl });
 
   async function pollMessages(topic) {
     const r = await api(`/${topic}/json?poll=1`);
@@ -291,7 +250,7 @@ export async function runEscalationE2e({
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const args = parseArgs(process.argv.slice(2));
   const baseUrl = process.env.SUBETHA_URL ?? "https://staging.subetha.us";
   const token = process.env.SUBETHA_TOKEN;
@@ -302,7 +261,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     delay1: Number(args.delay1 ?? 2),
     delay2: Number(args.delay2 ?? 5),
     timeoutMs: Number(args["timeout-ms"] ?? 45_000),
-    keepTopics: args["keep-topics"] === "1" || args["keep-topics"] === "true",
+    keepTopics: isOn(args["keep-topics"]),
   })
     .then((res) => console.log(JSON.stringify(res, null, 2)))
     .catch((err) => {

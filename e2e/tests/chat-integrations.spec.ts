@@ -3,20 +3,12 @@
 // Slack's Block Kit payload to it, and the message renders in the channel. Feeds are checked by
 // Python's feedparser (no bozo) when it's installed, by an XML parser, and against JSON Feed 1.1.
 import { spawnSync } from "node:child_process";
-import { expect, test, type Browser, type Page } from "@playwright/test";
-import { auth, bootstrap, type DevAccount } from "./helpers.ts";
+import { expect, test } from "@playwright/test";
+import { auth, bootstrap } from "./helpers.ts";
+import { chatAs } from "./people.ts";
 
 const PYTHON = process.env.E2E_PYTHON ?? "python3";
 const hasFeedparser = spawnSync(PYTHON, ["-c", "import feedparser"]).status === 0;
-
-async function chatAs(browser: Browser, who: DevAccount): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto("/chat/");
-  await page.locator("#token").fill(who.token);
-  await page.locator("#tokenSignin").click();
-  await expect(page.locator(".sidebar")).toBeVisible();
-  return page;
-}
 
 /** feedparser's verdict on a feed document: its version and whether it found it malformed. */
 function feedparse(body: string, contentType: string): { version: string; bozo: number; bozo_exception?: string; title: string; entries: { title: string; link: string; author?: string }[] } {

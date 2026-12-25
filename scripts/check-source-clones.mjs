@@ -16,11 +16,9 @@ if (base) {
   }
 }
 
-// Everything in the repository but other people's code, what tools write, and (until ^clones-tests) tests
-// and scripts.
+// Everything in the repository but other people's code and what tools write.
 const ignore = [
   "vendor", "generated", "dist", "build", "target", "ffi", "SubEthaCoreFFI", "cargokit",
-  "scripts", "test", "tests", "Tests", "test-scale", "__tests__",
 ].map((dir) => `**/${dir}/**`).concat("**/*.d.ts", "**/frb_generated*");
 
 const result = spawnSync("jscpd", [

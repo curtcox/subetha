@@ -5,30 +5,11 @@
 import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { dbaConnector, linkDba } from "./dba.ts";
-import { auth, balance, BASE, bootstrap, expectConforms } from "./helpers.ts";
+import { auth, balance, BASE, bootstrap, call, type Json } from "./helpers.ts";
+import { rawTool, tool } from "./chat.ts";
 
-type Json = Record<string, any>;
 const E = env as unknown as { DB: D1Database };
 
-async function call(token: string | null, method: string, path: string, body?: unknown): Promise<{ status: number; body: Json }> {
-  const h: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
-  const r = await SELF.fetch(`${BASE}${path}`, { method, headers: token ? auth(token, h) : h, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  return { status: r.status, body: text ? JSON.parse(text) : {} };
-}
-let rpcId = 0;
-async function rawTool(token: string, name: string, args: Json): Promise<{ isError: boolean; text: string; data: Json }> {
-  const r = await SELF.fetch(`${BASE}/mcp`, { method: "POST", headers: auth(token, { "content-type": "application/json" }), body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method: "tools/call", params: { name, arguments: args } }) });
-  expect(r.status).toBe(200);
-  const res = ((await r.json()) as { result: Json }).result;
-  await expectConforms(name, res);
-  return { isError: res.isError, text: res.content[0].text, data: res.structuredContent };
-}
-const tool = async (token: string, name: string, args: Json) => {
-  const r = await rawTool(token, name, args);
-  if (r.isError) throw new Error(`${name}: ${r.text}`);
-  return r.data;
-};
 const CHATGPT = "https://chatgpt.com/connector_platform_oauth_redirect";
 const codeOf = (url: string) => new URL(url).pathname.split("/").pop()!;
 

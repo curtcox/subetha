@@ -6,16 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Buckets, chatLimits, DEFAULT_CHAT_LIMITS } from "../src/chat/limits.ts";
 import type { Env } from "../src/types.ts";
 import { dbaDevice, linkDba } from "./dba.ts";
-import { auth, BASE, bootstrap } from "./helpers.ts";
-
-type Json = Record<string, any>;
-async function call(token: string, method: string, path: string, body?: unknown) {
-  const r = await SELF.fetch(`${BASE}${path}`, { method, headers: auth(token, { "content-type": "application/json" }), ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  let parsed: Json = {};
-  try { parsed = text ? JSON.parse(text) : {}; } catch { /* not JSON */ }
-  return { status: r.status, body: parsed, text, retryAfter: r.headers.get("retry-after") };
-}
+import { BASE, bootstrap, call, type Json } from "./helpers.ts";
 
 async function workspace(ws: string) {
   const owner = await bootstrap(ws, 5);
@@ -61,8 +52,8 @@ describe("limits", () => {
     expect(r.status).toBe(429);
     expect(r.body.error).toBe("rate_limited");
     expect(r.body.message).toContain(`${DEFAULT_CHAT_LIMITS.botPerMin} events a minute`);
-    expect(Number(r.retryAfter)).toBeGreaterThanOrEqual(1);
-    expect(r.body.retry_after_s).toBe(Number(r.retryAfter));
+    expect(Number(r.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
+    expect(r.body.retry_after_s).toBe(Number(r.headers.get("retry-after")));
     // A dry run isn't counted; people in the room aren't held up by the bot.
     expect((await call(owner.token, "POST", "/v1/chat/lim1/channels/general/messages", { message: "still here" })).status).toBe(200);
   });

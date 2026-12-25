@@ -1,17 +1,8 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error ESM script without .d.ts
-import { evaluateSlo, parseArgs, percentile, summarizeLoadRun } from "../../../scripts/loadtest.mjs";
+import { evaluateSlo, percentile, summarizeLoadRun } from "../../../scripts/loadtest.mjs";
 
 describe("loadtest runner helpers (^load-tests-harness)", () => {
-  it("parses CLI flags in both --k v and --k=v forms", () => {
-    expect(parseArgs(["--topic", "@me/t", "--transport=ws", "--max-errors", "0", "--dry"])).toEqual({
-      topic: "@me/t",
-      transport: "ws",
-      "max-errors": "0",
-      dry: "1",
-    });
-  });
-
   it("computes percentiles, summary metrics, and SLO pass/fail verdicts", () => {
     expect(percentile([], 95)).toBeNull();
     expect(percentile([10, 50, 20, 40, 30], 50)).toBe(30);
