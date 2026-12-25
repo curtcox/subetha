@@ -6,6 +6,8 @@
  * the account's linked identities at issuance, which the owner approves; a credential carries a
  * `sub_<provider>` claim if and only if one of its grants asks for it.
  */
+import { isObject } from './shapes.js';
+
 
 /** Providers a grant may ask for, in the order claims are checked (the VX1 registry ids). */
 export const SUBJECT_PROVIDERS = Object.freeze(['github', 'microsoft', 'google', 'anthropic', 'openai']);
@@ -13,7 +15,6 @@ const NAMES = Object.freeze({ github: 'GitHub', microsoft: 'Microsoft', google: 
 const MAX_MEMBER = 255;
 const MAX_MEMBERS = 8;
 
-const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isShortString = value => typeof value === 'string' && value.length >= 1 && value.length <= MAX_MEMBER;
 
 /** Append validation errors for a grant's `require.subject`. */

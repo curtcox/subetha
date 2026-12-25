@@ -1,18 +1,18 @@
 /**
- * Grant vocabulary v1: validation, evaluation, narrowing and plain-English descriptions.
+ * Grant vocabulary v1: narrowing and plain-English descriptions, and the package's one door to
+ * validation (grant-validation.js) and evaluation (grant-evaluation.js).
  * The normative description is spec/evaluation.md; spec/vectors/*.json must pass.
  */
-import { parseCidr, ipInCidr } from './ip.js';
-import { validateAreas, areaMatches, describeArea } from './places.js';
-import { DAYS, validTimeZone, validateWindows, localTime, inWindow } from './windows.js';
-import { roleCovers, unavailableRoles } from './roles.js';
-import { validateListRefs, areaListsMatch, hoursListsMatch, unavailableAreaLists, unavailableHoursLists } from './named-lists.js';
-import { validateNet, netUnknownKeys, checkNetClient, describeNet } from './net.js';
-import { ORG_REQUIRE_KEYS, validateOrgRequirements, checkOrgRequirements, describeOrgRequirements, validateWorkspaceRequirement, checkWorkspaceRequirement, describeWorkspaceRequirement } from './org-requirements.js';
-import { validateSubjectRequirement, describeSubjectRequirement } from './subjects.js';
-import { MODEL_LIMIT_KEYS, validateModelLimits, grantCaveats, describeModelLimits } from './model-limits.js';
+import { describeArea } from './places.js';
+import { DAYS } from './windows.js';
+import { describeNet } from './net.js';
+import { describeOrgRequirements, describeWorkspaceRequirement } from './org-requirements.js';
+import { describeSubjectRequirement } from './subjects.js';
+import { describeModelLimits } from './model-limits.js';
+import { GATE_LIMITS } from './vocabulary.js';
+import { actionMatches, grantGates, resourceMatches } from './grant-evaluation.js';
+import { isObject } from './shapes.js';
 
-import { GATE_LIMITS, STEP_UP_GATES } from './vocabulary.js';
 export { VOCABULARY_VERSION, VOCABULARY_VERSIONS, GATE_LIMITS, GATE_KINDS, STEP_UP_GATES, grantsUseNet, grantsWaitLong, grantsUsePolygons, grantsUseNamedLists, grantsNeedVersion2 } from './vocabulary.js';
 export { parseIp, parseCidr, ipInCidr, sameIp } from './ip.js';
 export { distanceMeters, AREA_LIMITS } from './places.js';
@@ -22,291 +22,14 @@ export { validateNet, describeNet, validHostName, NET_LIMITS, ADDRESS_LIST_ID } 
 export { ORG_REQUIREMENTS, ORG_REQUIRE_KEYS, orgRequirements, membershipSatisfies } from './org-requirements.js';
 export { SUBJECT_PROVIDERS, requestedSubjects, subjectClaims } from './subjects.js';
 export { BROKER_PAYERS, BROKER_SERVER_TOOLS, MAX_OUTPUT_TOKENS, MAX_GRANT_LINKS, MAX_GRANT_TOOLS, GRANT_LINK_ID, GRANT_TOOL_FUNCTION, CAVEAT_KEYS, grantCaveats, validGrantTool, toolAllowedByGrant } from './model-limits.js';
-export const USE_PERIODS = ['minute', 'hour', 'day', 'month', 'total'];
+export { USE_PERIODS, LIMITS, validateGrant, validateGrants } from './grant-validation.js';
+export { actionMatches, resourceMatches, grantGates, evaluateGrant, evaluateGrants } from './grant-evaluation.js';
+
 const PERIOD_SECONDS = { minute: 60, hour: 3600, day: 86400, month: 2592000 };
-const GRANT_KEYS = new Set(['actions', 'resources', 'when', 'where', 'net', 'limits', 'require']);
-const WHEN_KEYS = new Set(['tz', 'windows', 'lists', 'not_before', 'not_after']);
-const WHERE_KEYS = new Set(['source', 'countries', 'regions', 'areas', 'lists', 'networks']);
-const LIMIT_KEYS = new Set(['uses', 'spend_usd_per_month', ...MODEL_LIMIT_KEYS]);
-const USES_KEYS = new Set(['count', 'per']);
-const REQUIRE_KEYS = new Set(['online', 'step_up', 'attestation', 'verified_boot', 'app_ids', 'gates', 'gates_reuse_s', 'confirmation', 'subject', 'chatgpt_workspace', ...ORG_REQUIRE_KEYS]);
-const GATE_ENTRY_KEYS = new Set(['any', 'timeout_s', 'on_timeout', 'min_wait_s']);
-const GATE_ID = /^gate_[A-Za-z0-9]{8,64}$/;
-// Confirmations (spec/credential.md §9) get the same clock skew as credentials.
-const CONFIRMATION_SKEW = 60;
-const ATTESTATION_LEVELS = { hardware: ['tee', 'strongbox', 'secure_enclave', 'tpm'], strongbox: ['strongbox'] };
-// An Apple app id: the 10-character team id, a dot, the bundle id.
-const APP_ID = /^[A-Z0-9]{10}\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*$/;
-const ANDROID_APP_ID = /^android:[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+:[0-9a-f]{64}$/;
-const MAX_APP_IDS = 16;
-const ACTION = /^[a-z0-9-]{1,32}(?::[a-z0-9_.-]{1,64})*:(?:[a-z0-9_.-]{1,64}|\*)$/;
-const DEVICE_LOCATION_MAX_AGE = 300;
-export const LIMITS = Object.freeze({ grants: 32, actions: 64, resources: 64, windows: 16, places: 64, networks: 64, resourceLength: 256 });
 
-const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-
-/** Does an action pattern (exact, or ending in ":*") match an action? */
-export function actionMatches(pattern, action) {
-  if (pattern === action) return true;
-  return pattern.endsWith(':*') && action.startsWith(pattern.slice(0, -1));
-}
-
-/** Does a resource pattern ("*", "prefix*" or exact) match a resource? */
-export function resourceMatches(pattern, resource) {
-  if (pattern === '*') return true;
-  if (typeof resource !== 'string') return false;
-  if (pattern.endsWith('*')) return resource.startsWith(pattern.slice(0, -1));
-  return pattern === resource;
-}
 
 /** The namespace of an action ("hashbin" for "hashbin:content:write"). */
 export function actionNamespace(action) { return action.split(':')[0]; }
-
-function checkKeys(value, allowed, path, errors) {
-  if (!isObject(value)) { errors.push(`${path} must be an object`); return false; }
-  for (const key of Object.keys(value)) if (!allowed.has(key)) errors.push(`${path}.${key} is not a known constraint`);
-  return true;
-}
-
-function checkStringList(value, path, errors, max, test, message) {
-  if (!Array.isArray(value) || value.length === 0 || value.length > max) { errors.push(`${path} must be a list of 1–${max} entries`); return; }
-  value.forEach((item, i) => { if (typeof item !== 'string' || !test(item)) errors.push(`${path}[${i}] ${message}`); });
-}
-
-/**
- * Validate one grant. Returns a list of human-readable problems (empty when valid).
- * Issuers reject anything invalid; verifiers deny grants with unknown constraints.
- */
-export function validateGrant(grant, path = 'grant') {
-  const errors = [];
-  if (!checkKeys(grant, GRANT_KEYS, path, errors)) return errors;
-  checkStringList(grant.actions, `${path}.actions`, errors, LIMITS.actions, a => ACTION.test(a), 'must look like "namespace:verb" or "namespace:*"');
-  if (grant.resources !== undefined) checkStringList(grant.resources, `${path}.resources`, errors, LIMITS.resources, r => r.length > 0 && r.length <= LIMITS.resourceLength, `must be 1–${LIMITS.resourceLength} characters`);
-  if (grant.when !== undefined && checkKeys(grant.when, WHEN_KEYS, `${path}.when`, errors)) {
-    const { tz, windows, not_before: nb, not_after: na } = grant.when;
-    if (windows !== undefined) {
-      if (!validTimeZone(tz)) errors.push(`${path}.when.tz must be an IANA time zone when windows are given`);
-      validateWindows(windows, `${path}.when.windows`, errors, LIMITS.windows);
-    } else if (tz !== undefined && !validTimeZone(tz)) errors.push(`${path}.when.tz must be an IANA time zone`);
-    if (grant.when.lists !== undefined) validateListRefs(grant.when.lists, 'hours', `${path}.when.lists`, errors);
-    for (const [k, v] of [['not_before', nb], ['not_after', na]]) if (v !== undefined && !Number.isSafeInteger(v)) errors.push(`${path}.when.${k} must be a NumericDate (seconds)`);
-    if (Number.isSafeInteger(nb) && Number.isSafeInteger(na) && nb >= na) errors.push(`${path}.when.not_before must be earlier than not_after`);
-  }
-  if (grant.where !== undefined && checkKeys(grant.where, WHERE_KEYS, `${path}.where`, errors)) {
-    const w = grant.where;
-    if (!['network', 'device', 'both'].includes(w.source)) errors.push(`${path}.where.source must be "network", "device" or "both"`);
-    if (w.countries !== undefined) checkStringList(w.countries, `${path}.where.countries`, errors, LIMITS.places, c => /^[A-Z]{2}$/.test(c), 'must be an ISO 3166-1 alpha-2 code like "US"');
-    if (w.regions !== undefined) checkStringList(w.regions, `${path}.where.regions`, errors, LIMITS.places, r => /^[A-Z]{2}-[A-Z0-9]{1,3}$/.test(r), 'must be an ISO 3166-2 code like "US-MO"');
-    if (w.areas !== undefined) {
-      if (!Array.isArray(w.areas) || w.areas.length === 0 || w.areas.length > LIMITS.places) errors.push(`${path}.where.areas must be a list of 1–${LIMITS.places} areas`);
-      else validateAreas(w.areas, `${path}.where.areas`, errors);
-    }
-    if (w.lists !== undefined) validateListRefs(w.lists, 'area', `${path}.where.lists`, errors);
-    if (w.networks !== undefined) checkStringList(w.networks, `${path}.where.networks`, errors, LIMITS.networks, n => !!parseCidr(n), 'must be a CIDR range like "203.0.113.0/24"');
-    if (w.countries === undefined && w.regions === undefined && w.areas === undefined && w.lists === undefined && w.networks === undefined) errors.push(`${path}.where needs at least one of countries, regions, areas, lists or networks`);
-    if (w.source === 'device' && (w.countries || w.regions || w.networks)) errors.push(`${path}.where with source "device" can only use areas and area lists (a device reports coordinates, not countries or networks)`);
-  }
-  if (grant.net !== undefined) errors.push(...netUnknownKeys(grant.net).map(k => `${path}.${k} is not allowed`), ...validateNet(grant.net, `${path}.net`));
-  if (grant.limits !== undefined && checkKeys(grant.limits, LIMIT_KEYS, `${path}.limits`, errors)) {
-    const { uses, spend_usd_per_month: spend } = grant.limits;
-    if (uses !== undefined && checkKeys(uses, USES_KEYS, `${path}.limits.uses`, errors)) {
-      if (!Number.isSafeInteger(uses.count) || uses.count < 1 || uses.count > 1e9) errors.push(`${path}.limits.uses.count must be an integer from 1 to 1,000,000,000`);
-      if (!USE_PERIODS.includes(uses.per)) errors.push(`${path}.limits.uses.per must be one of ${USE_PERIODS.join(', ')}`);
-    }
-    if (spend !== undefined && !(Number.isFinite(spend) && spend >= 0 && spend <= 1e6)) errors.push(`${path}.limits.spend_usd_per_month must be a number from 0 to 1,000,000`);
-    validateModelLimits(grant.limits, `${path}.limits`, errors);
-  }
-  if (grant.require !== undefined && checkKeys(grant.require, REQUIRE_KEYS, `${path}.require`, errors)) {
-    for (const key of ['online', 'step_up', 'verified_boot']) if (grant.require[key] !== undefined && typeof grant.require[key] !== 'boolean') errors.push(`${path}.require.${key} must be true or false`);
-    if (grant.require.attestation !== undefined && (typeof grant.require.attestation !== 'string' || !Object.hasOwn(ATTESTATION_LEVELS, grant.require.attestation))) errors.push(`${path}.require.attestation must be "hardware" or "strongbox"`);
-    const apps = grant.require.app_ids;
-    validateGates(grant.require, `${path}.require`, errors);
-    validateOrgRequirements(grant.require, `${path}.require`, errors);
-    validateWorkspaceRequirement(grant.require, `${path}.require`, errors);
-    validateSubjectRequirement(grant.require, `${path}.require`, errors);
-    if (grant.require.confirmation !== undefined && typeof grant.require.confirmation !== 'boolean') errors.push(`${path}.require.confirmation must be true or false`);
-    if (apps !== undefined && !(Array.isArray(apps) && apps.length >= 1 && apps.length <= MAX_APP_IDS && apps.every(a => typeof a === 'string' && a.length <= 200 && (APP_ID.test(a) || ANDROID_APP_ID.test(a))))) errors.push(`${path}.require.app_ids must list 1–${MAX_APP_IDS} app ids (Apple TEAMID.bundle.id, or android:<package>:<signing certificate SHA-256, lowercase hex>)`);
-  }
-  return errors;
-}
-
-function validateGates(require, path, errors) {
-  const { gates, gates_reuse_s: reuse } = require;
-  if (gates !== undefined) {
-    if (!Array.isArray(gates) || gates.length === 0 || gates.length > GATE_LIMITS.entries) errors.push(`${path}.gates must be a list of 1–${GATE_LIMITS.entries} gate entries`);
-    else gates.forEach((entry, i) => {
-      const ep = `${path}.gates[${i}]`;
-      if (!checkKeys(entry, GATE_ENTRY_KEYS, ep, errors)) return;
-      const any = entry.any;
-      if (!(Array.isArray(any) && any.length >= 1 && any.length <= GATE_LIMITS.gates && any.every(g => typeof g === 'string' && (g === 'owner' || GATE_ID.test(g))) && new Set(any).size === any.length)) errors.push(`${ep}.any must list 1–${GATE_LIMITS.gates} different gates ("owner" or gate ids like "gate_01JE…")`);
-      if (entry.timeout_s !== undefined && !(Number.isSafeInteger(entry.timeout_s) && entry.timeout_s >= GATE_LIMITS.minTimeout && entry.timeout_s <= GATE_LIMITS.maxWebhookTimeout)) errors.push(`${ep}.timeout_s must be an integer from ${GATE_LIMITS.minTimeout} to ${GATE_LIMITS.maxWebhookTimeout} (over ${GATE_LIMITS.maxTimeout} only for webhook gates)`);
-      if (entry.min_wait_s !== undefined && !(Number.isSafeInteger(entry.min_wait_s) && entry.min_wait_s >= 0 && entry.min_wait_s <= (Number.isSafeInteger(entry.timeout_s) ? entry.timeout_s : GATE_LIMITS.defaultTimeout))) errors.push(`${ep}.min_wait_s must be an integer from 0 to timeout_s`);
-      if (entry.on_timeout !== undefined && entry.on_timeout !== 'deny' && entry.on_timeout !== 'allow') errors.push(`${ep}.on_timeout must be "deny" or "allow"`);
-    });
-    if (require.step_up === true) errors.push(`${path} has both step_up and gates; step_up means gates [{ "any": ["owner"] }], so list "owner" in gates instead`);
-  }
-  if (reuse !== undefined) {
-    if (!(Number.isSafeInteger(reuse) && reuse >= 0 && reuse <= GATE_LIMITS.maxReuse)) errors.push(`${path}.gates_reuse_s must be an integer from 0 to ${GATE_LIMITS.maxReuse}`);
-    if (gates === undefined && require.step_up !== true) errors.push(`${path}.gates_reuse_s needs gates or step_up`);
-  }
-}
-
-/**
- * The gate entries a valid grant requires, with defaults filled in, or null when it requires none.
- * `require.step_up: true` yields STEP_UP_GATES.
- */
-export function grantGates(grant) {
-  const require = isObject(grant) ? grant.require : undefined;
-  if (Array.isArray(require?.gates)) return require.gates.map(e => ({ any: [...e.any], timeout_s: e.timeout_s ?? GATE_LIMITS.defaultTimeout, on_timeout: e.on_timeout ?? 'deny', ...(e.min_wait_s ? { min_wait_s: e.min_wait_s } : {}) }));
-  if (require?.step_up === true) return STEP_UP_GATES.map(e => ({ ...e, any: [...e.any] }));
-  return null;
-}
-
-/** The gates part of an audience's catalog entry (spec/evaluation.md §3.8), or null. */
-function gatePolicy(policy) {
-  return isObject(policy) && isObject(policy.gates) ? policy.gates : null;
-}
-
-/** Validate a grant list. */
-export function validateGrants(grants) {
-  if (!Array.isArray(grants) || grants.length === 0 || grants.length > LIMITS.grants) return [`grants must be a list of 1–${LIMITS.grants} grants`];
-  return grants.flatMap((grant, i) => validateGrant(grant, `grants[${i}]`));
-}
-
-function placeMatches(where, loc, kind, context) {
-  if (kind === 'network') {
-    if (where.countries?.includes(loc.country)) return true;
-    if (where.regions?.includes(loc.region)) return true;
-  }
-  if ((where.areas || where.lists) && Number.isFinite(loc.lat) && Number.isFinite(loc.lon)) {
-    // Accuracy is held against the device: unknown or negative accuracy (which would shrink the
-    // distance and match anywhere) never matches.
-    const slack = kind === 'device' ? (Number.isFinite(loc.acc_m) && loc.acc_m >= 0 ? loc.acc_m : Infinity) : 0;
-    const at = { lat: loc.lat, lon: loc.lon };
-    return (where.areas || []).some(area => areaMatches(area, at, slack)) || areaListsMatch(where.lists, context, at, slack);
-  }
-  return false;
-}
-
-function checkSource(where, loc, kind, context, reasons) {
-  if (!loc) { reasons.push(`location_unavailable:${kind}`); return; }
-  if (kind === 'device' && !(Number.isFinite(loc.t) && Math.abs(context.now - loc.t) <= DEVICE_LOCATION_MAX_AGE)) { reasons.push('location_stale:device'); return; }
-  const places = where.countries || where.regions || where.areas || where.lists;
-  if (places && !placeMatches(where, loc, kind, context)) reasons.push(`outside_location:${kind}`, ...unavailableAreaLists(where.lists, context));
-  if (kind === 'network' && where.networks && !where.networks.some(n => ipInCidr(loc.ip, n))) reasons.push('network_not_allowed');
-}
-
-/**
- * Evaluate one grant against a request context. Returns { ok, reasons, online }.
- * `online` lists the checks only devicebasedauth.org can make (usage counters, step-up).
- */
-export function evaluateGrant(grant, context) {
-  const reasons = []; const online = {};
-  const unknown = !isObject(grant) ? ['grant'] : [
-    ...Object.keys(grant).filter(k => !GRANT_KEYS.has(k)),
-    ...(isObject(grant.when) ? Object.keys(grant.when).filter(k => !WHEN_KEYS.has(k)).map(k => `when.${k}`) : []),
-    ...(isObject(grant.where) ? Object.keys(grant.where).filter(k => !WHERE_KEYS.has(k)).map(k => `where.${k}`) : []),
-    ...netUnknownKeys(grant.net),
-    ...(isObject(grant.limits) ? Object.keys(grant.limits).filter(k => !LIMIT_KEYS.has(k)).map(k => `limits.${k}`) : []),
-    ...(isObject(grant.require) ? Object.keys(grant.require).filter(k => !REQUIRE_KEYS.has(k)).map(k => `require.${k}`) : [])
-  ];
-  if (unknown.length) return { ok: false, reasons: unknown.map(k => `unknown_constraint:${k}`), online };
-  if (validateGrant(grant).length) return { ok: false, reasons: ['invalid_grant'], online };
-  const now = context.now;
-  if (!grant.actions.some(p => actionMatches(p, context.action))) reasons.push('action_not_granted');
-  if (!(grant.resources || ['*']).some(p => resourceMatches(p, context.resource) || roleCovers(p, context.resource, context.roles))) reasons.push('resource_not_granted', ...unavailableRoles(grant.resources, context.resource, context.roles));
-  const when = grant.when;
-  if (when) {
-    if (when.not_before !== undefined && now < when.not_before) reasons.push('before_not_before');
-    if (when.not_after !== undefined && now >= when.not_after) reasons.push('after_not_after');
-    if (when.windows || when.lists) {
-      const inside = (when.windows && when.windows.some(w => inWindow(w, localTime(now, when.tz)))) || hoursListsMatch(when.lists, context, now);
-      if (!inside) reasons.push('outside_time_window', ...unavailableHoursLists(when.lists, context));
-    }
-  }
-  const where = grant.where;
-  if (where) {
-    const location = context.location || {};
-    if (where.source === 'network' || where.source === 'both') checkSource(where, location.network, 'network', context, reasons);
-    if (where.source === 'device' || where.source === 'both') checkSource(where, location.device, 'device', context, reasons);
-  }
-  checkNetClient(grant.net?.client, context, reasons, online);
-  // Key attestation is a fact about the credential (device.attestation, signed by the issuer),
-  // so it is checked offline like time and place.
-  const attestation = isObject(context.attestation) ? context.attestation : null;
-  const apps = grant.require?.app_ids;
-  // Android's app identity comes from the OS, not the secure hardware, so it counts only when the
-  // same attestation shows verified boot and a locked bootloader (spec/evaluation.md §3.6). Each
-  // kind of app id matches only its own attestation format.
-  const android = attestation?.format === 'android-key';
-  const appTrusted = android ? attestation.verified_boot === 'verified' && attestation.device_locked === true : true;
-  const appListed = Boolean(attestation) && Array.isArray(apps) && typeof attestation.app_id === 'string' && apps.includes(attestation.app_id)
-    && attestation.app_id.startsWith('android:') === android && appTrusted;
-  if (grant.require?.attestation !== undefined) {
-    // Apple App Attest vouches for the app that reported the key, not for the key itself, so it
-    // counts only for production builds of apps the grant names (spec/evaluation.md §3.6).
-    const vouchedByApp = attestation?.format === 'apple-appattest';
-    if (!(attestation && ATTESTATION_LEVELS[grant.require.attestation].includes(attestation.security_level)) || (vouchedByApp && !(appListed && attestation.environment === 'production'))) reasons.push('attestation_required');
-  }
-  if (apps !== undefined && !appListed) reasons.push('attested_app_required');
-  if (grant.require?.verified_boot && !(attestation && attestation.verified_boot === 'verified' && attestation.device_locked === true)) reasons.push('verified_boot_required');
-  // A confirmation is checked offline too: verifiers verify the DBA-Confirmation header and pass
-  // its claims in, DBA's own /authorize passes its record (spec/evaluation.md §3.6).
-  const policy = gatePolicy(context.policy);
-  if (grant.require?.confirmation) {
-    const c = context.confirmation;
-    if (!isObject(c) || !Number.isSafeInteger(c.iat) || !Number.isSafeInteger(c.exp) || now + CONFIRMATION_SKEW < c.iat) reasons.push('confirmation_required');
-    else if (now - CONFIRMATION_SKEW >= c.exp) reasons.push('confirmation_expired');
-    else if (c.by_timeout !== false && policy?.fail_open === false) reasons.push('confirmation_by_timeout_refused');
-  }
-  checkOrgRequirements(grant.require, context, reasons, online);
-  checkWorkspaceRequirement(grant.require, context, reasons);
-  const gates = grantGates(grant);
-  if (policy?.require === true) {
-    // Only DBA knows each gate's kind, so a policy that requires gates is checked online; offline
-    // it makes the grant online-only (spec/evaluation.md §3.8).
-    online.gate_policy = true;
-    if (context.online) {
-      const kinds = isObject(context.gate_kinds) ? context.gate_kinds : {};
-      const kindOf = id => id === 'owner' ? 'owner' : Object.hasOwn(kinds, id) ? kinds[id] : undefined;
-      const accepted = kind => typeof kind === 'string' && (!Array.isArray(policy.kinds) || policy.kinds.includes(kind));
-      if (!(gates && gates.some(entry => entry.any.every(id => accepted(kindOf(id)))))) reasons.push('gate_required');
-    }
-  }
-  if (grant.limits?.uses) online.uses = grant.limits.uses;
-  if (grant.require?.step_up) online.step_up = true;
-  if (gates) {
-    online.gates = gates;
-    online.gates_reuse_s = grant.require.gates_reuse_s ?? 0;
-    if (policy?.fail_open === false) online.fail_open = false;
-  }
-  if (grant.require?.online) online.required = true;
-  if (!reasons.length && Object.keys(online).length && !context.online) reasons.push('online_required');
-  return { ok: reasons.length === 0, reasons, online };
-}
-
-/**
- * Evaluate every grant. Allow when any grant passes (deny by default).
- * context: { now (seconds), action, resource, location: { network, device }, online,
- *   attestation: the credential's device.attestation, if any,
- *   confirmation: { iat, exp, by_timeout } of a verified confirmation, if any,
- *   policy: the audience's catalog entry for the action ({ gates: { require, kinds, fail_open } }),
- *   gate_kinds: { gate id: kind } (online only),
- *   memberships: [{ provider, org, group?, role?, member }] for the account's linked identities (online only) }
- */
-export function evaluateGrants(grants, context) {
-  if (!Array.isArray(grants)) return { allow: false, grant_index: null, reasons: [['invalid_grants']], online_required: false };
-  const results = grants.map(g => evaluateGrant(g, context));
-  const index = results.findIndex(r => r.ok);
-  const onlineRequired = index < 0 && results.some(r => r.reasons.length === 1 && r.reasons[0] === 'online_required');
-  return {
-    allow: index >= 0, grant_index: index >= 0 ? index : null,
-    grant: index >= 0 ? grants[index] : null,
-    online: index >= 0 ? results[index].online : {},
-    caveats: index >= 0 ? grantCaveats(grants[index]) : {},
-    reasons: results.map(r => r.reasons), online_required: onlineRequired, results
-  };
-}
 
 /** Length of a usage period in seconds (total = Infinity). */
 export function periodSeconds(per) { return PERIOD_SECONDS[per] ?? Infinity; }
@@ -379,40 +102,62 @@ export function describeGateEntry(entry) {
   return entry.min_wait_s ? `${approval}, and never before ${describeSeconds(entry.min_wait_s)} have passed` : approval;
 }
 
+function describeWhen(when) {
+  const times = [...(when.windows ? [`${list(when.windows.map(w => `${describeDays(w.days)} ${w.from}–${w.to}`))} (${when.tz} time)`] : []), ...(when.lists || []).map(l => `the hours in list ${l.id}`)];
+  return [
+    ...(times.length ? [times.join(' or ')] : []),
+    ...(when.not_before !== undefined ? [`from ${iso(when.not_before)}`] : []),
+    ...(when.not_after !== undefined ? [`until ${iso(when.not_after)}`] : [])
+  ];
+}
+
+const SEEN_BY = { network: 'as seen from its network connection', device: 'as reported by the device', both: 'both as seen from its network and as reported by the device' };
+function describeWhere(where) {
+  const places = [...(where.countries || []), ...(where.regions || []), ...(where.areas || []).map(describeArea), ...(where.lists || []).map(l => `an area in list ${l.id}`)];
+  return [
+    ...(places.length ? [`only from ${list(places)} (${SEEN_BY[where.source] || ''})`] : []),
+    ...(where.networks ? [`only from network ${list(where.networks)}`] : [])
+  ];
+}
+
+function describeLimits({ uses, spend_usd_per_month: spend }) {
+  const parts = [];
+  if (uses) parts.push(`at most ${uses.count} time${uses.count === 1 ? '' : 's'} ${uses.per === 'total' ? 'in total' : `per ${uses.per}`}`);
+  if (spend !== undefined) parts.push(`spending at most $${spend.toFixed(2)} per month`);
+  return parts;
+}
+
+const ATTESTED = { strongbox: 'only with a key attested to be in a StrongBox secure element', hardware: 'only with a key attested to be in secure hardware' };
+function describeRequire(grant) {
+  const { attestation, app_ids: apps, verified_boot: boot, step_up: stepUp, gates, gates_reuse_s: reuse, confirmation } = grant.require;
+  return [
+    ...(Object.hasOwn(ATTESTED, attestation) ? [ATTESTED[attestation]] : []),
+    ...(Array.isArray(apps) ? [`only from the attested app${apps.length > 1 ? 's' : ''} ${apps.map(describeAppId).join(', ')}`] : []),
+    ...(boot ? ['only from a device attested to have verified boot and a locked bootloader'] : []),
+    ...(stepUp ? ['with the owner approving each use'] : []),
+    ...(Array.isArray(gates) ? grantGates(grant).map(describeGateEntry) : []),
+    ...(reuse ? [`one approval covering repeated uses for ${describeSeconds(reuse)}`] : []),
+    ...(confirmation ? ['only while the device holds a recent confirmation'] : [])
+  ];
+}
+
 /** Describe a grant in plain English. */
 export function describeGrant(grant) {
   if (!isObject(grant) || !Array.isArray(grant.actions)) return 'An invalid grant (it allows nothing).';
-  const parts = [`May ${list(grant.actions.map(a => `"${a}"`))}`];
   const resources = grant.resources || ['*'];
-  parts.push(resources.length === 1 && resources[0] === '*' ? 'on any resource' : `on ${list(resources.map(r => r.endsWith('*') ? `resources starting with "${r.slice(0, -1)}"` : `"${r}"`))}`);
-  const when = grant.when;
-  const times = [...(when?.windows ? [`${list(when.windows.map(w => `${describeDays(w.days)} ${w.from}–${w.to}`))} (${when.tz} time)`] : []), ...(when?.lists || []).map(l => `the hours in list ${l.id}`)];
-  if (times.length) parts.push(times.join(' or '));
-  if (when?.not_before !== undefined) parts.push(`from ${iso(when.not_before)}`);
-  if (when?.not_after !== undefined) parts.push(`until ${iso(when.not_after)}`);
-  const where = grant.where;
-  if (where) {
-    const places = [...(where.countries || []), ...(where.regions || []), ...(where.areas || []).map(describeArea), ...(where.lists || []).map(l => `an area in list ${l.id}`)];
-    const source = { network: 'as seen from its network connection', device: 'as reported by the device', both: 'both as seen from its network and as reported by the device' }[where.source] || '';
-    if (places.length) parts.push(`only from ${list(places)} (${source})`);
-    if (where.networks) parts.push(`only from network ${list(where.networks)}`);
-  }
-  if (isObject(grant.net)) parts.push(...describeNet(grant.net));
-  const uses = grant.limits?.uses;
-  if (uses) parts.push(uses.per === 'total' ? `at most ${uses.count} time${uses.count === 1 ? '' : 's'} in total` : `at most ${uses.count} time${uses.count === 1 ? '' : 's'} per ${uses.per}`);
-  if (grant.limits?.spend_usd_per_month !== undefined) parts.push(`spending at most $${grant.limits.spend_usd_per_month.toFixed(2)} per month`);
-  parts.push(...describeModelLimits(grant.limits));
-  if (grant.require?.attestation === 'strongbox') parts.push('only with a key attested to be in a StrongBox secure element');
-  else if (grant.require?.attestation === 'hardware') parts.push('only with a key attested to be in secure hardware');
-  if (Array.isArray(grant.require?.app_ids)) parts.push(`only from the attested app${grant.require.app_ids.length > 1 ? 's' : ''} ${grant.require.app_ids.map(describeAppId).join(', ')}`);
-  if (grant.require?.verified_boot) parts.push('only from a device attested to have verified boot and a locked bootloader');
-  if (grant.require?.step_up) parts.push('with the owner approving each use');
-  if (Array.isArray(grant.require?.gates)) for (const entry of grantGates(grant)) parts.push(describeGateEntry(entry));
-  if (grant.require?.gates_reuse_s) parts.push(`one approval covering repeated uses for ${describeSeconds(grant.require.gates_reuse_s)}`);
-  if (grant.require?.confirmation) parts.push('only while the device holds a recent confirmation');
-  parts.push(...describeOrgRequirements(grant.require));
-  parts.push(...describeWorkspaceRequirement(grant.require));
-  parts.push(...describeSubjectRequirement(grant.require));
-  if (grant.require?.online) parts.push('checked online with devicebasedauth.org every time');
+  const parts = [
+    `May ${list(grant.actions.map(a => `"${a}"`))}`,
+    resources.length === 1 && resources[0] === '*' ? 'on any resource' : `on ${list(resources.map(r => r.endsWith('*') ? `resources starting with "${r.slice(0, -1)}"` : `"${r}"`))}`,
+    ...(grant.when ? describeWhen(grant.when) : []),
+    ...(grant.where ? describeWhere(grant.where) : []),
+    ...(isObject(grant.net) ? describeNet(grant.net) : []),
+    ...(grant.limits ? describeLimits(grant.limits) : []),
+    ...describeModelLimits(grant.limits),
+    ...(grant.require ? describeRequire(grant) : []),
+    ...describeOrgRequirements(grant.require),
+    ...describeWorkspaceRequirement(grant.require),
+    ...describeSubjectRequirement(grant.require),
+    ...(grant.require?.online ? ['checked online with devicebasedauth.org every time'] : [])
+  ];
   return `${parts.join(', ')}.`;
 }

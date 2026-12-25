@@ -13,15 +13,18 @@ import { decodeJws, verifyJws } from './jose.js';
 export const ADDRESS_LIST_TYP = 'dba-addresses+jwt';
 export const ADDRESS_LIST_DEFAULTS = Object.freeze({ maxAge: 60, staleFor: 600, failureBackoff: 5, maxLists: 8, maxEntries: 10_000, maxBytes: 2 * 1024 * 1024, clockSkew: 60 });
 
-/** Every list the grants name in net.client.addresses.lists, once each: [{ id, uri }]. */
-export function grantAddressLists(grants) {
+/** The lists the grants name where `listsOf(grant)` looks, once each: [{ id, uri }]. */
+export function listsNamed(grants, listsOf) {
   const seen = new Map();
   for (const grant of Array.isArray(grants) ? grants : []) {
-    const lists = grant?.net?.client?.addresses?.lists;
+    const lists = listsOf(grant);
     if (Array.isArray(lists)) for (const l of lists) if (l && typeof l.id === 'string' && typeof l.uri === 'string' && !seen.has(l.id)) seen.set(l.id, { id: l.id, uri: l.uri });
   }
   return [...seen.values()];
 }
+
+/** Every list the grants name in net.client.addresses.lists, once each: [{ id, uri }]. */
+export const grantAddressLists = grants => listsNamed(grants, grant => grant?.net?.client?.addresses?.lists);
 
 /**
  * Check one fetched list document of a kind (`typ`): signature by an issuer key, `iss`, `sub` (the

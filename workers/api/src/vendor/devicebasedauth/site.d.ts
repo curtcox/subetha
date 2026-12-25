@@ -57,11 +57,11 @@ export function createSiteAuth(options: {
   /** Audience-owner API key (scope authorize) for verifyOnline(). */
   online?: { apiKey: string };
 }): SiteAuth;
-export interface OidcState { state: string; nonce: string; verifier: string }
+export interface OidcState { state: string; nonce: string; verifier: string; sub?: string; confirmed_since?: number }
 export function createOidcClient(options: {
   clientId: string; redirectUri: string; issuer?: string;
   fetch?: (input: string, init?: RequestInit) => Promise<Response>; now?: () => number;
 }): {
-  begin(options?: { scope?: string }): Promise<{ url: string; state: OidcState }>;
+  begin(options?: { scope?: string; account?: string; login_hint?: string; prompt?: string }): Promise<{ url: string; state: OidcState }>;
   finish(params: URLSearchParams | string, saved: OidcState): Promise<{ sub: string; acct?: string; [k: string]: unknown }>;
 };

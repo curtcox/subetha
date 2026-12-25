@@ -2,7 +2,8 @@
  * The grant vocabulary's versions and gate bounds (spec/credential.md `ver`, spec/evaluation.md
  * §3.6). Split from grants.js, which re-exports all of it.
  */
-const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+import { isObject } from './shapes.js';
+
 
 /** Vocabulary 1, or 2 when a grant uses `net`, a polygon area, a named area or hours list, or waits more than a day for a gate (spec/credential.md). */
 export const VOCABULARY_VERSION = 1;

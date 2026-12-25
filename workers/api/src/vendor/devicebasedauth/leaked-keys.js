@@ -2,8 +2,9 @@
 // GitHub's secret scanning reports and forwards each sibling's keys to that site in a bounded JWS
 // signed with DBA's issuer key. The site revokes a key it finds live and answers one label per key.
 // Keys come from trusted receiver config; this module makes no HTTP calls.
-import { decodeJws, verifyJws, signJws } from './jose.js';
+import { signJws } from './jose.js';
 import { VerificationError, CLOCK_SKEW } from './credential.js';
+import { openSignedNotice } from './signed-notice.js';
 
 export const LEAKED_KEYS_TYP = 'leaked-keys+jwt';
 export const LEAKED_KEYS_MAX_AGE = 600;
@@ -41,16 +42,7 @@ export async function signLeakedKeys(payload, signer) {
  * Returns { header, payload }; throws VerificationError otherwise.
  */
 export async function verifyLeakedKeys(jws, { jwks, issuer, audience, now = Math.floor(Date.now() / 1000) } = {}) {
-  let decoded;
-  try { decoded = decodeJws(jws, LEAKED_KEYS_MAX_LENGTH); } catch { fail('invalid_format', 'Leaked-key notice is not a bounded compact JWS'); }
-  const { header, payload } = decoded;
-  if (header.typ !== LEAKED_KEYS_TYP) fail('wrong_type', `Expected typ ${LEAKED_KEYS_TYP}`);
-  if (header.crit !== undefined || header.b64 !== undefined) fail('invalid_format', 'Unsupported JWS extension');
-  const keys = typeof header.kid === 'string' && header.kid.length > 0 && header.kid.length <= 128 && Array.isArray(jwks?.keys) ? jwks.keys.filter(key => key?.kid === header.kid) : [];
-  if (keys.length !== 1) fail('unknown_kid', 'Expected one trusted key for the notice kid');
-  let valid = false;
-  try { valid = await verifyJws(jws, keys[0], LEAKED_KEYS_MAX_LENGTH); } catch { /* Malformed trusted key fails closed. */ }
-  if (!valid) fail('invalid_signature', 'Leaked-key notice signature does not verify');
+  const { header, payload } = await openSignedNotice(jws, { typ: LEAKED_KEYS_TYP, maxLength: LEAKED_KEYS_MAX_LENGTH, jwks, label: 'Leaked-key notice' });
   if (typeof issuer !== 'string' || payload.iss !== issuer) fail('wrong_issuer', 'Leaked-key notice is not from the configured issuer');
   const problems = validateLeakedKeysPayload(payload);
   if (problems.length) fail('invalid_claims', problems.join('; '));

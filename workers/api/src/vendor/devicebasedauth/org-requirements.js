@@ -9,6 +9,8 @@
  * a current confirmation with `orgs: true`, which devicebasedauth.org signs only after checking
  * every organisation requirement of the credential.
  */
+import { isObject } from './shapes.js';
+
 
 const DIGITS = /^[1-9][0-9]{0,19}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -29,7 +31,6 @@ export const ORG_REQUIRE_KEYS = Object.freeze(Object.keys(ORG_REQUIREMENTS));
 // Confirmations get the same clock skew as credentials (spec/credential.md §9).
 const SKEW = 60;
 
-const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** Append validation errors for the organisation requirements of a `require` object. */
 export function validateOrgRequirements(require, path, errors) {

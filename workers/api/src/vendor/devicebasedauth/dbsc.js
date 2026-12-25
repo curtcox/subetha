@@ -65,6 +65,24 @@ export function dbscChallengeHeader({ challenge, sessionId }) {
   return `${sfString(challenge, 'challenge')};id=${sfString(sessionId, 'sessionId')}`;
 }
 
+const refuse = (code, message) => { throw Object.assign(new Error(message), { code }); };
+
+/** The key a proof must be signed by: the registered one on refresh, the header's own on registration. */
+function proofKey(header, registered) {
+  try { return publicKeyJwk(registered || header.jwk); } catch { return refuse('invalid_dbsc_key', 'Missing or invalid DBSC public JWK'); }
+}
+
+/** Check the proof's signature, type and audience, giving every failure a code. */
+async function checkProofJwt(jwt, { header, key, algs, now, expectedAud }) {
+  const jwks = { keys: [{ ...key, ...(header.kid ? { kid: header.kid } : {}), alg: header.alg, use: 'sig' }] };
+  try {
+    await verifyJwt(jwt, jwks, { algs, typ: DBSC_TYP, now, skew: SKEW_S, requireExp: false, ...(expectedAud !== undefined ? { audience: expectedAud } : {}) });
+  } catch (err) {
+    const code = err.code || (/^[a-z0-9_]+$/.test(err.message || '') ? err.message : 'invalid_dbsc_proof');
+    refuse(code, `DBSC proof verification failed (${err.code || err.message})`);
+  }
+}
+
 /**
  * Verify a browser's `Sec-Session-Response` DBSC proof JWT (`typ: "dbsc+jwt"`).
  * - On registration (`publicKey` omitted): reads `header.jwk`, verifies the self-signed proof,
@@ -75,40 +93,15 @@ export function dbscChallengeHeader({ challenge, sessionId }) {
 export async function verifyDbscProof(jwt, { expectedChallenge, expectedAud, publicKey, algs = DBSC_ALGS, now = Math.floor(Date.now() / 1000) } = {}) {
   if (typeof expectedChallenge !== 'string' || !expectedChallenge) throw new Error('expectedChallenge is required');
   let decoded;
-  try { decoded = decodeJws(jwt, 16_384); } catch { throw Object.assign(new Error('Invalid DBSC proof format'), { code: 'invalid_dbsc_proof' }); }
+  try { decoded = decodeJws(jwt, 16_384); } catch { refuse('invalid_dbsc_proof', 'Invalid DBSC proof format'); }
   const { header, payload } = decoded;
-  if (header.typ !== DBSC_TYP) throw Object.assign(new Error(`Expected typ ${DBSC_TYP}`), { code: 'invalid_dbsc_typ' });
-  if (!algs.includes(header.alg)) throw Object.assign(new Error(`Unsupported DBSC alg ${header.alg}`), { code: 'invalid_dbsc_alg' });
-
-  let keyJwk;
-  try {
-    keyJwk = publicKey ? publicKeyJwk(publicKey) : publicKeyJwk(header.jwk);
-  } catch {
-    throw Object.assign(new Error('Missing or invalid DBSC public JWK'), { code: 'invalid_dbsc_key' });
-  }
-  const jwks = { keys: [{ ...keyJwk, ...(header.kid ? { kid: header.kid } : {}), alg: header.alg, use: 'sig' }] };
-  try {
-    await verifyJwt(jwt, jwks, {
-      algs,
-      typ: DBSC_TYP,
-      now,
-      skew: SKEW_S,
-      requireExp: false,
-      ...(expectedAud !== undefined ? { audience: expectedAud } : {})
-    });
-  } catch (err) {
-    const code = err.code || (/^[a-z0-9_]+$/.test(err.message || '') ? err.message : 'invalid_dbsc_proof');
-    throw Object.assign(new Error(`DBSC proof verification failed (${err.code || err.message})`), { code });
-  }
-
-  if (payload.jti !== expectedChallenge) {
-    throw Object.assign(new Error('DBSC challenge mismatch'), { code: 'dbsc_challenge_mismatch' });
-  }
-  if (typeof payload.iat !== 'number' || Math.abs(payload.iat - now) > SKEW_S) {
-    throw Object.assign(new Error('DBSC proof iat outside allowed skew'), { code: 'dbsc_iat_out_of_range' });
-  }
-  const jkt = await dbscKeyThumbprint(keyJwk);
-  return { jwk: keyJwk, jkt, header, payload };
+  if (header.typ !== DBSC_TYP) refuse('invalid_dbsc_typ', `Expected typ ${DBSC_TYP}`);
+  if (!algs.includes(header.alg)) refuse('invalid_dbsc_alg', `Unsupported DBSC alg ${header.alg}`);
+  const jwk = proofKey(header, publicKey);
+  await checkProofJwt(jwt, { header, key: jwk, algs, now, expectedAud });
+  if (payload.jti !== expectedChallenge) refuse('dbsc_challenge_mismatch', 'DBSC challenge mismatch');
+  if (typeof payload.iat !== 'number' || Math.abs(payload.iat - now) > SKEW_S) refuse('dbsc_iat_out_of_range', 'DBSC proof iat outside allowed skew');
+  return { jwk, jkt: await dbscKeyThumbprint(jwk), header, payload };
 }
 
 /** Build the W3C DBSC Session Instructions JSON returned by registration and refresh endpoints. */

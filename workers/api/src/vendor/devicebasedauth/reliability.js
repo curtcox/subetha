@@ -78,7 +78,7 @@ export function parseSamples(text) {
 export const samplesText = samples => samples.map(s => `${JSON.stringify(s)}\n`).join('');
 
 /** The network an address is in, as a rule would name it: /24 for IPv4, /64 for IPv6 (null when unreadable). */
-function networkOf(address) {
+export function networkOf(address) {
   if (typeof address !== 'string' || !address) return null;
   if (!address.includes(':')) { const p = address.split('.'); return p.length === 4 ? `${p.slice(0, 3).join('.')}.0/24` : null; }
   const [head, tail = ''] = address.split('::');

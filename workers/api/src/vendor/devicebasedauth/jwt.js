@@ -48,6 +48,29 @@ async function keyFor(jwk, alg) {
   return byAlg.get(alg);
 }
 
+/** The keys a header may mean: of its algorithm, for signing, and its kid when it names one. */
+const keysFor = (jwks, { alg, kid }) => (jwks?.keys || []).filter(k => k && k.kty === ALGS[alg].kty && (kid === undefined || k.kid === kid) && (k.alg === undefined || k.alg === alg) && (k.use === undefined || k.use === 'sig'));
+
+/** Does any of the keys verify the signature? One that cannot be imported does not. */
+async function verifiesWithAny(keys, alg, signature, signingInput) {
+  for (const jwk of keys) {
+    let key;
+    try { key = await keyFor(jwk, alg); } catch { continue; }
+    if (await crypto.subtle.verify(ALGS[alg].sign, key, signature, encoder.encode(signingInput))) return true;
+  }
+  return false;
+}
+
+/** Why the token's times refuse it now, as verifyJwt's code, or null. */
+function timeProblem({ exp, nbf, iat }, { now, skew, maxLifetime, requireExp }) {
+  if (!Number.isFinite(exp)) { if (requireExp) return 'no_expiry'; }
+  else if (exp + skew < now) return 'expired';
+  if ([nbf, iat].some(t => Number.isFinite(t) && t - skew > now)) return 'not_yet_valid';
+  return maxLifetime !== undefined && exp - (Number.isFinite(iat) ? iat : now) > maxLifetime ? 'too_long' : null;
+}
+
+const listOf = value => Array.isArray(value) ? value : [value];
+
 /**
  * Verify a JWT against a JWKS and check its standard claims. Returns { header, payload } or throws
  * an Error whose message is a short code (`invalid_format`, `bad_alg`, `unknown_key`,
@@ -65,25 +88,12 @@ export async function verifyJwt(jwt, jwks, { issuer, audience, algs = JWT_ALGS, 
   const { header, payload, signature, signingInput } = decoded;
   if (!algs.includes(header.alg) || !ALGS[header.alg]) throw new Error('bad_alg');
   if (typ !== undefined && header.typ !== typ) throw new Error('bad_typ');
-  const candidates = (jwks?.keys || []).filter(k => k && k.kty === ALGS[header.alg].kty && (header.kid === undefined || k.kid === header.kid) && (k.alg === undefined || k.alg === header.alg) && (k.use === undefined || k.use === 'sig'));
-  if (!candidates.length) throw new Error('unknown_key');
-  let ok = false;
-  for (const jwk of candidates) {
-    let key;
-    try { key = await keyFor(jwk, header.alg); } catch { continue; }
-    if (await crypto.subtle.verify(ALGS[header.alg].sign, key, signature, encoder.encode(signingInput))) { ok = true; break; }
-  }
-  if (!ok) throw new Error('bad_signature');
+  const keys = keysFor(jwks, header);
+  if (!keys.length) throw new Error('unknown_key');
+  if (!await verifiesWithAny(keys, header.alg, signature, signingInput)) throw new Error('bad_signature');
   if (issuer !== undefined && payload.iss !== issuer) throw new Error('wrong_issuer');
-  if (audience !== undefined) {
-    const wanted = Array.isArray(audience) ? audience : [audience];
-    const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-    if (!aud.some(a => wanted.includes(a))) throw new Error('wrong_audience');
-  }
-  if (!Number.isFinite(payload.exp)) { if (requireExp) throw new Error('no_expiry'); }
-  else if (payload.exp + skew < now) throw new Error('expired');
-  if (Number.isFinite(payload.nbf) && payload.nbf - skew > now) throw new Error('not_yet_valid');
-  if (Number.isFinite(payload.iat) && payload.iat - skew > now) throw new Error('not_yet_valid');
-  if (maxLifetime !== undefined && payload.exp - (Number.isFinite(payload.iat) ? payload.iat : now) > maxLifetime) throw new Error('too_long');
+  if (audience !== undefined && !listOf(payload.aud).some(a => listOf(audience).includes(a))) throw new Error('wrong_audience');
+  const problem = timeProblem(payload, { now, skew, maxLifetime, requireExp });
+  if (problem) throw new Error(problem);
   return { header, payload };
 }

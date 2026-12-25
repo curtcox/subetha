@@ -6,7 +6,8 @@
  */
 import { validateAreas, areaMatches } from './places.js';
 import { validTimeZone, validateWindows, localTime, inWindow } from './windows.js';
-import { createPublishedListResolver } from './address-lists.js';
+import { createPublishedListResolver, listsNamed } from './address-lists.js';
+import { isObject } from './shapes.js';
 
 export const AREA_LIST_ID = /^arl_[A-Za-z0-9]{8,64}$/;
 export const HOURS_LIST_ID = /^hrl_[A-Za-z0-9]{8,64}$/;
@@ -16,7 +17,6 @@ export const HOURS_LIST_TYP = 'dba-hours+jwt';
 export const NAMED_LIST_LIMITS = Object.freeze({ refs: 8, areas: 256, listCorners: 2048, windows: 64, uriLength: 512 });
 const LIST_URI = /^(?:https:\/\/[^\s/]+|http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?)\/\S*$/;
 const REF_KEYS = new Set(['id', 'uri']);
-const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** Validate `where.lists` (kind "area") or `when.lists` (kind "hours") at `path`. */
 export function validateListRefs(value, kind, path, errors) {
@@ -79,14 +79,7 @@ export function unavailableHoursLists(refs, context) {
 }
 
 /** Every list of a kind the grants name, once each: [{ id, uri }]. */
-export function grantNamedLists(grants, kind) {
-  const seen = new Map();
-  for (const grant of Array.isArray(grants) ? grants : []) {
-    const lists = kind === 'area' ? grant?.where?.lists : grant?.when?.lists;
-    if (Array.isArray(lists)) for (const l of lists) if (l && typeof l.id === 'string' && typeof l.uri === 'string' && !seen.has(l.id)) seen.set(l.id, { id: l.id, uri: l.uri });
-  }
-  return [...seen.values()];
-}
+export const grantNamedLists = (grants, kind) => listsNamed(grants, grant => kind === 'area' ? grant?.where?.lists : grant?.when?.lists);
 
 /** What a verifier keeps of a live area list, or null when its body is not valid. */
 const areaBody = p => areaListErrors(p).length ? null : { areas: p.areas, ver: p.ver };

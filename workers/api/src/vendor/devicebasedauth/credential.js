@@ -5,6 +5,9 @@
 import { decodeJws, verifyJws, jwkThumbprint, sha256b64u, signJws, publicJwk, b64u } from './jose.js';
 import { validateGrants, VOCABULARY_VERSIONS, grantsUseNet, grantsWaitLong, grantsUsePolygons, grantsUseNamedLists } from './grants.js';
 import { validateSubjectClaims } from './subjects.js';
+import { VerificationError, fail, verifyIssued } from './issued.js';
+
+export { VerificationError };
 
 export const CREDENTIAL_TYP = 'dba-device+jwt';
 export const ACCESS_TYP = 'dba-access+jwt';
@@ -17,19 +20,45 @@ export const DEFAULT_ISSUER = 'https://devicebasedauth.org';
 export const CLOCK_SKEW = 60;
 export const PROOF_MAX_AGE = 60;
 
-/** A verification failure with a stable machine-readable code. */
-export class VerificationError extends Error {
-  constructor(code, message = code) { super(message); this.code = code; }
-}
 /** Largest status-list index a credential may carry (spec/credential.md §7). */
 export const MAX_STATUS_INDEX = 2 ** 31 - 1;
-
-const fail = (code, message) => { throw new VerificationError(code, message); };
 
 /** Decode a credential or access token for display. Does NOT verify anything. */
 export function inspectCredential(jws) {
   const { header, payload } = decodeJws(jws);
   return { header, payload };
+}
+
+/** What a grant may use only from vocabulary version 2 on, first match reported. */
+const NEEDS_VERSION_2 = [
+  [grantsUseNet, 'ver must be 2 when a grant uses net'],
+  [grantsWaitLong, 'ver must be 2 when a gate entry waits over a day'],
+  [grantsUsePolygons, 'ver must be 2 when an area is a polygon'],
+  [grantsUseNamedLists, 'ver must be 2 when a grant names an area or hours list']
+];
+
+function versionProblems({ ver, grants }) {
+  if (!VOCABULARY_VERSIONS.includes(ver)) return ['ver must be 1 or 2'];
+  const found = ver === 1 && NEEDS_VERSION_2.find(([uses]) => uses(grants));
+  return found ? [found[1]] : [];
+}
+
+function statusProblems(status) {
+  const ok = status && Number.isSafeInteger(status.idx) && status.idx >= 0 && status.idx <= MAX_STATUS_INDEX && typeof status.uri === 'string';
+  return ok ? [] : ['status.status_list must have idx (0 to 2^31-1) and uri'];
+}
+
+/** A non-empty string of at most `max` characters. */
+const isText = (value, max) => typeof value === 'string' && value !== '' && value.length <= max;
+
+/** What only connector tokens carry (spec/credential.md §6d). */
+function connectorProblems({ svc, client_id, aud, cnf }) {
+  const errors = [];
+  if (svc !== 'connector') errors.push('svc must be connector');
+  if (!isText(client_id, 512)) errors.push('client_id is missing or malformed');
+  if (Array.isArray(aud) && aud.length !== 1) errors.push('aud must name exactly one audience');
+  if (cnf !== undefined && !(cnf && typeof cnf === 'object' && !Array.isArray(cnf) && isText(cnf.ca, 256))) errors.push('cnf.ca must be a non-empty string (at most 256 characters)');
+  return errors;
 }
 
 /** Structural checks shared by issuers (before signing) and verifiers (after). */
@@ -40,30 +69,17 @@ export function validateCredentialPayload(payload, { typ = CREDENTIAL_TYP } = {}
   for (const k of ['iat', 'nbf', 'exp']) if (!Number.isSafeInteger(payload[k])) errors.push(`${k} must be a NumericDate`);
   if (!Array.isArray(payload.aud) || payload.aud.length === 0 || payload.aud.some(a => typeof a !== 'string')) errors.push('aud must be a list of audiences');
   if (payload.exp <= payload.nbf) errors.push('exp must be after nbf');
-  if (!VOCABULARY_VERSIONS.includes(payload.ver)) errors.push('ver must be 1 or 2');
-  else if (payload.ver === 1 && grantsUseNet(payload.grants)) errors.push('ver must be 2 when a grant uses net');
-  else if (payload.ver === 1 && grantsWaitLong(payload.grants)) errors.push('ver must be 2 when a gate entry waits over a day');
-  else if (payload.ver === 1 && grantsUsePolygons(payload.grants)) errors.push('ver must be 2 when an area is a polygon');
-  else if (payload.ver === 1 && grantsUseNamedLists(payload.grants)) errors.push('ver must be 2 when a grant names an area or hours list');
-  const status = payload.status?.status_list;
-  if (!status || !Number.isSafeInteger(status.idx) || status.idx < 0 || status.idx > MAX_STATUS_INDEX || typeof status.uri !== 'string') errors.push('status.status_list must have idx (0 to 2^31-1) and uri');
+  errors.push(...versionProblems(payload), ...statusProblems(payload.status?.status_list));
   if (typ === CREDENTIAL_TYP && typeof payload.cnf?.jkt !== 'string') errors.push('cnf.jkt is required');
-  if (typ === CONNECTOR_TYP) {
-    if (payload.svc !== 'connector') errors.push('svc must be connector');
-    if (typeof payload.client_id !== 'string' || !payload.client_id || payload.client_id.length > 512) errors.push('client_id is missing or malformed');
-    if (Array.isArray(payload.aud) && payload.aud.length !== 1) errors.push('aud must name exactly one audience');
-    if (payload.cnf !== undefined) {
-      const ca = payload.cnf?.ca;
-      if (!payload.cnf || typeof payload.cnf !== 'object' || Array.isArray(payload.cnf) || typeof ca !== 'string' || !ca || ca.length > 256) {
-        errors.push('cnf.ca must be a non-empty string (at most 256 characters)');
-      }
-    }
-  }
+  if (typ === CONNECTOR_TYP) errors.push(...connectorProblems(payload));
   const grantErrors = validateGrants(payload.grants);
   errors.push(...grantErrors);
   if (!grantErrors.length) validateSubjectClaims(payload, errors);
   return errors;
 }
+
+/** The typs each `typ` option takes; 'any' never includes connector tokens: a site takes those only when it asks for them. */
+const TYPS_TAKEN = { device: [CREDENTIAL_TYP], access: [ACCESS_TYP], connector: [CONNECTOR_TYP], any: [CREDENTIAL_TYP, ACCESS_TYP] };
 
 /**
  * Verify a credential or access token signature and claims.
@@ -71,22 +87,22 @@ export function validateCredentialPayload(payload, { typ = CREDENTIAL_TYP } = {}
  * Revocation is checked separately (status lists, or online).
  */
 export async function verifyCredential(jws, { jwks, issuer = DEFAULT_ISSUER, audience, now = Math.floor(Date.now() / 1000), typ = 'device' } = {}) {
-  let decoded;
-  try { decoded = decodeJws(jws); } catch { fail('invalid_format', 'Not a compact JWS'); }
-  const { header, payload } = decoded;
-  // 'any' never includes connector tokens: a site takes those only when it asks for them.
-  const allowed = typ === 'any' ? [CREDENTIAL_TYP, ACCESS_TYP] : [typ === 'access' ? ACCESS_TYP : typ === 'connector' ? CONNECTOR_TYP : CREDENTIAL_TYP];
-  if (!allowed.includes(header.typ)) fail('wrong_type', `Expected typ ${allowed.join(' or ')}`);
-  const jwk = jwks?.keys?.find(k => k.kid === header.kid);
-  if (!jwk) fail('unknown_kid', `Unknown signing key ${header.kid}`);
-  if (!await verifyJws(jws, jwk)) fail('invalid_signature', 'Signature does not verify');
-  if (payload.iss !== issuer) fail('wrong_issuer', `Issuer is not ${issuer}`);
+  const { header, payload } = await verifyIssued(jws, { jwks, issuer, typs: TYPS_TAKEN[typ] ?? TYPS_TAKEN.device });
   const problems = validateCredentialPayload(payload, { typ: header.typ });
   if (problems.length) fail('invalid_claims', problems.join('; '));
   if (audience !== undefined && !payload.aud.includes(audience)) fail('wrong_audience', `Not valid for ${audience}`);
   if (now + CLOCK_SKEW < payload.nbf) fail('not_yet_valid', 'Credential is not valid yet');
   if (now - CLOCK_SKEW >= payload.exp) fail('expired', 'Credential has expired');
   return { header, payload };
+}
+
+function confirmationProblems({ cid, sub, cnf, iat, exp, by_timeout, aud }) {
+  const problems = [];
+  if (typeof cid !== 'string' || typeof sub !== 'string' || typeof cnf?.jkt !== 'string') problems.push('cid, sub and cnf.jkt are required');
+  if (!Number.isSafeInteger(iat) || !Number.isSafeInteger(exp) || exp <= iat) problems.push('iat and exp must be NumericDates with exp after iat');
+  if (typeof by_timeout !== 'boolean') problems.push('by_timeout must be true or false');
+  if (!Array.isArray(aud) || aud.some(a => typeof a !== 'string')) problems.push('aud must be a list of audiences');
+  return problems;
 }
 
 /**
@@ -97,19 +113,8 @@ export async function verifyCredential(jws, { jwks, issuer = DEFAULT_ISSUER, aud
  * Returns { header, payload }.
  */
 export async function verifyConfirmation(jws, { jwks, issuer = DEFAULT_ISSUER, credential, audience } = {}) {
-  let decoded;
-  try { decoded = decodeJws(jws); } catch { fail('invalid_format', 'Confirmation is not a compact JWS'); }
-  const { header, payload } = decoded;
-  if (header.typ !== CONFIRMATION_TYP) fail('wrong_type', `Expected typ ${CONFIRMATION_TYP}`);
-  const jwk = jwks?.keys?.find(k => k.kid === header.kid);
-  if (!jwk) fail('unknown_kid', `Unknown signing key ${header.kid}`);
-  if (!await verifyJws(jws, jwk)) fail('invalid_signature', 'Confirmation signature does not verify');
-  if (payload.iss !== issuer) fail('wrong_issuer', `Issuer is not ${issuer}`);
-  const problems = [];
-  if (typeof payload.cid !== 'string' || typeof payload.sub !== 'string' || typeof payload.cnf?.jkt !== 'string') problems.push('cid, sub and cnf.jkt are required');
-  if (!Number.isSafeInteger(payload.iat) || !Number.isSafeInteger(payload.exp) || payload.exp <= payload.iat) problems.push('iat and exp must be NumericDates with exp after iat');
-  if (typeof payload.by_timeout !== 'boolean') problems.push('by_timeout must be true or false');
-  if (!Array.isArray(payload.aud) || payload.aud.some(a => typeof a !== 'string')) problems.push('aud must be a list of audiences');
+  const { header, payload } = await verifyIssued(jws, { jwks, issuer, typs: [CONFIRMATION_TYP], name: 'Confirmation' });
+  const problems = confirmationProblems(payload);
   if (problems.length) fail('invalid_claims', problems.join('; '));
   if (!credential || payload.cid !== credential.cid || payload.sub !== credential.sub) fail('wrong_credential', 'Confirmation is for another credential');
   if (payload.cnf.jkt !== credential.cnf?.jkt) fail('key_mismatch', 'Confirmation is for another device key');
@@ -145,14 +150,8 @@ export class ReplayCache {
   }
 }
 
-/**
- * Verify a DPoP proof for a request.
- * options: { method, url, credential (compact string; checks ath), jkt (expected thumbprint),
- *            now, nonce (the required value, or a check `value => ({ ok, rtt_ms? })` such as a
- *            stateless timed nonce, done/network_constraints.md §7.1.1), replay (ReplayCache or { check(key, now) → boolean | Promise<boolean> }) }
- * Returns the proof payload (including any device-reported loc, and rtt_ms from a nonce check).
- */
-export async function verifyProof(proof, { method, url, credential, jkt, now = Math.floor(Date.now() / 1000), nonce, replay }) {
+/** The proof's payload once its own key signed it, and that key's thumbprint (`jkt`, when expected). */
+async function signedProof(proof, jkt) {
   let decoded;
   try { decoded = decodeJws(proof); } catch { fail('invalid_proof', 'DPoP proof is not a compact JWS'); }
   const { header, payload } = decoded;
@@ -165,17 +164,40 @@ export async function verifyProof(proof, { method, url, credential, jkt, now = M
   let signed = false;
   try { signed = !!await verifyJws(proof, header.jwk); } catch { signed = false; }
   if (!signed) fail('invalid_proof', 'DPoP proof signature does not verify');
+  return { payload, thumbprint };
+}
+
+/** The proof must be for this request, recent, and for this credential. */
+async function checkProofClaims(payload, { method, url, credential, now }) {
   if (payload.htm !== method.toUpperCase()) fail('invalid_proof', 'DPoP proof htm does not match the request method');
   if (payload.htu !== htu(url)) fail('invalid_proof', 'DPoP proof htu does not match the request URL');
   if (!Number.isSafeInteger(payload.iat) || payload.iat > now + CLOCK_SKEW || payload.iat < now - PROOF_MAX_AGE - CLOCK_SKEW) fail('stale_proof', 'DPoP proof iat is outside the allowed window');
   if (typeof payload.jti !== 'string' || payload.jti.length < 8 || payload.jti.length > 128) fail('invalid_proof', 'DPoP proof jti is missing');
   if (credential !== undefined && payload.ath !== await sha256b64u(credential)) fail('invalid_proof', 'DPoP proof ath does not match the credential');
-  let measured;
-  if (typeof nonce === 'function') {
-    const answer = await nonce(payload.nonce);
-    if (!answer?.ok) fail('use_dpop_nonce', 'DPoP nonce required');
-    if (Number.isFinite(answer.rtt_ms)) measured = answer.rtt_ms;
-  } else if (nonce !== undefined && payload.nonce !== nonce) fail('use_dpop_nonce', 'DPoP nonce required');
+}
+
+/** Check the nonce as `nonce` asks; returns the round trip its check measured, if any. */
+async function checkNonce(sent, nonce) {
+  if (typeof nonce !== 'function') {
+    if (nonce !== undefined && sent !== nonce) fail('use_dpop_nonce', 'DPoP nonce required');
+    return undefined;
+  }
+  const answer = await nonce(sent);
+  if (!answer?.ok) fail('use_dpop_nonce', 'DPoP nonce required');
+  return Number.isFinite(answer.rtt_ms) ? answer.rtt_ms : undefined;
+}
+
+/**
+ * Verify a DPoP proof for a request.
+ * options: { method, url, credential (compact string; checks ath), jkt (expected thumbprint),
+ *            now, nonce (the required value, or a check `value => ({ ok, rtt_ms? })` such as a
+ *            stateless timed nonce, done/network_constraints.md §7.1.1), replay (ReplayCache or { check(key, now) → boolean | Promise<boolean> }) }
+ * Returns the proof payload (including any device-reported loc, and rtt_ms from a nonce check).
+ */
+export async function verifyProof(proof, { method, url, credential, jkt, now = Math.floor(Date.now() / 1000), nonce, replay }) {
+  const { payload, thumbprint } = await signedProof(proof, jkt);
+  await checkProofClaims(payload, { method, url, credential, now });
+  const measured = await checkNonce(payload.nonce, nonce);
   // check may be async (a shared cache such as durableReplayCache).
   if (replay && !(await replay.check(`${thumbprint}:${payload.jti}`, now))) fail('replayed_proof', 'DPoP proof was already used');
   // rtt_ms is only ever the verifier's own measurement, never a claim the device put in its proof.

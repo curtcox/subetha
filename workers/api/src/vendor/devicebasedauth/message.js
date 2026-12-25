@@ -27,18 +27,24 @@ export function isAddressee(to) {
   return to.startsWith('device:') ? DEVICE_KEY_ID.test(to.slice(7)) : to.startsWith('role:') ? roleIdOf(to) !== null : AUDIENCE.test(to);
 }
 
+/** One action or address: 1 to 300 characters, without wildcards. */
+const isExact = value => typeof value === 'string' && value !== '' && value.length <= 300 && !value.includes('*');
+const isDigest = value => typeof value === 'string' && SHA256.test(value);
+
+/** What a message's claims must be, in the order they are reported. */
+const CLAIM_RULES = [
+  [p => isExact(p.act), 'act must be one action, without wildcards'],
+  [p => p.res === undefined || (typeof p.res === 'string' && p.res.length <= 1024), 'res must be a string of at most 1024 characters'],
+  [p => p.via === undefined || isExact(p.via), 'via must be one address of 1 to 300 characters, without wildcards'],
+  [p => isAddressee(p.to), 'to must be an audience, device:<dk_…> or role:<role_…>'],
+  [p => Number.isSafeInteger(p.iat) && Number.isSafeInteger(p.exp), 'iat and exp must be NumericDates'],
+  [p => p.exp > p.iat && p.exp - p.iat <= MESSAGE_MAX_LIFE, `exp must be 1 to ${MESSAGE_MAX_LIFE} seconds after iat`],
+  [p => typeof p.jti === 'string' && p.jti.length >= 8 && p.jti.length <= 128, 'jti must have 8 to 128 characters'],
+  [p => p.body_sha256 === undefined || (p.body === undefined && isDigest(p.body_sha256)), 'body_sha256 must be a base64url SHA-256, without body beside it']
+];
+
 /** Why a message's claims are malformed, or null. */
-function claimsProblem(p) {
-  if (typeof p.act !== 'string' || !p.act || p.act.length > 300 || p.act.includes('*')) return 'act must be one action, without wildcards';
-  if (p.res !== undefined && (typeof p.res !== 'string' || p.res.length > 1024)) return 'res must be a string of at most 1024 characters';
-  if (p.via !== undefined && (typeof p.via !== 'string' || !p.via || p.via.length > 300 || p.via.includes('*'))) return 'via must be one address of 1 to 300 characters, without wildcards';
-  if (!isAddressee(p.to)) return 'to must be an audience, device:<dk_…> or role:<role_…>';
-  if (!Number.isSafeInteger(p.iat) || !Number.isSafeInteger(p.exp)) return 'iat and exp must be NumericDates';
-  if (p.exp <= p.iat || p.exp - p.iat > MESSAGE_MAX_LIFE) return `exp must be 1 to ${MESSAGE_MAX_LIFE} seconds after iat`;
-  if (typeof p.jti !== 'string' || p.jti.length < 8 || p.jti.length > 128) return 'jti must have 8 to 128 characters';
-  if (p.body_sha256 !== undefined && (p.body !== undefined || typeof p.body_sha256 !== 'string' || !SHA256.test(p.body_sha256))) return 'body_sha256 must be a base64url SHA-256, without body beside it';
-  return null;
-}
+const claimsProblem = p => CLAIM_RULES.find(([holds]) => !holds(p))?.[1] ?? null;
 
 /**
  * Sign a message with the device key of a credential.

@@ -2,7 +2,8 @@
  * `where.areas`: circles and polygons (spec/evaluation.md §3.4). Split from grants.js, which
  * re-exports distanceMeters and uses the rest.
  */
-const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+import { checkKeys, isObject } from './shapes.js';
+
 const R = 6371008.8;
 const rad = d => (d * Math.PI) / 180;
 
@@ -25,12 +26,6 @@ export const isPolygon = area => isObject(area) && area.polygon !== undefined;
 /** A longitude moved by whole turns into [ref − 180, ref + 180), so polygons may cross the antimeridian. */
 const unwrap = (lon, ref) => lon - 360 * Math.floor((lon - ref + 180) / 360);
 
-function unknownKeys(value, allowed, path, errors) {
-  if (!isObject(value)) { errors.push(`${path} must be an object`); return false; }
-  for (const key of Object.keys(value)) if (!allowed.has(key)) errors.push(`${path}.${key} is not a known constraint`);
-  return true;
-}
-
 function checkLatLon(p, path, errors) {
   if (!(Number.isFinite(p.lat) && p.lat >= -90 && p.lat <= 90)) errors.push(`${path}.lat must be between -90 and 90`);
   if (!(Number.isFinite(p.lon) && p.lon >= -180 && p.lon <= 180)) errors.push(`${path}.lon must be between -180 and 180`);
@@ -42,19 +37,19 @@ export function validateAreas(areas, path, errors, maxCorners = AREA_LIMITS.gran
   areas.forEach((a, i) => {
     const ap = `${path}[${i}]`;
     if (!isPolygon(a)) {
-      if (!unknownKeys(a, CIRCLE_KEYS, ap, errors)) return;
+      if (!checkKeys(a, CIRCLE_KEYS, ap, errors)) return;
       checkLatLon(a, ap, errors);
       if (!(Number.isFinite(a.radius_m) && a.radius_m >= 10 && a.radius_m <= 20037508)) errors.push(`${ap}.radius_m must be between 10 and 20,037,508`);
       return;
     }
-    if (!unknownKeys(a, POLYGON_KEYS, ap, errors)) return;
+    if (!checkKeys(a, POLYGON_KEYS, ap, errors)) return;
     const poly = a.polygon;
     if (!Array.isArray(poly) || poly.length < 3 || poly.length > AREA_LIMITS.corners) { errors.push(`${ap}.polygon must be a list of 3–${AREA_LIMITS.corners} corners`); return; }
     corners += poly.length;
     let valid = true;
     poly.forEach((p, j) => {
       const before = errors.length;
-      if (unknownKeys(p, CORNER_KEYS, `${ap}.polygon[${j}]`, errors)) checkLatLon(p, `${ap}.polygon[${j}]`, errors);
+      if (checkKeys(p, CORNER_KEYS, `${ap}.polygon[${j}]`, errors)) checkLatLon(p, `${ap}.polygon[${j}]`, errors);
       if (errors.length !== before) valid = false;
     });
     if (!valid) return;

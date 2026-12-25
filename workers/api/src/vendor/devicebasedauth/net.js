@@ -8,6 +8,7 @@
  * evaluated by verifiers: it binds the device's own SDK or CLI.
  */
 import { parseCidr, ipInCidr, sameIp } from './ip.js';
+import { isObject } from './shapes.js';
 
 export const NET_KEYS = new Set(['client', 'server']);
 const DIRECTION_KEYS = new Set(['addresses', 'route', 'latency']);
@@ -26,7 +27,6 @@ const GATE_ID = /^gate_[A-Za-z0-9]{8,64}$/;
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const ROUTE_ERROR = /^[a-z0-9_]{1,64}$/;
 
-const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isInt = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
 
 /** A lower-case DNS host name with at least two labels and a non-numeric last label. */
@@ -61,29 +61,34 @@ function checkList(value, path, errors, max, test, message) {
   value.forEach((v, i) => { if (!test(v)) errors.push(`${path}[${i}] ${message}`); });
 }
 
+const isListRef = l => isObject(l) && typeof l.id === 'string' && ADDRESS_LIST_ID.test(l.id) && typeof l.uri === 'string' && l.uri.length <= NET_LIMITS.uriLength && LIST_URI.test(l.uri);
+
+function validateLists(lists, path, errors) {
+  checkList(lists, path, errors, NET_LIMITS.lists, isListRef, 'must be { id: "adl_…", uri: "https://…" }');
+  if (Array.isArray(lists) && new Set(lists.map(l => l?.id)).size !== lists.length) errors.push(`${path} names a list twice`);
+}
+
+function validateDns(dns, path, errors) {
+  if (!isObject(dns)) { errors.push(`${path} must be an object`); return; }
+  checkList(dns.names, `${path}.names`, errors, NET_LIMITS.names, validHostName, 'must be a lower-case host name like "vpn.example.com"');
+  if (dns.dnssec !== undefined && typeof dns.dnssec !== 'boolean') errors.push(`${path}.dnssec must be true or false`);
+}
+
+function validateWebhook(webhook, side, path, errors) {
+  if (side === 'server') errors.push(`${path} is only for net.client (devicebasedauth.org asks the webhook during online authorization)`);
+  else if (typeof webhook !== 'string' || !GATE_ID.test(webhook)) errors.push(`${path} must be a webhook gate id like "gate_…"`);
+}
+
 function validateAddresses(a, side, hasRoute, path, errors) {
   if (!isObject(a)) { errors.push(`${path} must be an object`); return; }
   if (a.of !== undefined && a.of !== 'peer' && a.of !== 'origin') errors.push(`${path}.of must be "peer" or "origin"`);
   if (a.of === 'origin' && side === 'server') errors.push(`${path}.of "origin" is only for net.client (a device sees the server's address directly)`);
   if (a.of === 'origin' && !hasRoute) errors.push(`${path}.of "origin" needs a route: the first relay records the device's address`);
   if (a.cidrs !== undefined) checkList(a.cidrs, `${path}.cidrs`, errors, NET_LIMITS.cidrs, c => !!parseCidr(c), 'must be a CIDR range like "203.0.113.0/24"');
-  if (a.lists !== undefined) {
-    checkList(a.lists, `${path}.lists`, errors, NET_LIMITS.lists, l => isObject(l) && typeof l.id === 'string' && ADDRESS_LIST_ID.test(l.id)
-      && typeof l.uri === 'string' && l.uri.length <= NET_LIMITS.uriLength && LIST_URI.test(l.uri), 'must be { id: "adl_…", uri: "https://…" }');
-    if (Array.isArray(a.lists) && new Set(a.lists.map(l => l?.id)).size !== a.lists.length) errors.push(`${path}.lists names a list twice`);
-  }
-  if (a.dns !== undefined) {
-    if (!isObject(a.dns)) errors.push(`${path}.dns must be an object`);
-    else {
-      checkList(a.dns.names, `${path}.dns.names`, errors, NET_LIMITS.names, validHostName, 'must be a lower-case host name like "vpn.example.com"');
-      if (a.dns.dnssec !== undefined && typeof a.dns.dnssec !== 'boolean') errors.push(`${path}.dns.dnssec must be true or false`);
-    }
-  }
-  if (a.webhook !== undefined) {
-    if (side === 'server') errors.push(`${path}.webhook is only for net.client (devicebasedauth.org asks the webhook during online authorization)`);
-    else if (typeof a.webhook !== 'string' || !GATE_ID.test(a.webhook)) errors.push(`${path}.webhook must be a webhook gate id like "gate_…"`);
-  }
-  if (a.cidrs === undefined && a.lists === undefined && a.dns === undefined && a.webhook === undefined) errors.push(`${path} needs at least one of cidrs, lists, dns or webhook`);
+  if (a.lists !== undefined) validateLists(a.lists, `${path}.lists`, errors);
+  if (a.dns !== undefined) validateDns(a.dns, `${path}.dns`, errors);
+  if (a.webhook !== undefined) validateWebhook(a.webhook, side, `${path}.webhook`, errors);
+  if ([a.cidrs, a.lists, a.dns, a.webhook].every(source => source === undefined)) errors.push(`${path} needs at least one of cidrs, lists, dns or webhook`);
 }
 
 function validateRoute(r, path, errors) {
@@ -120,6 +125,23 @@ export function validateNet(net, path = 'grant.net') {
   return errors;
 }
 
+/** Check the relays a request came through against the rule `r`. */
+function checkRoute(r, route, routeError, reasons) {
+  // Any route error at all denies (null means none): a verifier that reports one in the wrong
+  // type has still not accepted the hops.
+  if (routeError !== undefined && routeError !== null) { reasons.push(`route_invalid:${typeof routeError === 'string' && ROUTE_ERROR.test(routeError) ? routeError : 'malformed'}`); return; }
+  if (!route) { reasons.push('route_required'); return; }
+  const hops = route.relays.length;
+  if (hops < (r.min_hops ?? 1) || hops > (r.max_hops ?? NET_LIMITS.maxHops)) reasons.push('route_invalid:hop_count');
+  if (r.require_attested && !(Array.isArray(route.attested) && route.attested.length === hops && route.attested.every(a => a === true))) reasons.push('route_invalid:relay_not_attested');
+  if (!route.relays.every(id => r.relays.includes(id))) reasons.push('route_relay_not_allowed');
+}
+
+function checkLatency(l, rtt, reasons) {
+  if (typeof rtt !== 'number' || !Number.isFinite(rtt) || rtt < 0) reasons.push('rtt_required');
+  else if (rtt > l.max_rtt_ms) reasons.push('rtt_exceeded');
+}
+
 /**
  * Check `net.client` of a valid grant, pushing reasons in the order of spec/evaluation.md §3.10.
  * Sets `online.address_webhook` when only the webhook could still allow the address.
@@ -129,50 +151,42 @@ export function checkNetClient(client, context, reasons, online) {
   const network = isObject(context.location?.network) ? context.location.network : {};
   const route = isObject(context.route) && Array.isArray(context.route.relays) ? context.route : null;
   if (client.addresses) checkAddresses(client.addresses, client.addresses.of === 'origin' ? route?.origin : network.ip, context, reasons, online);
-  if (client.route) {
-    const r = client.route;
-    // Any route error at all denies (null means none): a verifier that reports one in the wrong
-    // type has still not accepted the hops.
-    if (context.route_error !== undefined && context.route_error !== null) reasons.push(`route_invalid:${typeof context.route_error === 'string' && ROUTE_ERROR.test(context.route_error) ? context.route_error : 'malformed'}`);
-    else if (!route) reasons.push('route_required');
-    else {
-      const hops = route.relays.length;
-      if (hops < (r.min_hops ?? 1) || hops > (r.max_hops ?? NET_LIMITS.maxHops)) reasons.push('route_invalid:hop_count');
-      if (r.require_attested && !(Array.isArray(route.attested) && route.attested.length === hops && route.attested.every(a => a === true))) reasons.push('route_invalid:relay_not_attested');
-      if (!route.relays.every(id => r.relays.includes(id))) reasons.push('route_relay_not_allowed');
-    }
-  }
-  if (client.latency) {
-    const rtt = network.rtt_ms;
-    if (typeof rtt !== 'number' || !Number.isFinite(rtt) || rtt < 0) reasons.push('rtt_required');
-    else if (rtt > client.latency.max_rtt_ms) reasons.push('rtt_exceeded');
-  }
+  if (client.route) checkRoute(client.route, route, context.route_error, reasons);
+  if (client.latency) checkLatency(client.latency, network.rtt_ms, reasons);
+}
+
+/** What the verifier resolved for `name` (a list's CIDRs, a name's addresses), or null: only its own, well-formed entry counts. */
+const resolved = (found, name, member) => isObject(found) && Object.hasOwn(found, name) && isObject(found[name]) && Array.isArray(found[name][member]) ? found[name] : null;
+
+const webhookAllows = (answers, id) => isObject(answers) && Object.hasOwn(answers, id) && answers[id] === true;
+
+/** The lists and names of an address rule, with what the verifier resolved for each. */
+function addressSources(a, context) {
+  return {
+    lists: (a.lists || []).map(l => ({ id: l.id, found: resolved(context.address_lists, l.id, 'cidrs') })),
+    names: (a.dns?.names || []).map(name => { const found = resolved(context.dns, name, 'addrs'); return { name, found, valid: Boolean(found) && (a.dns.dnssec !== true || found.dnssec === true) }; })
+  };
+}
+
+/** What could not be resolved, and so could not allow the address. */
+function unresolvedReasons({ lists, names }) {
+  return [
+    ...lists.filter(l => !l.found).map(l => `address_list_unavailable:${l.id}`),
+    ...names.filter(n => !n.valid).map(n => (n.found ? `dns_unvalidated:${n.name}` : `dns_unresolved:${n.name}`))
+  ];
 }
 
 function checkAddresses(a, address, context, reasons, online) {
   if (typeof address !== 'string' || address === '') { reasons.push('address_unavailable'); return; }
-  const lists = isObject(context.address_lists) ? context.address_lists : {};
-  const dns = isObject(context.dns) ? context.dns : {};
-  const listOf = id => Object.hasOwn(lists, id) && isObject(lists[id]) && Array.isArray(lists[id].cidrs) ? lists[id] : null;
-  const answerOf = name => Object.hasOwn(dns, name) && isObject(dns[name]) && Array.isArray(dns[name].addrs) ? dns[name] : null;
-  const dnsOk = answer => answer && (a.dns.dnssec !== true || answer.dnssec === true);
+  const sources = addressSources(a, context);
   const allowed = (a.cidrs || []).some(c => ipInCidr(address, c))
-    || (a.lists || []).some(l => listOf(l.id)?.cidrs.some(c => ipInCidr(address, c)))
-    || (a.dns?.names || []).some(n => { const answer = answerOf(n); return dnsOk(answer) && answer.addrs.some(x => sameIp(address, x)); });
+    || sources.lists.some(l => l.found?.cidrs.some(c => ipInCidr(address, c)))
+    || sources.names.some(n => n.valid && n.found.addrs.some(x => sameIp(address, x)));
   if (allowed) return;
-  if (a.webhook) {
-    // Only devicebasedauth.org can ask the webhook, so offline the grant becomes online-only.
-    if (!context.online) { online.address_webhook = a.webhook; return; }
-    const answers = isObject(context.address_webhook) ? context.address_webhook : {};
-    if (Object.hasOwn(answers, a.webhook) && answers[a.webhook] === true) return;
-  }
-  reasons.push('address_not_allowed');
-  for (const l of a.lists || []) if (!listOf(l.id)) reasons.push(`address_list_unavailable:${l.id}`);
-  for (const n of a.dns?.names || []) {
-    const answer = answerOf(n);
-    if (!answer) reasons.push(`dns_unresolved:${n}`);
-    else if (!dnsOk(answer)) reasons.push(`dns_unvalidated:${n}`);
-  }
+  // Only devicebasedauth.org can ask the webhook, so offline the grant becomes online-only.
+  if (a.webhook && !context.online) { online.address_webhook = a.webhook; return; }
+  if (a.webhook && webhookAllows(context.address_webhook, a.webhook)) return;
+  reasons.push('address_not_allowed', ...unresolvedReasons(sources));
 }
 
 function joinOr(items) {

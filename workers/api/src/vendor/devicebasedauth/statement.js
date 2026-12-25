@@ -34,6 +34,16 @@ export async function createStatement({ privateKey, publicJwk: jwk, credential, 
   return jws;
 }
 
+/** Check that the credential's device key signed the statement: its thumbprint first, then the signature. */
+async function checkDeviceKey(jws, jwk, credential) {
+  let thumbprint;
+  try { thumbprint = await jwkThumbprint(jwk); } catch { fail('invalid_statement', 'Statement header jwk is not a P-256 key'); }
+  if (!credential || typeof credential.cnf?.jkt !== 'string' || thumbprint !== credential.cnf.jkt) fail('key_mismatch', 'Statement was not signed by the credential key');
+  let signed = false;
+  try { signed = !!await verifyJws(jws, jwk, STATEMENT_MAX_LENGTH); } catch { signed = false; }
+  if (!signed) fail('invalid_signature', 'Statement signature does not verify');
+}
+
 /**
  * Verify a statement against an already-verified device credential payload (check the credential,
  * including revocation, first: createVerifier's verifyStatement does both).
@@ -45,12 +55,7 @@ export async function verifyStatement(jws, { credential, audience, maxAgeSeconds
   try { decoded = decodeJws(jws, STATEMENT_MAX_LENGTH); } catch { fail('invalid_format', 'Statement is not a compact JWS'); }
   const { header, payload } = decoded;
   if (header.typ !== STATEMENT_TYP || header.alg !== 'ES256') fail('wrong_type', `Expected typ ${STATEMENT_TYP} and alg ES256`);
-  let thumbprint;
-  try { thumbprint = await jwkThumbprint(header.jwk); } catch { fail('invalid_statement', 'Statement header jwk is not a P-256 key'); }
-  if (!credential || typeof credential.cnf?.jkt !== 'string' || thumbprint !== credential.cnf.jkt) fail('key_mismatch', 'Statement was not signed by the credential key');
-  let signed = false;
-  try { signed = !!await verifyJws(jws, header.jwk, STATEMENT_MAX_LENGTH); } catch { signed = false; }
-  if (!signed) fail('invalid_signature', 'Statement signature does not verify');
+  await checkDeviceKey(jws, header.jwk, credential);
   if (header.cid !== credential.cid) fail('wrong_credential', 'Statement names another credential');
   if (typeof payload.aud !== 'string' || !Number.isSafeInteger(payload.iat)) fail('invalid_statement', 'Statement needs aud (a string) and iat (a NumericDate)');
   if (!Array.isArray(credential.aud) || !credential.aud.includes(payload.aud) || (audience !== undefined && payload.aud !== audience)) fail('wrong_audience', `Statement is not for ${audience ?? 'this credential'}`);

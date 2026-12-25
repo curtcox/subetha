@@ -1,7 +1,7 @@
 # Vendored @devicebasedauth/verify
 
 An unmodified copy of `packages/verify/src/*.js` (tests left out) from
-[device-based-auth](https://github.com/curtcox/device-based-auth) at commit `f3421f9` (device messages, `message.js`, for publishes that authorize themselves; previously `5a63cad`, leaked-key notices, `leaked-keys.js`, for `POST /v1/dba/leaked-keys`; previously `e39fc8a`, model grant limits such as `limits.payers`), until the
+[device-based-auth](https://github.com/curtcox/device-based-auth) at commit `17982ee1` (sign-ins the person confirms, `prompt: 'login'` in `site.js`, for moving between accounts; previously `f3421f9`, device messages, `message.js`, for publishes that authorize themselves; before that `5a63cad`, leaked-key notices, `leaked-keys.js`, for `POST /v1/dba/leaked-keys`; previously `e39fc8a`, model grant limits such as `limits.payers`), until the
 package is published to npm (device-based-auth STATUS L14). It verifies devicebasedauth.org
 credentials, DPoP proofs and status lists offline, and runs the OpenID Connect client used to link
 accounts. `workers/api/src/dba.ts` and `workers/api/src/connector.ts` (MCP connector tokens) import it, and

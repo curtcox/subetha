@@ -2,10 +2,11 @@
  * Time windows (spec/evaluation.md §3.3): validation, local time in a zone, and the window test.
  * Split from grants.js (which re-exports it) so hours lists (named-lists.js) share it.
  */
+import { isObject } from './shapes.js';
+
 export const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$|^24:00$/;
 const WINDOW_KEYS = new Set(['days', 'from', 'to']);
-const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const minutes = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 
 /** True when the IANA zone is known to this runtime. */

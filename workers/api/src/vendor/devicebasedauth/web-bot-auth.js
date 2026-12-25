@@ -146,7 +146,99 @@ export async function signWebBotAuth({ method = 'GET', url, headers = {}, agent,
   return out;
 }
 
-const refuse = reason => ({ ok: false, reason });
+/** Stops verification with one of verifyWebBotAuth's reasons. */
+class Refusal extends Error {
+  constructor(reason) { super(reason); this.reason = reason; }
+}
+const must = (ok, reason) => { if (!ok) throw new Refusal(reason); };
+const parsed = read => { try { return read(); } catch { throw new Refusal('malformed'); } };
+
+/** Signature-Agent as sent: { item } (one string), { dict }, or {} when absent. */
+function readAgent(raw) {
+  if (raw == null) return {};
+  let item;
+  try { item = reader(raw).item().value; } catch { return { dict: parsed(() => reader(raw).dictionary()) }; }
+  must(item === undefined || typeof item === 'string', 'malformed');
+  return { item };
+}
+
+const FIELD_NAME = /^[a-z0-9!#$%&'*+\-.^_`|~]+$/;
+
+/** The covered components: a derived or field name, or { name: 'signature-agent', key }. */
+function readComponents(items) {
+  const components = items.map(({ value: name, params }) => {
+    must(typeof name === 'string' && (name.startsWith('@') ? COMPONENTS.has(name) : FIELD_NAME.test(name)), 'malformed');
+    const keys = Object.keys(params);
+    if (!keys.length) return name;
+    must(name === 'signature-agent' && keys.length === 1 && typeof params.key === 'string', 'malformed');
+    return { name, key: params.key };
+  });
+  must(new Set(components.map(serializeId)).size === components.length, 'malformed');
+  return components;
+}
+
+function checkParams({ alg, created, expires, keyid }, now) {
+  must(alg === undefined || alg === 'ed25519', 'unsupported_alg');
+  must(Number.isSafeInteger(created) && Number.isSafeInteger(expires) && typeof keyid === 'string', 'missing_param');
+  must(expires > created && expires - created <= WEB_BOT_AUTH_MAX_VALIDITY_S, 'validity_too_long');
+  must(!(now >= expires), 'expired');
+  must(!(created > now + WEB_BOT_AUTH_SKEW_S), 'not_yet_valid');
+}
+
+/**
+ * The Signature-Agent value the signature covers: the item, or the dictionary member named by the
+ * first covered "signature-agent";key=. Null when it covers none, undefined when none was sent.
+ */
+function coveredAgent({ item, dict }, components) {
+  if (item !== undefined) return components.includes('signature-agent') ? item : null;
+  if (!dict) return undefined;
+  const keyed = components.find(c => typeof c === 'object');
+  const member = keyed && dict.get(keyed.key);
+  return member && typeof member.value === 'string' ? member.value : null;
+}
+
+async function keyNamed(keys, keyid) {
+  for (const jwk of keys ?? []) {
+    try { if (await ed25519Thumbprint(jwk) === keyid) return jwk; } catch { /* not an Ed25519 key */ }
+  }
+  throw new Refusal('unknown_key');
+}
+
+async function signatureHolds(jwk, signature, base) {
+  try {
+    const key = await crypto.subtle.importKey('jwk', { kty: 'OKP', crv: 'Ed25519', x: jwk.x }, { name: 'Ed25519' }, false, ['verify']);
+    return await crypto.subtle.verify('Ed25519', key, Uint8Array.from(atob(signature.bytes), c => c.charCodeAt(0)), encoder.encode(base));
+  } catch { return false; }
+}
+
+/** The request's signature base; a component it lacks refuses it. */
+function requestBase({ method, url, headers }, components, params) {
+  try { return signatureBase({ method, url, headers }, components, params); } catch (error) { throw new Refusal(error.reason || 'malformed'); }
+}
+
+async function verifiedAgent(request, { directories, now, agents }) {
+  const { headers } = request;
+  const input = header(headers, 'signature-input');
+  const sigs = header(headers, 'signature');
+  must(input && sigs, 'missing_headers');
+  const inputs = parsed(() => reader(input).dictionary());
+  const signatures = parsed(() => reader(sigs).dictionary());
+  const sentAgent = readAgent(header(headers, 'signature-agent'));
+  const label = [...inputs.keys()].find(k => inputs.get(k).params.tag === WEB_BOT_AUTH_TAG);
+  must(label, 'not_web_bot_auth');
+  const { value: items, params } = inputs.get(label);
+  const signature = signatures.get(label)?.value;
+  must(Array.isArray(items) && signature?.bytes, 'malformed');
+  const components = readComponents(items);
+  checkParams(params, now);
+  const agent = coveredAgent(sentAgent, components);
+  must(components.includes('@authority') && agent !== null, 'missing_component');
+  must(agent !== undefined && Object.hasOwn(agents, agent), 'unknown_agent');
+  const jwk = await keyNamed(directories[agent]?.keys, params.keyid);
+  must(await signatureHolds(jwk, signature, requestBase(request, components, params)), 'bad_signature');
+  const { created, expires, keyid, nonce } = params;
+  return { ok: true, agent, name: agents[agent].name, vendor: agents[agent].vendor, keyid, label, created, expires, nonce: typeof nonce === 'string' ? nonce : null };
+}
 
 /**
  * Verify a request's Web Bot Auth signature. `request` is a Request or { method, url, headers };
@@ -157,63 +249,8 @@ const refuse = reason => ({ ok: false, reason });
  * missing_component, unknown_agent, unknown_key, bad_signature.
  */
 export async function verifyWebBotAuth(request, { directories = {}, now = Math.floor(Date.now() / 1000), agents = KNOWN_AGENTS } = {}) {
-  const headers = request.headers;
-  const input = header(headers, 'signature-input');
-  const sigs = header(headers, 'signature');
-  if (!input || !sigs) return refuse('missing_headers');
-  let inputs, signatures, agentItem, agentDict;
-  const rawAgent = header(headers, 'signature-agent');
-  try {
-    inputs = reader(input).dictionary();
-    signatures = reader(sigs).dictionary();
-  } catch { return refuse('malformed'); }
-  if (rawAgent != null) {
-    try { agentItem = reader(rawAgent).item().value; } catch {
-      try { agentDict = reader(rawAgent).dictionary(); } catch { return refuse('malformed'); }
-    }
-    if (agentItem !== undefined && typeof agentItem !== 'string') return refuse('malformed');
+  try { return await verifiedAgent(request, { directories, now, agents }); } catch (error) {
+    if (error instanceof Refusal) return { ok: false, reason: error.reason };
+    throw error;
   }
-  const label = [...inputs.keys()].find(k => inputs.get(k).params.tag === WEB_BOT_AUTH_TAG);
-  if (!label) return refuse('not_web_bot_auth');
-  const { value: items, params } = inputs.get(label);
-  const signature = signatures.get(label)?.value;
-  if (!Array.isArray(items) || !signature?.bytes) return refuse('malformed');
-  const components = [];
-  for (const { value: name, params: p } of items) {
-    const keys = Object.keys(p);
-    if (typeof name !== 'string' || (name.startsWith('@') ? !COMPONENTS.has(name) : !/^[a-z0-9!#$%&'*+\-.^_`|~]+$/.test(name))) return refuse('malformed');
-    if (!keys.length) components.push(name);
-    else if (name === 'signature-agent' && keys.length === 1 && typeof p.key === 'string') components.push({ name, key: p.key });
-    else return refuse('malformed');
-  }
-  if (new Set(components.map(serializeId)).size !== components.length) return refuse('malformed');
-  if (params.alg !== undefined && params.alg !== 'ed25519') return refuse('unsupported_alg');
-  const { created, expires, keyid } = params;
-  if (!Number.isSafeInteger(created) || !Number.isSafeInteger(expires) || typeof keyid !== 'string') return refuse('missing_param');
-  if (expires <= created || expires - created > WEB_BOT_AUTH_MAX_VALIDITY_S) return refuse('validity_too_long');
-  if (now >= expires) return refuse('expired');
-  if (created > now + WEB_BOT_AUTH_SKEW_S) return refuse('not_yet_valid');
-  // The agent is the Signature-Agent value the signature covers: the item, or the dictionary
-  // member named by the first covered "signature-agent";key=.
-  const keyed = components.find(c => typeof c === 'object');
-  let agentHeader;
-  if (agentItem !== undefined) agentHeader = components.includes('signature-agent') ? agentItem : null;
-  else if (agentDict) { const member = keyed && agentDict.get(keyed.key); agentHeader = member && typeof member.value === 'string' ? member.value : null; }
-  if (!components.includes('@authority') || agentHeader === null) return refuse('missing_component');
-  if (agentHeader === undefined || !Object.hasOwn(agents, agentHeader)) return refuse('unknown_agent');
-  let jwk;
-  for (const k of directories[agentHeader]?.keys ?? []) {
-    try { if (await ed25519Thumbprint(k) === keyid) { jwk = k; break; } } catch { /* not an Ed25519 key */ }
-  }
-  if (!jwk) return refuse('unknown_key');
-  let base;
-  try { base = signatureBase({ method: request.method, url: request.url, headers }, components, params); } catch (error) { return refuse(error.reason || 'malformed'); }
-  let ok = false;
-  try {
-    const key = await crypto.subtle.importKey('jwk', { kty: 'OKP', crv: 'Ed25519', x: jwk.x }, { name: 'Ed25519' }, false, ['verify']);
-    ok = await crypto.subtle.verify('Ed25519', key, Uint8Array.from(atob(signature.bytes), c => c.charCodeAt(0)), encoder.encode(base));
-  } catch { ok = false; }
-  if (!ok) return refuse('bad_signature');
-  const nonce = typeof params.nonce === 'string' ? params.nonce : null;
-  return { ok: true, agent: agentHeader, name: agents[agentHeader].name, vendor: agents[agentHeader].vendor, keyid, label, created, expires, nonce };
 }
