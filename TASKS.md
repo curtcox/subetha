@@ -401,3 +401,18 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
 - [x] Keep pricing invariant and Worker SKU checks within the test timeout under workspace load ^pricing-test-timeouts who:claude needs:ts,tests done:2026-12-21
   During the Tasklines update, the 200-case pricing property test and the Worker SKU scan each exceeded Vitest's 5 s limit in separate full-workspace runs. Both passed when workspace concurrency was reduced. Preserve the property cases, margin assertions and full source scan while removing avoidable work.
   Preserved all 200 pricing cases and every SKU-tier margin check while building diagnostics only on failure. Reused each parsed Worker source file for the SKU and constant scans and added a fixture for invalid SKU detection. All 36 pricing tests passed at normal workspace concurrency. Typecheck and the full workspace suite passed with bounded concurrency.
+- [/] Clear the tech debt found on 2026-12-25: wrong registry names, copied gateway, test and script code, untyped scripts ^debt-1225 who:claude
+  - [/] Stop pointing people at other people's packages on PyPI, crates.io and pub.dev ^pypi-name who:claude needs:docs,tests
+    PyPI's subetha (0.2.0) and crates.io's subetha-core are strangers' packages; @subetha/* on npm and pub.dev's subetha don't exist. docs/samples/python/publish.py says pip install subetha, two gateways' errors name unregistered packages, and the site's build page links all five. Extend check-npm-names.mjs to pip, uv, pipx, cargo and pub, and to registry links.
+  - [ ] Choose the name our Python SDK is distributed under ^pypi-dist-name who:curt needs:decide after:pypi-name
+    The gateway wheels in our GitHub releases depend on subetha>=0.1, so pip installing one fetches the stranger's subetha from PyPI. subetha-sdk is free on PyPI (2026-12-25). Decide: rename (import stays subetha) and register it, or keep the name and have the wheels name our release's URL.
+  - [ ] Give the Python gateways one copy of their relay client, health server, stores and config parsing, and scan Python for clones ^py-gateway-shared who:claude needs:python,tests
+    relay_http.py, health.py (with verify_signature), store.py, RelayPort and parts of config.py and cli.py are copied between gateways/mqtt, meshtastic and reticulum: 20 clones of 70 tokens. check:clones covers no Python.
+  - [ ] Declare the chat API's response types once, in the SDK ^chat-wire-types who:claude needs:ts,tests
+    The Worker's ChatMessageView, SearchResultView, SearchPageView, SearchSkipReason, MechanismView, PolicyView and OptIn repeat ChatMessage, ChatSearchResult, ChatSearchPage, ChatSearchSkipReason, ChatMechanismView and ChatPolicy in sdk/js/src/chat/client.ts.
+  - [ ] Share the enrollment columns and public view of the four delegated devicebasedauth.org credential tables ^cred-view-once who:claude needs:ts,tests
+    endpoint_credentials, command_credentials, guarded_voice_credentials and topic_transforms each write out the same approval_url, credential and last_error view and row type. Also constantEq in sdk/js/src/chat/bridge-state.ts repeats timingSafeEqual.
+  - [ ] Share the helpers copied between tests, scripts and e2e specs, and scan them for clones ^clones-tests who:claude needs:ts,js,tests
+    19 clones of 80 tokens in workers/api/test, test-scale, e2e, docs/samples and scripts, none of them scanned: parseArgs in four scripts, chatAs in seven specs, call in twenty Worker tests.
+  - [ ] Type-check scripts/ and drop the @ts-expect-error on their imports ^typed-scripts who:claude needs:js,ts,tests
+    18 test imports of our own plain JS hide its types; the console is already checked by tsconfig.console.json.
