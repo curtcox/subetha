@@ -49,14 +49,42 @@ export async function currentPayer(ado: AccountDO): Promise<string | null> {
 /**
  * The account is about to link or unlink devicebasedauth.org (`before`), or just did. Before,
  * what the pool holds goes back to the paying identity; after, the cached payer is forgotten.
+ * Either way what was used is settled with that identity, so whoever spends from it next finds the
+ * right allowance. False when tally couldn't be told yet (the alarm goes on trying).
  */
-export async function payerChanged(ado: AccountDO, before = false): Promise<void> {
+export async function payerChanged(ado: AccountDO, before = false): Promise<boolean> {
   return money(ado, async () => {
-    if (before) await drain(ado);
+    const settled = before ? await settleUp(ado) : await settleWith(ado, await lastPayer(ado));
     ado.payerCache = null;
     if (!before) await sendCredits(ado); // Sale credit that waited for someone to pay.
+    return settled;
   });
 }
+
+/** Settles what was used and gives back what isn't: nothing of the payer's is held here but reservations. */
+export function release(ado: AccountDO): Promise<{ settled: boolean; reserved: number }> {
+  return money(ado, async () => ({ settled: await settleUp(ado), reserved: ado.ledger.reserved }));
+}
+
+async function settleUp(ado: AccountDO): Promise<boolean> {
+  await drain(ado);
+  const payer = await currentPayer(ado);
+  if (payer) await ado.ctx.storage.put("last_payer", payer);
+  return settleWith(ado, payer);
+}
+
+/** Asking tally first says whether the person is waiting to take money out, which the settlement then allows. */
+async function settleWith(ado: AccountDO, payer: string | null): Promise<boolean> {
+  if (!payer) return true;
+  const asked = await ado.meter.refresh(payer);
+  const { next_at } = await ado.meter.flush(payer);
+  if (next_at !== null) await ado.scheduleAlarmAt(next_at);
+  const s = await ado.meter.state(payer);
+  return asked.ok && s.consumed_microdollars + s.settling_microdollars === 0;
+}
+
+/** Who paid before the account's link went: a reservation that ends later still goes back to them. */
+const lastPayer = async (ado: AccountDO) => (await ado.ctx.storage.get<string>("last_payer")) ?? null;
 
 /**
  * Takes from tally what the pool lacks of `need` µ$. Null when tally refuses or no one pays. The
@@ -110,7 +138,7 @@ export async function drain(ado: AccountDO): Promise<void> {
     await ado.ctx.storage.put("pre_tally_outstanding", outstanding - take);
   }
   const extra = ado.ledger.available;
-  const account = extra > 0 ? await currentPayer(ado) : null;
+  const account = extra > 0 ? (await currentPayer(ado)) ?? (await lastPayer(ado)) : null;
   if (!account) return sendCredits(ado);
   const r = await ado.meter.refund(account, extra);
   if (r.refunded_microdollars > 0) ado.ctx.storage.transactionSync(() => ado.ledger.adjust(-r.refunded_microdollars, `tally-return:${crypto.randomUUID()}`, "returned to tally"));

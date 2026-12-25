@@ -82,3 +82,51 @@ test("a console signed in with a token asks for Google again, and an offer can b
   await page.locator("[data-move-cancel]").click();
   await expect(page.locator("#moveRows li")).toHaveCount(0);
 });
+
+test("the money moves with the devicebasedauth.org account that pays, once there is another way in", async ({ browser, page, request }) => {
+  const to = await bootstrap(request, 0), [google, other] = [`user_${unique("mv")}`, `user_${unique("mv")}`];
+  await request.post("/v1/clerk/link", { headers: auth(to.token), data: { clerk_session_token: await clerkToken(request, google) } });
+  const dba = `acct_${unique("mv")}`, phone = await device(browser, request, { dba });
+  await signInWithDba(phone);
+  await createNewAccount(phone);
+  const handle = unique("mvpay");
+  await pickHandle(phone, handle);
+  const { id } = await accountOf(phone, request);
+  await fund(request, id, 5);
+  await phone.reload();
+
+  await phone.locator('#tabs button[data-tab="billing"]').click();
+  await expect(phone.locator("#transferId")).toHaveText(dba);
+  await phone.locator("#transferReady").click();
+  await expect(phone.locator("#transferMsg")).toContainText("Ready.");
+
+  const plan = async () => {
+    await openAccount(phone);
+    await phone.locator("#moveTo").fill(`@${to.handle}`);
+    await phone.locator("#moveAll").uncheck();
+    await phone.locator("#moveMoney").check();
+    await phone.locator("#moveForm button").click();
+    await expect(phone.locator("#movePlanTopics")).toHaveText("the money");
+  };
+  await plan();
+  await expect(phone.locator("#movePlanNotes")).toContainText("only way to sign in");
+  await expect(phone.locator("#movePlanGo")).toBeDisabled();
+  const session = await phone.evaluate(() => localStorage.getItem("subetha.token"));
+  expect((await request.post("/v1/clerk/link", { headers: auth(session!), data: { clerk_session_token: await clerkToken(request, other) } })).ok()).toBe(true);
+  await plan();
+  await expect(phone.locator("#movePlanNotes")).toContainText("The account that gives them pays");
+  await phone.locator("#movePlanGo").click();
+  await expect(phone.locator("#moveMsg")).toContainText(`Offered. Sign in as @${to.handle}`);
+
+  await clerkBrowser(page, await clerkToken(request, google, { fva: [0, -1] }));
+  await page.goto("/console/");
+  await openAccount(page);
+  await page.locator("[data-move-review]").click();
+  await expect(page.locator("#movePlanRows")).toContainText(dba);
+  await page.locator("#movePlanGo").click();
+  await expect(page.locator("#moveRows")).toContainText(`the money moved here from @${handle}`);
+  // Signing in with it opens the account that has it now.
+  await phone.reload();
+  await signInWithDba(phone);
+  await expect(phone.locator("#who")).toContainText(`@${to.handle}`);
+});

@@ -2717,7 +2717,7 @@ paths:
     post:
       operationId: offerAccountMove
       tags: [account]
-      summary: Offer topics, or a handle, to another account of yours
+      summary: Offer topics, a handle or the money to another account of yours
       description: >-
         Topics keep their names, messages and policy; only the owner changes. With `dry_run=1` it
         answers with what would change and the price. Otherwise it offers the move to the other
@@ -2745,6 +2745,30 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
+  /v1/account/release-money:
+    post:
+      operationId: releaseMoney
+      tags: [account]
+      summary: Settle what this account used, before its money is transferred in tally
+      description: >-
+        SubEtha holds no money and transfers none. This settles what was used and gives back what
+        isn't needed, which also lets a withdrawal that is waiting in tally go through.
+      responses:
+        "200":
+          description: What is left here
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [settled, reserved_usd_micros, dba_account, topup_url]
+                properties:
+                  settled: { type: boolean, description: "False when tally couldn't settle now; ask again" }
+                  reserved_usd_micros: { type: integer, description: "Set aside for rent and deliveries in flight; what isn't used comes back to the allowance" }
+                  dba_account: { type: string, description: "The devicebasedauth.org account whose money it is, which tally transfers go from and to" }
+                  topup_url: { type: string, format: uri }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /v1/account/moves/{id}:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string } }
@@ -7296,6 +7320,7 @@ components:
       properties:
         to: { type: string, description: "The account that gets them: its @handle or id" }
         handle: { type: string, description: "A handle of this account that moves too, with its chat workspace. With it, topics may be empty" }
+        money: { type: boolean, default: false, description: "Whether its devicebasedauth.org account, which pays from tally, moves too. Refused if the other account has one. With it, topics may be empty" }
         topics:
           description: Topics and global names of this account, or "all". Chat rooms are refused; they go with their workspace's handle.
           oneOf:
@@ -7306,13 +7331,14 @@ components:
         confirmation: { type: string, description: "From confirmAccount, with the plan_hash as its purpose. Required unless dry_run=1" }
     AccountMovePlan:
       type: object
-      required: [topics, handle, keep_access, changes, price_usd_micros, plan_hash, blocked]
+      required: [topics, handle, money, keep_access, changes, price_usd_micros, paid_by, plan_hash, blocked]
       properties:
         dry_run: { type: boolean }
         from: { $ref: "#/components/schemas/AccountMoveParty" }
         to: { $ref: "#/components/schemas/AccountMoveParty" }
         topics: { type: array, items: { type: string } }
         handle: { type: [string, "null"] }
+        money: { type: boolean }
         notes: { type: array, items: { type: string }, description: Only this account sees them }
         keep_access: { type: boolean }
         changes:
@@ -7322,17 +7348,18 @@ components:
             type: object
             required: [kind, topic, what, result]
             properties:
-              kind: { type: string, enum: [handle, workspace, name, endpoint, source, slack, transform, forward, dead_letter] }
+              kind: { type: string, enum: [handle, workspace, link, name, endpoint, source, slack, transform, forward, dead_letter] }
               topic: { type: string }
               what: { type: string }
               result: { type: string, enum: [moves, copied, stops] }
               why: { type: string }
-        price_usd_micros: { type: integer, description: What the receiving account pays }
+        price_usd_micros: { type: integer }
+        paid_by: { type: string, description: "The id of the account that pays: the one that gets the topics, or with money the one that gives it" }
         plan_hash: { type: string }
         blocked: { type: array, items: { type: string }, description: Why it can't be done now; empty when it can }
     AccountMove:
       type: object
-      required: [id, state, direction, from, to, keep_access, handle, topic_count, topics_left, created_at, expires_at, accepted_at, done_at]
+      required: [id, state, direction, from, to, keep_access, handle, money, topic_count, topics_left, created_at, expires_at, accepted_at, done_at]
       properties:
         id: { type: string }
         state: { type: string, enum: [offered, running, done, cancelled, expired] }
@@ -7341,6 +7368,7 @@ components:
         to: { $ref: "#/components/schemas/AccountMoveParty" }
         keep_access: { type: boolean }
         handle: { type: [string, "null"] }
+        money: { type: boolean }
         topic_count: { type: integer }
         topics_left: { type: integer, description: "Counts a moving workspace's rooms too" }
         created_at: { type: integer }

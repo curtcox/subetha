@@ -195,9 +195,10 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       One, several or all, with a dry run that lists what changes. Tests: publishers and subscribers on both sides during the move, a failure halfway, a clash, and refusal without control of both accounts.
       Design: ACCOUNT_MOVE_PLAN.md §2, §3 and §7. Also test: the old account's tokens and devices with keep_access on and off, each publish billed to one owner, a lease return that fails, chat rooms refused, and a dry run that shows neither side the other's things.
       Console Account tab and /v1/account/moves. 19 relay tests and 2 browser tests. Not seen with a real Clerk session: that production tokens carry fva; without it, Google and GitHub can't confirm a move.
-    - [/] Move the balance ^account-move-balance needs:ts,tests who:claude after:account-move-design
+    - [x] Move the balance ^account-move-balance needs:ts,tests who:claude after:account-move-design done:2026-12-24
       Through tally's own transfer between users, under its limits (minimum, hold on new deposits). SubEtha moves no money itself. Tests: messages in flight, held amounts, and tally refusing.
       Design: ACCOUNT_MOVE_PLAN.md §5. When only the old account has devicebasedauth.org linked, move the link and transfer nothing. Also test spend-only credit and money added in the last 7 days.
+      The devicebasedauth.org link moves as a move's last step; with two links, Billing settles first and points to tally. 9 relay tests (in flight, held, tally refusing, spend-only) and a browser test. The 7-day hold and $500 a day are tally's own rules, tested there.
     - [x] Move the handle ^account-move-handle needs:ts,tests who:claude after:account-move-design,account-move-topics done:2026-12-24
       The account that receives it may already have one. Tests: @me/ on every device of both accounts, stored token scopes, links and bookmarks to old names, and nobody else able to take the handle in between.
       Design: ACCOUNT_MOVE_PLAN.md §4. Names never change; an account can hold several handles, and @me/ keeps its meaning on both. The chat workspace moves with its handle: test encrypted rooms and connected AI clients too.

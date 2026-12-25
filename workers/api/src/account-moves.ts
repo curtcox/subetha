@@ -9,7 +9,8 @@ import { ulid } from "@subetha/sdk/protocol";
 import { confirmationQueries, requireConfirmation } from "./account-confirm.ts";
 import { accountNamed, endpointFate, planMove, readSpec, receiverNotes, slackTeams, whyNot, type MovePlan, type MovingBinding, type MovingEndpoint } from "./account-move-plan.ts";
 import { finishHandle, moveHandle } from "./account-move-handle.ts";
-import { handleItem, moveQueries, refuseMoving, type MoveRow, type MoveSpec } from "./account-move-queries.ts";
+import { linkOf, moveMoney } from "./account-move-money.ts";
+import { handleItem, moneyItem, moveQueries, refuseMoving, type MoveRow, type MoveSpec } from "./account-move-queries.ts";
 import { accountTier, accountTransportsOf, audit, getAccount, meHandle } from "./accounts.ts";
 import { actorOf, callerOf, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
@@ -24,6 +25,7 @@ import { topicKeyQueries } from "./keys.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 import { topicNameQueries } from "./names.ts";
 import { slackQueries } from "./slack-routes.ts";
+import { topupUrl } from "./tally.ts";
 import { topicQueries } from "./topic-queries.ts";
 import { handOverTransform } from "./transforms.ts";
 import type { Env, Principal } from "./types.ts";
@@ -39,7 +41,9 @@ const KEEP_MS = 30 * 86_400_000;
 
 const chargeRef = (move: MoveRow) => ledgerRef("move", move.id, move.accepted_at);
 const specOf = (move: MoveRow) => JSON.parse(move.spec) as MoveSpec;
-const lockedBy = (spec: MoveSpec) => [...(spec.handle === undefined ? [] : [handleItem(spec.handle)]), ...spec.topics];
+const lockedBy = (spec: MoveSpec) => [...(spec.handle === undefined ? [] : [handleItem(spec.handle)]), ...(spec.dba_account ? [moneyItem(spec.dba_account)] : []), ...spec.topics];
+/** Who pays for a move: with the money goes the account that could. */
+const payerOfMove = (move: MoveRow) => (specOf(move).dba_account ? move.from_account : move.to_account);
 
 /** Moves one topic: its Durable Object first, which settles what the old owner owes, then the rows. */
 async function moveTopic(env: Env, move: MoveRow, spec: MoveSpec, topic: string): Promise<void> {
@@ -111,7 +115,10 @@ async function advance(env: Env, move: MoveRow, limit: number): Promise<MoveRow>
     if (!claimed.meta.changes) continue; // another request has it
     try {
       if (spec.handle !== undefined && topic === handleItem(spec.handle)) await moveHandle(env, sides, spec.handle);
-      else await moveTopic(env, move, spec, topic);
+      else if (spec.dba_account && topic === moneyItem(spec.dba_account)) {
+        if (spec.handle !== undefined && (await finishHandle(env, sides, spec.handle))) throw new Error("a chat room was made meanwhile; it goes first");
+        await moveMoney(env, sides, spec.dba_account);
+      } else await moveTopic(env, move, spec, topic);
       await moveQueries.itemDone(env.DB).bind(topic, move.id).run();
     } catch (e) {
       // It is tried again by the next request; the others don't wait for it.
@@ -124,7 +131,7 @@ async function advance(env: Env, move: MoveRow, limit: number): Promise<MoveRow>
   if (left || (spec.handle !== undefined && (await finishHandle(env, sides, spec.handle)))) return move;
   const finished = await moveQueries.finish(env.DB).bind(move.id, Date.now()).run();
   if (finished.meta.changes) {
-    const detail = { move: move.id, from: move.from_account, to: move.to_account, topics: spec.topics.length, names: spec.topics.slice(0, 50), ...(spec.handle === undefined ? {} : { handle: spec.handle }), keep_access: spec.keep_access };
+    const detail = { move: move.id, from: move.from_account, to: move.to_account, topics: spec.topics.length, names: spec.topics.slice(0, 50), ...(spec.handle === undefined ? {} : { handle: spec.handle }), ...(spec.dba_account ? { dba_account: spec.dba_account } : {}), keep_access: spec.keep_access };
     await audit(env, move.from_account, "system", "account.moved_out", detail);
     await audit(env, move.to_account, "system", "account.moved_in", detail);
   }
@@ -133,9 +140,9 @@ async function advance(env: Env, move: MoveRow, limit: number): Promise<MoveRow>
 
 const reread = (env: Env, id: string) => moveQueries.byId(env.DB).bind(id).first<MoveRow>();
 
-/** The account that gets the topics pays, once: the charge says whether an interrupted move goes on. */
+/** One of the accounts pays, once: the charge says whether an interrupted move goes on. */
 async function settlePayment(env: Env, move: MoveRow): Promise<boolean> {
-  if (await accountStub(env, move.to_account).hasCharge(chargeRef(move))) {
+  if (await accountStub(env, payerOfMove(move)).hasCharge(chargeRef(move))) {
     await moveQueries.start(env.DB).bind(move.id).run();
     return true;
   }
@@ -144,8 +151,9 @@ async function settlePayment(env: Env, move: MoveRow): Promise<boolean> {
 }
 
 async function pay(env: Env, p: Principal, move: MoveRow): Promise<void> {
-  const caller = callerOf(p), price = move.price_micros ?? 0;
-  const r = await accountStub(env, move.to_account).charge(price, chargeRef(move), caller.tokenId, { tokenDaily: caller.caps.daily, tokenTotal: caller.caps.total }, true, "sku=record_change");
+  const caller = callerOf(p), price = move.price_micros ?? 0, payer = payerOfMove(move), own = payer === move.to_account;
+  // The caller's caps are its own account's; the other one agreed to this price when it offered.
+  const r = await accountStub(env, payer).charge(price, chargeRef(move), own ? caller.tokenId : null, own ? { tokenDaily: caller.caps.daily, tokenTotal: caller.caps.total } : {}, true, "sku=record_change");
   if (await settlePayment(env, move)) return;
   if (!r.ok && r.code === "insufficient_balance") throw new ApiError("insufficient_balance", "balance too low for this move", { shortfall_usd_micros: r.shortfall, required_microdollars: price });
   throw new ApiError("spend_cap_exceeded", `spend cap reached${r.ok ? "" : `: ${r.cap}`}`);
@@ -170,12 +178,12 @@ async function summary(env: Env, move: MoveRow, viewer: string) {
   const left = move.state === "running" || move.state === "paying" ? (await moveQueries.left(env.DB).bind(move.id).first<{ n: number }>())?.n ?? 0 : 0;
   return {
     id: move.id, state: expired(move) ? "expired" : move.state === "paying" ? "running" : move.state, direction: move.from_account === viewer ? "out" : "in",
-    from: await party(env, move.from_account), to: await party(env, move.to_account), keep_access: spec.keep_access, handle: spec.handle ?? null,
+    from: await party(env, move.from_account), to: await party(env, move.to_account), keep_access: spec.keep_access, handle: spec.handle ?? null, money: !!spec.dba_account,
     topic_count: spec.topics.length, topics_left: left, created_at: move.created_at, expires_at: move.expires_at, accepted_at: move.accepted_at, done_at: move.done_at,
   };
 }
 
-const planView = (plan: MovePlan) => ({ topics: plan.spec.topics, keep_access: plan.spec.keep_access, handle: plan.spec.handle ?? null, changes: plan.items, price_usd_micros: plan.price_usd_micros, plan_hash: plan.hash, blocked: plan.blocked });
+const planView = (plan: MovePlan) => ({ topics: plan.spec.topics, keep_access: plan.spec.keep_access, handle: plan.spec.handle ?? null, money: !!plan.spec.dba_account, changes: plan.items, price_usd_micros: plan.price_usd_micros, paid_by: plan.payer, plan_hash: plan.hash, blocked: plan.blocked });
 
 export function registerAccountMoveRoutes(app: Hono<Vars>, principal: PrincipalFn) {
   const ownMove = async (env: Env, id: string, account: string) => {
@@ -187,7 +195,7 @@ export function registerAccountMoveRoutes(app: Hono<Vars>, principal: PrincipalF
   /** Offers topics to another account, or with ?dry_run=1 says what that would change. */
   app.post("/v1/account/moves", async (c) => {
     const p = await principal(c), from = requireAdmin(p), { env } = c;
-    const body = (await c.req.json().catch(() => ({}))) as { to?: unknown; topics?: unknown; handle?: unknown; keep_access?: unknown; plan_hash?: unknown; confirmation?: unknown };
+    const body = (await c.req.json().catch(() => ({}))) as { to?: unknown; topics?: unknown; handle?: unknown; money?: unknown; keep_access?: unknown; plan_hash?: unknown; confirmation?: unknown };
     const to = await accountNamed(env, body.to);
     if (to === from) throw new ApiError("bad_request", "that is this account");
     const spec = await readSpec(env, from, body);
@@ -203,6 +211,14 @@ export function registerAccountMoveRoutes(app: Hono<Vars>, principal: PrincipalF
     await moveQueries.insert(env.DB).bind(id, from, to, JSON.stringify(spec), plan.hash, now, now + OFFER_TTL_MS).run();
     await audit(env, from, actorOf(p), "account.move_offer", { move: id, to, topics: spec.topics.length });
     return c.json(await summary(env, (await reread(env, id))!, from), 201);
+  });
+
+  /** Before the person transfers money in tally: settles what this account used, and gives back the rest. */
+  app.post("/v1/account/release-money", async (c) => {
+    const id = requireAdmin(await principal(c)), dbaAccount = await linkOf(c.env, id);
+    if (!dbaAccount) throw new ApiError("conflict", "this account has no devicebasedauth.org account, so it has no money to move");
+    const { settled, reserved } = await accountStub(c.env, id).releaseMoney();
+    return c.json({ settled, reserved_usd_micros: reserved, dba_account: dbaAccount, topup_url: topupUrl(c.env) });
   });
 
   app.get("/v1/account/moves", async (c) => {

@@ -3,7 +3,7 @@
 > Move topics, a handle or money from one SubEtha account to another, or bring two accounts together,
 > without renaming anything.
 
-Status: **designed 2026-12-24; moving topics (§3) and the handle (§4) is built**. The tasks are under `^account-move` in
+Status: **designed 2026-12-24; moving topics (§3), the handle (§4) and money (§5) are built**. The tasks are under `^account-move` in
 [TASKS.md](TASKS.md). The owner decided **M1**; the rest follow from it or from how the relay
 works, and stand unless the owner says otherwise.
 
@@ -158,12 +158,14 @@ from the allowance set there for subetha.us. So:
 
 | Case | What to do |
 |---|---|
-| Only the old account has devicebasedauth.org linked | Move the link to the new account, as a step of the move: linking it there by hand is refused while it opens the old one. The money comes with it, and nothing is transferred. The old account then needs another way in, or closes (§6) |
+| Only the old account has devicebasedauth.org linked | Move the link to the new account, as a step of the move: linking it there by hand is refused while it opens the old one. The money comes with it, and nothing is transferred. The old account then needs another way in, or closes (§6). It is the last step, so that the old account pays what its topics owe, and it pays for the move, as the new one has nothing to pay with yet |
 | Only the new one does | There is nothing to move |
 | Both do | The person transfers it in tally, below |
 
 1. SubEtha returns what it holds: `payerChanged(true)` settles what was used and gives the rest of
-   the lease back. Reservations for deliveries in flight are waited for, and shown.
+   the lease back. That also lets a withdrawal waiting in tally go through. Reservations for rent and
+   deliveries in flight are shown, and not waited for, since an open stream always has one: they go
+   back to the identity that paid for them when they end, also after the link has moved.
 2. The person opens tally, signed in with the old devicebasedauth.org account, moves the subetha.us
    allowance to their balance and transfers the balance. SubEtha links there and shows the new
    account's id to copy. It never asks for a grant to do it (`tally:transfer:write`).

@@ -416,6 +416,16 @@ subetha login                                                # or: give the sube
           <p class="row"><a id="tallyLink" href="https://tally.devicebasedauth.org/?service=subetha" target="_blank" rel="noopener">Add money in tally</a></p>
           <small class="muted">Auto-recharge is an auto-allowance rule in tally now.</small>
         </div>
+        <div class="card" id="transferCard" hidden>
+          <h3>Move money to another account of yours</h3>
+          <p class="muted">Your money is in tally, under <code id="transferId"></code>. Send money for this account to that id.</p>
+          <p class="muted">If the other account has no devicebasedauth.org account, hand this one over instead, under <b>Account</b>: the money goes along. Otherwise:</p>
+          <ol>
+            <li><button id="transferReady" class="secondary">Get it ready</button> <span id="transferMsg" role="status"></span></li>
+            <li><a id="transferLink" href="https://tally.devicebasedauth.org/?service=subetha" target="_blank" rel="noopener">Open tally</a>, signed in as this account. Take back the subetha.us allowance, then transfer to the id shown here on the other account.</li>
+          </ol>
+          <p class="muted">tally transfers at least $1 and at most $500 a day. Money added in the last 7 days has to wait. Credit from selling a topic name can only be spent, and nothing can be sent while a card payment is disputed.</p>
+        </div>
         <div class="card"><h3>Pricing</h3><div id="priceTable" class="muted">Loading…</div><p><a href="/tools/pricing.html">Pricing calculator →</a></p></div>
         <div class="card">
           <h3>Limits &amp; transport policies</h3>
@@ -457,6 +467,7 @@ subetha login                                                # or: give the sube
             <label for="moveHandle">Handle</label><select id="moveHandle"></select>
             <p class="muted">With a handle go the right to make topics under it and its chat workspace. <code>@me/</code> goes on meaning it on this account's devices.</p>
           </div>
+          <p id="moveMoneyRow" hidden><label class="check"><input id="moveMoney" type="checkbox"> Hand over its devicebasedauth.org account too, with the money it pays from</label></p>
           <p><label class="check"><input id="moveKeep" type="checkbox" checked> This account can go on using them, so its devices and scripts keep working</label></p>
           <p><button class="secondary">See what would change</button></p>
         </form>

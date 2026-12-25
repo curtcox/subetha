@@ -42,11 +42,23 @@ $("telSave").onclick = async () => {
 
 /** Money lives in tally: point at it, and say who pays (the linked devicebasedauth.org identity). */
 function renderTally() {
-  if (state.me.topup_url) $("tallyLink").href = state.me.topup_url;
+  if (state.me.topup_url) $("tallyLink").href = $("transferLink").href = state.me.topup_url;
+  $("transferCard").hidden = !state.me.dba_account;
+  $("transferId").textContent = state.me.dba_account ?? "";
   $("tallyNotice").textContent = state.me.dba_linked
     ? "Your linked devicebasedauth.org identity pays for this account."
     : "Link a devicebasedauth.org identity (Devices tab) to pay: tally keeps money for devicebasedauth.org accounts.";
 }
+
+$("transferReady").onclick = async () => {
+  $("transferReady").disabled = true;
+  try {
+    const r = await state.client.request("POST", "/v1/account/release-money");
+    $("transferMsg").textContent = r.settled
+      ? `Ready.${r.reserved_usd_micros ? ` ${usd(r.reserved_usd_micros)} is still set aside for rent and messages on their way; what isn't used comes back to the allowance.` : ""} If tally says a withdrawal is waiting, press this again.`
+      : "tally couldn't settle what this account used yet. Try again in a minute.";
+  } catch (e) { $("transferMsg").textContent = errorText(e); } finally { $("transferReady").disabled = false; }
+};
 
 let limitsDirty = false;
 for (const id of ["capDaily", "capMonthly", "capAllow", "capDeny", "capOauth", "capPaused"]) {

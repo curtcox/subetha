@@ -49,6 +49,9 @@ export function registerSiteEventRoutes(app: Hono<{ Bindings: Env }>) {
   });
 }
 
+/** The person's choice of events goes with their DBA account when that moves to another subetha account. */
+export const moveConsent = (db: D1Database) => db.prepare("UPDATE OR REPLACE site_event_consent SET account_id = ?3 WHERE dba_account = ?1 AND account_id = ?2");
+
 /** Apply the newest consent for the subetha account linked to that DBA account; others are ignored. */
 export async function recordConsent(env: Env, { account, types, version }: { account: string; types: string[]; version: number }) {
   const link = await dbaLinkQueries.accountIdByDbaAccount(env.DB).bind(account).first<{ account_id: string }>();

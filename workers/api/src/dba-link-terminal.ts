@@ -1,29 +1,21 @@
 // DBA account linking routes (console OIDC, terminal OIDC polling, and DBA device-credential
 // linking with `subetha:account:link`, ^dba-link-terminal).
 import { confirmationQueries } from "./account-confirm.ts";
+import { refuseMovingMoney } from "./account-move-queries.ts";
 import { signinStateQueries } from "./dba-signin.ts";
-import { endpointCredentialQueries } from "./as-me.ts";
-import { transformQueries } from "./transform-queries.ts";
 import type { Hono } from "hono";
 import { base64urlEncode } from "@subetha/sdk/protocol";
 import { holdsOwnToken, lastWayIn, signinQueries } from "./account-signins.ts";
 import { audit, createAccount, getAccount, handleAvailable, validateHandle } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
 import { dbaLinkQueries } from "./dba-links.ts";
+import { endDbaAuthority } from "./dba-unlink.ts";
 import { authenticateDbaCredential, beginDbaOidc, DBA_AUDIENCE, DBA_NAMESPACE, dbaIssuer, dropLinkCache, finishDbaOidc, linkedAccount, PROOF_REPLAY_MS, siteVerifier, verificationError } from "./dba.ts";
 import { isDryRun, parseRawJson, requireOnlineDecisions, sha256Base64url, throwOnlineDenial } from "./dba-online.ts";
-import { deviceQueries } from "./device-queries.ts";
 import { accountStub } from "./durable/account.ts";
-import { topicStub } from "./durable/topic.ts";
-import { endpointQueries } from "./endpoint-queries.ts";
 import { ApiError } from "./errors.ts";
-import { dropAccountVoiceCredentials } from "./guarded-voice-creds.ts";
 import type { C, PrincipalFn, Vars } from "./http.ts";
-import { deleteDeviceEndpoints } from "./notify.ts";
 import { stageSiteEvent } from "./site-event-producer.ts";
-import { tokenQueries } from "./token-queries.ts";
-import { tokensRevoked } from "./token-revoke.ts";
-import { topicQueries } from "./topic-queries.ts";
 import type { Env } from "./types.ts";
 
 const LINK_TTL_MS = 10 * 60_000;
@@ -32,47 +24,17 @@ const LINK_ACTION = `${DBA_NAMESPACE}:account:link`;
 const MAX_ONLINE_LINKS_PER_HOUR = 20;
 
 /**
- * Immediately revoke active DBA-backed authority when a DBA account is unlinked or replaced
- * (PRINCIPLES.md §10.2): close open DBA device streams (including enrolled DBA-attached keys)
- * and stop active transforms and as-me endpoint credentials belonging to the old DBA account. The
- * sessions it signed in end too, but for the one that asks: that person is still here.
- */
-async function revokeUnlinkedDbaAuthority(env: Env, accountId: string, oldDbaAccount: string, actor: string): Promise<void> {
-  const [topics, dbaDevices, transforms, asMeRows] = await Promise.all([
-    topicQueries.namesByOwner(env.DB).bind(accountId).all<{ name: string }>(),
-    deviceQueries.activeDbaIdsForAccount(env.DB).bind(accountId).all<{ id: string }>(),
-    transformQueries.activeTopicsForDbaAccount(env.DB).bind(accountId, oldDbaAccount).all<{ topic: string }>(),
-    endpointCredentialQueries.activeIdsForDbaAccount(env.DB).bind(accountId, oldDbaAccount).all<{ endpoint_id: string }>(),
-  ]);
-  for (const t of topics.results) {
-    const stub = topicStub(env, t.name);
-    await stub.closeDbaDevices(4403, "devicebasedauth.org account unlinked");
-    for (const d of dbaDevices.results) await stub.closeDevice(d.id, 4403, "devicebasedauth.org account unlinked");
-  }
-  const now = Date.now();
-  const sessions = await tokenQueries.revokeSessionsReturning(env.DB).bind(now, accountId, actor.replace(/^token:/, "")).all<{ id: string }>();
-  await tokensRevoked(env, accountId, sessions.results.map((s) => s.id), "devicebasedauth.org account unlinked");
-  for (const tr of transforms.results) {
-    await transformQueries.revokeForUnlinkedDba(env.DB).bind(now, tr.topic, oldDbaAccount).run();
-    await topicStub(env, tr.topic).setTransform(null);
-  }
-  for (const ep of asMeRows.results) {
-    await endpointCredentialQueries.revokeForUnlinkedDba(env.DB).bind(now, ep.endpoint_id, oldDbaAccount).run();
-    await endpointQueries.unverifyOwned(env.DB).bind(ep.endpoint_id, accountId).run();
-  }
-}
-
-/**
  * One DBA account opens one SubEtha account. Whoever gets this has just proved the DBA account is
  * theirs, so naming the account it opens tells them nothing they couldn't see by signing in.
  */
 async function opensAnother(env: Env, accountId: string): Promise<ApiError> {
   const other = await getAccount(env, accountId);
-  return new ApiError("conflict", `that devicebasedauth.org account already opens another SubEtha account (${other?.handle ? `@${other.handle}` : accountId}). To use that one, sign in with it. To use it here instead, unlink it there first, under Devices`);
+  return new ApiError("conflict", `that devicebasedauth.org account already opens another SubEtha account (${other?.handle ? `@${other.handle}` : accountId}). To use that one, sign in with it. To use it here instead, move it from there, under Account, or unlink it there, under Devices`);
 }
 
 /** Links the DBA account, in place of any other the account had; returns the one it replaced. */
 async function completeDbaLink(env: Env, accountId: string, dbaAccount: string, actor: string, via?: string): Promise<{ replaced?: string }> {
+  await refuseMovingMoney(env, accountId);
   const existing = await dbaLinkQueries.accountIdByDbaAccount(env.DB).bind(dbaAccount).first<{ account_id: string }>();
   if (existing && existing.account_id !== accountId) throw await opensAnother(env, existing.account_id);
   const previous = await dbaLinkQueries.dbaAccountByAccountId(env.DB).bind(accountId).first<{ dba_account: string }>();
@@ -83,12 +45,7 @@ async function completeDbaLink(env: Env, accountId: string, dbaAccount: string, 
     dbaLinkQueries.deleteByAccountId(env.DB).bind(accountId),
     dbaLinkQueries.insert(env.DB).bind(dbaAccount, accountId, Date.now()),
   ]);
-  if (previous) await dropLinkCache(env, previous.dba_account);
-  if (replacing && previous) {
-    await deleteDeviceEndpoints(env, accountId, null, "devicebasedauth.org account unlinked");
-    await dropAccountVoiceCredentials(env, accountId, "credential_revoked");
-    await revokeUnlinkedDbaAuthority(env, accountId, previous.dba_account, actor);
-  }
+  if (replacing) await endDbaAuthority(env, accountId, previous.dba_account, actor);
   await accountStub(env, accountId).payerChanged();
   await dropLinkCache(env, dbaAccount);
   await audit(env, accountId, actor, "dba.link", { dba_account: dbaAccount, replaced: previous?.dba_account ?? null, ...(via ? { via } : {}) });
@@ -314,6 +271,7 @@ export function registerDbaLinkTerminalRoutes(app: Hono<Vars>, principal: Princi
     const accountId = requireAdmin(p);
     const linked = await dbaLinkQueries.dbaAccountByAccountId(c.env.DB).bind(accountId).first<{ dba_account: string }>();
     if (!linked) throw new ApiError("not_found", "no devicebasedauth.org account is linked");
+    await refuseMovingMoney(c.env, accountId);
     const ownToken = await holdsOwnToken(c.env, p);
     if (!ownToken && !(await signinQueries.forAccount(c.env.DB).bind(accountId).first())) throw lastWayIn();
     await stageSiteEvent(c.env, accountId, { type: "account.link_removed", id: `${linked.dba_account}${Date.now()}`, dbaAccount: linked.dba_account, data: {} });
@@ -321,10 +279,7 @@ export function registerDbaLinkTerminalRoutes(app: Hono<Vars>, principal: Princi
     const row = await dbaLinkQueries.deleteUnlessLast(c.env.DB).bind(accountId, ownToken ? 1 : 0).first<{ dba_account: string }>();
     await accountStub(c.env, accountId).payerChanged();
     if (!row) throw new ApiError("conflict", "the account's sign-ins changed meanwhile; reload and try again");
-    await dropLinkCache(c.env, row.dba_account);
-    await deleteDeviceEndpoints(c.env, accountId, null, "devicebasedauth.org account unlinked");
-    await dropAccountVoiceCredentials(c.env, accountId, "credential_revoked");
-    await revokeUnlinkedDbaAuthority(c.env, accountId, row.dba_account, actorOf(p));
+    await endDbaAuthority(c.env, accountId, row.dba_account, actorOf(p));
     await audit(c.env, accountId, actorOf(p), "dba.unlink", { dba_account: row.dba_account });
     return c.json({ linked: false });
   });

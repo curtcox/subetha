@@ -65,7 +65,8 @@ export class AccountDO extends DurableObject<Env> {
 
   moneyTail: Promise<void> = Promise.resolve();
 
-  async payerChanged(before = false): Promise<void> { return tally.payerChanged(this, before); }
+  async payerChanged(before = false): Promise<boolean> { return tally.payerChanged(this, before); }
+  async releaseMoney(): Promise<{ settled: boolean; reserved: number }> { return tally.release(this); }
 
   insufficient(amount: number): ReserveResult {
     return { ok: false, code: "insufficient_balance", shortfall: Math.max(0, amount - this.ledger.available), available: this.ledger.available };
@@ -157,7 +158,7 @@ export class AccountDO extends DurableObject<Env> {
   }
 }
 
-export type AccountRpc = Pick<AccountDO, "summary" | "usage" | "balance" | "preTally" | "payerChanged" | "charge" | "hasCharge" | "reserve" | "settle" | "release" | "ensureRentHold" | "settleRentHold" | "releaseRentHold" | "lease" | "returnLease" | "adjust" | "creditSale" | "entries" | "setAccountId" | "trackTokenSpend" | "refundTokenSpend" | "setControls" | "claimNonce">;
+export type AccountRpc = Pick<AccountDO, "summary" | "usage" | "balance" | "preTally" | "payerChanged" | "releaseMoney" | "charge" | "hasCharge" | "reserve" | "settle" | "release" | "ensureRentHold" | "settleRentHold" | "releaseRentHold" | "lease" | "returnLease" | "adjust" | "creditSale" | "entries" | "setAccountId" | "trackTokenSpend" | "refundTokenSpend" | "setControls" | "claimNonce">;
 
 export function accountStub(env: Env, accountId: string): AccountRpc {
   return env.ACCOUNT.get(env.ACCOUNT.idFromName(accountId)) as unknown as AccountRpc;

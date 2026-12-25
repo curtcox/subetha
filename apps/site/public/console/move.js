@@ -12,22 +12,22 @@ const PENDING = "subetha.pendingMove";
 const say = (t) => { $("moveMsg").textContent = t; };
 const label = (who) => (who.handle ? `@${who.handle}` : who.id);
 const RESULTS = { moves: "Moves", copied: "Is copied", stops: "Stops" };
-const KINDS = { handle: "handle", workspace: "", name: "global name", endpoint: "endpoint", source: "webhook source", slack: "Slack channel", transform: "transform", forward: "forward", dead_letter: "dead letters" };
+const KINDS = { handle: "handle", workspace: "", link: "", name: "global name", endpoint: "endpoint", source: "webhook source", slack: "Slack channel", transform: "transform", forward: "forward", dead_letter: "dead letters" };
 
 /** "the handle @old and 3 topics". */
-const sizeOf = ({ handle, topics, topic_count: n = topics.length }) =>
-  [...(handle ? [`the handle @${handle}`] : []), ...(n || !handle ? [`${n} topic${n === 1 ? "" : "s"}`] : [])].join(" and ");
+const sizeOf = ({ handle, money, topics, topic_count: n = topics.length }) =>
+  [...(handle ? [`the handle @${handle}`] : []), ...(money ? ["the money"] : []), ...(n || !(handle || money) ? [`${n} topic${n === 1 ? "" : "s"}`] : [])].join(" and ");
 
 // ---------- what would change ----------
 /** Shows a plan, with a button that does it. */
 function showPlan(plan, { title, action, run }) {
   $("movePlan").hidden = false;
   $("movePlanTitle").textContent = title;
-  $("movePlanTopics").textContent = [...(plan.handle ? [`the handle @${plan.handle}`] : []), ...plan.topics].join(", ");
+  $("movePlanTopics").textContent = [...(plan.handle ? [`the handle @${plan.handle}`] : []), ...(plan.money ? ["the money"] : []), ...plan.topics].join(", ");
   $("movePlanRows").innerHTML = plan.changes.map((c) => `<tr><td><b>${esc(RESULTS[c.result])}</b></td><td>${esc(KINDS[c.kind])} ${esc(c.what)}</td><td><code>${esc(c.topic)}</code></td><td>${esc(c.why)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">Nothing else is attached to them.</td></tr>`;
   $("movePlanNotes").innerHTML = [
     plan.keep_access ? "The account they leave can go on publishing to them and reading them." : "The account they leave can no longer use them: its devices, tokens and scripts stop working with them.",
-    `The account that gets them pays ${usd(plan.price_usd_micros)}.`,
+    `The account that ${plan.paid_by === plan.from.id ? "gives" : "gets"} them pays ${usd(plan.price_usd_micros)}.`,
     ...(plan.notes ?? []), ...(plan.changed ? ["Something changed since this was offered. Offer it again from the other account."] : []),
     ...plan.blocked.map((why) => `It can't be done now: ${why}.`),
   ].map((t) => `<li>${esc(t)}</li>`).join("");
@@ -50,7 +50,7 @@ $("moveAll").onchange = async () => {
 $("moveForm").onsubmit = async (ev) => {
   ev.preventDefault();
   say("");
-  const body = { to: $("moveTo").value.trim(), topics: chosen(), keep_access: $("moveKeep").checked, ...($("moveHandle").value ? { handle: $("moveHandle").value } : {}) };
+  const body = { to: $("moveTo").value.trim(), topics: chosen(), keep_access: $("moveKeep").checked, ...($("moveHandle").value ? { handle: $("moveHandle").value } : {}), ...(state.me.dba_account && $("moveMoney").checked ? { money: true } : {}) };
   try {
     const plan = await state.client.request("POST", "/v1/account/moves?dry_run=1", body);
     showPlan(plan, {
@@ -153,6 +153,7 @@ $("moveRows").onclick = async (ev) => {
 onTab("audit", () => {
   const { handle, other_handles: others = [] } = state.me, held = [...(handle ? [handle] : []), ...others];
   $("moveHandleRow").hidden = !held.length;
+  $("moveMoneyRow").hidden = !state.me.dba_account;
   $("moveHandle").innerHTML = `<option value="">Stays here</option>${held.map((h) => `<option value="${esc(h)}">@${esc(h)} moves too</option>`).join("")}`;
   loadMoves().catch((e) => say(errorText(e)));
 });

@@ -32,6 +32,9 @@ account the other way. You can remove any of them there again, except the last.
 **Account → Move to another account of yours**, name the other account and look at what would
 change. Its handle can go too, with its chat workspace: the other account can then hold both, and
 `@me/` keeps its meaning on each. Sign in again to offer them, then accept in the other account, signing in again there too.
+Money moves too, by handing over the devicebasedauth.org account it is kept under, if the other
+account has none. If both have one, transfer it in tally: **Billing → Move money to another account
+of yours** has the steps and tally's limits.
 Topics keep their names (`@old/door` stays `@old/door`), messages and settings, and unless you turn
 that off, the old account's devices and scripts go on working with them. Browser notifications,
 transforms and a few other things hold the old account's approval and have to be set up again; the
