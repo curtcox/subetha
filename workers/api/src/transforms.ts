@@ -27,11 +27,12 @@ import { actorOf, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
-import { enrollmentRequest, newIdentity, requireTransformKeys, pollEnrollment, renewCredential, revokeCredential, seal, startEnrollment, unseal, verifyCredential, type Access, type CredentialPayload } from "./transform-keys.ts";
+import { beginEnrollment, DBA_LINK_ID, delegatedView, finishEnrollment, lifetimeDays, monthlyBudget, RENEW_WITHIN_S, renewDelegated, revokeDelegated, type DelegatedRow, type IssuedCredential } from "./delegated-credentials.ts";
+import { requireTransformKeys, type Access } from "./transform-keys.ts";
 import type { Env, Principal, TransformSummary } from "./types.ts";
 import { resolveMe } from "./me-topic.ts";
-
-const RENEW_WITHIN_S = 7 * 86400;
+import { ledgerRef } from "./ledger-refs.ts";
+import type { PrincipalFn, Vars } from "./http.ts";
 
 /** devicebasedauth.org broker routes and grant resource prefixes by provider (DBA's FAMILIES). */
 export const FAMILIES = {
@@ -58,14 +59,7 @@ export interface TransformConfig {
   lifetime_days: number;
 }
 
-export interface TransformRow {
-  topic: string; account_id: string; dba_account: string; state: string; config: string; jkt: string; sealed: string;
-  enrollment_id: string | null; approval_url: string | null; enrollment_expires: number | null;
-  cid: string | null; exp: number | null; status_uri: string | null; status_idx: number | null;
-  last_error: string | null; created_at: number; updated_at: number;
-}
-import { ledgerRef } from "./ledger-refs.ts";
-import type { PrincipalFn, Vars } from "./http.ts";
+export interface TransformRow extends DelegatedRow { topic: string; config: string; status_uri: string | null; status_idx: number | null }
 
 const KEYS = ["kind", "ask", "provider", "model", "link", "instructions", "language", "labels", "priorities", "on_failure", "budget_usd_per_month", "lifetime_days"];
 const bad = (message: string) => new ApiError("bad_request", message);
@@ -86,7 +80,7 @@ function validateTransform(value: unknown): TransformConfig {
   if (v.kind === "none" && v.ask === undefined) throw bad("kind none sets up only ask; set ask to owner or readers");
   if (!Object.hasOwn(FAMILIES, v.provider as string)) throw bad("provider must be anthropic, openai or google");
   if (typeof v.model !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(v.model)) throw bad("model must be a model name such as claude-haiku-4-5 or gemini-2.5-flash");
-  if (v.link !== undefined && (typeof v.link !== "string" || !/^lnk_[0-9A-Z]{16}$/.test(v.link))) throw bad("link must be a devicebasedauth.org provider link id (lnk_…)");
+  if (v.link !== undefined && (typeof v.link !== "string" || !DBA_LINK_ID.test(v.link))) throw bad("link must be a devicebasedauth.org provider link id (lnk_…)");
   if (v.instructions !== undefined && (typeof v.instructions !== "string" || v.instructions.length > 2000)) throw bad("instructions must be at most 2000 characters");
   const kind = v.kind as TransformConfig["kind"];
   if (kind === "translate" ? typeof v.language !== "string" || !/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/.test(v.language) : v.language !== undefined) throw bad("translate needs language (a language tag such as fr or pt-BR); other kinds take none");
@@ -97,14 +91,12 @@ function validateTransform(value: unknown): TransformConfig {
     if (p !== undefined && (!p || typeof p !== "object" || Array.isArray(p) || !Object.entries(p).every(([k, n]) => (v.labels as string[]).includes(k) && Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 5))) throw bad("priorities map labels to priorities 1–5");
   } else if (v.labels !== undefined || v.priorities !== undefined) throw bad("labels and priorities are for classify");
   if (v.on_failure !== undefined && (kind === "none" || (v.on_failure !== "deliver" && v.on_failure !== "reject"))) throw bad("on_failure must be deliver (the original, tagged transform-failed) or reject, and kind none takes none");
-  const budget = v.budget_usd_per_month;
-  if (typeof budget !== "number" || !(budget > 0) || budget > 1000 || Number(budget.toFixed(6)) !== budget) throw bad("budget_usd_per_month (devicebasedauth.org fees this transform may spend each month) must be more than 0 and at most 1000, in whole micro-dollars");
-  const days = v.lifetime_days ?? 30;
-  if (!Number.isInteger(days) || (days as number) < 1 || (days as number) > 30) throw bad("lifetime_days must be 1–30 (the credential renews itself before it ends)");
+  const budget_usd_per_month = monthlyBudget(v.budget_usd_per_month, 1000, "devicebasedauth.org fees this transform may spend each month");
+  const lifetime_days = lifetimeDays(v.lifetime_days);
   return {
     kind, ...(v.ask ? { ask: v.ask as TransformConfig["ask"] } : {}), provider: v.provider as TransformConfig["provider"], model: v.model, ...(v.link ? { link: v.link as string } : {}), ...(v.instructions ? { instructions: v.instructions as string } : {}),
     ...(kind === "translate" ? { language: v.language as string } : {}), ...(kind === "classify" ? { labels: v.labels as string[], ...(v.priorities ? { priorities: v.priorities as Record<string, number> } : {}) } : {}),
-    on_failure: (v.on_failure as TransformConfig["on_failure"]) ?? "deliver", budget_usd_per_month: budget, lifetime_days: days as number,
+    on_failure: (v.on_failure as TransformConfig["on_failure"]) ?? "deliver", budget_usd_per_month, lifetime_days,
   };
 }
 
@@ -113,16 +105,7 @@ const sameAccess = (a: TransformConfig, b: TransformConfig) => JSON.stringify(ac
 // What TopicDO keeps: null when there is no per-message transform (ask only), so publishing pays nothing extra.
 const summaryOf = (c: TransformConfig): TransformSummary | null => (c.kind === "none" ? null : { kind: c.kind, provider: c.provider, model: c.model });
 
-/** The public view: never the key, the poll token or the credential. */
-function transformView(row: TransformRow) {
-  const config = JSON.parse(row.config) as TransformConfig;
-  return {
-    topic: row.topic, state: row.state, ...config,
-    ...(row.state === "pending" ? { approval_url: row.approval_url, approval_expires_at: row.enrollment_expires } : {}),
-    ...(row.cid ? { credential: { id: row.cid, expires_at: row.exp ? row.exp * 1000 : null } } : {}),
-    ...(row.last_error ? { last_error: row.last_error } : {}), created_at: row.created_at, updated_at: row.updated_at,
-  };
-}
+const transformView = (row: TransformRow) => ({ topic: row.topic, ...(JSON.parse(row.config) as TransformConfig), ...delegatedView(row) });
 
 /** Charge one credential lifecycle step (transform_setup); also used by as_me endpoints (as-me.ts). */
 export async function chargeSetup(env: Env, p: Principal, account: string, ref: string) {
@@ -152,7 +135,7 @@ export async function dropTransform(env: Env, topic: string, wait: (p: Promise<u
   if (!row) return false;
   await transformQueries.deleteByTopic(env.DB).bind(topic).run();
   await topicStub(env, topic).setTransform(null);
-  if (row.cid) wait(unseal(env, topic, row.sealed).then((s) => revokeCredential(env, s)).catch(() => false));
+  wait(revokeDelegated(env, topic, row));
   return true;
 }
 
@@ -160,13 +143,11 @@ export async function dropTransform(env: Env, topic: string, wait: (p: Promise<u
 export async function handOverTransform(env: Env, topic: string, from: string, to: string): Promise<void> {
   const row = await getRow(env, topic);
   if (row?.account_id !== from) return;
-  if (row.cid) await unseal(env, topic, row.sealed).then((s) => revokeCredential(env, s)).catch(() => false);
+  await revokeDelegated(env, topic, row);
   await transformQueries.changeAccount(env.DB).bind(topic, from, to, Date.now()).run();
 }
 
-async function activate(env: Env, row: TransformRow, credential: string, payload: CredentialPayload, config: TransformConfig) {
-  const secret = await unseal(env, row.topic, row.sealed);
-  const sealed = await seal(env, row.topic, { private_jwk: secret.private_jwk, credential });
+async function activate(env: Env, row: TransformRow, { sealed, payload }: IssuedCredential, config: TransformConfig) {
   const s = payload.status.status_list;
   await transformQueries.activate(env.DB)
     .bind(sealed, payload.cid, payload.exp, s.uri, s.idx, Date.now(), row.topic).run();
@@ -192,13 +173,11 @@ export function registerTransformRoutes(app: Hono<Vars>, principal: PrincipalFn)
       await audit(c.env, id, actorOf(p), "transform.update", { topic, kind: config.kind, model: config.model });
       return c.json({ ...transformView((await getRow(c.env, topic))!), cost_microdollars: cost });
     }
-    const { jkt, secret } = await newIdentity();
-    const access = accessOf(config);
-    const enrollment = await startEnrollment(c.env, await enrollmentRequest(secret, access, link.dba_account, topic));
+    const enrollment = await beginEnrollment(c.env, topic, accessOf(config), link.dba_account, `subetha.us topic ${topic} transform`);
     // The old credential (if any) stops now; a new one needs the owner's approval.
     if (existing) await dropTransform(c.env, topic, (w) => c.executionCtx.waitUntil(w));
     await transformQueries.insertPending(c.env.DB)
-      .bind(topic, id, link.dba_account, JSON.stringify(config), jkt, await seal(c.env, topic, { ...secret, poll_url: enrollment.poll_url }), enrollment.id, enrollment.approval_url, enrollment.expires_at, now, now).run();
+      .bind(topic, id, link.dba_account, JSON.stringify(config), ...enrollment, now, now).run();
     await audit(c.env, id, actorOf(p), "transform.request", { topic, kind: config.kind, provider: config.provider, model: config.model, budget_usd_per_month: config.budget_usd_per_month });
     return c.json({ ...transformView((await getRow(c.env, topic))!), cost_microdollars: cost, next: "Approve on devicebasedauth.org (approval_url), then POST /v1/transforms/finish?topic=…" }, 202);
   });
@@ -211,17 +190,15 @@ export function registerTransformRoutes(app: Hono<Vars>, principal: PrincipalFn)
     if (!row) throw new ApiError("not_found", "this topic has no transform");
     if (row.state !== "pending") return c.json({ ...transformView(row), cost_microdollars: 0 });
     const cost = await chargeSetup(c.env, p, id, ledgerRef("xff", topic, row.enrollment_id, Date.now()));
-    const secret = await unseal(c.env, topic, row.sealed);
-    const polled = await pollEnrollment(c.env, secret.poll_url!);
-    if (polled.status === "pending") return c.json({ ...transformView(row), cost_microdollars: cost });
-    if (polled.status !== "approved") {
-      await transformQueries.setState(c.env.DB).bind(polled.status, Date.now(), topic).run();
+    const config = JSON.parse(row.config) as TransformConfig;
+    const done = await finishEnrollment(c.env, topic, row, accessOf(config));
+    if (done.status === "pending") return c.json({ ...transformView(row), cost_microdollars: cost });
+    if (done.status !== "approved") {
+      await transformQueries.setState(c.env.DB).bind(done.status, Date.now(), topic).run();
       return c.json({ ...transformView((await getRow(c.env, topic))!), cost_microdollars: cost });
     }
-    const config = JSON.parse(row.config) as TransformConfig;
-    const payload = await verifyCredential(c.env, polled.credential!, { jkt: row.jkt, dbaAccount: row.dba_account, access: accessOf(config) });
-    await activate(c.env, row, polled.credential!, payload, config);
-    await audit(c.env, id, actorOf(p), "transform.activate", { topic, credential: payload.cid });
+    await activate(c.env, row, done, config);
+    await audit(c.env, id, actorOf(p), "transform.activate", { topic, credential: done.payload.cid });
     return c.json({ ...transformView((await getRow(c.env, topic))!), cost_microdollars: cost });
   });
 
@@ -265,18 +242,13 @@ export async function renewTransforms(env: Env, now = Date.now(), limit = 50): P
     const price = actionPriceMicros(PRICES, "transform_setup", await accountTier(env, row.account_id));
     const paid = await accountStub(env, row.account_id).charge(price, ledgerRef("xfr", row.topic, row.exp), null, {}, true);
     if (!paid.ok) { await transformQueries.setLastError(env.DB).bind("renewal waits for funds", now, row.topic).run(); continue; }
-    const secret = await unseal(env, row.topic, row.sealed);
-    const result = await renewCredential(env, secret, row.cid!);
+    const config = JSON.parse(row.config) as TransformConfig;
+    const result = await renewDelegated(env, row.topic, row, accessOf(config));
     if (result.status === "refused") { await stop(row, "needs_approval", "devicebasedauth.org refused the renewal; set the transform up again"); continue; }
+    if (result.status === "mismatch") { await stop(row, "needs_approval", "the renewed credential did not match this transform; set it up again"); continue; }
     if (result.status !== "renewed") { await transformQueries.setLastError(env.DB).bind("renewal failed; retrying tomorrow", now, row.topic).run(); continue; }
-    try {
-      const config = JSON.parse(row.config) as TransformConfig;
-      const payload = await verifyCredential(env, result.credential, { jkt: row.jkt, dbaAccount: row.dba_account, access: accessOf(config) }, { cid: row.cid!, exp: row.exp! });
-      await activate(env, row, result.credential, payload, config);
-      renewed++;
-    } catch {
-      await stop(row, "needs_approval", "the renewed credential did not match this transform; set it up again");
-    }
+    await activate(env, row, result, config);
+    renewed++;
   }
   return { renewed, stopped };
 }

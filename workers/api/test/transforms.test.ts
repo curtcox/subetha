@@ -127,6 +127,22 @@ describe("topic transforms (DBA B17 VX10)", () => {
     expect(broker.revoked).toHaveLength(2);
   });
 
+  it("keeps a transform running when its renewed credential can't be checked yet, and stops it when it's the wrong one", async () => {
+    const broker = fakeDba();
+    const a = await owner("xfretry");
+    await put(a.token, a.topic, classify);
+    await finish(a.token, a.topic);
+    const row = () => e.DB.prepare("SELECT state, last_error FROM topic_transforms WHERE topic = ?").bind(a.topic).first<{ state: string; last_error: string | null }>();
+    const statusUri = broker.statusUri;
+    broker.statusUri = `${statusUri}-unreachable`;
+    await renewTransforms(e, Date.now() + 25 * 86400_000);
+    expect(await row()).toEqual({ state: "active", last_error: "renewal failed; retrying tomorrow" });
+    broker.statusUri = statusUri;
+    broker.enrollments.at(-1)!.payload.requested_account = "acct_someone_else";
+    await renewTransforms(e, Date.now() + 26 * 86400_000);
+    expect(await row()).toEqual({ state: "needs_approval", last_error: "the renewed credential did not match this transform; set it up again" });
+  });
+
   it("refuses unsafe or incomplete settings, other accounts' topics and unlinked accounts", async () => {
     fakeDba();
     const a = await owner("xfrefuse");

@@ -27,19 +27,19 @@ import { ulid, type Envelope } from "@subetha/sdk/protocol";
 import { accountTier, audit } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
 import { syncTopicSubscriptions } from "./endpoint-model.ts";
-import { dbaIssuer } from "./dba.ts";
+import { dbaErrorCode, dbaIssuer } from "./dba.ts";
 import { chatPayload, neutral } from "./delivery/chat-webhooks.ts";
 import { EMAIL_RE } from "./delivery/email.ts";
 import { httpFailure, PermanentError, renderText, type EndpointRow } from "./delivery/senders.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
-import { enrollmentRequest, newIdentity, pollEnrollment, renewCredential, requireTransformKeys, revokeCredential, seal, signedFetch, startEnrollment, unseal, verifyCredential, type Access, type CredentialPayload } from "./transform-keys.ts";
+import { beginEnrollment, delegatedView, finishEnrollment, lifetimeDays, monthlyBudget, RENEW_WITHIN_S, renewDelegated, revokeDelegated, type DelegatedRow, type IssuedCredential } from "./delegated-credentials.ts";
+import { requireTransformKeys, signedFetch, unseal, type Access, type CredentialPayload } from "./transform-keys.ts";
 import { chargeSetup } from "./transforms.ts";
 import type { DeliveryJob, Env } from "./types.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 import type { PrincipalFn, Vars } from "./http.ts";
 
-const RENEW_WITHIN_S = 7 * 86400;
 // Path-safe without encoding (Teams channel ids are like 19:abc@thread.tacv2), so the grant's
 // resource and the proxied path name the same thing.
 const ID = /^[A-Za-z0-9._:@=-]{1,200}$/;
@@ -100,31 +100,19 @@ function validateAsMe(value: unknown, format: "as_me" | "app" = "as_me"): { mode
     else target[f] = x;
   }
   if (v.name !== undefined && (typeof v.name !== "string" || v.name.length > 100)) throw bad("name must be a string of up to 100 characters");
-  const budget = v.budget_usd_per_month ?? 1;
-  if (typeof budget !== "number" || !(budget > 0) || budget > 100 || Number(budget.toFixed(6)) !== budget) throw bad("budget_usd_per_month (devicebasedauth.org fees this endpoint may spend each month) must be more than 0 and at most 100");
-  const days = v.lifetime_days ?? 30;
-  if (!Number.isInteger(days) || (days as number) < 1 || (days as number) > 30) throw bad("lifetime_days must be 1–30 (the credential renews itself before it ends)");
-  return { mode: v.mode as string, target, name: (v.name as string | undefined) ?? "", budget_usd_per_month: budget, lifetime_days: days as number };
+  return {
+    mode: v.mode as string, target, name: (v.name as string | undefined) ?? "",
+    budget_usd_per_month: monthlyBudget(v.budget_usd_per_month ?? 1, 100, "devicebasedauth.org fees this endpoint may spend each month"), lifetime_days: lifetimeDays(v.lifetime_days),
+  };
 }
 
-export interface CredRow {
-  endpoint_id: string; account_id: string; dba_account: string; state: string; access: string; jkt: string; sealed: string;
-  enrollment_id: string | null; approval_url: string | null; enrollment_expires: number | null; cid: string | null; exp: number | null;
-  last_error: string | null; created_at: number; updated_at: number;
-}
+export interface CredRow extends DelegatedRow { endpoint_id: string; access: string }
 
 const sealedFor = (id: string) => `endpoint:${id}`;
 /** The DBA credential row of an `as_me` endpoint, or of a keyless FCM push credential (push-credentials.ts). */
 export const getCred = (env: Env, id: string) => env.DB.prepare("SELECT * FROM endpoint_credentials WHERE endpoint_id = ?").bind(id).first<CredRow>();
 
-export function credView(row: CredRow) {
-  return {
-    endpoint_id: row.endpoint_id, state: row.state,
-    ...(row.state === "pending" ? { approval_url: row.approval_url, approval_expires_at: row.enrollment_expires } : {}),
-    ...(row.cid ? { credential: { id: row.cid, expires_at: row.exp ? row.exp * 1000 : null } } : {}),
-    ...(row.last_error ? { last_error: row.last_error } : {}), created_at: row.created_at, updated_at: row.updated_at,
-  };
-}
+const credView = (row: CredRow) => ({ endpoint_id: row.endpoint_id, ...delegatedView(row) });
 
 async function topicsOf(env: Env, endpointId: string): Promise<string[]> {
   const { results } = await endpointQueries.subscriptionTopicsByEndpoint(env.DB).bind(endpointId).all<{ topic: string }>();
@@ -137,9 +125,7 @@ async function setVerified(env: Env, endpointId: string, at: number | null) {
   for (const t of await topicsOf(env, endpointId)) await syncTopicSubscriptions(env, t);
 }
 
-async function activate(env: Env, row: CredRow, credential: string, payload: CredentialPayload) {
-  const secret = await unseal(env, sealedFor(row.endpoint_id), row.sealed);
-  const sealed = await seal(env, sealedFor(row.endpoint_id), { private_jwk: secret.private_jwk, credential });
+async function activate(env: Env, row: CredRow, { sealed, payload }: IssuedCredential) {
   await env.DB.prepare("UPDATE endpoint_credentials SET state = 'active', sealed = ?, enrollment_id = NULL, approval_url = NULL, enrollment_expires = NULL, cid = ?, exp = ?, last_error = NULL, updated_at = ? WHERE endpoint_id = ?")
     .bind(sealed, payload.cid, payload.exp, Date.now(), row.endpoint_id).run();
 }
@@ -149,7 +135,7 @@ export async function dropEndpointCredential(env: Env, endpointId: string): Prom
   const row = await getCred(env, endpointId);
   if (!row) return;
   await env.DB.prepare("DELETE FROM endpoint_credentials WHERE endpoint_id = ?").bind(endpointId).run();
-  if (row.cid) await unseal(env, sealedFor(endpointId), row.sealed).then((s) => revokeCredential(env, s)).catch(() => false);
+  await revokeDelegated(env, sealedFor(endpointId), row);
 }
 
 /** Every `as_me` credential of an account (its resources are deleted after the rent grace period). */
@@ -160,11 +146,10 @@ export async function dropAccountCredentials(env: Env, accountId: string): Promi
 
 /** A new pending credential row: its key, the enrollment poll URL and the approval link, sealed. */
 export async function pendingCredential(env: Env, id: string, accountId: string, dbaAccount: string, access: Access, deviceName: string) {
-  const { jkt, secret } = await newIdentity();
-  const enrollment = await startEnrollment(env, await enrollmentRequest(secret, access, dbaAccount, id, deviceName));
+  const enrollment = await beginEnrollment(env, sealedFor(id), access, dbaAccount, deviceName);
   const now = Date.now();
   return env.DB.prepare(`INSERT INTO endpoint_credentials (endpoint_id, account_id, dba_account, state, access, jkt, sealed, enrollment_id, approval_url, enrollment_expires, created_at, updated_at)
-    VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, accountId, dbaAccount, JSON.stringify(access), jkt, await seal(env, sealedFor(id), { ...secret, poll_url: enrollment.poll_url }), enrollment.id, enrollment.approval_url, enrollment.expires_at, now, now);
+    VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, accountId, dbaAccount, JSON.stringify(access), ...enrollment, now, now);
 }
 
 /**
@@ -172,16 +157,14 @@ export async function pendingCredential(env: Env, id: string, accountId: string,
  * and activated (its payload returned); refused or expired → that state; still waiting → null.
  */
 export async function completeEnrollment(env: Env, row: CredRow): Promise<CredentialPayload | null> {
-  const secret = await unseal(env, sealedFor(row.endpoint_id), row.sealed);
-  const polled = await pollEnrollment(env, secret.poll_url!);
-  if (polled.status === "pending") return null;
-  if (polled.status !== "approved") {
-    await env.DB.prepare("UPDATE endpoint_credentials SET state = ?, updated_at = ? WHERE endpoint_id = ?").bind(polled.status, Date.now(), row.endpoint_id).run();
+  const done = await finishEnrollment(env, sealedFor(row.endpoint_id), row, JSON.parse(row.access) as Access);
+  if (done.status === "pending") return null;
+  if (done.status !== "approved") {
+    await env.DB.prepare("UPDATE endpoint_credentials SET state = ?, updated_at = ? WHERE endpoint_id = ?").bind(done.status, Date.now(), row.endpoint_id).run();
     return null;
   }
-  const payload = await verifyCredential(env, polled.credential!, { jkt: row.jkt, dbaAccount: row.dba_account, access: JSON.parse(row.access) as Access });
-  await activate(env, row, polled.credential!, payload);
-  return payload;
+  await activate(env, row, done);
+  return done.payload;
 }
 
 /** Sign one request to devicebasedauth.org with an active row's credential. */
@@ -202,14 +185,12 @@ export function registerAsMeRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const id = `ep_${ulid()}`;
     const cost = await chargeSetup(c.env, p, accountId, ledgerRef("asms", id));
     const access: Access = { audience: mode.audience, action: mode.action, resource: mode.resource(v.target), budget_usd_per_month: v.budget_usd_per_month, lifetime_seconds: v.lifetime_days * 86400 };
-    const { jkt, secret } = await newIdentity();
-    const enrollment = await startEnrollment(c.env, await enrollmentRequest(secret, access, link.dba_account, id, `subetha.us endpoint ${v.name || id} (${v.mode})`));
+    const pending = await pendingCredential(c.env, id, accountId, link.dba_account, access, `subetha.us endpoint ${v.name || id} (${v.mode})`);
     const address = mode.url ? `${dbaIssuer(c.env)}${mode.url(v.target)}` : `${dbaIssuer(c.env)}/api/v1/${mode.vendor}/proxy/${mode.path(v.target)}`;
     const config = { name: v.name, format, mode: v.mode, target: v.target };
     await c.env.DB.batch([
       endpointQueries.insertWebhook(c.env.DB).bind(id, accountId, address, JSON.stringify(config), now),
-      c.env.DB.prepare(`INSERT INTO endpoint_credentials (endpoint_id, account_id, dba_account, state, access, jkt, sealed, enrollment_id, approval_url, enrollment_expires, created_at, updated_at)
-        VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, accountId, link.dba_account, JSON.stringify(access), jkt, await seal(c.env, sealedFor(id), { ...secret, poll_url: enrollment.poll_url }), enrollment.id, enrollment.approval_url, enrollment.expires_at, now, now),
+      pending,
     ]);
     await audit(c.env, accountId, actorOf(p), "endpoint.create", { id, kind: "webhook", format, mode: v.mode });
     return c.json({ id, kind: "webhook", format, mode: v.mode, target: v.target, ...(v.name ? { name: v.name } : {}), verified: false, ...credView((await getCred(c.env, id))!), cost_microdollars: cost,
@@ -295,13 +276,11 @@ export async function sendAsMe(job: DeliveryJob, env: Env, ep: EndpointRow & { c
   const price = actionPriceMicros(PRICES, "as_me_send", await accountTier(env, row.account_id));
   const paid = await accountStub(env, row.account_id).charge(price, ledgerRef("asme", job.reservation.ref), null, {}, true, "sku=as_me_send", true);
   if (!paid.ok) throw new PermanentError("the balance cannot cover the as_me delivery");
-  const secret = await unseal(env, sealedFor(ep.id), row.sealed);
   let response: Response;
-  try { ({ response } = await signedFetch(env, secret, "POST", ep.address, body, 15_000)); } catch (e) { throw new Error((e as Error).message); }
+  try { ({ response } = await credentialFetch(env, row, "POST", ep.address, body)); } catch (e) { throw new Error((e as Error).message); }
   const text = await response.text().catch(() => "");
   if (!response.ok) {
-    let code = "";
-    try { code = String((JSON.parse(text) as { code?: unknown }).code ?? ""); } catch { /* vendor text */ }
+    const code = dbaErrorCode(text); // none when it is the vendor's own text
     throw httpFailure(response.status, code ? `${code}: ${text}` : text);
   }
   return { detail: { status: response.status, dba_cost_microdollars: Number(response.headers.get("dba-cost-microdollars") ?? 0) || 0, surcharge_microdollars: price } };
@@ -322,17 +301,12 @@ export async function renewEndpointCredentials(env: Env, now = Date.now(), limit
     const price = actionPriceMicros(PRICES, "transform_setup", await accountTier(env, row.account_id));
     const paid = await accountStub(env, row.account_id).charge(price, ledgerRef("asmr", row.endpoint_id, row.exp), null, {}, true);
     if (!paid.ok) { await note(row, "renewal waits for funds"); continue; }
-    const secret = await unseal(env, sealedFor(row.endpoint_id), row.sealed);
-    const result = await renewCredential(env, secret, row.cid!);
+    const result = await renewDelegated(env, sealedFor(row.endpoint_id), row, JSON.parse(row.access) as Access);
     if (result.status === "refused") { await stop(row, "needs_approval", "devicebasedauth.org refused the renewal; set the endpoint up again"); continue; }
+    if (result.status === "mismatch") { await stop(row, "needs_approval", "the renewed credential did not match this endpoint; set it up again"); continue; }
     if (result.status !== "renewed") { await note(row, "renewal failed; retrying tomorrow"); continue; }
-    try {
-      const payload = await verifyCredential(env, result.credential, { jkt: row.jkt, dbaAccount: row.dba_account, access: JSON.parse(row.access) as Access }, { cid: row.cid!, exp: row.exp! });
-      await activate(env, row, result.credential, payload);
-      renewed++;
-    } catch {
-      await stop(row, "needs_approval", "the renewed credential did not match this endpoint; set it up again");
-    }
+    await activate(env, row, result);
+    renewed++;
   }
   return { renewed, stopped };
 }

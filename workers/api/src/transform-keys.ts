@@ -74,7 +74,7 @@ function accessGrants(access: Access) {
  * The enrollment request (DBA spec: typ dba-enroll+jwt): only the owner's linked DBA account can
  * approve it, and subetha.us is told of revocation without gaining any authority from it.
  */
-export async function enrollmentRequest(secret: TransformSecret, access: Access, dbaAccount: string, topic: string, deviceName = `subetha.us topic ${topic} transform`): Promise<string> {
+export async function enrollmentRequest(secret: TransformSecret, access: Access, dbaAccount: string, deviceName: string): Promise<string> {
   const { privateKey, publicJwk: jwk } = await keys(secret);
   return signJws({ typ: "dba-enroll+jwt", jwk }, {
     iat: Math.floor(Date.now() / 1000), aud: [access.audience ?? BROKER_AUDIENCE], grants: accessGrants(access), lifetime_seconds: access.lifetime_seconds,

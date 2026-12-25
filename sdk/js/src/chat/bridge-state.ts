@@ -151,13 +151,6 @@ function connectCode(): string {
 }
 export const normCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
 
-export function constantEq(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let d = 0;
-  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return d === 0;
-}
-
 /**
  * A new bridge's state, and its connect code (shown once: the operator types it when an AI client
  * connects). The device key is generated here and stays in the state.

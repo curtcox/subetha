@@ -12,6 +12,8 @@
 //   sessions, so later legacy requests carry no client capabilities: features that need one
 //   (elicitation, tasks) are offered to modern clients only.
 
+import { timingSafeEqual } from "../protocol/encoding.ts";
+
 /** The version SubEtha's MCP servers report in serverInfo and server.json; bump it when the MCP surface changes. */
 export const SUBETHA_MCP_VERSION = "0.8.0";
 
@@ -361,11 +363,7 @@ export async function openRequestState(secret: string, state: unknown, binding: 
   if (typeof state !== "string" || state.length > 8192) return null;
   const [body, sig, extra] = state.split(".");
   if (!body || !sig || extra !== undefined) return null;
-  const want = await mac(secret, body);
-  if (want.length !== sig.length) return null;
-  let diff = 0;
-  for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
-  if (diff !== 0) return null;
+  if (!timingSafeEqual(await mac(secret, body), sig)) return null;
   try {
     const v = JSON.parse(new TextDecoder().decode(unb64u(body))) as { b?: string; e?: number; d?: Obj };
     if (typeof v.e !== "number" || v.e < now || v.b !== await bindingDigest(binding)) return null;

@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { sha256Hex, timingSafeEqual } from './crypto.ts';
 import { ApiError, type ErrorCode } from './errors.ts';
 import type { Env } from './types.ts';
 
@@ -24,12 +25,7 @@ function error(code: ErrorCode, message: string) {
 async function matchesKey(request: Request, key: string) {
   const supplied = request.headers.get(KEY_HEADER);
   if (!supplied) return false;
-  const encoder = new TextEncoder();
-  const digest = async (value: string) => new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value)));
-  const [actual, expected] = await Promise.all([digest(supplied), digest(key)]);
-  let difference = 0;
-  for (let i = 0; i < expected.length; i++) difference |= actual[i]! ^ expected[i]!;
-  return difference === 0;
+  return timingSafeEqual(await sha256Hex(supplied), await sha256Hex(key));
 }
 
 async function readDocument(request: Request, hostname: string): Promise<ProofDocument | null> {

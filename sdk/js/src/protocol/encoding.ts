@@ -152,6 +152,14 @@ export const utf8 = {
   decode: (b: Uint8Array): string => (g.TextDecoder ? new g.TextDecoder().decode(b) : utf8DecodeFallback(b)),
 };
 
+/** Whether two strings (hashes, signatures, tokens) are equal, in time that doesn't depend on where they differ. */
+export function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
 export function concatBytes(...parts: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let o = 0;

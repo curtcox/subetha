@@ -1,9 +1,9 @@
 // The chat bridge's OAuth authorization server (RFC 8414, 7591, PKCE S256 and rotating refresh tokens; see bridge.ts).
-import { base64urlEncode, utf8 } from "../protocol/encoding.ts";
+import { base64urlEncode, timingSafeEqual, utf8 } from "../protocol/encoding.ts";
 import { fetchCimd, isCimdClientId } from "./bridge-cimd.ts";
 import {
   type ChatBridgeState, ACCESS_TTL_S, REFRESH_TTL_S, REFRESH_GRACE_S, CIMD_TTL_S, CODE_TTL_MS,
-  MAX_CLIENTS, sha256Hex, formOf, randomToken, normCode, constantEq,
+  MAX_CLIENTS, sha256Hex, formOf, randomToken, normCode,
 } from "./bridge-state.ts";
 import { json, redirect, page } from "./bridge-http.ts";
 import { escapeHtml } from "./html.ts";
@@ -122,7 +122,7 @@ export async function authorizeAnswer(br: ChatBridge, req: Request): Promise<Res
   const now = br.now();
   br.failures = br.failures.filter((t) => t > now - 15 * 60_000);
   if (br.failures.length >= 10) return page("Too many tries", "<p>Too many wrong connect codes. Wait 15 minutes, or restart the bridge.</p>", 429);
-  if (!constantEq(await sha256Hex(normCode(form.get("connect_code") ?? "")), br.connectHash)) {
+  if (!timingSafeEqual(await sha256Hex(normCode(form.get("connect_code") ?? "")), br.connectHash)) {
     br.failures.push(now);
     return page("Wrong connect code", "<p>That isn't this bridge's connect code. Go back and try again.</p>", 403);
   }

@@ -413,9 +413,12 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
   - [x] Declare the chat API's response types once, in the SDK ^chat-wire-types who:claude needs:ts,tests done:2026-12-25
     The Worker's ChatMessageView, SearchResultView, SearchPageView, SearchSkipReason, MechanismView, PolicyView and OptIn repeat ChatMessage, ChatSearchResult, ChatSearchPage, ChatSearchSkipReason, ChatMechanismView and ChatPolicy in sdk/js/src/chat/client.ts.
     the Worker imports every chat response type from @subetha/sdk/chat (28 declarations gone, with the role, member-kind and level lists); fields the relay always sends are required in the SDK. typecheck, 864 Worker tests, app tests
-  - [/] Share the enrollment columns and public view of the four delegated devicebasedauth.org credential tables ^cred-view-once who:claude needs:ts,tests
+  - [x] Share the enrollment columns and public view of the four delegated devicebasedauth.org credential tables ^cred-view-once who:claude needs:ts,tests done:2026-12-25
     endpoint_credentials, command_credentials, guarded_voice_credentials and topic_transforms each write out the same approval_url, credential and last_error view and row type. Also constantEq in sdk/js/src/chat/bridge-state.ts repeats timingSafeEqual.
+    workers/api/src/delegated-credentials.ts holds the shared columns, view, enrolment, renewal and revocation of all four; one timingSafeEqual, in the SDK. 865 Worker tests, clone and architecture gates
   - [ ] Share the helpers copied between tests, scripts and e2e specs, and scan them for clones ^clones-tests who:claude needs:ts,js,tests
     19 clones of 80 tokens in workers/api/test, test-scale, e2e, docs/samples and scripts, none of them scanned: parseArgs in four scripts, chatAs in seven specs, call in twenty Worker tests.
   - [ ] Type-check scripts/ and drop the @ts-expect-error on their imports ^typed-scripts who:claude needs:js,ts,tests
     18 test imports of our own plain JS hide its types; the console is already checked by tsconfig.console.json.
+  - [ ] Renew chat command handlers' devicebasedauth.org credentials, and revoke them on unlink, close and workspace deletion ^cred-commands-life who:claude needs:ts,tests
+    command_credentials has no renewal (a command stops after 30 days at most), and dba-unlink.ts, account-close.ts and workspace deletion leave its credentials valid at devicebasedauth.org; the account export omits them and guarded_voice_credentials.

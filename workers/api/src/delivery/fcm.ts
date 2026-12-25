@@ -5,7 +5,7 @@
 import type { Env } from "../types.ts";
 import { resolvePushCredential, type FcmCredentialConfig, type FcmLinkConfig } from "../push-credentials.ts";
 import { credentialFetch, getCred } from "../as-me.ts";
-import { dbaIssuer } from "../dba.ts";
+import { dbaErrorCode, dbaIssuer } from "../dba.ts";
 import { alertText, pemToDer, requireOwnerDevice, retireEndpoint, signJwt, trimEnvelope } from "./push.ts";
 import { httpFailure, loadEndpoint, PermanentError, registerSender } from "./senders.ts";
 
@@ -74,8 +74,7 @@ async function linkAccessToken(env: Env, id: string, cfg: FcmLinkConfig, now = M
   const { response } = await credentialFetch(env, row, "POST", `${dbaIssuer(env)}/api/v1/links/${cfg.dba_link}/token`, JSON.stringify({ operation: "fcm" }));
   const text = await response.text().catch(() => "");
   if (!response.ok) {
-    let code = "";
-    try { code = String((JSON.parse(text) as { code?: unknown }).code ?? ""); } catch { /* not JSON */ }
+    const code = dbaErrorCode(text);
     throw httpFailure(response.status, `devicebasedauth.org link token${code ? ` (${code})` : ""}: ${text}`);
   }
   const j = JSON.parse(text) as { access_token?: unknown; expires_in?: unknown };

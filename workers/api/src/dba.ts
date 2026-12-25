@@ -90,6 +90,11 @@ export interface DbaGrant {
 
 export const dbaIssuer = (env: Env) => (env.DBA_ISSUER || DEFAULT_ISSUER).replace(/\/$/, "");
 
+/** The `code` in a refusal from devicebasedauth.org ("" when the body isn't one of its errors). */
+export function dbaErrorCode(body: string): string {
+  try { return String((JSON.parse(body) as { code?: unknown }).code ?? ""); } catch { return ""; }
+}
+
 /**
  * Fetch for the verifier and the OIDC client. In local development and tests, DBA_JWKS stands in
  * for the issuer's JWKS and CACHE keys "dba-fixture:<url>" for its other documents, the way

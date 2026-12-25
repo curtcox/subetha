@@ -10,12 +10,7 @@ export async function hmacSha256Hex(key: string, data: string): Promise<string> 
   return hexEncode(new Uint8Array(await crypto.subtle.sign("HMAC", k, utf8.encode(data) as BufferSource)));
 }
 
-export function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let d = 0;
-  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return d === 0;
-}
+export { timingSafeEqual } from "@subetha/sdk/protocol";
 
 export function randomBase32(bytes: number): string {
   return base32Encode(crypto.getRandomValues(new Uint8Array(bytes)));

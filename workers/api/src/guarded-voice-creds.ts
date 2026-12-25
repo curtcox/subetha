@@ -17,41 +17,28 @@ import { phoneCountry } from "./delivery/destinations.ts";
 import { verifyTwilioSignature } from "./delivery/twilio.ts";
 import { ApiError } from "./errors.ts";
 import {
-  credentialRevoked, enrollmentRequest, newIdentity, pollEnrollment, renewCredential,
-  requireTransformKeys, revokeCredential, seal, signedFetch, startEnrollment, unseal,
-  verifyCredential, type Access, type CredentialPayload,
-} from "./transform-keys.ts";
+  beginEnrollment, DBA_LINK_ID, delegatedView, finishEnrollment, lifetimeDays, monthlyBudget, RENEW_WITHIN_S, renewDelegated, revokeDelegated,
+  type DelegatedRow, type IssuedCredential,
+} from "./delegated-credentials.ts";
+import { credentialRevoked, requireTransformKeys, signedFetch, unseal, type Access } from "./transform-keys.ts";
 import { chargeSetup } from "./transforms.ts";
 import type { Env } from "./types.ts";
+import { ledgerRef } from "./ledger-refs.ts";
+import type { PrincipalFn, Vars } from "./http.ts";
 
 const TWILIO_AUDIENCE = "api.twilio.com";
 const TWILIO_BRIDGE_ACTION = "twilio:voice:bridge";
-const RENEW_WITHIN_S = 7 * 86400;
-const LINK_RE = /^lnk_[0-9A-Z]{16}$/;
 const E164_RE = /^\+[1-9]\d{7,14}$/;
 
-export interface VoiceCredRow {
+export interface VoiceCredRow extends DelegatedRow {
   id: string;
-  account_id: string;
-  dba_account: string;
   provider: string;
   link_id: string;
   from_number: string;
   name: string;
-  state: string;
   access: string;
-  jkt: string;
-  sealed: string;
-  enrollment_id: string | null;
-  approval_url: string | null;
-  enrollment_expires: number | null;
-  cid: string | null;
-  exp: number | null;
   status_uri: string | null;
   status_idx: number | null;
-  last_error: string | null;
-  created_at: number;
-  updated_at: number;
 }
 
 /** True only when the guarded-line voice bridge is explicitly enabled on this deployment. */
@@ -77,16 +64,9 @@ function voiceCredView(row: VoiceCredRow) {
     link: row.link_id,
     from_number: row.from_number,
     ...(row.name ? { name: row.name } : {}),
-    state: row.state,
-    ...(row.state === "pending" ? { approval_url: row.approval_url, approval_expires_at: row.enrollment_expires } : {}),
-    ...(row.cid ? { credential: { id: row.cid, expires_at: row.exp ? row.exp * 1000 : null } } : {}),
-    ...(row.last_error ? { last_error: row.last_error } : {}),
-    created_at: row.created_at,
-    updated_at: row.updated_at,
+    ...delegatedView(row),
   };
 }
-import { ledgerRef } from "./ledger-refs.ts";
-import type { PrincipalFn, Vars } from "./http.ts";
 
 const bad = (message: string) => new ApiError("bad_request", message);
 
@@ -105,23 +85,18 @@ function validateVoiceCredSetup(value: unknown): {
   if (unknown.length) throw bad(`unknown fields: ${unknown.join(", ")} (raw provider secrets are never accepted; store them as a devicebasedauth.org link)`);
   const provider = (v.provider ?? "twilio") as string;
   if (provider !== "twilio") throw bad("provider must be twilio");
-  if (typeof v.link !== "string" || !LINK_RE.test(v.link)) throw bad("link must be a devicebasedauth.org provider link id (lnk_…)");
+  if (typeof v.link !== "string" || !DBA_LINK_ID.test(v.link)) throw bad("link must be a devicebasedauth.org provider link id (lnk_…)");
   if (typeof v.from_number !== "string" || !E164_RE.test(v.from_number) || !phoneCountry(v.from_number)) {
     throw bad("from_number must be a supported E.164 phone number");
   }
   if (v.name !== undefined && (typeof v.name !== "string" || v.name.length > 100)) throw bad("name must be up to 100 characters");
-  const budget = v.budget_usd_per_month ?? 10;
-  if (typeof budget !== "number" || !(budget > 0) || budget > 1000 || Number(budget.toFixed(6)) !== budget) {
-    throw bad("budget_usd_per_month must be > 0 and ≤ 1000");
-  }
-  const days = v.lifetime_days ?? 30;
-  if (!Number.isInteger(days) || (days as number) < 1 || (days as number) > 30) throw bad("lifetime_days must be 1–30");
-  return { provider: "twilio", link: v.link, from_number: v.from_number, name: (v.name as string | undefined) ?? "", budget_usd_per_month: budget, lifetime_days: days as number };
+  return {
+    provider: "twilio", link: v.link, from_number: v.from_number, name: (v.name as string | undefined) ?? "",
+    budget_usd_per_month: monthlyBudget(v.budget_usd_per_month ?? 10, 1000, "what guarded calls may spend each month"), lifetime_days: lifetimeDays(v.lifetime_days),
+  };
 }
 
-async function activateVoiceCred(env: Env, row: VoiceCredRow, credential: string, payload: CredentialPayload) {
-  const secret = await unseal(env, sealedForVoiceCred(row.id), row.sealed);
-  const sealed = await seal(env, sealedForVoiceCred(row.id), { private_jwk: secret.private_jwk, credential });
+async function activateVoiceCred(env: Env, row: VoiceCredRow, { sealed, payload }: IssuedCredential) {
   const sl = payload.status?.status_list;
   await env.DB.prepare(
     `UPDATE guarded_voice_credentials
@@ -283,7 +258,7 @@ async function dropVoiceCredential(env: Env, credId: string, reason: "credential
   if (!row) return false;
   if (onCredDropped) await onCredDropped(env, credId, reason).catch(() => {});
   await env.DB.prepare("DELETE FROM guarded_voice_credentials WHERE id = ?").bind(credId).run();
-  if (row.cid) await unseal(env, sealedForVoiceCred(credId), row.sealed).then((s) => revokeCredential(env, s)).catch(() => false);
+  await revokeDelegated(env, sealedForVoiceCred(credId), row);
   return true;
 }
 
@@ -308,16 +283,16 @@ export async function renewVoiceCredentials(env: Env, now = Date.now()): Promise
     }
     if (row.exp! - nowSec > RENEW_WITHIN_S || !row.cid) continue;
     try {
-      const secret = await unseal(env, sealedForVoiceCred(row.id), row.sealed);
-      const res = await renewCredential(env, secret, row.cid);
+      const res = await renewDelegated(env, sealedForVoiceCred(row.id), row, JSON.parse(row.access) as Access);
       if (res.status === "renewed") {
-        const payload = await verifyCredential(env, res.credential, { jkt: row.jkt, dbaAccount: row.dba_account, access: JSON.parse(row.access) as Access }, { cid: row.cid, exp: row.exp! });
-        await activateVoiceCred(env, row, res.credential, payload);
+        await activateVoiceCred(env, row, res);
         renewed++;
       } else if (res.status === "refused") {
         await env.DB.prepare("UPDATE guarded_voice_credentials SET state = 'needs_approval', last_error = 'renewal refused by devicebasedauth.org', updated_at = ? WHERE id = ?").bind(now, row.id).run();
         if (onCredDropped) await onCredDropped(env, row.id, "credential_revoked").catch(() => {});
         stopped++;
+      } else if (res.status === "mismatch") {
+        throw new Error("the renewed credential did not match this one");
       }
     } catch (e) {
       await env.DB.prepare("UPDATE guarded_voice_credentials SET last_error = ?, updated_at = ? WHERE id = ?").bind(String((e as Error).message ?? e).slice(0, 200), now, row.id).run();
@@ -345,16 +320,13 @@ export function registerVoiceCredRoutes(app: Hono<Vars>, principal: PrincipalFn)
       budget_usd_per_month: v.budget_usd_per_month,
       lifetime_seconds: v.lifetime_days * 86400,
     };
-    const { jkt, secret } = await newIdentity();
-    const enrollment = await startEnrollment(c.env, await enrollmentRequest(secret, access, link.dba_account, id, `subetha.us guarded-voice ${v.name || id}`));
+    const enrollment = await beginEnrollment(c.env, sealedForVoiceCred(id), access, link.dba_account, `subetha.us guarded-voice ${v.name || id}`);
     await c.env.DB.prepare(
       `INSERT INTO guarded_voice_credentials
         (id, account_id, dba_account, provider, link_id, from_number, name, state, access, jkt, sealed, enrollment_id, approval_url, enrollment_expires, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
-      id, accountId, link.dba_account, v.provider, v.link, v.from_number, v.name, JSON.stringify(access), jkt,
-      await seal(c.env, sealedForVoiceCred(id), { ...secret, poll_url: enrollment.poll_url }),
-      enrollment.id, enrollment.approval_url, enrollment.expires_at, now, now,
+      id, accountId, link.dba_account, v.provider, v.link, v.from_number, v.name, JSON.stringify(access), ...enrollment, now, now,
     ).run();
     await audit(c.env, accountId, actorOf(p), "voice.credential.create", { id, provider: v.provider, link: v.link });
     return c.json({
@@ -372,16 +344,14 @@ export function registerVoiceCredRoutes(app: Hono<Vars>, principal: PrincipalFn)
     if (!row || row.account_id !== accountId) throw new ApiError("not_found", "no such guarded-voice credential");
     if (row.state !== "pending") return c.json({ ...voiceCredView(row), cost_microdollars: 0 });
     const cost = await chargeSetup(c.env, p, accountId, ledgerRef("gvcf", row.id, Date.now()));
-    const secret = await unseal(c.env, sealedForVoiceCred(row.id), row.sealed);
-    const polled = await pollEnrollment(c.env, secret.poll_url!);
-    if (polled.status === "pending") return c.json({ ...voiceCredView(row), cost_microdollars: cost });
-    if (polled.status !== "approved") {
-      await c.env.DB.prepare("UPDATE guarded_voice_credentials SET state = ?, updated_at = ? WHERE id = ?").bind(polled.status, Date.now(), row.id).run();
+    const done = await finishEnrollment(c.env, sealedForVoiceCred(row.id), row, JSON.parse(row.access) as Access);
+    if (done.status === "pending") return c.json({ ...voiceCredView(row), cost_microdollars: cost });
+    if (done.status !== "approved") {
+      await c.env.DB.prepare("UPDATE guarded_voice_credentials SET state = ?, updated_at = ? WHERE id = ?").bind(done.status, Date.now(), row.id).run();
       return c.json({ ...voiceCredView((await getVoiceCred(c.env, row.id))!), cost_microdollars: cost });
     }
-    const payload = await verifyCredential(c.env, polled.credential!, { jkt: row.jkt, dbaAccount: row.dba_account, access: JSON.parse(row.access) as Access });
-    await activateVoiceCred(c.env, row, polled.credential!, payload);
-    await audit(c.env, accountId, actorOf(p), "voice.credential.activate", { id: row.id, credential: payload.cid });
+    await activateVoiceCred(c.env, row, done);
+    await audit(c.env, accountId, actorOf(p), "voice.credential.activate", { id: row.id, credential: done.payload.cid });
     return c.json({ ...voiceCredView((await getVoiceCred(c.env, row.id))!), cost_microdollars: cost });
   });
 

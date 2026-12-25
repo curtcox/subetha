@@ -17,7 +17,8 @@ import { actorOf, requireAdmin } from "./auth.ts";
 import { pemToDer } from "./delivery/push.ts";
 import { PermanentError } from "./delivery/senders.ts";
 import { ApiError } from "./errors.ts";
-import { completeEnrollment, credView, dropEndpointCredential, getCred, pendingCredential } from "./as-me.ts";
+import { completeEnrollment, dropEndpointCredential, getCred, pendingCredential } from "./as-me.ts";
+import { DBA_LINK_ID, delegatedView, lifetimeDays, monthlyBudget } from "./delegated-credentials.ts";
 import { requireTransformKeys, type Access } from "./transform-keys.ts";
 import { chargeSetup } from "./transforms.ts";
 import type { Env } from "./types.ts";
@@ -48,8 +49,6 @@ export interface FcmLinkConfig {
 import { ledgerRef } from "./ledger-refs.ts";
 import type { App, PrincipalFn } from "./http.ts";
 
-const LINK_ID = /^lnk_[0-9A-Z]{16}$/;
-
 /** The DBA access a keyless FCM credential asks for: one link's tokens, within a monthly limit. */
 function linkAccess(link: string, budget: number, days: number): Access {
   return { audience: "devicebasedauth.org", action: "dba:links:token", resource: link, budget_usd_per_month: budget, lifetime_seconds: days * 86400 };
@@ -58,14 +57,11 @@ function linkAccess(link: string, budget: number, days: number): Access {
 function validateFcmLink(body: Record<string, unknown>): { config: FcmLinkConfig; budget: number; days: number } {
   const unknown = Object.keys(body).filter((k) => !["kind", "name", "is_default", "dba_link", "project_id", "budget_usd_per_month", "lifetime_days"].includes(k));
   if (unknown.length) throw new ApiError("bad_request", `unknown settings for a keyless FCM credential: ${unknown.join(", ")}`);
-  if (typeof body.dba_link !== "string" || !LINK_ID.test(body.dba_link)) throw new ApiError("bad_request", "dba_link must be a devicebasedauth.org link id (lnk_…) of kind fcm");
+  if (typeof body.dba_link !== "string" || !DBA_LINK_ID.test(body.dba_link)) throw new ApiError("bad_request", "dba_link must be a devicebasedauth.org link id (lnk_…) of kind fcm");
   const project_id = typeof body.project_id === "string" ? body.project_id.trim() : "";
   if (!/^[a-z0-9][a-z0-9-]{3,63}$/i.test(project_id)) throw new ApiError("bad_request", "project_id must be the Firebase project id the link's project sends for");
-  const budget = body.budget_usd_per_month ?? 1;
-  if (typeof budget !== "number" || !(budget > 0) || budget > 100 || Number(budget.toFixed(6)) !== budget) throw new ApiError("bad_request", "budget_usd_per_month (devicebasedauth.org link fees these pushes may spend each month) must be more than 0 and at most 100");
-  const days = body.lifetime_days ?? 30;
-  if (!Number.isInteger(days) || (days as number) < 1 || (days as number) > 30) throw new ApiError("bad_request", "lifetime_days must be 1–30 (the credential renews itself before it ends)");
-  return { config: { project_id, dba_link: body.dba_link }, budget, days: days as number };
+  const budget = monthlyBudget(body.budget_usd_per_month ?? 1, 100, "devicebasedauth.org link fees these pushes may spend each month");
+  return { config: { project_id, dba_link: body.dba_link }, budget, days: lifetimeDays(body.lifetime_days) };
 }
 
 interface PushCredentialRow {
@@ -85,7 +81,7 @@ async function publicCredential(env: Env, row: PushCredentialRow) {
   const summary = row.kind === "apns"
     ? { key_id: cfg.key_id, team_id: cfg.team_id, topic: cfg.topic, sandbox: !!cfg.sandbox }
     : linked
-      ? { project_id: cfg.project_id, source: "dba_link", dba_link: cfg.dba_link, ...(cred ? { dba: (({ endpoint_id: _, ...rest }) => rest)(credView(cred)) } : {}) }
+      ? { project_id: cfg.project_id, source: "dba_link", dba_link: cfg.dba_link, ...(cred ? { dba: delegatedView(cred) } : {}) }
       : { project_id: cfg.project_id, client_email: cfg.client_email, source: "service_account", legacy: true };
   return {
     id: row.id,
