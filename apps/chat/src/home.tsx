@@ -32,7 +32,7 @@ export function Home() {
         </div>
       )}
       <div class="grid2">
-        {!owns && (
+        {!owns && !S.me.value?.former_handle && (
           <form class="card" onSubmit={(e) => { e.preventDefault(); if (mine) void S.createWorkspace({ workspace: mine, name }); }}>
             <h2>Create a workspace</h2>
             {mine ? (

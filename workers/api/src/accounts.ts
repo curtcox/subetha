@@ -14,7 +14,7 @@ import { agentVia } from "./agent-traffic.ts";
 import { accountView, payerOf } from "./tally.ts";
 import { topicQueries } from "./topic-queries.ts";
 
-export interface AccountRow { id: string; handle: string | null; email: string | null; topups_12mo_micros: number; daily_cap_micros: number | null; monthly_cap_micros?: number | null; allow_transports?: string | null; deny_transports?: string | null; oauth_daily_cap_micros?: number | null; mcp_confirm_above_micros?: number | null; telephony_countries?: string | null; stripe_customer_id?: string | null; auto_recharge?: string | null; paused: number; created_at: number }
+export interface AccountRow { id: string; handle: string | null; /** Its own handle before that moved to another account. */ former_handle?: string | null; /** Every handle it holds, as JSON (getAccount). */ handles?: string | null; email: string | null; topups_12mo_micros: number; daily_cap_micros: number | null; monthly_cap_micros?: number | null; allow_transports?: string | null; deny_transports?: string | null; oauth_daily_cap_micros?: number | null; mcp_confirm_above_micros?: number | null; telephony_countries?: string | null; stripe_customer_id?: string | null; auto_recharge?: string | null; paused: number; created_at: number }
 
 export function accountTransportsOf(acct: AccountRow | null): { allow: Transport[] | null; deny: Transport[] | null } {
   return {
@@ -91,7 +91,7 @@ export async function getAccount(env: Env, id: string): Promise<AccountRow | nul
   const key = `acct:${id}`;
   const cached = await env.CACHE.get<AccountRow>(key, "json");
   if (cached) return cached;
-  const row = await env.DB.prepare("SELECT * FROM accounts WHERE id = ?").bind(id).first<AccountRow>();
+  const row = await env.DB.prepare("SELECT a.*, (SELECT json_group_array(h.handle) FROM handles h WHERE h.account_id = a.id) AS handles FROM accounts a WHERE a.id = ?").bind(id).first<AccountRow>();
   if (row) await env.CACHE.put(key, JSON.stringify(row), { expirationTtl: 300 });
   return row;
 }
@@ -109,8 +109,41 @@ export function validateHandle(h: unknown): string {
 }
 
 export async function handleAvailable(env: Env, handle: string): Promise<boolean> {
-  const row = await env.DB.prepare("SELECT 1 AS x FROM accounts WHERE handle = ?").bind(handle).first();
-  return !row;
+  return !(await accountQueries.idByHandle(env.DB).bind(handle).first());
+}
+
+/** What @me/ stands for: the account's handle, or the one it had before that moved to another account. */
+export const meHandle = (acct: AccountRow | null): string | null => acct?.handle ?? acct?.former_handle ?? null;
+
+/** The handles whose topics an account may make: its own and any that moved to it. */
+export function heldHandles(acct: AccountRow | null): string[] {
+  const all = JSON.parse(acct?.handles ?? "[]") as string[];
+  return acct?.handle && !all.includes(acct.handle) ? [acct.handle, ...all] : all;
+}
+
+const holdHandle = (env: Env, handle: string, id: string, now: number) =>
+  env.DB.prepare("INSERT INTO handles (handle, account_id, added_at) VALUES (?, ?, ?)").bind(handle, id, now);
+
+/** Gives an account its handle, once. */
+export async function setHandle(env: Env, id: string, handle: string): Promise<void> {
+  if (meHandle(await getAccount(env, id))) throw new ApiError("conflict", "handle can't be changed once set");
+  await env.DB.batch([holdHandle(env, handle, id, Date.now()), env.DB.prepare("UPDATE accounts SET handle = ? WHERE id = ?").bind(handle, id)]).catch((e) => {
+    throw String(e).includes("UNIQUE") ? new ApiError("conflict", "handle taken") : e;
+  });
+}
+
+/**
+ * Moves a handle from one account to another. It becomes the receiver's own if that has none, and
+ * wouldn't change what @me/ means there. The giver has none after it, but @me/ goes on meaning it.
+ */
+export async function moveHandleRow(env: Env, handle: string, from: string, to: string): Promise<void> {
+  const db = env.DB;
+  await db.batch([
+    db.prepare("UPDATE handles SET account_id = ?3 WHERE handle = ?1 AND account_id = ?2").bind(handle, from, to),
+    db.prepare("UPDATE accounts SET handle = NULL, former_handle = ?1 WHERE id = ?2 AND handle = ?1").bind(handle, from),
+    db.prepare("UPDATE accounts SET handle = ?1, former_handle = NULL WHERE id = ?2 AND handle IS NULL AND (former_handle IS NULL OR former_handle = ?1)").bind(handle, to),
+  ]);
+  await Promise.all([invalidateAccount(env, from), invalidateAccount(env, to)]);
 }
 
 export async function createAccount(env: Env, opts: { handle: string | null; clerkId: string | null; email?: string | null }): Promise<AccountRow> {
@@ -119,6 +152,7 @@ export async function createAccount(env: Env, opts: { handle: string | null; cle
   try {
     await env.DB.batch([
       env.DB.prepare("INSERT INTO accounts (id, handle, email, created_at) VALUES (?, ?, ?, ?)").bind(id, row.handle, row.email, row.created_at),
+      ...(row.handle ? [holdHandle(env, row.handle, id, row.created_at)] : []),
       ...(opts.clerkId ? [signinQueries.insert(env.DB).bind(opts.clerkId, id, row.email, row.created_at)] : []),
     ]);
   } catch (e) {
@@ -136,9 +170,7 @@ export async function autoCreateOwnerFor(env: Env, accountId: string | null, top
     const row = await topicNameQueries.ownerOf(env.DB).bind(topic).first<{ owner_account_id: string | null }>();
     return row?.owner_account_id === accountId ? accountId : null;
   }
-  const acct = await getAccount(env, accountId);
-  const handle = topic.slice(1, topic.indexOf("/"));
-  return acct?.handle === handle ? accountId : null;
+  return heldHandles(await getAccount(env, accountId)).includes(topic.slice(1, topic.indexOf("/"))) ? accountId : null;
 }
 
 export async function recordTopic(env: Env, meta: TopicMeta) {
@@ -209,7 +241,6 @@ export function validatePolicy(p: unknown): TopicPolicy {
 
 // Reusable D1 statements for callers that bind parameters or build a batch.
 export const accountQueries = {
-  updateHandle: (db: D1Database) => db.prepare("UPDATE accounts SET handle = ? WHERE id = ?"),
   updateDailyCap: (db: D1Database) => db.prepare("UPDATE accounts SET daily_cap_micros = ? WHERE id = ?"),
   updateMonthlyCap: (db: D1Database) => db.prepare("UPDATE accounts SET monthly_cap_micros = ? WHERE id = ?"),
   updateAllowedTransports: (db: D1Database) => db.prepare("UPDATE accounts SET allow_transports = ? WHERE id = ?"),
@@ -226,6 +257,7 @@ export const accountQueries = {
   oauthDailyCap: (db: D1Database) => db.prepare("SELECT oauth_daily_cap_micros FROM accounts WHERE id = ?"),
   handleAndOAuthDailyCap: (db: D1Database) => db.prepare("SELECT handle, oauth_daily_cap_micros FROM accounts WHERE id = ?"),
   deleteById: (db: D1Database) => db.prepare("DELETE FROM accounts WHERE id = ?"),
+  releaseHandles: (db: D1Database) => db.prepare("DELETE FROM handles WHERE account_id = ?"),
   telephonyCountries: (db: D1Database) => db.prepare("SELECT telephony_countries FROM accounts WHERE id = ?"),
   accountsWithPayerOrTopups: (db: D1Database) => db.prepare(
     "SELECT account_id FROM dba_links UNION SELECT id FROM accounts WHERE topups_12mo_micros > 0"
@@ -248,7 +280,7 @@ export const accountQueries = {
   ),
   deliveryControls: (db: D1Database) => db.prepare("SELECT paused, frozen_since, telephony_countries FROM accounts WHERE id = ?"),
   mcpConfirmAbove: (db: D1Database) => db.prepare("SELECT mcp_confirm_above_micros AS v FROM accounts WHERE id = ?"),
-  idByHandle: (db: D1Database) => db.prepare("SELECT id FROM accounts WHERE handle = ?"),
+  idByHandle: (db: D1Database) => db.prepare("SELECT account_id AS id FROM handles WHERE handle = ?"),
 };
 
 /** Reads of audit_log (audit() writes it). */

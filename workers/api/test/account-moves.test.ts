@@ -1,5 +1,6 @@
 // Moving topics between two accounts of one person (ACCOUNT_MOVE_PLAN.md): what goes along, who
 // pays, who can still use them, and what an interrupted move leaves behind.
+import { accept, call, confirm, dryRun, moveAll, offer, person, stuck, type Account, type Json } from "./account-move-helpers.ts";
 import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { settleMoves } from "../src/account-moves.ts";
@@ -7,47 +8,9 @@ import { accountStub } from "../src/durable/account.ts";
 import { topicStub, type TopicDO } from "../src/durable/topic.ts";
 import type { Env } from "../src/types.ts";
 import { DBA_ISSUER, linkDba, serveIdToken, serveOidc } from "./dba.ts";
-import { addSignin, auth, balance, BASE, bootstrap, clerkJwt, publish } from "./helpers.ts";
+import { auth, balance, BASE, clerkJwt, publish } from "./helpers.ts";
 
 const E = env as unknown as Env;
-type Json = Record<string, any>;
-type Account = Awaited<ReturnType<typeof bootstrap>>;
-
-async function call(token: string, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
-  const r = await SELF.fetch(`${BASE}${path}`, { method, headers: auth(token, { "content-type": "application/json", ...headers }), ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-  const text = await r.text();
-  let parsed: Json = {};
-  try { parsed = JSON.parse(text); } catch { /* not JSON */ }
-  return { status: r.status, body: parsed, text };
-}
-
-/** An account with a Google sign-in, so its owner can confirm it is them. */
-async function person(handle: string, usd = 1): Promise<Account> {
-  const a = await bootstrap(handle, usd);
-  await addSignin(a.account_id, `user_${handle}`);
-  return a;
-}
-const confirm = async (a: Account, purpose: string, fva: unknown = [1, -1]) =>
-  call(a.token, "POST", "/v1/account/confirm", { purpose, clerk_session_token: await clerkJwt(`user_${a.handle}`, { claims: { fva } }) });
-
-const dryRun = (from: Account, to: string, more: Json = {}) => call(from.token, "POST", "/v1/account/moves?dry_run=1", { to, topics: "all", ...more });
-async function offer(from: Account, to: Account, more: Json = {}): Promise<Json> {
-  const plan = (await dryRun(from, `@${to.handle}`, more)).body;
-  const { confirmation } = (await confirm(from, plan.plan_hash)).body;
-  const r = await call(from.token, "POST", "/v1/account/moves", { to: `@${to.handle}`, topics: "all", ...more, plan_hash: plan.plan_hash, confirmation });
-  expect(r.status, r.text).toBe(201);
-  return { ...r.body, plan_hash: plan.plan_hash };
-}
-async function accept(to: Account, move: Json) {
-  const { confirmation } = (await confirm(to, move.plan_hash)).body;
-  return call(to.token, "POST", `/v1/account/moves/${move.id}/accept`, { plan_hash: move.plan_hash, confirmation });
-}
-async function moveAll(from: Account, to: Account, more: Json = {}) {
-  const move = await offer(from, to, more), r = await accept(to, move);
-  expect(r.status, r.text).toBe(200);
-  expect(r.body.state).toBe("done");
-  return r.body;
-}
 const poll = async (token: string, topic: string) => {
   const r = await call(token, "GET", `/${topic}/json?poll=1&since=all`);
   return { status: r.status, messages: r.text.trim().split("\n").filter(Boolean).map((l) => (JSON.parse(l) as Json).message) };
@@ -336,18 +299,6 @@ describe("offers", () => {
 });
 
 describe("a move that is interrupted", () => {
-  /** An accepted, paid move of which nothing has happened yet. */
-  async function stuck(a: Account, b: Account, state: "paying" | "running", paid = true): Promise<string> {
-    const move = await offer(a, b), at = Date.now() - 600_000;
-    const topics = (await call(b.token, "GET", `/v1/account/moves/${move.id}`)).body.topics as string[];
-    if (paid) await accountStub(E, b.account_id).charge(5, `move:${move.id}:${at}`, null, { tokenDaily: null, tokenTotal: null }, true);
-    await E.DB.batch([
-      E.DB.prepare("UPDATE account_moves SET state = ?, accepted_at = ?, price_micros = 5 WHERE id = ?").bind(state, at, move.id),
-      ...topics.map((t) => E.DB.prepare("INSERT INTO account_move_items (topic, move_id) VALUES (?, ?)").bind(t, move.id)),
-    ]);
-    return move.id;
-  }
-
   it("goes on where it stopped, when either account looks at it", async () => {
     const a = await person("mv-half"), b = await person("mv-half2");
     for (const t of ["a", "b", "c"]) await create(a, `@mv-half/${t}`);

@@ -3,7 +3,7 @@
 // any scope, grant or ownership check, so everything after sees, stores and answers the real name.
 // "me" is a reserved handle, so no account's topics can be meant by it.
 import { ME_PREFIX, resolveMeResource, type Envelope } from "@subetha/sdk/protocol";
-import { getAccount } from "./accounts.ts";
+import { getAccount, meHandle } from "./accounts.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, Principal } from "./types.ts";
 
@@ -13,7 +13,7 @@ const namesMe = (value: unknown): value is string => typeof value === "string" &
 export async function resolveMe<T>(env: Env, p: Principal, topic: T): Promise<T> {
   if (!namesMe(topic)) return topic;
   if (p.kind === "anonymous") throw new ApiError("unauthorized", "@me/ stands for your own handle: send a credential, or name the topic @handle/…");
-  const handle = p.accountId ? ((await getAccount(env, p.accountId))?.handle ?? null) : null;
+  const handle = p.accountId ? meHandle(await getAccount(env, p.accountId)) : null;
   const resolved = resolveMeResource(topic, handle);
   if (resolved === null) throw new ApiError("invalid_topic", "@me/ stands for your account's handle, and it has none yet");
   return resolved as T;

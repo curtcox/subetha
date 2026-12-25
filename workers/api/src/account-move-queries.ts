@@ -8,7 +8,11 @@ export interface MoveSpec {
   /** Topics, and global names that have none. */
   topics: string[];
   keep_access: boolean;
+  /** A handle that moves too, with its chat workspace. */
+  handle?: string;
 }
+/** The item that stands for a handle: no topic is named like it. */
+export const handleItem = (handle: string) => `@${handle}`;
 export interface MoveRow {
   id: string; from_account: string; to_account: string; state: MoveState; spec: string; plan_hash: string; price_micros: number | null;
   created_at: number; expires_at: number; accepted_at: number | null; done_at: number | null;
@@ -28,6 +32,8 @@ export const moveQueries = {
   lock: (db: D1Database) => db.prepare(
     "INSERT INTO account_move_items (topic, move_id) SELECT t.value, ?1 FROM json_each(?2) t WHERE EXISTS (SELECT 1 FROM account_moves WHERE id = ?1 AND state = 'offered')"
   ),
+  /** Things found while the move is under way. */
+  addItems: (db: D1Database) => db.prepare("INSERT OR IGNORE INTO account_move_items (topic, move_id) SELECT t.value, ?1 FROM json_each(?2) t"),
   accept: (db: D1Database) => db.prepare("UPDATE account_moves SET state = 'paying', accepted_at = ?2, price_micros = ?3 WHERE id = ?1 AND state = 'offered'"),
   /** Back to an offer, when the charge didn't go through. */
   reopen: (db: D1Database) => db.prepare("UPDATE account_moves SET state = 'offered', accepted_at = NULL, price_micros = NULL WHERE id = ? AND state = 'paying'"),
@@ -47,7 +53,7 @@ export const moveQueries = {
   deleteOld: (db: D1Database) => db.prepare("DELETE FROM account_moves WHERE (state = 'offered' AND expires_at < ?1) OR (state IN ('done', 'cancelled') AND done_at < ?1)"),
 };
 
-/** Refuses to change topics that are changing hands. */
+/** Refuses to change topics (or a handle, "@name") that are changing hands. */
 export async function refuseMoving(env: Env, ...topics: string[]): Promise<void> {
   const row = await moveQueries.locked(env.DB).bind(JSON.stringify(topics)).first<{ topic: string }>();
   if (row) throw new ApiError("conflict", `${row.topic} is moving to another account right now; try again in a minute`);

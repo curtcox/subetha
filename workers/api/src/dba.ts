@@ -20,7 +20,7 @@ import { dbaLinkQueries } from "./dba-links.ts";
 import { deviceQueries } from "./device-queries.ts";
 import type { Context, Hono } from "hono";
 import { ME_PREFIX, resolveMeResource } from "@subetha/sdk/protocol";
-import { audit, getAccount } from "./accounts.ts";
+import { audit, getAccount, meHandle } from "./accounts.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, Principal } from "./types.ts";
@@ -359,7 +359,7 @@ export async function grantChecker(env: Env, auth: SiteAuth, r: Authenticated, a
       grants: r.payload.grants,
     };
   }
-  const handle = (await getAccount(env, accountId))?.handle ?? null;
+  const handle = meHandle(await getAccount(env, accountId));
   const resolved: Authenticated = { ...r, payload: { ...r.payload, grants: resolveGrants(r.payload.grants, handle) as DbaPayload["grants"] } };
   const handlePrefix = handle ? `@${handle}/` : null;
   return {

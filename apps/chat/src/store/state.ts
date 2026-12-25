@@ -14,7 +14,7 @@ export const RETURN_KEY = "subetha.returnTo";
 export function load(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } }
 export function store(k: string, v: string | null) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* private mode */ } }
 
-export interface Me { id: string; handle: string | null }
+export interface Me { id: string; handle: string | null; /** Its handle before that moved to another account. */ former_handle?: string | null }
 export interface WorkspaceEntry { workspace: string; handle: string; role: string }
 export interface WorkspaceState { ws: string; name: string; description: string; you: ChatMember; channels: ChatChannel[]; dms: ChatDm[]; members: ChatMember[]; semantic_search?: boolean }
 export interface RoomState {

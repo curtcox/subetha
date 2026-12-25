@@ -471,7 +471,7 @@ paths:
                 required: [handle, credential]
                 additionalProperties: false
                 properties:
-                  handle: { type: [string, "null"], examples: [alice] }
+                  handle: { type: [string, "null"], examples: [alice], description: "What `@me/` stands for. An account whose handle moved to another one still gets it here." }
                   credential:
                     type: object
                     required: [kind]
@@ -2717,7 +2717,7 @@ paths:
     post:
       operationId: offerAccountMove
       tags: [account]
-      summary: Offer topics to another account of yours
+      summary: Offer topics, or a handle, to another account of yours
       description: >-
         Topics keep their names, messages and policy; only the owner changes. With `dry_run=1` it
         answers with what would change and the price. Otherwise it offers the move to the other
@@ -7289,28 +7289,31 @@ components:
       required: [id, handle]
       properties:
         id: { type: string }
-        handle: { type: [string, "null"] }
+        handle: { type: [string, "null"], description: "Its handle, or the one it had before that moved" }
     AccountMoveRequest:
       type: object
       required: [to, topics]
       properties:
         to: { type: string, description: "The account that gets them: its @handle or id" }
+        handle: { type: string, description: "A handle of this account that moves too, with its chat workspace. With it, topics may be empty" }
         topics:
-          description: Topics and global names of this account, or "all". Chat rooms are refused.
+          description: Topics and global names of this account, or "all". Chat rooms are refused; they go with their workspace's handle.
           oneOf:
             - { type: string, enum: [all] }
-            - { type: array, items: { type: string }, minItems: 1, maxItems: 1000 }
+            - { type: array, items: { type: string }, maxItems: 1000 }
         keep_access: { type: boolean, default: true, description: "Whether this account can go on publishing to them and reading them" }
         plan_hash: { type: string, description: "From the dry run. Required unless dry_run=1; refused (409) if what would change is no longer the same" }
         confirmation: { type: string, description: "From confirmAccount, with the plan_hash as its purpose. Required unless dry_run=1" }
     AccountMovePlan:
       type: object
-      required: [topics, keep_access, changes, price_usd_micros, plan_hash, blocked]
+      required: [topics, handle, keep_access, changes, price_usd_micros, plan_hash, blocked]
       properties:
         dry_run: { type: boolean }
         from: { $ref: "#/components/schemas/AccountMoveParty" }
         to: { $ref: "#/components/schemas/AccountMoveParty" }
         topics: { type: array, items: { type: string } }
+        handle: { type: [string, "null"] }
+        notes: { type: array, items: { type: string }, description: Only this account sees them }
         keep_access: { type: boolean }
         changes:
           type: array
@@ -7319,7 +7322,7 @@ components:
             type: object
             required: [kind, topic, what, result]
             properties:
-              kind: { type: string, enum: [name, endpoint, source, slack, transform, forward, dead_letter] }
+              kind: { type: string, enum: [handle, workspace, name, endpoint, source, slack, transform, forward, dead_letter] }
               topic: { type: string }
               what: { type: string }
               result: { type: string, enum: [moves, copied, stops] }
@@ -7329,7 +7332,7 @@ components:
         blocked: { type: array, items: { type: string }, description: Why it can't be done now; empty when it can }
     AccountMove:
       type: object
-      required: [id, state, direction, from, to, keep_access, topic_count, topics_left, created_at, expires_at, accepted_at, done_at]
+      required: [id, state, direction, from, to, keep_access, handle, topic_count, topics_left, created_at, expires_at, accepted_at, done_at]
       properties:
         id: { type: string }
         state: { type: string, enum: [offered, running, done, cancelled, expired] }
@@ -7337,8 +7340,9 @@ components:
         from: { $ref: "#/components/schemas/AccountMoveParty" }
         to: { $ref: "#/components/schemas/AccountMoveParty" }
         keep_access: { type: boolean }
+        handle: { type: [string, "null"] }
         topic_count: { type: integer }
-        topics_left: { type: integer }
+        topics_left: { type: integer, description: "Counts a moving workspace's rooms too" }
         created_at: { type: integer }
         expires_at: { type: integer, description: When the offer ends }
         accepted_at: { type: [integer, "null"] }
@@ -8137,6 +8141,8 @@ components:
       properties:
         id: { type: string }
         handle: { type: [string, "null"] }
+        former_handle: { type: [string, "null"], description: "The account's own handle before it moved to another account; `@me/` still stands for it here" }
+        other_handles: { type: array, items: { type: string }, description: "Handles that moved here from other accounts: topics can be made under them" }
         email: { type: [string, "null"] }
         tier: { type: string, description: Markup tier from trailing-12-month top-ups. }
         balance_usd_micros: { type: integer }

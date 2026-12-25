@@ -1,4 +1,4 @@
-// The Account tab: moving topics to another account of yours (ACCOUNT_MOVE_PLAN.md). One account
+// The Account tab: moving topics, or a handle, to another account of yours (ACCOUNT_MOVE_PLAN.md). One account
 // offers them, the other accepts, and each signs in again to do it. That sign-in may leave the page,
 // so what it is for waits in this tab's session storage.
 import { signInAgainWithClerk } from "./clerk.js";
@@ -12,14 +12,18 @@ const PENDING = "subetha.pendingMove";
 const say = (t) => { $("moveMsg").textContent = t; };
 const label = (who) => (who.handle ? `@${who.handle}` : who.id);
 const RESULTS = { moves: "Moves", copied: "Is copied", stops: "Stops" };
-const KINDS = { name: "global name", endpoint: "endpoint", source: "webhook source", slack: "Slack channel", transform: "transform", forward: "forward", dead_letter: "dead letters" };
+const KINDS = { handle: "handle", workspace: "", name: "global name", endpoint: "endpoint", source: "webhook source", slack: "Slack channel", transform: "transform", forward: "forward", dead_letter: "dead letters" };
+
+/** "the handle @old and 3 topics". */
+const sizeOf = ({ handle, topics, topic_count: n = topics.length }) =>
+  [...(handle ? [`the handle @${handle}`] : []), ...(n || !handle ? [`${n} topic${n === 1 ? "" : "s"}`] : [])].join(" and ");
 
 // ---------- what would change ----------
 /** Shows a plan, with a button that does it. */
 function showPlan(plan, { title, action, run }) {
   $("movePlan").hidden = false;
   $("movePlanTitle").textContent = title;
-  $("movePlanTopics").textContent = plan.topics.join(", ");
+  $("movePlanTopics").textContent = [...(plan.handle ? [`the handle @${plan.handle}`] : []), ...plan.topics].join(", ");
   $("movePlanRows").innerHTML = plan.changes.map((c) => `<tr><td><b>${esc(RESULTS[c.result])}</b></td><td>${esc(KINDS[c.kind])} ${esc(c.what)}</td><td><code>${esc(c.topic)}</code></td><td>${esc(c.why)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">Nothing else is attached to them.</td></tr>`;
   $("movePlanNotes").innerHTML = [
     plan.keep_access ? "The account they leave can go on publishing to them and reading them." : "The account they leave can no longer use them: its devices, tokens and scripts stop working with them.",
@@ -46,11 +50,11 @@ $("moveAll").onchange = async () => {
 $("moveForm").onsubmit = async (ev) => {
   ev.preventDefault();
   say("");
-  const body = { to: $("moveTo").value.trim(), topics: chosen(), keep_access: $("moveKeep").checked };
+  const body = { to: $("moveTo").value.trim(), topics: chosen(), keep_access: $("moveKeep").checked, ...($("moveHandle").value ? { handle: $("moveHandle").value } : {}) };
   try {
     const plan = await state.client.request("POST", "/v1/account/moves?dry_run=1", body);
     showPlan(plan, {
-      title: `Moving ${plan.topics.length} to ${label(plan.to)}`, action: `Sign in again and offer to ${label(plan.to)}`,
+      title: `Moving ${sizeOf(plan)} to ${label(plan.to)}`, action: `Sign in again and offer to ${label(plan.to)}`,
       run: () => confirmFirst({ path: "/v1/account/moves", body: { ...body, topics: plan.topics }, plan_hash: plan.plan_hash }),
     });
   } catch (e) { say(errorText(e)); }
@@ -127,7 +131,7 @@ let timer = 0;
 async function loadMoves() {
   clearTimeout(timer);
   const { moves } = await state.client.request("GET", "/v1/account/moves");
-  $("moveRows").innerHTML = moves.map((m) => `<li>${m.topic_count} topic${m.topic_count === 1 ? "" : "s"} ${esc(STATES[m.state]?.(m) ?? m.state)} ${m.state === "offered" ? `${m.direction === "in" ? `<button data-move-review="${esc(m.id)}">Review</button> ` : ""}<button class="secondary" data-move-cancel="${esc(m.id)}">${m.direction === "in" ? "Refuse" : "Cancel"}</button>` : ""}</li>`).join("");
+  $("moveRows").innerHTML = moves.map((m) => `<li>${esc(sizeOf(m))} ${esc(STATES[m.state]?.(m) ?? m.state)} ${m.state === "offered" ? `${m.direction === "in" ? `<button data-move-review="${esc(m.id)}">Review</button> ` : ""}<button class="secondary" data-move-cancel="${esc(m.id)}">${m.direction === "in" ? "Refuse" : "Cancel"}</button>` : ""}</li>`).join("");
   // Reading a move that is under way does the next few topics.
   const running = moves.find((m) => m.state === "running");
   if (!running) return;
@@ -141,9 +145,14 @@ $("moveRows").onclick = async (ev) => {
     if (!moveReview) return;
     const plan = await state.client.request("GET", `/v1/account/moves/${moveReview}`);
     showPlan(plan, {
-      title: `${label(plan.from)} offers you ${plan.topics.length}`, action: "Sign in again and accept",
+      title: `${label(plan.from)} offers you ${sizeOf(plan)}`, action: "Sign in again and accept",
       run: () => confirmFirst({ path: `/v1/account/moves/${plan.id}/accept`, body: {}, plan_hash: plan.plan_hash }),
     });
   } catch (e) { say(errorText(e)); }
 };
-onTab("audit", () => loadMoves().catch((e) => say(errorText(e))));
+onTab("audit", () => {
+  const { handle, other_handles: others = [] } = state.me, held = [...(handle ? [handle] : []), ...others];
+  $("moveHandleRow").hidden = !held.length;
+  $("moveHandle").innerHTML = `<option value="">Stays here</option>${held.map((h) => `<option value="${esc(h)}">@${esc(h)} moves too</option>`).join("")}`;
+  loadMoves().catch((e) => say(errorText(e)));
+});

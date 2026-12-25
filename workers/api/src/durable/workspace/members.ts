@@ -1,5 +1,5 @@
 // WorkspaceDO operations: invitations (funded ones included), joining, and the member directory.
-import { chatMemberQueries } from "../../chat-directory-queries.ts";
+import { chatMemberQueries, chatWorkspaceQueries } from "../../chat-directory-queries.ts";
 import { MENTION_KEYWORDS, WORKSPACE_RE } from "@subetha/sdk/chat";
 import { ulid } from "@subetha/sdk/protocol";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
@@ -301,6 +301,36 @@ export async function addBotDevice(wdo: WorkspaceDO, actor: string, o: { handle?
     await wdo.d1Member(rec);
     await wdo.syncRoomsFor(botAccount);
     return rec;
+  });
+}
+
+/**
+ * The workspace moves to another account of its owner's (account-move-handle.ts), which joins as
+ * `handle` if it isn't a member. The old owner stays as an admin: its messages remain its own to
+ * edit, and its devices can pass on the keys of encrypted rooms. Safe to repeat.
+ */
+export async function changeOwner(wdo: WorkspaceDO, from: string, to: string, handle: string): Promise<RpcResult<{ owner: string }>> {
+  return asResult(async () => {
+    const info = wdo.info(), now = Date.now();
+    if (info.owner !== from && info.owner !== to) throw rpcError("conflict", `@${info.workspace} belongs to another account`);
+    if (info.owner === from) {
+      const taken = (h: string) => wdo.sql.exec("SELECT 1 FROM members WHERE handle = ?", h).toArray().length > 0;
+      let name = handle;
+      for (let n = 2; taken(name); n++) name = `${handle.slice(0, 34).replace(/-+$/, "")}-${n}`;
+      const old = wdo.member(from);
+      wdo.storage.transactionSync(() => {
+        wdo.putInfo({ ...info, owner: to });
+        wdo.sql.exec("UPDATE members SET role = 'admin' WHERE account = ?", from);
+        if (wdo.member(to)) wdo.sql.exec("UPDATE members SET role = 'owner', kind = 'human' WHERE account = ?", to);
+        else wdo.sql.exec("INSERT INTO members (account, handle, name, role, kind, joined_at) VALUES (?, ?, ?, 'owner', 'human', ?)", to, name, old?.name ?? null, now);
+        // In every channel the old owner is in. A direct message belongs to who is in it.
+        wdo.sql.exec("INSERT OR IGNORE INTO room_members (room, account, added_by, joined_at) SELECT rm.room, ?, ?, ? FROM room_members rm JOIN rooms r ON r.room = rm.room WHERE rm.account = ? AND r.kind = 'channel'", to, from, now, from);
+      });
+    }
+    await chatWorkspaceQueries.changeOwner(wdo.env.DB).bind(to, info.workspace).run();
+    for (const account of [from, to]) { const m = wdo.member(account); if (m) await wdo.d1Member(m); }
+    await wdo.syncRoomsFor(null);
+    return { owner: to };
   });
 }
 

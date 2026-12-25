@@ -83,12 +83,13 @@ async function refresh() {
     // Chat pages, and invite links (/join/@ws/<code>), whose join page then joins as this account.
     if (/^\/(chat|join)\/[^/\\]/.test(back) || back === "/chat/") { location.replace(back); return; }
   }
-  // Accounts made by signing in with devicebasedauth.org start without a handle.
-  $("create").hidden = !!state.me.handle;
+  // Accounts made by signing in with devicebasedauth.org start without a handle. One whose handle moved
+  // to another account can't take a new one: @me/ still means the old one on its devices.
+  $("create").hidden = !!(state.me.handle ?? state.me.former_handle);
   $("app").hidden = false;
   showWho(state.me);
   showBalance(state.me);
-  const h = state.me.handle ? `@${state.me.handle}/` : "";
+  const mine = state.me.handle ?? state.me.former_handle, h = mine ? `@${mine}/` : "";
   $("pubTopic").value ||= `${h}test`;
   $("subTopic").value ||= `${h}test`;
   const hash = new URLSearchParams(location.hash.slice(1));

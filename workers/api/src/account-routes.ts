@@ -8,7 +8,7 @@ import { audienceSetup } from "./audience-setup.ts";
 import { summaryCredentialIds } from "./summary-credentials.ts";
 import { tierFor } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
-import { accountQueries, accountTransportsOf, audit, auditQueries, createAccount, flushAccountTopicLeases, getAccount, invalidateAccount, recomputeAccountTopups12mo, syncAccountPaused, syncAccountTopics, validateHandle } from "./accounts.ts";
+import { accountQueries, accountTransportsOf, audit, auditQueries, createAccount, flushAccountTopicLeases, getAccount, heldHandles, meHandle, setHandle, invalidateAccount, recomputeAccountTopups12mo, syncAccountPaused, syncAccountTopics, validateHandle } from "./accounts.ts";
 import { actorOf, requireAccount, requireAdmin, validateTransports } from "./auth.ts";
 import { EMAIL_RE } from "./delivery/email.ts";
 import { timingSafeEqual } from "./crypto.ts";
@@ -52,7 +52,7 @@ export function registerAccountRoutes(app: App) {
     }
     const price = await meterApiRequest(c.env, id, p, "whoami");
     const acct = await getAccount(c.env, id);
-    return c.json({ handle: acct?.handle ?? null, credential: ownCredential(p) }, 200, { "x-cost-micros": String(price), "cache-control": "no-store" });
+    return c.json({ handle: meHandle(acct), credential: ownCredential(p) }, 200, { "x-cost-micros": String(price), "cache-control": "no-store" });
   });
 
   app.get("/v1/account", async (c) => {
@@ -65,7 +65,7 @@ export function registerAccountRoutes(app: App) {
     const linked = await dbaLinkQueries.dbaAccountByAccountId(c.env.DB).bind(id).first<{ dba_account: string }>();
     // Tiers follow the payer's top-ups in tally (T13); refreshed here and nightly.
     const { topups12mo } = await recomputeAccountTopups12mo(c.env, id).catch(() => ({ topups12mo: acct.topups_12mo_micros }));
-    return c.json({ id: acct.id, handle: acct.handle, email: acct.email, tier: tierFor(PRICES, topups12mo), balance_usd_micros: bal.available, reserved_usd_micros: bal.reserved, daily_cap_micros: acct.daily_cap_micros, monthly_cap_micros: acct.monthly_cap_micros ?? null, allow_transports: transports.allow, deny_transports: transports.deny, oauth_daily_cap_micros: acct.oauth_daily_cap_micros ?? null, mcp_confirm_above_micros: acct.mcp_confirm_above_micros ?? null, telephony_countries: JSON.parse(acct.telephony_countries ?? "[]") as string[], telephony_circuit: telephonyCircuit, topup_url: topupUrl(c.env), dba_linked: !!linked, dba_account: linked?.dba_account ?? null, pre_tally_balance_usd_micros: await accountStub(c.env, id).preTally(), paused: !!acct.paused, created_at: acct.created_at });
+    return c.json({ id: acct.id, handle: acct.handle, former_handle: acct.former_handle ?? null, other_handles: heldHandles(acct).filter((h) => h !== acct.handle), email: acct.email, tier: tierFor(PRICES, topups12mo), balance_usd_micros: bal.available, reserved_usd_micros: bal.reserved, daily_cap_micros: acct.daily_cap_micros, monthly_cap_micros: acct.monthly_cap_micros ?? null, allow_transports: transports.allow, deny_transports: transports.deny, oauth_daily_cap_micros: acct.oauth_daily_cap_micros ?? null, mcp_confirm_above_micros: acct.mcp_confirm_above_micros ?? null, telephony_countries: JSON.parse(acct.telephony_countries ?? "[]") as string[], telephony_circuit: telephonyCircuit, topup_url: topupUrl(c.env), dba_linked: !!linked, dba_account: linked?.dba_account ?? null, pre_tally_balance_usd_micros: await accountStub(c.env, id).preTally(), paused: !!acct.paused, created_at: acct.created_at });
   });
 
   app.post("/v1/account", async (c) => {
@@ -87,15 +87,11 @@ export function registerAccountRoutes(app: App) {
   app.patch("/v1/account", async (c) => {
     const id = requireAdmin(await principal(c));
     const body = (await c.req.json()) as { handle?: string; daily_cap_micros?: number | null; monthly_cap_micros?: number | null; allow_transports?: unknown; deny_transports?: unknown; oauth_daily_cap_micros?: number | null; mcp_confirm_above_micros?: number | null; paused?: boolean; telephony_countries?: string[]; auto_recharge?: { threshold_usd: number; amount_usd: number } | null };
-    const acct = await getAccount(c.env, id);
     if (body.auto_recharge !== undefined) {
       throw new ApiError("money_moved", "auto-recharge moved to tally: set an auto-allowance rule there", { topup_url: topupUrl(c.env) });
     }
     if (body.handle !== undefined) {
-      if (acct?.handle) throw new ApiError("conflict", "handle can't be changed once set");
-      await accountQueries.updateHandle(c.env.DB).bind(validateHandle(body.handle), id).run().catch((e) => {
-        throw String(e).includes("UNIQUE") ? new ApiError("conflict", "handle taken") : e;
-      });
+      await setHandle(c.env, id, validateHandle(body.handle));
     }
     if (body.daily_cap_micros !== undefined) {
       const v = body.daily_cap_micros;

@@ -3,7 +3,7 @@
 > Move topics, a handle or money from one SubEtha account to another, or bring two accounts together,
 > without renaming anything.
 
-Status: **designed 2026-12-24; moving topics (§3) is built**. The tasks are under `^account-move` in
+Status: **designed 2026-12-24; moving topics (§3) and the handle (§4) is built**. The tasks are under `^account-move` in
 [TASKS.md](TASKS.md). The owner decided **M1**; the rest follow from it or from how the relay
 works, and stand unless the owner says otherwise.
 
@@ -124,7 +124,7 @@ It only goes forward: undoing half a move could fail halfway too.
 ## 4. Moving a handle
 
 A new table, `handles (handle PRIMARY KEY, account_id, added_at)`, says who holds each prefix, filled
-from `accounts.handle`. `handleAvailable`, `autoCreateOwnerFor`, `idByHandle` and the reserved-name
+from `accounts.handle`. A handle that moved can move on, or back. `handleAvailable`, `autoCreateOwnerFor`, `idByHandle` and the reserved-name
 check read it instead. The move updates that one row, so there is no moment when the handle is free
 for someone else to take.
 
@@ -138,12 +138,16 @@ for someone else to take.
 - **Stored token scopes** hold the full name (`resolveMeScopes`), so they don't change.
 - An account can hold 5 handles besides its own.
 
+A handle is one item of a move, `@old`, next to its topics. Once the workspace has its new owner, each
+of its rooms becomes an item too, so a big workspace moves in batches like topics do.
+
 The dry run offers to move all `@old/…` topics as well, since most people mean both. Those left
 behind stay the old account's.
 
 **The chat workspace goes with the handle**, because a workspace is its handle. Its rooms' topics get
 the new owner by §3. The new account becomes the workspace's owner, and the old one a plain admin, so
-its messages stay its own to edit and its devices can pass on the keys of encrypted rooms. A
+its messages stay its own to edit and its devices can pass on the keys of encrypted rooms. The new one
+joins the channels the old one is in, but not its direct messages, which belong to who is in them. A
 connected AI client or bridge keeps its own membership, but the account that pays for it stays the
 old one. Memberships in other people's workspaces don't move: the person joins with the new account.
 

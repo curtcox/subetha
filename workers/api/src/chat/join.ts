@@ -74,7 +74,7 @@ async function joinAsNewAccount(c: C, ws: string, code: string, b: Record<string
     m = unwrap(await stub.join(acct.id, fields));
   } catch (e) {
     // The invite was used up (or the handle taken) since the check: the new account has nothing in it yet.
-    await accountQueries.deleteById(c.env.DB).bind(acct.id).run();
+    await c.env.DB.batch([accountQueries.releaseHandles(c.env.DB).bind(acct.id), accountQueries.deleteById(c.env.DB).bind(acct.id)]);
     throw e;
   }
   const t = await newTokenSecret();

@@ -8,8 +8,9 @@ import type { Hono } from "hono";
 import { ulid } from "@subetha/sdk/protocol";
 import { confirmationQueries, requireConfirmation } from "./account-confirm.ts";
 import { accountNamed, endpointFate, planMove, readSpec, receiverNotes, slackTeams, whyNot, type MovePlan, type MovingBinding, type MovingEndpoint } from "./account-move-plan.ts";
-import { moveQueries, refuseMoving, type MoveRow, type MoveSpec } from "./account-move-queries.ts";
-import { accountTier, accountTransportsOf, audit, getAccount } from "./accounts.ts";
+import { finishHandle, moveHandle } from "./account-move-handle.ts";
+import { handleItem, moveQueries, refuseMoving, type MoveRow, type MoveSpec } from "./account-move-queries.ts";
+import { accountTier, accountTransportsOf, audit, getAccount, meHandle } from "./accounts.ts";
 import { actorOf, callerOf, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
 import { topicStub } from "./durable/topic.ts";
@@ -38,6 +39,7 @@ const KEEP_MS = 30 * 86_400_000;
 
 const chargeRef = (move: MoveRow) => ledgerRef("move", move.id, move.accepted_at);
 const specOf = (move: MoveRow) => JSON.parse(move.spec) as MoveSpec;
+const lockedBy = (spec: MoveSpec) => [...(spec.handle === undefined ? [] : [handleItem(spec.handle)]), ...spec.topics];
 
 /** Moves one topic: its Durable Object first, which settles what the old owner owes, then the rows. */
 async function moveTopic(env: Env, move: MoveRow, spec: MoveSpec, topic: string): Promise<void> {
@@ -47,6 +49,12 @@ async function moveTopic(env: Env, move: MoveRow, spec: MoveSpec, topic: string)
     return unwrap(await topicStub(env, topic).changeOwner({ from, to, keepAccess: spec.keep_access, tier: await accountTier(env, to), transports: accountTransportsOf(acct), paused: !!acct?.paused }));
   };
   const policy = await handOver();
+  if (policy?.chat) {
+    // A room of a workspace that moves. What members attached to their own inboxes stays theirs.
+    await env.DB.batch([topicQueries.changeOwner(db).bind(topic, from, to, JSON.stringify(policy)), fileQueries.changeOwner(db).bind(topic, from, to)]);
+    await handOver();
+    return;
+  }
   await handOverTransform(env, topic, from, to);
 
   const moving = new Set(spec.topics), one = JSON.stringify([topic]), now = Date.now();
@@ -93,23 +101,30 @@ async function advance(env: Env, move: MoveRow, limit: number): Promise<MoveRow>
     move = (await reread(env, move.id)) ?? move;
   }
   if (move.state !== "running") return move;
-  const spec = specOf(move), stale = Date.now() - CLAIM_MS;
-  const { results } = await moveQueries.waiting(env.DB).bind(move.id, stale, limit).all<{ topic: string }>();
-  for (const { topic } of results) {
-    const claimed = await moveQueries.claim(env.DB).bind(Date.now(), topic, move.id, stale).run();
+  const spec = specOf(move), stale = Date.now() - CLAIM_MS, sides = { id: move.id, from: move.from_account, to: move.to_account };
+  const failed = new Set<string>();
+  // One at a time, as moving a handle adds its workspace's rooms.
+  for (let n = 0; n < limit; n++) {
+    const waiting = (await moveQueries.waiting(env.DB).bind(move.id, stale, failed.size + 1).all<{ topic: string }>()).results.find((r) => !failed.has(r.topic));
+    if (!waiting) break;
+    const { topic } = waiting, claimed = await moveQueries.claim(env.DB).bind(Date.now(), topic, move.id, stale).run();
     if (!claimed.meta.changes) continue; // another request has it
     try {
-      await moveTopic(env, move, spec, topic);
+      if (spec.handle !== undefined && topic === handleItem(spec.handle)) await moveHandle(env, sides, spec.handle);
+      else await moveTopic(env, move, spec, topic);
       await moveQueries.itemDone(env.DB).bind(topic, move.id).run();
     } catch (e) {
       // It is tried again by the next request; the others don't wait for it.
       console.error("moving a topic between accounts", move.id, e);
       await moveQueries.release(env.DB).bind(topic, move.id).run();
+      failed.add(topic);
     }
   }
+  const left = (await moveQueries.left(env.DB).bind(move.id).first<{ n: number }>())?.n ?? 0;
+  if (left || (spec.handle !== undefined && (await finishHandle(env, sides, spec.handle)))) return move;
   const finished = await moveQueries.finish(env.DB).bind(move.id, Date.now()).run();
   if (finished.meta.changes) {
-    const detail = { move: move.id, from: move.from_account, to: move.to_account, topics: spec.topics.length, names: spec.topics.slice(0, 50), keep_access: spec.keep_access };
+    const detail = { move: move.id, from: move.from_account, to: move.to_account, topics: spec.topics.length, names: spec.topics.slice(0, 50), ...(spec.handle === undefined ? {} : { handle: spec.handle }), keep_access: spec.keep_access };
     await audit(env, move.from_account, "system", "account.moved_out", detail);
     await audit(env, move.to_account, "system", "account.moved_in", detail);
   }
@@ -145,7 +160,7 @@ export async function settleMoves(env: Env, now = Date.now()): Promise<void> {
 }
 
 async function party(env: Env, id: string) {
-  return { id, handle: (await getAccount(env, id))?.handle ?? null };
+  return { id, handle: meHandle(await getAccount(env, id)) };
 }
 
 const expired = (move: MoveRow) => move.state === "offered" && move.expires_at < Date.now();
@@ -155,12 +170,12 @@ async function summary(env: Env, move: MoveRow, viewer: string) {
   const left = move.state === "running" || move.state === "paying" ? (await moveQueries.left(env.DB).bind(move.id).first<{ n: number }>())?.n ?? 0 : 0;
   return {
     id: move.id, state: expired(move) ? "expired" : move.state === "paying" ? "running" : move.state, direction: move.from_account === viewer ? "out" : "in",
-    from: await party(env, move.from_account), to: await party(env, move.to_account), keep_access: spec.keep_access,
+    from: await party(env, move.from_account), to: await party(env, move.to_account), keep_access: spec.keep_access, handle: spec.handle ?? null,
     topic_count: spec.topics.length, topics_left: left, created_at: move.created_at, expires_at: move.expires_at, accepted_at: move.accepted_at, done_at: move.done_at,
   };
 }
 
-const planView = (plan: MovePlan) => ({ topics: plan.spec.topics, keep_access: plan.spec.keep_access, changes: plan.items, price_usd_micros: plan.price_usd_micros, plan_hash: plan.hash, blocked: plan.blocked });
+const planView = (plan: MovePlan) => ({ topics: plan.spec.topics, keep_access: plan.spec.keep_access, handle: plan.spec.handle ?? null, changes: plan.items, price_usd_micros: plan.price_usd_micros, plan_hash: plan.hash, blocked: plan.blocked });
 
 export function registerAccountMoveRoutes(app: Hono<Vars>, principal: PrincipalFn) {
   const ownMove = async (env: Env, id: string, account: string) => {
@@ -172,15 +187,15 @@ export function registerAccountMoveRoutes(app: Hono<Vars>, principal: PrincipalF
   /** Offers topics to another account, or with ?dry_run=1 says what that would change. */
   app.post("/v1/account/moves", async (c) => {
     const p = await principal(c), from = requireAdmin(p), { env } = c;
-    const body = (await c.req.json().catch(() => ({}))) as { to?: unknown; topics?: unknown; keep_access?: unknown; plan_hash?: unknown; confirmation?: unknown };
+    const body = (await c.req.json().catch(() => ({}))) as { to?: unknown; topics?: unknown; handle?: unknown; keep_access?: unknown; plan_hash?: unknown; confirmation?: unknown };
     const to = await accountNamed(env, body.to);
     if (to === from) throw new ApiError("bad_request", "that is this account");
     const spec = await readSpec(env, from, body);
     const plan = await planMove(env, from, to, spec);
-    if (c.req.query("dry_run") === "1") return c.json({ dry_run: true, from: await party(env, from), to: await party(env, to), ...planView(plan) });
+    if (c.req.query("dry_run") === "1") return c.json({ dry_run: true, from: await party(env, from), to: await party(env, to), ...planView(plan), notes: plan.notes });
     if (body.plan_hash !== plan.hash) throw new ApiError("conflict", "what would change isn't what plan_hash says; look at the dry run again", { plan_hash: plan.hash });
     if (plan.blocked.length) throw new ApiError("conflict", plan.blocked.join("; "));
-    await refuseMoving(env, ...spec.topics);
+    await refuseMoving(env, ...lockedBy(spec));
     const open = await moveQueries.openOffers(env.DB).bind(from, Date.now()).first<{ n: number }>();
     if ((open?.n ?? 0) >= MAX_OPEN_OFFERS) throw new ApiError("rate_limited", "too many moves offered; cancel one first");
     await requireConfirmation(env, from, plan.hash, body.confirmation);
@@ -203,7 +218,7 @@ export function registerAccountMoveRoutes(app: Hono<Vars>, principal: PrincipalF
     const view = await summary(c.env, move, account);
     if (view.state !== "offered") return c.json({ ...view, topics: specOf(move).topics });
     const plan = await planMove(c.env, move.from_account, move.to_account, specOf(move));
-    return c.json({ ...view, ...planView(plan), changed: plan.hash !== move.plan_hash, ...(view.direction === "in" ? { notes: await receiverNotes(c.env, move.from_account, move.to_account, specOf(move)) } : {}) });
+    return c.json({ ...view, ...planView(plan), changed: plan.hash !== move.plan_hash, ...(view.direction === "in" ? { notes: await receiverNotes(c.env, move.from_account, move.to_account, specOf(move)) } : { notes: plan.notes }) });
   });
 
   app.post("/v1/account/moves/:id/accept", async (c) => {
@@ -218,7 +233,7 @@ export function registerAccountMoveRoutes(app: Hono<Vars>, principal: PrincipalF
     await requireConfirmation(env, to, plan.hash, body.confirmation);
     try {
       const [, accepted] = await env.DB.batch([
-        moveQueries.lock(env.DB).bind(move.id, JSON.stringify(spec.topics)),
+        moveQueries.lock(env.DB).bind(move.id, JSON.stringify(lockedBy(spec))),
         moveQueries.accept(env.DB).bind(move.id, Date.now(), plan.price_usd_micros),
       ]);
       if (!accepted!.meta.changes) throw new ApiError("conflict", "this move was already accepted or cancelled");

@@ -446,13 +446,17 @@ subetha login                                                # or: give the sube
 
     <section data-panel="audit" hidden>
       <div class="card" id="moveCard">
-        <h3>Move topics to another account of yours</h3>
+        <h3>Move to another account of yours</h3>
         <p class="muted">Topics keep their names, messages and settings; only the account they belong to changes. You offer them here and accept them there, and sign in again on each.</p>
         <ul id="moveRows"></ul>
         <form id="moveForm">
           <label for="moveTo">The other account's handle or id</label><input id="moveTo" placeholder="@other" autocomplete="off" required>
           <p><label class="check"><input id="moveAll" type="checkbox" checked> All topics and global names</label></p>
           <div id="moveTopics" hidden></div>
+          <div id="moveHandleRow" hidden>
+            <label for="moveHandle">Handle</label><select id="moveHandle"></select>
+            <p class="muted">With a handle go the right to make topics under it and its chat workspace. <code>@me/</code> goes on meaning it on this account's devices.</p>
+          </div>
           <p><label class="check"><input id="moveKeep" type="checkbox" checked> This account can go on using them, so its devices and scripts keep working</label></p>
           <p><button class="secondary">See what would change</button></p>
         </form>

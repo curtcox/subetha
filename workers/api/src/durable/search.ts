@@ -213,6 +213,11 @@ export class SearchDO extends DurableObject<Env> {
     await this.schedule();
   }
 
+  /** The workspace moved to another account, which pays from here on. */
+  async setOwner(owner: string): Promise<void> {
+    if (this.kv.get<string>("owner")) this.kv.put("owner", owner);
+  }
+
   async semanticStats(): Promise<{ on: boolean; embedded: number; waiting: number }> {
     const n = (t: string) => this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${t}`).one().n;
     return { on: !!this.kv.get<boolean>("semantic"), embedded: n("vecs"), waiting: n("vec_todo") };

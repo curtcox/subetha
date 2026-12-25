@@ -67,8 +67,8 @@ export async function makeClient() {
 }
 
 /** Which account this browser is on, and which devicebasedauth.org account opens it. */
-export function showWho({ handle, id, dba_account: dba }) {
-  $("who").textContent = handle ? `@${handle}` : id;
+export function showWho({ handle, former_handle: former, id, dba_account: dba }) {
+  $("who").textContent = handle ? `@${handle}` : former ? `${id} (was @${former})` : id;
   $("whoDba").textContent = dba ? `devicebasedauth.org ${dba}` : "";
   $("whoDba").hidden = !dba;
 }

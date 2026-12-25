@@ -17,5 +17,6 @@ export const chatWorkspaceQueries = {
   exportForOwner: (db: D1Database) => db.prepare("SELECT handle, created_at FROM chat_workspaces WHERE owner_account_id = ? ORDER BY handle"),
   exists: (db: D1Database) => db.prepare("SELECT 1 FROM chat_workspaces WHERE handle = ?"),
   insert: (db: D1Database) => db.prepare("INSERT INTO chat_workspaces (handle, owner_account_id, created_at) VALUES (?, ?, ?)"),
+  changeOwner: (db: D1Database) => db.prepare("UPDATE chat_workspaces SET owner_account_id = ? WHERE handle = ?"),
   delete: (db: D1Database) => db.prepare("DELETE FROM chat_workspaces WHERE handle = ?"),
 };

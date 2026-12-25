@@ -18,7 +18,7 @@ import { topicQueries } from "./topic-queries.ts";
 import { tokenQueries } from "./token-queries.ts";
 import type { Context, Hono } from "hono";
 import type { Envelope } from "@subetha/sdk/protocol";
-import { audit, auditQueries, getAccount } from "./accounts.ts";
+import { audit, auditQueries, getAccount, heldHandles } from "./accounts.ts";
 import { actorOf, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
 import { topicStub } from "./durable/topic.ts";
@@ -112,6 +112,8 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
       account: {
         id: acct.id,
         handle: acct.handle,
+        former_handle: acct.former_handle ?? null,
+        other_handles: heldHandles(acct).filter((h) => h !== acct.handle),
         email: acct.email,
         clerk_id: signins.results[0]?.signin_id ?? null,
         signins: signins.results.map((r) => ({ id: r.signin_id, name: r.name, added_at: r.added_at })),

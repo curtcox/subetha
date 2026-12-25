@@ -28,7 +28,7 @@ async function loadTopics() {
   all("[data-topicdel]").forEach((b) => b.onclick = async () => {
     const name = b.dataset.topicdel;
     const effects = deleteEffects(name, links);
-    if (!confirm(`Delete topic ${name}? This closes live connections and deletes its retained messages, subscriptions, and wrapped keys.${/^@/.test(name) && !name.startsWith(`@${state.me.handle}/`) ? ` It was made by ${name.split("/")[0]}: that account can then make it again, and this one can't.` : ""}${effects.length ? `\n\nAlso:\n• ${effects.join("\n• ")}` : ""}`)) return;
+    if (!confirm(`Delete topic ${name}? This closes live connections and deletes its retained messages, subscriptions, and wrapped keys.${/^@/.test(name) && ![state.me.handle, ...(state.me.other_handles ?? [])].includes(name.slice(1).split("/")[0]) ? ` It was made by ${name.split("/")[0]}: that account can then make it again, and this one can't.` : ""}${effects.length ? `\n\nAlso:\n• ${effects.join("\n• ")}` : ""}`)) return;
     try { await state.client.deleteTopic(name); loadTopics(); } catch (e) { alert(errorText(e)); }
   });
   all("[data-edit]").forEach((b) => b.onclick = async () => {

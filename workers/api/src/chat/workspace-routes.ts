@@ -1,6 +1,7 @@
 // Chat REST routes for workspaces and the operator's policy layer (spec/chat.md §6).
 import type { Hono } from "hono";
-import { audit, getAccount } from "../accounts.ts";
+import { audit, getAccount, heldHandles } from "../accounts.ts";
+import { refuseMoving } from "../account-move-queries.ts";
 import { actorOf, chatMember, isConnector, requireAccount, requireTopics } from "../auth.ts";
 import { workspaceStub } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
@@ -34,7 +35,8 @@ export function registerWorkspaceRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
     const acct = await getAccount(c.env, id);
     if (!acct?.handle) throw new ApiError("conflict", "a workspace is a handle: set your account's handle first (PATCH /v1/account)");
     const workspace = b.workspace === undefined ? acct.handle : String(b.workspace).replace(/^@/, "");
-    if (workspace !== acct.handle) throw new ApiError("forbidden", `you can only make a workspace of your own handle (@${acct.handle})`);
+    if (!heldHandles(acct).includes(workspace)) throw new ApiError("forbidden", `you can only make a workspace of your own handle (@${acct.handle})`);
+    await refuseMoving(c.env, `@${workspace}`);
     await meter(c, id, p, "chat_workspace");
     const r = unwrap(await workspaceStub(c.env, workspace).create({
       workspace, owner: id, handle: acct.handle,

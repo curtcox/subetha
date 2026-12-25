@@ -1,8 +1,10 @@
 // What a move between two accounts would change (ACCOUNT_MOVE_PLAN.md §3): the dry run both sides
 // see, and the same rules for the move itself (account-moves.ts).
 import { actionPriceMicros } from "@subetha/pricing";
-import type { MoveSpec } from "./account-move-queries.ts";
-import { accountQueries, accountTier, getAccount } from "./accounts.ts";
+import { roomsOf } from "./account-move-handle.ts";
+import { handleItem, type MoveSpec } from "./account-move-queries.ts";
+import { accountQueries, accountTier, getAccount, heldHandles } from "./accounts.ts";
+import { chatWorkspaceQueries } from "./chat-directory-queries.ts";
 import { sha256Hex } from "./crypto.ts";
 import { INTL_COUNTRIES, phoneCountry } from "./delivery/destinations.ts";
 import { optedCountries, publicEndpoint, type EndpointRecord } from "./endpoint-model.ts";
@@ -20,10 +22,12 @@ import { transformQueries } from "./transform-queries.ts";
 import type { Env, TopicPolicy } from "./types.ts";
 
 const MAX_MOVE_TOPICS = 1000;
+/** Handles an account can hold besides its own. */
+const MAX_OTHER_HANDLES = 5;
 
 /** One thing that depends on a topic that moves. `stops`: it stays behind, or waits for the new owner. */
 export interface MoveItem {
-  kind: "name" | "endpoint" | "source" | "slack" | "transform" | "forward" | "dead_letter";
+  kind: "handle" | "workspace" | "name" | "endpoint" | "source" | "slack" | "transform" | "forward" | "dead_letter";
   topic: string;
   /** What it is: an address (masked), a webhook source's name, another topic. */
   what: string;
@@ -38,6 +42,8 @@ export interface MovePlan {
   hash: string;
   /** Why it can't move right now. */
   blocked: string[];
+  /** For the account that gives. */
+  notes: string[];
 }
 
 export interface MovingEndpoint extends EndpointRecord { subscription_id: string; topic: string; topics: string }
@@ -80,9 +86,11 @@ async function movable(env: Env, account: string) {
   return { topics, names };
 }
 
-/** Reads what to move from a request: `topics`, a list or "all", and `keep_access`. */
-export async function readSpec(env: Env, from: string, body: { topics?: unknown; keep_access?: unknown }): Promise<MoveSpec> {
+/** Reads what to move from a request: `topics`, a list or "all", `handle` and `keep_access`. */
+export async function readSpec(env: Env, from: string, body: { topics?: unknown; handle?: unknown; keep_access?: unknown }): Promise<MoveSpec> {
   const own = await movable(env, from);
+  const handle = body.handle === undefined ? undefined : String(body.handle).replace(/^@/, "");
+  if (handle !== undefined && !heldHandles(await getAccount(env, from)).includes(handle)) throw new ApiError("not_found", `@${handle} isn't a handle of this account`);
   const chat = new Set(own.topics.filter((t) => t.policy.chat).map((t) => t.name));
   const have = new Set([...own.topics.map((t) => t.name).filter((t) => !chat.has(t)), ...own.names]);
   let topics: string[];
@@ -95,15 +103,15 @@ export async function readSpec(env: Env, from: string, body: { topics?: unknown;
     const missing = topics.find((t) => !have.has(t));
     if (missing) throw new ApiError("not_found", `${missing} isn't a topic of this account`);
   }
-  if (!topics.length) throw new ApiError("bad_request", "there is nothing to move");
+  if (!topics.length && handle === undefined) throw new ApiError("bad_request", "there is nothing to move");
   if (topics.length > MAX_MOVE_TOPICS) throw new ApiError("bad_request", `one move takes at most ${MAX_MOVE_TOPICS} topics; move them in parts`);
   if (body.keep_access !== undefined && typeof body.keep_access !== "boolean") throw new ApiError("bad_request", "keep_access must be true or false");
-  return { topics: topics.sort(), keep_access: body.keep_access !== false };
+  return { topics: topics.sort(), keep_access: body.keep_access !== false, ...(handle === undefined ? {} : { handle }) };
 }
 
 export async function planMove(env: Env, from: string, to: string, spec: MoveSpec): Promise<MovePlan> {
   const moving = new Set(spec.topics), list = JSON.stringify(spec.topics);
-  const [own, teams, endpoints, forwards, bindings, sources, transforms, files, keys, blocked] = await Promise.all([
+  const [own, teams, endpoints, forwards, bindings, sources, transforms, files, keys, blocked, workspace] = await Promise.all([
     movable(env, from), slackTeams(env, to),
     endpointQueries.onTopics(env.DB).bind(list, from).all<MovingEndpoint>(),
     endpointQueries.forwardsInto(env.DB).bind(list, from).all<{ topic: string; target: string }>(),
@@ -113,8 +121,11 @@ export async function planMove(env: Env, from: string, to: string, spec: MoveSpe
     fileQueries.countOnTopics(env.DB).bind(list, from).first<{ n: number }>(),
     topicKeyQueries.countOnTopics(env.DB).bind(list, from).first<{ n: number }>(),
     whyNot(env, from, to, spec),
+    spec.handle === undefined ? null : chatWorkspaceQueries.exists(env.DB).bind(spec.handle).first(),
   ]);
-  const items: MoveItem[] = [];
+  const items: MoveItem[] = [], { handle } = spec;
+  if (handle !== undefined) items.push({ kind: "handle", topic: handleItem(handle), what: `@${handle}`, result: "moves" });
+  if (workspace) items.push({ kind: "workspace", topic: handleItem(handle!), what: `the chat workspace @${handle}, with its rooms`, result: "moves" });
   const topics = new Map(own.topics.map((t) => [t.name, t.policy]));
   for (const name of own.names) if (moving.has(name)) items.push({ kind: "name", topic: name, what: name, result: "moves" });
   for (const e of endpoints.results) items.push({ kind: "endpoint", topic: e.topic, what: `${e.kind} ${publicEndpoint(e).address}`, ...endpointFate(e, moving, teams) });
@@ -130,9 +141,11 @@ export async function planMove(env: Env, from: string, to: string, spec: MoveSpe
     if (target && topics.has(target) && moving.has(name) !== moving.has(target)) items.push({ kind: "dead_letter", topic: name, what: target, result: "stops", why: "a topic's dead letters go only to a topic of the same account" });
   }
   // Each topic writes about 12 rows, everything else one or two; `record_change` pays for six.
-  const units = 2 * spec.topics.length + items.length + Math.ceil(((files?.n ?? 0) + (keys?.n ?? 0)) / 6);
+  const rooms = workspace ? (await roomsOf(env, from, handle!)).length : 0;
+  const units = 2 * (spec.topics.length + rooms) + items.length + Math.ceil(((files?.n ?? 0) + (keys?.n ?? 0)) / 6);
+  const behind = handle === undefined ? 0 : own.topics.filter((t) => !t.policy.chat && t.name.startsWith(`@${handle}/`) && !moving.has(t.name)).length;
   return {
-    spec, items, blocked, price_usd_micros: actionPriceMicros(PRICES, "record_change", await accountTier(env, to), units),
+    spec, items, blocked, notes: behind ? [`${behind} topic${behind === 1 ? "" : "s"} under @${handle}/ stay${behind === 1 ? "s" : ""} with this account`] : [], price_usd_micros: actionPriceMicros(PRICES, "record_change", await accountTier(env, to), units),
     hash: await sha256Hex(JSON.stringify(["move-1", from, to, spec, items])),
   };
 }
@@ -145,6 +158,7 @@ export async function whyNot(env: Env, from: string, to: string, spec: MoveSpec)
     if (acct?.paused) out.push(`${whose} is paused`);
     if (flags?.frozen_since) out.push(`${whose} is frozen until it has money again`);
   }
+  if (spec.handle !== undefined && heldHandles(await getAccount(env, to)).length > MAX_OTHER_HANDLES) out.push(`the account that gets them already has ${MAX_OTHER_HANDLES} handles besides its own`);
   const call = await sessionQueries.openOnTopics(env.DB).bind(list).first<{ topic: string }>();
   if (call) out.push(`${call.topic} has a guarded call open`);
   const sale = await topicNameQueries.beingBought(env.DB).bind(list).first<{ name: string }>();

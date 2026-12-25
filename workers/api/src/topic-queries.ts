@@ -18,6 +18,8 @@ export const topicQueries = {
   ),
   /** `upsert` never changes an owner; a move does (account-moves.ts). */
   changeOwner: (db: D1Database) => db.prepare("UPDATE topics SET owner_account_id = ?3, policy = ?4 WHERE name = ?1 AND owner_account_id = ?2"),
+  /** Chat topics under a prefix ("@acme/"). */
+  roomsOf: (db: D1Database) => db.prepare("SELECT name FROM topics WHERE owner_account_id = ?1 AND substr(name, 1, length(?2)) = ?2 AND json_extract(policy, '$.chat') IS NOT NULL ORDER BY name"),
   deleteByName: (db: D1Database) => db.prepare("DELETE FROM topics WHERE name = ?"),
   deleteOwned: (db: D1Database) => db.prepare("DELETE FROM topics WHERE name = ? AND owner_account_id = ?"),
 };

@@ -40,7 +40,8 @@ The secret is returned once. `GET /v1/tokens` lists tokens without secrets, and
 `expires_at` (ms since the epoch, `null` when it never expires). A service can check it on a schedule
 and warn before its token stops ([alerts](alerts.md#keep-an-unattended-publisher-working)).
 
-In a scope, and wherever a request names a topic, `@me/` stands for your own handle: a token made
+In a scope, and wherever a request names a topic, `@me/` stands for your own handle (still, after it
+[moved to another account](getting-started.md#on-another-phone-or-computer)): a token made
 with `publish:@me/ops` by `@alice` is stored as `publish:@alice/ops`. Only a signed or encrypted
 message must name its topic in full.
 

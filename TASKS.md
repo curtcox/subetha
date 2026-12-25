@@ -198,9 +198,10 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     - [ ] Move the balance ^account-move-balance needs:ts,tests who:claude after:account-move-design
       Through tally's own transfer between users, under its limits (minimum, hold on new deposits). SubEtha moves no money itself. Tests: messages in flight, held amounts, and tally refusing.
       Design: ACCOUNT_MOVE_PLAN.md §5. When only the old account has devicebasedauth.org linked, move the link and transfer nothing. Also test spend-only credit and money added in the last 7 days.
-    - [/] Move the handle ^account-move-handle needs:ts,tests who:claude after:account-move-design,account-move-topics
+    - [x] Move the handle ^account-move-handle needs:ts,tests who:claude after:account-move-design,account-move-topics done:2026-12-24
       The account that receives it may already have one. Tests: @me/ on every device of both accounts, stored token scopes, links and bookmarks to old names, and nobody else able to take the handle in between.
       Design: ACCOUNT_MOVE_PLAN.md §4. Names never change; an account can hold several handles, and @me/ keeps its meaning on both. The chat workspace moves with its handle: test encrypted rooms and connected AI clients too.
+      handles table; the chat workspace goes along and its old owner stays an admin. 8 relay tests, and the browser move test takes the handle too.
     - [ ] Bring two accounts together in one guided step ^account-unify needs:ts,tests who:claude after:account-move-topics,account-move-balance,account-move-handle,several-signins
       From "I already have an account": shows what each account holds, moves it, attaches both sign-ins to the one that stays, and closes the empty one. Tests: each of the three ways of signing in then opens the same account on every device.
       Design: ACCOUNT_MOVE_PLAN.md §6. Also test: which tokens move and which end, two devicebasedauth.org accounts, stopping after each step, and refusing to close an account that still holds something.
