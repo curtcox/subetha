@@ -11,6 +11,7 @@ const allowed = new Map([
   ["apps/site/public/console/html.js", "the console's escaper"],
 ]);
 const entity = /&(?:lt|gt|apos|#39|#60|#62);|&#\$\{/;
+/** @type {string[]} */
 const errors = [];
 
 const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "*.ts", "*.tsx", "apps/site/public/console/*.js"], { encoding: "utf8" })

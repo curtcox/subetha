@@ -7,7 +7,6 @@
 //
 // Cache: the kit reads the index once per cache key. The assets are part of the deploy, and a deploy
 // starts new isolates, so one key per isolate means one read per deploy per isolate.
-// @ts-expect-error plain JS from the vendored docs kit (no types)
 import { createDocsMcp as createKitDocsMcp, docsSearchTool, DocsMcpError } from "../../../apps/site/public/docs-kit/docs-mcp.js";
 import { McpError, MCP_ERRORS } from "@subetha/sdk/mcp";
 import type { Env } from "./types.ts";

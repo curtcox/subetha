@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { backupDatabase, pruneBackups, restoreStatements, restoreSql, type BackupManifest } from "../src/backup.ts";
+import { backupDatabase, pruneBackups } from "../src/backup.ts";
+import { restoreStatements, restoreSql, type BackupManifest } from "../src/backup-restore.ts";
 import type { Env } from "../src/types.ts";
 import { auth, bootstrap, publish } from "./helpers.ts";
 

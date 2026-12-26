@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-// @ts-expect-error ESM script without .d.ts
 import { evaluateSlo, percentile, summarizeLoadRun } from "../../../scripts/loadtest.mjs";
 
 describe("loadtest runner helpers (^load-tests-harness)", () => {

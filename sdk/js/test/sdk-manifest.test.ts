@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error: a build script, not typed
 import { buildSdkManifest, sriSha384 } from "../scripts/sri.mjs";
 
 describe("versioned browser SDK manifest and SRI", () => {

@@ -4,6 +4,7 @@ import ts from "typescript";
 
 const root = "workers/api/src";
 // Every D1 table in workers/api/migrations has one module that holds its queries.
+/** @type {Record<string, string>} */
 const owners = {
   handles: "accounts.ts",
   account_confirmations: "account-confirm.ts",
@@ -51,14 +52,16 @@ const owners = {
   verify_sends: "endpoint-model.ts",
 };
 const queryTables = new RegExp(`\\b(?:FROM|JOIN|UPDATE(?:\\s+OR\\s+\\w+)?|INTO)\\s+(?:main\\.)?["\`\\[]?(${Object.keys(owners).join("|")})\\b`, "gi");
+/** @type {string[]} */
 const errors = [];
 
 const migrations = "workers/api/migrations";
+/** @type {Set<string>} */
 const created = new Set();
 for (const name of readdirSync(migrations).filter((f) => f.endsWith(".sql")).sort()) {
   const sql = readFileSync(join(migrations, name), "utf8");
-  for (const [, table] of sql.matchAll(/\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`\[]?(\w+)/gi)) created.add(table.toLowerCase());
-  for (const [, table] of sql.matchAll(/\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?["`\[]?(\w+)/gi)) created.delete(table.toLowerCase());
+  for (const [, table = ""] of sql.matchAll(/\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`\[]?(\w+)/gi)) created.add(table.toLowerCase());
+  for (const [, table = ""] of sql.matchAll(/\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?["`\[]?(\w+)/gi)) created.delete(table.toLowerCase());
 }
 for (const table of created) if (!owners[table]) errors.push(`${migrations}: table ${table} has no owning module in scripts/check-d1-owners.mjs`);
 for (const [table, owner] of Object.entries(owners)) {
@@ -72,6 +75,7 @@ for (const entry of readdirSync(root, { recursive: true, withFileTypes: true }))
   const path = relative(root, file);
   if (path.startsWith("vendor/")) continue;
   const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+  /** @param {import("typescript").Node} node */
   const visit = (node) => {
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "prepare") {
       const arg = node.arguments[0];
@@ -80,7 +84,7 @@ for (const entry of readdirSync(root, { recursive: true, withFileTypes: true }))
         errors.push(`${file}:${line}: pass prepare() its SQL as a literal so its tables can be checked`);
       }
       const sql = arg?.getText(source) ?? "";
-      const tables = new Set([...sql.matchAll(queryTables)].map((match) => match[1].toLowerCase()));
+      const tables = new Set([...sql.matchAll(queryTables)].flatMap(([, table]) => table?.toLowerCase() ?? []));
       // A join touching both tables belongs with either table owner so it can stay atomic.
       if (tables.size && ![...tables].some((table) => path === owners[table])) {
         const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;

@@ -6,14 +6,17 @@ import { parseArgs } from "node:util";
 
 const baselinePath = "scripts/source-line-budgets.json";
 const defaultLimit = 600;
+/** @param {string[]} args */
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
 const { values: { base } } = parseArgs({ options: { base: { type: "string" } } });
 const root = git("rev-parse", "--show-toplevel").trim();
 
+/** @param {string} text @returns {Map<string, number>} */
 const readBaseline = (text) => new Map(Object.entries(JSON.parse(text)));
 const caps = readBaseline(readFileSync(resolve(root, baselinePath), "utf8"));
 const baseCommit = base && git("rev-parse", "--verify", "--end-of-options", `${base}^{commit}`).trim();
 const priorCaps = baseCommit ? readBaseline(git("-C", root, "show", `${baseCommit}:${baselinePath}`)) : caps;
+/** @param {string} path */
 const isSource = (path) => (/(?:^|\/)(?:src|scripts)\//.test(path) || path.startsWith("apps/site/public/"))
   && /\.(?:[cm]?[jt]sx?|sh|rs|py|swift|kt|java|go)$/.test(path)
   && !path.endsWith(".d.ts")

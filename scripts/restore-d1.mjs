@@ -17,10 +17,14 @@ import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { gunzipSync } from "node:zlib";
 import { isMain } from "./lib/cli.mjs";
-import { restoreSql } from "../workers/api/src/backup.ts";
+import { quoteIdent, restoreSql } from "../workers/api/src/backup-restore.ts";
 
-const quoteIdent = (name) => `"${String(name).replace(/"/g, '""')}"`;
+/**
+ * @typedef {import("../workers/api/src/backup-restore.ts").BackupManifest} BackupManifest
+ * @typedef {import("../workers/api/src/backup-restore.ts").BackupRow} BackupRow
+ */
 
+/** @param {string[]} argv */
 export function parseRestoreArgs(argv) {
   const { values } = parseArgs({
     args: argv,
@@ -36,11 +40,13 @@ export function parseRestoreArgs(argv) {
   return values;
 }
 
-/** Reads a downloaded backup directory, verifies every file's SHA-256, and generates restore SQL. */
+/** Reads a downloaded backup directory, verifies every file's SHA-256, and generates restore SQL. @param {string} dir */
 export function loadBackupDir(dir) {
+  /** @type {BackupManifest} */
   const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
   if (manifest.version !== 1) throw new Error(`unsupported backup version ${manifest.version}`);
   if (!Array.isArray(manifest.tables)) throw new Error("manifest.tables must be an array");
+  /** @type {Record<string, BackupRow[]>} */
   const rows = {};
   for (const t of manifest.tables) {
     const body = readFileSync(join(dir, t.file));
@@ -48,7 +54,7 @@ export function loadBackupDir(dir) {
     if (sha !== t.sha256) throw new Error(`${t.file}: SHA-256 mismatch (backup corrupt or incomplete)`);
     rows[t.name] = gunzipSync(body).toString("utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
   }
-  const sql = restoreSql(manifest, (t) => rows[t]);
+  const sql = restoreSql(manifest, (t) => rows[t] ?? []);
   const totalRows = manifest.tables.reduce((n, t) => n + t.rows, 0);
   return { manifest, rows, sql, totalRows };
 }
@@ -59,6 +65,8 @@ export function loadBackupDir(dir) {
  * - PRAGMA foreign_key_check has 0 violations
  * - Every table's restored row count matches manifest.json
  * - If ledger_journal exists, reports how many distinct accounts can be rehydrated from it
+ * @param {BackupManifest} manifest
+ * @param {string} sql
  */
 export function verifyRestoreSql(manifest, sql) {
   const db = new DatabaseSync(":memory:");
@@ -79,6 +87,7 @@ export function verifyRestoreSql(manifest, sql) {
       throw new Error(`SQLite foreign_key_check failed (${fkErrors.length} violations): ${JSON.stringify(fkErrors.slice(0, 5))}`);
     }
 
+    /** @type {Record<string, number>} */
     const tableCounts = {};
     for (const t of manifest.tables) {
       const row = db.prepare(`SELECT COUNT(*) AS n FROM ${quoteIdent(t.name)}`).get();
@@ -109,10 +118,13 @@ export function verifyRestoreSql(manifest, sql) {
   }
 }
 
+/** @param {string} bucket @param {string} day @param {string} dir */
 function downloadBackupFromR2(bucket, day, dir) {
   mkdirSync(dir, { recursive: true });
+  /** @param {string[]} a */
   const wrangler = (...a) =>
     execFileSync("pnpm", ["--filter", "@subetha/api", "exec", "wrangler", ...a], { stdio: ["ignore", "inherit", "inherit"] });
+  /** @param {string} name */
   const get = (name) =>
     wrangler("r2", "object", "get", `${bucket}/d1/${day}/${name}`, "--remote", "--file", join(process.cwd(), dir, name));
   get("manifest.json");
@@ -121,12 +133,12 @@ function downloadBackupFromR2(bucket, day, dir) {
 
 if (isMain(import.meta.url)) {
   const args = parseRestoreArgs(process.argv.slice(2));
-  if (!args.dir && !(args.bucket && args.day)) {
+  if (args.bucket ? !args.day : !args.dir) {
     console.error("usage: restore-d1.mjs (--dir <downloaded backup> | --bucket <r2 bucket> --day YYYY-MM-DD) [--verify] [--json] [--out restore.sql]");
     process.exit(2);
   }
   const dir = args.dir ?? `d1-backup-${args.day}`;
-  if (args.bucket) downloadBackupFromR2(args.bucket, args.day, dir);
+  if (args.bucket && args.day) downloadBackupFromR2(args.bucket, args.day, dir);
 
   const { manifest, sql, totalRows } = loadBackupDir(dir);
   const verification = args.verify ? verifyRestoreSql(manifest, sql) : null;

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-// @ts-expect-error ESM script without .d.ts
 import { createConformanceDefinition, DEFAULT_SCENARIOS, handleConformanceHttpRequest } from "../../../scripts/mcp-conformance.mjs";
 
 const META = {

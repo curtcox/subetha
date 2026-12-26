@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-// @ts-expect-error ESM script without .d.ts
 import { isTraceAcked, isTraceExhausted, isTraceExpired, runEscalationE2e, validateDryRunPlans } from "../../../scripts/escalation-e2e.mjs";
 
 describe("staging escalation E2E runner (^escalation-e2e-harness)", () => {

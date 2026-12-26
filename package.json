@@ -10,7 +10,7 @@
     "build": "pnpm -r --if-present build",
     "dev:local": "node scripts/dev-local.mjs",
     "test": "node scripts/check-tally-client.mjs && pnpm -r --if-present test",
-    "typecheck": "pnpm -r --if-present typecheck",
+    "typecheck": "tsc -p scripts && pnpm -r --if-present typecheck",
     "pricing": "pnpm --filter @subetha/pricing generate",
     "vectors": "pnpm --filter @subetha/spec vectors",
     "check:tally-client": "node scripts/check-tally-client.mjs",

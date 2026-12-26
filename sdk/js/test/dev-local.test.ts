@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-// @ts-expect-error ESM script without .d.ts
 import { buildWranglerArgs, DEFAULT_PORT, DEFAULT_TALLY_PORT, LOCAL_TALLY_KEY, parseDevLocalArgs } from "../../../scripts/dev-local.mjs";
 
 describe("scripts/dev-local.mjs (^local-mode, PRINCIPLES.md §3.3.3)", () => {

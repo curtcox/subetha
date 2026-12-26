@@ -16,33 +16,52 @@
 //     node scripts/escalation-e2e.mjs [--handle me] [--delay1 2] [--delay2 5] [--timeout-ms 45000] [--keep-topics]
 import { isMain, isOn, parseArgs, pollUntil, relayClient, wait } from "./lib/cli.mjs";
 
+/**
+ * @typedef {{ after_s: number }[] | null | undefined} Plan a dry run's `plan`: one entry per delivery
+ * @typedef {{ events?: { result?: string }[], delivery?: { state?: string, pending?: number }, ack?: { via?: string } | null }} Trace what GET /v1/traces/:id answers, as far as this script reads it
+ */
+
+/** @param {Plan} plan */
+const delays = (plan) => (plan ?? []).map((d) => d.after_s).sort((a, b) => a - b);
+
+/** @param {Trace | null | undefined} trace @param {string} result */
+const eventsWith = (trace, result) => (trace?.events ?? []).filter((e) => e.result === result).length;
+
+/** @param {Plan} fullPlan @param {Plan} prunedPlan @param {number} delay1 @param {number} delay2 */
 export function validateDryRunPlans(fullPlan, prunedPlan, delay1, delay2) {
-  const fullDelays = (fullPlan ?? []).map((d) => d.after_s).sort((a, b) => a - b);
+  const fullDelays = delays(fullPlan);
   if (!fullDelays.includes(delay1) || !fullDelays.includes(delay2)) {
     throw new Error(`expected full dry-run plan to contain delays [${delay1}, ${delay2}], got ${JSON.stringify(fullDelays)}`);
   }
-  const prunedDelays = (prunedPlan ?? []).map((d) => d.after_s).sort((a, b) => a - b);
+  const prunedDelays = delays(prunedPlan);
   if (!prunedDelays.includes(delay1) || prunedDelays.includes(delay2)) {
     throw new Error(`expected deadline-pruned plan to keep ${delay1}s and drop ${delay2}s, got ${JSON.stringify(prunedDelays)}`);
   }
   return { full_delays: fullDelays, pruned_delays: prunedDelays };
 }
 
+/** @param {Trace | null | undefined} trace */
 export function isTraceAcked(trace, expectedSteps = 2) {
-  const skipped = (trace?.events ?? []).filter((e) => e.result === "skipped: acked");
-  return trace?.delivery?.state === "acknowledged" && trace?.ack?.via === "e2e" && skipped.length >= expectedSteps;
+  return trace?.delivery?.state === "acknowledged" && trace?.ack?.via === "e2e" && eventsWith(trace, "skipped: acked") >= expectedSteps;
 }
 
+/** @param {Trace | null | undefined} trace */
 export function isTraceExhausted(trace, expectedSteps = 2) {
-  const delivered = (trace?.events ?? []).filter((e) => e.result === "delivered");
-  return trace?.delivery?.state === "unacknowledged" && delivered.length >= expectedSteps;
+  return trace?.delivery?.state === "unacknowledged" && eventsWith(trace, "delivered") >= expectedSteps;
 }
 
+/** @param {Trace | null | undefined} trace */
 export function isTraceExpired(trace) {
-  const skippedExpired = (trace?.events ?? []).filter((e) => e.result === "skipped: message expired");
-  return (trace?.delivery?.pending ?? 1) === 0 && skippedExpired.length >= 1;
+  return (trace?.delivery?.pending ?? 1) === 0 && eventsWith(trace, "skipped: message expired") >= 1;
 }
 
+/**
+ * @param {{
+ *   baseUrl: string, token?: string, handle?: string, delay1?: number, delay2?: number, timeoutMs?: number,
+ *   pollIntervalMs?: number, keepTopics?: boolean, runId?: string, fetchImpl?: import("./lib/cli.mjs").Fetch,
+ *   sleep?: (ms: number) => Promise<void>, nowMs?: () => number,
+ * }} options
+ */
 export async function runEscalationE2e({
   baseUrl,
   token,
@@ -64,6 +83,7 @@ export async function runEscalationE2e({
   const base = baseUrl.replace(/\/+$/, "");
   const api = relayClient({ baseUrl: base, token, fetchImpl });
 
+  /** @param {string} topic @returns {Promise<{ id: string, event: string, message?: string, tags?: string[] }[]>} */
   async function pollMessages(topic) {
     const r = await api(`/${topic}/json?poll=1`);
     if (!r.ok) throw new Error(`poll ${topic} failed (${r.status}): ${r.text}`);
@@ -86,8 +106,11 @@ export async function runEscalationE2e({
     step2: `${prefix}_s2`,
     dlq: `${prefix}_dlq`,
   };
+  /** @type {string[]} */
   const createdEndpoints = [];
+  /** @type {string[]} */
   const createdSubs = [];
+  /** @type {string[]} */
   const createdTopics = [];
 
   const cleanup = async () => {

@@ -10,17 +10,31 @@ export const E2E_TALLY_KEY = "tly_subetha_e2e";
 const LEASE_TTL = 30 * 86_400_000;
 const POLICY = { settle_count: 1000, settle_amount_microdollars: 1_000_000, settle_max_age_ms: 7 * 86_400_000 };
 
+/** @param {number} port */
 export function startMockTally(port) {
-  const holds = new Map(), users = new Map(), leases = new Map(), results = new Map();
+  /** @typedef {Map<string, number>} Balances microdollars by account */
+  /** @type {Balances} */
+  const holds = new Map();
+  /** @type {Balances} */
+  const users = new Map();
+  /** @type {Map<string, { leased: number, expires_at: number }>} */
+  const leases = new Map();
+  /** @type {Map<string, object>} what each idempotency key was answered */
+  const results = new Map();
   let revenue = 0;
+  /** @param {string} a */
   const lease = (a) => leases.get(a) ?? { leased: 0, expires_at: 0 };
+  /** @param {string} a */
   const view = (a) => ({ account: a, held_microdollars: holds.get(a) ?? 0, leased_microdollars: lease(a).leased, lease_expires_at: lease(a).expires_at || null, withdrawal_pending: false, policy: POLICY, topups_12mo_microdollars: 0 });
+  /** @param {string} a @param {number} want */
   const grant = (a, want) => {
     const hold = holds.get(a) ?? 0;
     leases.set(a, { leased: Math.min(Math.max(lease(a).leased, Math.min(want, hold)), hold), expires_at: Date.now() + LEASE_TTL });
   };
+  /** @param {Balances} m @param {string} a @param {number} n */
   const add = (m, a, n) => m.set(a, (m.get(a) ?? 0) + n);
 
+  /** @param {string | undefined} method @param {string} path @param {string} auth @param {string | string[]} key @param {any} body @returns {[number, object | undefined]} */
   const handle = (method, path, auth, key, body) => {
     const local = /^LocalDev (.+)$/.exec(auth)?.[1];
     if (local) {
@@ -36,7 +50,7 @@ export function startMockTally(port) {
     }
     if (auth !== `Service ${E2E_TALLY_KEY}`) return [401, { error: "Invalid service key", code: "invalid_auth" }];
     const viewed = /^\/v1\/service\/accounts\/([^/]+)$/.exec(path);
-    if (method === "GET" && viewed) return [200, view(decodeURIComponent(viewed[1]))];
+    if (method === "GET" && viewed) return [200, view(decodeURIComponent(viewed[1] ?? ""))];
     if (path === "/v1/service/leases") { grant(body.account, body.want_microdollars); return [200, view(body.account)]; }
     if (path === "/v1/service/credits") {
       const k = `credit:${key}`;
@@ -50,7 +64,7 @@ export function startMockTally(port) {
       return [200, r];
     }
     if (path === "/v1/service/settlements") {
-      return [200, { results: body.items.map((item) => {
+      return [200, { results: body.items.map((/** @type {{ settlement_id: string, account: string, amount_microdollars: number, lease_want_microdollars?: number }} */ item) => {
         if (results.has(item.settlement_id)) return results.get(item.settlement_id);
         const accepted = Math.min(item.amount_microdollars, lease(item.account).leased, holds.get(item.account) ?? 0);
         add(holds, item.account, -accepted);
@@ -69,7 +83,7 @@ export function startMockTally(port) {
     let raw = "";
     req.on("data", (c) => { raw += c; });
     req.on("end", () => {
-      const url = new URL(req.url, `http://localhost:${port}`);
+      const url = new URL(req.url ?? "/", `http://localhost:${port}`);
       let status, out;
       if (url.pathname === "/__holds") {
         const a = url.searchParams.get("account") ?? "";

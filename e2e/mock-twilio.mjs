@@ -2,7 +2,9 @@
 // relay makes (TWILIO_API_BASE points here) and lists them at GET /__calls?to=+1….
 import { createServer } from "node:http";
 
+/** @param {number} port */
 export function startMockTwilio(port) {
+  /** @type {{ to?: string, [field: string]: unknown }[]} */
   const calls = [];
   let n = 0;
   const server = createServer((req, res) => {

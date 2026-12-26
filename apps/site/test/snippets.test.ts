@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { transformSync } from "esbuild";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error plain JS module served as-is to the console
 import { LANGUAGES, snippet } from "../public/console/snippets.js";
 
 const has = (cmd: string) => {

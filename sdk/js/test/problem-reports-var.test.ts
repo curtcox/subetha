@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-// @ts-expect-error ESM script without .d.ts
 import { problemReportsVar } from "../../../scripts/problem-reports-var.mjs";
 import { generateSealingKey } from "../src/protocol/index.ts";
 

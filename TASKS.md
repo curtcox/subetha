@@ -419,8 +419,9 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
   - [x] Share the helpers copied between tests, scripts and e2e specs, and scan them for clones ^clones-tests who:claude needs:ts,js,tests done:2026-12-25
     19 clones of 80 tokens in workers/api/test, test-scale, e2e, docs/samples and scripts, none of them scanned: parseArgs in four scripts, chatAs in seven specs, call in twenty Worker tests.
     Tests share test/helpers.ts, test/chat.ts, test/dba.ts and test-scale/scale.ts, scripts share scripts/lib/cli.mjs, browser specs share people.ts, docs samples share ts/_checks.ts; the clone scan covers everything with 0 clones
-  - [/] Type-check scripts/ and drop the @ts-expect-error on their imports ^typed-scripts who:claude needs:js,ts,tests
+  - [x] Type-check scripts/ and drop the @ts-expect-error on their imports ^typed-scripts who:claude needs:js,ts,tests done:2026-12-26
     18 test imports of our own plain JS hide its types; the console is already checked by tsconfig.console.json.
+    scripts/tsconfig.json checks scripts/ strictly (pnpm typecheck runs it first), and sdk/js, e2e and the editors check their own .mjs. All 21 @ts-expect-error on our JS are gone; the scripts' leftover flag parsers, isMain checks and relay client use lib/cli.mjs. backup-restore.ts holds what restore-d1 shares with the Worker. 867 Worker and 982 other tests, 0 clones
   - [x] Renew chat command handlers' devicebasedauth.org credentials, and revoke them on unlink, close and workspace deletion ^cred-commands-life who:claude needs:ts,tests done:2026-12-25
     command_credentials has no renewal (a command stops after 30 days at most), and dba-unlink.ts, account-close.ts and workspace deletion leave its credentials valid at devicebasedauth.org; the account export omits them and guarded_voice_credentials.
     chat/command-grants.ts; the daily renewal loop is one renewDue for all four kinds, and one row's failure no longer stops the rest. Tests: renew, expiry, unlink, workspace deletion, export

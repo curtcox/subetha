@@ -17,20 +17,23 @@ export const DEFAULT_PORT = 8787;
 export const DEFAULT_TALLY_PORT = 8790;
 export const LOCAL_TALLY_KEY = E2E_TALLY_KEY;
 
+/** @param {string[]} argv @param {Record<string, string | undefined>} [env] */
 export function parseDevLocalArgs(argv, env = process.env) {
   let port = Number(env.PORT ?? DEFAULT_PORT);
   let tallyPort = Number(env.TALLY_PORT ?? DEFAULT_TALLY_PORT);
+  /** @type {string | null} */
   let persistTo = env.SUBETHA_PERSIST_TO || null;
   let skipMigrate = false;
   let mockTally = !env.TALLY_KEY;
 
   for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "--port" && argv[i + 1]) port = Number(argv[++i]);
+    const a = argv[i] ?? "";
+    const next = argv[i + 1];
+    if (a === "--port" && next) { port = Number(next); i++; }
     else if (a.startsWith("--port=")) port = Number(a.slice(7));
-    else if (a === "--tally-port" && argv[i + 1]) tallyPort = Number(argv[++i]);
+    else if (a === "--tally-port" && next) { tallyPort = Number(next); i++; }
     else if (a.startsWith("--tally-port=")) tallyPort = Number(a.slice(13));
-    else if (a === "--persist-to" && argv[i + 1]) persistTo = argv[++i];
+    else if (a === "--persist-to" && next) { persistTo = next; i++; }
     else if (a.startsWith("--persist-to=")) persistTo = a.slice(13);
     else if (a === "--skip-migrate") skipMigrate = true;
     else if (a === "--no-mock-tally") mockTally = false;
@@ -50,6 +53,7 @@ export function parseDevLocalArgs(argv, env = process.env) {
   return { port, tallyPort, persistTo, skipMigrate, mockTally };
 }
 
+/** @param {{ port: number, tallyPort: number, persistTo?: string | null, mockTally: boolean }} options */
 export function buildWranglerArgs({ port, tallyPort, persistTo, mockTally }) {
   const migrateArgs = ["d1", "migrations", "apply", "DB", "--local"];
   const devArgs = ["dev", "--local", "--port", String(port)];
@@ -57,6 +61,7 @@ export function buildWranglerArgs({ port, tallyPort, persistTo, mockTally }) {
     migrateArgs.push("--persist-to", persistTo);
     devArgs.push("--persist-to", persistTo);
   }
+  /** @type {Record<string, string>} */
   const vars = {
     BASE_URL: `http://localhost:${port}`,
     ...(mockTally
@@ -69,6 +74,7 @@ export function buildWranglerArgs({ port, tallyPort, persistTo, mockTally }) {
   return { migrateArgs, devArgs, vars };
 }
 
+/** @param {string} rootDir */
 export function wranglerBin(rootDir) {
   return join(rootDir, "workers", "api", "node_modules", ".bin", "wrangler");
 }

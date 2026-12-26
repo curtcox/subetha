@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-// @ts-expect-error plain JS module served as-is to the console
 import { deleteEffects, missingForwardTarget, routingCell, topicLinks } from "../public/console/routing.js";
 
 const topics = [

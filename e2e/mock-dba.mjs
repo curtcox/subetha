@@ -13,21 +13,29 @@ import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import { createServer } from "node:http";
 import { deflateSync } from "node:zlib";
 
-const b64u = (buf) => Buffer.from(buf).toString("base64url");
+/** @param {string | Uint8Array} data */
+const b64u = (data) => Buffer.from(data).toString("base64url");
+/** @param {object} o */
 const json = (o) => b64u(JSON.stringify(o));
 const rand = (n = 10) => Array.from(randomBytes(n), (b) => "abcdefghijklmnopqrstuvwxyz234567"[b % 32]).join("");
 
+/** @param {number} port */
 export function startMockDba(port) {
   const origin = `http://localhost:${port}`;
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const jwk = { ...publicKey.export({ format: "jwk" }), kid: "e2e-1", alg: "ES256", use: "sig" };
+  /** @param {object} header @param {object} payload */
   const jws = (header, payload) => {
     const input = `${json({ alg: "ES256", kid: "e2e-1", ...header })}.${json(payload)}`;
     return `${input}.${b64u(sign("sha256", Buffer.from(input), { key: privateKey, dsaEncoding: "ieee-p1363" }))}`;
   };
+  /** @param {JsonWebKey} k */
   const thumbprint = (k) => b64u(createHash("sha256").update(JSON.stringify({ crv: k.crv, kty: k.kty, x: k.x, y: k.y })).digest());
-  const codes = new Map(); // code -> { nonce, account, client_id }
-  const identities = new Map(); // "google:NAME" | "github:NAME" -> DBA account
+  /** @type {Map<string | null, { nonce: string | null, account: string, client_id: string | null, confirmed: boolean }>} */
+  const codes = new Map();
+  /** "google:NAME" or "github:NAME" to its DBA account. @type {Map<string, string>} */
+  const identities = new Map();
+  /** @param {import("node:http").IncomingMessage} req @returns {string} */
   const signedInAs = (req) => {
     const who = decodeURIComponent(/(?:^|;\s*)e2e_dba=([^;]+)/.exec(req.headers.cookie ?? "")?.[1] ?? "");
     if (who.startsWith("acct_")) return who;
@@ -37,6 +45,7 @@ export function startMockDba(port) {
   };
   const revoked = new Set(); // status list ids
 
+  /** @param {string} id */
   const statusList = (id) => {
     const uri = `${origin}/status/${id}`;
     const bytes = Buffer.alloc(16);
@@ -45,14 +54,16 @@ export function startMockDba(port) {
     return jws({ typ: "statuslist+jwt" }, { iss: origin, sub: uri, iat: now, exp: now + 3600, ttl: 0, status_list: { bits: 1, lst: b64u(deflateSync(bytes)) } });
   };
 
+  /** @param {import("node:http").IncomingMessage} req @returns {Promise<string>} */
   const body = (req) => new Promise((resolve) => { let s = ""; req.on("data", (c) => (s += c)); req.on("end", () => resolve(s)); });
+  /** @param {import("node:http").ServerResponse} res @param {number} status @param {string | object} data */
   const send = (res, status, data, type = "application/json") => {
     res.writeHead(status, { "content-type": type, "access-control-allow-origin": "*", "access-control-allow-headers": "*" });
     res.end(typeof data === "string" ? data : JSON.stringify(data));
   };
 
   const server = createServer(async (req, res) => {
-    const url = new URL(req.url, origin);
+    const url = new URL(req.url ?? "/", origin);
     if (req.method === "OPTIONS") return send(res, 204, "");
     if (url.pathname === "/.well-known/jwks.json") return send(res, 200, { keys: [jwk] });
     if (url.pathname === "/.well-known/openid-configuration") {
@@ -64,9 +75,9 @@ export function startMockDba(port) {
       const other = url.searchParams.get("prompt") === "select_account" ? /(?:^|;\s*)e2e_other=([^;]+)/.exec(req.headers.cookie ?? "")?.[1] : null;
       const account = other ?? signedInAs(req);
       codes.set(code, { nonce: url.searchParams.get("nonce"), account, client_id: url.searchParams.get("client_id"), confirmed: url.searchParams.get("prompt") === "login" });
-      const back = new URL(url.searchParams.get("redirect_uri"));
+      const back = new URL(url.searchParams.get("redirect_uri") ?? "");
       back.searchParams.set("code", code);
-      back.searchParams.set("state", url.searchParams.get("state"));
+      back.searchParams.set("state", url.searchParams.get("state") ?? "");
       const stay = !other && /e2e_dba=/.test(req.headers.cookie ?? "") ? {} : { "set-cookie": `e2e_dba=${account}; Path=/` };
       res.writeHead(302, { location: back.toString(), ...stay });
       return res.end();
@@ -106,6 +117,7 @@ export function startMockDba(port) {
 
 // The parts of the DBA browser SDK the console uses. The account a test's enrollment belongs to is
 // window.__dbaTestAccount (set by the test after linking); "approval" is immediate.
+/** @param {string} origin */
 function sdkModule(origin) {
   return `
 const b64u = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");

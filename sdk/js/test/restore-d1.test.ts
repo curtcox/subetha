@@ -6,7 +6,6 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
-// @ts-expect-error ESM script without .d.ts
 import { loadBackupDir, parseRestoreArgs, verifyRestoreSql } from "../../../scripts/restore-d1.mjs";
 
 const dirs: string[] = [];

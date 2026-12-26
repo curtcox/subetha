@@ -4,7 +4,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildDocsIndex, linkIds, llmsDocsText, SITE_MANIFESTS_DIR } from "../docs-index.mjs";
-// @ts-expect-error plain browser JS module without types
 import { basedFetcher } from "../public/docs-base.js";
 
 const repo = join(import.meta.dirname, "../../..");
@@ -51,8 +50,8 @@ describe("llms-docs.txt", () => {
 describe("search under a base path", () => {
   it("reads this site's index under the base and makes record URLs absolute under it", async () => {
     const asked: string[] = [];
-    const fake = async (url: string) => {
-      asked.push(url);
+    const fake = async (url: RequestInfo | URL) => {
+      asked.push(String(url));
       return new Response(JSON.stringify({ records: [{ id: "a", url: "/docs/api/operations.html#publish" }, { id: "b", url: "https://hashbin.org/docs/" }] }));
     };
     const fetcher = basedFetcher("/subetha/", "https://curtcox.github.io", fake);

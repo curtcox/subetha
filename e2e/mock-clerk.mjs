@@ -3,10 +3,12 @@
 import { generateKeyPairSync, sign } from "node:crypto";
 import { createServer } from "node:http";
 
+/** @param {number} port */
 export function startMockClerk(port) {
   const issuer = `http://localhost:${port}`;
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const jwk = { ...publicKey.export({ format: "jwk" }), kid: "clerk-e2e", alg: "RS256", use: "sig" };
+  /** @param {object} o */
   const encode = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
   return createServer(async (req, res) => {
     res.setHeader("content-type", "application/json");

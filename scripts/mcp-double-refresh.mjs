@@ -12,7 +12,7 @@
 import { writeFileSync } from "node:fs";
 import { isMain, parseArgs, wait } from "./lib/cli.mjs";
 
-/** Validates that the MCP resource URL targets `/mcp` (a bare origin causes DBA refresh failures). */
+/** Validates that the MCP resource URL targets `/mcp` (a bare origin causes DBA refresh failures). @param {string} baseUrl @param {string} [explicitResource] */
 export function normalizeResourceUrl(baseUrl, explicitResource) {
   const raw = explicitResource || `${baseUrl.replace(/\/+$/, "")}/mcp`;
   let u;
@@ -28,7 +28,12 @@ export function normalizeResourceUrl(baseUrl, explicitResource) {
   return `${u.origin}${u.pathname}`;
 }
 
-/** Discovers DBA's token_endpoint from SubEtha's RFC 9728 protected-resource metadata. */
+/**
+ * Discovers DBA's token_endpoint from SubEtha's RFC 9728 protected-resource metadata.
+ * @param {string} resourceUrl
+ * @param {{ fetchImpl?: import("./lib/cli.mjs").Fetch }} [options]
+ * @returns {Promise<{ issuer: string, tokenEndpoint: string }>}
+ */
 export async function discoverTokenEndpoint(resourceUrl, { fetchImpl = globalThis.fetch } = {}) {
   const origin = new URL(resourceUrl).origin;
   const prUrl = `${origin}/.well-known/oauth-protected-resource`;
@@ -49,7 +54,11 @@ export async function discoverTokenEndpoint(resourceUrl, { fetchImpl = globalThi
   return { issuer, tokenEndpoint: asMeta.token_endpoint };
 }
 
-/** Runs one OAuth 2.0 refresh_token exchange. Never includes raw token strings in thrown errors. */
+/**
+ * Runs one OAuth 2.0 refresh_token exchange. Never includes raw token strings in thrown errors.
+ * @param {string} tokenEndpoint
+ * @param {{ clientId: string, clientSecret?: string, refreshToken: string, resource: string, fetchImpl: import("./lib/cli.mjs").Fetch }} grant
+ */
 async function refreshOnce(tokenEndpoint, { clientId, clientSecret, refreshToken, resource, fetchImpl }) {
   const params = new URLSearchParams({
     grant_type: "refresh_token",
@@ -82,7 +91,7 @@ async function refreshOnce(tokenEndpoint, { clientId, clientSecret, refreshToken
   };
 }
 
-/** Verifies an access token against POST /mcp tools/list. */
+/** Verifies an access token against POST /mcp tools/list. @param {string} resourceUrl @param {string} accessToken @param {{ fetchImpl: import("./lib/cli.mjs").Fetch }} options */
 async function verifyMcpAccess(resourceUrl, accessToken, { fetchImpl }) {
   const res = await fetchImpl(resourceUrl, {
     method: "POST",
@@ -109,6 +118,10 @@ async function verifyMcpAccess(resourceUrl, accessToken, { fetchImpl }) {
  * 2. Fires two racing refresh_token grants with the same refresh token.
  * 3. Asserts both succeed and verifies the resulting access token(s) on POST /mcp tools/list.
  * Returns a secret-free summary plus the newest refresh token (under `nextRefreshToken` in-memory only).
+ * @param {{
+ *   baseUrl?: string, resource?: string, tokenEndpoint?: string, clientId?: string, clientSecret?: string,
+ *   refreshToken?: string, staggerMs?: number, fetchImpl?: import("./lib/cli.mjs").Fetch, sleep?: (ms: number) => Promise<void>,
+ * }} options
  */
 export async function runDoubleRefreshCheck({
   baseUrl = "https://staging.subetha.us",

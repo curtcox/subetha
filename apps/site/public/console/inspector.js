@@ -36,6 +36,8 @@ function hex(buf) {
 /**
  * Checks an `X-SubEtha-Signature` header (`t=<unix>,v1=<hex>`) against the raw body.
  * Returns { valid, reason, age_s }. `toleranceS` rejects old timestamps (replays); null skips it.
+ * @param {string} secret @param {string} header @param {string} body
+ * @param {{ now?: number, toleranceS?: number | null }} [options]
  */
 export async function verifyWebhookSignature(secret, header, body, { now = Date.now(), toleranceS = 300 } = {}) {
   const parts = Object.fromEntries(String(header ?? "").split(",").map((p) => p.trim().split("=", 2)).filter((kv) => kv.length === 2));

@@ -1,12 +1,16 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-// @ts-expect-error plain JS module served as-is to the console
 import { buildRequest, exampleFor, operations, resolve, toCurl } from "../public/console/explorer.js";
 
 const spec = parse(readFileSync(new URL("../../../spec/openapi.yaml", import.meta.url), "utf8"), { merge: true });
 const ops = operations(spec);
-const op = (id: string) => ops.find((o: { id: string }) => o.id === id);
+/** The operation with this id, or this path. */
+const op = (key: string) => {
+  const found = ops.find((o) => o.id === key || o.path === key);
+  if (!found) throw new Error(`no operation ${key}`);
+  return found;
+};
 
 describe("API explorer", () => {
   it("lists every operation with resolved parameters", () => {
@@ -14,21 +18,21 @@ describe("API explorer", () => {
     expect(ops.length).toBe(count);
     for (const o of ops) for (const p of o.params) expect(p.name, `${o.id} has an unresolved parameter`).toBeTruthy();
     const publish = op("publish");
-    expect(publish.params.some((p: { in: string; name: string }) => p.in === "path" && p.name === "topic")).toBe(true);
-    expect(publish.params.some((p: { name: string }) => p.name === "X-Dry-Run")).toBe(true);
-    expect(publish.body.type).toBe("text/plain");
+    expect(publish.params.some((p) => p.in === "path" && p.name === "topic")).toBe(true);
+    expect(publish.params.some((p) => p.name === "X-Dry-Run")).toBe(true);
+    expect(publish.body?.type).toBe("text/plain");
   });
 
   it("marks unsupported, streaming, and public operations", () => {
-    expect(ops.filter((o: { unsupported: string | null }) => o.unsupported).every((o: { path: string }) => o.path.startsWith("/v1/hooks/") || o.path.endsWith("/ws") || o.path === "/v1/dba/domain-proof")).toBe(true);
+    expect(ops.filter((o) => o.unsupported).every((o) => o.path.startsWith("/v1/hooks/") || o.path.endsWith("/ws") || o.path === "/v1/dba/domain-proof")).toBe(true);
     expect(op("putDbaDomainProof").unsupported).toMatch(/operator publishing key/i);
-    expect(ops.find((o: { path: string }) => o.path === "/{topics}/json").stream).toBe(true);
-    expect(ops.find((o: { path: string }) => o.path === "/v1/health").auth).toBe(false);
+    expect(op("/{topics}/json").stream).toBe(true);
+    expect(op("/v1/health").auth).toBe(false);
   });
 
   it("produces example bodies that satisfy required fields", () => {
-    expect(op("publishJson").body.example.topic).toBe("@alice/doorbell");
-    const token = op("createToken").body.example;
+    expect(op("publishJson").body?.example.topic).toBe("@alice/doorbell");
+    const token = op("createToken").body?.example;
     expect(token.scopes).toEqual(["publish:@alice/*"]);
     expect(exampleFor(spec, { $ref: "#/components/schemas/Envelope" })).toBeTypeOf("object");
     expect(resolve(spec, { $ref: "#/components/parameters/XDryRun" }).in).toBe("header");
@@ -39,11 +43,11 @@ describe("API explorer", () => {
     expect(req.url).toBe("https://subetha.us/@me/door%20bell");
     expect(req.headers).toEqual({ "X-Dry-Run": "1", "Content-Type": "text/plain" });
     expect(toCurl(req)).toBe(`curl \\\n  -X POST \\\n  -H "Authorization: Bearer $SUBETHA_TOKEN" \\\n  -H 'X-Dry-Run: 1' \\\n  -H 'Content-Type: text/plain' \\\n  --data-binary 'hi' \\\n  'https://subetha.us/@me/door%20bell'`);
-    const sub = buildRequest("http://x", ops.find((o: { path: string }) => o.path === "/{topics}/json"), { path: { topics: "@a/b,t_x" }, query: { poll: "1" } });
+    const sub = buildRequest("http://x", op("/{topics}/json"), { path: { topics: "@a/b,t_x" }, query: { poll: "1" } });
     expect(sub.url).toBe("http://x/@a/b,t_x/json?poll=1");
     expect(() => buildRequest("http://x", op("publish"), {})).toThrow(/topic is required/);
     expect(() => buildRequest("http://x", op("publishJson"), { body: "{nope" })).toThrow();
-    expect(op("publish").body.types.length).toBeGreaterThanOrEqual(1);
+    expect(op("publish").body?.types.length).toBeGreaterThanOrEqual(1);
     const binReq = buildRequest("http://x", op("publish"), { path: { topic: "@a/b" }, contentType: "application/octet-stream", file: new Uint8Array([1, 2, 3]) });
     expect(binReq.headers["Content-Type"]).toBe("application/octet-stream");
     expect(binReq.body).toEqual(new Uint8Array([1, 2, 3]));

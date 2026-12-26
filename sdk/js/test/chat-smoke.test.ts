@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-// @ts-expect-error ESM script without .d.ts
 import { runChatSmoke } from "../../../scripts/chat-smoke.mjs";
 
 function jsonRes(data: unknown, status = 200) {

@@ -18,15 +18,16 @@ const KID = /^[A-Za-z0-9_-]{1,64}$/;
 /**
  * A keyring holding one new active signing key.
  * @param {string} [kid]
- * @returns {Promise<Array<{kid: string, jwk: {kty: string, crv: string, x: string, y: string, d: string}}>>}
+ * @returns {Promise<[{kid: string, jwk: {kty: string, crv: string, x: string, y: string, d: string}}]>}
  */
 export async function generateKeyring(kid = 'subetha-events-1') {
   if (!KID.test(kid)) throw new Error('kid must be 1-64 letters, digits, - or _');
   const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-  const { kty, crv, x, y, d } = await crypto.subtle.exportKey('jwk', pair.privateKey);
+  const { kty = '', crv = '', x = '', y = '', d = '' } = await crypto.subtle.exportKey('jwk', pair.privateKey);
   return [{ kid, jwk: { kty, crv, x, y, d } }];
 }
 
+/** @param {string[]} argv */
 async function main(argv) {
   const at = argv.indexOf('--kid');
   const kid = at >= 0 ? argv[at + 1] : undefined;

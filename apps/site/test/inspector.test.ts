@@ -1,6 +1,5 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error plain JS module served as-is to the console
 import { renderInspection, verifyWebhookSignature } from "../public/console/inspector.js";
 
 const sign = (secret: string, t: number, body: string) => `t=${t},v1=${createHmac("sha256", secret).update(`${t}.${body}`).digest("hex")}`;

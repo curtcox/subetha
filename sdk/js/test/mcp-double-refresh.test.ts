@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-// @ts-expect-error ESM script without .d.ts
 import { discoverTokenEndpoint, normalizeResourceUrl, runDoubleRefreshCheck } from "../../../scripts/mcp-double-refresh.mjs";
 
 function jsonRes(data: unknown, status = 200) {

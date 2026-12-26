@@ -3,7 +3,7 @@
 import { elicitationModes, inputRequired, inputResponse, McpError, MCP_ERRORS, openRequestState, sealRequestState } from "../../sdk/js/src/mcp/server.ts";
 import { askForm, askRoots, askSampling, needInput, rawAnswer, rootUris, sampledText, STATE_SECRET } from "./inputs.mjs";
 
-/** Handlers by tool name; each takes (params, ctx) like a tools/call method. */
+/** Handlers by tool name; each takes (params, ctx) like a tools/call method. @type {Record<string, import("../../sdk/js/src/mcp/server.ts").McpMethod>} */
 export const inputTools = {
   test_streaming_elicitation: async (p, ctx) => {
     const modes = elicitationModes(ctx);
@@ -107,7 +107,7 @@ export const inputTools = {
         client_roots: askRoots(),
       }, st);
     }
-    const userName = String(rawAnswer(p, "user_name").content?.name ?? "world");
+    const userName = String(rawAnswer(p, "user_name")?.content?.name ?? "world");
     const greeting = sampledText(rawAnswer(p, "greeting"));
     const roots = rootUris(rawAnswer(p, "client_roots"));
     return { content: [{ type: "text", text: `${greeting} ${userName} (${roots.length} roots)` }], isError: false };
@@ -131,6 +131,7 @@ export const inputTools = {
     const caps = ctx.clientCapabilities ?? {};
     const answered = ["sampling", "elicitation", "roots"].some((k) => rawAnswer(p, k));
     if (answered) return { content: [{ type: "text", text: "Input received." }], isError: false };
+    /** @type {Record<string, import("./inputs.mjs").InputRequest>} */
     const asks = {};
     if (caps.sampling) asks.sampling = askSampling("Summarize this request.", 50);
     if (elicitationModes(ctx).form) asks.elicitation = askForm("Anything to add?", { note: { type: "string" } }, []);

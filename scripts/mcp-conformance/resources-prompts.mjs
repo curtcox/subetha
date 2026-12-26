@@ -2,7 +2,7 @@
 import { McpError, MCP_ERRORS, resourceNotFound } from "../../sdk/js/src/mcp/server.ts";
 import { askForm, needInput, rawAnswer, TINY_PNG_B64 } from "./inputs.mjs";
 
-/** resources/read for the static and templated fixture resources. */
+/** resources/read for the static and templated fixture resources. @param {Record<string, unknown>} p @param {import("../../sdk/js/src/mcp/server.ts").McpContext} ctx */
 export function readResource(p, ctx) {
   const uri = String(p.uri ?? "");
   if (uri === "test://static-text") {
@@ -18,10 +18,10 @@ export function readResource(p, ctx) {
   throw resourceNotFound(ctx, uri);
 }
 
-/** prompts/get for the fixture prompts. */
+/** prompts/get for the fixture prompts. @param {Record<string, unknown>} p */
 export function getPrompt(p) {
   const name = String(p.name ?? "");
-  const args = (p.arguments && typeof p.arguments === "object" ? p.arguments : {}) ;
+  const args = /** @type {Record<string, unknown>} */ (p.arguments && typeof p.arguments === "object" ? p.arguments : {});
   switch (name) {
     case "test_simple_prompt":
       return { description: "Simple prompt", messages: [{ role: "user", content: { type: "text", text: "This is a simple prompt for testing." } }] };
@@ -62,9 +62,9 @@ export function getPrompt(p) {
   }
 }
 
-/** completion/complete over a fixed word list. */
+/** completion/complete over a fixed word list. @param {Record<string, unknown>} p */
 export function complete(p) {
-  const arg = p.argument && typeof p.argument === "object" ? p.argument : {};
+  const arg = /** @type {{ value?: unknown }} */ (p.argument && typeof p.argument === "object" ? p.argument : {});
   const prefix = String(arg.value ?? "").toLowerCase();
   const candidates = ["paris", "park", "party", "alpha", "beta"].filter((v) => v.startsWith(prefix));
   return { completion: { values: candidates, total: candidates.length, hasMore: false } };

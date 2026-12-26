@@ -15,7 +15,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "./lib/cli.mjs";
+import { isMain, parseArgs } from "./lib/cli.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(HERE, "..");
@@ -26,7 +26,12 @@ const ESBUILD = ["node_modules/.bin/esbuild", "sdk/js/node_modules/.bin/esbuild"
   .map((p) => resolve(REPO_ROOT, p))
   .find((p) => existsSync(p)) ?? resolve(REPO_ROOT, "sdk/js/node_modules/.bin/esbuild");
 
-/** Computes deterministic SHA-256 hex and SRI hashes for raw bundle bytes. */
+/**
+ * @typedef {{ bytes: number, sha256: string, integrity: string }} BundleHashes
+ * @typedef {Partial<BundleHashes>} ExpectedHashes what a bundle must match: a hash at least
+ */
+
+/** Computes deterministic SHA-256 hex and SRI hashes for raw bundle bytes. @param {Uint8Array} bytes @returns {BundleHashes} */
 export function hashBundleBytes(bytes) {
   const digest = createHash("sha256").update(bytes).digest();
   return {
@@ -77,6 +82,9 @@ export function buildBridgeBundle(outDir = resolve(REPO_ROOT, "workers/chat-brid
 /**
  * Verifies a bundle's raw bytes against an expected SHA-256 hex digest (or SRI integrity string).
  * Refuses tampered bytes with a structured failure result.
+ * @param {Uint8Array} bytes
+ * @param {ExpectedHashes} expected
+ * @returns {{ ok: true, actual: BundleHashes } | { ok: false, reason: string, actual: BundleHashes }}
  */
 export function verifyBundleBytes(bytes, expected) {
   const actual = hashBundleBytes(bytes);
@@ -98,6 +106,7 @@ export function verifyBundleBytes(bytes, expected) {
 export const DEFAULT_HASHBIN_ORIGIN = "https://hashbin.org";
 export const DEFAULT_MAX_BUNDLE_BYTES = 2 * 1024 * 1024;
 
+/** @param {string} raw */
 function assertSafeBundleUrl(raw) {
   let u;
   try {
@@ -113,7 +122,10 @@ function assertSafeBundleUrl(raw) {
   return u.toString();
 }
 
-/** Resolves a bundle URL directly or from a hashbin origin + content hash. */
+/**
+ * Resolves a bundle URL directly or from a hashbin origin + content hash.
+ * @param {{ url?: string, hashbinOrigin?: string, hash?: string }} from
+ */
 export function resolveBundleUrl({ url, hashbinOrigin = DEFAULT_HASHBIN_ORIGIN, hash }) {
   if (url) return assertSafeBundleUrl(url);
   if (!hash || typeof hash !== "string" || !/^[A-Za-z0-9._-]{8,128}$/.test(hash)) {
@@ -126,6 +138,9 @@ export function resolveBundleUrl({ url, hashbinOrigin = DEFAULT_HASHBIN_ORIGIN, 
 /**
  * Fetches a published bridge Worker bundle (e.g. from hashbin by content hash) and verifies its
  * SHA-256 / SRI digest before writing anything to disk. Refuses oversized or tampered responses.
+ * Answers the bundle as `content`, or writes it to `outPath` if given.
+ * @param {{ url?: string, hashbinOrigin?: string, hash?: string, expected?: ExpectedHashes, maxBytes?: number, outPath?: string, fetchImpl?: import("./lib/cli.mjs").Fetch }} options
+ * @returns {Promise<BundleHashes & { verified: true, url: string, content?: Buffer, outPath?: string }>}
  */
 export async function fetchAndVerifyBundle({
   url,
@@ -164,11 +179,7 @@ export async function fetchAndVerifyBundle({
 
 if (isMain(import.meta.url)) {
   const cmd = process.argv[2];
-  const flags = {};
-  for (let i = 3; i < process.argv.length; i++) {
-    const k = process.argv[i];
-    if (k.startsWith("--")) { flags[k.slice(2)] = process.argv[i + 1]; i++; }
-  }
+  const flags = parseArgs(process.argv.slice(3));
   if (cmd === "build") {
     const out = flags.out ? resolve(flags.out) : undefined;
     const { bundlePath, manifestPath, manifest } = buildBridgeBundle(out);

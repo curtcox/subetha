@@ -1,6 +1,5 @@
 // The chat bridge's desktop extension manifest (scripts/build-mcpb.mjs, MCP_PLAN.md phase 7).
 import { describe, expect, it } from "vitest";
-// @ts-expect-error: a build script, not typed
 import { bridgeManifest } from "../scripts/build-mcpb.mjs";
 import { CHAT_BRIDGE_TOOLS } from "../src/chat/bridge.ts";
 

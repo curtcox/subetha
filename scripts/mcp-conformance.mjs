@@ -70,7 +70,20 @@ export const DEFAULT_SCENARIOS = [
   "input-required-result-validate-input",
 ];
 
-/** Handles one HTTP request to the conformance server (usable in-process or via node:http). */
+/**
+ * @typedef {{ pkg: string, specVersion: string, offline: boolean }} RunOptions
+ * @typedef {{ scenario: string, ok: boolean, code: number, output: string }} ScenarioResult
+ * @typedef {{ status: number, headers: Record<string, string>, body: string }} HttpAnswer
+ */
+
+/**
+ * Handles one HTTP request to the conformance server (usable in-process or via node:http).
+ * @param {import("../sdk/js/src/mcp/server.ts").McpServerDefinition} def
+ * @param {string} method
+ * @param {Headers} headers
+ * @param {string} rawBody
+ * @returns {Promise<HttpAnswer>}
+ */
 export async function handleConformanceHttpRequest(def, method, headers, rawBody) {
   if (!isLocalhostRequest(headers)) {
     return { status: 403, headers: { "content-type": "application/json" }, body: JSON.stringify({ error: "forbidden_host_or_origin" }) };
@@ -91,6 +104,7 @@ export async function handleConformanceHttpRequest(def, method, headers, rawBody
     : undefined;
   const hasProgressToken = typeof rawPt === "string" || (typeof rawPt === "number" && Number.isFinite(rawPt));
   if (wantsSse && hasProgressToken) {
+    /** @type {string[]} */
     const events = [];
     const answer = await handleMcp(def, body, headers, {
       onNotification: (n) => events.push(`event: message\ndata: ${JSON.stringify(n)}\n\n`),
@@ -126,17 +140,19 @@ export async function startConformanceServer({ port = 0, def = createConformance
     const out = await handleConformanceHttpRequest(def, req.method ?? "GET", headers, rawBody);
     res.writeHead(out.status, out.headers).end(out.body);
   });
-  await new Promise((ok) => server.listen(port, "127.0.0.1", ok));
+  await /** @type {Promise<void>} */ (new Promise((ok) => { server.listen(port, "127.0.0.1", ok); }));
   const addr = server.address();
   const actualPort = typeof addr === "object" && addr ? addr.port : port;
   return {
     server,
     port: actualPort,
     url: `http://127.0.0.1:${actualPort}/mcp`,
-    close: () => new Promise((ok) => server.close(() => ok())),
+    /** @returns {Promise<void>} */
+    close: () => new Promise((ok) => { server.close(() => ok()); }),
   };
 }
 
+/** @param {RunOptions & { url: string, scenario: string }} run @returns {Promise<ScenarioResult>} */
 function runScenario({ pkg, url, scenario, specVersion, offline }) {
   return new Promise((done) => {
     const args = [
@@ -165,6 +181,7 @@ export async function runConformanceSuite({
   port = 0,
 } = {}) {
   const srv = await startConformanceServer({ port });
+  /** @type {ScenarioResult[]} */
   const results = [];
   try {
     for (const scenario of scenarios) {

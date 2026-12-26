@@ -6,6 +6,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { buildSdkManifest } from "./sri.mjs";
 
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+/** @satisfies {import("esbuild").BuildOptions} */
 const common = { bundle: true, target: "es2022", legalComments: "none" };
 await build({ ...common, entryPoints: ["src/index.ts"], outfile: "dist/index.js", format: "esm", platform: "neutral" });
 await build({ ...common, entryPoints: ["src/protocol/index.ts"], outfile: "dist/protocol.js", format: "esm", platform: "neutral" });
@@ -41,4 +42,4 @@ copyFileSync("dist/sdk.js", `${pubDir}/sdk.js`);
 copyFileSync("dist/edge.js", `${pubDir}/edge.js`);
 // The console's own copy: it is deployed with the relay, so it needs no version.
 copyFileSync("dist/reports.js", `${pubDir}/sdk/reports.js`);
-console.log(`built dist/{index,protocol,edge-lib,chat,chat-bridge,mcp,reports,edge-lan-node,cli,sdk,edge}.js + dist/types/ + /sdk/v${version}/{sdk,edge,reports}.js (${manifest.versions[version].sdk.integrity})`);
+console.log(`built dist/{index,protocol,edge-lib,chat,chat-bridge,mcp,reports,edge-lan-node,cli,sdk,edge}.js + dist/types/ + /sdk/v${version}/{sdk,edge,reports}.js (${manifest.versions[version]?.sdk.integrity})`);

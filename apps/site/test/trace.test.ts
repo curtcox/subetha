@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-// @ts-expect-error plain JS module served as-is to the console
 import { renderTrace } from "../public/console/trace.js";
 
 describe("trace viewer", () => {

@@ -1,6 +1,5 @@
 // What the staging and load scripts share (scripts/lib/cli.mjs).
 import { describe, expect, it } from "vitest";
-// @ts-expect-error plain JS module without type declarations
 import { isOn, parseArgs, pollUntil, relayClient } from "../../../scripts/lib/cli.mjs";
 
 describe("the scripts' shared helpers", () => {
@@ -22,9 +21,9 @@ describe("the scripts' shared helpers", () => {
     const seen: { url: string; auth: string | null; type: string | null; body: unknown }[] = [];
     const api = relayClient({
       baseUrl: "https://relay.test", token: "se_a",
-      fetchImpl: async (url: string, init: RequestInit) => {
-        const h = new Headers(init.headers);
-        seen.push({ url, auth: h.get("authorization"), type: h.get("content-type"), body: init.body });
+      fetchImpl: async (url, init) => {
+        const h = new Headers(init?.headers);
+        seen.push({ url, auth: h.get("authorization"), type: h.get("content-type"), body: init?.body });
         return new Response(url.endsWith("/text") ? "plain" : "{\"ok\":true}", { status: 201 });
       },
     });

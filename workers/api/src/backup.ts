@@ -5,23 +5,12 @@
 // Account balances live in AccountDOs, but every ledger entry is journaled to D1 with the
 // balance after it, so the last ledger_journal row per account restores the balance.
 // scripts/restore-d1.mjs turns a downloaded backup into SQL for `wrangler d1 execute`.
+import { quoteIdent, type BackupManifest, type BackupRow } from "./backup-restore.ts";
 import type { Env } from "./types.ts";
 
 const PAGE = 500;
 const BACKUP_PREFIX = "d1/";
 const DEFAULT_RETENTION_DAYS = 35;
-
-export interface BackupManifest {
-  version: 1;
-  environment: string;
-  created_at: number;
-  day: string;
-  tables: { name: string; sql: string; rows: number; file: string; bytes: number; sha256: string }[];
-  /** CREATE INDEX / TRIGGER / VIEW statements, replayed after the tables. */
-  extra_sql: string[];
-}
-
-type Row = Record<string, unknown>;
 
 function b64(bytes: Uint8Array): string {
   let bin = "";
@@ -29,8 +18,8 @@ function b64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
-function encodeRow(row: Row): string {
-  const out: Row = {};
+function encodeRow(row: BackupRow): string {
+  const out: BackupRow = {};
   for (const [k, v] of Object.entries(row)) {
     if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) {
       const bytes = v instanceof ArrayBuffer ? new Uint8Array(v) : new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
@@ -43,8 +32,6 @@ function encodeRow(row: Row): string {
   }
   return JSON.stringify(out);
 }
-
-const quoteIdent = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 async function gzip(text: string): Promise<Uint8Array> {
   const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
@@ -62,7 +49,7 @@ async function dumpTable(db: D1Database, table: string): Promise<string[]> {
   let after = -Infinity;
   for (;;) {
     const { results } = await db.prepare(`SELECT rowid AS "__rowid", * FROM ${quoteIdent(table)} WHERE rowid > ? ORDER BY rowid LIMIT ${PAGE}`)
-      .bind(Number.isFinite(after) ? after : -9007199254740991).all<Row>();
+      .bind(Number.isFinite(after) ? after : -9007199254740991).all<BackupRow>();
     for (const r of results) {
       after = r.__rowid as number;
       delete r.__rowid;
@@ -111,44 +98,4 @@ export async function pruneBackups(bucket: R2Bucket, now: number, days: number):
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   return deleted;
-}
-
-// ---- restore (shared with scripts/restore-d1.mjs) ----
-
-function sqlLiteral(v: unknown): string {
-  if (v === null || v === undefined) return "NULL";
-  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "NULL";
-  if (typeof v === "boolean") return v ? "1" : "0";
-  if (typeof v === "object" && v !== null && "$b64" in v) {
-    const bin = atob((v as { $b64: string }).$b64);
-    return `X'${[...bin].map((c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("")}'`;
-  }
-  return `'${String(v).replace(/'/g, "''")}'`;
-}
-
-/**
- * Statements that recreate the backup in an empty database: tables, rows (in batches of 100),
- * then indexes and triggers. `rows(table)` returns the decoded NDJSON lines of that table.
- * Run them in one transaction with foreign keys deferred (restore-d1.mjs writes a SQL file).
- */
-export function restoreStatements(manifest: BackupManifest, rows: (table: string) => Row[]): string[] {
-  const out: string[] = [];
-  for (const t of manifest.tables) out.push(t.sql);
-  for (const t of manifest.tables) {
-    const data = rows(t.name);
-    if (data.length !== t.rows) throw new Error(`${t.name}: manifest says ${t.rows} rows, file has ${data.length}`);
-    for (let i = 0; i < data.length; i += 100) {
-      const batch = data.slice(i, i + 100);
-      const cols = Object.keys(batch[0]!);
-      out.push(`INSERT INTO ${quoteIdent(t.name)} (${cols.map(quoteIdent).join(", ")}) VALUES ` +
-        batch.map((r) => `(${cols.map((c) => sqlLiteral(r[c])).join(", ")})`).join(", "));
-    }
-  }
-  out.push(...manifest.extra_sql);
-  return out;
-}
-
-/** The statements as one SQL file for `wrangler d1 execute --file`. */
-export function restoreSql(manifest: BackupManifest, rows: (table: string) => Row[]): string {
-  return ["PRAGMA defer_foreign_keys = ON;", ...restoreStatements(manifest, rows).map((s) => `${s};`)].join("\n") + "\n";
 }

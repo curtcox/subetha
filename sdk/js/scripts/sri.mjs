@@ -1,7 +1,12 @@
 // Subresource Integrity (SRI) and versioned browser SDK manifest helper (PRINCIPLES.md §8.3.2).
 import { createHash } from "node:crypto";
 
-/** Computes a `sha384-<base64>` Subresource Integrity string for `bytes`. */
+/**
+ * @typedef {{ path: string, integrity: string, bytes: number }} SdkFile
+ * @typedef {{ sdk: SdkFile, edge: SdkFile, reports?: SdkFile }} SdkVersion
+ */
+
+/** Computes a `sha384-<base64>` Subresource Integrity string for `bytes`. @param {Uint8Array} bytes */
 export function sriSha384(bytes) {
   return `sha384-${createHash("sha384").update(bytes).digest("base64")}`;
 }
@@ -9,6 +14,8 @@ export function sriSha384(bytes) {
 /**
  * Updates (or creates) the browser SDK manifest at `/sdk/manifest.json` with immutable
  * `/sdk/v<version>/{sdk,edge,reports}.js` entries and their SHA-384 integrity hashes.
+ * @param {{ version: string, sdkBytes: Uint8Array, edgeBytes: Uint8Array, reportsBytes?: Uint8Array | null, existing?: { versions?: Record<string, SdkVersion> } | null }} build
+ * @returns {{ latest: string, versions: Record<string, SdkVersion> }}
  */
 export function buildSdkManifest({ version, sdkBytes, edgeBytes, reportsBytes = null, existing = null }) {
   const prev = existing && typeof existing === "object" && existing.versions && typeof existing.versions === "object" ? existing.versions : {};

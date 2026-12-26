@@ -14,8 +14,8 @@
 // `gh secret set`: never to a file, an argument, the terminal or this script. Run it again to replace
 // the key: the old ones are revoked once the new one is live, and never if anything failed.
 import { execFileSync, spawnSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { isMain, wait } from "./lib/cli.mjs";
 
 const ISSUER_AUDIENCE = "devicebasedauth.org";
 const PROFILE = "relay-key-setup";
@@ -23,11 +23,22 @@ const PROFILE = "relay-key-setup";
 const DBA_HAS = "dba keys forget";
 const WORKFLOW = "deploy.yml";
 
+/**
+ * @typedef {{ secret: keyof typeof KEYS, env: string, audience: string, repo?: string, deploy: boolean }} KeyOptions
+ * @typedef {object} KeyIo
+ * @property {(program: string, args: string[]) => string} read answers a program's output, and throws when it fails
+ * @property {(program: string, args: string[]) => boolean} run shows a program's output, and answers whether it worked
+ * @property {(domain: string) => Promise<any>} config reads the relay's /v1/config
+ * @property {(ms: number) => Promise<void>} sleep
+ * @property {(line: string) => void} say
+ */
+
 export const KEYS = {
-  DBA_API_KEY: { scope: "authorize", works: (config) => config?.devicebasedauth?.online_decisions === true },
+  DBA_API_KEY: { scope: "authorize", works: /** @param {any} config */ (config) => config?.devicebasedauth?.online_decisions === true },
   DBA_EVENTS_KEY: { scope: "events:issue", works: null },
 };
 
+/** @param {string[]} argv @returns {KeyOptions} */
 export function parseKeyArgs(argv) {
   const { values, positionals } = parseArgs({
     args: argv,
@@ -42,16 +53,13 @@ export function parseKeyArgs(argv) {
   const [secret, ...rest] = positionals;
   if (!Object.hasOwn(KEYS, secret ?? "") || rest.length) throw new Error(`usage: node scripts/dba-key.mjs ${Object.keys(KEYS).join("|")} [--repo OWNER/NAME] [--env NAME] [--audience DOMAIN] [--no-deploy]`);
   if (!/^[a-z0-9.-]{1,253}$/.test(values.audience)) throw new Error("--audience must be a domain");
-  return { secret, env: values.env, audience: values.audience, repo: values.repo, deploy: !values["no-deploy"] };
+  return { secret: /** @type {keyof typeof KEYS} */ (secret), env: values.env, audience: values.audience, repo: values.repo, deploy: !values["no-deploy"] };
 }
 
 /** What the setup device may do: ask for keys (each waits for the owner) and revoke them. */
 const SETUP_GRANT = { actions: ["dba:keys:read", "dba:keys:write"], limits: { spend_usd_per_month: 0.05 } };
 
-/**
- * `io`: read(program, args) answers its output and throws when it fails; run(program, args) shows it
- * and answers whether it worked; config(domain) reads the relay's /v1/config; say(line).
- */
+/** @param {KeyOptions} options @param {KeyIo} io */
 export async function setUpKey({ secret, env, audience, repo: given, deploy }, io) {
   const dba = ["--profile", PROFILE];
   const { scope, works } = KEYS[secret];
@@ -66,7 +74,9 @@ export async function setUpKey({ secret, env, audience, repo: given, deploy }, i
   if (!enrolled) throw new Error("this computer was not approved; nothing was changed");
   try {
     const name = `${audience} ${secret} ${env}`;
-    const before = JSON.parse(io.read("dba", [...dba, "keys", "list", "--json"])).items.filter((key) => key.name === name && !key.revoked_at);
+    /** @type {{ id: string, name: string, revoked_at?: string | number | null }[]} */
+    const items = JSON.parse(io.read("dba", [...dba, "keys", "list", "--json"])).items;
+    const before = items.filter((key) => key.name === name && !key.revoked_at);
     io.say(`Now approve the key "${name}".`);
     const stored = io.run("dba", [...dba, "keys", "create", "--name", name, "--scopes", scope, "--aud", audience, "--", "gh", "secret", "set", secret, "--env", env, "--repo", repo]);
     if (!stored) throw new Error(`the key was not stored in ${repo}; any earlier key still works`);
@@ -83,11 +93,16 @@ export async function setUpKey({ secret, env, audience, repo: given, deploy }, i
   }
 }
 
-/** Deploy, wait for it, and ask the relay. Throws, leaving every key as it is, unless all of it worked. */
+/**
+ * Deploy, wait for it, and ask the relay. Throws, leaving every key as it is, unless all of it worked.
+ * @param {{ repo: string, secret: string, audience: string, works: ((config: any) => boolean) | null, checked: boolean }} deploy
+ * @param {KeyIo} io
+ */
 async function deployAndWait({ repo, secret, audience, works, checked }, io) {
   const at = ["--repo", repo];
   const latest = () => JSON.parse(io.read("gh", ["run", "list", "--workflow", WORKFLOW, "--event", "workflow_dispatch", "--limit", "1", "--json", "databaseId", ...at]))[0]?.databaseId;
   const old = latest();
+  /** @param {string} what */
   const undone = (what) => new Error(`${secret} is stored, but ${what}. Earlier keys were left working; once a deploy succeeds, revoke them`);
   if (!io.run("gh", ["workflow", "run", WORKFLOW, ...at])) throw undone("the deploy could not be started");
   let run = old;
@@ -100,18 +115,19 @@ async function deployAndWait({ repo, secret, audience, works, checked }, io) {
   if (works && checked && !works(await io.config(audience).catch(() => null))) throw undone(`https://${audience}/v1/config does not say it works`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url)) {
+  /** @type {KeyIo} */
   const io = {
     read: (program, args) => execFileSync(program, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }),
     run: (program, args) => spawnSync(program, args, { stdio: "inherit" }).status === 0,
     config: async (domain) => (await fetch(`https://${domain}/v1/config`, { signal: AbortSignal.timeout(15_000) })).json(),
-    sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+    sleep: wait,
     say: (line) => console.log(line),
   };
   try {
     await setUpKey(parseKeyArgs(process.argv.slice(2)), io);
   } catch (error) {
-    console.error(`error: ${error.message}`);
+    console.error(`error: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
   }
 }

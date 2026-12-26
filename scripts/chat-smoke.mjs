@@ -21,6 +21,13 @@
 //     node scripts/chat-smoke.mjs [--workspace handle] [--timeout-ms 30000] [--keep] [--test-operator-policy]
 import { isMain, isOn, parseArgs, pollUntil, relayClient, wait } from "./lib/cli.mjs";
 
+/**
+ * @param {{
+ *   baseUrl: string, token: string, secondToken?: string, operatorToken?: string, testOperatorPolicy?: boolean,
+ *   workspace?: string, timeoutMs?: number, pollIntervalMs?: number, keep?: boolean, runId?: string,
+ *   fetchImpl?: import("./lib/cli.mjs").Fetch, sleep?: (ms: number) => Promise<void>,
+ * }} options
+ */
 export async function runChatSmoke({
   baseUrl,
   token,
@@ -57,6 +64,7 @@ export async function runChatSmoke({
   }
 
   // Resolve account handle & workspace.
+  /** @type {string | undefined} */
   let ws = workspace?.replace(/^@/, "");
   if (!ws) {
     const acct = await api("/v1/account");
@@ -65,6 +73,7 @@ export async function runChatSmoke({
     }
     ws = acct.data.handle;
   }
+  if (!ws) throw new Error("the workspace has no name");
   const wsEnc = encodeURIComponent(ws);
   const safeId = runId.toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 20);
   const chName = `smoke-${safeId}`;
@@ -80,6 +89,7 @@ export async function runChatSmoke({
   let inviteId = null;
   let secondHandle = null;
 
+  /** @type {{ base_url: string, workspace: string, run_id: string, steps: Record<string, { ok: boolean } & Record<string, unknown>> }} */
   const summary = {
     base_url: base,
     workspace: ws,
@@ -102,7 +112,7 @@ export async function runChatSmoke({
     // Optional operator policy round-trip check.
     if (testOperatorPolicy) {
       if (!operatorToken) throw new Error("CHAT_OPERATOR_TOKEN is required when --test-operator-policy is set");
-      const current = mechRes.data.mechanisms.find((m) => m.id === "link_unfurl");
+      const current = mechRes.data.mechanisms.find((/** @type {{ id: string }} */ m) => m.id === "link_unfurl");
       const restoreState = current?.set_at ? current.operator : null;
       const putRes = await api(
         "/v1/chat/operator/policy",
@@ -164,7 +174,7 @@ export async function runChatSmoke({
       const sr = await api(`/v1/chat/${wsEnc}/search?q=${encodeURIComponent(marker)}`);
       if (!sr.ok) throw new Error(`GET search failed (${sr.status}): ${sr.text}`);
       const results = sr.data?.results ?? [];
-      return results.find((r) => r.id === rootId) ?? null;
+      return results.find((/** @type {{ id: string }} */ r) => r.id === rootId) ?? null;
     }, { timeoutMs, intervalMs: pollIntervalMs, label: "search index hit", sleep });
     summary.steps.search = { ok: true, hit_id: hit.id };
 
@@ -178,7 +188,7 @@ export async function runChatSmoke({
     }
     const remList = await api(`/v1/chat/${wsEnc}/me/reminders`);
     if (remList.ok && Array.isArray(remList.data?.reminders)) {
-      const found = remList.data.reminders.find((r) => String(r.text ?? "").includes(runId));
+      const found = remList.data.reminders.find((/** @type {{ text?: string }} */ r) => String(r.text ?? "").includes(runId));
       if (found?.id) reminderId = found.id;
     }
     summary.steps.remind = { ok: true, reminder_id: reminderId };
@@ -197,7 +207,7 @@ export async function runChatSmoke({
     if (!fire.ok) throw new Error(`POST webhook URL failed (${fire.status}): ${fire.text}`);
 
     const hist = await api(`/v1/chat/${wsEnc}/channels/${encodeURIComponent(chName)}/messages?limit=20`);
-    if (!hist.ok || !(hist.data?.messages ?? []).some((m) => String(m.message ?? "").includes(hookText))) {
+    if (!hist.ok || !(hist.data?.messages ?? []).some((/** @type {{ message?: string }} */ m) => String(m.message ?? "").includes(hookText))) {
       throw new Error(`incoming webhook message not found in channel history (${hist.status}): ${hist.text}`);
     }
     summary.steps.incoming_webhook = { ok: true, webhook_id: webhookId };
@@ -212,7 +222,7 @@ export async function runChatSmoke({
     }
     feedId = feed.data.id;
     const feedDoc = await api(feed.data.urls.json, {}, null);
-    if (!feedDoc.ok || !Array.isArray(feedDoc.data?.items) || !feedDoc.data.items.some((i) => String(i.content_text ?? "").includes(marker))) {
+    if (!feedDoc.ok || !Array.isArray(feedDoc.data?.items) || !feedDoc.data.items.some((/** @type {{ content_text?: string }} */ i) => String(i.content_text ?? "").includes(marker))) {
       throw new Error(`GET JSON feed verification failed (${feedDoc.status}): ${feedDoc.text}`);
     }
     summary.steps.feed = { ok: true, feed_id: feedId, item_count: feedDoc.data.items.length };

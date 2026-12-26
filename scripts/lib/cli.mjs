@@ -49,9 +49,14 @@ export async function pollUntil(fn, { timeoutMs = 30_000, intervalMs = 500, labe
 }
 
 /**
+ * What the scripts need of fetch, so that a test can stand in for it.
+ * @typedef {(url: string, init?: RequestInit) => Promise<Response>} Fetch
+ */
+
+/**
  * Calls a relay: `api(path, { method, json, headers }, token)`, with the client's own token unless
  * another (or null, for none) is given.
- * @param {{ baseUrl: string, token: string, fetchImpl?: typeof fetch }} client
+ * @param {{ baseUrl: string, token: string, fetchImpl?: Fetch }} client
  */
 export function relayClient({ baseUrl, token, fetchImpl = globalThis.fetch }) {
   /**

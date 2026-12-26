@@ -7,6 +7,11 @@ const commit = base && !/^0+$/.test(base)
   ? execFileSync("git", ["rev-parse", "--verify", "--end-of-options", `${base}^{commit}`], { encoding: "utf8" }).trim()
   : undefined;
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {string} [baseline] the check's baseline file, compared with the base commit's when it has one
+ */
 function run(command, args, baseline) {
   const baseHasBaseline = commit && baseline
     && execFileSync("git", ["ls-tree", "--name-only", commit, "--", baseline], { encoding: "utf8" }).trim();

@@ -14,6 +14,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const api = join(root, "workers/api");
 const state = join(root, "e2e/.state");
 const env = { ...process.env, WRANGLER_SEND_METRICS: "false", CI: process.env.CI ?? "1" };
+/** @param {string[]} args */
 const run = (args, cwd = root) => execFileSync("pnpm", args, { cwd, env, stdio: "inherit" });
 
 if (!process.env.E2E_SKIP_BUILD) {

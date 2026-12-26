@@ -2,7 +2,6 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error ESM script without .d.ts
 import { buildBridgeBundle, fetchAndVerifyBundle, hashBundleBytes, resolveBundleUrl, verifyBundleBytes } from "../../../scripts/bridge-bundle.mjs";
 
 describe("reproducible chat bridge Worker bundle (^bridge-phase4-bundle)", () => {
@@ -27,8 +26,7 @@ describe("reproducible chat bridge Worker bundle (^bridge-phase4-bundle)", () =>
       const tampered = Buffer.from(a.bytes);
       tampered[0] = (tampered[0] ?? 0) ^ 0xff;
       const bad = verifyBundleBytes(tampered, a.manifest);
-      expect(bad.ok).toBe(false);
-      expect(bad.reason).toContain("sha256 mismatch");
+      expect(bad).toMatchObject({ ok: false, reason: expect.stringContaining("sha256 mismatch") });
     } finally {
       rmSync(dirA, { recursive: true, force: true });
       rmSync(dirB, { recursive: true, force: true });

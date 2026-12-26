@@ -13,13 +13,28 @@
 //     --chat-workspace acme --channel load --transport ws --subscribers 20 --publishers 5 --messages 25
 import { isMain, parseArgs, wait } from "./lib/cli.mjs";
 
+/**
+ * @typedef {{ p50: number | null, p95: number | null, p99: number | null }} Percentiles
+ * @typedef {{ maxErrors?: number, maxP95Ms?: number, maxDeliveryP95Ms?: number, minRps?: number, minDeliveryPct?: number }} Slo
+ */
+
+/** @param {number[]} xs @param {number} p */
 export function percentile(xs, p) {
   if (!xs.length) return null;
   const sorted = xs.slice().sort((a, b) => a - b);
   const idx = Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length));
-  return +sorted[idx].toFixed(1);
+  return +(sorted[idx] ?? 0).toFixed(1);
 }
 
+/** @param {number[]} xs @returns {Percentiles} */
+const percentiles = (xs) => ({ p50: percentile(xs, 50), p95: percentile(xs, 95), p99: percentile(xs, 99) });
+
+/**
+ * @param {{
+ *   topic: string, transport: string, subscribers: number, publishers: number, messages: number, elapsedS: number,
+ *   pubLatencies: number[], recvLatencies: number[], delivered: number, errors: number,
+ * }} run
+ */
 export function summarizeLoadRun({ topic, transport, subscribers, publishers, messages, elapsedS, pubLatencies, recvLatencies, delivered, errors }) {
   const expected = messages * subscribers;
   const deliveryPct = expected > 0 ? +((delivered / expected) * 100).toFixed(2) : 100;
@@ -32,14 +47,18 @@ export function summarizeLoadRun({ topic, transport, subscribers, publishers, me
     errors,
     elapsed_s: +elapsedS.toFixed(2),
     publish_rps: +(messages / Math.max(elapsedS, 0.001)).toFixed(1),
-    publish_ms: { p50: percentile(pubLatencies, 50), p95: percentile(pubLatencies, 95), p99: percentile(pubLatencies, 99) },
+    publish_ms: percentiles(pubLatencies),
     delivered,
     expected,
     delivery_pct: deliveryPct,
-    delivery_ms: { p50: percentile(recvLatencies, 50), p95: percentile(recvLatencies, 95), p99: percentile(recvLatencies, 99) },
+    delivery_ms: percentiles(recvLatencies),
   };
 }
 
+/**
+ * @param {{ errors: number, publish_rps: number, delivery_pct: number, publish_ms: Pick<Percentiles, "p95">, delivery_ms: Pick<Percentiles, "p95"> }} summary
+ * @param {Slo} [slo]
+ */
 export function evaluateSlo(summary, slo = {}) {
   const failures = [];
   if (slo.maxErrors !== undefined && summary.errors > slo.maxErrors) {
@@ -74,12 +93,17 @@ async function runCli() {
   const N = Number(args.messages ?? 25);
   const headers = { authorization: `Bearer ${token}` };
 
+  /** @type {Map<string, number>} */
   const sent = new Map();
+  /** @type {number[]} */
   const recvLatencies = [];
+  /** @type {number[]} */
   const pubLatencies = [];
   let received = 0, errors = 0;
+  /** @type {(() => void)[]} */
   const closers = [];
 
+  /** @param {{ event?: string, message: string }} m */
   function recordMessage(m) {
     if (m.event !== "message") return;
     const t0 = sent.get(m.message);
@@ -112,6 +136,7 @@ async function runCli() {
     } catch { /* aborted */ }
   }
 
+  /** @returns {Promise<void>} */
   function subscriberWs() {
     return new Promise((resolveDone) => {
       const wsBase = base.replace(/^http/, "ws");
@@ -126,6 +151,7 @@ async function runCli() {
     });
   }
 
+  /** @param {number} p */
   async function publisher(p) {
     const url = chatWs && channel
       ? `${base}/v1/chat/${encodeURIComponent(chatWs)}/channels/${encodeURIComponent(channel)}/messages`
@@ -155,6 +181,7 @@ async function runCli() {
     topic, transport, subscribers: S, publishers: P, messages: P * N,
     elapsedS, pubLatencies, recvLatencies, delivered: received, errors,
   });
+  /** @param {string} k */
   const num = (k) => (args[k] !== undefined ? Number(args[k]) : undefined);
   const slo = evaluateSlo(summary, {
     maxErrors: num("max-errors"),

@@ -2,7 +2,7 @@
 import { McpError, MCP_ERRORS } from "../../sdk/js/src/mcp/server.ts";
 import { TINY_PNG_B64, TINY_WAV_B64 } from "./inputs.mjs";
 
-/** Handlers by tool name; each takes (params, ctx) like a tools/call method. */
+/** Handlers by tool name; each takes (params, ctx) like a tools/call method. @type {Record<string, import("../../sdk/js/src/mcp/server.ts").McpMethod>} */
 export const contentTools = {
   test_simple_text: async (p, ctx) => {
     return { content: [{ type: "text", text: "This is a simple text response for testing." }], isError: false };

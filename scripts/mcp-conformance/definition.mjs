@@ -5,7 +5,7 @@ import { contentTools } from "./content-tools.mjs";
 import { inputTools } from "./input-tools.mjs";
 import { complete, getPrompt, readResource } from "./resources-prompts.mjs";
 
-/** Builds a conformance fixture McpServerDefinition on top of @subetha/sdk/mcp. */
+/** Builds a conformance fixture McpServerDefinition on top of @subetha/sdk/mcp. @returns {import("../../sdk/js/src/mcp/server.ts").McpServerDefinition} */
 export function createConformanceDefinition() {
   return {
     serverInfo: {

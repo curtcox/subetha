@@ -4,10 +4,10 @@
 // nothing, so nobody sees a button. A wrong one stops the deploy instead of quietly hiding the button.
 //
 //   PROBLEM_REPORTS='{"topic":"@you/reports","key":{…},"days":30}' node --experimental-strip-types scripts/problem-reports-var.mjs
-import { pathToFileURL } from "node:url";
+import { isMain } from "./lib/cli.mjs";
 import { checkSealingKey, isSealingKeyShape, isTopic } from "../sdk/js/src/protocol/index.ts";
 
-/** The setting as the Worker reads it, or "" when there is none. Throws, without repeating the value, when it is wrong. */
+/** The setting as the Worker reads it, or "" when there is none. Throws, without repeating the value, when it is wrong. @param {string} [text] */
 export async function problemReportsVar(text) {
   if (!text?.trim()) return "";
   let value;
@@ -22,10 +22,10 @@ export async function problemReportsVar(text) {
   return JSON.stringify({ topic, key: { kty: key.kty, crv: key.crv, x: key.x, y: key.y }, days });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   try { process.stdout.write(await problemReportsVar(process.env.PROBLEM_REPORTS)); }
   catch (e) {
-    console.error(`::error title=PROBLEM_REPORTS is wrong::${e.message}`);
+    console.error(`::error title=PROBLEM_REPORTS is wrong::${e instanceof Error ? e.message : String(e)}`);
     process.exitCode = 1;
   }
 }

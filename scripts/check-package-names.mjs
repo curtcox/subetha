@@ -23,6 +23,7 @@ const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclud
   ...["md", "sh", "mjs", "js", "ts", "html", "txt", "yml", "yaml", "json", "py", "toml", "rs", "dart", "swift", "kt"].map((ext) => `*.${ext}`)], { encoding: "utf8" })
   .split("\n")
   .filter((path) => path && !skip.has(path) && !/(^|\/)(vendor|node_modules|docs-index)\//.test(path));
+/** @type {string[]} */
 const errors = [];
 for (const path of files) {
   let text;

@@ -1,4 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
+  // The tests import the site's browser modules, which tsconfig.console.json checks.
+  "compilerOptions": { "allowJs": true, "checkJs": false, "paths": { "/sdk/reports.js": ["../../sdk/js/src/reports/index.ts"] } },
   "include": ["src", "test"]
 }

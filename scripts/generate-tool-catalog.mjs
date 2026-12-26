@@ -18,6 +18,6 @@ const { outputFiles } = await build({
     },
   }],
 });
-const { toolCatalog } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString("base64")}`);
+const { toolCatalog } = await import(`data:text/javascript;base64,${Buffer.from(outputFiles[0]?.contents ?? []).toString("base64")}`);
 await writeFile(new URL("../spec/tools.json", import.meta.url), JSON.stringify(toolCatalog(), null, 2) + "\n");
 console.log("wrote spec/tools.json");

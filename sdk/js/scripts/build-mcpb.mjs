@@ -38,7 +38,7 @@ export function bridgeManifest(v = version) {
         env: { SUBETHA_BRIDGE_STATE: "${user_config.state_file}" },
       },
     },
-    tools: CHAT_BRIDGE_TOOLS.map((t) => ({ name: t.name, description: t.title })),
+    tools: CHAT_BRIDGE_TOOLS.map((/** @type {{ name: string, title: string }} */ t) => ({ name: t.name, description: t.title })),
     // The bridge serves its prompts (catch_up, triage_mentions) itself; a manifest prompt is a client-side text template.
     prompts_generated: CHAT_BRIDGE_PROMPTS.length > 0,
     compatibility: { platforms: ["darwin", "win32", "linux"], runtimes: { node: ">=22.0.0" } },

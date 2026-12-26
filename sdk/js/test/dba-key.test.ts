@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
-// @ts-expect-error ESM script without .d.ts
 import { parseKeyArgs, setUpKey } from "../../../scripts/dba-key.mjs";
 
-const OPTIONS = { secret: "DBA_API_KEY", env: "production", audience: "relay.example", repo: "owner/relay", deploy: true };
+const OPTIONS = { secret: "DBA_API_KEY", env: "production", audience: "relay.example", repo: "owner/relay", deploy: true } as const;
 
 /** The programs the script runs; `fails` names the calls that do not work, by a part of their command line. */
 function world({ fails = [] as string[], help = "  dba keys forget KEY", online = true, keys = [] as { id: string; name: string; revoked_at?: number }[] } = {}) {
