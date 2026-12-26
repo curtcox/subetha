@@ -9,7 +9,7 @@ async function signJwt(header: Record<string, unknown>, payload: Record<string, 
   const input = `${b64u(JSON.stringify(header))}.${b64u(JSON.stringify(payload))}`;
   return `${input}.${b64u(new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(input))))}`;
 }
-import { auth, BASE, bootstrap, publish } from "./helpers.ts";
+import { auth, BASE, bootstrap, publish, poll } from "./helpers.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => { vi.unstubAllGlobals(); forgetGoogleKeys(); });
@@ -31,10 +31,6 @@ async function googleKeys() {
 const push = (url: string, token: string | null, body: unknown) =>
   SELF.fetch(url, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
 
-async function recent(token: string, topic: string) {
-  const r = await SELF.fetch(`${BASE}/${topic}/json?poll=1&since=all`, { headers: auth(token) });
-  return (await r.text()).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as { title?: string; message?: string; tags?: string[] });
-}
 
 describe("google ingest", () => {
   it("verifies the push token and republishes a thin event once, without the data", async () => {
@@ -53,7 +49,7 @@ describe("google ingest", () => {
     const good = await sign({ aud: src.url });
     expect((await push(at, good, body)).status).toBe(202);
     expect((await push(at, good, body)).status).toBeLessThan(300);
-    const events = (await recent(a.token, "@ingestg/gcs")).filter((m) => m.tags?.includes("ingest"));
+    const events = (await poll(a.token, "@ingestg/gcs")).messages.filter((m) => m.tags?.includes("ingest"));
     expect(events).toHaveLength(1);
     expect(events[0]!.title).toBe("google.OBJECT_FINALIZE");
     const thin = JSON.parse(events[0]!.message!) as Record<string, string>;

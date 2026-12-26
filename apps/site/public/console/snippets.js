@@ -36,6 +36,17 @@ function norm(p) {
   };
 }
 
+/** The options JavaScript and Swift write the same way. */
+function common(p) {
+  const o = [];
+  if (p.title) o.push(`title: ${dq(p.title)}`);
+  if (p.priority) o.push(`priority: ${p.priority}`);
+  if (p.tags.length) o.push(`tags: ${JSON.stringify(p.tags)}`);
+  if (p.click) o.push(`click: ${dq(p.click)}`);
+  if (p.icon) o.push(`icon: ${dq(p.icon)}`);
+  return o;
+}
+
 /** @param {string} lang @param {Pub} pub */
 export function snippet(lang, pub) {
   const p = norm(pub);
@@ -67,12 +78,7 @@ export function snippet(lang, pub) {
       return parts.join(" \\\n  ");
     }
     case "js": {
-      const o = [];
-      if (p.title) o.push(`title: ${dq(p.title)}`);
-      if (p.priority) o.push(`priority: ${p.priority}`);
-      if (p.tags.length) o.push(`tags: ${JSON.stringify(p.tags)}`);
-      if (p.click) o.push(`click: ${dq(p.click)}`);
-      if (p.icon) o.push(`icon: ${dq(p.icon)}`);
+      const o = common(p);
       if (p.actions) o.push(`actions: ${JSON.stringify(p.actions)}`);
       if (p.markdown) o.push(`contentType: "text/markdown"`);
       if (p.idempotencyKey) o.push(`idempotencyKey: ${dq(p.idempotencyKey)}`);
@@ -126,12 +132,7 @@ c = Client(${custom ? `${py(p.baseUrl)}, ` : ""}token=os.environ["SUBETHA_TOKEN"
 c.${p.file ? "publish_file" : "publish"}(${a.join(", ")})`;
     }
     case "swift": {
-      const o = [];
-      if (p.title) o.push(`title: ${dq(p.title)}`);
-      if (p.priority) o.push(`priority: ${p.priority}`);
-      if (p.tags.length) o.push(`tags: ${JSON.stringify(p.tags)}`);
-      if (p.click) o.push(`click: ${dq(p.click)}`);
-      if (p.icon) o.push(`icon: ${dq(p.icon)}`);
+      const o = common(p);
       if (p.markdown) o.push(`contentType: "text/markdown"`);
       if (p.idempotencyKey) o.push(`idempotencyKey: ${dq(p.idempotencyKey)}`);
       if (hasRoute) {

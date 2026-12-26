@@ -1,13 +1,11 @@
 // SubEtha Chat attention with the TypeScript SDK: unread counts and your inbox topic, routing
 // notifications to an endpoint with a delay, marking a room read, muting it, a reminder and a
 // scheduled post.
-import { SubEtha } from "@subetha/sdk";
 import { ChatClient } from "@subetha/sdk/chat";
-import type { SampleContext } from "./_context.ts";
+import { signIn, type SampleContext } from "./_context.ts";
 
-export async function run({ baseUrl, token, topic, fetch }: SampleContext) {
-  const me = topic.slice(1, topic.indexOf("/")); // your handle, e.g. "acme"
-  const se = new SubEtha({ baseUrl, token, fetch });
+export async function run(ctx: SampleContext) {
+  const { se, me } = signIn(ctx); // me: your handle, e.g. "acme"
   // #region snippet
   const chat = new ChatClient(se);
   await chat.createWorkspace({ name: "Acme" });

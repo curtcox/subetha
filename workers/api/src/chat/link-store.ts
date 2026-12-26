@@ -34,6 +34,14 @@ export function linkState(r: LinkRow, now = Date.now()): LinkRow["status"] | "ex
   return r.status === "pending" && r.expires_at <= now ? "expired" : r.status;
 }
 
+/** What an approval request shows of itself to either side, a link's or a bridge's: never its code. */
+export const requestView = (r: Pick<LinkRow, "id" | "workspace" | "member_handle" | "client_name" | "client_id" | "credential_id" | "created_at" | "expires_at" | "approved_at" | "revoked_at">) => ({
+  id: r.id, workspace: r.workspace, member: r.member_handle,
+  client: { name: r.client_name, client_id: r.client_id, connection: r.credential_id },
+  created_at: Math.floor(r.created_at / 1000), expires_at: Math.floor(r.expires_at / 1000),
+  approved_at: r.approved_at ? Math.floor(r.approved_at / 1000) : null, revoked_at: r.revoked_at ? Math.floor(r.revoked_at / 1000) : null,
+});
+
 /**
  * The workspaces where this verified connection is linked to an existing member: workspace →
  * the member's account, or null for none. A link holds only for the same subetha account (the

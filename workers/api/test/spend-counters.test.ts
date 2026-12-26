@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { accountStub } from "../src/durable/account.ts";
 import type { Env } from "../src/types.ts";
 import { bootstrap } from "./helpers.ts";
+import { rowsWritten } from "./rows.ts";
 
 const e = env as unknown as Env;
 const objectOf = (id: string) => e.ACCOUNT.get(e.ACCOUNT.idFromName(id)) as unknown as DurableObjectStub;
@@ -48,13 +49,8 @@ describe("spend counters", () => {
   it("writes one row for the account and one for the token", async () => {
     const a = await bootstrap("spendrows", 1), acct = accountStub(e, a.account_id);
     await acct.charge(10, "r:1", "tok", {});
-    const rows = await runInDurableObject(objectOf(a.account_id), async (o, s) => {
-      const proto = Object.getPrototypeOf(s.storage.sql) as { exec: (...x: unknown[]) => { rowsWritten: number } };
-      const real = proto.exec, cursors: { rowsWritten: number }[] = [];
-      proto.exec = function (...x) { const c = real.apply(this, x); cursors.push(c); return c; };
-      try { await (o as unknown as { charge: (...x: unknown[]) => Promise<unknown> }).charge(10, "r:2", "tok", {}); } finally { proto.exec = real; }
-      return cursors.reduce((n, c) => n + c.rowsWritten, 0);
-    });
+    const rows = await runInDurableObject(objectOf(a.account_id), (o, s) =>
+      rowsWritten(s, () => (o as unknown as { charge: (...x: unknown[]) => Promise<unknown> }).charge(10, "r:2", "tok", {})));
     // The ledger entry is 2, then the two counters. (The meter's own state is one more, in KV.)
     expect(rows).toBe(4);
   });

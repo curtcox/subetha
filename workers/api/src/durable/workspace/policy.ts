@@ -200,6 +200,15 @@ export async function mechanisms(wdo: WorkspaceDO, actor: string, ids: string[],
   });
 }
 
+export interface SearchScopeQuery { in: string[]; from: string[]; with?: string[]; mentions?: string[]; toMe?: boolean; kinds?: ("channel" | "dm")[]; lenient?: boolean }
+export interface SearchScope {
+  owner: string; rooms: { room: string; kind: "channel" | "dm"; channel?: string }[]; from: string[]; off: string[]; unknown: string[];
+  /** mentions: as handles and keywords. */
+  mentions: string[];
+  /** to:me: the member's handle, and the rooms where @here/@channel/@everyone count (the ones they're in). */
+  to?: { handle: string; rooms: string[] };
+}
+
 /**
  * What a member's search covers (spec/chat.md §10.2): the channels they can see and DMs they're
  * in where search is on, narrowed to `in` (channel names) when given, to channels or DMs by
@@ -209,13 +218,7 @@ export async function mechanisms(wdo: WorkspaceDO, actor: string, ids: string[],
  * `in:` channel or `from:` member is left out (nothing is left when all are), and any unknown
  * `with:` member leaves no rooms.
  */
-export async function searchScope(wdo: WorkspaceDO, actor: string, o: { in: string[]; from: string[]; with?: string[]; mentions?: string[]; toMe?: boolean; kinds?: ("channel" | "dm")[]; lenient?: boolean }): Promise<RpcResult<{
-  owner: string; rooms: { room: string; kind: "channel" | "dm"; channel?: string }[]; from: string[]; off: string[]; unknown: string[];
-  /** mentions: as handles and keywords. */
-  mentions: string[];
-  /** to:me: the member's handle, and the rooms where @here/@channel/@everyone count (the ones they're in). */
-  to?: { handle: string; rooms: string[] };
-}>> {
+export async function searchScope(wdo: WorkspaceDO, actor: string, o: SearchScopeQuery): Promise<RpcResult<SearchScope>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const layers = await opLayer(wdo);

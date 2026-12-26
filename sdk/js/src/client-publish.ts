@@ -1,6 +1,6 @@
 // SubEtha client, part of the SubEtha class (client.ts). Publishing: envelopes, messages, files and estimates.
 import { encryptEnvelope, ulid, type Envelope } from "./protocol/index.ts";
-import { type PublishOptions, type Estimate, SubEthaError, topicPath, SubEthaBase } from "./client-base.ts";
+import { type PublishOptions, type Estimate, answered, topicPath, SubEthaBase } from "./client-base.ts";
 
 /** Publishing: envelopes, messages, files and estimates. */
 export class SubEthaPublisher extends SubEthaBase {
@@ -84,29 +84,17 @@ export class SubEthaPublisher extends SubEthaBase {
     return this.headers(h);
   }
 
+  private async putFile<T>(topic: string, file: { name: string; bytes: Uint8Array; type?: string }, o: PublishOptions & { message?: string }, extra?: Record<string, string>): Promise<T> {
+    return answered<T>(await this.f(`${this.baseUrl}/${topicPath(topic)}`, { method: "PUT", headers: await this.fileHeaders(file, o, extra), body: file.bytes as BodyInit }));
+  }
+
   /** Publish a message with a file attachment uploaded to R2 (PUT /<topic> with X-Filename). */
   async publishFile(topic: string, file: { name: string; bytes: Uint8Array; type?: string }, o: PublishOptions & { message?: string } = {}): Promise<Envelope> {
-    const r = await this.f(`${this.baseUrl}/${topicPath(topic)}`, {
-      method: "PUT",
-      headers: await this.fileHeaders(file, o),
-      body: file.bytes as BodyInit,
-    });
-    const text = await r.text();
-    const data = text ? (() => { try { return JSON.parse(text); } catch { return { message: text }; } })() : {};
-    if (!r.ok) throw new SubEthaError(r.status, data);
-    return data as Envelope;
+    return this.putFile<Envelope>(topic, file, o);
   }
 
   /** Dry run for a file-attachment publish (includes upload + storage + MMS pricing if applicable). */
   async estimateFile(topic: string, file: { name: string; bytes: Uint8Array; type?: string }, o: PublishOptions & { message?: string } = {}): Promise<Estimate> {
-    const r = await this.f(`${this.baseUrl}/${topicPath(topic)}`, {
-      method: "PUT",
-      headers: await this.fileHeaders(file, o, { "x-dry-run": "1" }),
-      body: file.bytes as BodyInit,
-    });
-    const text = await r.text();
-    const data = text ? (() => { try { return JSON.parse(text); } catch { return { message: text }; } })() : {};
-    if (!r.ok) throw new SubEthaError(r.status, data);
-    return data as Estimate;
+    return this.putFile<Estimate>(topic, file, o, { "x-dry-run": "1" });
   }
 }

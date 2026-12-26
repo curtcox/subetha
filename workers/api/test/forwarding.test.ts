@@ -5,7 +5,7 @@ import { deviceKeyFromSeed, hexDecode, signEnvelope, ulid, verifyEnvelope } from
 import { describe, expect, it } from "vitest";
 import { processJob } from "../src/delivery/consumer.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
-import { auth, BASE, bootstrap, json, publish } from "./helpers.ts";
+import { auth, BASE, bootstrap, json, publish, poll } from "./helpers.ts";
 import { reserve } from "./reserve.ts";
 
 const E = env as unknown as Env;
@@ -13,10 +13,6 @@ const E = env as unknown as Env;
 const post = (token: string, path: string, body: unknown) =>
   SELF.fetch(`${BASE}${path}`, { method: "POST", headers: auth(token), body: JSON.stringify(body) });
 
-async function pollAll(token: string, topic: string): Promise<Record<string, unknown>[]> {
-  const text = await (await SELF.fetch(`${BASE}/${topic}/json?poll=1`, { headers: auth(token) })).text();
-  return text.trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
-}
 
 type Trace = { events?: { result: string; error?: string; detail?: Record<string, unknown> }[]; forwarded?: { from: string; depth: number }; cost_micros?: { publish: number } };
 const trace = async (token: string, topic: string, id: string) => json<Trace>(await SELF.fetch(`${BASE}/v1/traces/${id}?topic=${topic}`, { headers: auth(token) }));
@@ -68,7 +64,7 @@ describe("topic forwarding", () => {
   it("publishes the same message to the target, traced on both sides, without a second publish fee", async () => {
     const t = await setup("fwgo");
     expect(await processJob(await t.job(), E)).toBe("delivered");
-    const got = (await pollAll(t.a.token, t.dst)).filter((m) => m.id === t.msg.id);
+    const got = (await poll(t.a.token, t.dst)).messages.filter((m) => m.id === t.msg.id);
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ id: t.msg.id, time: t.msg.time, message: "order 42", topic: t.src });
     expect((await trace(t.a.token, t.src, t.msg.id)).events).toContainEqual(expect.objectContaining({ result: "delivered", detail: { topic: t.dst, depth: 1 } }));
@@ -82,13 +78,13 @@ describe("topic forwarding", () => {
     expect(await processJob(await t.job(), E)).toBe("delivered");
     // The same forward again is a duplicate at the target: delivered, nothing stored twice.
     expect(await processJob(await t.job(), E)).toBe("delivered");
-    expect((await pollAll(t.a.token, t.dst)).filter((m) => m.id === t.msg.id)).toHaveLength(1);
+    expect((await poll(t.a.token, t.dst)).messages.filter((m) => m.id === t.msg.id)).toHaveLength(1);
     // Back from the target to the source, which has the message already.
     const back = await json<{ id: string }>(await post(t.a.token, "/v1/endpoints", { kind: "topic", address: t.src }));
     const backSub = await json<{ id: string }>(await post(t.a.token, "/v1/subscriptions", { topic: t.dst, endpoint_id: back.id }));
     expect(await processJob(await t.job({ topic: t.dst, sub: { id: backSub.id, transport: "topic", endpoint: back.id }, fwd: { depth: 1, route: { mode: "any", maxCost: null, deny: [], allow: null } } }), E)).toBe("delivered");
     expect((await trace(t.a.token, t.dst, t.msg.id)).events).toContainEqual(expect.objectContaining({ result: "delivered", detail: { topic: t.src, depth: 2, duplicate: true } }));
-    expect((await pollAll(t.a.token, t.src)).filter((m) => m.id === t.msg.id)).toHaveLength(1);
+    expect((await poll(t.a.token, t.src)).messages.filter((m) => m.id === t.msg.id)).toHaveLength(1);
     // A message that has been forwarded 4 times goes no further.
     expect(await processJob(await t.job({ fwd: { depth: 4, route: { mode: "any", maxCost: null, deny: [], allow: null } } }), E)).toBe("failed");
     expect((await trace(t.a.token, t.src, t.msg.id)).events).toContainEqual(expect.objectContaining({ result: "failed", error: expect.stringContaining("depth limit") }));
@@ -99,7 +95,7 @@ describe("topic forwarding", () => {
     const signed = await signEnvelope({ id: ulid(), time: Math.floor(Date.now() / 1000), topic: "@fwsig/orders", message: "signed order" }, key);
     const t = await setup("fwsig", signed as unknown as Record<string, unknown>);
     expect(await processJob(await t.job(), E)).toBe("delivered");
-    const [got] = (await pollAll(t.a.token, t.dst)).filter((m) => m.id === signed.id);
+    const [got] = (await poll(t.a.token, t.dst)).messages.filter((m) => m.id === signed.id);
     expect(got).toMatchObject({ sig: signed.sig, sender: key.deviceId, message: "signed order" });
     expect(await verifyEnvelope(got as never)).toBe(true);
   });
@@ -108,7 +104,7 @@ describe("topic forwarding", () => {
     const sealed = { id: ulid(), time: Math.floor(Date.now() / 1000), topic: "@fwenc/orders", message: "Y2lwaGVy", enc: { alg: "xchacha20poly1305", kid: "k1", nonce: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } };
     const t = await setup("fwenc", sealed);
     expect(await processJob(await t.job(), E)).toBe("delivered");
-    const [got] = (await pollAll(t.a.token, t.dst)).filter((m) => m.id === sealed.id);
+    const [got] = (await poll(t.a.token, t.dst)).messages.filter((m) => m.id === sealed.id);
     expect(got).toMatchObject({ message: "Y2lwaGVy", enc: sealed.enc, time: sealed.time });
   });
 
@@ -120,7 +116,7 @@ describe("topic forwarding", () => {
     const id = `ep_${ulid()}`;
     await E.DB.prepare("INSERT INTO endpoints (id, account_id, kind, address, config, verified_at, created_at) VALUES (?, ?, 'topic', '@fwownb/theirs', '{}', ?, ?)").bind(id, t.a.account_id, Date.now(), Date.now()).run();
     expect(await processJob(await t.job({ sub: { id: t.sub.id, transport: "topic", endpoint: id } }), E)).toBe("failed");
-    expect((await pollAll(b.token, "@fwownb/theirs")).filter((m) => m.id === t.msg.id)).toHaveLength(0);
+    expect((await poll(b.token, "@fwownb/theirs")).messages.filter((m) => m.id === t.msg.id)).toHaveLength(0);
   });
 
   it("pauses forwards into a deleted topic, and a forward to a missing topic dead-letters", async () => {
@@ -137,7 +133,7 @@ describe("topic forwarding", () => {
     await E.DB.prepare("INSERT INTO endpoints (id, account_id, kind, address, config, verified_at, created_at) VALUES (?, ?, 'topic', '@fwgone/never', '{}', ?, ?)").bind(id, t.a.account_id, Date.now(), Date.now()).run();
     const sub = await json<{ id: string }>(await post(t.a.token, "/v1/subscriptions", { topic: t.src, endpoint_id: id }));
     expect(await processJob(await t.job({ sub: { id: sub.id, transport: "topic", endpoint: id } }), E)).toBe("failed");
-    const dls = (await pollAll(t.a.token, "@fwgone/dlq")).filter((m) => (m.tags as string[] | undefined)?.includes("dead-letter"));
+    const dls = (await poll(t.a.token, "@fwgone/dlq")).messages.filter((m) => m.tags?.includes("dead-letter"));
     expect(dls).toHaveLength(1);
     expect(JSON.parse(dls[0]!.message as string)).toMatchObject({ id: t.msg.id, subscription: sub.id, transport: "topic", reason: "failed" });
   });
@@ -181,7 +177,7 @@ describe("topic forwarding", () => {
     expect(q.price_microdollars).toBeGreaterThan(own + below);
     expect(q.forwards_truncated).toBeUndefined();
     // Nothing was published anywhere.
-    for (const n of t.names) expect(await pollAll(t.a.token, n)).toHaveLength(1);
+    for (const n of t.names) expect((await poll(t.a.token, n)).messages).toHaveLength(1);
   });
 
   it("names a paused target in a dry run", async () => {

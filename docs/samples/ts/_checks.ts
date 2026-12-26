@@ -35,6 +35,9 @@ export const CHECKS: Record<string, (result: any, expect: ExpectStatic) => void>
     expect(wire.title).toBeUndefined();
     expect(wire.message).not.toContain("4721");
   },
+  poll(msgs, expect) {
+    expect(msgs.map((m: { message: string }) => m.message)).toEqual(["disk 91% full"]);
+  },
   "topic-policy"(r, expect) {
     expect(r.status).toBe(200);
   },

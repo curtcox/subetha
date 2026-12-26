@@ -2,7 +2,7 @@
 // them but the accounts they sign in to.
 import { expect, type APIRequestContext, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
 import { clerkBrowser, clerkToken } from "./clerk-browser.ts";
-import { auth, BASE, type DevAccount, ownAddress } from "./helpers.ts";
+import { auth, BASE, bootstrap, type DevAccount, ownAddress } from "./helpers.ts";
 
 const DBA = `http://localhost:${Number(process.env.E2E_PORT ?? 8788) + 3}`;
 export const unique = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -69,12 +69,26 @@ export async function fund(request: APIRequestContext, account: string, usd: num
   }
 }
 
-/** Someone signed in to the chat app with their token, in a browser context of their own. */
-export async function chatAs(browser: Browser, who: DevAccount, options: BrowserContextOptions = {}): Promise<Page> {
-  const page = await (await browser.newContext(options)).newPage();
+/** Signs in to the chat app with a token, without waiting for what it shows then. */
+export async function signInToChat(page: Page, who: DevAccount): Promise<void> {
   await page.goto("/chat/");
   await page.locator("#token").fill(who.token);
   await page.locator("#tokenSignin").click();
+}
+
+/** Alice's new workspace, `ws`, and Bob in it, who joined by invite (as `handle`, or their account's own handle). */
+export async function workspaceWithBob(request: APIRequestContext, handle?: string): Promise<{ alice: DevAccount; bob: DevAccount; ws: string }> {
+  const alice = await bootstrap(request, 5), bob = await bootstrap(request, 5), ws = alice.handle;
+  expect((await request.post("/v1/chat/workspaces", { headers: auth(alice.token), data: {} })).status()).toBe(201);
+  const { code } = (await (await request.post(`/v1/chat/${ws}/invites`, { headers: auth(alice.token), data: {} })).json()) as { code: string };
+  expect((await request.post(`/v1/chat/${ws}/join`, { headers: auth(bob.token), data: { code, handle } })).status()).toBe(201);
+  return { alice, bob, ws };
+}
+
+/** Someone signed in to the chat app with their token, in a browser context of their own. */
+export async function chatAs(browser: Browser, who: DevAccount, options: BrowserContextOptions = {}): Promise<Page> {
+  const page = await (await browser.newContext(options)).newPage();
+  await signInToChat(page, who);
   await expect(page.locator(".sidebar")).toBeVisible();
   return page;
 }

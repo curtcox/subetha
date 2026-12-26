@@ -3,22 +3,16 @@
 // member paying their own SMS, reminders with an iCalendar feed, and scheduled posts.
 import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Envelope } from "@subetha/sdk/protocol";
 import { processJob } from "../src/delivery/consumer.ts";
 import { topicStub } from "../src/durable/topic.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
-import { auth, balance, BASE, bootstrap, call, type Json, until } from "./helpers.ts";
+import { auth, balance, BASE, bootstrap, call, type Json, poll, stubTwilio, until } from "./helpers.ts";
 import { reserve } from "./reserve.ts";
 import { workspace } from "./chat.ts";
 
 const E = env as unknown as Env;
 afterEach(() => vi.unstubAllGlobals());
 
-const poll = async (token: string, topic: string) => {
-  const r = await SELF.fetch(`${BASE}/${topic}/json?poll=1&since=all`, { headers: auth(token) });
-  if (r.status !== 200) return { status: r.status, messages: [] as Envelope[] };
-  return { status: 200, messages: (await r.text()).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Envelope).filter((m) => m.event === "message" || m.event === undefined) };
-};
 
 const post = async (token: string, ws: string, room: string, message: string, extra: Json = {}) => {
   const r = await call(token, "POST", `/v1/chat/${ws}/${room}/messages`, { message, ...extra });
@@ -129,11 +123,7 @@ describe("chat escalation", () => {
   it("routes a member's inbox to their own SMS, paid by them, and stops it once they read", async () => {
     const { owner, bob } = await workspace("att4");
     const inbox = (await unreads(bob.token, "att4")).inbox;
-    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input instanceof Request ? input.url : input);
-      if (url.startsWith(BASE)) return SELF.fetch(input, init);
-      return new Response(JSON.stringify({ sid: "SM1", num_segments: "1" }), { status: 201 });
-    });
+    stubTwilio();
     const sms = (await call(bob.token, "POST", "/v1/endpoints", { kind: "sms", address: "+14155550123" })).body;
     await E.DB.prepare("UPDATE endpoints SET verified_at = ? WHERE id = ?").bind(Date.now(), sms.id).run();
     // Bob routes his own inbox (he isn't its owner); nobody else can.

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { isTraceAcked, isTraceExhausted, isTraceExpired, runEscalationE2e, validateDryRunPlans } from "../../../scripts/escalation-e2e.mjs";
 
+const jsonRes = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+const requestOf = (input: Parameters<typeof fetch>[0], init: RequestInit) => {
+  const url = new URL(typeof input === "string" ? input : input.toString());
+  return { url, method: (init.method ?? "GET").toUpperCase(), path: url.pathname };
+};
+
 describe("staging escalation E2E runner (^escalation-e2e-harness)", () => {
   it("validates dry-run & trace predicates", () => {
     expect(validateDryRunPlans([{ after_s: 2 }, { after_s: 5 }], [{ after_s: 2 }], 2, 5)).toEqual({
@@ -25,13 +31,10 @@ describe("staging escalation E2E runner (^escalation-e2e-harness)", () => {
     let seq = 0;
     const fakeNow = 1_700_000_000_000;
 
-    const jsonRes = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 
     const fetchImpl: typeof fetch = async (input, init = {}) => {
-      const url = new URL(typeof input === "string" ? input : input.toString());
-      const method = (init.method ?? "GET").toUpperCase();
+      const { url, method, path } = requestOf(input, init);
       const headers = new Headers(init.headers);
-      const path = url.pathname;
 
       if (method === "GET" && path === "/v1/account") {
         return jsonRes({ handle: "staging_test" });
@@ -177,11 +180,8 @@ describe("staging escalation E2E runner (^escalation-e2e-harness)", () => {
   it("cleans up created resources even when a scenario fails", async () => {
     const deleted: string[] = [];
     let seq = 0;
-    const jsonRes = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
     const fetchImpl: typeof fetch = async (input, init = {}) => {
-      const url = new URL(typeof input === "string" ? input : input.toString());
-      const method = (init.method ?? "GET").toUpperCase();
-      const path = url.pathname;
+      const { method, path } = requestOf(input, init);
       if (method === "PUT" && path.startsWith("/v1/topics/")) return jsonRes({ name: path.slice("/v1/topics/".length) }, 201);
       if (method === "DELETE") { deleted.push(path); return jsonRes({ deleted: true }); }
       if (method === "POST" && path === "/v1/endpoints") return jsonRes({ id: `ep_${++seq}` }, 201);

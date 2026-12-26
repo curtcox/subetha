@@ -18,12 +18,12 @@ if (base) {
 
 // Everything in the repository but other people's code and what tools write.
 const ignore = [
-  "vendor", "generated", "dist", "build", "target", "ffi", "SubEthaCoreFFI", "cargokit",
+  "vendor", "generated", "dist", "build", "target", "ffi", "SubEthaCoreFFI", "cargokit", "docs-kit",
 ].map((dir) => `**/${dir}/**`).concat("**/*.d.ts", "**/frb_generated*");
 
 const result = spawnSync("jscpd", [
   ".", "--format", "typescript,tsx,javascript,python,rust,swift,kotlin,java,dart", "--ignore", ignore.join(","),
-  "--min-tokens", "80", "--min-lines", "12", "--fail-on-empty", "--baseline", baseline,
+  "--min-tokens", "80", "--min-lines", "5", "--fail-on-empty", "--baseline", baseline,
   "--fail-on-new-clones", "--new-only",
 ], { stdio: "inherit" });
 if (result.error) throw result.error;

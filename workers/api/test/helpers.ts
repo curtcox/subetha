@@ -3,7 +3,7 @@ import { vi } from "vitest";
 import { actionPriceMicros, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { signClerkWebhook } from "../src/clerk.ts";
-import { base64urlEncode, utf8 } from "@subetha/sdk/protocol";
+import { base64urlEncode, utf8, type Envelope } from "@subetha/sdk/protocol";
 
 export const BASE = "https://subetha.test";
 
@@ -58,8 +58,18 @@ export function stubOutbound(answer: (url: string, init: RequestInit) => Respons
   return calls;
 }
 
+/** Twilio takes every text and call: one segment each. */
+export const stubTwilio = () => stubOutbound(() => new Response(JSON.stringify({ sid: "SM1", num_segments: "1" }), { status: 201 }));
+
 export async function publish(topic: string, message: string, headers: Record<string, string> = {}) {
   return SELF.fetch(`${BASE}/${topic}`, { method: "POST", body: message, headers });
+}
+
+/** What a topic has cached, oldest first, or no messages when the read is refused. */
+export async function poll(token: string, topic: string): Promise<{ status: number; messages: Envelope[] }> {
+  const r = await SELF.fetch(`${BASE}/${topic}/json?poll=1&since=all`, { headers: auth(token) });
+  const text = await r.text();
+  return { status: r.status, messages: r.ok ? text.trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Envelope) : [] };
 }
 
 export async function balance(token: string): Promise<number> {

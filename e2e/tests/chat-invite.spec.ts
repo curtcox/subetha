@@ -1,8 +1,9 @@
 // Invite links (spec/chat.md §3.2): a member makes a link with credit in the app, and someone with
 // no SubEtha account opens it on a phone, creates an account, keeps the token and lands in the
 // workspace with the credit. The same link answers curl with instructions.
-import { devices, expect, test } from "@playwright/test";
+import { devices, expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { auth, bootstrap } from "./helpers.ts";
+import { signInToChat } from "./people.ts";
 
 const SHOTS = process.env.E2E_SCREENSHOTS;
 
@@ -13,9 +14,7 @@ test("an invite link with credit takes someone new from a phone to the workspace
 
   // Alice makes a link for 2 people with $5 each.
   const a = await (await browser.newContext()).newPage();
-  await a.goto("/chat/");
-  await a.locator("#token").fill(alice.token);
-  await a.locator("#tokenSignin").click();
+  await signInToChat(a, alice);
   await a.getByRole("link", { name: `@${ws}` }).first().click();
   await a.locator("#inviteBtn").click();
   await a.locator("#inviteUses").fill("2");
@@ -64,9 +63,7 @@ test("an invite link with credit takes someone new from a phone to the workspace
   // Someone already signed in joins through the same link as themselves.
   const bob = await bootstrap(request, 5);
   const b = await (await browser.newContext()).newPage();
-  await b.goto("/chat/");
-  await b.locator("#token").fill(bob.token);
-  await b.locator("#tokenSignin").click();
+  await signInToChat(b, bob);
   await b.goto(url);
   await expect(b.locator("#joinLinkHandle")).toHaveValue(bob.handle);
   if (SHOTS) await b.screenshot({ path: `${SHOTS}/join-desktop-signed-in.png` });
@@ -81,14 +78,17 @@ test("an invite link with credit takes someone new from a phone to the workspace
   await expect(dead.locator("#inviteDead")).toContainText("used up");
 });
 
-test("a panel opened while the workspace loads stays open when it lands in #general", async ({ browser, request }) => {
+/** Alice has just signed in to the chat app, which has one new workspace. */
+async function aliceSignsIn(browser: Browser, request: APIRequestContext): Promise<{ a: Page; ws: string }> {
   const alice = await bootstrap(request, 5);
-  const ws = alice.handle;
   expect((await request.post("/v1/chat/workspaces", { headers: auth(alice.token), data: {} })).status()).toBe(201);
   const a = await (await browser.newContext()).newPage();
-  await a.goto("/chat/");
-  await a.locator("#token").fill(alice.token);
-  await a.locator("#tokenSignin").click();
+  await signInToChat(a, alice);
+  return { a, ws: alice.handle };
+}
+
+test("a panel opened while the workspace loads stays open when it lands in #general", async ({ browser, request }) => {
+  const { a, ws } = await aliceSignsIn(browser, request);
   // The sidebar shows before the unread counts arrive; the app goes to #general after them.
   let release!: () => void;
   const held = new Promise<void>((r) => { release = r; });
@@ -103,13 +103,7 @@ test("a panel opened while the workspace loads stays open when it lands in #gene
 });
 
 test("a panel opened while a room's address loads stays open when the room opens", async ({ browser, request }) => {
-  const alice = await bootstrap(request, 5);
-  const ws = alice.handle;
-  expect((await request.post("/v1/chat/workspaces", { headers: auth(alice.token), data: {} })).status()).toBe(201);
-  const a = await (await browser.newContext()).newPage();
-  await a.goto("/chat/");
-  await a.locator("#token").fill(alice.token);
-  await a.locator("#tokenSignin").click();
+  const { a, ws } = await aliceSignsIn(browser, request);
   await expect(a.locator("#token")).toBeHidden();
   // Opening a room's address shows the sidebar before the unread counts arrive, and the room after them.
   let release!: () => void;

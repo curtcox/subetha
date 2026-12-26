@@ -52,10 +52,12 @@ export interface LedgerStore {
   addSpends(key: string, day: string, period: string, dayDelta: number, periodDelta: number): void;
 }
 
+interface CapRefusal { ok: false; code: "spend_cap_exceeded"; cap: "token_daily" | "token_total" | "account_daily" | "account_monthly" | "account_paused"; remaining: number }
+
 export type ReserveResult =
   | { ok: true; available: number; duplicate?: boolean }
   | { ok: false; code: "insufficient_balance"; shortfall: number; available: number }
-  | { ok: false; code: "spend_cap_exceeded"; cap: "token_daily" | "token_total" | "account_daily" | "account_monthly" | "account_paused"; remaining: number };
+  | CapRefusal;
 
 const day = (t: number) => new Date(t).toISOString().slice(0, 10);
 const month = (t: number) => new Date(t).toISOString().slice(0, 7);
@@ -94,30 +96,27 @@ export class Ledger {
     if (delta) this.s.setAvailable(this.available + delta);
   }
 
+  /** The one place a cap is checked: why `amount` more spend on `key` in `period` would pass `limit`, or null. */
+  private overCap(amount: number, cap: CapRefusal["cap"], limit: number | null | undefined, key: string, period: string): CapRefusal | null {
+    if (limit == null) return null;
+    const spent = this.s.getSpend(key, period);
+    return spent + amount > limit ? { ok: false, code: "spend_cap_exceeded", cap, remaining: Math.max(0, limit - spent) } : null;
+  }
+
+  private overTokenCap(amount: number, tokenId: string, caps: Caps): CapRefusal | null {
+    return this.overCap(amount, "token_daily", caps.tokenDaily, `t:${tokenId}`, day(this.now()))
+      ?? this.overCap(amount, "token_total", caps.tokenTotal, `t:${tokenId}`, "total");
+  }
+
   /**
    * Why `amount` can't be spent now, or null. `funded` is money already drawn from tally for this
    * action; a refusal leaves it out of the pool, so the caller must give it back.
    */
   private refusal(amount: number, funded: number, tokenId: string | null, caps: Caps): Exclude<ReserveResult, { ok: true }> | null {
-    const today = day(this.now());
-    if (tokenId) {
-      if (caps.tokenDaily != null) {
-        const spent = this.s.getSpend(`t:${tokenId}`, today);
-        if (spent + amount > caps.tokenDaily) return { ok: false, code: "spend_cap_exceeded", cap: "token_daily", remaining: Math.max(0, caps.tokenDaily - spent) };
-      }
-      if (caps.tokenTotal != null) {
-        const spent = this.s.getSpend(`t:${tokenId}`, "total");
-        if (spent + amount > caps.tokenTotal) return { ok: false, code: "spend_cap_exceeded", cap: "token_total", remaining: Math.max(0, caps.tokenTotal - spent) };
-      }
-    }
-    if (caps.accountDaily != null) {
-      const spent = this.s.getSpend("a", today);
-      if (spent + amount > caps.accountDaily) return { ok: false, code: "spend_cap_exceeded", cap: "account_daily", remaining: Math.max(0, caps.accountDaily - spent) };
-    }
-    if (caps.accountMonthly != null) {
-      const spent = this.s.getSpend("a", month(this.now()));
-      if (spent + amount > caps.accountMonthly) return { ok: false, code: "spend_cap_exceeded", cap: "account_monthly", remaining: Math.max(0, caps.accountMonthly - spent) };
-    }
+    const capped = (tokenId ? this.overTokenCap(amount, tokenId, caps) : null)
+      ?? this.overCap(amount, "account_daily", caps.accountDaily, "a", day(this.now()))
+      ?? this.overCap(amount, "account_monthly", caps.accountMonthly, "a", month(this.now()));
+    if (capped) return capped;
     const avail = this.available + funded;
     return amount > avail ? { ok: false, code: "insufficient_balance", shortfall: amount - avail, available: avail } : null;
   }
@@ -149,28 +148,9 @@ export class Ledger {
     if (cur.amount >= amount) return { ok: true, available: this.available, duplicate: true };
     const delta = amount - cur.amount;
     const { tokenId = cur.tokenId, caps = {}, meta } = opts;
-    const today = day(this.now());
-    if (tokenId) {
-      if (caps.tokenDaily != null) {
-        const spent = this.s.getSpend(`t:${tokenId}`, today);
-        if (spent + delta > caps.tokenDaily) return { ok: false, code: "spend_cap_exceeded", cap: "token_daily", remaining: Math.max(0, caps.tokenDaily - spent) };
-      }
-      if (caps.tokenTotal != null) {
-        const spent = this.s.getSpend(`t:${tokenId}`, "total");
-        if (spent + delta > caps.tokenTotal) return { ok: false, code: "spend_cap_exceeded", cap: "token_total", remaining: Math.max(0, caps.tokenTotal - spent) };
-      }
-    }
-    if (caps.accountDaily != null) {
-      const spent = this.s.getSpend("a", today);
-      if (spent + delta > caps.accountDaily) return { ok: false, code: "spend_cap_exceeded", cap: "account_daily", remaining: Math.max(0, caps.accountDaily - spent) };
-    }
-    if (caps.accountMonthly != null) {
-      const spent = this.s.getSpend("a", month(this.now()));
-      if (spent + delta > caps.accountMonthly) return { ok: false, code: "spend_cap_exceeded", cap: "account_monthly", remaining: Math.max(0, caps.accountMonthly - spent) };
-    }
-    const avail = this.available;
-    if (delta > avail) return { ok: false, code: "insufficient_balance", shortfall: delta - avail, available: avail };
-    this.s.setAvailable(avail - delta);
+    const no = this.refusal(delta, 0, tokenId, caps);
+    if (no) return no;
+    this.moveAvailable(-delta);
     this.s.setReserved(this.reserved + delta);
     this.s.putReservation({ ref, amount, tokenId, time: cur.time });
     this.addSpend(tokenId, delta);
@@ -231,16 +211,9 @@ export class Ledger {
    */
   trackTokenSpend(tokenId: string, amount: number, caps: Caps): ReserveResult {
     assertAmount(amount);
-    const today = day(this.now());
-    if (caps.tokenDaily != null) {
-      const spent = this.s.getSpend(`t:${tokenId}`, today);
-      if (spent + amount > caps.tokenDaily) return { ok: false, code: "spend_cap_exceeded", cap: "token_daily", remaining: Math.max(0, caps.tokenDaily - spent) };
-    }
-    if (caps.tokenTotal != null) {
-      const spent = this.s.getSpend(`t:${tokenId}`, "total");
-      if (spent + amount > caps.tokenTotal) return { ok: false, code: "spend_cap_exceeded", cap: "token_total", remaining: Math.max(0, caps.tokenTotal - spent) };
-    }
-    this.s.addSpends(`t:${tokenId}`, today, "total", amount, amount);
+    const no = this.overTokenCap(amount, tokenId, caps);
+    if (no) return no;
+    this.s.addSpends(`t:${tokenId}`, day(this.now()), "total", amount, amount);
     return { ok: true, available: this.available };
   }
 

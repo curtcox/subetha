@@ -4,17 +4,13 @@ import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { hmacSha256Hex } from "../src/crypto.ts";
 import { signStandardWebhook } from "../src/vendor/devicebasedauth/standard-webhooks.js";
-import { auth, BASE, bootstrap, publish } from "./helpers.ts";
+import { auth, BASE, bootstrap, publish, poll } from "./helpers.ts";
 
 async function source(token: string, body: Record<string, unknown>) {
   const r = await SELF.fetch(`${BASE}/v1/ingest-sources`, { method: "POST", headers: auth(token), body: JSON.stringify(body) });
   return { status: r.status, body: (await r.json()) as Record<string, string> };
 }
 
-async function recent(token: string, topic: string) {
-  const r = await SELF.fetch(`${BASE}/${topic}/json?poll=1&since=all`, { headers: auth(token) });
-  return (await r.text()).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as { title?: string; message?: string; tags?: string[] });
-}
 
 describe("ingest", () => {
   it("verifies a Standard Webhooks delivery and republishes a thin event once", async () => {
@@ -31,7 +27,7 @@ describe("ingest", () => {
     const { id: messageId } = (await first.clone().json()) as { id: string | null };
     const again = await SELF.fetch(src.body.url!, { method: "POST", headers, body });
     expect(again.status).toBeLessThan(300);
-    const events = (await recent(a.token, "@ingesta/events")).filter((m) => m.tags?.includes("ingest"));
+    const events = (await poll(a.token, "@ingesta/events")).messages.filter((m) => m.tags?.includes("ingest"));
     expect(events).toHaveLength(1);
     expect(events[0]!.title).toBe("standard.invoice.paid");
     expect(events[0]!.tags).toEqual(["ingest", "standard", "invoice.paid"]);
@@ -73,7 +69,7 @@ describe("ingest", () => {
     const rotated = (await (await SELF.fetch(`${BASE}/v1/ingest-sources/${src.body.id}/secret`, { method: "POST", headers: auth(a.token), body: "{}" })).json()) as { secret: string };
     expect((await send(src.body.secret!, "issues", { action: "opened", repository: { id: 712345678 } }, "d3")).status).toBe(202);
     expect((await send(rotated.secret, "issues", { action: "closed", repository: { id: 712345678 } }, "d4")).status).toBe(202);
-    const titles = (await recent(a.token, "@ingestc/gh")).filter((m) => m.tags?.includes("github")).map((m) => m.title);
+    const titles = (await poll(a.token, "@ingestc/gh")).messages.filter((m) => m.tags?.includes("github")).map((m) => m.title);
     expect(titles).toEqual(["github.push", "github.issues.opened", "github.issues.closed"]);
   });
 
@@ -120,7 +116,7 @@ describe("ingest", () => {
     expect((await SELF.fetch(src.body.url!, { method: "POST", headers: { "x-ingest-secret": "0".repeat(64) }, body: batch })).status).toBe(401);
     expect((await SELF.fetch(src.body.url!, { method: "POST", headers, body: JSON.stringify([{ type: "x" }]) })).status).toBe(400);
     expect((await SELF.fetch(src.body.url!, { method: "POST", headers, body: JSON.stringify(Array.from({ length: 101 }, (_, i) => graph(`b${i}`, "updated"))) })).status).toBe(400);
-    const events = (await recent(a.token, "@ingestf/graph")).filter((m) => m.tags?.includes("azure"));
+    const events = (await poll(a.token, "@ingestf/graph")).messages.filter((m) => m.tags?.includes("azure"));
     expect(events.map((m) => m.title)).toEqual(["azure.Microsoft.Graph.MessageCreated", "azure.Microsoft.Graph.MessageUpdated"]);
     expect(JSON.parse(events[0]!.message!)).toMatchObject({ provider: "azure", id: "e1", delivery: "e1", change_type: "created", resource: "Users/u1/Messages/m1", subscription_id: "sub-1", tenant_id: "t1" });
     expect(events[0]!.message).not.toContain("secret-client-state");

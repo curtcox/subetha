@@ -16,7 +16,7 @@ import { topicStub, workspaceStub } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest, type MeterSku } from "../keys.ts";
 import { inProcess } from "../mcp-inprocess.ts";
-import type { Call } from "../mcp-tools.ts";
+import type { Call } from "../mcp-call.ts";
 import type { Caller } from "../types.ts";
 import { dropCommandGrant, grantFetch } from "./command-grants.ts";
 import { callMcp, callWebhook } from "./command-handlers.ts";

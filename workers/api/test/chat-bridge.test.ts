@@ -10,16 +10,12 @@ import { ChatBridge, connectCodeHash, createChatBridgeState, durableObjectBridge
 import { base64urlEncode, generateDeviceKey } from "@subetha/sdk/protocol";
 import { dbaConnector, linkDba } from "./dba.ts";
 import { balance, BASE, bootstrap, call, type Json } from "./helpers.ts";
-import { rawTool, tool } from "./chat.ts";
+import { CHATGPT, codeOf, inviteDot, rawTool, roster, tool } from "./chat.ts";
 
 const E = env as unknown as { DB: D1Database; TOPIC: DurableObjectNamespace; WORKSPACE: DurableObjectNamespace };
 const relayFetch = SELF.fetch.bind(SELF) as typeof fetch;
 
 const chatFor = (token: string) => new ChatClient(new SubEtha({ baseUrl: BASE, fetch: relayFetch, token }));
-const codeOf = (url: string) => new URL(url).pathname.split("/").pop()!;
-const CHATGPT = "https://chatgpt.com/connector_platform_oauth_redirect";
-const roster = async (token: string, ws: string) => ((await call(token, "GET", `/v1/chat/${ws}/members`)).body.members as Json[]).map((m) => m.handle).sort();
-
 /**
  * Curt (`ws`, the owner and sponsor) has an encrypted #team; Dot joined through a browser invite
  * and is in #team; Curt connected ChatGPT through devicebasedauth.org and Dot approved linking it.
@@ -28,10 +24,7 @@ const roster = async (token: string, ws: string) => ((await call(token, "GET", `
 async function scene(ws: string) {
   const curt = await bootstrap(ws, 20);
   expect((await call(curt.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);
-  const inv = await call(curt.token, "POST", `/v1/chat/${ws}/invites`, { kind: "agent", max_uses: 1, credit_usd: 1 });
-  const joined = await call(null, "POST", new URL(inv.body.url).pathname, { handle: `${ws}-dot`, name: "Dot" });
-  expect(joined.status).toBe(201);
-  const dot = { token: joined.body.token as string, account_id: joined.body.account.id as string, handle: joined.body.member.handle as string };
+  const dot = await inviteDot(ws, curt);
   const curtChat = chatFor(curt.token);
   await curtChat.createChannel(ws, { name: "team", encrypted: true });
   await curtChat.addToChannel(ws, "team", dot.handle);

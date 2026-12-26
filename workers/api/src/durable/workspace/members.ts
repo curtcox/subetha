@@ -141,6 +141,19 @@ export async function previewInvite(wdo: WorkspaceDO, code: string): Promise<Rpc
  * whether the join would succeed (the invite, the handle, opt-ins), changing nothing: the invite
  * link checks this before it creates an account for someone new.
  */
+/** What someone new asks to be called, once there's room for them; `needHandle` is the refusal when they name no handle. */
+function newcomer(wdo: WorkspaceDO, o: { handle?: unknown; name?: unknown; agent?: unknown }, needHandle: string): Pick<ChatMember, "handle" | "name" | "agent"> {
+  if (wdo.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM members").one().n >= MAX_MEMBERS) throw rpcError("conflict", `this workspace has reached ${MAX_MEMBERS} members`);
+  if (!o.handle) throw rpcError("bad_request", needHandle);
+  const handle = checkMemberHandle(o.handle);
+  if (wdo.sql.exec("SELECT 1 FROM members WHERE handle = ?", handle).toArray().length) throw rpcError("conflict", `@${handle} is taken in this workspace; pass another handle`);
+  return {
+    handle,
+    name: o.name === undefined || o.name === null ? null : text("name", o.name),
+    agent: o.agent === undefined || o.agent === null ? null : text("agent", o.agent),
+  };
+}
+
 /**
  * Joins with an invite. `asAgent`: an AI client connected through devicebasedauth.org accepting
  * it as a member of its own (`account` is its key, `<owner>:<credential>`): it takes the
@@ -154,12 +167,7 @@ export async function join(wdo: WorkspaceDO, account: string, o: { code: string;
     const inv = openInvite(wdo, code, await sha256Hex(code));
     if (o.asAgent && memberAccount(account) === account) throw rpcError("bad_request", "not an AI client's member key");
     if (wdo.member(account)) throw rpcError("conflict", o.asAgent ? "this AI client is already a member of this workspace" : "already a member of this workspace");
-    if (wdo.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM members").one().n >= MAX_MEMBERS) throw rpcError("conflict", `this workspace has reached ${MAX_MEMBERS} members`);
-    if (!o.handle) throw rpcError("bad_request", o.asAgent ? "pick a handle of your own: {\"handle\": \"…\"}" : "pick a member handle (your account has none): {\"handle\": \"…\"}");
-    const handle = checkMemberHandle(o.handle);
-    if (wdo.sql.exec("SELECT 1 FROM members WHERE handle = ?", handle).toArray().length) throw rpcError("conflict", `@${handle} is taken in this workspace; pass another handle`);
-    const name = o.name === undefined || o.name === null ? null : text("name", o.name);
-    const agent = o.agent === undefined || o.agent === null ? null : text("agent", o.agent);
+    const { handle, name, agent } = newcomer(wdo, o, o.asAgent ? "pick a handle of your own: {\"handle\": \"…\"}" : "pick a member handle (your account has none): {\"handle\": \"…\"}");
     // Joining a workspace whose policy has opt-ins means accepting them (spec/chat.md §6).
     const accepted = requireAccepted(policy.optIns(wdo, null), null, o.accept);
     const rec: ChatMember = { account, handle, name, role: inv.role, kind: o.asAgent ? "agent" : inv.kind, agent, joined_at: Date.now() };
@@ -200,12 +208,7 @@ export async function joinAsAgent(wdo: WorkspaceDO, owner: string, key: string, 
     if (me.role === "guest" || me.role === "bot") throw rpcError("forbidden", "guests and bots can't bring an AI client in");
     await policy.opLayer(wdo);
     if (wdo.member(key)) throw rpcError("conflict", "this AI client is already a member of this workspace");
-    if (wdo.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM members").one().n >= MAX_MEMBERS) throw rpcError("conflict", `this workspace has reached ${MAX_MEMBERS} members`);
-    if (!o.handle) throw rpcError("bad_request", `pick a handle of your own, not @${me.handle}'s: {"handle": "…"}`);
-    const handle = checkMemberHandle(o.handle);
-    if (wdo.sql.exec("SELECT 1 FROM members WHERE handle = ?", handle).toArray().length) throw rpcError("conflict", `@${handle} is taken in this workspace; pass another handle`);
-    const name = o.name === undefined || o.name === null ? null : text("name", o.name);
-    const agent = o.agent === undefined || o.agent === null ? null : text("agent", o.agent);
+    const { handle, name, agent } = newcomer(wdo, o, `pick a handle of your own, not @${me.handle}'s: {"handle": "…"}`);
     const accepted = requireAccepted(policy.optIns(wdo, null), null, o.accept);
     const rec: ChatMember = { account: key, handle, name, role: "member", kind: "agent", agent, joined_at: Date.now() };
     wdo.storage.transactionSync(() => {

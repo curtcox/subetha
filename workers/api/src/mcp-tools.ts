@@ -1,5 +1,6 @@
 // The hosted MCP server's own tools (topics, publishing, account): their definitions and how each calls the HTTP API.
 import { CONTENT_TYPES, isTopic } from "@subetha/sdk/protocol";
+import { type Args, type Call, httpError } from "./mcp-call.ts";
 import { ALERT_TOOLS, isAlertTool, runAlertTool } from "./mcp-alert-tools.ts";
 import { CHAT_TOOLS, isChatTool, runChatTool, waitOn } from "./mcp-chat.ts";
 import { DOCS_SEARCH_TOOL } from "./mcp-docs.ts";
@@ -136,14 +137,17 @@ export function toolCatalog() {
  */
 export const DRY_RUN_META = "org.devicebasedauth/dry_run";
 
-export type Args = Record<string, unknown>;
-export type Call = (path: string, init?: RequestInit) => Promise<Response>;
-
-function httpError(status: number, text: string): Error & { status: number; body?: Record<string, unknown>; code?: string } {
-  let parsed: Record<string, unknown> | undefined;
-  try { parsed = text ? JSON.parse(text) as Record<string, unknown> : undefined; } catch { /* plain text */ }
-  return Object.assign(new Error(text), { status, ...(parsed ? { body: parsed, code: typeof parsed.error === "string" ? parsed.error : undefined } : {}) });
+/** The publish policy a tool's arguments ask for, as an envelope's `route` (left out when empty). */
+function routeOf(a: Args, maxCostMicros: number | undefined): { route?: Record<string, unknown> } {
+  const route: Record<string, unknown> = {};
+  if (a.route_mode) route.mode = a.route_mode;
+  if (maxCostMicros !== undefined) route.max_cost_usd_micros = maxCostMicros;
+  if (Array.isArray(a.deny)) route.deny = a.deny;
+  if (Array.isArray(a.allow)) route.allow = a.allow;
+  if (a.deadline_s !== undefined) route.deadline_s = Number(a.deadline_s);
+  return Object.keys(route).length ? { route } : {};
 }
+const maxCostOf = (a: Args) => (a.max_cost_usd !== undefined ? Math.floor(Number(a.max_cost_usd) * 1e6) : undefined);
 
 async function asJson(r: Response): Promise<unknown> {
   const text = await r.text();
@@ -181,20 +185,13 @@ export async function runTool(name: string, a: Args, call: Call, dryRun = false,
     case "publish": {
       const env: Record<string, unknown> = { topic, message: String(a.message ?? "") };
       for (const k of ["title", "priority", "tags", "click", "icon", "actions", "content_type", "expires", "hops"]) if (a[k] !== undefined) env[k] = a[k];
-      const route: Record<string, unknown> = {};
-      if (a.route_mode) route.mode = a.route_mode;
-      let maxCostMicros = a.max_cost_usd !== undefined ? Math.floor(Number(a.max_cost_usd) * 1e6) : undefined;
+      let maxCostMicros = maxCostOf(a);
       if (opts.confirmedMaxCostMicros !== undefined) {
         maxCostMicros = maxCostMicros !== undefined ? Math.min(maxCostMicros, opts.confirmedMaxCostMicros) : opts.confirmedMaxCostMicros;
       }
-      if (maxCostMicros !== undefined) route.max_cost_usd_micros = maxCostMicros;
-      if (Array.isArray(a.deny)) route.deny = a.deny;
-      if (Array.isArray(a.allow)) route.allow = a.allow;
-      if (a.deadline_s !== undefined) route.deadline_s = Number(a.deadline_s);
-      if (Object.keys(route).length) env.route = route;
       return asJson(await call("/", {
         method: "POST",
-        body: JSON.stringify(env),
+        body: JSON.stringify({ ...env, ...routeOf(a, maxCostMicros) }),
         headers: {
           "content-type": "application/json",
           ...(dryRun ? { "x-dry-run": "1" } : {}),
@@ -204,15 +201,7 @@ export async function runTool(name: string, a: Args, call: Call, dryRun = false,
       }));
     }
     case "estimate_cost": {
-      const env: Record<string, unknown> = { topic, message: String(a.message ?? "test") };
-      if (a.priority) env.priority = a.priority;
-      const route: Record<string, unknown> = {};
-      if (a.route_mode) route.mode = a.route_mode;
-      if (a.max_cost_usd !== undefined) route.max_cost_usd_micros = Math.floor(Number(a.max_cost_usd) * 1e6);
-      if (Array.isArray(a.deny)) route.deny = a.deny;
-      if (Array.isArray(a.allow)) route.allow = a.allow;
-      if (a.deadline_s !== undefined) route.deadline_s = Number(a.deadline_s);
-      if (Object.keys(route).length) env.route = route;
+      const env = { topic, message: String(a.message ?? "test"), ...(a.priority ? { priority: a.priority } : {}), ...routeOf(a, maxCostOf(a)) };
       return asJson(await call("/", { method: "POST", body: JSON.stringify(env), headers: { "content-type": "application/json", "x-dry-run": "1" } }));
     }
     case "poll": {

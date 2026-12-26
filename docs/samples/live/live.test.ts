@@ -28,11 +28,6 @@ const run = async (name: string): Promise<any> => {
 describe.skipIf(!baseUrl || !token)(`docs samples against ${baseUrl ?? "(SUBETHA_URL unset)"}`, () => {
   it.each(Object.keys(CHECKS))("%s.ts", async (name) => CHECKS[name]!(await run(name), expect));
 
-  it("poll.ts", async () => {
-    const msgs = (await run("poll")) as { message: string }[];
-    expect(msgs.map((m) => m.message)).toContain("disk 91% full");
-  });
-
   it("mcp.ts", async () => {
     const r = await run("mcp");
     expect(r.tools).toContain("wait_for_message");

@@ -162,6 +162,16 @@ export class SubEthaError extends Error {
 
 export const topicPath = (topics: string | string[]) => (Array.isArray(topics) ? topics : [topics]).map((t) => t.split("/").map(encodeURIComponent).join("/")).join(",");
 
+/** A response's text as JSON; other text becomes the `message`, and none is {}. */
+export const answerBody = (text: string) => { try { return text ? JSON.parse(text) : {}; } catch { return { message: text }; } };
+
+/** What the relay answered, or the SubEthaError it refused with. */
+export async function answered<T>(r: Response): Promise<T> {
+  const data = answerBody(await r.text());
+  if (!r.ok) throw new SubEthaError(r.status, data);
+  return data as T;
+}
+
 /** The client's credentials and HTTP plumbing; SubEtha (client.ts) builds on it. */
 export class SubEthaBase {
   readonly baseUrl: string;
@@ -233,18 +243,12 @@ export class SubEthaBase {
       headers: await this.headers(body !== undefined ? { "content-type": "application/json", ...headers } : headers),
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
-    const text = await r.text();
-    const data = text ? (() => { try { return JSON.parse(text); } catch { return { message: text }; } })() : {};
-    if (!r.ok) throw new SubEthaError(r.status, data);
-    return data as T;
+    return answered<T>(r);
   }
 
   /** Like request(), but sends raw bytes (an upload) instead of JSON. */
   async requestBytes<T = unknown>(method: string, path: string, bytes: Uint8Array, headers: Record<string, string> = {}): Promise<T> {
     const r = await this.f(`${this.baseUrl}${path}`, { method, headers: await this.headers({ "content-type": "application/octet-stream", ...headers }), body: bytes as BodyInit });
-    const text = await r.text();
-    const data = text ? (() => { try { return JSON.parse(text); } catch { return { message: text }; } })() : {};
-    if (!r.ok) throw new SubEthaError(r.status, data);
-    return data as T;
+    return answered<T>(r);
   }
 }

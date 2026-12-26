@@ -5,7 +5,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { auth, bootstrap } from "./helpers.ts";
-import { chatAs } from "./people.ts";
+import { chatAs, workspaceWithBob } from "./people.ts";
 
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 
@@ -120,12 +120,7 @@ test("the app's screens pass axe (WCAG 2.1 AA)", async ({ browser, request }) =>
 });
 
 test("messages can be read and acted on from the keyboard, and new ones are announced", async ({ browser, request }) => {
-  const alice = await bootstrap(request, 5);
-  const bob = await bootstrap(request, 5);
-  const ws = alice.handle;
-  expect((await request.post("/v1/chat/workspaces", { headers: auth(alice.token), data: {} })).status()).toBe(201);
-  const invite = (await (await request.post(`/v1/chat/${ws}/invites`, { headers: auth(alice.token), data: {} })).json()) as { code: string };
-  expect((await request.post(`/v1/chat/${ws}/join`, { headers: auth(bob.token), data: { code: invite.code, handle: "bob" } })).status()).toBe(201);
+  const { alice, bob, ws } = await workspaceWithBob(request, "bob");
   for (const text of ["first", "second", "third"]) await request.post(`/v1/chat/${ws}/channels/general/messages`, { headers: auth(bob.token), data: { message: text } });
 
   const a = await chatAs(browser, alice, { reducedMotion: "reduce" });

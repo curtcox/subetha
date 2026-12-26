@@ -4,7 +4,7 @@ import { processJob } from "../src/delivery/consumer.ts";
 import { topicStub } from "../src/durable/topic.ts";
 import { deliveryState } from "../src/durable/topic/model.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
-import { auth, balance, BASE, bootstrap, json, publish, stubOutbound } from "./helpers.ts";
+import { auth, balance, BASE, bootstrap, json, publish, stubOutbound, poll } from "./helpers.ts";
 import { reserve } from "./reserve.ts";
 
 const E = env as unknown as Env;
@@ -16,10 +16,6 @@ const stubProviders = (status: number) => stubOutbound(() => new Response("provi
 const putPolicy = (token: string, topic: string, policy: Record<string, unknown>) =>
   SELF.fetch(`${BASE}/v1/topics/${topic}`, { method: "PUT", headers: auth(token), body: JSON.stringify({ policy }) });
 
-async function pollAll(token: string, topic: string): Promise<Record<string, unknown>[]> {
-  const text = await (await SELF.fetch(`${BASE}/${topic}/json?poll=1`, { headers: auth(token) })).text();
-  return text.trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
-}
 
 /** A topic with one webhook subscription, a dead-letter topic, and a published message. */
 async function setup(handle: string, policy: Record<string, unknown> = {}) {
@@ -38,7 +34,7 @@ async function setup(handle: string, policy: Record<string, unknown> = {}) {
     topic, owner: a.account_id, message: { topic, id: msg.id, message: "order 42" },
     sub: { id: sub.id, transport: "webhook", endpoint: ep.id }, reservation: { ref: await reserve(E, a.account_id, 5000), micros: 5000 }, attempt: 0, ...extra,
   });
-  const deadLetters = async () => (await pollAll(a.token, dlq)).filter((m) => (m.tags as string[] | undefined)?.includes("dead-letter"));
+  const deadLetters = async () => (await poll(a.token, dlq)).messages.filter((m) => m.tags?.includes("dead-letter"));
   const trace = async () => json<{ events: { result: string; topic?: string; error?: string }[] }>(await SELF.fetch(`${BASE}/v1/traces/${msg.id}?topic=${topic}`, { headers: auth(a.token) }));
   return { a, topic, dlq, ep, sub, msg, job, deadLetters, trace };
 }
@@ -221,7 +217,7 @@ describe("dead-lettering exhausted escalations", () => {
       sub: { id: steps[i]!.sub, transport: "webhook", endpoint: steps[i]!.ep, after_s: steps[i]!.after },
       reservation: { ref: await reserve(E, a.account_id, 5000), micros: 5000 }, attempt: 0,
     }, E);
-    const deadLetters = async () => (await pollAll(a.token, dlq)).filter((m) => (m.tags as string[] | undefined)?.includes("dead-letter"));
+    const deadLetters = async () => (await poll(a.token, dlq)).messages.filter((m) => m.tags?.includes("dead-letter"));
     return { a, topic, msg, run, deadLetters };
   }
 

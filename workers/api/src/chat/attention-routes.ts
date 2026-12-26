@@ -7,9 +7,20 @@ import { topicStub } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { wsParam, body, roomTopic, roomName, messageId, type ChatRouteKit } from "./route-helpers.ts";
 import type { C, Vars } from "../http.ts";
+import type { Principal } from "../types.ts";
 
 export function registerAttentionRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
   const { meter, ws, member } = kit;
+  /** The room a request names: `channel` (a name) or `dm` (an id), or null. */
+  const namedRoom = (b: Record<string, unknown>): string | null =>
+    typeof b.channel === "string" ? `c_${b.channel.replace(/^#/, "")}` : typeof b.dm === "string" ? `d_${b.dm.replace(/^~/, "")}` : null;
+  /** A message the caller can read, and what a reminder or saved message about it says by default: how it starts. */
+  const quoted = async (c: C, p: Principal, room: string, id: string): Promise<{ id: string; text: string }> => {
+    const m = unwrap(await topicStub(c.env, `@${wsParam(c)}/${room}`).chatMessage(callerOf(p), id.toUpperCase()));
+    const plain = [...(m.enc !== undefined ? "" : m.content_type === "text/plain" ? (m.message ?? "") : toPlainText(parse(m.message ?? "")))];
+    const where = room.startsWith("c_") ? `#${room.slice(2)}` : "a direct message";
+    return { id: m.id, text: !plain.length ? `A message in ${where}` : plain.length > 200 ? `${plain.slice(0, 199).join("")}…` : plain.join("") };
+  };
   // ---------- attention: unreads, levels, follows, reminders, scheduled (spec/chat.md §8) ----------
   app.get("/v1/chat/:ws/me/unreads", async (c) => {
     const { p, id } = await member(c);
@@ -61,23 +72,15 @@ export function registerAttentionRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
 
   app.post("/v1/chat/:ws/me/reminders", async (c) => {
     const { p, id } = await member(c);
-    const workspace = wsParam(c);
     const b = await body(c);
-    let room: string | null = null;
-    if (typeof b.channel === "string") room = `c_${b.channel.replace(/^#/, "")}`;
-    else if (typeof b.dm === "string") room = `d_${b.dm.replace(/^~/, "")}`;
+    const room = namedRoom(b);
     let text = b.text;
     let messageIdOf: string | null = null;
     if (b.message_id !== undefined) {
       if (!room || typeof b.message_id !== "string" || !ULID_RE.test(b.message_id)) throw new ApiError("bad_request", "message_id needs channel or dm");
-      // The message must be one the member can read; its text is the default reminder.
-      const m = unwrap(await topicStub(c.env, `@${workspace}/${room}`).chatMessage(callerOf(p), b.message_id.toUpperCase()));
+      const m = await quoted(c, p, room, b.message_id);
       messageIdOf = m.id;
-      if (text === undefined) {
-        const plain = m.enc !== undefined ? "" : m.content_type === "text/plain" ? (m.message ?? "") : toPlainText(parse(m.message ?? ""));
-        const where = room.startsWith("c_") ? `#${room.slice(2)}` : "a direct message";
-        text = plain ? `${[...plain].length > 200 ? [...plain].slice(0, 199).join("") + "…" : plain}` : `A message in ${where}`;
-      }
+      if (text === undefined) text = m.text;
     }
     const target = b.to_channel === true ? "channel" : b.target;
     await meter(c, id, p, "scheduled_publish");
@@ -113,21 +116,13 @@ export function registerAttentionRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
 
   app.post("/v1/chat/:ws/me/later", async (c) => {
     const { p, id } = await member(c);
-    const workspace = wsParam(c);
     const b = await body(c);
-    let room: string | null = null;
-    if (typeof b.channel === "string") room = `c_${b.channel.replace(/^#/, "")}`;
-    else if (typeof b.dm === "string") room = `d_${b.dm.replace(/^~/, "")}`;
+    const room = namedRoom(b);
     if (!room || typeof b.message_id !== "string" || !ULID_RE.test(b.message_id)) {
       throw new ApiError("bad_request", "channel or dm and a valid message_id are required");
     }
-    const m = unwrap(await topicStub(c.env, `@${workspace}/${room}`).chatMessage(callerOf(p), b.message_id.toUpperCase()));
-    let text: string | null | undefined = typeof b.text === "string" ? b.text : undefined;
-    if (text === undefined) {
-      const plain = m.enc !== undefined ? "" : m.content_type === "text/plain" ? (m.message ?? "") : toPlainText(parse(m.message ?? ""));
-      const where = room.startsWith("c_") ? `#${room.slice(2)}` : "a direct message";
-      text = plain ? ([...plain].length > 200 ? [...plain].slice(0, 199).join("") + "…" : plain) : `A message in ${where}`;
-    }
+    const m = await quoted(c, p, room, b.message_id);
+    const text = typeof b.text === "string" ? b.text : m.text;
     await meter(c, id, p, "chat_change");
     return c.json(unwrap(await ws(c).saveLater(id, { room, message_id: m.id, text })), 201);
   });

@@ -2,9 +2,8 @@
 // belong to, wait for mentions and run commands; each registered command is also a tool of its
 // own; channels and threads are resources. Every tool calls the chat REST API in-process as the
 // caller (mcp-inprocess.ts), so membership, scopes, mechanisms and prices apply as for any client.
-import type { Call } from "./mcp-tools.ts";
+import { type Args, type Call, httpError } from "./mcp-call.ts";
 
-type Args = Record<string, unknown>;
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 // Posting notifies people, and through their routes, phones and email.
 const POST = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
@@ -210,11 +209,7 @@ const handleRe = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/;
 async function json(call: Call, path: string, init: RequestInit = {}): Promise<Record<string, any>> {
   const r = await call(path, init.body ? { ...init, headers: { "content-type": "application/json", ...(init.headers as Record<string, string> | undefined) } } : init);
   const text = await r.text();
-  if (!r.ok) {
-    let parsed: Record<string, unknown> | undefined;
-    try { parsed = text ? JSON.parse(text) as Record<string, unknown> : undefined; } catch { /* plain text */ }
-    throw Object.assign(new Error(text), { status: r.status, ...(parsed ? { body: parsed, code: typeof parsed.error === "string" ? parsed.error : undefined } : {}) });
-  }
+  if (!r.ok) throw httpError(r.status, text);
   return text ? JSON.parse(text) : {};
 }
 const send = (call: Call, method: string, path: string, body?: unknown) => json(call, path, { method, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
@@ -244,12 +239,7 @@ const roomOfKey = (key: string) => key.startsWith("c_") ? { channel: key.slice(2
  * internal pipe promise in workerd.
  */
 export async function waitOn(r: Response, timeoutMs: number, accept: (m: Record<string, any>) => boolean): Promise<Record<string, any> | null> {
-  if (!r.ok) {
-    const text = await r.text();
-    let parsed: Record<string, unknown> | undefined;
-    try { parsed = text ? JSON.parse(text) as Record<string, unknown> : undefined; } catch { /* plain text */ }
-    throw Object.assign(new Error(text), { status: r.status, ...(parsed ? { body: parsed, code: typeof parsed.error === "string" ? parsed.error : undefined } : {}) });
-  }
+  if (!r.ok) throw httpError(r.status, await r.text());
   const reader = r.body!.getReader();
   const decoder = new TextDecoder();
   let timer: ReturnType<typeof setTimeout> | null = null;

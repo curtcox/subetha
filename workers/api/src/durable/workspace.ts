@@ -302,13 +302,7 @@ export class WorkspaceDO extends DurableObject<Env> {
   async policyAudit(actor: string, o: { limit?: number; before?: number | null; channel?: string | null }): Promise<RpcResult<{ entries: ChatPolicyAuditEntry[]; has_more: boolean }>> { return policy.policyAudit(this, actor, o); }
   async mechanisms(actor: string, ids: string[], channel?: string | null): Promise<RpcResult<Record<string, { applies: boolean; reason?: string }>>> { return policy.mechanisms(this, actor, ids, channel); }
 
-  async searchScope(actor: string, o: { in: string[]; from: string[]; with?: string[]; mentions?: string[]; toMe?: boolean; kinds?: ("channel" | "dm")[]; lenient?: boolean }): Promise<RpcResult<{
-    owner: string; rooms: { room: string; kind: "channel" | "dm"; channel?: string }[]; from: string[]; off: string[]; unknown: string[];
-    /** mentions: as handles and keywords. */
-    mentions: string[];
-    /** to:me: the member's handle, and the rooms where @here/@channel/@everyone count (the ones they're in). */
-    to?: { handle: string; rooms: string[] };
-  }>> { return policy.searchScope(this, actor, o); }
+  async searchScope(actor: string, o: policy.SearchScopeQuery): Promise<RpcResult<policy.SearchScope>> { return policy.searchScope(this, actor, o); }
 
   async semanticRooms(): Promise<RpcResult<string[]>> { return policy.semanticRooms(this); }
 

@@ -96,19 +96,13 @@ export function startServer(connection: Connection, opts: ServerOptions = {}): v
       req = line0.length <= 20_000 ? { text: line0, offset } : null;
     }
     const r = req !== null ? await data.complete(req) : null;
-    if (r) {
-      return r.items.map((i, n) => ({
-        label: i.label, kind: r.kind === "command_arg" ? argItemKind(i.insert) : (KIND[r.kind ?? ""] ?? CompletionItemKind.Text), filterText: i.insert.trim(), sortText: String(n).padStart(4, "0"),
-        textEdit: { range, newText: i.insert }, ...(i.detail ? { detail: i.detail } : {}), ...(i.description ? { documentation: md(i.description) } : {}),
-      }));
-    }
+    const listed = (items: { label: string; insert: string; detail?: string; description?: string }[], kindOf: (insert: string) => CompletionItemKind) => items.map((i, n) => ({
+      label: i.label, kind: kindOf(i.insert), filterText: i.insert.trim(), sortText: String(n).padStart(4, "0"),
+      textEdit: { range, newText: i.insert }, ...(i.detail ? { detail: i.detail } : {}), ...(i.description ? { documentation: md(i.description) } : {}),
+    }));
+    if (r) return listed(r.items, r.kind === "command_arg" ? argItemKind : () => KIND[r.kind ?? ""] ?? CompletionItemKind.Text);
     // Offline: system emoji and built-in command argument presets still complete.
-    if (at.kind === "command_arg") {
-      return completeCommandArgs(at, {}).map((i, n) => ({
-        label: i.label, kind: argItemKind(i.insert), filterText: i.insert.trim(), sortText: String(n).padStart(4, "0"),
-        textEdit: { range, newText: i.insert }, ...(i.detail ? { detail: i.detail } : {}), ...(i.description ? { documentation: md(i.description) } : {}),
-      }));
-    }
+    if (at.kind === "command_arg") return listed(completeCommandArgs(at, {}), argItemKind);
     if (at.kind !== "emoji") return [];
     return searchSystemEmoji(at.query, 50).map((e, n) => ({ label: `${e.emoji} :${e.name}:`, kind: CompletionItemKind.Value, filterText: `:${e.name}:`, sortText: String(n).padStart(4, "0"), textEdit: { range, newText: `:${e.name}:` } }));
   });

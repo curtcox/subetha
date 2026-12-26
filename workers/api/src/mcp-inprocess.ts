@@ -4,7 +4,8 @@ import type { Env, Principal } from "./types.ts";
 import { bindOuterAuthRequest } from "./dba-online.ts";
 import { ALERT_TOOLS } from "./mcp-alert-tools.ts";
 import { CHAT_TOOLS } from "./mcp-chat.ts";
-import { TOOLS, type Call } from "./mcp-tools.ts";
+import type { Call } from "./mcp-call.ts";
+import { TOOLS } from "./mcp-tools.ts";
 import type { App, C } from "./http.ts";
 
 

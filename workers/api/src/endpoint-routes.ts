@@ -15,10 +15,19 @@ import { subscribe as subscribeEndpoint, createDeviceEndpoint, dbaDevicePrincipa
 import { authorizeDbaOnline, authorizeEndpointRouting, parseRawJson, requireEndpointTopicsForInbound, sha256Base64url } from "./dba-online.ts";
 import { idempotent } from "./idempotency.ts";
 import { VERIFY_TTL_MS, NEEDS_CODE, CREATABLE, type EndpointRecord, assertPublicWebhook, validateAddress, requireForwardTarget, requireSubscribableTopic, publicEndpoint, telephonyUnitPrice, sendCode, syncTopicSubscriptions, topicsForEndpoint, removeEndpoint } from "./endpoint-model.ts";
-import type { App, PrincipalFn } from "./http.ts";
+import type { App, C, PrincipalFn } from "./http.ts";
 import { resolveMe, resolveMeList } from "./me-topic.ts";
 
 export function registerEndpointRoutes(app: App, principal: PrincipalFn) {
+  /** The endpoint a change names, one of the caller's own, with the request's body as sent. */
+  const ownEndpoint = async (c: C) => {
+    const p = await principal(c);
+    const device = dbaDevicePrincipal(p);
+    const accountId = device ? device.accountId : requireAdmin(p);
+    const e = await endpointQueries.ownedEndpoint(c.env.DB).bind(c.req.param("id"), accountId).first<EndpointRecord>();
+    if (!e) throw new ApiError("not_found");
+    return { p, device, accountId, e, rawBody: await c.req.text() };
+  };
   // ---------------- endpoints ----------------
   app.get("/v1/endpoints", async (c) => {
     const p = await principal(c);
@@ -189,12 +198,7 @@ export function registerEndpointRoutes(app: App, principal: PrincipalFn) {
   });
 
   app.post("/v1/endpoints/:id/verify", async (c) => {
-    const p = await principal(c);
-    const device = dbaDevicePrincipal(p);
-    const accountId = device ? device.accountId : requireAdmin(p);
-    const e = await endpointQueries.ownedEndpoint(c.env.DB).bind(c.req.param("id"), accountId).first<EndpointRecord>();
-    if (!e) throw new ApiError("not_found");
-    const rawBody = await c.req.text();
+    const { p, device, accountId, e, rawBody } = await ownEndpoint(c);
     const { code } = parseRawJson<{ code?: string }>(rawBody);
     const decisionCost = device ? await authorizeEndpointRouting(c, device, e.id, await sha256Base64url(rawBody)) : 0;
     const costHeaders = decisionCost ? { "x-cost-micros": String(decisionCost) } : undefined;
@@ -213,12 +217,7 @@ export function registerEndpointRoutes(app: App, principal: PrincipalFn) {
 
   // Rename an endpoint, or (SMS) choose the topic that texts from its number publish to.
   app.patch("/v1/endpoints/:id", async (c) => {
-    const p = await principal(c);
-    const device = dbaDevicePrincipal(p);
-    const accountId = device ? device.accountId : requireAdmin(p);
-    const e = await endpointQueries.ownedEndpoint(c.env.DB).bind(c.req.param("id"), accountId).first<EndpointRecord>();
-    if (!e) throw new ApiError("not_found");
-    const rawBody = await c.req.text();
+    const { p, device, accountId, e, rawBody } = await ownEndpoint(c);
     const body = parseRawJson<{ name?: unknown; inbound_topic?: unknown; credential_id?: unknown }>(rawBody);
     body.inbound_topic = await resolveMe(c.env, p, body.inbound_topic);
     const cfg = JSON.parse(e.config || "{}") as Record<string, unknown>;

@@ -176,6 +176,12 @@ describe("losing a device", () => {
   });
 });
 
+/** The phone's session has ended; the laptop's and the account's own token still publish. */
+async function onlyThePhoneIsOut({ a, door, phone, laptop }: Awaited<ReturnType<typeof household>>) {
+  expect(await works(publish(door, "gone", auth(phone.token)))).toBe(401);
+  for (const token of [laptop.token, a.token]) expect(await works(publish(door, "still here", auth(token)))).toBe(200);
+}
+
 describe("a console session ends", () => {
   it("when it signs out, and no other credential does", async () => {
     const { a, door, phone, laptop, cli } = await household("signoutdev");
@@ -193,24 +199,20 @@ describe("a console session ends", () => {
   });
 
   it("when it is revoked by its name from another device", async () => {
-    const { a, door, phone, laptop } = await household("pickdev");
+    const home = await household("pickdev"), { phone, laptop } = home;
     const lost = (await tokens(laptop.token)).find((t) => t.name === "Console sign-in: Safari on iPhone")!;
     expect(lost.id).toBe(phone.id);
     expect(await works(remove(laptop.token, `/v1/tokens/${lost.id}`))).toBe(200);
-    expect(await works(publish(door, "gone", auth(phone.token)))).toBe(401);
-    expect(await works(publish(door, "still here", auth(laptop.token)))).toBe(200);
-    expect(await works(publish(door, "still here", auth(a.token)))).toBe(200);
+    await onlyThePhoneIsOut(home);
   });
 
   it("when the account unlinks the devicebasedauth.org account that opened it, but for the one that asks", async () => {
-    const { a, door, phone, laptop } = await household("unlinkdev");
+    const home = await household("unlinkdev"), { a, door, phone, laptop } = home;
     await addSignin(a.account_id, "user_unlinkdev"); // the last way in can't be unlinked
     const open = await stream(door, withToken(phone.token));
     expect(await works(remove(laptop.token, "/v1/dba/link"))).toBe(200);
     await expect.poll(open.closed).toEqual({ code: 4403, reason: "devicebasedauth.org account unlinked" });
-    expect(await works(publish(door, "gone", auth(phone.token)))).toBe(401);
-    expect(await works(publish(door, "still here", auth(laptop.token)))).toBe(200);
-    expect(await works(publish(door, "still here", auth(a.token)))).toBe(200);
+    await onlyThePhoneIsOut(home);
   });
 });
 

@@ -11,6 +11,25 @@ import { resolveUploads } from "./media.ts";
 import { wsParam, body, requireReader, roomTopic, messageId, ROUTE, type ChatRouteKit } from "./route-helpers.ts";
 import type { C, Vars } from "../http.ts";
 
+/** The fields of a message's text that a request's body sets. */
+const written = (b: Record<string, unknown>) => ({
+  content_type: (b.content_type as Envelope["content_type"]) ?? CHAT_MARKDOWN,
+  ...(b.message !== undefined ? { message: b.message as string } : {}),
+  ...(b.title !== undefined ? { title: b.title as string } : {}),
+});
+const denied = (b: Record<string, unknown>) => (b.deny !== undefined ? { deny: b.deny as string[] } : {});
+/** A new post, or a reply when the body names a thread. */
+const posted = (topic: string, b: Record<string, unknown>): Envelope => {
+  const thread = b.thread === undefined || b.thread === null ? undefined : String(b.thread).toUpperCase();
+  return {
+    topic,
+    ...written(b),
+    ...(b.priority !== undefined ? { priority: b.priority as Envelope["priority"] } : {}),
+    ...(b.tags !== undefined ? { tags: b.tags as string[] } : {}),
+    chat: { ...(thread ? { v: 1, kind: "reply", thread, ...(b.broadcast ? { broadcast: true } : {}) } : { v: 1, kind: "post" }), ...denied(b) },
+  };
+};
+
 export function registerMessageRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
   const { principal, meter, publishEvent } = kit;
   // ---------- messages (channels and DMs) ----------
@@ -55,22 +74,15 @@ export function registerMessageRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
       return prebuilt(c, topic, b.envelope, (h) => (h.kind === "post" || h.kind === "reply" ? null : "envelope.chat.kind must be post or reply here (edits go to PATCH …/messages/{id})"));
     }
     if (b.send_at !== undefined || b.delay_s !== undefined) return await schedule(c, p, workspace, topic, b);
-    const thread = b.thread === undefined || b.thread === null ? undefined : String(b.thread).toUpperCase();
     // Attachments naming the poster's uploads become the stored files (chat/media.ts).
     const up = p.kind === "anonymous" ? { attachments: b.attachments as Envelope["attachments"], ids: [], bytes: 0 } : await resolveUploads(c.env, workspace, requireAccount(p), b.attachments);
     const attachments = b.attachments !== undefined ? up.attachments : undefined;
     // ntfy clients read `attachment`: the first one (spec/schema message.schema.json).
     const first = b.attachment ?? (Array.isArray(attachments) && attachments.length ? attachments[0] : undefined);
     return publishEvent(c, {
-      topic,
-      content_type: (b.content_type as Envelope["content_type"]) ?? CHAT_MARKDOWN,
-      ...(b.message !== undefined ? { message: b.message as string } : {}),
-      ...(b.title !== undefined ? { title: b.title as string } : {}),
+      ...posted(topic, b),
       ...(attachments !== undefined ? { attachments } : {}),
       ...(first !== undefined ? { attachment: first as Envelope["attachment"] } : {}),
-      ...(b.priority !== undefined ? { priority: b.priority as Envelope["priority"] } : {}),
-      ...(b.tags !== undefined ? { tags: b.tags as string[] } : {}),
-      chat: { ...(thread ? { v: 1, kind: "reply", thread, ...(b.broadcast ? { broadcast: true } : {}) } : { v: 1, kind: "post" }), ...(b.deny !== undefined ? { deny: b.deny as string[] } : {}) },
     }, { ids: up.ids, bytes: up.bytes });
   };
   /**
@@ -86,16 +98,7 @@ export function registerMessageRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
     if (linkedMember(p, workspace)) throw new ApiError("forbidden", "scheduled posts aren't available through a linked AI client: post now, or schedule from the member's own session", { code: "linked_schedule" });
     if (b.attachments !== undefined || b.attachment !== undefined) throw new ApiError("bad_request", "scheduled messages are text only (no attachments)");
     if (b.send_at !== undefined && b.delay_s !== undefined) throw new ApiError("bad_request", "pass send_at or delay_s, not both");
-    const thread = b.thread === undefined || b.thread === null ? undefined : String(b.thread).toUpperCase();
-    const envelope: Envelope = {
-      topic,
-      content_type: (b.content_type as Envelope["content_type"]) ?? CHAT_MARKDOWN,
-      ...(b.message !== undefined ? { message: b.message as string } : {}),
-      ...(b.title !== undefined ? { title: b.title as string } : {}),
-      ...(b.priority !== undefined ? { priority: b.priority as Envelope["priority"] } : {}),
-      ...(b.tags !== undefined ? { tags: b.tags as string[] } : {}),
-      chat: { ...(thread ? { v: 1, kind: "reply", thread, ...(b.broadcast ? { broadcast: true } : {}) } : { v: 1, kind: "post" }), ...(b.deny !== undefined ? { deny: b.deny as string[] } : {}) },
-    };
+    const envelope = posted(topic, b);
     const problems = validateEnvelope(envelope);
     if (problems.length) throw new ApiError("invalid_message", problems.join("; "));
     // The dry run checks membership, the room and the event as a real publish would.
@@ -113,11 +116,9 @@ export function registerMessageRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
     }
     return publishEvent(c, {
       topic: roomTopic(c, wsParam(c)),
-      content_type: (b.content_type as Envelope["content_type"]) ?? CHAT_MARKDOWN,
-      ...(b.message !== undefined ? { message: b.message as string } : {}),
-      ...(b.title !== undefined ? { title: b.title as string } : {}),
+      ...written(b),
       ...(b.attachments !== undefined ? { attachments: b.attachments as Envelope["attachments"] } : {}),
-      chat: { v: 1, kind: "edit", target: messageId(c), ...(b.deny !== undefined ? { deny: b.deny as string[] } : {}) },
+      chat: { v: 1, kind: "edit", target: messageId(c), ...denied(b) },
     });
   };
   const target = (kind: "delete" | "pin" | "unpin") => async (c: C) =>

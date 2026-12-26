@@ -12,6 +12,15 @@ function mockFetch(handler: (url: string, init: RequestInit) => Response | Promi
   return { f, calls };
 }
 
+/** A relay that keeps the last envelope published to it, and answers a poll with it. */
+function keepingRelay() {
+  let stored = "";
+  return mockFetch((u, init) => {
+    if (u.endsWith("/")) { stored = init.body as string; return new Response(stored); }
+    return new Response(stored + "\n");
+  }).f;
+}
+
 describe("SubEtha client", () => {
   it("pushMessage reads FCM, APNs and Web Push payloads and fetches trimmed ones", async () => {
     const { f, calls } = mockFetch(() => new Response(JSON.stringify({ id: "01A", topic: "@a/door", message: "the whole message" }) + "\n"));
@@ -90,11 +99,7 @@ describe("SubEtha client", () => {
   it("signs and encrypts when configured, and decrypts on poll", async () => {
     const deviceKey = await deviceKeyFromSeed(hexDecode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
     const key = crypto.getRandomValues(new Uint8Array(32));
-    let stored = "";
-    const { f } = mockFetch((u, init) => {
-      if (u.endsWith("/")) { stored = init.body as string; return new Response(stored); }
-      return new Response(stored + "\n");
-    });
+    const f = keepingRelay();
     const c = new SubEtha({ baseUrl: "https://x.test", fetch: f, deviceKey, topicKeys: { "@a/b": { kid: "k1", key } } });
     const sent = await c.publish("@a/b", "secret", { title: "shh" });
     expect(sent.message).not.toBe("secret");
@@ -107,11 +112,7 @@ describe("SubEtha client", () => {
 
   it("setTopicKey adds and forgets a topic's E2EE key on a live client", async () => {
     const key = crypto.getRandomValues(new Uint8Array(32));
-    let stored = "";
-    const { f } = mockFetch((u, init) => {
-      if (u.endsWith("/")) { stored = init.body as string; return new Response(stored); }
-      return new Response(stored + "\n");
-    });
+    const f = keepingRelay();
     const c = new SubEtha({ baseUrl: "https://x.test", fetch: f, token: "se_t" });
     expect(() => c.setTopicKey("@a/b", { kid: "k1", key: new Uint8Array(16) })).toThrow(/32 bytes/);
     c.setTopicKey("@a/b", { kid: "k1", key });

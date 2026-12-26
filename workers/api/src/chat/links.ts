@@ -27,7 +27,7 @@ import { meterApiRequest } from "../keys.ts";
 import { DEFAULT_OAUTH_DAILY_CAP_MICROS } from "../oauth.ts";
 import type { Env, Principal } from "../types.ts";
 import { revokeLinkBridges } from "./bridges.ts";
-import { LINK_REQUEST_TTL_MS, MAX_OPEN_LINK_REQUESTS, linkState, type LinkRow } from "./link-store.ts";
+import { LINK_REQUEST_TTL_MS, MAX_OPEN_LINK_REQUESTS, linkState, requestView, type LinkRow } from "./link-store.ts";
 import { body, isWorkspace, wsParam } from "./route-helpers.ts";
 import type { C, PrincipalFn, Vars } from "../http.ts";
 
@@ -38,13 +38,7 @@ export const approvalUrl = (env: Env, code: string) => `${env.BASE_URL}/chat-lin
 
 /** A link as either side sees it: never the approval code or internal keys beyond the id. */
 function view(r: LinkRow, extra: Record<string, unknown> = {}) {
-  return {
-    id: r.id, workspace: r.workspace, status: linkState(r),
-    member: r.member_handle, client: { name: r.client_name, client_id: r.client_id, connection: r.credential_id },
-    created_at: Math.floor(r.created_at / 1000), expires_at: Math.floor(r.expires_at / 1000),
-    approved_at: r.approved_at ? Math.floor(r.approved_at / 1000) : null, revoked_at: r.revoked_at ? Math.floor(r.revoked_at / 1000) : null,
-    ...extra,
-  };
+  return { ...requestView(r), status: linkState(r), ...extra };
 }
 
 /** Who pays, in words the approval screen shows. The link changes nothing about it. */

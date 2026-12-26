@@ -2,13 +2,11 @@
 // bot, and run a built-in command. A real bot would subscribe to the command topic (or take a
 // webhook or MCP call) and answer from there; docs/samples/python/deploy_bot_mqtt.py does it
 // over MQTT.
-import { SubEtha } from "@subetha/sdk";
 import { ChatClient, commandOf } from "@subetha/sdk/chat";
-import type { SampleContext } from "./_context.ts";
+import { signIn, type SampleContext } from "./_context.ts";
 
-export async function run({ baseUrl, token, topic, fetch }: SampleContext) {
-  const me = topic.slice(1, topic.indexOf("/")); // your handle, e.g. "acme"
-  const se = new SubEtha({ baseUrl, token, fetch });
+export async function run(ctx: SampleContext) {
+  const { se, me } = signIn(ctx); // me: your handle, e.g. "acme"
   // #region snippet
   const chat = new ChatClient(se);
   await chat.createWorkspace({ name: "Acme" });

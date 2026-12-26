@@ -1,13 +1,12 @@
 // SubEtha Chat policies with the TypeScript SDK: what the relay allows, a channel that forbids
 // @channel, the relay refusing it whatever the client, a member opting in to paid escalation,
 // a message that narrows its own mechanisms, and the audit trail.
-import { SubEtha, SubEthaError } from "@subetha/sdk";
+import { SubEthaError } from "@subetha/sdk";
 import { ChatClient } from "@subetha/sdk/chat";
-import type { SampleContext } from "./_context.ts";
+import { signIn, type SampleContext } from "./_context.ts";
 
-export async function run({ baseUrl, token, topic, fetch }: SampleContext) {
-  const me = topic.slice(1, topic.indexOf("/")); // your handle, e.g. "acme"
-  const se = new SubEtha({ baseUrl, token, fetch });
+export async function run(ctx: SampleContext) {
+  const { se, me } = signIn(ctx); // me: your handle, e.g. "acme"
   // #region snippet
   const chat = new ChatClient(se);
   await chat.createWorkspace({ name: "Acme" });

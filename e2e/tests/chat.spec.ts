@@ -4,7 +4,7 @@
 // the app stops the escalation. Phase 5: policies explained in the app, and opt-in joins.
 import { expect, test, type Page } from "@playwright/test";
 import { auth, bootstrap, callsTo, verifiedPhone } from "./helpers.ts";
-import { chatAs, type } from "./people.ts";
+import { chatAs, type, workspaceWithBob } from "./people.ts";
 
 const message = (page: Page, pane: ".main" | ".thread", text: string) => page.locator(`${pane} .msg`, { hasText: text });
 
@@ -204,12 +204,7 @@ test("upload a video and react with a custom emoji", async ({ browser, request }
 
 test("an unread mention escalates to SMS; reading it in the app stops the escalation", async ({ browser, request }) => {
   test.setTimeout(90_000);
-  const alice = await bootstrap(request, 5);
-  const bob = await bootstrap(request, 5);
-  const ws = alice.handle;
-  expect((await request.post("/v1/chat/workspaces", { headers: auth(alice.token), data: {} })).status()).toBe(201);
-  const invite = (await (await request.post(`/v1/chat/${ws}/invites`, { headers: auth(alice.token), data: {} })).json()) as { code: string };
-  expect((await request.post(`/v1/chat/${ws}/join`, { headers: auth(bob.token), data: { code: invite.code } })).status()).toBe(201);
+  const { alice, bob, ws } = await workspaceWithBob(request);
   expect((await request.post(`/v1/chat/${ws}/channels`, { headers: auth(alice.token), data: { name: "random" } })).status()).toBe(201);
   expect((await request.post(`/v1/chat/${ws}/channels/random/members`, { headers: auth(bob.token), data: {} })).status()).toBe(201);
   const phone = await verifiedPhone(request, bob.token, "sms");
@@ -262,12 +257,7 @@ test("an unread mention escalates to SMS; reading it in the app stops the escala
 });
 
 test("a channel admin forbids @channel and turns on an opt-in; members see why and accept to join", async ({ browser, request }) => {
-  const alice = await bootstrap(request, 5);
-  const bob = await bootstrap(request, 5);
-  const ws = alice.handle;
-  expect((await request.post("/v1/chat/workspaces", { headers: auth(alice.token), data: {} })).status()).toBe(201);
-  const invite = (await (await request.post(`/v1/chat/${ws}/invites`, { headers: auth(alice.token), data: {} })).json()) as { code: string };
-  expect((await request.post(`/v1/chat/${ws}/join`, { headers: auth(bob.token), data: { code: invite.code } })).status()).toBe(201);
+  const { alice, bob, ws } = await workspaceWithBob(request);
   for (const name of ["ops", "after-dark"]) expect((await request.post(`/v1/chat/${ws}/channels`, { headers: auth(alice.token), data: { name } })).status()).toBe(201);
   expect((await request.post(`/v1/chat/${ws}/channels/ops/members`, { headers: auth(bob.token), data: {} })).status()).toBe(201);
 

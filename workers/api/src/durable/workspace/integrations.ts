@@ -151,8 +151,18 @@ function webhookView(wdo: WorkspaceDO, w: WebhookRow): ChatWebhook {
 }
 
 /** Who may manage a channel's webhooks: admins, the channel's creator, and the webhook's creator. */
-function canEditHook(wdo: WorkspaceDO, me: ChatMember, r: RoomRow, w: WebhookRow | null): boolean {
+function canEditHook(me: ChatMember, r: RoomRow, w: WebhookRow | null): boolean {
   return ADMIN.has(me.role) || r.created_by === me.account || (!!w && w.created_by === me.account);
+}
+
+/** A webhook the actor may manage, and its channel. */
+function managedHook(wdo: WorkspaceDO, actor: string, id: string, verb: "change" | "remove"): { w: WebhookRow; r: RoomRow } {
+  const me = wdo.requireMember(actor);
+  const w = webhookRow(wdo, id);
+  const r = w ? wdo.room(w.room) : null;
+  if (!w || !r || !wdo.canSee(me, r)) throw rpcError("not_found", "no such webhook");
+  if (!canEditHook(me, r, w)) throw rpcError("forbidden", `only its creator, the channel's creator or an admin can ${verb} a webhook`);
+  return { w, r };
 }
 
 function hookBot(wdo: WorkspaceDO, actor: string, o: Record<string, unknown>, prev: string | null): string {
@@ -171,7 +181,7 @@ export async function createWebhook(wdo: WorkspaceDO, actor: string, o: Record<s
     const me = wdo.requireMember(actor);
     if (typeof o.channel !== "string") throw rpcError("bad_request", "channel is required (webhooks belong to channels)");
     const r = wdo.visibleChannel(me, o.channel.replace(/^#/, ""));
-    if (!canEditHook(wdo, me, r, null)) throw rpcError("forbidden", "only the channel's creator or an admin adds webhooks to it");
+    if (!canEditHook(me, r, null)) throw rpcError("forbidden", "only the channel's creator or an admin adds webhooks to it");
     if (r.encrypted) throw rpcError("encryption_required", "webhooks are off in end-to-end encrypted channels: the relay can't read or write their messages");
     if (r.archived) throw rpcError("topic_paused", "this channel is archived");
     if (wdo.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM webhooks").one().n >= MAX_WEBHOOKS) throw rpcError("conflict", `a workspace has at most ${MAX_WEBHOOKS} webhooks`);
@@ -210,11 +220,7 @@ export async function listWebhooks(wdo: WorkspaceDO, actor: string, channel?: st
 /** Changes a webhook: name, bot, enabled; for outgoing ones url, format, kinds, triggers; rotate its secret or token. */
 export async function updateWebhook(wdo: WorkspaceDO, actor: string, id: string, o: Record<string, unknown>): Promise<RpcResult<ChatWebhook & { token?: string; secret?: string }>> {
   return asResult(async () => {
-    const me = wdo.requireMember(actor);
-    const w = webhookRow(wdo, id);
-    const r = w ? wdo.room(w.room) : null;
-    if (!w || !r || !wdo.canSee(me, r)) throw rpcError("not_found", "no such webhook");
-    if (!canEditHook(wdo, me, r, w)) throw rpcError("forbidden", "only its creator, the channel's creator or an admin can change a webhook");
+    const { w, r } = managedHook(wdo, actor, id, "change");
     const bot = hookBot(wdo, actor, o, w.bot);
     if (o.disabled !== undefined && typeof o.disabled !== "boolean") throw rpcError("bad_request", "disabled must be a boolean");
     const disabled = o.disabled === undefined ? w.disabled : o.disabled ? 1 : 0;
@@ -239,11 +245,7 @@ export async function updateWebhook(wdo: WorkspaceDO, actor: string, id: string,
 
 export async function deleteWebhook(wdo: WorkspaceDO, actor: string, id: string): Promise<RpcResult<{ deleted: true }>> {
   return asResult(async () => {
-    const me = wdo.requireMember(actor);
-    const w = webhookRow(wdo, id);
-    const r = w ? wdo.room(w.room) : null;
-    if (!w || !r || !wdo.canSee(me, r)) throw rpcError("not_found", "no such webhook");
-    if (!canEditHook(wdo, me, r, w)) throw rpcError("forbidden", "only its creator, the channel's creator or an admin can remove a webhook");
+    managedHook(wdo, actor, id, "remove");
     wdo.sql.exec("DELETE FROM webhooks WHERE id = ?", id);
     wdo.sql.exec("DELETE FROM hook_queue WHERE hook = ?", id);
     return { deleted: true as const };

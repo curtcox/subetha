@@ -1,12 +1,10 @@
 // SubEtha Chat search and export with the TypeScript SDK: search a workspace with Slack-style
 // modifiers, then export a channel's whole history (archive included) a page at a time.
-import { SubEtha } from "@subetha/sdk";
 import { ChatClient } from "@subetha/sdk/chat";
-import type { SampleContext } from "./_context.ts";
+import { signIn, type SampleContext } from "./_context.ts";
 
-export async function run({ baseUrl, token, topic, fetch }: SampleContext) {
-  const me = topic.slice(1, topic.indexOf("/")); // your handle, e.g. "acme"
-  const se = new SubEtha({ baseUrl, token, ...(fetch ? { fetch } : {}) });
+export async function run(ctx: SampleContext) {
+  const { se, me } = signIn(ctx); // me: your handle, e.g. "acme"
   const chat = new ChatClient(se);
   await chat.createWorkspace({ name: "Acme" });
   await chat.post(me, { channel: "general" }, "Deploy of **v2** to staging failed, rolling back");

@@ -37,6 +37,21 @@ export async function workspaceWithBot(ws: string, botHandle: string) {
   return { ...w, bot };
 }
 
+/** ChatGPT's OAuth client at devicebasedauth.org. */
+export const CHATGPT = "https://chatgpt.com/connector_platform_oauth_redirect";
+/** The approval code in a link's or a bridge's page address. */
+export const codeOf = (url: string) => new URL(url).pathname.split("/").pop()!;
+export const roster = async (token: string, ws: string) => ((await call(token, "GET", `/v1/chat/${ws}/members`)).body.members as Json[]).map((m) => m.handle).sort();
+
+/** Dot, an agent with an account of its own, joins through a browser invite and keeps the token the link gives. */
+export async function inviteDot(ws: string, owner: Account): Promise<Account> {
+  const inv = await call(owner.token, "POST", `/v1/chat/${ws}/invites`, { kind: "agent", max_uses: 1, credit_usd: 1 });
+  expect(inv.status).toBe(201);
+  const joined = await call(null, "POST", new URL(inv.body.url).pathname, { handle: `${ws}-dot`, name: "Dot" });
+  expect(joined.status).toBe(201);
+  return { token: joined.body.token, account_id: joined.body.account.id, handle: joined.body.member.handle };
+}
+
 /** Calls an MCP tool, and checks its answer against the tool's outputSchema. */
 export async function rawTool(token: string, name: string, args: Json): Promise<{ isError: boolean; text: string; data: Json }> {
   const r = await call(token, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });

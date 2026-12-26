@@ -1,6 +1,6 @@
 // SubEtha client, part of the SubEtha class (client.ts). Receiving: poll, fetch, ack and live subscriptions (WebSocket, streaming HTTP or polling).
 import { decryptEnvelope, Deduper, type Envelope } from "./protocol/index.ts";
-import { type SubscribeOptions, type Subscription, SubEthaError, topicPath } from "./client-base.ts";
+import { type SubscribeOptions, type Subscription, SubEthaError, answerBody, topicPath } from "./client-base.ts";
 import { SubEthaPublisher } from "./client-publish.ts";
 
 /** Receiving: poll, fetch, ack and live subscriptions (WebSocket, streaming HTTP or polling). */
@@ -21,7 +21,7 @@ export class SubEthaReceiver extends SubEthaPublisher {
   async poll(topics: string | string[], o: { since?: string; priority?: number[]; tags?: string[]; tagsAny?: string[]; id?: string } = {}): Promise<Envelope[]> {
     const r = await this.f(`${this.baseUrl}/${topicPath(topics)}/json${this.query({ ...o, since: o.id ? undefined : o.since ?? "all", poll: true })}`, { headers: await this.headers() });
     const text = await r.text();
-    if (!r.ok) throw new SubEthaError(r.status, (() => { try { return JSON.parse(text); } catch { return { message: text }; } })());
+    if (!r.ok) throw new SubEthaError(r.status, answerBody(text));
     const out: Envelope[] = [];
     for (const line of text.split("\n")) if (line.trim()) out.push(await this.receive(JSON.parse(line)));
     return out;

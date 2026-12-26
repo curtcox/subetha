@@ -2,11 +2,9 @@
 // a publisher-supplied `from` is dropped, and mention keywords are reserved handles.
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { deviceKeyFromSeed, hexDecode, signEnvelope, ulid, verifyEnvelope, type Envelope } from "@subetha/sdk/protocol";
-import { auth, BASE, bootstrap } from "./helpers.ts";
+import { deviceKeyFromSeed, hexDecode, signEnvelope, ulid, verifyEnvelope } from "@subetha/sdk/protocol";
+import { auth, BASE, bootstrap, poll } from "./helpers.ts";
 
-const poll = async (token: string, topic: string) =>
-  (await (await SELF.fetch(`${BASE}/${topic}/json?poll=1&since=all`, { headers: auth(token) })).text()).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Envelope);
 
 describe("chat envelope fields on the relay", () => {
   it("keeps chat, attachments and the Markdown content type, and drops a publisher's from", async () => {
@@ -19,7 +17,7 @@ describe("chat envelope fields on the relay", () => {
     };
     const r = await SELF.fetch(`${BASE}/`, { method: "POST", headers: auth(a.token), body: JSON.stringify(env) });
     expect(r.status).toBe(200);
-    const [m] = await poll(a.token, "@chatenv1/c_general");
+    const [m] = (await poll(a.token, "@chatenv1/c_general")).messages;
     expect(m!.from).toBeUndefined();
     expect(m!.chat).toEqual(env.chat);
     expect(m!.attachments).toEqual(env.attachments);
@@ -32,7 +30,7 @@ describe("chat envelope fields on the relay", () => {
     const signed = await signEnvelope({ id: ulid(), time: Math.floor(Date.now() / 1000), topic: "@chatenv2/c_ops", message: "signed" }, key);
     const r = await SELF.fetch(`${BASE}/`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ ...signed, from: { kind: "anonymous" } }) });
     expect(r.status).toBe(200);
-    const [m] = await poll(a.token, "@chatenv2/c_ops");
+    const [m] = (await poll(a.token, "@chatenv2/c_ops")).messages;
     expect(m!.from).toBeUndefined();
     expect(await verifyEnvelope(m!)).toBe(true);
   });
@@ -49,7 +47,7 @@ describe("chat envelope fields on the relay", () => {
     const a = await bootstrap("chatenv4");
     const r = await SELF.fetch(`${BASE}/@chatenv4/c_x`, { method: "POST", headers: auth(a.token, { "X-Content-Type": "text/x-subetha-markdown" }), body: "**hi**" });
     expect(r.status).toBe(200);
-    const [m] = await poll(a.token, "@chatenv4/c_x");
+    const [m] = (await poll(a.token, "@chatenv4/c_x")).messages;
     expect(m!.content_type).toBe("text/x-subetha-markdown");
   });
 

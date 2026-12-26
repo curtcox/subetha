@@ -1,25 +1,20 @@
 // SubEtha Chat commands (spec/chat.md §3.5, CHAT_PLAN.md §3.9, Phase 6): registering commands,
 // running them, handlers answering on the command topic, by response URL, as a webhook (Slack's
 // form fields) or an MCP server, the mechanisms that gate them, and the built-in commands.
-import { env, SELF } from "cloudflare:test";
+import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Envelope } from "@subetha/sdk/protocol";
 import { renewCommandGrants } from "../src/chat/command-grants.ts";
 import type { Env } from "../src/types.ts";
 import { hmacSha256Hex } from "../src/crypto.ts";
 import { decodeJws } from "../src/vendor/devicebasedauth/jose.js";
 import { linkDba } from "./dba.ts";
 import { fakeDba } from "./fake-broker.ts";
-import { auth, BASE, call, type Json, until } from "./helpers.ts";
+import { call, type Json, poll, until } from "./helpers.ts";
 import { clearOperatorPolicy, operator, workspaceWithBot } from "./chat.ts";
 
 const E = env as unknown as Env;
 const realFetch = globalThis.fetch;
 
-const poll = async (token: string, topic: string) => {
-  const r = await SELF.fetch(`${BASE}/${topic}/json?poll=1&since=all`, { headers: auth(token) });
-  return { status: r.status, messages: (await r.text()).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Envelope).filter((m) => m.event === "message") };
-};
 const history = async (token: string, ws: string, room: string) => (await call(token, "GET", `/v1/chat/${ws}/${room}/messages`)).body.messages as Json[];
 
 afterEach(async () => {

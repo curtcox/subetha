@@ -4,10 +4,8 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { Envelope } from "@subetha/sdk/protocol";
-import { auth, BASE, bootstrap, call, type Json } from "./helpers.ts";
+import { auth, BASE, bootstrap, call, type Json, poll } from "./helpers.ts";
 
-const poll = async (token: string, topic: string) =>
-  (await (await SELF.fetch(`${BASE}/${topic}/json?poll=1&since=all`, { headers: auth(token) })).text()).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Envelope);
 
 /** An owner with a workspace and a member who joined it by invite. */
 async function workspace(ws: string, member = `${ws}-bob`) {
@@ -128,7 +126,7 @@ describe("chat messages", () => {
     expect(del.body.chat).toEqual({ v: 1, kind: "delete", target: post.id });
     expect(del.body.message).toBeUndefined();
 
-    const all = await poll(owner.token, "@acme4/c_general");
+    const all = (await poll(owner.token, "@acme4/c_general")).messages;
     expect(JSON.stringify(all)).not.toContain("secret");
     expect(all.map((m) => m.chat!.kind)).toEqual(["reply", "delete"]);
     const tomb = (await call(bob.token, "GET", `/v1/chat/acme4/channels/general/messages/${post.id}`)).body;

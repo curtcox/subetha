@@ -10,7 +10,8 @@ import { TASKS_EXTENSION } from "./mcp-tasks.ts";
 import { OUTPUT_SCHEMAS, structured } from "./mcp-schemas.ts";
 import { topicUri } from "./mcp-topics.ts";
 import { docsSearch, DocsError } from "./mcp-docs.ts";
-import { TOOLS, type Args } from "./mcp-tools.ts";
+import type { Args } from "./mcp-call.ts";
+import { TOOLS } from "./mcp-tools.ts";
 
 /** The registry name /mcp is listed under (server.json at the repository root carries the same). */
 const MCP_SERVER_NAME = "io.github.curtcox/subetha";

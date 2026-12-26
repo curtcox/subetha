@@ -11,6 +11,7 @@
 import { base64urlDecode, base64urlEncode, utf8 } from "@subetha/sdk/protocol";
 import { McpError, MCP_ERRORS, type McpContext } from "@subetha/sdk/mcp";
 import { hmacSha256Hex, sha256Hex, timingSafeEqual } from "./crypto.ts";
+import type { Args, Call } from "./mcp-call.ts";
 import type { Env } from "./types.ts";
 
 export const TASKS_EXTENSION = "io.modelcontextprotocol/tasks";
@@ -21,9 +22,6 @@ export const TASK_WAIT_INLINE_MAX_S = 50;
 const KEEP_MS = 10 * 60_000;
 const POLL_INTERVAL_MS = 5_000;
 export const TASK_TOOLS = new Set(["wait_for_message", "chat_wait_for_mention"]);
-
-type Call = (path: string, init?: RequestInit) => Promise<Response>;
-type Args = Record<string, unknown>;
 
 /** The wait a task id seals. */
 interface TaskRecord { v: 1; tool: string; args: Args; cursor: string | null; created: number; deadline: number; caller: string }

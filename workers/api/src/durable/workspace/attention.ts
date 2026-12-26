@@ -60,8 +60,10 @@ export async function publishToInbox(wdo: WorkspaceDO, m: ChatMember, env: Omit<
   return r.value.message.id ?? null;
 }
 
+interface Notification { reason: Reason; room: string; message_id: string; event_id?: string; thread?: string; by?: string; emoji?: string; text: string }
+
 /** Publishes one notification and records it for unread counts and ack-on-read. */
-async function notify(wdo: WorkspaceDO, m: ChatMember, n: { reason: Reason; room: string; message_id: string; event_id?: string; thread?: string; by?: string; emoji?: string; text: string }, paid: boolean) {
+async function notify(wdo: WorkspaceDO, m: ChatMember, n: Notification, paid: boolean) {
   const r = wdo.room(n.room);
   if (!r) return;
   const ws = wdo.info().workspace;
@@ -76,6 +78,21 @@ async function notify(wdo: WorkspaceDO, m: ChatMember, n: { reason: Reason; room
   }, `n:${n.event_id ?? n.message_id}:${m.account}`, paid);
   if (id) wdo.sql.exec("INSERT OR IGNORE INTO notifications (account, inbox_id, room, message_id, thread, reason, time) VALUES (?, ?, ?, ?, ?, ?, ?)",
     m.account, id, n.room, n.message_id, n.thread ?? null, n.reason, Math.floor(Date.now() / 1000));
+}
+
+/** Tells members about an event, 16 at a time. One that fails is logged and the rest still go. */
+async function notifyAll(wdo: WorkspaceDO, a: ChatActivity, to: { account: string; reason: Reason }[], paid: (account: string) => boolean, about: Pick<Notification, "message_id" | "event_id" | "thread" | "emoji">): Promise<void> {
+  for (let i = 0; i < to.length; i += 16) {
+    await Promise.all(to.slice(i, i + 16).map(async ({ account, reason }) => {
+      const m = wdo.member(account);
+      if (!m) return;
+      try {
+        await notify(wdo, m, { reason, room: a.room, ...about, ...(a.handle ? { by: a.handle } : {}), text: a.text }, paid(account));
+      } catch (e) {
+        console.error("chat notify", a.kind, a.room, account, e);
+      }
+    }));
+  }
 }
 
 /** Acknowledges inbox messages (stopping their escalation). */
@@ -101,19 +118,10 @@ export async function onChatEvent(wdo: WorkspaceDO, a: ChatActivity): Promise<vo
     const access = wdo.access(r);
     if (!access.members[a.targetAuthor]) return;
     if (levelOf(wdo.sql, a.targetAuthor, a.room) !== "follow") return;
-    const m = wdo.member(a.targetAuthor);
-    if (!m) return;
     const snap = access.policy!;
     const layers = layersOf(await policy.opLayer(wdo), snap);
-    const paid = verdict("paid_escalation", layers, snap, a.targetAuthor).ok;
-    try {
-      await notify(wdo, m, {
-        reason: "reaction", room: a.room, message_id: a.target ?? a.id, event_id: a.id,
-        ...(a.thread ? { thread: a.thread } : {}), ...(a.handle ? { by: a.handle } : {}), ...(a.emoji ? { emoji: a.emoji } : {}), text: a.text,
-      }, paid);
-    } catch (e) {
-      console.error("chat react notify", a.room, a.targetAuthor, e);
-    }
+    await notifyAll(wdo, a, [{ account: a.targetAuthor, reason: "reaction" }], (acct) => verdict("paid_escalation", layers, snap, acct).ok,
+      { message_id: a.target ?? a.id, event_id: a.id, thread: a.thread, emoji: a.emoji });
     return;
   }
   if (a.kind === "edit") {
@@ -146,21 +154,7 @@ export async function onChatEvent(wdo: WorkspaceDO, a: ChatActivity): Promise<vo
       if (reason === "channel" && !verdict(broad, layers, snap, account).ok) continue;
       sendTo.push({ account, reason });
     }
-    for (let i = 0; i < sendTo.length; i += 16) {
-      await Promise.all(sendTo.slice(i, i + 16).map(async ({ account, reason }) => {
-        const m = wdo.member(account);
-        if (!m) return;
-        try {
-          const paid = verdict("paid_escalation", layers, snap, account).ok;
-          await notify(wdo, m, {
-            reason, room: a.room, message_id: a.target ?? a.id, event_id: a.id,
-            ...(a.thread ? { thread: a.thread } : {}), ...(a.handle ? { by: a.handle } : {}), text: a.text,
-          }, paid);
-        } catch (e) {
-          console.error("chat edit notify", a.room, account, e);
-        }
-      }));
-    }
+    await notifyAll(wdo, a, sendTo, (acct) => verdict("paid_escalation", layers, snap, acct).ok, { message_id: a.target ?? a.id, event_id: a.id, thread: a.thread });
     return;
   }
   if (a.kind !== "post" && a.kind !== "reply") return;
@@ -187,18 +181,7 @@ export async function onChatEvent(wdo: WorkspaceDO, a: ChatActivity): Promise<vo
   const layers = layersOf(await policy.opLayer(wdo), snap);
   const broad = a.mentions.some((x) => x === "channel" || x === "everyone") ? "mention_channel" : "mention_here";
   const sendTo = list.filter((x) => x.reason !== "channel" || verdict(broad, layers, snap, x.account).ok);
-  for (let i = 0; i < sendTo.length; i += 16) {
-    await Promise.all(sendTo.slice(i, i + 16).map(async ({ account, reason }) => {
-      const m = wdo.member(account);
-      if (!m) return;
-      try {
-        const paid = verdict("paid_escalation", layers, snap, account).ok;
-        await notify(wdo, m, { reason, room: a.room, message_id: a.id, ...(a.kind === "reply" && a.thread ? { thread: a.thread } : {}), ...(a.handle ? { by: a.handle } : {}), text: a.text }, paid);
-      } catch (e) {
-        console.error("chat notify", a.room, account, e);
-      }
-    }));
-  }
+  await notifyAll(wdo, a, sendTo, (acct) => verdict("paid_escalation", layers, snap, acct).ok, { message_id: a.id, thread: a.kind === "reply" ? a.thread : undefined });
 }
 
 /** The member's rooms with unread counts and levels, and their inbox topic (to subscribe to). */

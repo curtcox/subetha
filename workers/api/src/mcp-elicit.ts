@@ -6,7 +6,8 @@ import { hmacSha256Hex, sha256Hex } from "./crypto.ts";
 import type { Env, Principal } from "./types.ts";
 import { CHAT_RESOURCE_TEMPLATES } from "./mcp-chat.ts";
 import { TOPIC_RESOURCE_TEMPLATES } from "./mcp-topics.ts";
-import { type Args, type Call, runTool } from "./mcp-tools.ts";
+import type { Args, Call } from "./mcp-call.ts";
+import { runTool } from "./mcp-tools.ts";
 
 // ---------------------------------------------------------------- elicitation (MCP_PLAN.md phase 4)
 // 2026-07-28 clients that declare elicitation are asked, through MRTR (input_required, then a

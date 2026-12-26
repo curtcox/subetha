@@ -62,11 +62,6 @@ const run = async (name: string) => (await sample(name)).run(await context());
 describe("docs samples (TypeScript)", () => {
   it.each(Object.keys(CHECKS))("%s.ts", async (name) => CHECKS[name]!(await run(name), expect));
 
-  it("poll.ts", async () => {
-    const msgs = (await run("poll")) as { message: string }[];
-    expect(msgs.map((m) => m.message)).toEqual(["disk 91% full"]);
-  });
-
   it("push-handling.ts", async () => {
     const { endpointId, message, sent } = await run("push-handling");
     expect(endpointId).toMatch(/^ep_/);

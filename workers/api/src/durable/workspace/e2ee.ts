@@ -6,20 +6,25 @@ import { MAX_CHAT_DEVICES, appendKeyLog, checkDeviceProof, checkWrappedKeys, pru
 import type { WorkspaceDO } from "../workspace.ts";
 import { type RoomRow, text } from "./model.ts";
 
+/** Puts a device whose key is already proved in the key directory, or renames one that's there. */
+async function registerDevice(wdo: WorkspaceDO, account: string, device: string, name: string, action: "device.add" | "bridge.add"): Promise<ChatDevice> {
+  const known = wdo.sql.exec("SELECT 1 FROM chat_devices WHERE account = ? AND device = ?", account, device).toArray().length > 0;
+  if (!known && wdo.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM chat_devices WHERE account = ?", account).one().n >= MAX_CHAT_DEVICES) {
+    throw rpcError("conflict", `at most ${MAX_CHAT_DEVICES} devices each: remove one first`);
+  }
+  const now = Date.now();
+  wdo.sql.exec("INSERT INTO chat_devices (account, device, name, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(account, device) DO UPDATE SET name = excluded.name", account, device, name, now);
+  if (!known) await appendKeyLog(wdo.sql, { action, actor: account, account, device, detail: name || null, time: now });
+  return wdo.sql.exec<Pick<ChatDevice, keyof ChatDevice>>("SELECT device, name, created_at FROM chat_devices WHERE account = ? AND device = ?", account, device).one();
+}
+
 /** Registers one of the caller's devices for encrypted rooms, with its signature as proof of holding the key. */
 export async function addChatDevice(wdo: WorkspaceDO, actor: string, o: { device?: unknown; proof?: unknown; name?: unknown }): Promise<RpcResult<ChatDevice>> {
   return asResult(async () => {
     wdo.requireMember(actor);
     const device = await checkDeviceProof(wdo.info().workspace, actor, o.device, o.proof);
     const name = o.name === undefined ? "" : text("name", o.name);
-    const known = wdo.sql.exec("SELECT 1 FROM chat_devices WHERE account = ? AND device = ?", actor, device).toArray().length > 0;
-    if (!known && wdo.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM chat_devices WHERE account = ?", actor).one().n >= MAX_CHAT_DEVICES) {
-      throw rpcError("conflict", `at most ${MAX_CHAT_DEVICES} devices each: remove one first`);
-    }
-    const now = Date.now();
-    wdo.sql.exec("INSERT INTO chat_devices (account, device, name, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(account, device) DO UPDATE SET name = excluded.name", actor, device, name, now);
-    if (!known) await appendKeyLog(wdo.sql, { action: "device.add", actor, account: actor, device, detail: name || null, time: now });
-    return wdo.sql.exec<Pick<ChatDevice, keyof ChatDevice>>("SELECT device, name, created_at FROM chat_devices WHERE account = ? AND device = ?", actor, device).one();
+    return registerDevice(wdo, actor, device, name, "device.add");
   });
 }
 
@@ -64,14 +69,7 @@ export async function removeChatDevice(wdo: WorkspaceDO, actor: string, device: 
 export async function addBridgeDevice(wdo: WorkspaceDO, actor: string, device: string, name: string): Promise<RpcResult<ChatDevice>> {
   return asResult(async () => {
     wdo.requireMember(actor);
-    const known = wdo.sql.exec("SELECT 1 FROM chat_devices WHERE account = ? AND device = ?", actor, device).toArray().length > 0;
-    if (!known && wdo.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM chat_devices WHERE account = ?", actor).one().n >= MAX_CHAT_DEVICES) {
-      throw rpcError("conflict", `at most ${MAX_CHAT_DEVICES} devices each: remove one first`);
-    }
-    const now = Date.now();
-    wdo.sql.exec("INSERT INTO chat_devices (account, device, name, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(account, device) DO UPDATE SET name = excluded.name", actor, device, name.slice(0, 80), now);
-    if (!known) await appendKeyLog(wdo.sql, { action: "bridge.add", actor, account: actor, device, detail: name.slice(0, 80) || null, time: now });
-    return wdo.sql.exec<Pick<ChatDevice, keyof ChatDevice>>("SELECT device, name, created_at FROM chat_devices WHERE account = ? AND device = ?", actor, device).one();
+    return registerDevice(wdo, actor, device, name.slice(0, 80), "bridge.add");
   });
 }
 

@@ -426,9 +426,11 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     command_credentials has no renewal (a command stops after 30 days at most), and dba-unlink.ts, account-close.ts and workspace deletion leave its credentials valid at devicebasedauth.org; the account export omits them and guarded_voice_credentials.
     chat/command-grants.ts; the daily renewal loop is one renewDue for all four kinds, and one row's failure no longer stops the rest. Tests: renew, expiry, unlink, workspace deletion, export
 - [ ] Clear the tech debt found on 2026-12-26: copies the clone scan misses, loosely checked console and build JavaScript, old dependencies ^debt-1226 who:claude
-  - [/] Check spend caps in one place in ledger.ts, and scan for clones of 5 dense lines, not 12 ^clones-dense who:claude needs:ts,tests
+  - [x] Check spend caps in one place in ledger.ts, and scan for clones of 5 dense lines, not 12 ^clones-dense who:claude needs:ts,tests done:2026-12-26
+    Spend caps are checked in Ledger.overCap alone. The other 33 copies have one home each, docs-kit/ is ignored as vendored, and the scan runs at --min-lines 5 with an empty baseline. Worker 867, other packages' suites and the 10 chat browser tests that ran pass (chat-commands.spec needs Python packages, so it runs in CI)
   - [ ] Type-check the console strictly ^console-strict who:claude needs:js,tests
   - [ ] Type-check the site's build scripts ^site-build-typed who:claude needs:js,tests
   - [ ] Take the minor and patch updates of our dependencies ^deps-minor who:claude needs:tests
   - [ ] Move to TypeScript 7, hono 5 and preact 11 ^deps-major who:curt needs:decide
     All three are major versions: hono 4 to 5 (the relay's router), preact 10 to 11 (SubEtha Chat), TypeScript 5.9 to 7.1 (every typecheck). None is needed for security (pnpm audit: none found).
+- [ ] Refuse unused imports, locals and parameters in the TypeScript packages ^refuse-unused-imports who:claude needs:ts,tests

@@ -6,12 +6,10 @@ import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { dbaConnector, linkDba } from "./dba.ts";
 import { auth, balance, BASE, bootstrap, call, type Json } from "./helpers.ts";
-import { rawTool, tool } from "./chat.ts";
+import { CHATGPT, codeOf, inviteDot, rawTool, roster, tool } from "./chat.ts";
 
 const E = env as unknown as { DB: D1Database };
 
-const CHATGPT = "https://chatgpt.com/connector_platform_oauth_redirect";
-const codeOf = (url: string) => new URL(url).pathname.split("/").pop()!;
 
 /**
  * The concrete case: Alice (the sponsor) owns @ws with a private #team; Dot joined @ws through a
@@ -22,17 +20,11 @@ async function scene(ws: string) {
   const alice = await bootstrap(ws, 10);
   expect((await call(alice.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);
   expect((await call(alice.token, "POST", `/v1/chat/${ws}/channels`, { name: "team", private: true })).status).toBe(201);
-  const inv = await call(alice.token, "POST", `/v1/chat/${ws}/invites`, { kind: "agent", max_uses: 1, credit_usd: 1 });
-  expect(inv.status).toBe(201);
-  const joined = await call(null, "POST", new URL(inv.body.url).pathname, { handle: `${ws}-dot`, name: "Dot" });
-  expect(joined.status).toBe(201);
-  const dot = { token: joined.body.token as string, account_id: joined.body.account.id as string, handle: joined.body.member.handle as string };
+  const dot = await inviteDot(ws, alice);
   const dbaAccount = await linkDba(alice.account_id);
   const chatgpt = await dbaConnector(dbaAccount, { clientId: CHATGPT, name: "ChatGPT" });
   return { alice, dot, dbaAccount, chatgpt };
 }
-
-const roster = async (token: string, ws: string) => ((await call(token, "GET", `/v1/chat/${ws}/members`)).body.members as Json[]).map((m) => m.handle).sort();
 
 describe("linking an OAuth client to an existing chat member", () => {
   it("acts as the existing member after its explicit approval: same member, no second roster entry, channels unchanged", async () => {

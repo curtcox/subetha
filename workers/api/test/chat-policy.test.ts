@@ -3,10 +3,10 @@
 // operator `forbid` can't be bypassed through REST, MCP, a webhook or a signed (edge) envelope.
 import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { deviceKeyFromSeed, hexDecode, signEnvelope, ulid, type Envelope } from "@subetha/sdk/protocol";
+import { deviceKeyFromSeed, hexDecode, signEnvelope, ulid } from "@subetha/sdk/protocol";
 import type { Env } from "../src/types.ts";
 import { signStandardWebhook } from "../src/vendor/devicebasedauth/standard-webhooks.js";
-import { auth, BASE, bootstrap, call, type Json, until } from "./helpers.ts";
+import { auth, BASE, bootstrap, call, type Json, poll, until } from "./helpers.ts";
 import { clearOperatorPolicy, join, operator, workspace as pair } from "./chat.ts";
 
 const E = env as unknown as Env;
@@ -28,10 +28,6 @@ async function workspace(ws: string) {
 const post = (token: string, ws: string, room: string, message: string, extra: Json = {}) => call(token, "POST", `/v1/chat/${ws}/${room}/messages`, { message, ...extra });
 const history = async (token: string, ws: string, room: string) => (await call(token, "GET", `/v1/chat/${ws}/${room}/messages`)).body.messages as Json[];
 const mech = (view: Json, id: string) => (view.mechanisms as Json[]).find((m) => m.id === id)!;
-const poll = async (token: string, topic: string) => {
-  const r = await SELF.fetch(`${BASE}/${topic}/json?poll=1&since=all`, { headers: auth(token) });
-  return (await r.text()).trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Envelope).filter((m) => m.event === "message" || m.event === undefined);
-};
 
 describe("the operator layer", () => {
   it("publishes the registry with the operator's states and takes changes only with the operator token", async () => {
@@ -248,7 +244,7 @@ describe("consent", () => {
     const ping = await post(bob.token, "pol7", "channels/ops", "@channel deploy at 5");
     expect(ping.status).toBe(200);
     const ownerInbox = "@pol7/m-pol7_inbox";
-    await until(async () => expect((await poll(owner.token, ownerInbox)).some((m) => m.message === "@channel deploy at 5")).toBe(true));
+    await until(async () => expect((await poll(owner.token, ownerInbox)).messages.some((m) => m.message === "@channel deploy at 5")).toBe(true));
     expect((await call(carol.token, "GET", "/v1/chat/pol7/me/unreads")).body.rooms.find((r: Json) => r.channel === "ops")).toMatchObject({ mentions: 0 });
 
     // Accepting turns it on for her; withdrawing turns it off at once.

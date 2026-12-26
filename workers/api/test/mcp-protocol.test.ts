@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { app } from "../src/app.ts";
 import type { Env } from "../src/types.ts";
 import { dbaConnector, linkDba } from "./dba.ts";
-import { auth, BASE, bootstrap, publish } from "./helpers.ts";
+import { auth, BASE, bootstrap, publish, stubTwilio } from "./helpers.ts";
 import registryEntry from "../../../server.json";
 import { clearOperatorPolicy } from "./chat.ts";
 
@@ -249,11 +249,7 @@ describe("MCP 2026-07-28 on /mcp", () => {
     expect(quote.resultType).toBe("input_required");
 
     // Between confirmation quote and retry, an expensive SMS subscription is added to the topic.
-    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input instanceof Request ? input.url : input);
-      if (url.startsWith(BASE)) return SELF.fetch(input, init);
-      return new Response(JSON.stringify({ sid: "SM1", num_segments: "1" }), { status: 201 });
-    });
+    stubTwilio();
     const epRes = await SELF.fetch(`${BASE}/v1/endpoints`, {
       method: "POST",
       headers: auth(a.token, { "content-type": "application/json" }),

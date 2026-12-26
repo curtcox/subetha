@@ -1,6 +1,6 @@
 // SubEtha client, part of the SubEtha class (client.ts). The control plane: account, billing, topic keys, topics, names, tokens, devices, endpoints, subscriptions, push and Slack.
 import { unwrapTopicKey, wrapTopicKey, type DeviceKey, type SealingPublicJwk, type Transport, type WrappedKey } from "./protocol/index.ts";
-import { type PushRegistration, type KeyUnwrapper, type KeyWrapper, enrollmentProof, type TopicName, SubEthaError, topicPath } from "./client-base.ts";
+import { type PushRegistration, type KeyUnwrapper, type KeyWrapper, enrollmentProof, type TopicName, SubEthaError, answerBody, topicPath } from "./client-base.ts";
 import { SubEthaReceiver } from "./client-receive.ts";
 
 export interface ReportSettings {
@@ -101,7 +101,7 @@ export class SubEthaControl extends SubEthaReceiver {
   async receipt(id: string): Promise<string> {
     const r = await this.f(`${this.baseUrl}/v1/payments/${encodeURIComponent(id)}/receipt`, { headers: await this.headers() });
     const text = await r.text();
-    if (!r.ok) throw new SubEthaError(r.status, (() => { try { return JSON.parse(text); } catch { return { message: text }; } })());
+    if (!r.ok) throw new SubEthaError(r.status, answerBody(text));
     return text;
   }
   payments(limit = 50) { return this.request<{ payments: { id: string; kind: "checkout" | "auto_recharge"; amount_micros: number; fee_micros: number; credit_micros: number; refunded_micros: number; disputed: boolean; created_at: number }[] }>("GET", `/v1/payments?limit=${limit}`); }

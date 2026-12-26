@@ -3,7 +3,7 @@
 // principal so every grant, topic-scoping, online DBA gate, and billing rule applies identically.
 import { isTopic } from "@subetha/sdk/protocol";
 import type { DbaAction } from "./dba.ts";
-import type { Args, Call } from "./mcp-tools.ts";
+import type { Args, Call } from "./mcp-call.ts";
 
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const WRITE_IDEMPOTENT = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };

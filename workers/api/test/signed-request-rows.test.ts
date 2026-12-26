@@ -8,17 +8,10 @@ import { deviceKeyFromSeed } from "@subetha/sdk/protocol";
 import { SubEtha } from "@subetha/sdk";
 import { dbaDevice, dbaFetch, enrollDevice, linkDba } from "./dba.ts";
 import { BASE, bootstrap } from "./helpers.ts";
+import { rowsWritten } from "./rows.ts";
 
 const e = env as unknown as Env;
 const within = <T>(name: string, fn: (s: DurableObjectState, o: unknown) => T | Promise<T>) => runInDurableObject(e.ACCOUNT.get(e.ACCOUNT.idFromName(name)) as unknown as DurableObjectStub, (o, s) => fn(s, o));
-/** Rows written while `fn` runs. */
-const written = async (s: DurableObjectState, fn: () => unknown) => {
-  const proto = Object.getPrototypeOf(s.storage.sql) as { exec: (...x: unknown[]) => { rowsWritten: number } };
-  const real = proto.exec, cursors: { rowsWritten: number }[] = [];
-  proto.exec = function (...x) { const c = real.apply(this, x); cursors.push(c); return c; };
-  try { await fn(); } finally { proto.exec = real; }
-  return cursors.reduce((n, c) => n + c.rowsWritten, 0);
-};
 const MIN = 60_000, T = 1_800_000_000_000;
 
 describe("replay guard", () => {
@@ -58,9 +51,9 @@ describe("replay guard", () => {
   it("writes one row per claim", () => within("replay4", async (s) => {
     const g = new ReplayGuard(s.storage);
     g.claim("first", MIN, T);
-    expect(await written(s, () => g.claim("x", MIN, T + 1))).toBe(1);
-    expect(await written(s, () => g.claim("y", MIN, T + 5 * MIN))).toBe(1);
-    expect(await written(s, () => g.claim("y", MIN, T + 5 * MIN))).toBe(0);
+    expect(await rowsWritten(s, () => g.claim("x", MIN, T + 1))).toBe(1);
+    expect(await rowsWritten(s, () => g.claim("y", MIN, T + 5 * MIN))).toBe(1);
+    expect(await rowsWritten(s, () => g.claim("y", MIN, T + 5 * MIN))).toBe(0);
   }));
 });
 
@@ -86,7 +79,7 @@ describe("ledger entries", () => {
     await within(a.account_id, async (s, o) => {
       const d = o as { claimNonce(k: string, t: number): Promise<boolean>; charge(...x: unknown[]): Promise<unknown> };
       // One for the signature, two for the entry, one each for the account's and credential's spend.
-      expect(await written(s, async () => { await d.claimNonce("sig:2", MIN); await d.charge(10, "r:2", "dba:c", {}); })).toBe(5);
+      expect(await rowsWritten(s, async () => { await d.claimNonce("sig:2", MIN); await d.charge(10, "r:2", "dba:c", {}); })).toBe(5);
     });
   });
 });
