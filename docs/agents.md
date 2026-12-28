@@ -125,7 +125,8 @@ A connected client is deliberately limited:
   it, from the member's own session ([linking](chat.md#linking-a-client-to-an-existing-member)).
 - It acts strictly within the **actions and topics its grant names** (`subetha:publish`,
   `subetha:subscribe`, `subetha:topics:setup`, `subetha:routing:read`, `subetha:routing:write`,
-  `subetha:tokens:write`, `subetha:reports:setup`), and `tools/list` offers only the tools those actions allow. Billing,
+  `subetha:tokens:write`, `subetha:reports:setup`, `subetha:workspaces:setup`,
+  `subetha:workspaces:channels:write`), and `tools/list` offers only the tools those actions allow. Billing,
   account settings, DBA links, other topics, and `admin` tokens stay with the account's admin.
 - Each client has its own **daily spend cap**: $1 by default. Change it, or set it to 0 to turn
   AI-client access off, with `PATCH /v1/account {"oauth_daily_cap_micros": 5000000}` or in the
@@ -142,6 +143,18 @@ A connected client is deliberately limited:
 Where Clerk is configured, `/mcp` also accepts Clerk OAuth access tokens (publish, subscribe, and
 topics, under the same per-client daily cap); the metadata advertises only DBA.
 
+### Creating a workspace with a connected client
+
+1. Grant `subetha:workspaces:setup` for the intended workspace handle, such as `@example-team`.
+2. Call `chat_workspace_quote` to check whether the handle is available and see its claim price.
+   Call `chat_create_workspace` with `claim_handle: true` when a new handle is required.
+   Approve the request at devicebasedauth.org and retry with the same fields. One approval covers
+   both steps, and the workspace belongs to the account.
+3. Use `chat_join` to join as the client's own member. To create channels, grant
+   `subetha:workspaces:channels:write` for the workspace and call `chat_create_channel`.
+4. Use `chat_create_invite` for an unfunded member or guest invite. Choose a fresh `request_id`
+   for each invite, and keep it for retries. The owner approves each invite and the link is returned once.
+
 ### When the server asks the person
 
 A 2026-07-28 client that declares the `elicitation` capability is sometimes asked to show the
@@ -152,6 +165,7 @@ again with `inputResponses` and the `requestState`.
 | When | Mode | What the person sees |
 |---|---|---|
 | A `publish` quoted above the account's `mcp_confirm_above_micros` ($0.05 unless set) | form | the price and delivery plan; confirm or cancel |
+| A `chat_create_workspace` that claims a new handle | form | the handle and its price; confirm or cancel |
 | A `create_topic` that would replace an existing topic's policy | form | both policies; confirm or cancel |
 | Out of credit (a 402) | url | the console's Billing tab; the retry runs the call again |
 | The account isn't linked, or AI-client access is turned off | url | the link or settings page |

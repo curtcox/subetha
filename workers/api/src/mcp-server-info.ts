@@ -54,7 +54,7 @@ function toolVisibleTo(scope: DbaAction | null, who?: Principal): boolean {
   if (who.kind === "token") {
     if (scopeAllows(who.scopes, "admin")) return true;
     if (scope === "topics:setup" || scope === "reports:setup") return scopeAllows(who.scopes, "topics");
-    if (scope === "routing:read" || scope === "routing:write" || scope === "tokens:write") return false;
+    if (scope === "routing:read" || scope === "routing:write" || scope === "tokens:write" || scope === "workspaces:setup" || scope === "workspaces:channels:write") return false;
   }
   return true;
 }

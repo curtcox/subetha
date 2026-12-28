@@ -1230,6 +1230,188 @@
       "third_party_content": []
     },
     {
+      "name": "chat_workspace_quote",
+      "title": "Check an additional workspace handle",
+      "description": "Check whether an additional workspace handle is available and see its claim price. The normal read fee applies. Use this before asking the owner to claim a new handle.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "workspace"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:workspaces:setup"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "chat_create_workspace",
+      "title": "Create a chat workspace",
+      "description": "Create a workspace on a held handle. To claim an additional handle and create its workspace together, use claim_handle: true after checking chat_workspace_quote. A connected client needs one owner approval for the exact request; retry with the same fields after approval. The account owns the workspace. Join it as yourself with chat_join.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "workspace"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          },
+          "claim_handle": {
+            "type": "boolean",
+            "default": false
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:workspaces:setup"
+          ]
+        }
+      ],
+      "third_party_content": [
+        "workspace.name",
+        "workspace.description"
+      ]
+    },
+    {
+      "name": "chat_create_invite",
+      "title": "Create an unfunded workspace invite",
+      "description": "Create an unfunded invite for a member or guest. A connected client needs the owner's approval for each invite. Assign a fresh request_id for each invite and reuse it only when retrying that same request. The invite code is returned once.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "workspace",
+          "request_id"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          },
+          "request_id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{16,96}$"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "member",
+              "guest"
+            ]
+          },
+          "max_uses": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "expires_in_s": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 7776000
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:workspaces:setup"
+          ]
+        }
+      ],
+      "third_party_content": []
+    },
+    {
+      "name": "chat_create_channel",
+      "title": "Create a channel in a workspace",
+      "description": "Create a channel as the member you act as. Join the workspace first and use a grant that names it. No additional owner approval is required for this operation.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "workspace",
+          "name"
+        ],
+        "properties": {
+          "workspace": {
+            "type": "string",
+            "description": "Workspace handle, e.g. acme"
+          },
+          "name": {
+            "type": "string",
+            "description": "Channel name without #, e.g. general"
+          },
+          "private": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "topic_line": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "subetha:workspaces:channels:write"
+          ]
+        }
+      ],
+      "third_party_content": [
+        "description",
+        "topic_line"
+      ]
+    },
+    {
       "name": "chat_list_channels",
       "title": "List chat channels",
       "description": "Without a workspace: the chat workspaces you belong to (connected with OAuth, also `joinable`: the ones you can join as yourself with chat_join; workspaces where you act as an existing member through chat_link are marked `linked`). With one: its channels you can see (and whether you joined them) and your direct messages.",

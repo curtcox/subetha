@@ -4049,7 +4049,8 @@ paths:
     get:
       tags: [account]
       operationId: quoteAdditionalHandle
-      summary: Check availability and price for an additional handle (account admin)
+      summary: Check availability and price for an additional handle
+      description: Requires an account administrator or a workspace setup credential scoped to this handle.
       responses:
         "200":
           description: Current quote. The usual read fee applies, with no handle claim.

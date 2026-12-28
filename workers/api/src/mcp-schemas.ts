@@ -71,6 +71,10 @@ export const OUTPUT_SCHEMAS: Record<string, Schema> = {
     forwards: { description: "The plans of your other topics this one forwards to, whose costs are in the price" },
   }, ["dry_run", "price_microdollars"]),
 
+  chat_workspace_quote: obj("Current handle availability and claim price", { handle: S("Handle"), owned: D("The account already holds the handle"), available: D("The account can claim it"), price_usd_micros: { type: "integer" } }, ["handle", "owned", "available", "price_usd_micros"]),
+  chat_create_workspace: relayAnswer("The workspace and its general channel, and in next how to join it"),
+  chat_create_invite: relayAnswer("An unfunded invite and its one-time code"),
+  chat_create_channel: relayAnswer("The new channel"),
   chat_list_channels: obj("Without a workspace: your workspaces. With one: its channels and your DMs", {
     workspaces: arr("Workspaces you belong to (and, connected with OAuth, joinable ones)", obj("A workspace", { workspace: S("Its handle"), handle: D("Your handle there"), linked: D("Whether you act as a linked member"), joinable: D("Whether you can join it") })),
     channels: arr("Channels you can see", obj("A channel", { name: S("Name without #"), member: D("Whether you are in it"), encrypted: D("Whether it is end-to-end encrypted") })),

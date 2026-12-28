@@ -1,12 +1,15 @@
 import { actionPriceMicros } from "@subetha/pricing";
 import { ulid } from "@subetha/sdk/protocol";
 import { accountQueries, accountTier, audit, invalidateAccount, MAX_OTHER_HANDLES, validateHandle } from "./accounts.ts";
-import { actorOf, callerOf, requireAdmin } from "./auth.ts";
+import { actorOf, callerOf, requireAccount, requireAdmin } from "./auth.ts";
+import { requireWorkspaceGrant, WORKSPACE_SETUP } from "./chat/setup-authorization.ts";
+import { dbaDevicePrincipal } from "./notify.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
 import { principal, type App } from "./http.ts";
 import { meterApiRequest } from "./keys.ts";
 import { ledgerRef } from "./ledger-refs.ts";
+import { NAME_HELD_ELSEWHERE, nameHeldElsewhere } from "./names.ts";
 import { PRICES } from "./price-table.ts";
 import { RESERVED_NAMES } from "./reserved-names.ts";
 import type { Env, Principal } from "./types.ts";
@@ -29,8 +32,6 @@ const discard = (env: Env, ref: string) => env.DB.prepare("DELETE FROM handle_cl
 // Bind ?1 to the requested handle and ?2 to the account, at reservation and at settlement.
 const otherHandles = `SELECT COUNT(*) FROM handles AS h WHERE h.account_id = ?2
   AND h.handle IS NOT (SELECT handle FROM accounts WHERE id = ?2)`;
-const globalConflict = `SELECT 1 FROM topic_names WHERE name = ?1
-  AND (owner_account_id IS NOT ?2 OR (buyer IS NOT NULL AND buyer IS NOT ?2))`;
 
 export function additionalHandle(value: unknown): string {
   const handle = validateHandle(typeof value === "string" ? value.replace(/^@/, "") : value);
@@ -51,7 +52,7 @@ async function settle(env: Env, row: Claim): Promise<boolean> {
   const wrote = await env.DB.prepare(`INSERT OR IGNORE INTO handles (handle, account_id, added_at)
     SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM handle_claims WHERE ref = ?4)
       AND EXISTS (SELECT 1 FROM accounts WHERE id = ?2 AND merged_into IS NULL)
-      AND (${otherHandles}) < ?5 AND NOT EXISTS (${globalConflict})`)
+      AND (${otherHandles}) < ?5 AND NOT EXISTS (${NAME_HELD_ELSEWHERE})`)
     .bind(handle, id, started, ref, MAX_OTHER_HANDLES).run();
   const got = wrote.meta.changes > 0 || (await held(env, handle))?.id === id;
   if (got) {
@@ -72,7 +73,7 @@ export async function quoteHandle(env: Env, id: string, handle: string) {
     held(env, handle), pending(env, handle),
     env.DB.prepare(`SELECT (${otherHandles}) + (SELECT COUNT(*) FROM handle_claims WHERE account_id = ?2 AND handle <> ?1) AS total`)
       .bind(handle, id).first<number>("total"),
-    env.DB.prepare(globalConflict).bind(handle, id).first(), accountTier(env, id),
+    nameHeldElsewhere(env.DB).bind(handle, id).first(), accountTier(env, id),
   ]);
   const owned = owner?.id === id;
   const available = !owner && !name && (!lock || lock.account_id === id) && Number(other) < MAX_OTHER_HANDLES;
@@ -89,7 +90,7 @@ export async function claimHandle(env: Env, p: Principal, id: string, handle: st
   if (!offer.available) throw new ApiError("conflict", "handle is unavailable or the account's additional-handle limit is reached");
   await env.DB.prepare(`INSERT OR IGNORE INTO handle_claims (handle, account_id, actor, ref, price_micros, started_at)
     SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE NOT EXISTS (SELECT 1 FROM handles WHERE handle = ?1)
-      AND NOT EXISTS (${globalConflict}) AND (${otherHandles})
+      AND NOT EXISTS (${NAME_HELD_ELSEWHERE}) AND (${otherHandles})
         + (SELECT COUNT(*) FROM handle_claims WHERE account_id = ?2) < ?7`)
     .bind(handle, id, actorOf(p), ledgerRef("handle_claim", handle, ulid()), offer.price_usd_micros, Date.now(), MAX_OTHER_HANDLES).run();
   const row = await pending(env, handle);
@@ -108,13 +109,15 @@ export async function claimHandle(env: Env, p: Principal, id: string, handle: st
 }
 
 export function registerHandleClaimRoutes(app: App) {
-  const route = "/v1/account/handles/:handle";
-  app.get(route, async (c) => {
-    const p = await principal(c), id = requireAdmin(p);
+  app.get("/v1/account/handles/:handle", async (c) => {
+    const p = await principal(c), device = dbaDevicePrincipal(p);
+    const id = device ? requireAccount(p) : requireAdmin(p);
+    const handle = additionalHandle(c.req.param("handle"));
+    if (device) requireWorkspaceGrant(device, WORKSPACE_SETUP, handle, true);
     await meterApiRequest(c.env, id, p, "api");
-    return c.json(await quoteHandle(c.env, id, additionalHandle(c.req.param("handle"))));
+    return c.json(await quoteHandle(c.env, id, handle));
   });
-  app.put(route, async (c) => {
+  app.put("/v1/account/handles/:handle", async (c) => {
     const p = await principal(c);
     return c.json(await claimHandle(c.env, p, requireAdmin(p), additionalHandle(c.req.param("handle"))));
   });

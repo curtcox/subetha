@@ -96,7 +96,8 @@ export const RESOURCE_TEMPLATES = [...CHAT_RESOURCE_TEMPLATES, ...TOPIC_RESOURCE
 
 /**
  * What to ask the person before running `name`, or null: a publish quoted above the threshold
- * (unless confirm: false), or a create_topic that changes an existing policy.
+ * (unless confirm: false), a workspace that claims a new handle, or a create_topic that changes
+ * an existing policy.
  * A quote or read that fails asks nothing: the call itself then says what's wrong.
  */
 export async function confirmation(name: string, args: Args, call: Call, threshold: () => Promise<number>): Promise<{ message: string; title: string; maxCostMicros?: number } | null> {
@@ -115,6 +116,15 @@ export async function confirmation(name: string, args: Args, call: Call, thresho
         return { title: `Publish for ${usd(price)}`, message: `Publishing this to ${String(args.topic)} will cost about ${usd(price)} from your SubEtha balance. Delivery plan: ${short(quote.plan)}`, ...(maxCostMicros !== undefined ? { maxCostMicros } : {}) };
       }
     } catch { /* the publish itself reports it */ }
+  }
+  if (name === "chat_create_workspace" && args.claim_handle === true) {
+    try {
+      const quote = (await runTool("chat_workspace_quote", { workspace: args.workspace }, call)) as { handle?: string; owned?: boolean; available?: boolean; price_usd_micros?: number };
+      const price = Number(quote.price_usd_micros);
+      if (!quote.owned && quote.available && Number.isFinite(price)) {
+        return { title: `Claim @${quote.handle} for ${usd(price)}`, message: `Claim the handle @${quote.handle} for ${usd(price)} from your SubEtha balance, and make a workspace on it? A handle can't be renamed.` };
+      }
+    } catch { /* the call itself reports it */ }
   }
   if (name === "create_topic" && typeof args.topic === "string" && isTopic(args.topic)) {
     const r = await call(`/v1/topics/${args.topic}`).catch(() => null);

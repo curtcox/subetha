@@ -36,6 +36,10 @@ To get another handle on the same account, use an account administrator credenti
 `GET /v1/account/handles/example` for availability and the quoted price, then claim it with
 `PUT /v1/account/handles/example`. The ordinary record-change price applies once, and transferred
 handles count toward the five additional handles. The account's primary handle and `@me/` stay the same.
+Devices and connected clients need a workspace-specific DBA grant. `subetha:workspaces:setup` covers
+one owner approval for claiming a handle and creating its workspace together, and one approval per
+unfunded member or guest invite. `subetha:workspaces:channels:write` allows channel creation when
+the credential can act as a workspace member. A connected client joins as a separate member.
 
 - **Rooms**: public and private channels and DMs in the sidebar; join a public channel from its
   page. Messages arrive live over the topic's WebSocket (JSON stream as a fallback).

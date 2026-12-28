@@ -319,11 +319,13 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       The account owns the workspace and its person is the owner there; the client stays a member of its own and joins with chat_join. Tests: refused without the approval, outside the grant and for another account; a retry after an approval or a lost answer makes nothing twice.
       Curt handed off workspace API work and approved combined workspace creation and invite gates, with scoped channel creation.
       REST supports one body-bound online approval for claim and workspace creation together, one for each unfunded invite, and scoped offline channel creation. Worker tests pass for pending approvals, out-of-scope requests, replay, and billing. Live use requires the matching DBA catalog.
-    - [/] MCP tools to claim a handle and make a workspace, a channel and an invite ^mcp-workspace-setup needs:ts,docs,tests who:claude,codex after:workspace-device-setup
+    - [x] MCP tools to claim a handle and make a workspace, a channel and an invite ^mcp-workspace-setup needs:ts,docs,tests who:claude,codex after:workspace-device-setup done:2026-12-28
       Reuse the REST checks, and offer them only to a grant or token that may use them. Show the name and price before a claim, and confirm where the client can ask. chat_list_channels should then list the new workspace as joinable, and the result say how to join. Update spec/tools.json, output schemas, docs/agents.md, docs/multi-agent-workspaces.md and DBA's copy of the tool catalog.
       Curt approved the connected-client workspace API work, including MCP over the same REST checks.
+      chat_workspace_quote, chat_create_workspace, chat_create_invite and chat_create_channel, over the REST checks. A client that can ask shows the handle and price before a claim; the result says how to join. Started by Codex 2026-12-27, finished by Claude 2026-12-28. 875 API tests pass
     - [ ] Make a second workspace from a connected AI client in production ^more-workspaces-live needs:ops who:curt after:mcp-workspace-setup
       From one account: claim the handle, approve it once, make the workspace and an invite, and check that the first workspace is unchanged.
+      Grant the client subetha:workspaces:setup and subetha:workspaces:channels:write for the new @handle; steps are in docs/agents.md, Creating a workspace with a connected client
 - [/] Chat bridges (stdio, Node, a Worker in the user's account) ^chat-bridges
   Phases 1–3 built and tested locally. Plan: [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md).
   - [ ] Live acceptance with ChatGPT and Claude.ai, a fresh Cloudflare account and each local MCP client (§5) ^bridge-live needs:ops who:curt

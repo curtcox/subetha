@@ -3,18 +3,14 @@
 // own; channels and threads are resources. Every tool calls the chat REST API in-process as the
 // caller (mcp-inprocess.ts), so membership, scopes, mechanisms and prices apply as for any client.
 import { type Args, type Call, httpError } from "./mcp-call.ts";
+import { channel, json, POST, READ, send, SET, workspace, ws } from "./mcp-chat-base.ts";
+import { isWorkspaceTool, runWorkspaceTool, WORKSPACE_TOOLS } from "./mcp-workspace.ts";
 
-const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
-// Posting notifies people, and through their routes, phones and email.
-const POST = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
-const SET = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
-
-const workspace = { type: "string", description: "Workspace handle, e.g. acme" };
-const channel = { type: "string", description: "Channel name without #, e.g. general" };
 const dm = { type: "string", description: "A direct message's id (26 base32 characters), instead of a channel" };
 const messageId = { type: "string", description: "A message id (ULID)" };
 
 export const CHAT_TOOLS = [
+  ...WORKSPACE_TOOLS,
   {
     name: "chat_list_channels",
     title: "List chat channels",
@@ -204,21 +200,6 @@ export const CHAT_TOOLS = [
 ] as const;
 
 const enc = encodeURIComponent;
-const handleRe = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/;
-
-async function json(call: Call, path: string, init: RequestInit = {}): Promise<Record<string, any>> {
-  const r = await call(path, init.body ? { ...init, headers: { "content-type": "application/json", ...(init.headers as Record<string, string> | undefined) } } : init);
-  const text = await r.text();
-  if (!r.ok) throw httpError(r.status, text);
-  return text ? JSON.parse(text) : {};
-}
-const send = (call: Call, method: string, path: string, body?: unknown) => json(call, path, { method, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
-
-function ws(a: Args): string {
-  const w = String(a.workspace ?? "").replace(/^@/, "");
-  if (!handleRe.test(w)) throw new Error("workspace must be a handle, e.g. acme");
-  return w;
-}
 /** `/v1/chat/{ws}/channels/{c}` or `/dms/{id}`: a channel (default #general) or DM. */
 function room(a: Args): string {
   const base = `/v1/chat/${ws(a)}`;
@@ -287,6 +268,7 @@ export async function runChatTool(name: string, a: Args, call: Call): Promise<un
     const line = `/${m[2]} ${typeof text === "string" ? text : argsLine(rest)}`.trim();
     return send(call, "POST", `${room({ workspace: m[1], channel: c, dm: d })}/commands`, { text: line, ...(thread ? { thread } : {}) });
   }
+  if (isWorkspaceTool(name)) return runWorkspaceTool(name, a, call);
   switch (name) {
     case "chat_list_channels": {
       if (a.workspace === undefined || a.workspace === "") return json(call, "/v1/chat/workspaces");

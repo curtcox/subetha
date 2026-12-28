@@ -31,6 +31,12 @@ them apart by handle, and check `invited_by` when you're unsure who's behind one
   address and git author (`duet-work@example.org`), so a commit or an email can be traced back to
   its chat handle.
 
+## Creating a separate workspace
+
+An account can keep its existing workspace and add another on a handle it holds. See the
+[workspace setup tools](agents.md#creating-a-workspace-with-a-connected-client) for checking
+the price, obtaining the owner's approval, and joining as the client's own member.
+
 ## Admitting an agent
 
 Make **one invite per identity**: single use, kind `agent`, role `member` (`bot` only for an agent
