@@ -2,8 +2,12 @@
 import type { Hono } from "hono";
 import { audit, getAccount, heldHandles } from "../accounts.ts";
 import { refuseMoving } from "../account-move-queries.ts";
-import { actorOf, chatMember, isConnector, requireAccount, requireTopics } from "../auth.ts";
+import { actorOf, chatMember, isConnector, requireAccount, requireAdmin, requireTopics } from "../auth.ts";
 import { workspaceStub } from "./durable.ts";
+import { agentVia } from "../agent-traffic.ts";
+import { dbaDevicePrincipal } from "../notify.ts";
+import { additionalHandle, claimHandle, quoteHandle } from "../handle-claims.ts";
+import { approveWorkspaceChange, requireWorkspaceGrant, WORKSPACE_SETUP } from "./setup-authorization.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import type { Env } from "../types.ts";
 import { forgetOperatorPolicy, isState, mechanismDef, operatorPolicy, operatorPolicyQueries, REGISTRY } from "./policy.ts";
@@ -31,15 +35,38 @@ export function registerWorkspaceRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
 
   app.post("/v1/chat/workspaces", async (c) => {
     const p = await principal(c);
-    const id = requireTopics(p);
+    const device = dbaDevicePrincipal(p);
+    const id = device ? requireAccount(p) : requireTopics(p);
     const b = await body(c);
     const acct = await getAccount(c.env, id);
     const workspace = b.workspace === undefined ? acct?.handle : String(b.workspace).replace(/^@/, "");
     if (!workspace) throw new ApiError("conflict", "choose a handle your account holds, or set a primary handle (PATCH /v1/account)");
-    if (!heldHandles(acct).includes(workspace)) throw new ApiError("forbidden", "you can only make a workspace on a handle your account holds");
+    if (b.claim_handle !== undefined && typeof b.claim_handle !== "boolean") throw new ApiError("bad_request", "claim_handle must be a boolean");
+    if (b.claim_handle && !device) {
+      requireAdmin(p);
+      if (agentVia()) throw new ApiError("forbidden", "use an approved device or connected client to claim a workspace handle");
+    }
     await refuseMoving(c.env, `@${workspace}`);
+    const workspaceDo = workspaceStub(c.env, workspace);
+    const ownsHandle = heldHandles(acct).includes(workspace);
+    if (!ownsHandle) {
+      if (!b.claim_handle) throw new ApiError("forbidden", "you can only make a workspace on a handle your account holds");
+      additionalHandle(workspace);
+    }
+    if (device) requireWorkspaceGrant(device, WORKSPACE_SETUP, workspace, true);
+
+    if (ownsHandle && (device || b.claim_handle)) {
+      const existing = await workspaceDo.get(id);
+      if (existing.ok && existing.value.owner === id) {
+        const { member_count: _count, you: _you, ...info } = existing.value;
+        return c.json({ workspace: info, general: unwrap(await workspaceDo.getChannel(id, "general")) });
+      }
+    }
+    if (!ownsHandle && !(await quoteHandle(c.env, id, workspace)).available) throw new ApiError("conflict", "handle is unavailable or the account's additional-handle limit is reached");
+    if (device) await approveWorkspaceChange(c, device, workspace);
+    if (!ownsHandle) await claimHandle(c.env, p, id, workspace);
     await meter(c, id, p, "chat_workspace");
-    const r = unwrap(await workspaceStub(c.env, workspace).create({
+    const r = unwrap(await workspaceDo.create({
       workspace, owner: id, handle: acct?.handle ?? workspace,
       displayName: typeof b.display_name === "string" ? b.display_name : null,
       ...(b.name !== undefined ? { name: b.name as string } : {}), ...(b.description !== undefined ? { description: b.description as string } : {}),

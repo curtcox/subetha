@@ -25,7 +25,7 @@ import * as reminders from "./reminders.ts";
  * isn't claimed goes back when the invite is revoked or expires. Only an admin-scoped credential
  * may fund one (the route passes `payer` only for those).
  */
-export async function createInvite(wdo: WorkspaceDO, actor: string, o: { role?: unknown; kind?: unknown; max_uses?: unknown; expires_in_s?: unknown; credit_usd?: unknown }, payer?: InvitePayer): Promise<RpcResult<ChatInvite & { code: string; url: string }>> {
+export async function createInvite(wdo: WorkspaceDO, actor: string, o: { role?: unknown; kind?: unknown; max_uses?: unknown; expires_in_s?: unknown; credit_usd?: unknown }, payer?: InvitePayer, setupRequest?: string): Promise<RpcResult<ChatInvite & { code: string; url: string }>> {
   return asResult(async () => {
     const me = wdo.requireMember(actor);
     const role = (o.role ?? "member") as ChatRole;
@@ -59,7 +59,15 @@ export async function createInvite(wdo: WorkspaceDO, actor: string, o: { role?: 
         throw rpcError("spend_cap_exceeded", `holding $${(total / 1e6).toFixed(2)} for this invite would pass your ${r.cap.replace("_", " ")} spend cap`, { cap: r.cap, remaining_usd_micros: r.remaining });
       }
     }
-    wdo.sql.exec("INSERT INTO invites (id, hash, role, kind, max_uses, uses, expires, created_by, created_at, fund_micros, settled) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)", row.id, row.hash, role, kind, maxUses, row.expires, actor, row.created_at, row.fund_micros, row.settled);
+    wdo.storage.transactionSync(() => {
+      if (setupRequest) {
+        const key = `setup-invite:${setupRequest}`;
+        const previous = wdo.sql.exec<{ v: string }>("SELECT v FROM kv WHERE k = ?", key).toArray()[0];
+        if (previous) throw rpcError("conflict", "this request already created an invite; the code is shown only once", { invite: previous.v });
+        wdo.sql.exec("INSERT INTO kv (k, v) VALUES (?, ?)", key, row.id);
+      }
+      wdo.sql.exec("INSERT INTO invites (id, hash, role, kind, max_uses, uses, expires, created_by, created_at, fund_micros, settled) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)", row.id, row.hash, role, kind, maxUses, row.expires, actor, row.created_at, row.fund_micros, row.settled);
+    });
     if (credit > 0) await reminders.rearm(wdo); // to give back what's unclaimed when it expires
     return { ...inviteView(wdo, row), code, url: inviteUrl(wdo.env.BASE_URL, wdo.info().workspace, code) };
   });

@@ -22,6 +22,7 @@ const KNOWN_AGENTS: Readonly<Record<string, string>> = Object.freeze({
 /** Routes refused to agent browsers: [method, path pattern]. */
 const SENSITIVE_ROUTES: ReadonlyArray<readonly [string, RegExp]> = Object.freeze([
   ["POST", /^\/v1\/account$/], ["PATCH", /^\/v1\/account$/],
+  ["PUT", /^\/v1\/account\/handles\/[^/]+$/],
   ["POST", /^\/v1\/billing\/checkout$/],
   ["POST", /^\/v1\/tokens$/],
   ["POST", /^\/v1\/devices\/dba$/],

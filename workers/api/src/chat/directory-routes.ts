@@ -2,8 +2,10 @@
 import type { Hono } from "hono";
 import { audit } from "../accounts.ts";
 import { deviceQueries } from "../device-queries.ts";
-import { actorOf, chatMember, isConnector, linkedMember, requireTopics } from "../auth.ts";
+import { actorOf, chatMember, isConnector, linkedMember, requireAccount, requireTopics } from "../auth.ts";
 import { ApiError, unwrap } from "../errors.ts";
+import { dbaDevicePrincipal } from "../notify.ts";
+import { approveWorkspaceChange, requireWorkspaceGrant, WORKSPACE_CHANNELS_WRITE, WORKSPACE_SETUP } from "./setup-authorization.ts";
 import { invitePayer, joinAsAccount } from "./join.ts";
 import { wsParam, body, requireReader, type ChatRouteKit } from "./route-helpers.ts";
 import type { C, Vars } from "../http.ts";
@@ -13,11 +15,25 @@ export function registerDirectoryRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
   // ---------- invites and members ----------
   app.post("/v1/chat/:ws/invites", async (c) => {
     const p = await principal(c);
-    const id = requireTopics(p);
+    const device = dbaDevicePrincipal(p);
+    const id = device ? requireAccount(p) : requireTopics(p);
     const b = await body(c);
+    let setupRequest: string | undefined;
+    if (device) {
+      const workspace = wsParam(c);
+      requireWorkspaceGrant(device, WORKSPACE_SETUP, workspace, true);
+      if (unwrap(await ws(c).get(id)).owner !== id) throw new ApiError("forbidden", "the workspace owner must approve this invite");
+      if (b.credit_usd !== undefined || (b.role !== undefined && b.role !== "member" && b.role !== "guest")) {
+        throw new ApiError("forbidden", "this credential can only make unfunded invites for members or guests");
+      }
+      if (typeof b.request_id !== "string" || !/^[a-zA-Z0-9_-]{16,96}$/.test(b.request_id)) throw new ApiError("bad_request", "request_id must be a unique string of 16–96 letters, digits, underscores or hyphens");
+      setupRequest = `${device.dba.credentialId}:${b.request_id}`;
+      await approveWorkspaceChange(c, device, workspace);
+    }
     // Credit on an invite moves money and is audited, so it writes more than the invite alone.
     await meter(c, id, p, b.credit_usd ? "chat_setup" : "chat_change");
-    const inv = unwrap(await ws(c).createInvite(id, b, invitePayer(p, b)));
+    const inv = unwrap(await ws(c).createInvite(id, b, invitePayer(p, b), setupRequest));
+    if (setupRequest) await audit(c.env, id, actorOf(p), "chat.invite.create", { workspace: wsParam(c), invite: inv.id });
     if (inv.credit_usd_micros) await audit(c.env, id, actorOf(p), "chat.invite.fund", { workspace: wsParam(c), invite: inv.id, credit_usd_micros: inv.credit_usd_micros, max_uses: inv.max_uses });
     return c.json(inv, 201);
   });
@@ -122,9 +138,13 @@ export function registerDirectoryRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
 
   app.post("/v1/chat/:ws/channels", async (c) => {
     const p = await principal(c);
-    const id = requireTopics(p);
+    const device = dbaDevicePrincipal(p), workspace = wsParam(c);
+    if (device) requireWorkspaceGrant(device, WORKSPACE_CHANNELS_WRITE, workspace, false);
+    const id = device ? chatMember(p, requireAccount(p), workspace) : requireTopics(p);
     await meter(c, id, p, "chat_setup");
-    return c.json(unwrap(await ws(c).createChannel(id, await body(c))), 201);
+    const channel = unwrap(await ws(c).createChannel(id, await body(c)));
+    if (device) await audit(c.env, id, actorOf(p), "chat.channel.create", { workspace, channel: channel.name });
+    return c.json(channel, 201);
   });
 
   app.get("/v1/chat/:ws/channels/:c", async (c) => {

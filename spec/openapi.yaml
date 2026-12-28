@@ -4093,14 +4093,17 @@ paths:
       description: |
         Create a workspace on a handle your account holds. The account owns its topics and pays for
         fan-out, storage and reads (D2). Each poster pays for their own publishes. Creates a public `#general`.
+        Use `claim_handle: true` to claim an additional handle and create the workspace in one request.
+        A devicebasedauth.org device or connected client needs `subetha:workspaces:setup` on `@handle`.
+        One owner approval bound to the body covers the claim and creation. The account's person owns the workspace.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, properties: { workspace: { type: string, description: "A handle held by your account. Defaults to its primary handle, when one is set." }, name: { type: string, maxLength: 128 }, description: { type: string, maxLength: 1024 }, display_name: { type: string, description: Your member name. } } }
+            schema: { type: object, properties: { workspace: { type: string, description: "Defaults to the account's primary handle. Specify a new handle when claiming it." }, claim_handle: { type: boolean, default: false }, name: { type: string, maxLength: 128 }, description: { type: string, maxLength: 1024 }, display_name: { type: string, description: Your member name. } } }
       responses:
         "201":
-          description: The workspace and its #general.
+          description: The new workspace and its #general.
           content:
             application/json:
               schema: { type: object, properties: { workspace: { $ref: "#/components/schemas/ChatWorkspace" }, general: { $ref: "#/components/schemas/ChatChannel" } } }
@@ -4167,11 +4170,14 @@ paths:
         now (within your spend caps; `402` if it's too low), and what nobody claimed comes back when
         the invite is revoked, expires or the workspace is deleted. Received credit is spendable but
         doesn't count toward pricing tiers or lift the new-funds hold on SMS and voice.
+        A device or connected client needs `subetha:workspaces:setup` on `@handle`, a unique
+        `request_id`, and owner approval of the exact request. It may invite members and guests
+        without credit. Reusing a request ID does not mint another invite.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, properties: { role: { type: string, enum: [admin, member, guest, bot], default: member }, kind: { type: string, enum: [human, bot, agent], description: "How messages are labelled (`from.kind`); defaults to bot for role bot, else human." }, max_uses: { type: [integer, "null"], minimum: 1, maximum: 10000 }, expires_in_s: { type: integer, minimum: 60, maximum: 7776000, default: 604800 }, credit_usd: { type: number, minimum: 0, maximum: 25, description: "Credit for each person who joins (needs max_uses)." } } }
+            schema: { type: object, properties: { role: { type: string, enum: [admin, member, guest, bot], default: member }, kind: { type: string, enum: [human, bot, agent], description: "How messages are labelled (`from.kind`); defaults to bot for role bot, else human." }, max_uses: { type: [integer, "null"], minimum: 1, maximum: 10000 }, expires_in_s: { type: integer, minimum: 60, maximum: 7776000, default: 604800 }, credit_usd: { type: number, minimum: 0, maximum: 25, description: "Credit for each person who joins (needs max_uses)." }, request_id: { type: string, pattern: "^[a-zA-Z0-9_-]{16,96}$", description: "Unique invite request ID, required for a device or connected client." } } }
       responses:
         "201":
           description: The invite, its code and its link.
@@ -4691,7 +4697,8 @@ paths:
       summary: Create a channel
       description: |
         Creates topic `@ws/c_<name>`. Privacy, and whether it is end-to-end encrypted (spec/chat.md §5;
-        encrypted channels are private), are fixed at creation.
+        encrypted channels are private), are fixed at creation. A device or connected client can
+        create a channel as a member with `subetha:workspaces:channels:write` on `@handle`.
       requestBody:
         required: true
         content:

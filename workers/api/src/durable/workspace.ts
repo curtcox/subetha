@@ -233,7 +233,7 @@ export class WorkspaceDO extends DurableObject<Env> {
   async removeEmoji(actor: string, name: string): Promise<RpcResult<{ file_id: string }>> { return profile.removeEmoji(this, actor, name); }
 
   // ---------- invites and members ----------
-  async createInvite(actor: string, o: { role?: unknown; kind?: unknown; max_uses?: unknown; expires_in_s?: unknown; credit_usd?: unknown }, payer?: InvitePayer): Promise<RpcResult<ChatInvite & { code: string; url: string }>> { return members.createInvite(this, actor, o, payer); }
+  async createInvite(actor: string, o: { role?: unknown; kind?: unknown; max_uses?: unknown; expires_in_s?: unknown; credit_usd?: unknown }, payer?: InvitePayer, setupRequest?: string): Promise<RpcResult<ChatInvite & { code: string; url: string }>> { return members.createInvite(this, actor, o, payer, setupRequest); }
   async listInvites(actor: string): Promise<RpcResult<ChatInvite[]>> { return members.listInvites(this, actor); }
   async revokeInvite(actor: string, id: string): Promise<RpcResult<{ revoked: true; refunded_usd_micros: number }>> { return members.revokeInvite(this, actor, id); }
   async previewInvite(code: string): Promise<RpcResult<InvitePreview>> { return members.previewInvite(this, code); }
