@@ -32,6 +32,11 @@ Open [subetha.us/chat/](https://subetha.us/chat/) and sign in: **Sign in with th
 one with an invite link (below). From the CLI, use `subetha chat create @example` to choose a held
 handle. Leaving it out uses the account's primary handle.
 
+To get another handle on the same account, use an account administrator credential. First check
+`GET /v1/account/handles/example` for availability and the quoted price, then claim it with
+`PUT /v1/account/handles/example`. The ordinary record-change price applies once, and transferred
+handles count toward the five additional handles. The account's primary handle and `@me/` stay the same.
+
 - **Rooms**: public and private channels and DMs in the sidebar; join a public channel from its
   page. Messages arrive live over the topic's WebSocket (JSON stream as a fallback).
 - **Channel members**: the 👥 count in a channel's header opens who's in it, with a list of the

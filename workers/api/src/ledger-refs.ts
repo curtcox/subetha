@@ -66,6 +66,7 @@ const kinds = {
   chat_semantic_query: { sku: "chat_semantic_query" },
   topic_name: {},
   move: { sku: "record_change" },
+  handle_claim: { sku: "record_change" },
 } as const satisfies Record<string, RefKind>;
 
 type RefPart = string | number | null | undefined;

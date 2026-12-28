@@ -1,6 +1,7 @@
 // HTTP routes for the account: who am I, the account record, devicebasedauth.org discovery, the
 // balance, ledger and usage, operator metering and circuits, and the audit log.
 import { ownCredential } from "./own-credential.ts";
+import { registerHandleClaimRoutes } from "./handle-claims.ts";
 import { ledgerQueries } from "./ledger-queries.ts";
 import { dbaLinkQueries } from "./dba-links.ts";
 import { domainProof } from "./domain-proof.ts";
@@ -40,6 +41,7 @@ async function unfreezeIfFunded(env: Env, id: string, available: number): Promis
 }
 
 export function registerAccountRoutes(app: App) {
+  registerHandleClaimRoutes(app);
   // The account's handle, and nothing else, for any caller that acts for the account: API tokens of
   // any scope, signed-in users, enrolled devices, and devicebasedauth.org devices holding any
   // subetha action (a static web app needs the handle to name its topics, "@<handle>/<ns>_<name>").

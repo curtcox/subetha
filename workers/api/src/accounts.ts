@@ -85,6 +85,9 @@ export async function recomputeAccountTopups12mo(
   return { topups12mo: next, tier: nextTier, tierChanged };
 }
 
+/** Limit for handles besides the account's primary, including transferred handles. */
+export const MAX_OTHER_HANDLES = 5;
+
 const RESERVED_HANDLES = new Set(["admin", "api", "subetha", "root", "system", "support", "help", "www", "mail", "docs", "console", "status", "billing", "security", "abuse", "ntfy", "mcp", "v1", "me", "here", "channel", "everyone", "chat", "workspaces", "mechanisms", "operator", "search"]);
 
 export async function getAccount(env: Env, id: string): Promise<AccountRow | null> {

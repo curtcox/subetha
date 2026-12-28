@@ -3,6 +3,7 @@ import { ledgerQueries } from "./ledger-queries.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import { settleMoves } from "./account-moves.ts";
 import { settleNames } from "./names.ts";
+import { settleHandleClaims } from "./handle-claims.ts";
 import { meterDbaRent } from "./dba-rent.ts";
 // Scheduled jobs (PLAN §7, §8, §14): rent metering, freeze/cleanup, reconciliation, Twilio
 // repricing, and the nightly D1 backup.
@@ -104,6 +105,7 @@ export async function runCron(cron: string, env: Env, now: number) {
     await renewTransforms(env, now).catch((e) => console.error("renewTransforms", e));
     // Purchases of global topic names that were interrupted half way.
     await settleNames(env).catch((e) => console.error("settleNames", e));
+    await settleHandleClaims(env, now).catch((e) => console.error("settleHandleClaims", e));
     // Moves between accounts that were interrupted half way.
     await settleMoves(env, now).catch((e) => console.error("settleMoves", e));
     await renewEndpointCredentials(env, now).catch((e) => console.error("renewEndpointCredentials", e));

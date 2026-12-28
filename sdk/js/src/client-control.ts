@@ -22,6 +22,13 @@ export class SubEthaControl extends SubEthaReceiver {
     if (!r.ok) throw new SubEthaError(r.status, {});
     return r.json();
   }
+  handleQuote(handle: string) {
+    return this.request<{ handle: string; owned: boolean; available: boolean; price_usd_micros: number }>("GET", `/v1/account/handles/${encodeURIComponent(handle)}`);
+  }
+  claimHandle(handle: string) {
+    return this.request<{ handle: string; charged_usd_micros: number }>("PUT", `/v1/account/handles/${encodeURIComponent(handle)}`);
+  }
+
   account() { return this.request<{ id: string; handle: string | null; former_handle?: string | null; other_handles?: string[]; email?: string | null; balance_usd_micros: number; reserved_usd_micros?: number; tier: string; topup_url?: string; dba_linked?: boolean; dba_account?: string | null; daily_cap_micros?: number | null; monthly_cap_micros?: number | null; allow_transports?: Transport[] | null; deny_transports?: Transport[] | null; oauth_daily_cap_micros?: number | null; paused?: boolean; telephony_countries?: string[]; telephony_circuit?: string | null }>("GET", "/v1/account"); }
   updateAccount(body: { handle?: string; paused?: boolean; daily_cap_micros?: number | null; monthly_cap_micros?: number | null; oauth_daily_cap_micros?: number | null; daily_cap_usd?: number | null; monthly_cap_usd?: number | null; oauth_daily_cap_usd?: number | null; allow_transports?: Transport[] | null; deny_transports?: Transport[] | null; telephony_countries?: string[] }) {
     const { daily_cap_usd, monthly_cap_usd, oauth_daily_cap_usd, ...rest } = body;

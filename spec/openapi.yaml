@@ -4040,6 +4040,37 @@ paths:
         "200": { description: The registry with the new states. }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+  /v1/account/handles/{handle}:
+    parameters:
+      - name: handle
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [account]
+      operationId: quoteAdditionalHandle
+      summary: Check availability and price for an additional handle (account admin)
+      responses:
+        "200":
+          description: Current quote. The usual read fee applies, with no handle claim.
+          content:
+            application/json:
+              schema: { type: object, required: [handle, owned, available, price_usd_micros], properties: { handle: { type: string }, owned: { type: boolean }, available: { type: boolean }, price_usd_micros: { type: integer } } }
+        "403": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [account]
+      operationId: claimAdditionalHandle
+      summary: Claim an additional handle (account admin)
+      description: The ordinary record change price applies once. Five additional handles may be held, including transferred handles. Claiming again when already held costs nothing. The primary handle and @me resolution stay as they are.
+      responses:
+        "200":
+          description: The account holds this handle.
+          content:
+            application/json:
+              schema: { type: object, required: [handle, charged_usd_micros], properties: { handle: { type: string }, charged_usd_micros: { type: integer } } }
+        "402": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /v1/chat/workspaces:
     get:
       tags: [chat]

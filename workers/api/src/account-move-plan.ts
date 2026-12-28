@@ -6,7 +6,7 @@ import { joinItems, whyNotJoin } from "./account-join.ts";
 import { linkOf } from "./account-move-money.ts";
 import { handleItem, moneyItem, type MoveSpec } from "./account-move-queries.ts";
 import { signinQueries } from "./account-signins.ts";
-import { accountQueries, accountTier, getAccount, heldHandles, meHandle } from "./accounts.ts";
+import { accountQueries, accountTier, getAccount, heldHandles, meHandle, MAX_OTHER_HANDLES } from "./accounts.ts";
 import { chatWorkspaceQueries } from "./chat-directory-queries.ts";
 import { sha256Hex } from "./crypto.ts";
 import { INTL_COUNTRIES, phoneCountry } from "./delivery/destinations.ts";
@@ -25,8 +25,6 @@ import { transformQueries } from "./transform-queries.ts";
 import type { Env, TopicPolicy } from "./types.ts";
 
 const MAX_MOVE_TOPICS = 1000;
-/** Handles an account can hold besides its own. */
-const MAX_OTHER_HANDLES = 5;
 
 /** One thing that depends on a topic that moves. `stops`: it stays behind, or waits for the new owner. */
 export interface MoveItem {
