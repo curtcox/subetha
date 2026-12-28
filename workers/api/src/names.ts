@@ -21,6 +21,11 @@ import type { Env, Principal, TopicMeta } from "./types.ts";
 import { ledgerRef } from "./ledger-refs.ts";
 import type { C, PrincipalFn, Vars } from "./http.ts";
 
+/** Whether a global topic name (?1) is owned or was bought by an account other than ?2, so that a handle can't pass for it. */
+export const NAME_HELD_ELSEWHERE = `SELECT 1 FROM topic_names WHERE name = ?1
+  AND (owner_account_id IS NOT ?2 OR (buyer IS NOT NULL AND buyer IS NOT ?2))`;
+export const nameHeldElsewhere = (db: D1Database) => db.prepare(`${NAME_HELD_ELSEWHERE}`);
+
 /** subetha.us keeps this part of a resale. */
 const RESALE_FEE = 0.25;
 const MIN_ASK_MICROS = 1_000_000;

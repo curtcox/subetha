@@ -7,6 +7,7 @@ const root = "workers/api/src";
 /** @type {Record<string, string>} */
 const owners = {
   handles: "accounts.ts",
+  handle_claims: "handle-claims.ts",
   account_confirmations: "account-confirm.ts",
   account_move_items: "account-move-queries.ts",
   account_moves: "account-move-queries.ts",
