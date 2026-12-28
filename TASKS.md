@@ -12,6 +12,7 @@ Clerk sign-in, Stripe, and live, webhook, Discord, Web Push and MCP delivery. Pr
 
 - @curt Owner can:decide,review,release,secrets,ops,legal
 - @claude Coding agent can:ts,js,rust,python,swift,kotlin,tests,docs
+- @codex Coding agent can:ts,js,tests,docs
 - @dba devicebasedauth.org, in ../device-based-auth
 - @hashbin hashbin.org, in ../hashbin.org
 - @cronly cronly.org, in ../cronly
@@ -302,8 +303,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       A route for an admin credential; PATCH /v1/account goes on setting the account's own handle once. @me/ and the account's own handle don't change. The same name rules as a first handle, and also refuse RESERVED_NAMES and a global name somebody else bought, so a handle can't pass for them. Kept like the first one: no renewal, no renaming, movable to another account.
       A repeated claim of a handle the account already holds answers the same and charges nothing. Offer a dry run that says whether the name is free and what it costs. Audit it. Tests: two accounts racing for one name, the limit with moved handles counted, an account whose own handle moved away, no funds.
       Joining two accounts is refused while the old one holds more than one handle (account-join.ts). Further handles make that common, so let a join take them all, or say in the refusal how to move them. Update ACCOUNT_MOVE_PLAN.md M7, the OpenAPI spec, docs and the SDK.
-    - [ ] Make a workspace on any handle the account holds from the CLI and the chat app too, and document it ^workspace-any-handle needs:ts,docs,tests who:claude
+    - [/] Make a workspace on any handle the account holds from the CLI and the chat app too, and document it ^workspace-any-handle needs:ts,docs,tests who:claude,codex
       Useful now for handles that moved here. The API does it, but spec/openapi.yaml says the workspace must be your account handle, the refusal says the same, subetha chat create takes no handle, and the chat app's form offers only the account's own. An account whose own handle moved away is refused even for another handle it holds. Test one account with two workspaces: separate members, channels, invites, search, export and deletion, one payer.
+      Curt handed off the workspace API work, including the held-handle prerequisite, in this session.
     - [ ] Claim a handle in the CLI and the console ^handle-claim-ui needs:ts,docs,tests who:claude after:handle-claim
       The console's account page lists the handles held; claiming one shows its price first and says it can't be renamed.
     - [ ] Let a devicebasedauth.org device or connected client set up a workspace, with the owner's approval ^workspace-device-setup needs:ts,docs,tests who:claude after:handle-claim,workspace-any-handle
