@@ -28,8 +28,9 @@ channels and DMs are live over REST, MCP, the CLI and the web app at
 
 Open [subetha.us/chat/](https://subetha.us/chat/) and sign in: **Sign in with the console**
 (devicebasedauth.org or an API token there, then back to the chat), or paste an API token with
-`publish` and `subscribe`. Create the workspace named after your handle, or join one with an
-invite link (below).
+`publish` and `subscribe`. Create a workspace on any available handle your account holds, or join
+one with an invite link (below). From the CLI, use `subetha chat create @example` to choose a held
+handle. Leaving it out uses the account's primary handle.
 
 - **Rooms**: public and private channels and DMs in the sidebar; join a public channel from its
   page. Messages arrive live over the topic's WebSocket (JSON stream as a fallback).

@@ -58,6 +58,33 @@ describe("moving a handle", () => {
     expect(await post(a.token, "@hm-back/x")).toBe(200);
   });
 
+  it("creates independent workspaces on held handles, even after the primary moves away", async () => {
+    const a = await person("hm-space-owner", 5);
+    const secondary = await person("hm-space-secondary", 5);
+    const recipient = await person("hm-space-recipient", 5);
+    const first = await call(a.token, "POST", "/v1/chat/workspaces", {});
+    expect(first.status).toBe(201);
+    await moveAll(secondary, a, { topics: [], handle: secondary.handle });
+    const second = await call(a.token, "POST", "/v1/chat/workspaces", { workspace: secondary.handle });
+    expect(second.status, second.text).toBe(201);
+    expect([await owner(first.body.general.topic), await owner(second.body.general.topic)]).toEqual([a.account_id, a.account_id]);
+    expect((await call(a.token, "POST", `/v1/chat/${secondary.handle}/channels`, { name: "plans" })).status).toBe(201);
+    expect((await call(a.token, "GET", `/v1/chat/${a.handle}/channels`)).body.channels.map((room: Json) => room.name)).toEqual(["general"]);
+    const invitation = await call(a.token, "POST", `/v1/chat/${secondary.handle}/invites`, {});
+    expect(invitation.status).toBe(201);
+    expect((await call(recipient.token, "POST", `/v1/chat/${a.handle}/join`, { code: invitation.body.code })).status).toBe(404);
+
+    expect((await call(a.token, "DELETE", `/v1/chat/${secondary.handle}`)).status).toBe(200);
+    expect((await call(a.token, "GET", `/v1/chat/${a.handle}`)).status).toBe(200);
+    await moveAll(a, recipient, { topics: [], handle: a.handle });
+    expect((await account(a)).handle).toBeNull();
+    expect((await call(a.token, "POST", "/v1/chat/workspaces", {})).status).toBe(409);
+    expect((await call(a.token, "POST", "/v1/chat/workspaces", { workspace: a.handle })).status).toBe(403);
+    const restored = await call(a.token, "POST", "/v1/chat/workspaces", { workspace: secondary.handle });
+    expect(restored.status, restored.text).toBe(201);
+    expect(restored.body.workspace.owner).toBe(a.account_id);
+  });
+
   it("is never free for anyone else, and at most five go to one account", async () => {
     const a = await person("hm-take"), b = await person("hm-take2");
     await moveAll(a, b, { topics: [], handle: "hm-take" });

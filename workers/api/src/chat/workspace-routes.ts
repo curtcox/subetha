@@ -34,13 +34,13 @@ export function registerWorkspaceRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
     const id = requireTopics(p);
     const b = await body(c);
     const acct = await getAccount(c.env, id);
-    if (!acct?.handle) throw new ApiError("conflict", "a workspace is a handle: set your account's handle first (PATCH /v1/account)");
-    const workspace = b.workspace === undefined ? acct.handle : String(b.workspace).replace(/^@/, "");
-    if (!heldHandles(acct).includes(workspace)) throw new ApiError("forbidden", `you can only make a workspace of your own handle (@${acct.handle})`);
+    const workspace = b.workspace === undefined ? acct?.handle : String(b.workspace).replace(/^@/, "");
+    if (!workspace) throw new ApiError("conflict", "choose a handle your account holds, or set a primary handle (PATCH /v1/account)");
+    if (!heldHandles(acct).includes(workspace)) throw new ApiError("forbidden", "you can only make a workspace on a handle your account holds");
     await refuseMoving(c.env, `@${workspace}`);
     await meter(c, id, p, "chat_workspace");
     const r = unwrap(await workspaceStub(c.env, workspace).create({
-      workspace, owner: id, handle: acct.handle,
+      workspace, owner: id, handle: acct?.handle ?? workspace,
       displayName: typeof b.display_name === "string" ? b.display_name : null,
       ...(b.name !== undefined ? { name: b.name as string } : {}), ...(b.description !== undefined ? { description: b.description as string } : {}),
     }));

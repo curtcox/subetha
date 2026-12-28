@@ -12,7 +12,7 @@ const CHAT_HELP = `subetha chat — SubEtha Chat workspaces, channels and messag
   ROOM is WORKSPACE/CHANNEL (acme/general, @acme/#general) or WORKSPACE/dm:ID.
 
   subetha chat workspaces                         workspaces you belong to
-  subetha chat create [--name N] [--description D] make your handle a workspace (with #general)
+  subetha chat create [WS] [--name N] [--description D]   create a workspace on a held handle (default: yours)
   subetha chat invite WS [--role member|guest|admin|bot] [--kind human|bot|agent] [--max-uses N]
                      [--expires 7d] [--credit USD]    prints the invite link to share; --credit gives
                                                   each joiner credit (up to $25, held from you now)

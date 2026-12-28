@@ -200,6 +200,13 @@ describe("subetha chat", () => {
     expect(t.out).toEqual(["created workspace @acme with #general", "inv_abc", "joined @acme as @bob (member)", "#general  2 members  — hi", "#secret (private)  1 members"]);
   });
 
+  it("creates a workspace on an explicitly named handle", async () => {
+    const calls = server({ workspace: { workspace: "example" }, general: { name: "general" } });
+    const t = io();
+    expect(await main(["chat", "create", "@example"], t.io, async () => "")).toBe(0);
+    expect(calls[0]?.body).toEqual({ workspace: "@example" });
+  });
+
   it("prints history and threads", async () => {
     const calls = server({ messages: [MSG], has_more: true });
     const t = io();

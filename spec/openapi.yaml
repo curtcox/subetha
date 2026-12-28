@@ -4060,13 +4060,13 @@ paths:
       operationId: chatCreateWorkspace
       summary: Create a workspace
       description: |
-        A workspace is your account's own handle (`@acme`): your account owns its topics and pays for
-        fan-out, storage and reads (D2); each poster pays their own publishes. Creates a public `#general`.
+        Create a workspace on a handle your account holds. The account owns its topics and pays for
+        fan-out, storage and reads (D2). Each poster pays for their own publishes. Creates a public `#general`.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, properties: { workspace: { type: string, description: "Defaults to (and must be) your account handle." }, name: { type: string, maxLength: 128 }, description: { type: string, maxLength: 1024 }, display_name: { type: string, description: Your member name. } } }
+            schema: { type: object, properties: { workspace: { type: string, description: "A handle held by your account. Defaults to its primary handle, when one is set." }, name: { type: string, maxLength: 128 }, description: { type: string, maxLength: 1024 }, display_name: { type: string, description: Your member name. } } }
       responses:
         "201":
           description: The workspace and its #general.

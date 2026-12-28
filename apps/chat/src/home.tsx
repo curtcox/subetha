@@ -8,11 +8,15 @@ import { HomeSearch } from "./search-panel.tsx";
 
 export function Home() {
   const [name, setName] = useState("");
+  const [selectedHandle, setSelectedHandle] = useState("");
   const [jws, setJws] = useState("");
   const [code, setCode] = useState("");
   const [handle, setHandle] = useState("");
   const mine = S.me.value?.handle ?? null;
-  const owns = !!mine && S.workspaces.value.some((x) => bare(x.workspace) === mine);
+  const held = [mine, ...(S.me.value?.other_handles ?? [])].filter((handle): handle is string => !!handle);
+  const existing = new Set(S.workspaces.value.map((entry) => bare(entry.workspace)));
+  const available = held.filter((handle) => !existing.has(handle));
+  const selected = available.includes(selectedHandle) ? selectedHandle : available[0];
   return (
     <div class="home">
       <h1>SubEtha Chat</h1>
@@ -32,15 +36,21 @@ export function Home() {
         </div>
       )}
       <div class="grid2">
-        {!owns && !S.me.value?.former_handle && (
-          <form class="card" onSubmit={(e) => { e.preventDefault(); if (mine) void S.createWorkspace({ workspace: mine, name }); }}>
+        {(selected || (!held.length && !S.me.value?.former_handle)) && (
+          <form class="card" onSubmit={(e) => { e.preventDefault(); if (selected) void S.createWorkspace({ workspace: selected, name }); }}>
             <h2>Create a workspace</h2>
-            {mine ? (
+            {selected ? (
               <>
-                <p class="muted small">A workspace is your handle: <b>@{mine}</b>. It pays for its channels' fan-out; members pay for what they post.</p>
+                <p class="muted small">Your account pays for fan-out. Members pay for what they post.</p>
+                {available.length > 1 && <>
+                  <label for="newWsHandle">Workspace handle</label>
+                  <select id="newWsHandle" value={selected} onChange={(e) => setSelectedHandle(e.currentTarget.value)}>
+                    {available.map((handle) => <option key={handle} value={handle}>@{handle}</option>)}
+                  </select>
+                </>}
                 <label for="newWsName">Name (optional)</label>
-                <input id="newWsName" placeholder={mine} value={name} onInput={(e) => setName(e.currentTarget.value)} />
-                <button type="submit" id="createWs">Create @{mine}</button>
+                <input id="newWsName" placeholder={selected} value={name} onInput={(e) => setName(e.currentTarget.value)} />
+                <button type="submit" id="createWs">Create @{selected}</button>
               </>
             ) : <p class="muted">Set your account's handle in the <a href="/console/">console</a> first; a workspace is named after it.</p>}
           </form>

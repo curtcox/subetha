@@ -13,7 +13,12 @@ export async function workspaceCommands(sub: string | undefined, x: ChatCli): Pr
       return 0;
     }
     case "create": {
-      const r = await chat.createWorkspace({ ...(str("name") ? { name: str("name") } : {}), ...(str("description") ? { description: str("description") } : {}) });
+      const [workspace] = pos;
+      const r = await chat.createWorkspace({
+        ...(workspace ? { workspace } : {}),
+        ...(str("name") ? { name: str("name") } : {}),
+        ...(str("description") ? { description: str("description") } : {}),
+      });
       io.out(flags.json ? JSON.stringify(r) : `created workspace @${r.workspace.workspace} with #${r.general.name}`);
       return 0;
     }

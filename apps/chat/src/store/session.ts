@@ -51,7 +51,7 @@ export async function connect(t: string | (() => Promise<string | null>)): Promi
       needsCredit.value = true;
     }
     batch(() => {
-      me.value = { id: a.id, handle: a.handle };
+      me.value = { id: a.id, handle: a.handle, former_handle: a.former_handle, other_handles: a.other_handles };
       workspaces.value = list.workspaces;
     });
     return true;
