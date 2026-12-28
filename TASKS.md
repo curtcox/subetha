@@ -209,12 +209,12 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Design: ACCOUNT_MOVE_PLAN.md §6. Also test: which tokens move and which end, two devicebasedauth.org accounts, stopping after each step, and refusing to close an account that still holds something.
       Relay 864, browser 127 passed. account-join.test.ts: each of the three sign-ins opens the account that stays, tokens and keys that move or end, two devicebasedauth.org accounts, refusals, and a stop at every few database calls. A signing key a devicebasedauth.org device added now ends when its link is removed
     All five parts are built; ACCOUNT_MOVE_PLAN.md
-  - [ ] End a console session when its device is revoked at devicebasedauth.org ^md-dba-session needs:ts,tests #external
+  - [ ] End a console session when its device is revoked at devicebasedauth.org ^md-dba-session needs:ts,tests #external after:dba-session-events
     Waits on devicebasedauth.org: its sign-in token names the account but no device or session, and it sends no event when a sign-in is revoked. Once it does, keep that id in tokens beside signin_dba_account and end the session from POST /v1/dba/events (revokeToken). Until then people revoke the sign-in under Tokens, as docs/getting-started.md says.
 - [/] Static web apps through DBA ^static-apps
-  - [ ] Live check through DBA's frame needs:ops who:curt
+  - [ ] Live check through DBA's frame ^static-apps-live needs:ops who:curt
 - [/] Email, Slack ^email-slack
-  - [ ] Provider setup in production needs:ops,secrets who:curt #external
+  - [ ] Set up the email and Slack providers in production ^email-slack-setup needs:ops,secrets who:curt #external
 - [/] MCP: hosted `/mcp` and the chat bridge ^mcp
   Done: MCP 2026-07-28, elicitation, tasks, prompts, MCP Registry entry. Details: [MCP_PLAN.md](MCP_PLAN.md), "Remaining work".
   - [x] Decide how refreshes with an empty DBA balance behave (MCP_PLAN.md item 1) ^mcp-refresh needs:decide who:curt,claude done:2026-12-15
@@ -246,6 +246,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Launch checklist in docs/chat-operations.md, a chat section in the legal drafts, and no holder of the reserved handle `search` (S5) ^chat-launch needs:ops,legal who:curt
     - [x] Chat legal draft sections (terms, privacy, aup) and staging chat smoke-test runner with tests ^chat-launch-prep who:claude done:2026-12-14
       Drafted SubEtha Chat sections in docs/legal/{terms,privacy,aup}.md (user content, uploads, reporting/takedown, encrypted rooms), documented S5 D1 check in docs/chat-operations.md, and added scripts/chat-smoke.mjs staging smoke runner. Verified: sdk/js/test/chat-smoke.test.ts (3/3), tsc, apps/site tests (35/35).
+    Left: go through the checklist in docs/chat-operations.md, have the chat legal sections reviewed, and check that nobody holds the handle `search`
   - [x] App features listed in CHAT_PLAN.md §9, "App" ^chat-app done:2026-12-14
     - [x] Virtualized message lists, new-messages line, and jump-to-date ^chat-app-list who:claude done:2026-12-14
       Added variable-height windowed virtualization + content-visibility: auto deferral for off-screen rows (apps/chat/src/list.ts, MessageList), New messages separator from initial last_read cursor, and Jump-to-date control with ULID timestamp floor history queries. Verified: apps/chat/test/app.test.ts (24/24), tsc, vite build.
@@ -295,11 +296,12 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Further workspaces from one account, by API and MCP ^more-workspaces
     Owner request 2026-12-26: an owner who wants a separate workspace, say for a business, should get it from the account they have, by API or MCP, not by opening a second account.
     Checked 2026-12-26: POST /v1/chat/workspaces already takes any handle the account holds (heldHandles), but the only way to hold a second one is to move it from another account (ACCOUNT_MOVE_PLAN.md M7), and one devicebasedauth.org account opens one account here. The route refuses devicebasedauth.org devices and connected clients (requireTopics), and no MCP tool makes a workspace, a channel or an invite.
-    - [ ] Decide what a further handle costs, how many an account may hold, and what an agent needs approval for ^handle-terms needs:decide who:curt
+    - [x] Decide what a further handle costs, how many an account may hold, and what an agent needs approval for ^handle-terms needs:decide who:curt done:2026-12-27
       Price. Proposal: the ordinary price of a small change, no squatting price. A first handle is free, and an invite link makes an account with one, so a high price here would only send people back to second accounts. A price over the 50% margin ceiling also needs a new deviation in AGENTS.md: §4.2.2 covers global topic names only.
       Number. Proposal: 5 besides the account's own, counted together with handles that moved here (MAX_OTHER_HANDLES in account-move-plan.ts).
       Approval for devices and connected clients. Proposal: the owner approves at devicebasedauth.org each time for claiming a handle, making a workspace and making an invite; channels in a workspace the grant names need none. An agent's invites carry no credit and make no admins.
       Curt decided: use the ordinary small-write price, permit five additional handles including transferred ones, require one approval for a claim plus workspace creation and one per invite, and allow channel creation without another approval when the grant names the workspace.
+      Decided: the terms noted above. Ticked 2026-12-27: Curt asked that decisions he has made be ticked
     - [x] Let an account claim a further handle by API ^handle-claim needs:ts,docs,tests who:claude,codex done:2026-12-27
       A route for an admin credential; PATCH /v1/account goes on setting the account's own handle once. @me/ and the account's own handle don't change. The same name rules as a first handle, and also refuse RESERVED_NAMES and a global name somebody else bought, so a handle can't pass for them. Kept like the first one: no renewal, no renaming, movable to another account.
       A repeated claim of a handle the account already holds answers the same and charges nothing. Offer a dry run that says whether the name is free and what it costs. Audit it. Tests: two accounts racing for one name, the limit with moved handles counted, an account whose own handle moved away, no funds.
@@ -337,26 +339,26 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
 - [/] Twilio SMS/voice ^twilio
   Code done.
   - [ ] A2P 10DLC approval ^a2p needs:ops,legal who:curt #external
-  - [ ] Staging escalation test after:a2p
+  - [ ] Staging escalation test ^escalation-staging after:a2p
 - [/] P2PMFA guarded-line voice bridge ^guarded-voice
   Code and adversarial tests done, feature-gated off by default ([docs/guarded-voice.md](docs/guarded-voice.md)).
-  - [ ] Legal review of the [draft consent policy](docs/legal/guarded-voice-consent.md) needs:legal who:curt
-  - [ ] Live consented staged-scam check needs:ops who:curt
+  - [ ] Legal review of the [draft consent policy](docs/legal/guarded-voice-consent.md) ^voice-consent-legal needs:legal who:curt
+  - [ ] Live consented staged-scam check ^staged-scam-check needs:ops who:curt
 - [/] Reticulum gateway ^reticulum
-  - [ ] Hosted deployment needs:ops who:curt #external
-  - [ ] Sideband round trip needs:ops who:curt
+  - [ ] Deploy the hosted Reticulum gateway ^reticulum-deploy needs:ops who:curt #external
+  - [ ] Sideband round trip through the Reticulum gateway ^reticulum-sideband needs:ops who:curt
 - [/] Discord, Telegram, Matrix, MQTT, Meshtastic/LoRa ^gateways
   Done: relay senders, Telegram inbound hook, MQTT and Meshtastic gateways.
-  - [ ] Hosted gateway deployments and operator credentials in production needs:ops,secrets who:curt #external
+  - [ ] Hosted gateway deployments and operator credentials in production ^gateways-deploy needs:ops,secrets who:curt #external
 - [/] Rust core + Swift, Kotlin, Flutter, React Native SDKs and samples ^native-sdks
   Done; CI builds them.
-  - [ ] Scripted flow on physical devices needs:ops who:curt
+  - [ ] Run the native samples' scripted flow on physical devices ^native-device-flow needs:ops who:curt
 - [/] Edge transports (BLE, audio, QR, LAN) ^edge
   Done: protocol, shims, sample apps.
-  - [ ] Demos on physical phones needs:ops who:curt
-  - [ ] Apple multicast entitlement for LAN needs:ops who:curt #external
+  - [ ] Edge transport demos on physical phones ^edge-phone-demos needs:ops who:curt
+  - [ ] Apple multicast entitlement for LAN ^lan-multicast needs:ops who:curt #external
 - [/] Docs and tools ^docs-tools
-  - [ ] `SAMPLES_TOKEN` for nightly samples against staging needs:secrets who:curt after:staging-money
+  - [ ] `SAMPLES_TOKEN` for nightly samples against staging ^samples-token needs:secrets who:curt after:staging-money
   - [x] Document existing routes missing from OpenAPI ^openapi-existing-routes needs:docs who:claude done:2026-12-14
     Found while validating tally-funded-sharing: current main fails sixteen OpenAPI coverage checks for existing operator-metering and chat routes. The funded-sharing diff adds no routes. Await owner authorization before fixing this discovered work.
     Documented the sixteen existing metering and chat operations with request fields, access requirements, status codes and response schemas. All 459 specification tests pass; no runtime routes were changed.
@@ -381,10 +383,11 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     - [ ] Run load tests against staging and record baseline numbers ^load-tests-staging who:curt needs:ops after:staging-money
   - [ ] Abuse tuning ^abuse-tuning
     - [ ] Tune RL_AUTH/RL_ANON and CHAT_* abuse limits from staging/live telemetry ^abuse-tuning-ops who:curt needs:ops,decide
-  - [ ] Legal review needs:legal who:curt
-  - [ ] Restore drill in staging needs:ops who:curt
+  - [ ] Legal review before launch ^launch-legal needs:legal who:curt
+  - [ ] Restore drill in staging ^staging-restore-drill needs:ops who:curt
     - [x] Self-verifying SQLite restore drill (--verify) in scripts/restore-d1.mjs, unit tests, and staging drill runbook ^restore-drill-prep who:claude done:2026-12-14
       Added --verify (in-memory SQLite replay checking PRAGMA integrity_check, foreign_key_check, per-table row counts, and ledger_journal account count) and --json output to scripts/restore-d1.mjs, documented the quarterly staging drill in infra/README.md, and added unit + CLI tests in sdk/js/test/restore-d1.test.ts. Verified: restore-d1.test.ts (2/2), apps/site (35/35), tsc.
+    Left: run the drill in staging, as infra/README.md says
   - [x] Make the chat-scale latency test stable on CI runners: it failed on 2e10b05 (publish p50 564 ms vs 150 ms target, first attempt 41 ms) with no Worker change and passed on re-run ^chat-scale-flake needs:ts,tests who:claude done:2026-12-21
     Last 150 CI runs: ~1 in 6 first steady attempts stall (p95 1-3 s) and some runners stay slow ~40 s, which the 3 back-to-back attempts all landed in. Now an unmeasured 2 s warm-up, then up to 5 attempts, each retry after settle plus 10/20/30/40 s. Pinned to one core with 75 s of CPU hogs: the old test failed all 3 (p50 1825 ms), the new one passed on attempt 3; clean run passes first time
   - [x] Make the chat-limits bot-burst test independent of the clock: on f94c0ca's CI run posting the 10-message burst took over 2 s (30 a minute refills one), so the extra post got 200, not 429; it passed on re-run ^chat-limits-flake needs:ts,tests who:claude done:2026-12-21
@@ -395,14 +398,17 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
 - [x] Stop telling people to run npx subetha: that npm name is somebody else's package ^npx-name needs:docs,tests who:claude done:2026-12-23
   Checked 2026-12-23: npm's subetha is an unrelated package (0.0.2-alpha, last changed 2022), and @subetha/sdk isn't published, so npx subetha outside a project with our SDK downloads and may run a stranger's code. It is in docs/samples (chat, cli), samples/cli and the docs site. Install from a GitHub release by its checksum, or a checkout, as chat-bridge.md does; add a check that refuses npx subetha. Publishing @subetha/sdk to npm is the owner's decision.
   Docs, samples and the site use an installed subetha command; docs/sdks.md has Install the CLI (checkout, or a release by its checksum, both tried) and warns about the npm name. check-architecture.mjs runs scripts/check-npm-names.mjs, which refuses fetching subetha or @subetha/* from npm.
+- [ ] devicebasedauth.org names the session in sign-in tokens and reports revoked sign-ins (its ^session-events) ^dba-session-events who:dba #external
 
 ## Open questions
 
 From PLAN.md §15, keeping their numbers.
 
-- [ ] Entity and accounts: a business entity for A2P 10DLC; Apple Developer, Google Cloud and Twilio accounts ^q5 needs:decide,ops who:curt
+- [ ] Entity and accounts: a business entity for A2P 10DLC; Apple Developer, Google Cloud and Twilio accounts ^q5 needs:decide,ops who:curt after:llc-formed
   PUSH_PLAN.md step 2 covers creating the Apple and Firebase ones.
   Owner 2026-12-16 (asked in session): form the LLC first, then open the accounts in its name
+  Left: open the accounts in the LLC's name
+- [ ] hashbin.org forms the LLC (its ^L21) ^llc-formed who:hashbin #external
 
 ## Ecosystem principles
 
