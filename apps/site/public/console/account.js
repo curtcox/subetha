@@ -1,8 +1,51 @@
-// The Account tab: audit log and account export.
-import { $, errorText, when } from "./dom.js";
+// The Account tab: handles, audit log and account export.
+import { $, errorText, usd, when } from "./dom.js";
 import { esc } from "./html.js";
-import { client } from "./state.js";
+import { renderMoveHandles } from "./move.js";
+import { client, showBalance, state } from "./state.js";
 import { onTab } from "./tabs.js";
+
+function renderHandles() {
+  if (!state.me) return;
+  const primary = state.me.handle;
+  /** @type {string[]} */
+  const others = state.me.other_handles ?? [];
+  const items = [
+    ...(primary ? [`<li><code>@${esc(primary)}</code> <span class="muted">(primary)</span></li>`] : []),
+    ...others.map((h) => `<li><code>@${esc(h)}</code></li>`),
+  ];
+  $("handleRows").innerHTML = items.join("") || `<li class="muted">No handles yet.</li>`;
+}
+
+$("claimHandleInput").oninput = () => { $("claimHandleBtn").hidden = true; };
+$("handleClaimForm").onsubmit = async (/** @type {SubmitEvent} */ ev) => {
+  ev.preventDefault();
+  const handle = $("claimHandleInput").value.trim().replace(/^@/, "").toLowerCase();
+  const msg = $("claimHandleMsg"), claim = $("claimHandleBtn");
+  claim.hidden = true;
+  try {
+    const q = await client().handleQuote(handle);
+    if (q.owned) { msg.textContent = `@${q.handle} is already yours.`; return; }
+    if (!q.available) { msg.textContent = `@${q.handle} is unavailable (taken, reserved, or you already hold five additional handles).`; return; }
+    msg.textContent = `@${q.handle} is available for ${usd(q.price_usd_micros)}, once. A handle can't be renamed once claimed.`;
+    claim.hidden = false;
+    claim.textContent = `Claim @${q.handle} for ${usd(q.price_usd_micros)}`;
+    claim.onclick = async () => {
+      claim.disabled = true;
+      try {
+        const r = await client().claimHandle(q.handle);
+        state.me = await client().account();
+        showBalance(state.me);
+        renderHandles();
+        renderMoveHandles();
+        msg.textContent = `@${r.handle} is yours${r.charged_usd_micros ? ` (charged ${usd(r.charged_usd_micros)})` : ""}.`;
+        $("claimHandleInput").value = "";
+        claim.hidden = true;
+      } catch (e) { msg.textContent = errorText(e); }
+      finally { claim.disabled = false; }
+    };
+  } catch (e) { msg.textContent = errorText(e); }
+};
 
 /** @type {string | null} */
 let auditBefore = null;
@@ -35,4 +78,7 @@ $("exportBtn").onclick = async () => {
   }
 };
 
-onTab("audit", () => loadAudit(true));
+onTab("audit", () => {
+  renderHandles();
+  loadAudit(true);
+});

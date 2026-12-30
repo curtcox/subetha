@@ -113,7 +113,9 @@ uploads an attachment, and `subetha trace` / `subetha ack` inspect or acknowledg
 that opens them on this device; `reports list`, `show`, `handled` and `delete` work through them, and
 `reports mcp` is a local MCP server that lets an agent read them, and with `--setup` turn them on.
 `subetha chat …` runs [SubEtha Chat](chat.md) workspaces (`subetha chat help`), and `ChatClient`
-from `@subetha/sdk/chat` does the same from code.
+from `@subetha/sdk/chat` does the same from code. `subetha handles list`, `handles quote <handle>`,
+and `handles claim <handle>` list your account's handles and check or claim an additional handle
+(showing its price and noting it can't be renamed before claiming).
 
 ## Python
 

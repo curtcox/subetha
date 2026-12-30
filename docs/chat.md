@@ -32,10 +32,12 @@ Open [subetha.us/chat/](https://subetha.us/chat/) and sign in: **Sign in with th
 one with an invite link (below). From the CLI, use `subetha chat create @example` to choose a held
 handle. Leaving it out uses the account's primary handle.
 
-To get another handle on the same account, use an account administrator credential. First check
-`GET /v1/account/handles/example` for availability and the quoted price, then claim it with
-`PUT /v1/account/handles/example`. The ordinary record-change price applies once, and transferred
-handles count toward the five additional handles. The account's primary handle and `@me/` stay the same.
+To get another handle on the same account, use an account administrator credential in the console
+(**Account → Handles**), from the CLI (`subetha handles list`, `subetha handles quote example`,
+`subetha handles claim example`), or over REST (`GET /v1/account/handles/example` for availability
+and the quoted price, then `PUT /v1/account/handles/example`). The ordinary record-change price
+applies once, a handle can't be renamed once claimed, and transferred handles count toward the five
+additional handles. The account's primary handle and `@me/` stay the same.
 Devices and connected clients need a workspace-specific DBA grant. `subetha:workspaces:setup` covers
 one owner approval for claiming a handle and creating its workspace together, and one approval per
 unfunded member or guest invite. `subetha:workspaces:channels:write` allows channel creation when

@@ -1,7 +1,8 @@
-// `subetha` CLI: pub | sub | tail | poll | cost | route | trace | ack | login | logout | whoami | lan | balance | prices | token | topics | endpoints | subscriptions | devices | report | reports | dba | chat
+// `subetha` CLI: pub | sub | tail | poll | cost | route | trace | ack | login | logout | whoami | lan | balance | prices | handles | token | topics | endpoints | subscriptions | devices | report | reports | dba | chat
 import { dbaCommand, endpointsCommand, subscriptionsCommand, tokenCommand, topicsCommand } from "./alert-cli.ts";
 import { chatCommand } from "./chat-cli.ts";
 import { SubEtha, SubEthaError, type PublishOptions } from "./client.ts";
+import { handlesCommand } from "./handles-cli.ts";
 import { isFault, offerProblem, sendProblem, type ProblemIo } from "./problem-cli.ts";
 import { reportsCommand, type ReportsCliIo } from "./reports-cli.ts";
 import { ownReporter, watchFetch } from "./reports/own.ts";
@@ -65,6 +66,7 @@ Usage:
   subetha lan <topic>[,<topic>…] [--send MESSAGE] [--hops 2] [--relay t1,t2] [--for SECONDS] [--json]
                                  offline: gossip with SubEtha peers on the local network (no relay, free)
   subetha balance | prices
+  subetha handles list | handles quote <handle> | handles claim <handle> [--dry-run] [--yes]
   subetha topics list | topics get <topic> | topics set <topic> [--policy JSON] [--retention-s N]
                                  [--daily-cap USD] [--min-priority JSON] [--dead-letter TOPIC]
                                  [--dead-letter-on a,b] [--quiet-hours JSON] | topics delete <topic>
@@ -89,8 +91,8 @@ Global flags: --url URL, --dba, --dba-profile NAME (act as an enrolled devicebas
 Environment: SUBETHA_TOKEN, SUBETHA_URL, SUBETHA_DBA, SUBETHA_DBA_PROFILE (override the saved login).`;
 
 const DEFAULT_RELAY = "https://subetha.us";
-const COMMAND_WORDS = new Set("pub publish cost route trace ack poll sub subscribe tail lan login logout whoami topics endpoints endpoint subscriptions subscription subs devices reports balance prices token dba chat".split(" "));
-const BOOL_FLAGS = new Set(["all", "undo", "edit", "dba", "sealed", "retain", "json", "sign", "no-sign", "no-ack", "verify", "require-signature", "markdown", "help", "setup"]);
+const COMMAND_WORDS = new Set("pub publish cost route trace ack poll sub subscribe tail lan login logout whoami topics endpoints endpoint subscriptions subscription subs devices handles handle reports balance prices token dba chat".split(" "));
+const BOOL_FLAGS = new Set(["all", "undo", "edit", "dba", "sealed", "retain", "json", "sign", "no-sign", "no-ack", "verify", "require-signature", "markdown", "help", "setup", "yes", "dry-run"]);
 
 function parseArgs(argv: string[]) {
   const pos: string[] = [];
@@ -105,6 +107,8 @@ function parseArgs(argv: string[]) {
       else flags[k!] = true;
     } else if (a === "-e") {
       flags.edit = true; // `chat post -e`: write the message in $EDITOR
+    } else if (a === "-y") {
+      flags.yes = true;
     } else if (/^-[a-z]$/.test(a)) {
       flags[a.slice(1)] = argv[i + 1] !== undefined ? argv[++i]! : true;
     } else pos.push(a);
@@ -366,6 +370,9 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
         io.out(flags.json ? JSON.stringify(acct) : `${acct.handle ? "@" + acct.handle : acct.id} (${acct.tier}, balance ${usd(acct.balance_usd_micros)})`);
         return 0;
       }
+      case "handles":
+      case "handle":
+        return await handlesCommand(client, pos, flags, io);
       case "topics":
         return await topicsCommand(client, pos, flags, io);
       case "endpoints":

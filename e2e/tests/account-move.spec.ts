@@ -172,3 +172,30 @@ test("two accounts become one, and every sign-in then opens it", async ({ browse
   await publish(request, made.token, `@${old.handle}/door`, "still");
   expect((await request.get("/v1/account", { headers: auth(old.token) })).status()).toBe(401);
 });
+
+test("Account tab lists held handles and quotes price before claiming an additional handle", async ({ page, request }) => {
+  const acct = await bootstrap(request, 2);
+  const extra = unique("extra");
+  await signIn(page, acct.token);
+  await openAccount(page);
+
+  await expect(page.locator("#handleRows")).toContainText(`@${acct.handle} (primary)`);
+  await page.locator("#claimHandleInput").fill(`@${extra}`);
+  await page.locator("#handleClaimForm button[type=submit], #handleClaimForm button:not([type])").first().click();
+  await expect(page.locator("#claimHandleMsg")).toContainText(`@${extra} is available for $`);
+  await expect(page.locator("#claimHandleMsg")).toContainText("can't be renamed");
+  await expect(page.locator("#claimHandleBtn")).toBeVisible();
+  await expect(page.locator("#claimHandleBtn")).toContainText(`Claim @${extra} for $`);
+
+  await page.locator("#claimHandleBtn").click();
+  await expect(page.locator("#claimHandleMsg")).toContainText(`@${extra} is yours`);
+  await expect(page.locator("#claimHandleBtn")).toBeHidden();
+  await expect(page.locator("#handleRows")).toContainText(`@${extra}`);
+  await expect(page.locator(`#moveHandle option[value="${extra}"]`)).toHaveCount(1);
+
+  // Quoting the newly claimed handle reports it as already owned.
+  await page.locator("#claimHandleInput").fill(extra);
+  await page.locator("#handleClaimForm button:not([type])").click();
+  await expect(page.locator("#claimHandleMsg")).toHaveText(`@${extra} is already yours.`);
+  await expect(page.locator("#claimHandleBtn")).toBeHidden();
+});

@@ -456,6 +456,13 @@ subetha login                                                # or: give the sube
     </section>
 
     <section data-panel="audit" hidden>
+      <div class="card" id="handlesCard">
+        <h3>Handles</h3>
+        <p class="muted">Your account can hold up to five additional handles (including handles moved from another account) for separate topics or chat workspaces. Your primary handle and <code>@me/</code> stay the same. A handle can't be renamed once claimed.</p>
+        <ul id="handleRows"></ul>
+        <form id="handleClaimForm" class="row"><div><label for="claimHandleInput">Claim another handle</label><input id="claimHandleInput" placeholder="acme" autocomplete="off" required minlength="2" maxlength="39"></div><button class="secondary">Check price</button><button type="button" id="claimHandleBtn" hidden></button></form>
+        <p id="claimHandleMsg" class="muted" role="status"></p>
+      </div>
       <div class="card" id="moveCard">
         <h3>Have two accounts?</h3>
         <p class="muted">Bring them together, or move some of this one to the other. Topics keep their names, messages and settings; only the account they belong to changes. You offer it here and accept it there, and sign in again on each.</p>

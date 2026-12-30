@@ -191,10 +191,14 @@ $("moveRows").onclick = async (/** @type {MouseEvent} */ ev) => {
     });
   } catch (e) { say(errorText(e)); }
 };
-onTab("audit", () => {
+export function renderMoveHandles() {
+  if (!state.me) return;
   const { handle, other_handles: others = [] } = state.me, held = [...(handle ? [handle] : []), ...others];
   $("moveHandleRow").hidden = !held.length;
   $("moveMoneyRow").hidden = !state.me.dba_account;
   $("moveHandle").innerHTML = `<option value="">Stays here</option>${held.map((/** @type {string} */ h) => `<option value="${esc(h)}">@${esc(h)} moves too</option>`).join("")}`;
+}
+onTab("audit", () => {
+  renderMoveHandles();
   loadMoves().catch((e) => say(errorText(e)));
 });
