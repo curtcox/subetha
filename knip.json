@@ -1,5 +1,5 @@
 {
-  "$schema": "https://unpkg.com/knip@6.57.0/schema.json",
+  "$schema": "https://unpkg.com/knip@6.59.0/schema.json",
   "include": ["exports", "duplicates"],
   "ignoreWorkspaces": [".", "e2e", "docs/samples", "spec"],
   "workspaces": {

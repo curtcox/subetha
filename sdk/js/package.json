@@ -33,12 +33,12 @@
     "build:mcpb": "node scripts/build.mjs && node scripts/build-mcpb.mjs"
   },
   "devDependencies": {
-    "@types/node": "^22.10.0",
+    "@types/node": "^22.20.8",
     "emojibase-data": "17.0.0",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.2",
     "jsqr": "1.4.0",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.0"
+    "vitest": "^4.1.12"
   },
   "publishConfig": {
     "exports": {

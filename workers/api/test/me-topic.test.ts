@@ -26,7 +26,10 @@ function outside() {
     decisions.push(JSON.parse(String(init.body)) as Decision);
     return Response.json({ allow: true, code: "ok" });
   });
-  const EMAIL = { send: async (m: unknown) => { mail.push(JSON.stringify(m)); return { messageId: "m1" }; } };
+  const EMAIL = { send: async (m: { raw?: string | ReadableStream<Uint8Array> }) => {
+    mail.push(typeof m.raw === "string" ? m.raw : m.raw ? await new Response(m.raw).text() : JSON.stringify(m));
+    return { messageId: "m1" };
+  } };
   return { decisions, mail, env: { DBA_API_KEY: "dba_k_me", EMAIL } as unknown as Partial<Env> };
 }
 
