@@ -2,7 +2,9 @@
 
 Python SDK for [SubEtha](https://subetha.us), a transport-agnostic, ntfy-compatible pub/sub relay.
 It implements the protocol in [`spec/README.md`](../../spec/README.md) and passes every
-conformance vector in [`spec/vectors`](../../spec/vectors).
+conformance vector in [`spec/vectors`](../../spec/vectors). The distribution is named
+`subetha-sdk`, and Python code imports `subetha`. See [SDK installation](../../docs/sdks.md#python)
+for source and wheel installs.
 
 ```bash
 pip install -e "sdk/python[test]"   # from the repo root

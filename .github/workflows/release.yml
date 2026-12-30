@@ -76,13 +76,10 @@ jobs:
           pnpm --dir sdk/js pack --pack-destination "$GITHUB_WORKSPACE/release-assets"
           pnpm --dir sdk/react-native pack --pack-destination "$GITHUB_WORKSPACE/release-assets"
           pnpm --dir gateways/apns-relay pack --pack-destination "$GITHUB_WORKSPACE/release-assets"
-      - name: Build Python sdist and wheels
+      - name: Build and verify Python release artifacts
         run: |
           pip install build
-          python -m build sdk/python --outdir release-assets
-          python -m build gateways/reticulum --outdir release-assets
-          python -m build gateways/mqtt --outdir release-assets
-          python -m build gateways/meshtastic --outdir release-assets
+          python scripts/build-python-release.py release-assets
       - name: Build the chat bridge desktop extension (.mcpb)
         # After the pack step: sdk/js ships dist/, and the extension mustn't land in the npm tarball.
         # A fixed name, so releases/latest/download/subetha-chat-bridge.mcpb always gets the newest.

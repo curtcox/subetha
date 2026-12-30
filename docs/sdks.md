@@ -117,9 +117,14 @@ from `@subetha/sdk/chat` does the same from code.
 
 ## Python
 
-**Don't run `pip install subetha`.** That name on PyPI belongs to an unrelated package. Install ours from a
-checkout, `pip install ./sdk/python`, or from the wheel in a
-[release](https://github.com/curtcox/subetha/releases).
+**Don't run `pip install subetha`.** That name on PyPI belongs to an unrelated package.
+The SDK distribution is named `subetha-sdk`, and Python code still imports `subetha`.
+
+Use `pip install ./sdk/python` from a checkout. For a
+[GitHub release](https://github.com/curtcox/subetha/releases) that includes a `subetha_sdk-…whl`,
+download that wheel and any gateway wheel you need from the same release, then pass both local
+files to pip in one command. Releases with the older `subetha-…whl` filename have the old
+distribution name. Use a checkout for the corrected dependencies until a new release is available.
 
 <!-- include: samples/python/publish.py -->
 

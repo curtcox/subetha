@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = [
-  "subetha>=0.1",
+  "subetha-sdk>=0.1",
 ]
 
 [project.optional-dependencies]

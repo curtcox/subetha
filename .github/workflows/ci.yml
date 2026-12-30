@@ -80,6 +80,10 @@ jobs:
           python-version: "3.12"
       - run: pip install -e "sdk/python[test]" -e "gateways/reticulum[test]" -e "gateways/mqtt[test]" -e "gateways/meshtastic[test]"
       - run: pytest sdk/python gateways/reticulum gateways/mqtt gateways/meshtastic
+      - name: Build and verify Python release artifacts
+        run: |
+          pip install build
+          python scripts/build-python-release.py "$RUNNER_TEMP/python-release"
 
   # The console against the relay under wrangler dev, in Chromium (e2e/).
   e2e:
