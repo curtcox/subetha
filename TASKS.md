@@ -480,7 +480,7 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
     Removed strict:false and noImplicitAny:false from apps/site/tsconfig.console.json; typed all 26 console JS modules with JSDoc, a non-null client() helper, and typed transports/errors. Verified: pnpm typecheck, pnpm test (all 13 workspaces, 875 Worker and 48 site tests), pnpm check:architecture (0 clones, 0 knip).
   - [x] Type-check the site's build scripts ^site-build-typed who:claude needs:js,tests done:2026-12-30
     Added apps/site/tsconfig.build.json (strict, checkJs) wired into @subetha/site typecheck, typed build.mjs, docs-index.mjs and docs-lib.mjs with JSDoc, added typed docs-kit.mjs/docs-kit.d.mts boundary for vendored docs-kit, and removed duplicate docs-index.d.mts. Verified: pnpm typecheck, pnpm test (all 13 workspaces, 875 Worker and 48 site tests), site build, pnpm check:architecture.
-  - [ ] Take the minor and patch updates of our dependencies ^deps-minor who:claude needs:tests
+  - [/] Take the minor and patch updates of our dependencies ^deps-minor who:claude needs:tests
   - [ ] Move to TypeScript 7, hono 5 and preact 11 ^deps-major who:claude needs:ts,tests
     All three are major versions: hono 4 to 5 (the relay's router), preact 10 to 11 (SubEtha Chat), TypeScript 5.9 to 7.1 (every typecheck). None is needed for security (pnpm audit: none found).
     Curt chose “Approve staged, independently verified upgrades in both repos.” Use small compatible groups, with runtime and tooling changes separate. Verify current vendor requirements and run the existing checks for every group.
