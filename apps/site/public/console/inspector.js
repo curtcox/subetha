@@ -2,15 +2,18 @@
 // webhook signatures in the browser (the secret never leaves the page).
 
 import { esc } from "./html.js";
+/** @param {number} micros */
 const usd = (micros) => `$${(micros / 1e6).toFixed(6)}`;
 
+/** @param {string} body */
 function pretty(body) {
   try { return JSON.stringify(JSON.parse(body), null, 2); } catch { return body; }
 }
 
+/** @param {Record<string, string> | null | undefined} h */
 const headerBlock = (h) => Object.entries(h ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n");
 
-/** HTML for one test result. */
+/** HTML for one test result. @param {any} r */
 export function renderInspection(r) {
   const ok = r.result === "delivered";
   const parts = [
@@ -29,6 +32,7 @@ export function renderInspection(r) {
   return parts.join("");
 }
 
+/** @param {ArrayBuffer} buf */
 function hex(buf) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }

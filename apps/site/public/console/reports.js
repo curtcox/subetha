@@ -2,20 +2,23 @@
 // opened in this page, with a key that stays in this page's memory. What is in a report was written
 // by a stranger, so all of it is shown as text (textContent), never as markup or as a link.
 import { $, all, errorText, when } from "./dom.js";
-import { state } from "./state.js";
+import { client, state } from "./state.js";
 import { onTab } from "./tabs.js";
 
 /** Report keys given to this page: topic → { keys }. Never stored. @type {Map<string, { keys: JsonWebKey[] }>} */
 const held = new Map();
 /** @type {any[]} */
 let topics = [];
+/** @param {string} text */
 const say = (text) => { $("repMsg").textContent = text; };
+/** @returns {string} */
 const topic = () => $("repTopic").value;
-const reader = () => new SubEtha.ReportReader(state.client, topic(), held.get(topic()) ?? { keys: [] });
+const reader = () => new SubEtha.ReportReader(client(), topic(), held.get(topic()) ?? { keys: [] });
+/** @param {JsonWebKey} k */
 const publicOf = ({ kty, crv, x, y }) => ({ kty, crv, x, y });
 
 async function loadTopics() {
-  ({ topics } = await state.client.topics());
+  ({ topics } = await client().topics());
   const before = topic(), taking = topics.filter((t) => t.policy?.reports);
   $("repTopic").replaceChildren(...taking.map((t) => new Option(t.name, t.name)));
   if (taking.some((t) => t.name === before)) $("repTopic").value = before;
@@ -30,6 +33,7 @@ function row(cells) {
   for (const c of cells) { const td = document.createElement("td"); td.append(c); tr.append(td); }
   return tr;
 }
+/** @param {string} label @param {() => unknown} run */
 function button(label, run) {
   const b = document.createElement("button");
   b.className = "secondary";
@@ -53,6 +57,7 @@ async function show() {
   say(found.length ? `${found.length} report${found.length === 1 ? "" : "s"}.` : "No reports match.");
 }
 
+/** @param {string} id */
 async function openOne(id) {
   const r = await reader().open(id);
   $("repOne").hidden = false;
@@ -70,7 +75,7 @@ $("repKeyFile").onchange = async () => {
   $("repKeyMsg").textContent = "";
   try {
     const parsed = JSON.parse(await $("repKeyFile").files[0].text());
-    if (!Array.isArray(parsed?.keys) || !parsed.keys.length || !parsed.keys.every((k) => k?.d && k.x && k.y)) throw new Error();
+    if (!Array.isArray(parsed?.keys) || !parsed.keys.length || !parsed.keys.every((/** @type {any} */ k) => k?.d && k.x && k.y)) throw new Error();
     held.set(topic(), { keys: parsed.keys });
   } catch { return void ($("repKeyMsg").textContent = "That isn't a report key file."); }
   finally { $("repKeyFile").value = ""; }
@@ -79,6 +84,7 @@ $("repKeyFile").onchange = async () => {
 
 // Taking reports on a topic. The key is saved by the person before the relay is told of it: a key
 // the relay uses and nobody has would seal reports that can never be opened.
+/** @type {{ name: string; key: JsonWebKey } | null} */
 let making = null;
 $("repMake").onclick = async () => {
   const name = $("repNew").value.trim();
@@ -97,9 +103,9 @@ $("repTurnOn").onclick = async () => {
   if (!making) return;
   const { name, key } = making;
   try {
-    const now = (await state.client.topics()).topics.find((t) => t.name === name)?.policy ?? {};
+    const now = (await client().topics()).topics.find((/** @type {any} */ t) => t.name === name)?.policy ?? {};
     if (now.reports) throw new Error(`${name} already takes reports`);
-    await state.client.configureTopic(name, { ...now, reports: { keys: [publicOf(key)] } });
+    await client().configureTopic(name, { ...now, reports: { keys: [publicOf(key)] } });
     held.set(name, { keys: [key] });
     making = null;
     $("repSaved").hidden = true;
@@ -107,6 +113,6 @@ $("repTurnOn").onclick = async () => {
     await loadTopics();
   } catch (e) { $("repNewMsg").textContent = errorText(e); }
 };
-all("#repApp, #repVersion, #repText").forEach((i) => i.addEventListener("keydown", (e) => { if (e.key === "Enter") $("repFind").click(); }));
+all("#repApp, #repVersion, #repText").forEach((i) => i.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter") $("repFind").click(); }));
 
 onTab("reports", () => loadTopics().catch((e) => say(errorText(e))));

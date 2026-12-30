@@ -1,20 +1,22 @@
 // The API explorer tab (explorer.js holds the logic that needs no page).
-import { $, all } from "./dom.js";
+import { $, all, errorMessage } from "./dom.js";
 import { esc } from "./html.js";
 import { buildRequest, operations, toCurl } from "./explorer.js";
-import { getToken, showBalance, state } from "./state.js";
+import { client, getToken, showBalance, state } from "./state.js";
 import { onTab } from "./tabs.js";
 
+/** @type {ReturnType<typeof operations> | null} */
 let exOps = null;
 async function loadExplorer() {
   if (exOps) return;
   try {
     const spec = await fetch("/openapi.json").then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
     exOps = operations(spec);
-  } catch (e) { $("exDesc").textContent = `Couldn't load the OpenAPI document: ${e.message}`; return; }
+  } catch (e) { $("exDesc").textContent = `Couldn't load the OpenAPI document: ${errorMessage(e)}`; return; }
   drawOps();
 }
 function drawOps() {
+  if (!exOps) return;
   const f = $("exFilter").value.trim().toLowerCase();
   const shown = exOps.filter((o) => !f || `${o.method} ${o.path} ${o.summary} ${o.tag} ${o.id}`.toLowerCase().includes(f));
   const prev = $("exOp").value;
@@ -31,6 +33,7 @@ function drawOp() {
   if (!op) { $("exParams").innerHTML = ""; $("exDesc").textContent = "No matching operations."; $("exBodyWrap").hidden = true; return; }
   $("exDesc").textContent = (op.description || op.summary || "").replace(/`/g, "").split("\n\n")[0] + (op.stream ? " (Streams: the explorer reads for up to 10 seconds; add poll=1 to return at once.)" : "");
   const h = state.me?.handle ? `@${state.me.handle}/test` : "";
+  /** @param {any} p */
   const guess = (p) => (/topic/i.test(p.name) ? h : p.example ?? p.schema?.example ?? p.schema?.default ?? "");
   $("exParams").innerHTML = op.params.map((p, i) => `<div><label for="exP${i}">${esc(p.name)} <span class="muted">${p.in}${p.required ? ", required" : ""}</span></label><input id="exP${i}" data-in="${p.in}" data-name="${esc(p.name)}" value="${esc(p.in === "path" ? guess(p) : "")}" placeholder="${esc(p.schema?.enum?.join(" | ") ?? p.schema?.type ?? "")}" title="${esc(p.description ?? "")}"></div>`).join("");
   $("exBodyWrap").hidden = !op.body;
@@ -39,9 +42,11 @@ function drawOp() {
     const sel = $("exBodyTypes");
     sel.hidden = types.length <= 1;
     sel.innerHTML = types.map((t) => `<option value="${esc(t.type)}">${esc(t.type)}</option>`).join("");
-    sel.value = types[0].type;
+    const first = types[0];
+    if (!first) return;
+    sel.value = first.type;
     const applyMedia = () => {
-      const m = types.find((t) => t.type === sel.value) ?? types[0];
+      const m = types.find((t) => t.type === sel.value) ?? first;
       $("exBodyType").textContent = types.length <= 1 ? m.type : "";
       $("exFileWrap").hidden = !m.binary;
       $("exFile").value = "";
@@ -55,10 +60,15 @@ function drawOp() {
 }
 function exRequest() {
   const op = currentOp();
+  if (!op) throw new Error("No operation selected.");
   const contentType = op.body ? ($("exBodyTypes").value || op.body.type) : undefined;
   const file = op.body && !$("exFileWrap").hidden ? $("exFile").files?.[0] ?? null : null;
+  /** @type {{ path: Record<string, string>; query: Record<string, string>; header: Record<string, string>; contentType?: string; file?: File | null; body?: string }} */
   const values = { path: {}, query: {}, header: {}, contentType, file, body: op.body && !file ? $("exBody").value : undefined };
-  all("#exParams input").forEach((el) => { values[el.dataset.in][el.dataset.name] = el.value.trim(); });
+  all("#exParams input").forEach((el) => {
+    const loc = /** @type {"path" | "query" | "header"} */ (el.dataset.in);
+    values[loc][el.dataset.name] = el.value.trim();
+  });
   return { op, req: buildRequest(location.origin, op, values) };
 }
 $("exFilter").oninput = () => exOps && drawOps();
@@ -69,11 +79,11 @@ $("exCurl").onclick = async () => {
     const text = toCurl(req, { auth: op.auth });
     $("exOut").hidden = false; $("exOut").textContent = text;
     await navigator.clipboard?.writeText(text).catch(() => {});
-  } catch (e) { $("exStatus").textContent = e.message; }
+  } catch (e) { $("exStatus").textContent = errorMessage(e); }
 };
 $("exSend").onclick = async () => {
   let built;
-  try { built = exRequest(); } catch (e) { $("exStatus").textContent = e.message; return; }
+  try { built = exRequest(); } catch (e) { $("exStatus").textContent = errorMessage(e); return; }
   const { op, req } = built;
   /** @type {Record<string, string>} */
   const headers = { ...req.headers };
@@ -89,7 +99,7 @@ $("exSend").onclick = async () => {
     $("exOut").textContent = head;
     if (op.stream && r.body) {
       const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
-      try { for (;;) { const { value, done } = await reader.read(); if (done) break; $("exOut").textContent += value; } } catch (e) { if (e.name !== "AbortError") throw e; }
+      try { for (;;) { const { value, done } = await reader.read(); if (done) break; $("exOut").textContent += value; } } catch (e) { if (/** @type {{ name?: string } | null | undefined} */ (e)?.name !== "AbortError") throw e; }
     } else {
       const text = await r.text();
       let pretty = text;
@@ -97,9 +107,9 @@ $("exSend").onclick = async () => {
       $("exOut").textContent += pretty;
     }
     $("exStatus").textContent = `${r.status} in ${Math.round(performance.now() - t0)} ms`;
-    if (r.ok && state.me) state.client.account().then((a) => { state.me = a; showBalance(a); }).catch(() => {});
+    if (r.ok && state.me) client().account().then((a) => { state.me = a; showBalance(a); }).catch(() => {});
   } catch (e) {
-    $("exStatus").textContent = e.name === "AbortError" ? `Stopped after ${Math.round((performance.now() - t0) / 1000)} s` : `Failed: ${e.message}`;
+    $("exStatus").textContent = /** @type {{ name?: string } | null | undefined} */ (e)?.name === "AbortError" ? `Stopped after ${Math.round((performance.now() - t0) / 1000)} s` : `Failed: ${errorMessage(e)}`;
   } finally { clearTimeout(timer); }
 };
 

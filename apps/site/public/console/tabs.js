@@ -1,10 +1,12 @@
 // The tab bar. A module that fills a tab registers its loader with onTab.
 import { all } from "./dom.js";
 
+/** @type {Map<string, (() => unknown)[]>} */
 const loaders = new Map();
-/** Runs load each time the tab is shown, with any others the tab has. */
+/** Runs load each time the tab is shown, with any others the tab has. @param {string} name @param {() => unknown} load */
 export function onTab(name, load) { loaders.set(name, [...(loaders.get(name) ?? []), load]); }
 
+/** @param {string} name */
 export function showTab(name) {
   const b = document.querySelector(`#tabs button[data-tab="${name}"]`);
   if (!b) return;

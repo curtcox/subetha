@@ -4,11 +4,11 @@ import { problem } from "./report.js";
 import { loadClerk, signOutOfClerk } from "./clerk.js";
 import { finishDbaLink } from "./devices.js";
 import { moveWaits, resumeMove } from "./move.js";
-import { $, load, session, store } from "./dom.js";
+import { $, errorMessage, load, session, store } from "./dom.js";
 import { slackInstalled } from "./endpoints.js";
 import { subscribe } from "./inbox.js";
 import { askFirst, choosing, finishDbaSignin, showExisting } from "./signin.js";
-import { makeClient, showBalance, showWho, state } from "./state.js";
+import { client, makeClient, showBalance, showWho, state } from "./state.js";
 import { showTab } from "./tabs.js";
 import "./account.js";
 import "./billing.js";
@@ -62,11 +62,12 @@ async function refresh() {
   try {
     state.me = await state.client.account();
   } catch (e) {
-    if (e.code === "not_found") {
+    const code = /** @type {{ code?: string } | null | undefined} */ (e)?.code;
+    if (code === "not_found") {
       askFirst({ who: clerkName(), leave: signOut, create: async () => { $("choice").hidden = true; $("create").hidden = false; } });
       return;
     }
-    if (e.code === "unauthorized") {
+    if (code === "unauthorized") {
       store("subetha.token", null);
       state.clerkSessionRejected = true;
       $("authMsg").textContent = "Your session was not accepted. Sign out and sign in again, or use another sign-in method.";
@@ -125,17 +126,18 @@ $("createBtn").onclick = async () => {
   $("createBtn").disabled = true;
   $("createMsg").textContent = "";
   try {
-    await (state.me ? state.client.request("PATCH", "/v1/account", { handle }) : state.client.request("POST", "/v1/account", { handle }));
+    await (state.me ? client().request("PATCH", "/v1/account", { handle }) : client().request("POST", "/v1/account", { handle }));
     await refresh();
   } catch (e) {
-    $("createMsg").textContent = e.message;
+    $("createMsg").textContent = errorMessage(e);
     problem("could not set the handle", e);
   } finally {
     $("createBtn").disabled = false;
   }
 };
 
-/** Deep links: #tab=…, #topic=…, #dba-callback (devicebasedauth.org linking), #dba-confirm (signing in again to move topics), #signin=dba (from devicebasedauth.org), #device, #slack=installed (Slack OAuth), #topup=ok (Stripe). */
+/** Deep links: #tab=…, #topic=…, #dba-callback (devicebasedauth.org linking), #dba-confirm (signing in again to move topics), #signin=dba (from devicebasedauth.org), #device, #slack=installed (Slack OAuth), #topup=ok (Stripe).
+ *  @param {URLSearchParams} hash */
 function routeHash(hash) {
   // Already signed in: linking devicebasedauth.org is under Devices.
   if (hash.get("signin") === "dba") { showTab("devices"); return; }
@@ -155,12 +157,13 @@ function routeHash(hash) {
   if (hash.get("slack") === "installed") {
     slackInstalled(hash.get("team"), hash.get("team_id"));
   }
-  if (hash.get("tab")) showTab(hash.get("tab"));
+  const tab = hash.get("tab");
+  if (tab) showTab(tab);
   resumeMove(null);
 }
 
 init().catch((e) => {
   console.error(e);
   $("signin").hidden = false;
-  $("authMsg").textContent = e.message || "Could not load the console. Reload to try again.";
+  $("authMsg").textContent = errorMessage(e) || "Could not load the console. Reload to try again.";
 });

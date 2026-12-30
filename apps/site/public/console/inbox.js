@@ -2,9 +2,10 @@
 import { $, all, errorText, listOf } from "./dom.js";
 import { esc } from "./html.js";
 import { problem, step } from "./report.js";
-import { state } from "./state.js";
+import { client, state } from "./state.js";
 import { openTrace, redeliverWith, rememberRecentMessage } from "./traces.js";
 
+/** @param {unknown} u */
 const safeHref = (u) => {
   if (typeof u !== "string") return null;
   if (u.startsWith("/file/")) return u;
@@ -14,6 +15,7 @@ const safeHref = (u) => {
   } catch { return null; }
 };
 
+/** @param {string | null | undefined} raw */
 function renderMarkdown(raw) {
   let s = esc(raw ?? "");
   s = s.replace(/`([^`\n]+)`/g, "<code>$1</code>");
@@ -23,7 +25,7 @@ function renderMarkdown(raw) {
   return s.replace(/\n/g, "<br>");
 }
 
-/** A dead-letter event's JSON body (ROUTING_PLAN.md §3), or null for any other message. */
+/** A dead-letter event's JSON body (ROUTING_PLAN.md §3), or null for any other message. @param {any} m */
 function deadLetterBody(m) {
   if (m.enc || !m.tags?.includes("dead-letter") || m.content_type !== "application/json") return null;
   try {
@@ -31,8 +33,11 @@ function deadLetterBody(m) {
     return b && typeof b.topic === "string" && (typeof b.id === "string" || b.reason === "suppressed") ? b : null;
   } catch { return null; }
 }
+/** @type {Record<string, string>} */
 const DEAD_REASON = { failed: "failed for good", not_sent: "couldn't be sent", unacknowledged: "escalation ran out with no acknowledgement", suppressed: "held back by the hourly cap" };
+/** @param {any} m @param {any} b */
 function deadLetterHtml(m, b) {
+  /** @param {string} attrs @param {string} label */
   const small = (attrs, label) => `<button type="button" class="secondary" style="padding:1px 6px;font-size:12px" ${attrs}>${esc(label)}</button>`;
   const facts = [
     b.transport ? `<code>${esc(b.transport)}</code>` : "",
@@ -50,10 +55,11 @@ function deadLetterHtml(m, b) {
     + `${b.error ? `<br><span class="muted">${esc(b.error)}</span>` : ""}<br>${buttons}`;
 }
 
+/** @param {any} m */
 function renderInboxItem(m) {
   rememberRecentMessage(m);
   const li = document.createElement("li");
-  const tags = m.tags?.length ? ` · ${m.tags.map((t) => `<code>${esc(t)}</code>`).join(" ")}` : "";
+  const tags = m.tags?.length ? ` · ${m.tags.map((/** @type {string} */ t) => `<code>${esc(t)}</code>`).join(" ")}` : "";
   const sender = m.sender ? ` · <code title="${esc(m.sender)}">${esc(m.sender.slice(0, 12))}…</code>` : "";
   const traceBtn = m.id ? ` <button type="button" class="secondary" style="padding:1px 6px;font-size:12px" data-trace-topic="${esc(m.topic)}" data-trace-id="${esc(m.id)}">Trace</button>` : "";
   const msgHtml = m.content_type === "text/markdown" ? renderMarkdown(m.message) : esc(m.message);
@@ -69,7 +75,7 @@ function renderInboxItem(m) {
     extras.push(`📎 <a href="${esc(attUrl)}" target="_blank" rel="noopener noreferrer">${esc(m.attachment.name || "attachment")}</a>${esc(size)}${img}`);
   }
   if (!m.enc && Array.isArray(m.actions) && m.actions.length) {
-    const links = m.actions.map((a) => {
+    const links = m.actions.map((/** @type {any} */ a) => {
       const u = a.action === "view" ? safeHref(a.url) : null;
       return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">[${esc(a.label)}]</a>` : `<span class="muted">[${esc(a.label)}]</span>`;
     });
@@ -87,11 +93,11 @@ export function subscribe() {
   state.sub?.close();
   $("inbox").replaceChildren();
   const topics = listOf($("subTopic").value);
-  const priority = $("inboxPrio").value.split(",").map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n >= 1 && n <= 5);
+  const priority = /** @type {string} */ ($("inboxPrio").value).split(",").map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n >= 1 && n <= 5);
   const tags = listOf($("inboxTags").value);
   const sinceVal = $("inboxSince")?.value;
   $("subStop").hidden = false;
-  state.sub = state.client.subscribe(topics, (m) => {
+  state.sub = client().subscribe(topics, (m) => {
     const list = $("inbox");
     list.prepend(renderInboxItem(m));
     while (list.children.length > MAX_INBOX_ITEMS) list.lastElementChild?.remove();
@@ -107,11 +113,12 @@ $("pushBtn").hidden = !!noPush;
 if (noPush) $("pushMsg").textContent = noPush;
 $("pushBtn").onclick = async () => {
   const topics = listOf($("subTopic").value).map((topic) => ({ topic }));
+  /** @param {string} t */
   const say = (t, on = false) => { $("pushMsg").textContent = t; step("notifications", { said: on ? "on" : t, permission: globalThis.Notification?.permission }); };
   if (!topics.length) return say("Enter the topics to be notified about first, above.");
   $("pushBtn").disabled = true;
   try {
-    const r = await SubEtha.turnOnBrowserPush({ client: state.client, topics, onStep: say });
+    const r = await SubEtha.turnOnBrowserPush({ client: client(), topics, onStep: say });
     say(r.message, r.on);
   }
   catch (e) { say(errorText(e)); problem("notifications failed", e); }

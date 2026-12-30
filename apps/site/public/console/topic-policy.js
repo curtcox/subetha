@@ -1,6 +1,7 @@
 // The topic policy form, kept in step with the policy's JSON.
 import { $, all, listOf } from "./dom.js";
 
+/** @param {any} p */
 export function syncFormFromPolicy(p) {
   $("polPub").checked = !!p.public_publish;
   $("polRead").checked = !!p.public_read;
@@ -35,7 +36,9 @@ function syncPolicyFromForm() {
   let base = {};
   try { base = JSON.parse($("topicPolicy").value || "{}"); } catch {}
   const p = { ...base };
+  /** @param {string} k @param {boolean} v */
   const setBool = (k, v) => { if (v) p[k] = true; else delete p[k]; };
+  /** @param {string} k @param {string} raw */
   const setList = (k, raw) => { const xs = listOf(raw); if (xs.length) p[k] = xs; else delete p[k]; };
   setBool("public_publish", $("polPub").checked);
   setBool("public_read", $("polRead").checked);
@@ -63,9 +66,10 @@ function syncPolicyFromForm() {
   if (anonCap !== "") p.anon_daily_cap_micros = Math.round(Number(anonCap) * 1e6); else delete p.anon_daily_cap_micros;
   const minPrioRaw = $("polMinPrio").value.trim();
   if (minPrioRaw) {
+    /** @type {Record<string, number>} */
     const mp = {};
     for (const part of minPrioRaw.split(",")) {
-      const [k, v] = part.split(":").map((s) => s.trim());
+      const [k, v] = part.split(":").map((/** @type {string} */ s) => s.trim());
       const n = Number(v);
       if (k && Number.isInteger(n) && n >= 1 && n <= 5) mp[k] = n;
     }
@@ -86,7 +90,7 @@ $("polForm").addEventListener("input", syncPolicyFromForm);
 $("polForm").addEventListener("change", syncPolicyFromForm);
 $("topicPolicy").addEventListener("input", () => { try { syncFormFromPolicy(JSON.parse($("topicPolicy").value || "{}")); } catch {} });
 
-/** The dead-letter picker: the account's other non-chat topics. */
+/** The dead-letter picker: the account's other non-chat topics. @param {any[]} topics @param {string} self */
 export function fillDeadLetterOptions(topics, self) {
   const sel = $("polDeadLetter");
   sel.replaceChildren(new Option("None", ""), ...topics.filter((t) => t.name !== self && !t.policy?.chat).map((t) => new Option(t.name, t.name)));

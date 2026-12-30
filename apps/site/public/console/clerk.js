@@ -1,13 +1,14 @@
 // Google and GitHub sign-ins, through Clerk: loading its scripts, and which of them open this account.
 import { $, errorText, load, when } from "./dom.js";
 import { esc } from "./html.js";
-import { state } from "./state.js";
+import { client, state } from "./state.js";
 
-/** Loads Clerk's scripts from the domain in its publishable key. */
+/** Loads Clerk's scripts from the domain in its publishable key. @param {string} key */
 export async function loadClerk(key) {
   try {
-    const host = atob(key.split("_")[2]).replace(/\$$/, "");
+    const host = atob(key.split("_")[2] ?? "").replace(/\$$/, "");
     if (!/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/i.test(host)) throw new Error("invalid Clerk domain");
+    /** @param {string} src @param {string} [publishableKey] @returns {Promise<void>} */
     const script = (src, publishableKey) => new Promise((resolve, reject) => {
       const s = document.createElement("script");
       s.src = src;
@@ -29,7 +30,7 @@ export async function loadClerk(key) {
     // Refresh on sign-in, sign-out and organization switches. A reload also clears the
     // previous account's streams and rendered data. JWT renewal keeps the same session.
     let identity = `${state.clerk.session?.id ?? ""}:${state.clerk.organization?.id ?? ""}`;
-    state.clerk.addListener(({ session, organization }) => {
+    state.clerk.addListener((/** @type {{ session?: any; organization?: any }} */ { session, organization }) => {
       // Undefined is a change under way: Clerk reports it before asking its server to end the
       // session, and a reload now would cancel that request and leave the person signed in.
       if (session === undefined) return;
@@ -52,7 +53,7 @@ export async function signOutOfClerk() {
   return !state.clerk.client?.signedInSessions?.length;
 }
 
-/** A new Google or GitHub sign-in in this browser, which proves who is there; the console then opens the tab. */
+/** A new Google or GitHub sign-in in this browser, which proves who is there; the console then opens the tab. @param {string} tab */
 export async function signInAgainWithClerk(tab) {
   if (!state.clerk) throw new Error("sign in with Google or GitHub is unavailable; reload to try again");
   const back = `${location.origin}/console/#tab=${tab}`;
@@ -62,33 +63,35 @@ export async function signInAgainWithClerk(tab) {
   state.clerk.openSignIn({ forceRedirectUrl: back, signUpForceRedirectUrl: back });
 }
 
-/** The ids of the sign-ins this account has. */
+/** The ids of the sign-ins this account has. @type {Set<string>} */
 let signinsHere = new Set();
 export async function loadClerkLink() {
   $("clerkLinkCard").hidden = !state.clerk;
   if (!state.clerk || !state.client) return;
   try {
     const link = await state.client.request("GET", "/v1/clerk/link");
-    signinsHere = new Set(link.signins.map((s) => s.id));
+    signinsHere = new Set(link.signins.map((/** @type {any} */ s) => s.id));
     const here = state.clerk.user?.id, added = signinsHere.has(here);
-    $("clerkSignins").innerHTML = link.signins.map((s) => `<li>${esc(s.name ?? s.id)} <span class="muted">added ${esc(when(s.added_at))}</span> ${s.current ? '<span class="muted">(signed in with it now)</span>' : `<button class="secondary" data-signin="${esc(s.id)}">Remove</button>`}</li>`).join("");
+    $("clerkSignins").innerHTML = link.signins.map((/** @type {any} */ s) => `<li>${esc(s.name ?? s.id)} <span class="muted">added ${esc(when(s.added_at))}</span> ${s.current ? '<span class="muted">(signed in with it now)</span>' : `<button class="secondary" data-signin="${esc(s.id)}">Remove</button>`}</li>`).join("");
     $("clerkLinkStatus").textContent = !link.linked ? "None yet." : !here ? "" : added ? "The sign-in this browser is using is added." : `This browser is signed in as ${signinName()}, which isn't added yet.`;
     $("clerkLinkBtn").textContent = here && !added ? "Add this sign-in" : "Add a Google or GitHub sign-in";
   } catch (e) { $("clerkLinkMsg").textContent = errorText(e); }
 }
 
+/** @type {Record<string, string>} */
+const SIGNIN_PROVIDERS = { google: "Google", github: "GitHub" };
 /** What tells this browser's sign-in apart in the list: "GitHub (me@example.com)". */
 function signinName() {
   const user = state.clerk.user, provider = user?.externalAccounts?.[0]?.provider?.replace(/^oauth_/, "");
-  const kind = { google: "Google", github: "GitHub" }[provider] ?? "Sign-in", who = user?.primaryEmailAddress?.emailAddress ?? user?.username;
+  const kind = (provider && SIGNIN_PROVIDERS[provider]) ?? "Sign-in", who = user?.primaryEmailAddress?.emailAddress ?? user?.username;
   return who ? `${kind} (${who})` : kind;
 }
 
-$("clerkSignins").onclick = async (ev) => {
-  const id = ev.target.closest("[data-signin]")?.dataset.signin;
+$("clerkSignins").onclick = async (/** @type {MouseEvent} */ ev) => {
+  const id = /** @type {HTMLElement | null} */ (/** @type {Element | null} */ (ev.target)?.closest("[data-signin]"))?.dataset.signin;
   if (!id || !confirm("Remove this sign-in? It no longer opens this account, on any device.")) return;
   try {
-    await state.client.request("DELETE", `/v1/clerk/link/${encodeURIComponent(id)}`);
+    await client().request("DELETE", `/v1/clerk/link/${encodeURIComponent(id)}`);
     $("clerkLinkMsg").textContent = "Removed.";
   } catch (e) { $("clerkLinkMsg").textContent = errorText(e); }
   await loadClerkLink();
@@ -108,7 +111,7 @@ $("clerkLinkBtn").onclick = async () => {
     }
     $("clerkLinkBtn").disabled = true;
     const token = await state.clerk.session.getToken();
-    await state.client.request("POST", "/v1/clerk/link", { clerk_session_token: token, name: signinName() });
+    await client().request("POST", "/v1/clerk/link", { clerk_session_token: token, name: signinName() });
     $("clerkLinkMsg").textContent = "Added. It opens this account on any device.";
     await loadClerkLink();
   } catch (e) { $("clerkLinkMsg").textContent = errorText(e); }

@@ -4,22 +4,28 @@
 // another trace) and data-redeliver (a subscription id); the console wires them up.
 
 import { esc } from "./html.js";
+/** @param {unknown} micros */
 const usd = (micros) => `$${(Number(micros || 0) / 1e6).toFixed(6)}`;
+/** @param {number | string | null | undefined} ms */
 const fmtTime = (ms) => (ms ? new Date(ms).toLocaleString() : "—");
+/** @param {string} attrs @param {string} label */
 const btn = (attrs, label) => ` <button type="button" class="secondary" style="padding:1px 6px;font-size:12px" ${attrs}>${esc(label)}</button>`;
+/** @param {string | null | undefined} topic @param {string | null | undefined} id */
 const traceBtn = (topic, id) => (topic && id ? btn(`data-trace-topic="${esc(topic)}" data-trace-id="${esc(id)}"`, "Trace") : "");
 
-/** Delivery outcomes that reached someone or were skipped on purpose, and ones that failed. Anything else is a note. */
+/** Delivery outcomes that reached someone or were skipped on purpose, and ones that failed. Anything else is a note. @param {unknown} r */
 const resultClass = (r) => {
   const s = String(r ?? "");
   if (s === "delivered" || s === "sent" || s.startsWith("skipped")) return "ok";
   if (s === "failed" || s === "not sent" || s === "queue failed" || s === "dead letter failed") return "bad";
   return "";
 };
-/** A failure worth replaying with POST /v1/redeliver (endpoint subscriptions only, not live connections). */
+/** A failure worth replaying with POST /v1/redeliver (endpoint subscriptions only, not live connections). @param {any} e */
 const redeliverable = (e) => typeof e.sub === "string" && e.sub.startsWith("sub_") && (e.result === "failed" || e.result === "not sent" || e.result === "dead-lettered");
 
+/** @type {Record<string, string>} */
 const STATE_CLASS = { acknowledged: "ok", pending: "muted", unacknowledged: "bad", undelivered: "bad" };
+/** @type {Record<string, string>} */
 const STATE_HINT = {
   acknowledged: "someone acknowledged it",
   pending: "escalation steps still to run",
@@ -27,7 +33,8 @@ const STATE_HINT = {
   undelivered: "every step ran and none reached anyone",
 };
 
-/** What a delivery event says beyond its result: where a forward or dead letter went, costs, the error. */
+/** What a delivery event says beyond its result: where a forward or dead letter went, costs, the error.
+ *  @param {any} e @param {string} id */
 function eventDetail(e, id) {
   const parts = [];
   const d = e.detail && typeof e.detail === "object" ? e.detail : null;
@@ -85,7 +92,7 @@ export function renderTrace(t) {
   const planHtml = plan.length
     ? `<h4>Delivery plan</h4><div class="scroll"><table>
         <thead><tr><th>Transport</th><th>Subscriber</th><th>When</th><th>SKU</th><th>Cost</th></tr></thead>
-        <tbody>${plan.map((d) => `<tr>
+        <tbody>${plan.map((/** @type {any} */ d) => `<tr>
           <td><code>${esc(d.transport)}</code></td>
           <td class="muted"><code>${esc(d.subscriber)}</code></td>
           <td>${d.after_s ? `after ${esc(d.after_s)}s if unacked` : "immediately"}</td>
@@ -98,7 +105,7 @@ export function renderTrace(t) {
   const droppedHtml = dropped.length
     ? `<h4>Dropped steps</h4><div class="scroll"><table>
         <thead><tr><th>Transport</th><th>Subscriber</th><th>Reason</th></tr></thead>
-        <tbody>${dropped.map((d) => `<tr>
+        <tbody>${dropped.map((/** @type {any} */ d) => `<tr>
           <td><code>${esc(d.transport)}</code></td>
           <td class="muted"><code>${esc(d.subscriber)}</code></td>
           <td>${esc(d.reason)}</td>
@@ -107,8 +114,9 @@ export function renderTrace(t) {
     : "";
 
   // One Redeliver button per subscription, on its last failure (and only if nothing delivered after it).
+  /** @type {Map<string, number>} */
   const lastFailure = new Map();
-  events.forEach((e, i) => {
+  events.forEach((/** @type {any} */ e, i) => {
     if (typeof e.sub !== "string") return;
     if (redeliverable(e)) lastFailure.set(e.sub, i);
     else if (e.result === "delivered") lastFailure.delete(e.sub);
@@ -116,7 +124,7 @@ export function renderTrace(t) {
   const eventsHtml = events.length
     ? `<h4>Delivery events</h4><div class="scroll"><table>
         <thead><tr><th>Time</th><th>Transport</th><th>Subscriber</th><th>Result</th><th>Detail</th></tr></thead>
-        <tbody>${events.map((e, i) => `<tr>
+        <tbody>${events.map((/** @type {any} */ e, i) => `<tr>
             <td>${esc(fmtTime(e.at))}</td>
             <td><code>${esc(e.transport ?? "—")}</code></td>
             <td class="muted"><code>${esc(e.sub ?? e.subscriber ?? "—")}</code></td>

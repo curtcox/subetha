@@ -5,7 +5,7 @@ import type { SubEtha as Client, protocol as Protocol, browserPushProblem as Bro
 
 /** Checks the names and arguments of SDK calls. The answers are the relay's JSON, left untyped.
  *  startDbaLink is overloaded, and inference would keep only its last form. */
-type Untyped<T> = { [K in keyof T]: K extends "startDbaLink" ? T[K] : T[K] extends (...args: infer A) => unknown ? (...args: A) => any : T[K] };
+type Untyped<T> = { [K in keyof T]: K extends "startDbaLink" ? T[K] : T[K] extends (...args: infer A) => Promise<unknown> ? (...args: A) => Promise<any> : T[K] extends (...args: infer A) => unknown ? (...args: A) => any : T[K] };
 
 declare global {
   type ConsoleClient = Untyped<Client>;

@@ -15,6 +15,12 @@ export const state = {
   browserDeviceKey: null,
 };
 
+/** The signed-in SDK client. */
+export function client() {
+  if (!state.client) throw new Error("Not signed in");
+  return state.client;
+}
+
 export async function getToken() {
   const token = load("subetha.token");
   if (token) return token;
@@ -25,6 +31,7 @@ export async function getToken() {
 // E2EE topic keys this console uses: topic → { kid, key (base64url) }. Kept in memory, and in
 // local storage only when "Remember keys in this browser" is ticked.
 const KEYRING = "subetha.topicKeys";
+/** @type {Record<string, { kid: string; key: string }>} */
 export const keyring = (() => { try { return JSON.parse(load(KEYRING) || "{}"); } catch { return {}; } })();
 export const rememberKeys = () => load(KEYRING) !== null;
 export function saveKeyring(remember = rememberKeys()) { store(KEYRING, remember ? JSON.stringify(keyring) : null); }
@@ -66,7 +73,8 @@ export async function makeClient() {
   return token ? new SubEtha({ baseUrl: location.origin, token: getToken, deviceKey: state.browserDeviceKey ?? undefined, topicKeys: topicKeysFor() }) : null;
 }
 
-/** Which account this browser is on, and which devicebasedauth.org account opens it. */
+/** Which account this browser is on, and which devicebasedauth.org account opens it.
+ *  @param {{ handle?: string | null; former_handle?: string | null; id: string; dba_account?: string | null }} account */
 export function showWho({ handle, former_handle: former, id, dba_account: dba }) {
   $("who").textContent = handle ? `@${handle}` : former ? `${id} (was @${former})` : id;
   $("whoDba").textContent = dba ? `devicebasedauth.org ${dba}` : "";
@@ -74,6 +82,7 @@ export function showWho({ handle, former_handle: former, id, dba_account: dba })
 }
 
 // Available balance, plus what's held: open reservations and the credit leases topics draw on (PLAN §7).
+/** @param {{ balance_usd_micros: number; reserved_usd_micros?: number }} a */
 export function showBalance(a) {
   $("bal").textContent = usd(a.balance_usd_micros);
   const held = a.reserved_usd_micros ?? 0;

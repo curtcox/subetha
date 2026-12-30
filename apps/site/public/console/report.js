@@ -12,14 +12,14 @@ function page() {
 }
 const reports = startOwnReports("SubEtha console", "web", page);
 
-/** Records a step and how it went. */
+/** Records a step and how it went. @param {string} what @param {Parameters<typeof reports.reporter.step>[1]} [detail] */
 export const step = (what, detail) => reports.reporter.step(what, detail);
-/** Records a failure the page handled and showed. */
+/** Records a failure the page handled and showed. @param {string} what @param {unknown} e */
 export const problem = (what, e) => { step(what); reports.reporter.error(e); };
 
 reports.ready.then((on) => { $("reportBtn").hidden = !on; });
 $("reportBtn").onclick = () => reports.open();
 all("#tabs button").forEach((b) => b.addEventListener("click", () => step("opened a tab", { tab: b.dataset.tab })));
-for (const [id, what] of [["dbaSignin", "sign in with devicebasedauth.org"], ["signinOther", "sign in with another device"], ["existingOther", "use the account of another device"], ["tokenBtn", "sign in with a token"], ["choiceNew", "create a new account"], ["choiceExisting", "already has an account"], ["existingRetry", "sign in another way"], ["createBtn", "choose a handle"], ["createExisting", "already has an account (no handle)"], ["signout", "sign out"], ["dbaLink", "link devicebasedauth.org"], ["pushBtn", "turn on notifications"]]) {
+for (const [id, what] of /** @type {[string, string][]} */ ([["dbaSignin", "sign in with devicebasedauth.org"], ["signinOther", "sign in with another device"], ["existingOther", "use the account of another device"], ["tokenBtn", "sign in with a token"], ["choiceNew", "create a new account"], ["choiceExisting", "already has an account"], ["existingRetry", "sign in another way"], ["createBtn", "choose a handle"], ["createExisting", "already has an account (no handle)"], ["signout", "sign out"], ["dbaLink", "link devicebasedauth.org"], ["pushBtn", "turn on notifications"]])) {
   $(id)?.addEventListener("click", () => step(`pressed: ${what}`));
 }

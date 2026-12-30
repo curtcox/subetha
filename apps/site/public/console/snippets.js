@@ -3,16 +3,23 @@
 
 /** @typedef {{ baseUrl: string, topic: string, message: string, title?: string, priority?: number, tags?: string[], click?: string, icon?: string, actions?: { action: string, label: string, url?: string, clear?: boolean }[], file?: { name: string, type?: string }, sign?: boolean, markdown?: boolean, idempotencyKey?: string, mode?: string, maxCostUsd?: number, deadlineS?: number, deny?: string[], allow?: string[] }} Pub */
 
-export const LANGUAGES = ["curl", "js", "python", "swift", "kotlin", "dart"];
+export const LANGUAGES = /** @type {const} */ (["curl", "js", "python", "swift", "kotlin", "dart"]);
+/** @type {Record<typeof LANGUAGES[number], string>} */
 export const LANGUAGE_NAMES = { curl: "curl", js: "JavaScript", python: "Python", swift: "Swift", kotlin: "Kotlin", dart: "Dart" };
 
 const DEFAULT_BASE = "https://subetha.us";
+/** @param {unknown} s */
 const sq = (s) => `'${String(s).replace(/'/g, "'\\''")}'`; // POSIX shell single quotes
+/** @param {unknown} s */
 const dq = (s) => JSON.stringify(String(s)); // JS/Swift/Kotlin/Dart-safe double-quoted string
+/** @param {unknown} s */
 const py = (s) => JSON.stringify(String(s)); // JSON strings are valid Python literals for BMP text
+/** @param {unknown} s */
 const dartStr = (s) => `'${String(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\$/g, "\\$").replace(/\n/g, "\\n")}'`;
+/** @param {unknown} s */
 const kt = (s) => dq(s).replace(/\$/g, "\\$");
 
+/** @param {Pub} p */
 function norm(p) {
   return {
     baseUrl: (p.baseUrl || DEFAULT_BASE).replace(/\/+$/, ""),
@@ -36,7 +43,7 @@ function norm(p) {
   };
 }
 
-/** The options JavaScript and Swift write the same way. */
+/** The options JavaScript and Swift write the same way. @param {ReturnType<typeof norm>} p */
 function common(p) {
   const o = [];
   if (p.title) o.push(`title: ${dq(p.title)}`);

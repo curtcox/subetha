@@ -1,9 +1,10 @@
 // The Compose panel: publish, dry run and copy as code.
 import { $, errorText, listOf, load, store, usd } from "./dom.js";
 import { LANGUAGES, LANGUAGE_NAMES, snippet } from "./snippets.js";
-import { showBalance, state } from "./state.js";
+import { client, showBalance, state } from "./state.js";
 import { rememberRecentMessage } from "./traces.js";
 
+/** @param {string} raw */
 function parseActionsInput(raw) {
   const t = raw.trim();
   if (!t) return undefined;
@@ -11,6 +12,7 @@ function parseActionsInput(raw) {
   return t.split(";").map((part) => {
     const [action, label, url, ...rest] = part.split(",").map((f) => f.trim());
     if (!action || !label) throw { code: "bad_request", message: "actions look like: view, Open, https://example.com" };
+    /** @type {Record<string, unknown>} */
     const a = { action, label };
     if (url) a.url = url;
     for (const kv of rest) {
@@ -57,13 +59,13 @@ $("pubBtn").onclick = async () => {
     const o = pubOpts();
     const file = $("pubFile").files?.[0];
     const m = file
-      ? await state.client.publishFile(topic, { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()), type: file.type || "application/octet-stream" }, { ...o, message: $("pubMsg").value || undefined })
-      : await state.client.publish(topic, $("pubMsg").value || "triggered", o);
+      ? await client().publishFile(topic, { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()), type: file.type || "application/octet-stream" }, { ...o, message: $("pubMsg").value || undefined })
+      : await client().publish(topic, $("pubMsg").value || "triggered", o);
     if (file) { $("pubFile").value = ""; $("pubFileClear").hidden = true; }
     out.textContent = JSON.stringify(m, null, 2);
     rememberRecentMessage(m);
     $("traceTopic").value = m.topic; $("traceId").value = m.id;
-    state.me = await state.client.account(); showBalance(state.me);
+    state.me = await client().account(); showBalance(state.me);
   } catch (e) { out.textContent = errorText(e); }
 };
 
@@ -74,9 +76,9 @@ $("dryBtn").onclick = async () => {
     const o = pubOpts();
     const file = $("pubFile").files?.[0];
     const e = file
-      ? await state.client.estimateFile(topic, { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()), type: file.type || "application/octet-stream" }, { ...o, message: $("pubMsg").value || undefined })
-      : await state.client.estimate(topic, $("pubMsg").value || "test", o);
-    out.textContent = `Estimated cost: ${usd(e.estimate_usd_micros)}\n\n` + (e.plan.length ? e.plan.map((d) => `${d.transport.padEnd(8)} ${usd(d.cost_micros)}${d.after_s ? `  (after ${d.after_s}s if unacked)` : ""}`).join("\n") : "No subscribers right now: the message would be stored for later.");
+      ? await client().estimateFile(topic, { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()), type: file.type || "application/octet-stream" }, { ...o, message: $("pubMsg").value || undefined })
+      : await client().estimate(topic, $("pubMsg").value || "test", o);
+    out.textContent = `Estimated cost: ${usd(e.estimate_usd_micros)}\n\n` + (e.plan.length ? e.plan.map((/** @type {any} */ d) => `${d.transport.padEnd(8)} ${usd(d.cost_micros)}${d.after_s ? `  (after ${d.after_s}s if unacked)` : ""}`).join("\n") : "No subscribers right now: the message would be stored for later.");
   } catch (e) { out.textContent = errorText(e); }
 };
 
