@@ -21,14 +21,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { docsDir, expand, firstParagraph, makeMarked, NAV } from "./docs-lib.mjs";
-import * as escape from "./public/docs-kit/escape.js";
-import * as frontMatter from "./public/docs-kit/front-matter.js";
-import * as ids from "./public/docs-kit/ids.js";
-import * as manifest from "./public/docs-kit/manifest.js";
-import * as markdown from "./public/docs-kit/markdown.js";
-import * as publish from "./public/docs-kit/publish.js";
-import { llmsDocs } from "./public/docs-kit/node/llms.mjs";
-import { exampleBundle, exampleEntries, examplePage } from "./public/docs-kit/node/examples.mjs";
+import { escape, exampleBundle, exampleEntries, examplePage, frontMatter, ids, llmsDocs, manifest, markdown, publish } from "./docs-kit.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../..");
@@ -62,10 +55,17 @@ const KIT_VERSION = JSON.parse(readFileSync(join(here, "public/docs-kit/integrit
 const { escapeHtml: esc, safeHref } = escape;
 const METHODS = ["get", "put", "post", "delete", "patch", "head", "options"];
 
-/** The SKU an operation always charges, where one SKU names its price (others vary by what they do). */
+/**
+ * @typedef {{ id: string; kind: string; site: string; title: string; summary: string; url: string; status: string; links: Record<string, string[]>; [member: string]: any }} DocsEntry
+ * @typedef {{ title: string; description: string; body: string }} BuiltPage
+ */
+
+/** The SKU an operation always charges, where one SKU names its price (others vary by what they do).
+ *  @type {Record<string, string>} */
 const OPERATION_PRICES = { publish: "publish", publishPut: "publish", publishJson: "publish", askTopic: "ask" };
 
-/** Concepts an operation's path belongs to (shown as "Related", and as "Used by" on the concept). */
+/** Concepts an operation's path belongs to (shown as "Related", and as "Used by" on the concept).
+ *  @type {readonly [RegExp, readonly string[]][]} */
 const OPERATION_CONCEPTS = [
   [/^\/(\{topic\})?$/, ["publish", "topic"]],
   [/^\/\{topics\}\/(json|sse|raw|ws)$/, ["subscribe"]],
@@ -78,7 +78,8 @@ const OPERATION_CONCEPTS = [
   [/^\/v1\/ingest/, ["ingest"]],
 ];
 
-/** Typed links from guides (docs/*.md carry no front matter, so they are listed here). */
+/** Typed links from guides (docs/*.md carry no front matter, so they are listed here).
+ *  @type {Record<string, Record<string, readonly string[]>>} */
 const GUIDE_LINKS = {
   concepts: { explains: ["topic", "publish", "subscribe", "transport", "endpoint", "subscription", "escalation"] },
   publishing: { explains: ["publish", "e2ee-keys"] },
@@ -88,8 +89,10 @@ const GUIDE_LINKS = {
   alerts: { explains: ["escalation"] },
   devices: { see_also: ["e2ee-keys", "token"] },
 };
+/** @param {string} slug */
 const concept = (slug) => `${SITE}:concept/${slug}`;
 
+/** @type {Record<string, readonly [string, string, string]>} */
 const LIST_PAGES = {
   operation: ["operations", "Operations", "Every HTTP route in spec/openapi.yaml, its access and its price."],
   error: ["errors", "Error codes", "The stable error codes in spec/errors.json, with their HTTP status."],
@@ -97,17 +100,21 @@ const LIST_PAGES = {
   tool: ["tools", "MCP tools", "Every tool on the MCP server at /mcp."],
 };
 
+/** @param {any} op @param {Record<string, unknown>[]} globalSecurity */
 function accessOf(op, globalSecurity) {
+  /** @type {Record<string, unknown>[]} */
   const security = op.security ?? globalSecurity;
   if (!security.length || security.every((s) => !Object.keys(s).length)) return "public";
   if (op.security === undefined) return "credential";
   return security.flatMap((s) => Object.keys(s)).join(" or ");
 }
 
+/** @returns {DocsEntry[]} */
 function operationEntries() {
   const spec = parseYaml(readFileSync(join(repo, "spec/openapi.yaml"), "utf8"), { merge: true });
+  /** @type {DocsEntry[]} */
   const entries = [];
-  for (const [path, item] of Object.entries(spec.paths)) {
+  for (const [path, item] of /** @type {[string, Record<string, any>][]} */ (Object.entries(spec.paths))) {
     for (const [method, op] of Object.entries(item)) {
       if (!METHODS.includes(method)) continue;
       if (!op.operationId) throw new Error(`spec/openapi.yaml: ${method.toUpperCase()} ${path} has no operationId`);
@@ -128,7 +135,9 @@ function operationEntries() {
   return entries;
 }
 
+/** @returns {DocsEntry[]} */
 function errorEntries() {
+  /** @type {Record<string, { http: number; description: string }>} */
   const errors = JSON.parse(readFileSync(join(repo, "spec/errors.json"), "utf8"));
   return Object.entries(errors).map(([code, e]) => ({
     id: `${SITE}:error/${code}`, kind: "error", site: SITE, title: code, summary: publish.firstSentence(e.description),
@@ -139,8 +148,10 @@ function errorEntries() {
 /**
  * Prices at the standard tier. Action SKUs are whole micro-dollars per unit; rent SKUs accrue in
  * nano-dollars per unit, so they are quoted per 1,000 units to stay whole.
+ * @returns {DocsEntry[]}
  */
 function priceEntries() {
+  /** @type {{ skus: Record<string, { description: string; charge: string; unit: string; price_nanos: { standard: number; bulk: number; volume: number } }> }} */
   const { skus } = JSON.parse(readFileSync(join(repo, "pricing/generated/prices.json"), "utf8"));
   return Object.entries(skus).map(([sku, s]) => {
     const nanos = s.price_nanos.standard;
@@ -156,7 +167,9 @@ function priceEntries() {
   });
 }
 
+/** @returns {DocsEntry[]} */
 function toolEntries() {
+  /** @type {{ tools: { name: string; title?: string; description: string; annotations?: any }[] }} */
   const catalog = JSON.parse(readFileSync(join(repo, "spec/tools.json"), "utf8"));
   return catalog.tools.map((tool) => ({
     id: `${SITE}:tool/${tool.name}`, kind: "tool", site: SITE, title: tool.title || tool.name, summary: publish.firstSentence(tool.description),
@@ -164,12 +177,12 @@ function toolEntries() {
   }));
 }
 
-/** Guides: every docs/*.md in the sidebar, with its h2/h3 sections as search records. */
+/** Guides: every docs/*.md in the sidebar, with its h2/h3 sections as search records. @returns {DocsEntry[]} */
 function guideEntries() {
   return NAV.map(([slug, navTitle]) => {
     const md = expand(readFileSync(join(docsDir, `${slug}.md`), "utf8"), `docs/${slug}.md`);
     const title = /^#\s+(.+)$/m.exec(md)?.[1]?.trim() ?? navTitle;
-    const page = publish.readHtmlPage(`<title>${esc(title)}</title><main>${makeMarked().parse(md)}</main>`, `docs/${slug}.md`);
+    const page = publish.readHtmlPage(`<title>${esc(title)}</title><main>${/** @type {string} */ (makeMarked().parse(md))}</main>`, `docs/${slug}.md`);
     const links = Object.fromEntries(Object.entries(GUIDE_LINKS[slug] ?? {}).map(([type, slugs]) => [type, slugs.map(concept)]));
     return {
       id: `${SITE}:guide/${slug}`, kind: "guide", site: SITE, title: navTitle, summary: publish.firstSentence(firstParagraph(md) || title),
@@ -178,18 +191,19 @@ function guideEntries() {
   });
 }
 
-/** Concepts: docs/concepts/<slug>.md, one each (spec/docs-manifest.md §4.2). */
+/** Concepts: docs/concepts/<slug>.md, one each (spec/docs-manifest.md §4.2). @returns {DocsEntry[]} */
 function conceptEntries() {
   const dir = join(docsDir, "concepts");
   if (!existsSync(dir)) return [];
   return readdirSync(dir).filter((name) => name.endsWith(".md") && name !== "README.md").sort().map((name) => {
     const { data, body } = frontMatter.splitFrontMatter(readFileSync(join(dir, name), "utf8"), `docs/concepts/${name}`);
     const slug = name.slice(0, -3);
+    /** @type {Record<string, string[]>} */
     const links = {};
     for (const type of ids.LINK_TYPES) if (Array.isArray(data.links?.[type]) && data.links[type].length) links[type] = [...data.links[type]];
     return {
       id: ids.makeId(SITE, "concept", slug), kind: "concept", site: SITE, title: String(data.title || slug), summary: String(data.summary || ""),
-      url: `/docs/concepts/${slug}.html`, status: data.status || "stable", links, _render: { body },
+      url: `/docs/concepts/${slug}.html`, status: String(data.status || "stable"), links, _render: { body },
     };
   });
 }
@@ -210,9 +224,9 @@ export function linkIds(md, resolveUrl) {
   return md.replace(ID_LINK, (whole, id) => { const url = resolveUrl(id); return url ? `](${url})` : whole; });
 }
 
-/** One entry's section on a reference page. */
+/** One entry's section on a reference page. @param {DocsEntry} entry @param {(id: string) => string} link */
 function section(entry, link) {
-  const anchor = entry.url.split("#")[1];
+  const anchor = entry.url.split("#")[1] ?? "";
   const facts = [];
   if (entry.kind === "operation") {
     facts.push(`<dt>Access</dt><dd>${entry.access === "public" ? "Public: no credential needed." : entry.access === "credential" ? 'A credential: an API token, a DBA device or a device signature (<a href="/docs/tokens.html">Tokens &amp; policies</a>).' : esc(entry.access)}</dd>`);
@@ -231,21 +245,25 @@ function section(entry, link) {
 
 /**
  * Build subetha's docs entries, pages and index files in memory.
- * @returns {{ entries: object[], pages: Map<string, { title: string, description: string, body: string }>, files: Map<string, string>, problems: string[] }}
+ * @returns {{ entries: DocsEntry[]; pages: Map<string, BuiltPage>; files: Map<string, string>; problems: string[]; resolveUrl: (id: string) => string | null }}
  *   pages keyed by site path (/docs/api/operations.html), files by name under /docs/
  */
 export function buildDocsIndex() {
+  /** @type {string[]} */
   const problems = [];
   const concepts = conceptEntries();
   const guides = guideEntries();
+  /** @type {DocsEntry[]} */
   const examples = exampleEntries(join(docsDir, "examples"), { site: SITE });
   const entries = [...operationEntries(), ...errorEntries(), ...priceEntries(), ...toolEntries(), ...guides, ...concepts, ...examples];
   manifest.addReverseLinks(entries);
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const siblings = manifest.createResolver(siteManifests());
-  /** An id's URL: this site's entries root-relative, the other sites' absolute; null when unknown. */
+  /** An id's URL: this site's entries root-relative, the other sites' absolute; null when unknown. @param {string} id */
   const resolveUrl = (id) => byId.get(id)?.url ?? siblings.url(id, ORIGIN);
+  /** @param {string} id */
   const link = (id) => `<a href="${esc(safeHref(resolveUrl(id) ?? "#"))}" data-ref="${esc(id)}">${esc(byId.get(id)?.title ?? siblings.get(id)?.title ?? id)}</a>`;
+  /** @type {Map<string, BuiltPage>} */
   const pages = new Map();
 
   // Reference pages, one per kind.
@@ -255,6 +273,7 @@ export function buildDocsIndex() {
     groups.push({ name, title, lead, count: list.length });
     pages.set(`/docs/api/${name}.html`, { title: `${title} · API reference`, description: lead, body: `<h1>${esc(title)}</h1>\n<p>${esc(lead)} Generated from the source; see <a href="/docs/api/">the reference index</a>.</p>\n${list.map((entry) => section(entry, link)).join("\n")}` });
   }
+  /** @param {string[]} items */
   const cards = (items) => `<ul>${items.join("")}</ul>`;
   pages.set("/docs/api/index.html", {
     title: "API reference (generated)", description: "Every operation, error code, price and MCP tool, generated from the source.",
@@ -262,6 +281,7 @@ export function buildDocsIndex() {
   });
 
   // Concept pages.
+  /** @type {Map<string, string[]>} */
   const conceptHeadings = new Map();
   for (const entry of concepts) {
     const rendered = markdown.renderMarkdown(entry._render.body, { resolve: resolveUrl, headingOffset: 1 });
@@ -272,7 +292,14 @@ export function buildDocsIndex() {
   }
   // Example pages (the cells and the recorded run; the runner is off here) and the bundles the
   // runner and the MCP prompts read, committed beside the index as examples/<slug>.json.
-  const context = { resolve: (id) => byId.get(id) ?? siblings.get(id), url: resolveUrl, sourceUrl: (file) => `https://github.com/curtcox/subetha/blob/main/${file}` };
+  const context = {
+    /** @param {string} id */
+    resolve: (id) => byId.get(id) ?? siblings.get(id),
+    url: resolveUrl,
+    /** @param {string} file */
+    sourceUrl: (file) => `https://github.com/curtcox/subetha/blob/main/${file}`,
+  };
+  /** @type {[string, string][]} */
   const bundles = [];
   for (const entry of examples) {
     pages.set(entry.url, { title: entry.title, description: entry.summary, body: examplePage(entry, context) });
@@ -290,17 +317,18 @@ export function buildDocsIndex() {
 
   // Every typed link and every ID link in a concept body or a guide must resolve to one of this
   // site's entries or, through site-manifests/, another site's (as DBA's builder checks).
+  /** @param {string} id @param {string} where */
   const check = (id, where) => { if (!ids.parseId(id)) problems.push(`${where}: malformed id ${id}`); else if (!resolveUrl(id)) problems.push(`${where}: link to ${id} does not resolve`); };
   for (const entry of entries) for (const [type, targets] of Object.entries(entry.links ?? {})) if (type !== "used_by") for (const id of targets) check(id, `${entry.id} links.${type}`);
-  for (const entry of concepts) for (const match of entry._render.body.matchAll(ID_LINK)) check(match[1], `${entry.id} body`);
-  for (const entry of guides) for (const match of entry._render.md.matchAll(ID_LINK)) check(match[1], `docs/${ids.slugOf(entry.id)}.md`);
+  for (const entry of concepts) for (const match of entry._render.body.matchAll(ID_LINK)) if (match[1]) check(match[1], `${entry.id} body`);
+  for (const entry of guides) for (const match of entry._render.md.matchAll(ID_LINK)) if (match[1]) check(match[1], `docs/${ids.slugOf(entry.id)}.md`);
   return { entries, pages, files, problems, resolveUrl };
 }
 
 /**
  * llms-docs.txt (devicebasedauth.org DX10): every concept in full and an index of every entry, from
  * the kit's node/llms.mjs, with every runnable example (docs/examples/) and its steps.
- * @param {object[]} entries buildDocsIndex().entries
+ * @param {DocsEntry[]} entries buildDocsIndex().entries
  */
 export function llmsDocsText(entries) {
   return llmsDocs({
@@ -312,7 +340,7 @@ export function llmsDocsText(entries) {
 /** The kit's dba-docs/1 validator, for the drift test. */
 export const manifestProblems = manifest.manifestProblems;
 
-/** Differences between built index files and the committed ones in INDEX_DIR. */
+/** Differences between built index files and the committed ones in INDEX_DIR. @param {Map<string, string>} files */
 export function driftProblems(files) {
   const problems = [];
   for (const [name, content] of files) {

@@ -31,9 +31,10 @@ const publicDir = join(here, "public");
 
 // ---------------------------------------------------------------- options
 const argv = process.argv.slice(2);
+/** @param {string} name @param {string} env @param {string} dflt */
 const opt = (name, env, dflt) => {
   const i = argv.indexOf(`--${name}`);
-  return i >= 0 ? argv[i + 1] : process.env[env] ?? dflt;
+  return (i >= 0 ? argv[i + 1] : undefined) ?? process.env[env] ?? dflt;
 };
 const out = join(process.cwd(), opt("out", "SITE_OUT", relative(process.cwd(), publicDir)));
 const base = opt("base", "SITE_BASE", "/").replace(/\/?$/, "/");
@@ -56,13 +57,14 @@ if (missing.length) throw new Error(`docs not in NAV (apps/site/docs-lib.mjs): $
 for (const [slug] of [...NAV, ...LEGAL]) if (!existsSync(join(docsDir, `${slug}.md`))) throw new Error(`docs/${slug}.md is in NAV but doesn't exist`);
 
 // ---------------------------------------------------------------- rendering
-/** Rewrites relative .md links to .html and root-absolute links to the base path. */
+/** Rewrites relative .md links to .html and root-absolute links to the base path. @param {string} html */
 function fixLinks(html) {
   return html
     .replace(/href="(?!https?:|mailto:|#|\/)([^"]+?)\.md(#[^"]*)?"/g, 'href="$1.html$2"')
     .replace(/(href|src|srcset)="\/(?!\/)/g, `$1="${base}`);
 }
 
+/** @param {string} rel */
 function header(rel) {
   return `<header><a class="brand" href="${rel}index.html"><img class="brand-mark" src="${rel}static/icon-192.png" alt="" width="24" height="24">SubEtha</a><nav><a href="${rel}docs/">Docs</a><a href="${rel}docs/pricing.html">Pricing</a><a href="${rel}docs/api.html">API</a><a href="${rel}tools/">Tools</a><a href="${rel}llms.txt">llms.txt</a><a href="${REPO_URL}">GitHub</a></nav><span class="spacer"></span><a href="${appUrl}/console/">Console →</a></header>`;
 }
@@ -70,7 +72,9 @@ function header(rel) {
 /** The docs kit's search box (public/docs-search.js mounts it; module scripts only, no inline code). */
 const SEARCH_BOX = `<div id="docs-search" data-docs-search></div>\n<script type="module" src="/docs-search.js"></script>`;
 
+/** @param {{ title: string; body: string; slug?: string; rel: string; sidebar?: boolean; description?: string }} opts */
 function page({ title, body, slug, rel, sidebar = true, description = "" }) {
+  /** @param {readonly [string, string][]} items */
   const nav = (items) => items.map(([s, t]) => `<li><a href="${rel}docs/${s}.html"${s === slug ? ' aria-current="page"' : ""}>${escapeHtml(t)}</a></li>`).join("");
   const side = sidebar ? `<nav class="sidebar" aria-label="Docs"><ul>${nav(NAV)}</ul><p class="muted">Legal</p><ul>${nav(LEGAL)}</ul><p class="muted">Machine-readable</p><ul><li><a href="${rel}openapi.yaml">openapi.yaml</a></li><li><a href="${rel}llms.txt">llms.txt</a></li><li><a href="${rel}llms-full.txt">llms-full.txt</a></li><li><a href="${rel}llms-docs.txt">llms-docs.txt</a></li><li><a href="${rel}docs/api/">Generated reference</a></li><li><a href="${rel}docs/concepts/">Concepts, one per page</a></li><li><a href="${rel}docs/manifest.json">Docs manifest</a></li></ul></nav>` : "";
   return `<!doctype html>
@@ -95,6 +99,7 @@ ${slug ? `<p class="muted edit"><a href="${REPO_URL}/edit/main/docs/${slug}.md">
 }
 
 // ---------------------------------------------------------------- build
+/** @param {string} rel @param {string} content */
 const write = (rel, content) => {
   const p = join(out, rel);
   mkdirSync(dirname(p), { recursive: true });
@@ -116,7 +121,7 @@ for (const [slug, navTitle] of [...NAV, ...LEGAL]) {
   const md = linkIds(expand(raw, `docs/${slug}.md`), docsIndex.resolveUrl);
   const title = /^#\s+(.+)$/m.exec(md)?.[1]?.trim() ?? navTitle;
   const rel = "../".repeat(slug.split("/").length);
-  let body = makeMarked().parse(md);
+  let body = /** @type {string} */ (makeMarked().parse(md));
   if (slug === "index") body = body.replace("</h1>", `</h1>\n${SEARCH_BOX}`);
   body = fixLinks(body);
   const description = firstParagraph(md);
@@ -134,7 +139,8 @@ for (const [name, content] of docsIndex.files) write(`docs/${name}`, content);
 
 // llms.txt (https://llmstxt.org) and llms-full.txt
 // Tool names from spec/tools.json (generated from the worker's catalog and drift-checked), so this list can't go stale.
-const mcpTools = JSON.parse(readFileSync(join(repo, "spec/tools.json"), "utf8")).tools.map((t) => t.name).join(", ");
+const mcpTools = /** @type {{ tools: { name: string }[] }} */ (JSON.parse(readFileSync(join(repo, "spec/tools.json"), "utf8"))).tools.map((t) => t.name).join(", ");
+/** @param {string} slug @param {string} t @param {string} d */
 const link = (slug, t, d) => `- [${t}](${siteUrl}/docs/${slug}.md)${d ? `: ${d}` : ""}`;
 const main = docs.filter((d) => !d.slug.startsWith("legal/"));
 const legal = docs.filter((d) => d.slug.startsWith("legal/"));
@@ -194,7 +200,7 @@ if (pages) {
   if (existsSync(join(publicDir, "static"))) cpSync(join(publicDir, "static"), join(out, "static"), { recursive: true });
   cpSync(join(publicDir, "docs-kit"), join(out, "docs-kit"), { recursive: true });
   if (existsSync(join(publicDir, "sdk"))) cpSync(join(publicDir, "sdk"), join(out, "sdk"), { recursive: true });
-  write("pricing-report.html", page({ title: "Pricing invariant report", rel: "", sidebar: false, body: makeMarked().parse(readFileSync(join(repo, "pricing/generated/report.md"), "utf8")) }));
+  write("pricing-report.html", page({ title: "Pricing invariant report", rel: "", sidebar: false, body: /** @type {string} */ (makeMarked().parse(readFileSync(join(repo, "pricing/generated/report.md"), "utf8"))) }));
   write("build-info.html", page({ title: "Build info", rel: "", sidebar: false, body: buildInfo() }));
   write("samples/index.html", page({ title: "Sample apps", rel: "../", sidebar: false, body: samplesPage() }));
 }
@@ -213,6 +219,7 @@ function samplesPage() {
   const builds = sampleBuilds && existsSync(sampleBuilds) ? sampleBuilds : null;
   const expo = builds && existsSync(join(builds, "expo/index.html"));
   if (expo) cpSync(join(builds, "expo"), join(out, "samples/expo"), { recursive: true });
+  /** @type {Record<string, string>} */
   const apks = {};
   for (const name of ["doorbell-debug.apk", "doorbell-expo-debug-x86_64.apk"]) {
     const src = builds && join(builds, "android", name);
@@ -221,7 +228,9 @@ function samplesPage() {
       apks[name] = `${(statSync(src).size / 1048576).toFixed(1)} MB`;
     }
   }
+  /** @param {string} dir */
   const src = (dir) => `<a href="${REPO_URL}/tree/main/samples/${dir}">source</a>`;
+  /** @param {string} name @param {string} what */
   const apk = (name, what) => (apks[name] ? `<a href="${name}">${what}</a> <span class="muted">(${apks[name]}, debug build from the latest Mobile SDKs run on main)</span>` : `<span class="muted">No APK in this build: CI attaches it to the <a href="${REPO_URL}/actions/workflows/mobile.yml">Mobile SDKs</a> run.</span>`);
   const rows = [
     ["Web", `<a href="web/">Open the web sample</a>: the doorbell with <code>&lt;subetha-feed&gt;</code>, <code>&lt;subetha-send&gt;</code> and <code>sdk.js</code>. Paste a token for ${escapeHtml(appUrl)}.`, src("web")],
@@ -240,6 +249,7 @@ ${rows.map(([p, how, link]) => `<tr><td>${p}</td><td>${how}</td><td>${link}</td>
 </table>`;
 }
 
+/** @param {string[]} args */
 function git(...args) {
   try {
     return execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
@@ -250,6 +260,7 @@ function git(...args) {
 
 function testCounts() {
   if (!testResults || !existsSync(testResults)) return [];
+  /** @type {{ name: string; total: number; passed: number; failed: number }[]} */
   const rows = [];
   for (const f of readdirSync(testResults).sort()) {
     const p = join(testResults, f);
@@ -283,11 +294,17 @@ function buildInfo() {
   const version = git("describe", "--tags", "--always") || `0.1.0-dev+${sha.slice(0, 8)}`;
   const date = git("log", "-1", "--format=%cI") || new Date().toISOString();
   const subject = git("log", "-1", "--format=%s");
+  /** @param {string} p */
   const json = (p) => JSON.parse(readFileSync(join(repo, p), "utf8"));
+  /** @param {string} p */
   const tomlVersion = (p) => /^version\s*=\s*"([^"]+)"/m.exec(readFileSync(join(repo, p), "utf8"))?.[1] ?? "?";
+  /** @param {string} p */
   const yamlVersion = (p) => /^version:\s*([^\s#]+)/m.exec(readFileSync(join(repo, p), "utf8"))?.[1] ?? "?";
+  /** @param {string} p */
   const gradleVersion = (p) => /^\s*version\s*=\s*"([^"]+)"/m.exec(readFileSync(join(repo, p), "utf8"))?.[1] ?? "?";
+  /** @param {string} p */
   const swiftVersion = (p) => /public\s+static\s+let\s+version\s*=\s*"([^"]+)"/.exec(readFileSync(join(repo, p), "utf8"))?.[1] ?? "?";
+  /** @type {readonly [string, string, string, string][]} */
   const sdks = [
     ["TypeScript SDK + CLI + web components", "@subetha/sdk", json("sdk/js/package.json").version, "sdk/js"],
     ["Rust core", "subetha-core", tomlVersion("sdk/core/Cargo.toml"), "sdk/core"],
@@ -309,7 +326,7 @@ function buildInfo() {
     : `<p class="muted">Test counts weren't collected for this build.</p>`;
   const changelogPath = join(repo, "CHANGELOG.md");
   const changelogHtml = existsSync(changelogPath)
-    ? makeMarked().parse(readFileSync(changelogPath, "utf8").replace(/^#\s+Changelog\s*\n+/i, ""))
+    ? /** @type {string} */ (makeMarked().parse(readFileSync(changelogPath, "utf8").replace(/^#\s+Changelog\s*\n+/i, "")))
     : `<p class="muted">No changelog found.</p>`;
   const sdkManifestPath = join(publicDir, "sdk/manifest.json");
   const sdkManifest = existsSync(sdkManifestPath) ? JSON.parse(readFileSync(sdkManifestPath, "utf8")) : null;
