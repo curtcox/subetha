@@ -16,6 +16,7 @@ Clerk sign-in, Stripe, and live, webhook, Discord, Web Push and MCP delivery. Pr
 - @dba devicebasedauth.org, in ../device-based-auth
 - @hashbin hashbin.org, in ../hashbin.org
 - @cronly cronly.org, in ../cronly
+- @fragmentkit Fragment Kit, in ../Tools-for-pages-with-state-in-URL-fragments
 
 ## Areas
 
@@ -430,8 +431,10 @@ its deviation from AGENTS.md in the same commit.
   - [x] Operator metering export (GET /v1/operator/metering) and invoice reconciliation CLI (pricing/src/reconcile.ts) ^invoice-reconcile-tool who:claude done:2026-12-13
     Added GET /v1/operator/metering (X-Operator-Token) aggregating ledger_journal net revenue/events per SKU, pricing/src/reconcile.ts + reconcile-cli.ts for Cloudflare/Twilio CSV & JSON invoices with suggested costs.yaml updates, and docs/pricing.md runbook; verified with pricing tests (23/23) and operator-metering tests (2/2).
   - [ ] Run monthly reconciliation against live Cloudflare and Twilio invoices and feed gaps into costs.yaml ^invoice-reconcile-live needs:ops,secrets who:curt after:invoice-reconcile-tool
-- [ ] Cross-service 256t export composition manifest once the PRINCIPLES.md §14 schema is finalized ^export-bundle who:curt needs:decide
+- [ ] Cross-service 256t export composition manifest once the PRINCIPLES.md §14 schema is finalized ^export-bundle who:claude needs:ts,docs,tests after:export-bundle-schema
+  Curt chose “Draft the shared format now, then adopt it in SubEtha once approved.” Keep the standalone export available and adopt the shared schema after its format and access rules are approved.
 - [ ] Set the DBA_DOMAIN_PROOF_KEY deploy secret (random base64url, 32-128 chars, one per environment) ^domain-proof-secret who:curt needs:secrets,ops after:dba-domain-proof
+- [ ] Fragment Kit approves the shared export schema (its ^export-bundle-format-review) ^export-bundle-schema who:fragmentkit #external
 
 ## Architecture
 
@@ -444,8 +447,9 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
   - [x] Stop pointing people at other people's packages on PyPI, crates.io and pub.dev ^pypi-name who:claude needs:docs,tests done:2026-12-25
     PyPI's subetha (0.2.0) and crates.io's subetha-core are strangers' packages; @subetha/* on npm and pub.dev's subetha don't exist. docs/samples/python/publish.py says pip install subetha, two gateways' errors name unregistered packages, and the site's build page links all five. Extend check-npm-names.mjs to pip, uv, pipx, cargo and pub, and to registry links.
     publish.py, the gateways' errors and the build page name no registry package of ours; docs/sdks.md warns about pip. scripts/check-package-names.mjs (was check-npm-names.mjs) refuses npm, pip, uv, cargo and pub fetches of our names and links to them: 8 probes refused, 3 path installs allowed. The gateway wheels' own dependency is ^pypi-dist-name.
-  - [ ] Choose the name our Python SDK is distributed under ^pypi-dist-name who:curt needs:decide after:pypi-name
+  - [x] Choose the name our Python SDK is distributed under ^pypi-dist-name who:curt needs:decide after:pypi-name done:2026-12-29
     The gateway wheels in our GitHub releases depend on subetha>=0.1, so pip installing one fetches the stranger's subetha from PyPI. subetha-sdk is free on PyPI (2026-12-25). Decide: rename (import stays subetha) and register it, or keep the name and have the wheels name our release's URL.
+    Curt: “Choose subetha-sdk for PyPI if available and keep import subetha.”
   - [x] Give the Python gateways one copy of their relay client, health server, stores and config parsing, and scan Python for clones ^py-gateway-shared who:claude needs:python,tests done:2026-12-25
     relay_http.py, health.py (with verify_signature), store.py, RelayPort and parts of config.py and cli.py are copied between gateways/mqtt, meshtastic and reticulum: 20 clones of 70 tokens. check:clones covers no Python.
     subetha.gateway in sdk/python holds the relay port and client, /health and /deliver server, stores, echo suppression, config and command, with FakeRelay for tests; the three gateways keep only their network's side (state files unchanged). check:clones now scans the whole repository in nine languages, less tests and scripts (^clones-tests): 0 clones, 20 before in Python. 202 Python tests, and the browser test that runs the MQTT gateway against a broker.
@@ -464,12 +468,15 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
   - [x] Renew chat command handlers' devicebasedauth.org credentials, and revoke them on unlink, close and workspace deletion ^cred-commands-life who:claude needs:ts,tests done:2026-12-25
     command_credentials has no renewal (a command stops after 30 days at most), and dba-unlink.ts, account-close.ts and workspace deletion leave its credentials valid at devicebasedauth.org; the account export omits them and guarded_voice_credentials.
     chat/command-grants.ts; the daily renewal loop is one renewDue for all four kinds, and one row's failure no longer stops the rest. Tests: renew, expiry, unlink, workspace deletion, export
+  - [ ] Prepare subetha-sdk and correct the Python gateway wheel dependencies ^pypi-gateway-wheels who:claude needs:python,tests after:pypi-dist-name
+    Check the name before preparing the release. Keep the import name subetha. Verify installation of the MQTT, Meshtastic and Reticulum gateway wheels in fresh environments. Leave publishing for the owner.
 - [ ] Clear the tech debt found on 2026-12-26: copies the clone scan misses, loosely checked console and build JavaScript, old dependencies ^debt-1226 who:claude
   - [x] Check spend caps in one place in ledger.ts, and scan for clones of 5 dense lines, not 12 ^clones-dense who:claude needs:ts,tests done:2026-12-26
     Spend caps are checked in Ledger.overCap alone. The other 33 copies have one home each, docs-kit/ is ignored as vendored, and the scan runs at --min-lines 5 with an empty baseline. Worker 867, other packages' suites and the 10 chat browser tests that ran pass (chat-commands.spec needs Python packages, so it runs in CI)
   - [/] Type-check the console strictly ^console-strict who:claude needs:js,tests
   - [ ] Type-check the site's build scripts ^site-build-typed who:claude needs:js,tests
   - [ ] Take the minor and patch updates of our dependencies ^deps-minor who:claude needs:tests
-  - [ ] Move to TypeScript 7, hono 5 and preact 11 ^deps-major who:curt needs:decide
+  - [ ] Move to TypeScript 7, hono 5 and preact 11 ^deps-major who:claude needs:ts,tests
     All three are major versions: hono 4 to 5 (the relay's router), preact 10 to 11 (SubEtha Chat), TypeScript 5.9 to 7.1 (every typecheck). None is needed for security (pnpm audit: none found).
+    Curt chose “Approve staged, independently verified upgrades in both repos.” Use small compatible groups, with runtime and tooling changes separate. Verify current vendor requirements and run the existing checks for every group.
 - [ ] Refuse unused imports, locals and parameters in the TypeScript packages ^refuse-unused-imports who:claude needs:ts,tests
