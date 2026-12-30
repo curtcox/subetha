@@ -44,7 +44,7 @@ function commandView(wdo: WorkspaceDO, c: CommandRow): ChatCommand {
 }
 
 /** Who may change a command: admins, for a channel's command its creator, and the command's own creator. */
-function canEditCommand(wdo: WorkspaceDO, me: ChatMember, room: RoomRow | null, c: CommandRow | null): boolean {
+function canEditCommand(me: ChatMember, room: RoomRow | null, c: CommandRow | null): boolean {
   if (ADMIN.has(me.role)) return true;
   if (c && c.created_by === me.account) return true;
   return !!room && room.created_by === me.account;
@@ -60,8 +60,8 @@ export async function setCommand(wdo: WorkspaceDO, actor: string, name: string, 
     if (channel !== null && typeof channel !== "string") throw rpcError("bad_request", "channel must be a channel name or null");
     const r = channel ? wdo.visibleChannel(me, channel) : null;
     if (r?.encrypted) throw rpcError("encryption_required", `#${r.name} is end-to-end encrypted: commands would read its messages`);
-    if (prev && (prev.room ?? null) !== (r?.room ?? null) && !canEditCommand(wdo, me, prev.room ? wdo.room(prev.room) : null, prev)) throw rpcError("forbidden", "only its creator or an admin can move a command");
-    if (!canEditCommand(wdo, me, r, prev)) throw rpcError("forbidden", r ? "only the channel's creator or an admin adds commands to it" : "only admins add workspace commands");
+    if (prev && (prev.room ?? null) !== (r?.room ?? null) && !canEditCommand(me, prev.room ? wdo.room(prev.room) : null, prev)) throw rpcError("forbidden", "only its creator or an admin can move a command");
+    if (!canEditCommand(me, r, prev)) throw rpcError("forbidden", r ? "only the channel's creator or an admin adds commands to it" : "only admins add workspace commands");
     if (!prev && wdo.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM commands").one().n >= MAX_COMMANDS) throw rpcError("conflict", `a workspace has at most ${MAX_COMMANDS} commands`);
     const def = checkCommandDef(o, prev);
     await policy.notLocked(wdo, HANDLER_MECHANISM[def.handler]);
@@ -92,7 +92,7 @@ export async function deleteCommand(wdo: WorkspaceDO, actor: string, name: strin
     const me = wdo.requireMember(actor);
     const c = commandRow(wdo, name);
     if (!c) throw rpcError("not_found", `no command /${name}`);
-    if (!canEditCommand(wdo, me, c.room ? wdo.room(c.room) : null, c)) throw rpcError("forbidden", "only its creator, the channel's creator or an admin can remove a command");
+    if (!canEditCommand(me, c.room ? wdo.room(c.room) : null, c)) throw rpcError("forbidden", "only its creator, the channel's creator or an admin can remove a command");
     await profile.dropTopic(wdo, `k_${name}`);
     wdo.sql.exec("DELETE FROM commands WHERE name = ?", name);
     return { deleted: true as const };

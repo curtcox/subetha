@@ -99,7 +99,7 @@ export async function sendReport(tdo: TopicDO, input: ReportInput): Promise<RpcR
     if (stored(tdo) >= MAX_STORED) throw limited("this app can't take more reports today", DAY - (now % DAY));
     const wait = Math.max(waitFor(tdo, who, HOUR, s.per_hour, now), waitFor(tdo, who, DAY, s.per_day, now));
     const payer = wait && input.pay && input.caller.accountId ? input.caller : null;
-    const price = priceOf(tdo, s.retention_days, payer ? null : config.tier(tdo));
+    const price = priceOf(s.retention_days, payer ? null : config.tier(tdo));
     if (wait && !payer) throw limited(`you can send ${s.per_hour} reports an hour and ${s.per_day} a day`, wait);
     const busy = payer ? 0 : waitFor(tdo, from, DAY, s.address_per_day, now);
     if (busy) throw limited("too many reports from this network today", busy);
@@ -122,7 +122,7 @@ export async function sendReport(tdo: TopicDO, input: ReportInput): Promise<RpcR
 }
 
 /** Sending and keeping one report. A sender who pays does so at the standard price. */
-function priceOf(tdo: TopicDO, days: number, tier: string | null): number {
+function priceOf(days: number, tier: string | null): number {
   return actionPriceMicros(PRICES, "report", tier ?? undefined) + Math.ceil(rentNanos(PRICES, "report_day", days, tier ?? undefined) / 1000);
 }
 

@@ -4,16 +4,16 @@ import { TINY_PNG_B64, TINY_WAV_B64 } from "./inputs.mjs";
 
 /** Handlers by tool name; each takes (params, ctx) like a tools/call method. @type {Record<string, import("../../sdk/js/src/mcp/server.ts").McpMethod>} */
 export const contentTools = {
-  test_simple_text: async (p, ctx) => {
+  test_simple_text: async () => {
     return { content: [{ type: "text", text: "This is a simple text response for testing." }], isError: false };
   },
-  test_image_content: async (p, ctx) => {
+  test_image_content: async () => {
     return { content: [{ type: "image", data: TINY_PNG_B64, mimeType: "image/png" }], isError: false };
   },
-  test_audio_content: async (p, ctx) => {
+  test_audio_content: async () => {
     return { content: [{ type: "audio", data: TINY_WAV_B64, mimeType: "audio/wav" }], isError: false };
   },
-  test_embedded_resource: async (p, ctx) => {
+  test_embedded_resource: async () => {
     return {
       content: [{
         type: "resource",
@@ -22,7 +22,7 @@ export const contentTools = {
       isError: false,
     };
   },
-  test_multiple_content_types: async (p, ctx) => {
+  test_multiple_content_types: async () => {
     return {
       content: [
         { type: "text", text: "Multiple content types test:" },
@@ -32,16 +32,16 @@ export const contentTools = {
       isError: false,
     };
   },
-  test_error_handling: async (p, ctx) => {
+  test_error_handling: async () => {
     return { content: [{ type: "text", text: "Error: intentional test error" }], isError: true };
   },
-  test_tool_with_progress: async (p, ctx) => {
+  test_tool_with_progress: async (_p, ctx) => {
     ctx.notifyProgress?.(0, 100, "Starting");
     ctx.notifyProgress?.(50, 100, "Halfway");
     ctx.notifyProgress?.(100, 100, "Done");
     return { content: [{ type: "text", text: "Progress completed." }], isError: false };
   },
-  test_missing_capability: async (p, ctx) => {
+  test_missing_capability: async (_p, ctx) => {
     const caps = ctx.clientCapabilities;
     if (!caps || typeof caps !== "object" || !("sampling" in caps)) {
       throw new McpError(
@@ -53,10 +53,10 @@ export const contentTools = {
     }
     return { content: [{ type: "text", text: "Sampling capability present." }], isError: false };
   },
-  test_logging_tool: async (p, ctx) => {
+  test_logging_tool: async () => {
     return { content: [{ type: "text", text: "Logging tool completed." }], isError: false };
   },
-  json_schema_2020_12_tool: async (p, ctx) => {
+  json_schema_2020_12_tool: async (p) => {
     return { content: [{ type: "text", text: JSON.stringify(p.arguments ?? {}) }], isError: false };
   },
 };

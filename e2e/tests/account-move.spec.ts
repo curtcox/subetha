@@ -15,7 +15,7 @@ test("topics and the handle move from an account with Google to one with deviceb
   expect((await request.post("/v1/clerk/link", { headers: auth(old.token), data: { clerk_session_token: await clerkToken(request, google), name: "Google" } })).ok()).toBe(true);
   await publish(request, old.token, `@${old.handle}/door`, "ding");
   // The new one, on another device.
-  const phone = await device(browser, request, { dba: `acct_${unique("mv")}` });
+  const phone = await device(browser, { dba: `acct_${unique("mv")}` });
   await signInWithDba(phone);
   await createNewAccount(phone);
   const handle = unique("mvnew");
@@ -86,7 +86,7 @@ test("a console signed in with a token asks for Google again, and an offer can b
 test("the money moves with the devicebasedauth.org account that pays, once there is another way in", async ({ browser, page, request }) => {
   const to = await bootstrap(request, 0), [google, other] = [`user_${unique("mv")}`, `user_${unique("mv")}`];
   await request.post("/v1/clerk/link", { headers: auth(to.token), data: { clerk_session_token: await clerkToken(request, google) } });
-  const dba = `acct_${unique("mv")}`, phone = await device(browser, request, { dba });
+  const dba = `acct_${unique("mv")}`, phone = await device(browser, { dba });
   await signInWithDba(phone);
   await createNewAccount(phone);
   const handle = unique("mvpay");
@@ -136,7 +136,7 @@ test("two accounts become one, and every sign-in then opens it", async ({ browse
   await request.post("/v1/clerk/link", { headers: auth(old.token), data: { clerk_session_token: await clerkToken(request, google), name: "Google" } });
   await publish(request, old.token, `@${old.handle}/door`, "ding");
   const made = await (await request.post("/v1/tokens", { headers: auth(old.token), data: { name: "doorbell", scopes: ["publish"] } })).json();
-  const phone = await device(browser, request, { dba: `acct_${unique("mv")}` });
+  const phone = await device(browser, { dba: `acct_${unique("mv")}` });
   await signInWithDba(phone);
   await createNewAccount(phone);
   const handle = unique("mvone");

@@ -84,12 +84,12 @@ export const inputTools = {
       },
     }, st);
   },
-  test_input_required_result_sampling: async (p, ctx) => {
+  test_input_required_result_sampling: async (p) => {
     const ans = rawAnswer(p, "capital_question");
     if (!ans) return needInput({ capital_question: askSampling("What is the capital of France?", 100) });
     return { content: [{ type: "text", text: `Sampling result: ${sampledText(ans)}` }], isError: false };
   },
-  test_input_required_result_list_roots: async (p, ctx) => {
+  test_input_required_result_list_roots: async (p) => {
     const ans = rawAnswer(p, "client_roots");
     if (!ans) return needInput({ client_roots: askRoots() });
     const uris = rootUris(ans);

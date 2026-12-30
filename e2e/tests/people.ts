@@ -15,7 +15,7 @@ interface Who {
 }
 
 /** A new device of someone's, at the console's sign-in page. */
-export async function device(browser: Browser, request: APIRequestContext, who: Who, options: BrowserContextOptions = {}): Promise<Page> {
+export async function device(browser: Browser, who: Who, options: BrowserContextOptions = {}): Promise<Page> {
   const context = await browser.newContext({ baseURL: BASE, extraHTTPHeaders: ownAddress(), ...options });
   if (who.dba) await context.addCookies([{ name: "e2e_dba", value: encodeURIComponent(who.dba), url: DBA }]);
   const page = await context.newPage();

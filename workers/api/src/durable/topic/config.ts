@@ -152,7 +152,7 @@ async function chargeRead(tdo: TopicDO, caller: Caller, messages: number, archiv
   const paid = await money.spendOwnerCapped(tdo, cost);
   if (paid !== "ok") {
     if (tracked) await money.refundTokenRead(tdo, caller, cost);
-    throw money.spendFailureError(tdo, paid, false, cost);
+    throw money.spendFailureError(paid, false, cost);
   }
 }
 

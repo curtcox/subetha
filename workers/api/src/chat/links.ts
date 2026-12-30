@@ -217,7 +217,7 @@ export function registerChatLinkRoutes(app: Hono<Vars>, principal: PrincipalFn) 
   });
 
   // ---------- the page the member opens ----------
-  const page = (c: C, code: string | null) => {
+  const page = (code: string | null) => {
     if (code !== null && !CODE_RE.test(code)) throw new ApiError("not_found", "no such link request");
     return new Response(linkPage(code), {
       headers: {
@@ -228,9 +228,9 @@ export function registerChatLinkRoutes(app: Hono<Vars>, principal: PrincipalFn) 
       },
     });
   };
-  app.get("/chat-link", (c) => page(c, null));
-  app.get("/chat-link/", (c) => page(c, null));
-  app.get("/chat-link/:code", (c) => page(c, c.req.param("code")));
+  app.get("/chat-link", () => page(null));
+  app.get("/chat-link/", () => page(null));
+  app.get("/chat-link/:code", (c) => page(c.req.param("code")));
 }
 
 /**

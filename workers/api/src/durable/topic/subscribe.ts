@@ -130,7 +130,7 @@ export async function fetch(tdo: TopicDO, req: Request): Promise<Response> {
   const paid = await money.spendOwnerCapped(tdo, cost);
   if (paid !== "ok") {
     if (tracked) await money.refundTokenRead(tdo, params.caller, cost);
-    const err = money.spendFailureError(tdo, paid, false, cost);
+    const err = money.spendFailureError(paid, false, cost);
     return new Response(err.message, { status: paid === "broke" ? 402 : 403 });
   }
   const id = `c_${ulid()}`;

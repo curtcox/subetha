@@ -55,7 +55,7 @@ for (const way of ["devicebasedauth.org", "Google or GitHub", "an API token"] as
     };
     const alice = await person("alice"), bob = await person("bob");
     const open = async () => {
-      const page = await device(browser, request, way === "Google or GitHub" ? { clerk: "either" } : {});
+      const page = await device(browser, way === "Google or GitHub" ? { clerk: "either" } : {});
       await withPush(page);
       await page.reload();
       return page;

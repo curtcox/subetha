@@ -101,7 +101,7 @@ async function publishInner(tdo: TopicDO, input: PublishInput): Promise<PublishR
         if (anonymous) {
           limits.anonRateLimit(tdo, Date.now());
           const paid = await money.spendOwnerCapped(tdo, price);
-          if (paid !== "ok") throw money.spendFailureError(tdo, paid, true, price);
+          if (paid !== "ok") throw money.spendFailureError(paid, true, price);
         } else {
           await money.chargeCaller(tdo, caller, price, ledgerRef("idem", row.message_id, ulid()));
         }
@@ -148,7 +148,7 @@ async function publishInner(tdo: TopicDO, input: PublishInput): Promise<PublishR
       if (anonymous) {
         limits.anonRateLimit(tdo, nowMs);
         const paid = await money.spendOwnerCapped(tdo, apiPrice);
-        if (paid !== "ok") throw money.spendFailureError(tdo, paid, true, apiPrice);
+        if (paid !== "ok") throw money.spendFailureError(paid, true, apiPrice);
       } else {
         await money.chargeCaller(tdo, caller, apiPrice, ledgerRef("dup", idKey, ulid()));
       }
@@ -295,7 +295,7 @@ async function publishInner(tdo: TopicDO, input: PublishInput): Promise<PublishR
   // two are paid apart, which answers with the exact refusal.
   const paidTogether = batched && (await money.spendOwner(tdo, ownerCost + publishPrice, retentionNanos, meta.owner, publishPrice)) === "ok";
   const paid = paidTogether ? "ok" : await money.spendOwner(tdo, ownerCost, retentionNanos, meta.owner);
-  if (paid !== "ok") throw money.spendFailureError(tdo, paid, anonymous, ownerCost);
+  if (paid !== "ok") throw money.spendFailureError(paid, anonymous, ownerCost);
   if (!anonymous && !paidTogether) {
     try {
       // The owner's token already counted the publish above.

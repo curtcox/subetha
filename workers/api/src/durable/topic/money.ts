@@ -55,7 +55,7 @@ export async function payRead(tdo: TopicDO, caller: Caller, micros: number): Pro
   const paid = await spendOwnerCapped(tdo, micros);
   if (paid === "ok") return;
   if (tracked) await refundTokenRead(tdo, caller, micros);
-  throw spendFailureError(tdo, paid, false, micros);
+  throw spendFailureError(paid, false, micros);
 }
 
 /**
@@ -74,7 +74,7 @@ export async function refundTokenRead(tdo: TopicDO, caller: Caller, micros: numb
   await accountStub(tdo.env, caller.accountId).refundTokenSpend(caller.tokenId, micros).catch(() => {});
 }
 
-export function spendFailureError(tdo: TopicDO, reason: Exclude<Awaited<ReturnType<typeof spendOwnerCapped>>, "ok">, anonymous = false, required?: number): Error {
+export function spendFailureError(reason: Exclude<Awaited<ReturnType<typeof spendOwnerCapped>>, "ok">, anonymous = false, required?: number): Error {
   if (reason === "paused") return rpcError("topic_paused", "account is paused");
   if (reason === "cap_daily") return rpcError("spend_cap_exceeded", "topic daily cap reached", { cap: "topic_daily" });
   if (reason === "cap_monthly") return rpcError("spend_cap_exceeded", "topic monthly cap reached", { cap: "topic_monthly" });

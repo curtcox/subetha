@@ -49,7 +49,7 @@ async function newBridge(ws: string, handle: string) {
 }
 
 /** Pairs the bridge through the linked connection and has Dot approve it. */
-async function pairAndApprove(ws: string, s: Awaited<ReturnType<typeof scene>>, bridge: ChatBridge) {
+async function pairAndApprove(s: Awaited<ReturnType<typeof scene>>, bridge: ChatBridge) {
   const p = await bridge.pairing();
   const req = await tool(s.chatgpt.token, "chat_bridge_pair", { ...(await bridge.pairArgs()) });
   const ok = await call(s.dot.token, "POST", `/v1/chat/bridge-requests/${codeOf(req.approval_url)}/approve`, { confirm: true, plaintext: true, verification_code: p.verification_code });
@@ -255,7 +255,7 @@ describe("chat bridges: ChatGPT as Dot in an encrypted room", () => {
     const ws = "cbr2";
     const s = await scene(ws);
     const { bridge, connectCode } = await newBridge(ws, s.dot.handle);
-    await pairAndApprove(ws, s, bridge);
+    await pairAndApprove(s, bridge);
     await s.curtE2ee.ready({ channel: "team" });
     const token = await connectClient(bridge, connectCode);
     const signed = (method: string, path: string, body?: unknown) => bridge.relay.request(method, path, body).then(() => 200, (e: { status: number; body: Json }) => e.body.code ?? e.status);
@@ -290,7 +290,7 @@ describe("chat bridges: ChatGPT as Dot in an encrypted room", () => {
 
     // A new bridge, then unlinking the AI client: the bridge goes with the link.
     const second = await newBridge(ws, s.dot.handle);
-    await pairAndApprove(ws, s, second.bridge);
+    await pairAndApprove(s, second.bridge);
     const t2 = await connectClient(second.bridge, second.connectCode);
     expect((await btool(second.bridge, t2, "chat_post", { channel: "general", message: "second bridge" })).from.handle).toBe(s.dot.handle);
     await tool(s.chatgpt.token, "chat_unlink", { workspace: ws });
@@ -303,7 +303,7 @@ describe("chat bridges: ChatGPT as Dot in an encrypted room", () => {
     const ws = "cbr3";
     const s = await scene(ws);
     const { bridge, connectCode } = await newBridge(ws, s.dot.handle);
-    await pairAndApprove(ws, s, bridge);
+    await pairAndApprove(s, bridge);
     const token = await connectClient(bridge, connectCode);
     expect((await btool(bridge, token, "chat_post", { channel: "general", message: "before" })).encrypted).toBe(false);
     await s.chatgpt.revoke();
@@ -317,7 +317,7 @@ describe("chat bridges: ChatGPT as Dot in an encrypted room", () => {
     const ws = "cbr5";
     const s = await scene(ws);
     const { bridge, connectCode } = await newBridge(ws, s.dot.handle);
-    await pairAndApprove(ws, s, bridge);
+    await pairAndApprove(s, bridge);
     expect(await s.curtE2ee.ready({ channel: "team" })).not.toBeNull();
     const token = await connectClient(bridge, connectCode);
     expect((await btool(bridge, token, "chat_post", { channel: "team", message: "encrypted first", request_id: "r1" })).encrypted).toBe(true);
@@ -344,7 +344,7 @@ describe("chat bridges: ChatGPT as Dot in an encrypted room", () => {
     const ws = "cbr4";
     const s = await scene(ws);
     const { bridge } = await newBridge(ws, s.dot.handle);
-    await pairAndApprove(ws, s, bridge);
+    await pairAndApprove(s, bridge);
     await bridge.pairing();
     const again = await rawTool(s.chatgpt.token, "chat_bridge_pair", { ...(await bridge.pairArgs()) });
     expect(again.text).toContain("bridge_already_paired");
@@ -362,7 +362,7 @@ describe("chat bridges: where they run", () => {
     if (r.result.isError) throw new Error(`${name}: ${JSON.stringify(r.result.structuredContent)}`);
     return r.result.structuredContent as Json;
   };
-  const pairWith = async (s: Awaited<ReturnType<typeof scene>>, ws: string, bridge: ChatBridge) => {
+  const pairWith = async (s: Awaited<ReturnType<typeof scene>>, bridge: ChatBridge) => {
     const args = await bridge.pairArgs();
     const req = await tool(s.chatgpt.token, "chat_bridge_pair", args);
     const review = await call(s.dot.token, "GET", `/v1/chat/bridge-requests/${codeOf(req.approval_url)}`);
@@ -386,7 +386,7 @@ describe("chat bridges: where they run", () => {
     expect((await rawTool(s.chatgpt.token, "chat_bridge_pair", { ...args, hosting: "node" })).text).toContain("bad_request");
     expect((await rawTool(s.chatgpt.token, "chat_bridge_pair", { ...args, hosting: "other" })).text).toContain("bad_signature");
     expect((await rawTool(s.chatgpt.token, "chat_bridge_pair", { ...args, endpoint: "https://x.example/mcp" })).text).toContain("no endpoint");
-    const { req, review } = await pairWith(s, ws, bridge);
+    const { req, review } = await pairWith(s, bridge);
     expect(req).toMatchObject({ hosting: "local", endpoint: null });
     expect(req.plaintext).toContain("its operator's own");
     expect(review.hosting_text).toContain("local (stdio)");
@@ -416,7 +416,7 @@ describe("chat bridges: where they run", () => {
     const storage = { async get<T>(k: string) { return structuredClone(kv.get(k)) as T | undefined; }, async put<T>(k: string, v: T) { kv.set(k, structuredClone(v)); } };
     const bridge = await ChatBridge.open(durableObjectBridgeStore(storage), { fetch: relayFetch, config, secrets, clientsEpoch: "1" });
     expect(bridge.device.deviceId).toBe((await (await ChatBridge.open(memoryBridgeStore(made.state))).pairing()).device);
-    const { req, review } = await pairWith(s, ws, bridge);
+    const { req, review } = await pairWith(s, bridge);
     expect(req).toMatchObject({ hosting: "cloudflare", endpoint: "https://bridge.example/mcp" });
     expect(req.plaintext).toContain("Cloudflare also hosts this relay");
     expect(review.hosting_text).toContain("Cloudflare account");
@@ -448,7 +448,7 @@ describe("chat bridges: where they run", () => {
     delete state.hosting;
     const bridge = await ChatBridge.open(memoryBridgeStore(state), { fetch: relayFetch });
     expect((await bridge.pairArgs()).hosting).toBeUndefined();
-    const { req, review } = await pairWith(s, ws, bridge);
+    const { req, review } = await pairWith(s, bridge);
     expect(req.hosting).toBeNull();
     expect(review.hosting_text).toContain("Not stated");
     expect(req.plaintext).toContain("whoever runs it");
