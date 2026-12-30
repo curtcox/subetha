@@ -468,7 +468,7 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
   - [x] Renew chat command handlers' devicebasedauth.org credentials, and revoke them on unlink, close and workspace deletion ^cred-commands-life who:claude needs:ts,tests done:2026-12-25
     command_credentials has no renewal (a command stops after 30 days at most), and dba-unlink.ts, account-close.ts and workspace deletion leave its credentials valid at devicebasedauth.org; the account export omits them and guarded_voice_credentials.
     chat/command-grants.ts; the daily renewal loop is one renewDue for all four kinds, and one row's failure no longer stops the rest. Tests: renew, expiry, unlink, workspace deletion, export
-  - [ ] Prepare subetha-sdk and correct the Python gateway wheel dependencies ^pypi-gateway-wheels who:claude needs:python,tests after:pypi-dist-name
+  - [/] Prepare subetha-sdk and correct the Python gateway wheel dependencies ^pypi-gateway-wheels who:claude needs:python,tests after:pypi-dist-name
     Check the name before preparing the release. Keep the import name subetha. Verify installation of the MQTT, Meshtastic and Reticulum gateway wheels in fresh environments. Leave publishing for the owner.
 - [ ] Clear the tech debt found on 2026-12-26: copies the clone scan misses, loosely checked console and build JavaScript, old dependencies ^debt-1226 who:claude
   - [x] Check spend caps in one place in ledger.ts, and scan for clones of 5 dense lines, not 12 ^clones-dense who:claude needs:ts,tests done:2026-12-26
