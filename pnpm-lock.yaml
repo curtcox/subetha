@@ -52,13 +52,13 @@ importers:
         version: 6.44.5
       '@preact/signals':
         specifier: ^2.12.0
-        version: 2.12.0(preact@10.29.8)
+        version: 2.12.0(preact@11.3.0)
       '@subetha/sdk':
         specifier: workspace:*
         version: link:../../sdk/js
       preact:
-        specifier: ^10.29.8
-        version: 10.29.8
+        specifier: ^11.3.0
+        version: 11.3.0
     devDependencies:
       '@types/node':
         specifier: ^22.20.8
@@ -1826,10 +1826,10 @@ packages:
     resolution: {integrity: sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA==}
     engines: {node: ^10 || ^12 || >=14}
 
-  preact@10.29.8:
-    resolution: {integrity: sha512-ej2aVZ+vZ8WO7tvlQWRM9N63A0KzF9q4mWJfDUHgYaIofWY9hu74QdnQrjoPMmZi2/nZ5gN0bJCQF49xQqx09Q==}
+  preact@11.3.0:
+    resolution: {integrity: sha512-wVrk8JgYg6prRFvdGssPI+ZDFNKc5sAlihtovQ/9ZiLYgqctQMGCzlXuPUeYuAO7WwjTPLhvsrD+xMrHZqdKfg==}
     peerDependencies:
-      preact-render-to-string: '>=5'
+      preact-render-to-string: '>=6.7.0'
     peerDependenciesMeta:
       preact-render-to-string:
         optional: true
@@ -2710,10 +2710,10 @@ snapshots:
 
   '@preact/signals-core@1.15.0': {}
 
-  '@preact/signals@2.12.0(preact@10.29.8)':
+  '@preact/signals@2.12.0(preact@11.3.0)':
     dependencies:
       '@preact/signals-core': 1.15.0
-      preact: 10.29.8
+      preact: 11.3.0
 
   '@rolldown/binding-android-arm-eabi@1.2.19':
     optional: true
@@ -3441,7 +3441,7 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.3.0
 
-  preact@10.29.8: {}
+  preact@11.3.0: {}
 
   process-nextick-args@2.0.1: {}
 

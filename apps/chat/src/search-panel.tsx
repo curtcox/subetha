@@ -154,7 +154,7 @@ function SearchResultRow({ r }: { r: ChatSearchResult }) {
   const time = new Date(r.time * 1000);
   return (
     <li class="search-result" data-id={r.id} {...(r.workspace ? { "data-workspace": r.workspace } : {})}>
-      <a href={u.pathname + u.search} aria-label={`${r.workspace ? `@${r.workspace}, ` : ""}${room}, ${r.from.handle ? `@${r.from.handle}` : "someone"}, ${time.toLocaleString()}`}>
+      <a href={u.pathname + u.search}>
         <div class="result-head small">
           <span class="where">{where}</span>
           {r.thread && <span class="muted">in a thread</span>}

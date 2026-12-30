@@ -66,7 +66,7 @@ export function RoomPane() {
         {ch?.topic_line && <span class="muted topic-line">{ch.topic_line}</span>}
         <span class="spacer" />
         {ch && (joined
-          ? <button class="link small" id="roomMembersBtn" title={ch.private ? "See who's here and add people" : "See who's here"} aria-label={`${ch.member_count} ${ch.member_count === 1 ? "member" : "members"}: see who's here and add people`} onClick={() => S.openPanel("members")}>👥 {ch.member_count}{ch.private ? <span class="add-hint"> · Add people</span> : null}</button>
+          ? <button class="link small" id="roomMembersBtn" title={ch.private ? "See who's here and add people" : "See who's here"} aria-label={ch.private ? `${ch.member_count} · Add people — see who's here` : `${ch.member_count} ${ch.member_count === 1 ? "member" : "members"} — see who's here`} onClick={() => S.openPanel("members")}>👥 {ch.member_count}{ch.private ? <span class="add-hint"> · Add people</span> : null}</button>
           : <span class="muted small">{ch.member_count} {ch.member_count === 1 ? "member" : "members"}</span>)}
         {joined && <button class={`link small${S.panel.value === "files" ? " on" : ""}`} id="roomFilesBtn" title="Files shared in this room" aria-label="Files shared in this room" onClick={() => S.openPanel("files")}>📁</button>}
         {joined && <JumpToDate />}

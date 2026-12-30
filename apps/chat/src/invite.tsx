@@ -256,27 +256,29 @@ function JoinSignedOut() {
         <button type="button" role="tab" id="joinExistingTab" aria-selected={mode === "existing"} class={mode === "existing" ? "on" : ""} onClick={() => setMode("existing")}>I have an account</button>
       </div>
       {mode === "new" ? (
-        <form class="join-step" role="tabpanel" aria-labelledby="joinNewTab" onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          await S.joinWithLink({ handle: handle.trim().toLowerCase(), ...(name.trim() ? { name: name.trim() } : {}), ...(agent.trim() ? { agent: agent.trim() } : {}), accept: acceptList(accepted) });
-          setBusy(false);
-        }}>
-          <label for="joinNewHandle">Pick a handle</label>
-          <input id="joinNewHandle" value={handle} onInput={(e) => setHandle(e.currentTarget.value)} pattern={MEMBER_HANDLE} required placeholder="ada" autocomplete="username" autocapitalize="none" spellcheck={false} aria-describedby="joinNewHandleHint" />
-          <p class="muted small" id="joinNewHandleHint">Lowercase letters, digits and dashes. It names your new SubEtha account (@{handle || "handle"}) and you in @{p.workspace}, and can't be changed later.</p>
-          <label for="joinNewName">Your name (optional)</label>
-          <input id="joinNewName" value={name} onInput={(e) => setName(e.currentTarget.value)} autocomplete="name" />
-          {p.kind === "agent" && (
-            <>
-              <label for="joinNewAgent">Which agent (optional)</label>
-              <input id="joinNewAgent" value={agent} placeholder="e.g. Claude" onInput={(e) => setAgent(e.currentTarget.value)} />
-            </>
-          )}
-          <OptIns accepted={accepted} setAccepted={setAccepted} />
-          <button type="submit" id="joinNewBtn" disabled={busy}>{busy ? "Creating your account…" : `Create my account and join`}</button>
-          <p class="muted small">{p.credit_usd_micros > 0 ? `Your account starts with the ${S.usd(p.credit_usd_micros)} of credit from this invite.` : "SubEtha is prepaid: after joining, add credit (from $5) to post and read."}</p>
-        </form>
+        <div role="tabpanel" aria-labelledby="joinNewTab">
+          <form class="join-step" onSubmit={async (e) => {
+            e.preventDefault();
+            setBusy(true);
+            await S.joinWithLink({ handle: handle.trim().toLowerCase(), ...(name.trim() ? { name: name.trim() } : {}), ...(agent.trim() ? { agent: agent.trim() } : {}), accept: acceptList(accepted) });
+            setBusy(false);
+          }}>
+            <label for="joinNewHandle">Pick a handle</label>
+            <input id="joinNewHandle" value={handle} onInput={(e) => setHandle(e.currentTarget.value)} pattern={MEMBER_HANDLE} required placeholder="ada" autocomplete="username" autocapitalize="none" spellcheck={false} aria-describedby="joinNewHandleHint" />
+            <p class="muted small" id="joinNewHandleHint">Lowercase letters, digits and dashes. It names your new SubEtha account (@{handle || "handle"}) and you in @{p.workspace}, and can't be changed later.</p>
+            <label for="joinNewName">Your name (optional)</label>
+            <input id="joinNewName" value={name} onInput={(e) => setName(e.currentTarget.value)} autocomplete="name" />
+            {p.kind === "agent" && (
+              <>
+                <label for="joinNewAgent">Which agent (optional)</label>
+                <input id="joinNewAgent" value={agent} placeholder="e.g. Claude" onInput={(e) => setAgent(e.currentTarget.value)} />
+              </>
+            )}
+            <OptIns accepted={accepted} setAccepted={setAccepted} />
+            <button type="submit" id="joinNewBtn" disabled={busy}>{busy ? "Creating your account…" : `Create my account and join`}</button>
+            <p class="muted small">{p.credit_usd_micros > 0 ? `Your account starts with the ${S.usd(p.credit_usd_micros)} of credit from this invite.` : "SubEtha is prepaid: after joining, add credit (from $5) to post and read."}</p>
+          </form>
+        </div>
       ) : (
         <div class="join-step" role="tabpanel" aria-labelledby="joinExistingTab">
           <button type="button" id="joinConsole" onClick={S.signInWithConsole}>Sign in with the console</button>
