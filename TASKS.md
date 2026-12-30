@@ -188,6 +188,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     multi-device and shared-browser specs also run in WebKit at iPhone and desktop size, here and in CI. The linking test failed once in WebKit under heavy load, cause not found; it passed 22 repeats there since and now waits for each attempt's answer.
   - [ ] Check on a real iPhone or iPad and a Mac ^md-real-devices needs:ops who:curt after:signin-ask-first,md-push,md-signout
     Safari, and the console opened from the Home Screen, which keeps its own sign-in; Chrome, Safari and the command line on the Mac. Each way of signing in reaches the same account; a push arrives on both; signing out on one leaves the other. Write the steps first as a checklist in docs/ (claude), then run them.
+    Checklist written at docs/checklists/multi-device.md; ready for Curt to run on real Mac + iPhone/iPad.
   - [x] Move topics, balance and handle from one account to another ^account-move done:2026-12-25
     Owner request 2026-12-22. SubEtha never merges accounts today (clerk-link.ts). Needed by anyone who already has two.
     - [x] Design moving between accounts ^account-move-design needs:docs who:claude done:2026-12-24
