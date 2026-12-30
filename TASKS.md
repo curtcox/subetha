@@ -484,4 +484,4 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
   - [ ] Move to TypeScript 7, hono 5 and preact 11 ^deps-major who:claude needs:ts,tests
     All three are major versions: hono 4 to 5 (the relay's router), preact 10 to 11 (SubEtha Chat), TypeScript 5.9 to 7.1 (every typecheck). None is needed for security (pnpm audit: none found).
     Curt chose “Approve staged, independently verified upgrades in both repos.” Use small compatible groups, with runtime and tooling changes separate. Verify current vendor requirements and run the existing checks for every group.
-- [ ] Refuse unused imports, locals and parameters in the TypeScript packages ^refuse-unused-imports who:claude needs:ts,tests
+- [/] Refuse unused imports, locals and parameters in the TypeScript packages ^refuse-unused-imports who:claude needs:ts,tests
