@@ -435,10 +435,12 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     Owner 2026-12-31 (asked in session): "Approved, publish", after a reading copy of all eight pages.
   - [ ] Show the SMS consent text when someone verifies a phone number ^sms-consent-shown who:claude needs:js,tests
     The acceptable use policy has the consent wording for US numbers, but no page or tool shows it when a number is verified. Hosted SMS is off today.
-  - [ ] Say what to do when a saved console token has expired ^console-expired-token who:claude needs:js,tests
+  - [x] Say what to do when a saved console token has expired ^console-expired-token who:claude needs:js,tests done:2026-12-31
     With an expired saved token and no Google or GitHub session, the console says "Your session was not accepted. Sign out and sign in again", but its Sign out button is hidden, so there is nothing to press. Point to "More ways to sign in" instead (apps/site/public/console/console.js). Seen by the owner 2026-12-31.
-  - [ ] Keep waiting for an approval when the connection drops ^cli-gate-wait-retry who:claude needs:js,tests
+    Done 2026-12-31: it says the saved sign-in has ended and opens "More ways to sign in"; e2e/tests/clerk-signin.spec.ts covers it.
+  - [x] Keep waiting for an approval when the connection drops ^cli-gate-wait-retry who:claude needs:js,tests done:2026-12-31
     withGateWait (sdk/js/src/alert-cli.ts) polls every 2 s and gives up on the first "fetch failed", while the approval request itself stays open for its 10 minutes. Seen 2026-12-31.
+    Done 2026-12-31: a dropped connection no longer ends the wait; ten in a row do.
 - [ ] Live acceptance in production: Google/GitHub sign-in, Clerk ↔ DBA linking, a real Stripe top-up ^live-acceptance who:claude
   Owner 2026-12-31 (asked in session): agents may run this as a guided session with the owner present, using the owner's signed-in Chrome. Limits: the owner starts the session, signs in and approves; agents never type passwords or add money; it shares the $25 total agreed for live checks. Prepare everything first. Money is in tally now: check that an allowance arrives instead of a Stripe top-up.
 - [ ] Give staging test money: register subetha with tally's preview and set TALLY_KEY and SAMPLES_TOKEN (infra/README.md, Staging money) ^staging-money who:claude

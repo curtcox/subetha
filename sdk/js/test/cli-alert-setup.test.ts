@@ -145,7 +145,8 @@ describe("SDK sealing and CLI alert setup (^cli-alert-setup)", () => {
       const body = JSON.parse(String(init.body)) as { seal_to?: SealingPublicJwk; scopes: string[]; daily_cap_usd: number; expires_in_s: number };
       expect(body.seal_to).toMatchObject({ kty: "EC", crv: "P-256" });
       expect((body.seal_to as unknown as Record<string, unknown>).d).toBeUndefined();
-      if (attempt < 3) {
+      if (attempt === 2) throw new TypeError("fetch failed"); // a dropped connection doesn't end the wait
+      if (attempt < 4) {
         return new Response(JSON.stringify({ error: "forbidden", code: "gate_pending", message: "waiting", gate_request: { id: "gr_99", number: "42" } }), { status: 403 });
       }
       const sealed_token = await sealTo(await checkSealingKey(body.seal_to), secret);
@@ -170,7 +171,18 @@ describe("SDK sealing and CLI alert setup (^cli-alert-setup)", () => {
     expect(t.err[0]).toContain("gr_99");
     expect(t.err[0]).not.toContain(secret);
     // Each retry obtained a fresh DPoP proof from dba headers.
-    expect(dpopSeen).toEqual(["proof_1", "proof_2", "proof_3"]);
+    expect(dpopSeen).toEqual(["proof_1", "proof_2", "proof_3", "proof_4"]);
+  });
+
+  it("does not keep trying a relay it never reached", async () => {
+    const t = makeIo({ SUBETHA_URL: "https://x.test" });
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith("/v1/config")) return Response.json({ devicebasedauth: { online_decisions: true } });
+      throw new TypeError("fetch failed");
+    });
+    const code = await main(["token", "create", "--dba", "--sealed", "--scopes", "publish:@alice/ops", "--daily-cap", "1", "--expires-s", "1800"], { ...t.io, fetch: fetchMock as unknown as typeof fetch }, async () => "");
+    expect(code).toBeGreaterThan(0);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("says why devicebasedauth.org refused", async () => {

@@ -70,7 +70,12 @@ async function refresh() {
     if (code === "unauthorized") {
       store("subetha.token", null);
       state.clerkSessionRejected = true;
-      $("authMsg").textContent = "Your session was not accepted. Sign out and sign in again, or use another sign-in method.";
+      // Without a Google or GitHub session there is nothing to sign out of: the saved token was the sign-in.
+      const inClerk = !!state.clerk?.session;
+      $("authMsg").textContent = inClerk
+        ? "Your session was not accepted. Sign out and sign in again, or use another sign-in method."
+        : "The sign-in saved in this browser has ended. Sign in again the way you did before; Google and GitHub are under “More ways to sign in”.";
+      if (!inClerk) $("moreSignins").open = true;
       return refresh();
     }
     throw e;

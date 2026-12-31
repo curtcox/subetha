@@ -42,17 +42,25 @@ const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 /**
  * Retries a DBA-gated call while the server answers `403 gate_pending`, printing progress only to
  * stderr so stdout stays clean (for piping sealed secrets or JSON). Each retry sends fresh DBA
- * headers through `SubEtha`'s `dba` provider.
+ * headers through `SubEtha`'s `dba` provider. Once the wait has begun, a dropped connection doesn't end
+ * it: the approval stays open meanwhile, so only GATE_WAIT_DROPS failures in a row give up.
  */
+const GATE_WAIT_DROPS = 10;
 export async function withGateWait<T>(fn: () => Promise<T>, io: AlertCliIo, maxWaitS: number): Promise<T> {
   const sleep = io.sleep ?? defaultSleep;
   const pollMs = io.gatePollMs ?? 2000;
   const deadline = Date.now() + maxWaitS * 1000;
-  let announced = false;
+  let announced = false, drops = 0;
   for (;;) {
     try {
       return await fn();
     } catch (e) {
+      // fetch() rejects with a TypeError when it gets no answer at all.
+      if (announced && e instanceof TypeError && ++drops < GATE_WAIT_DROPS && Date.now() < deadline) {
+        await sleep(Math.min(pollMs, Math.max(1, deadline - Date.now())));
+        continue;
+      }
+      drops = 0;
       if (!(e instanceof SubEthaError) || e.status !== 403 || e.body?.code !== "gate_pending") throw e;
       if (maxWaitS <= 0 || Date.now() >= deadline) throw e;
       if (!announced) {

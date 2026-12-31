@@ -54,6 +54,16 @@ test("an invalid Clerk session stops retrying and leaves DBA sign-in available",
   expect(accountRequests).toBe(1);
 });
 
+test("an ended saved token says how to sign in again, with nothing to sign out of", async ({ page }) => {
+  await page.goto("/console/");
+  await page.evaluate(() => localStorage.setItem("subetha.token", "se_ended0000000000_0000000000000000000000000000"));
+  await page.reload();
+  await expect(page.locator("#authMsg")).toContainText("has ended. Sign in again");
+  await expect(page.locator("#signout")).toBeHidden();
+  await expect(page.locator("#clerk-signin")).toBeAttached();
+  await expect(page.locator("#moreSignins")).toHaveAttribute("open", "");
+});
+
 for (const failure of ["script", "load"] as const) {
   test(`DBA sign-in works when Clerk ${failure} fails`, async ({ page }) => {
     await clerkBrowser(page, null, failure);
