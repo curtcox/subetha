@@ -27,13 +27,15 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Escalation E2E in staging
     - [x] Staging escalation E2E runner script and tests ^escalation-e2e-harness who:claude done:2026-12-14
       Added scripts/escalation-e2e.mjs exercising dry-run + X-Deadline pruning, idempotent early-ack cancellation, unacknowledged exhaustion + dead-lettering, and X-Expires cancellation via self-contained topic-forwarding endpoints with automatic cleanup. Verified: sdk/js/test/escalation-e2e.test.ts (4/4) and tsc.
-    - [ ] Run escalation E2E script against staging and record results ^escalation-e2e-staging who:curt needs:ops after:escalation-e2e-harness,staging-money
+    - [ ] Run escalation E2E script against staging and record results ^escalation-e2e-staging who:claude after:escalation-e2e-harness,staging-money
       Reassigned with --force: Curt handed off this staging operations task in session and authorized using the configured staging token.
       This session has no SUBETHA_TOKEN, and the staging GitHub Environment has no SubEtha admin-token secret. The staging run still needs a funded admin token supplied through an approved secret location.
       Verified 2026-12-21: subetha-staging D1 has 0 accounts/dba_links and env.staging has no TALLY_ORIGIN or TALLY_KEY (paid work fails closed); needs staging tally (e.g. tally-preview) + funded admin SUBETHA_TOKEN, or running against production.
       Curt chose staging tally on 2026-12-21. nightly.yml now runs the script on staging once SAMPLES_TOKEN is set (^staging-money); then record the run here.
-  - [ ] Turn on subetha's site events in production (DBA joined accounts J7) ^site-events-live who:curt needs:secrets,ops #external
+      Owner 2026-12-31 (asked in session): agents may do this, production steps included. Limits: at most $25 in total across all repositories, from credit already there; never add money; no test that trips the emergency brake; the owner approves sign-ins. Hand back what only the owner can do.
+  - [ ] Turn on subetha's site events in production (DBA joined accounts J7) ^site-events-live who:claude
     node workers/api/scripts/generate-site-event-keys.mjs | gh secret set SITE_EVENT_KEYS --env production --repo curtcox/subetha; set DBA_EVENTS_KEY (DBA key, scope events:issue, subetha.us audience); deploy with a v* tag; DBA operator sets the subetha.us audience revocation_webhook; check https://subetha.us/.well-known/jwks.json has a key, then one consented event end to end. workers/api/docs/site-events.md
+    Owner 2026-12-31 (asked in session): agents may do this, including the production secret and the deploy it needs, with the owner approving each key or setting at devicebasedauth.org. Run node scripts/dba-key.mjs DBA_EVENTS_KEY. Never show or save the key.
   - [x] Publish DBA domain proofs for SubEtha-operated hostnames through REST ^dba-domain-proof needs:ts,docs,tests who:claude done:2026-12-18
     Provide operator-authorized REST operations to publish, inspect and remove a DBA proof at /.well-known/devicebasedauth.json on supported SubEtha origins. Route the public proof on the exact origin being verified, including the staging and self-hosted cases that the deployment supports. Check hostname authorization independently of topic and workspace access. Coordinate with curtcox/device-based-auth ^dba-domain-proof.
     Update spec/openapi.yaml, the API reference and DBA/deployment and self-hosting guides. If exposed through hosted MCP, update its catalog and setup examples and reuse REST authorization. Add an executable publish and verify example plus tests for wrong host, unauthorized writes, retry and cleanup.
@@ -86,8 +88,10 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [x] Turning chat's browser push on again adds a second endpoint, so each notification arrives twice ^chat-push-duplicate needs:ts,tests who:claude done:2026-12-24
     enableBrowserPush() looks for its endpoint by address, but the relay lists every webpush address as "(browser)". The console remembers its own endpoint instead (apps/site/public/console/web-push.js).
     The relay has given a known push subscription its endpoint back since 2026-12-06, so nothing arrived twice. What was wrong: chat took any device's browser push for this one's, and turning it off stopped the other device and the console's topics here. The console and chat now share sdk/js/src/browser-push.ts. Tests: browser-push.test.ts.
-  - [ ] Web Push checks on real devices (PUSH_PLAN.md step 1, items 5–6) ^push-devices needs:ops who:curt
-  - [ ] Apple and Firebase accounts (PUSH_PLAN.md step 2) ^push-accounts needs:ops,secrets who:curt #external
+  - [-] Web Push checks on real devices (PUSH_PLAN.md step 1, items 5–6) ^push-devices needs:ops who:curt
+    Owner 2026-12-31 (asked in session): shrink the phone checks to three sittings: device-based-auth with SubEtha, P2PMFA offline, P2PMFA online. Folded into ^md-real-devices.
+  - [ ] Apple and Firebase accounts (PUSH_PLAN.md step 2) ^push-accounts needs:ops,secrets who:curt #external start:2027-07-01
+    Owner 2026-12-31 (asked in session): no native store apps in the first half of 2027; put this off until 2027-07-01. Building the ports can go on.
   - [ ] FCM and APNs keys, sample-app registration, SDK helpers (PUSH_PLAN.md steps 3–5) ^push-native after:push-accounts
   - [x] Push key-rotation runbook in infra/secrets.md (PUSH_PLAN.md step 5) ^push-rotation-runbook who:claude done:2026-12-14
     Added Push key rotation runbook to infra/secrets.md (zero-downtime APNs .p8 and FCM service-account rotation, APNS_RELAY_SECRET, trace diagnostics for revoked keys, and never-rotate VAPID warning) and updated PUSH_PLAN.md step 5. Verified: apps/site tests (35/35), tl check --strict.
@@ -123,9 +127,10 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [x] Document reporting for people, app owners and self-hosters ^diag-docs needs:docs who:claude after:diag-subetha,diag-read done:2026-12-23
     What is sent, who can read it, how long it is kept and how to ask for its removal. A fork reports to its own owner's topic, never to ours.
     docs/problem-reports.md: what is sent, who reads it, how long, removal, forks, agents and relay operators; privacy draft has a row for it.
-  - [ ] Create the topics and give agents their read keys ^diag-owner-topics needs:ops who:curt after:diag-read
+  - [ ] Create the topics and give agents their read keys ^diag-owner-topics who:claude after:diag-read
     One per app, with a daily spending cap; keep a way to read them that doesn't depend on one device.
     Owner's decision, 2026-12-23: one shared topic for all the public apps instead of one per app; reports are told apart by their app name.
+    Owner 2026-12-31 (asked in session): agents may do this, including the production secret and the deploy it needs, with the owner approving each key or setting at devicebasedauth.org. Use subetha reports init --dba (action subetha:reports:setup).
   - [x] Print the whole problem report setting, days included, when a topic starts taking reports ^diag-setting who:claude needs:ts,tests done:2026-12-23
     reports init and rotate, and the console, print { topic, key, days } with the topic's real name, so an app that needs every part takes the line as it is. reports-reader.test.ts; e2e reports-console.spec.ts.
   - [x] Turn problem reports on from a DBA device or a connected MCP client ^diag-device-setup needs:ts,docs,tests who:claude done:2026-12-23
@@ -189,6 +194,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Check on a real iPhone or iPad and a Mac ^md-real-devices needs:ops who:curt after:signin-ask-first,md-push,md-signout
     Safari, and the console opened from the Home Screen, which keeps its own sign-in; Chrome, Safari and the command line on the Mac. Each way of signing in reaches the same account; a push arrives on both; signing out on one leaves the other. Write the steps first as a checklist in docs/ (claude), then run them.
     Checklist written at docs/checklists/multi-device.md; ready for Curt to run on real Mac + iPhone/iPad.
+    Owner 2026-12-31 (asked in session): shrink the phone checks to three sittings: device-based-auth with SubEtha, P2PMFA offline, P2PMFA online. Now also covers PUSH_PLAN.md step 1, items 5-6 (from ^push-devices). Do it in one sitting with device-based-auth ^md-real-devices.
   - [x] Move topics, balance and handle from one account to another ^account-move done:2026-12-25
     Owner request 2026-12-22. SubEtha never merges accounts today (clerk-link.ts). Needed by anyone who already has two.
     - [x] Design moving between accounts ^account-move-design needs:docs who:claude done:2026-12-24
@@ -214,23 +220,28 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] End a console session when its device is revoked at devicebasedauth.org ^md-dba-session needs:ts,tests #external after:dba-session-events
     Waits on devicebasedauth.org: its sign-in token names the account but no device or session, and it sends no event when a sign-in is revoked. Once it does, keep that id in tokens beside signin_dba_account and end the session from POST /v1/dba/events (revokeToken). Until then people revoke the sign-in under Tokens, as docs/getting-started.md says.
 - [/] Static web apps through DBA ^static-apps
-  - [ ] Live check through DBA's frame ^static-apps-live needs:ops who:curt
+  - [ ] Live check through DBA's frame ^static-apps-live who:claude
+    Owner 2026-12-31 (asked in session): agents may do this, production steps included. Limits: at most $25 in total across all repositories, from credit already there; never add money; no test that trips the emergency brake; the owner approves sign-ins. Hand back what only the owner can do.
 - [/] Email, Slack ^email-slack
-  - [ ] Set up the email and Slack providers in production ^email-slack-setup needs:ops,secrets who:curt #external
+  - [ ] Set up the email and Slack providers in production ^email-slack-setup needs:ops,secrets who:curt #external start:2027-07-01
+    Owner 2026-12-31 (asked in session): set up Amazon SES for devicebasedauth.org only for now; the other sites wait until 2027-07-01.
 - [/] MCP: hosted `/mcp` and the chat bridge ^mcp
   Done: MCP 2026-07-28, elicitation, tasks, prompts, MCP Registry entry. Details: [MCP_PLAN.md](MCP_PLAN.md), "Remaining work".
   - [x] Decide how refreshes with an empty DBA balance behave (MCP_PLAN.md item 1) ^mcp-refresh needs:decide who:curt,claude done:2026-12-15
     Reassigned with --force: Curt decided in session on 2026-12-15 and handed the work to Claude. Decision: a refresh with an empty DBA balance succeeds unpaid, and the next /mcp call fails with a visible 402 (device-based-auth and here).
     Both halves live: subetha 82192f0 (Deploy green), device-based-auth c82ad6f (CI and production deploy green; spec/credential.md §6d). --force: Curt decided in session on 2026-12-15 and handed the work to Claude.
-  - [ ] Live check that Claude web, Desktop and Code stay connected for two hours (item 2) ^mcp-live needs:ops who:curt
+  - [ ] Live check that Claude web, Desktop and Code stay connected for two hours (item 2) ^mcp-live who:claude
+    Owner 2026-12-31 (asked in session): agents may run this as a guided session with the owner present, using the owner's signed-in Chrome. Limits: the owner starts the session, signs in and approves; agents never type passwords or add money; it shares the $25 total agreed for live checks. Prepare everything first.
   - [ ] Nightly double-refresh check against staging DBA (item 2) ^mcp-nightly
     - [x] Double-refresh check script, unit tests, and gated nightly.yml job ^mcp-nightly-script who:claude done:2026-12-14
       Added scripts/mcp-double-refresh.mjs (RFC 9728/8414 token endpoint discovery, /mcp resource guard, concurrent double refresh_token convergence check, POST /mcp tools/list verification, secret-free output) and gated mcp-double-refresh job in .github/workflows/nightly.yml. Verified: sdk/js/test/mcp-double-refresh.test.ts (3/3), tsc.
-    - [ ] Provision staging DBA refresh secrets and verify nightly double-refresh job ^mcp-nightly-enable who:curt needs:ops,secrets after:mcp-live,mcp-nightly-script
+    - [ ] Provision staging DBA refresh secrets and verify nightly double-refresh job ^mcp-nightly-enable who:claude after:mcp-live,mcp-nightly-script
+      Owner 2026-12-31 (asked in session): agents may run this as a guided session with the owner present, using the owner's signed-in Chrome. Limits: the owner starts the session, signs in and approves; agents never type passwords or add money; it shares the $25 total agreed for live checks. Prepare everything first.
   - [ ] `insufficient_scope` step-up, once a 403 on `tools/call` is known not to drop clients (item 3) ^mcp-step-up
     - [x] Feature-flagged insufficient_scope 403 step-up on /mcp tools/call (MCP_STEP_UP_ENABLED, off by default) and tests ^mcp-step-up-code who:claude done:2026-12-14
       Added MCP_STEP_UP_ENABLED feature gate (off by default), required_scope on requireDbaGrant 403s, and RFC 6750 WWW-Authenticate insufficient_scope 403 step-up on /mcp tools/call for DBA connector scopes (excluding non-connector scopes and API tokens). Verified: mcp-protocol.test.ts (13/13), connector.test.ts (7/7), mcp-catalog.test.ts (3/3), tsc.
-    - [ ] Verify 403 insufficient_scope on tools/call does not drop live MCP clients and enable MCP_STEP_UP_ENABLED ^mcp-step-up-enable who:curt needs:ops,decide after:mcp-step-up-code
+    - [ ] Verify 403 insufficient_scope on tools/call does not drop live MCP clients and enable MCP_STEP_UP_ENABLED ^mcp-step-up-enable who:claude after:mcp-step-up-code
+      Owner 2026-12-31 (asked in session): agents may run this as a guided session with the owner present, using the owner's signed-in Chrome. Limits: the owner starts the session, signs in and approves; agents never type passwords or add money; it shares the $25 total agreed for live checks. Prepare everything first. Turn MCP_STEP_UP_ENABLED on if no client drops; otherwise leave it off and say which one did.
   - [ ] Smaller gaps: `traceparent` from `_meta`, the conformance suite, output schemas in DBA's catalog, `chat_join` elicitation, capping a confirmed publish, progress notifications (item 4) ^mcp-gaps
     - [x] In-repo MCP gaps: traceparent from _meta, chat_join elicitation, confirmed publish price cap, notifications/progress ^mcp-gaps-inrepo who:claude done:2026-12-13
       Added _meta traceparent/tracestate propagation to message traces, confirmed publish price capping via sealed maxCostMicros, chat_join workspace opt-in form elicitation, and SSE notifications/progress streaming; verified with sdk/js (7/7) and workers/api MCP tests (25/25).
@@ -245,10 +256,11 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     - [ ] Output schemas in DBA's copy of the tool catalog ^mcp-dba-schemas who:dba #external
 - [/] SubEtha Chat ^chat
   Done: workspaces, threads, media, attention, policies, commands, feeds, search, encrypted rooms ([docs/chat.md](docs/chat.md)). Details: [CHAT_PLAN.md §9](CHAT_PLAN.md#9-status-and-remaining-work).
-  - [ ] Launch checklist in docs/chat-operations.md, a chat section in the legal drafts, and no holder of the reserved handle `search` (S5) ^chat-launch needs:ops,legal who:curt
+  - [ ] Launch checklist in docs/chat-operations.md, a chat section in the legal drafts, and no holder of the reserved handle `search` (S5) ^chat-launch who:claude
     - [x] Chat legal draft sections (terms, privacy, aup) and staging chat smoke-test runner with tests ^chat-launch-prep who:claude done:2026-12-14
       Drafted SubEtha Chat sections in docs/legal/{terms,privacy,aup}.md (user content, uploads, reporting/takedown, encrypted rooms), documented S5 D1 check in docs/chat-operations.md, and added scripts/chat-smoke.mjs staging smoke runner. Verified: sdk/js/test/chat-smoke.test.ts (3/3), tsc, apps/site tests (35/35).
     Left: go through the checklist in docs/chat-operations.md, have the chat legal sections reviewed, and check that nobody holds the handle `search`
+    Owner 2026-12-31 (asked in session): agents may run this as a guided session with the owner present. Limits: the owner starts the session, signs in, approves, accepts any terms and makes any key personally; agents never type passwords or add money; it shares the $25 total agreed for live checks. Where an agent can't click (Firefox, Safari), read the steps out and record the results. The chat sections of the legal pages go to the owner with ^legal-approve.
   - [x] App features listed in CHAT_PLAN.md §9, "App" ^chat-app done:2026-12-14
     - [x] Virtualized message lists, new-messages line, and jump-to-date ^chat-app-list who:claude done:2026-12-14
       Added variable-height windowed virtualization + content-visibility: auto deferral for off-screen rows (apps/chat/src/list.ts, MessageList), New messages separator from initial last_read cursor, and Jump-to-date control with ULID timestamp floor history queries. Verified: apps/chat/test/app.test.ts (24/24), tsc, vite build.
@@ -265,7 +277,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     - [x] Skin tones and image emoji set ^chat-app-emoji who:claude done:2026-12-14
       Added Fitzpatrick skin-tone modifiers (picker swatch bar, _tone1.._tone5 shortcode resolution, UTS #51 Emoji_Modifier_Base handling) and optional Twemoji SVG image emoji set with automatic native fallback (apps/chat/src/emoji.ts, picker.tsx, markdown.tsx). Verified: app.test.ts (33/33), tsc, vite build.
     All 7 app feature groups in CHAT_PLAN.md §9 completed and verified (screen-reader pass by a person tracked separately under ^chat-screen-reader).
-  - [ ] A screen-reader pass by a person ^chat-screen-reader needs:review who:curt
+  - [ ] A screen-reader pass by a person ^chat-screen-reader needs:review who:curt start:2027-07-01
+    Owner 2026-12-31 (asked in session): put off to 2027-07-01; agents run automated accessibility checks until then.
   - [x] Server features listed in CHAT_PLAN.md §9, "Server" ^chat-server done:2026-12-13
     - [x] Notifications for edits (newly added mentions) and reactions (to target author) ^chat-server-notify-edit-react who:claude done:2026-12-13
       Added inbox notifications for newly added mentions on message edits (without double-notifying existing mentions) and reaction notifications to target message authors (respecting room mute/ignore levels and ignoring self-reactions); updated spec/tools.json and verified with chat-attention.test.ts (7/7) and mcp-catalog.test.ts (3/3).
@@ -282,7 +295,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     All six actionable server items in CHAT_PLAN.md §9 completed and verified (external_shared_channel enforcement awaits shared channels).
   - [x] Encrypted rooms: encrypted uploads, a key verification UI, key transparency ^chat-e2ee who:claude done:2026-12-14
     Added client-side AES-256-GCM encrypted uploads/downloads (SDK + apps/chat), accessible safety-number key verification UI (apps/chat/src/privacy.tsx), and append-only hash-chained key transparency log (GET /v1/chat/:ws/e2ee/log + verifyKeyLog head pinning). Verified: chat-e2ee.test.ts (SDK 3/3, workers 4/4), chat-privacy.test.ts (5/5), app.test.ts (21/21), vite build, tsc.
-  - [ ] Publish the VS Code extension and `subetha-chat-lsp` ^chat-editors-publish needs:release,secrets who:curt #external
+  - [ ] Publish the VS Code extension and `subetha-chat-lsp` ^chat-editors-publish needs:release,secrets who:curt #external start:2027-07-01
+    Owner 2026-12-31 (asked in session): put off to 2027-07-01, since it waits on other work or a public launch. Agents may do the work it waits for before then. The name subetha-chat-lsp was free on npm that day.
   - [x] `/command` argument completion in the editors ^chat-editors who:claude done:2026-12-13
     command_arg completion in SDK, /v1/chat/:ws/complete, subetha-chat-lsp (+ signature help & hover), VS Code bundle, and apps/chat composer; vitest + tsc pass across all 5 packages
   - [x] Search: semantic search (C8), feeds across workspaces, restoring an export ^chat-search done:2026-12-15
@@ -326,44 +340,59 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Reuse the REST checks, and offer them only to a grant or token that may use them. Show the name and price before a claim, and confirm where the client can ask. chat_list_channels should then list the new workspace as joinable, and the result say how to join. Update spec/tools.json, output schemas, docs/agents.md, docs/multi-agent-workspaces.md and DBA's copy of the tool catalog.
       Curt approved the connected-client workspace API work, including MCP over the same REST checks.
       chat_workspace_quote, chat_create_workspace, chat_create_invite and chat_create_channel, over the REST checks. A client that can ask shows the handle and price before a claim; the result says how to join. Started by Codex 2026-12-27, finished by Claude 2026-12-28. 875 API tests pass
-    - [ ] Make a second workspace from a connected AI client in production ^more-workspaces-live needs:ops who:curt after:mcp-workspace-setup
+    - [ ] Make a second workspace from a connected AI client in production ^more-workspaces-live who:claude after:mcp-workspace-setup
       From one account: claim the handle, approve it once, make the workspace and an invite, and check that the first workspace is unchanged.
       Grant the client subetha:workspaces:setup and subetha:workspaces:channels:write for the new @handle; steps are in docs/agents.md, Creating a workspace with a connected client
+      Owner 2026-12-31 (asked in session): agents may run this as a guided session with the owner present, using the owner's signed-in Chrome. Limits: the owner starts the session, signs in and approves; agents never type passwords or add money; it shares the $25 total agreed for live checks. Prepare everything first.
 - [/] Chat bridges (stdio, Node, a Worker in the user's account) ^chat-bridges
   Phases 1–3 built and tested locally. Plan: [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md).
-  - [ ] Live acceptance with ChatGPT and Claude.ai, a fresh Cloudflare account and each local MCP client (§5) ^bridge-live needs:ops who:curt
+  - [ ] Live acceptance with ChatGPT and Claude.ai, a fresh Cloudflare account and each local MCP client (§5) ^bridge-live who:claude
+    Owner 2026-12-31 (asked in session): agents may run this as a guided session with the owner present, using the owner's signed-in Chrome. Limits: the owner starts the session, signs in and approves; agents never type passwords or add money; it shares the $25 total agreed for live checks. Prepare everything first.
   - [ ] Phases 4–8 of the hosting plan ^bridge-phases
     - [x] Reproducible bridge Worker bundle builder and hash verifier (Phase 4 in-repo prep) ^bridge-phase4-bundle who:claude done:2026-12-14
       Added reproducible single-file ESM bridge Worker builder and SHA-256/SRI content-hash verifier (scripts/bridge-bundle.mjs, workers/chat-bridge build/verify scripts). Verified: bridge-bundle.test.ts confirms byte-for-byte reproducibility, zero node: imports, and tamper rejection; tsc passes.
-    - [ ] Publish bridge bundle to hashbin (R6) and Deploy-to-Cloudflare button (Phase 4 ops) ^bridge-phase4-publish who:curt needs:ops after:bridge-live
-    - [ ] Phases 5–8: cronly schedules (after R1/R7), on-demand adapters, MCP Apps widget spike (R5) ^bridge-phases-5-8 who:curt needs:decide after:bridge-live
+    - [ ] Publish bridge bundle to hashbin (R6) and Deploy-to-Cloudflare button (Phase 4 ops) ^bridge-phase4-publish who:claude after:bridge-live
+      Owner 2026-12-31 (asked in session): agents may run this as a guided session with the owner present, using the owner's signed-in Chrome. Limits: the owner starts the session, signs in and approves; agents never type passwords or add money; it shares the $25 total agreed for live checks. Prepare everything first.
+    - [ ] Phases 5–8: cronly schedules (after R1/R7), on-demand adapters, MCP Apps widget spike (R5) ^bridge-phases-5-8 who:curt needs:decide after:bridge-live start:2027-07-01
+      Owner 2026-12-31 (asked in session): phone calls, text messages, radio gateways and meeting plug-ins wait until 2027-07-01. They stay built and switched off.
   - [ ] hashbin provenance; cronly ^bridge-siblings
     - [x] Hashbin provenance fetch-and-verify deploy helper in scripts/bridge-bundle.mjs and tests ^bridge-provenance-fetch who:claude done:2026-12-14
       Added resolveBundleUrl, fetchAndVerifyBundle, and CLI fetch subcommand to scripts/bridge-bundle.mjs (HTTPS enforcement, max-size guard, SHA-256/SRI verification before writing to disk) and updated CHAT_BRIDGE_HOSTING_PLAN.md §6.4. Verified: sdk/js/test/bridge-bundle.test.ts (2/2) and tsc.
-    - [ ] Publish test bridge bundle to hashbin (R6) and test cronly scheduled HTTP action (R7/R1) ^bridge-siblings-ops who:curt needs:ops,decide #external after:bridge-provenance-fetch
+    - [ ] Publish test bridge bundle to hashbin (R6) and test cronly scheduled HTTP action (R7/R1) ^bridge-siblings-ops who:claude after:bridge-provenance-fetch
+      Owner 2026-12-31 (asked in session): agents may run this as a guided session with the owner present, using the owner's signed-in Chrome. Limits: the owner starts the session, signs in and approves; agents never type passwords or add money; it shares the $25 total agreed for live checks. Prepare everything first.
 - [/] Twilio SMS/voice ^twilio
   Code done.
-  - [ ] A2P 10DLC approval ^a2p needs:ops,legal who:curt #external
+  - [ ] A2P 10DLC approval ^a2p needs:ops,legal who:curt #external start:2027-07-01
+    Owner 2026-12-31 (asked in session): phone calls, text messages, radio gateways and meeting plug-ins wait until 2027-07-01. They stay built and switched off.
   - [ ] Staging escalation test ^escalation-staging after:a2p
 - [/] P2PMFA guarded-line voice bridge ^guarded-voice
   Code and adversarial tests done, feature-gated off by default ([docs/guarded-voice.md](docs/guarded-voice.md)).
-  - [ ] Legal review of the [draft consent policy](docs/legal/guarded-voice-consent.md) ^voice-consent-legal needs:legal who:curt
-  - [ ] Live consented staged-scam check ^staged-scam-check needs:ops who:curt
+  - [ ] Legal review of the [draft consent policy](docs/legal/guarded-voice-consent.md) ^voice-consent-legal needs:legal who:curt start:2027-07-01
+    Owner 2026-12-31 (asked in session): phone calls, text messages, radio gateways and meeting plug-ins wait until 2027-07-01. They stay built and switched off.
+  - [ ] Live consented staged-scam check ^staged-scam-check needs:ops who:curt start:2027-07-01
+    Owner 2026-12-31 (asked in session): phone calls, text messages, radio gateways and meeting plug-ins wait until 2027-07-01. They stay built and switched off.
 - [/] Reticulum gateway ^reticulum
-  - [ ] Deploy the hosted Reticulum gateway ^reticulum-deploy needs:ops who:curt #external
-  - [ ] Sideband round trip through the Reticulum gateway ^reticulum-sideband needs:ops who:curt
+  - [ ] Deploy the hosted Reticulum gateway ^reticulum-deploy needs:ops who:curt #external start:2027-07-01
+    Owner 2026-12-31 (asked in session): phone calls, text messages, radio gateways and meeting plug-ins wait until 2027-07-01. They stay built and switched off.
+  - [ ] Sideband round trip through the Reticulum gateway ^reticulum-sideband needs:ops who:curt start:2027-07-01
+    Owner 2026-12-31 (asked in session): phone calls, text messages, radio gateways and meeting plug-ins wait until 2027-07-01. They stay built and switched off.
 - [/] Discord, Telegram, Matrix, MQTT, Meshtastic/LoRa ^gateways
   Done: relay senders, Telegram inbound hook, MQTT and Meshtastic gateways.
-  - [ ] Hosted gateway deployments and operator credentials in production ^gateways-deploy needs:ops,secrets who:curt #external
+  - [ ] Hosted gateway deployments and operator credentials in production ^gateways-deploy needs:ops,secrets who:curt #external start:2027-07-01
+    Owner 2026-12-31 (asked in session): phone calls, text messages, radio gateways and meeting plug-ins wait until 2027-07-01. They stay built and switched off.
 - [/] Rust core + Swift, Kotlin, Flutter, React Native SDKs and samples ^native-sdks
   Done; CI builds them.
-  - [ ] Run the native samples' scripted flow on physical devices ^native-device-flow needs:ops who:curt
+  - [ ] Run the native samples' scripted flow on physical devices ^native-device-flow needs:ops who:curt start:2027-07-01
+    Owner 2026-12-31 (asked in session): no native store apps in the first half of 2027; put this off until 2027-07-01. Building the ports can go on.
 - [/] Edge transports (BLE, audio, QR, LAN) ^edge
   Done: protocol, shims, sample apps.
-  - [ ] Edge transport demos on physical phones ^edge-phone-demos needs:ops who:curt
-  - [ ] Apple multicast entitlement for LAN ^lan-multicast needs:ops who:curt #external
+  - [ ] Edge transport demos on physical phones ^edge-phone-demos needs:ops who:curt start:2027-07-01
+    Owner 2026-12-31 (asked in session): no native store apps in the first half of 2027; put this off until 2027-07-01. Building the ports can go on.
+  - [ ] Apple multicast entitlement for LAN ^lan-multicast needs:ops who:curt #external start:2027-07-01
+    Owner 2026-12-31 (asked in session): no native store apps in the first half of 2027; put this off until 2027-07-01. Building the ports can go on.
 - [/] Docs and tools ^docs-tools
-  - [ ] `SAMPLES_TOKEN` for nightly samples against staging ^samples-token needs:secrets who:curt after:staging-money
+  - [ ] `SAMPLES_TOKEN` for nightly samples against staging ^samples-token who:claude after:staging-money
+    Owner 2026-12-31 (asked in session): agents may do this, production steps included. Limits: at most $25 in total across all repositories, from credit already there; never add money; no test that trips the emergency brake; the owner approves sign-ins. Hand back what only the owner can do.
   - [x] Document existing routes missing from OpenAPI ^openapi-existing-routes needs:docs who:claude done:2026-12-14
     Found while validating tally-funded-sharing: current main fails sixteen OpenAPI coverage checks for existing operator-metering and chat routes. The funded-sharing diff adds no routes. Await owner authorization before fixing this discovered work.
     Documented the sixteen existing metering and chat operations with request fields, access requirements, status codes and response schemas. All 459 specification tests pass; no runtime routes were changed.
@@ -385,21 +414,28 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Load tests ^load-tests
     - [x] Load-test runner SLO gates, WS/JSON transports, chat mode, and unit tests ^load-tests-harness who:claude done:2026-12-14
       Enhanced scripts/loadtest.mjs with WebSocket + NDJSON transports, chat channel mode, delivery_pct reporting, and SLO pass/fail gates (--max-p95-ms, --max-delivery-p95-ms, --min-rps, --max-errors, --min-delivery-pct). Verified: loadtest.test.ts (2/2), tsc.
-    - [ ] Run load tests against staging and record baseline numbers ^load-tests-staging who:curt needs:ops after:staging-money
+    - [ ] Run load tests against staging and record baseline numbers ^load-tests-staging who:claude after:staging-money
+      Owner 2026-12-31 (asked in session): agents may do this, production steps included. Limits: at most $25 in total across all repositories, from credit already there; never add money; no test that trips the emergency brake; the owner approves sign-ins. Hand back what only the owner can do.
   - [ ] Abuse tuning ^abuse-tuning
-    - [ ] Tune RL_AUTH/RL_ANON and CHAT_* abuse limits from staging/live telemetry ^abuse-tuning-ops who:curt needs:ops,decide
-  - [ ] Legal review before launch ^launch-legal needs:legal who:curt
-  - [ ] Restore drill in staging ^staging-restore-drill needs:ops who:curt
+    - [ ] Tune RL_AUTH/RL_ANON and CHAT_* abuse limits from staging/live telemetry ^abuse-tuning-ops who:claude
+      Owner 2026-12-31 (asked in session): agents may run this as a guided session with the owner present. Limits: the owner starts the session, signs in, approves, accepts any terms and makes any key personally; agents never type passwords or add money; it shares the $25 total agreed for live checks. Where an agent can't click (Firefox, Safari), read the steps out and record the results. Propose limits from the telemetry; the owner approves any that get looser.
+  - [ ] Legal review before launch ^launch-legal needs:docs who:claude
+    Owner 2026-12-31 (asked in session): use the terms approved for devicebasedauth.org on 2026-12-30 (its frontend/terms.html and privacy.html) for the entity, address, contact, age, venue, liability cap and refunds; where a draft leaves a choice open, say what the code does today; no lawyer. Do not publish: the owner reads each page first (^legal-approve). docs/legal/guarded-voice-consent.md is not included: ^voice-consent-legal.
+  - [ ] Restore drill in staging ^staging-restore-drill who:claude
     - [x] Self-verifying SQLite restore drill (--verify) in scripts/restore-d1.mjs, unit tests, and staging drill runbook ^restore-drill-prep who:claude done:2026-12-14
       Added --verify (in-memory SQLite replay checking PRAGMA integrity_check, foreign_key_check, per-table row counts, and ledger_journal account count) and --json output to scripts/restore-d1.mjs, documented the quarterly staging drill in infra/README.md, and added unit + CLI tests in sdk/js/test/restore-d1.test.ts. Verified: restore-d1.test.ts (2/2), apps/site (35/35), tsc.
     Left: run the drill in staging, as infra/README.md says
+    Owner 2026-12-31 (asked in session): agents may do this, production steps included. Limits: at most $25 in total across all repositories, from credit already there; never add money; no test that trips the emergency brake; the owner approves sign-ins. Hand back what only the owner can do.
   - [x] Make the chat-scale latency test stable on CI runners: it failed on 2e10b05 (publish p50 564 ms vs 150 ms target, first attempt 41 ms) with no Worker change and passed on re-run ^chat-scale-flake needs:ts,tests who:claude done:2026-12-21
     Last 150 CI runs: ~1 in 6 first steady attempts stall (p95 1-3 s) and some runners stay slow ~40 s, which the 3 back-to-back attempts all landed in. Now an unmeasured 2 s warm-up, then up to 5 attempts, each retry after settle plus 10/20/30/40 s. Pinned to one core with 75 s of CPU hogs: the old test failed all 3 (p50 1825 ms), the new one passed on attempt 3; clean run passes first time
   - [x] Make the chat-limits bot-burst test independent of the clock: on f94c0ca's CI run posting the 10-message burst took over 2 s (30 a minute refills one), so the extra post got 200, not 429; it passed on re-run ^chat-limits-flake needs:ts,tests who:claude done:2026-12-21
     The burst runs with Date frozen (vi.useFakeTimers toFake Date; the DO shares the test isolate), so the bucket can't refill; with a 2.5 s pause added mid-burst it failed as on CI (200, not 429) without the freeze and passed with it
-- [ ] Live acceptance in production: Google/GitHub sign-in, Clerk ↔ DBA linking, a real Stripe top-up ^live-acceptance needs:ops who:curt
-- [ ] Give staging test money: register subetha with tally's preview and set TALLY_KEY and SAMPLES_TOKEN (infra/README.md, Staging money) ^staging-money who:curt needs:ops,secrets
+  - [ ] Read the finished legal pages and approve publishing them ^legal-approve needs:legal who:curt after:launch-legal
+- [ ] Live acceptance in production: Google/GitHub sign-in, Clerk ↔ DBA linking, a real Stripe top-up ^live-acceptance who:claude
+  Owner 2026-12-31 (asked in session): agents may run this as a guided session with the owner present, using the owner's signed-in Chrome. Limits: the owner starts the session, signs in and approves; agents never type passwords or add money; it shares the $25 total agreed for live checks. Prepare everything first. Money is in tally now: check that an allowance arrives instead of a Stripe top-up.
+- [ ] Give staging test money: register subetha with tally's preview and set TALLY_KEY and SAMPLES_TOKEN (infra/README.md, Staging money) ^staging-money who:claude
   Staging already points at tally-preview.devicebasedauth.org; without TALLY_KEY it fails closed. Unblocks ^escalation-e2e-staging, nightly samples and load tests.
+  Owner 2026-12-31 (asked in session): agents may do this, production steps included. Limits: at most $25 in total across all repositories, from credit already there; never add money; no test that trips the emergency brake; the owner approves sign-ins. Hand back what only the owner can do.
 - [x] Stop telling people to run npx subetha: that npm name is somebody else's package ^npx-name needs:docs,tests who:claude done:2026-12-23
   Checked 2026-12-23: npm's subetha is an unrelated package (0.0.2-alpha, last changed 2022), and @subetha/sdk isn't published, so npx subetha outside a project with our SDK downloads and may run a stranger's code. It is in docs/samples (chat, cli), samples/cli and the docs site. Install from a GitHub release by its checksum, or a checkout, as chat-bridge.md does; add a check that refuses npx subetha. Publishing @subetha/sdk to npm is the owner's decision.
   Docs, samples and the site use an installed subetha command; docs/sdks.md has Install the CLI (checkout, or a release by its checksum, both tried) and warns about the npm name. check-architecture.mjs runs scripts/check-npm-names.mjs, which refuses fetching subetha or @subetha/* from npm.
@@ -409,10 +445,11 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
 
 From PLAN.md §15, keeping their numbers.
 
-- [ ] Entity and accounts: a business entity for A2P 10DLC; Apple Developer, Google Cloud and Twilio accounts ^q5 needs:decide,ops who:curt after:llc-formed
+- [x] Entity and accounts: a business entity for A2P 10DLC; Apple Developer, Google Cloud and Twilio accounts ^q5 needs:decide,ops who:curt after:llc-formed done:2026-12-31
   PUSH_PLAN.md step 2 covers creating the Apple and Firebase ones.
   Owner 2026-12-16 (asked in session): form the LLC first, then open the accounts in its name
   Left: open the accounts in the LLC's name
+  Owner 2026-12-31 (asked in session): phone calls, text messages, radio gateways and meeting plug-ins wait until 2027-07-01. They stay built and switched off. The LLC exists (CONCURRENT VIRTUAL ENTERPRISES LLC). Opening accounts in its name is tracked by ^push-accounts and ^a2p.
 - [ ] hashbin.org forms the LLC (its ^L21) ^llc-formed who:hashbin #external
 
 ## Ecosystem principles
@@ -420,7 +457,7 @@ From PLAN.md §15, keeping their numbers.
 One task per declared deviation's plan (AGENTS.md, "Deviations"). When a task is done, remove
 its deviation from AGENTS.md in the same commit.
 
-- [ ] Loss budget, Cloudflare caps and billing alerts, reserve model, books and review log ^loss-budget needs:decide,ops who:curt
+- [ ] Loss budget, Cloudflare caps and billing alerts, reserve model, books and review log ^loss-budget who:claude
   §4.3.1, §4.3.3, §4.3.4, §4.3.5. Circuit breakers cover telephony only.
   - [x] Reserve/loss-budget model, books/review-log CLI & templates, Cloudflare alerts runbook, and relay-wide circuit breaker with tests ^loss-budget-prep who:claude done:2026-12-14
     Added reserve/loss-budget model (pricing/reserve.yaml, pricing/src/books.ts, books-cli.ts), draft docs/books.md, docs/review-log.md, infra/cloudflare-alerts.md, and relay-wide circuit breaker (circuit:relay, GET/PUT /v1/operator/circuits, checkRelayDailyCap, /v1/status relay_circuit, publish & delivery consumer enforcement). Fixed stale rent phrasing in docs/pricing.md. Verified: pricing tests (27/27), workers/api relay-circuit (3/3), operator-metering (2/2), telemetry-circuits (5/5), relay (22/22), apps/site (35/35), tsc.
@@ -428,15 +465,19 @@ its deviation from AGENTS.md in the same commit.
   - [x] Apply the owner's 2026-12-16 loss budget ($300 a year, $25 a month) and DBA's reserve model to reserve.yaml, the books tool and docs ^loss-budget-apply needs:ts,docs,tests who:claude done:2026-12-19
     reserve.yaml at $25 a month and $300 a year; DBA's reserve model (12 months fixed + prepaid work + $300 incidents = $455.88 before revenue) in books.ts, the books CLI (--trailing-revenue) and docs/books.md; alert thresholds $12.50 and $20. pricing 33/33, pnpm typecheck and pnpm test pass.
   Left for the owner: infra/cloudflare-alerts.md §4 (Cloudflare notifications, RELAY_DAILY_COST_CAP_MICROS, a circuit trip and clear in staging) and the first month of books and review.
+  Owner 2026-12-31 (asked in session): send urgent service alerts to one private SubEtha topic that notifies the owner's phone. Agents may set it up, with the owner approving the topic and token at devicebasedauth.org and confirming one test alert on the owner's phone. infra/cloudflare-alerts.md section 4: the account-wide alert covers its first open item; left are the circuit trip and clear in staging, and the first month of books.
 - [ ] Reconcile meters against the Cloudflare and Twilio invoices; feed gaps into costs.yaml ^invoice-reconcile
   §4.1.7.
   - [x] Operator metering export (GET /v1/operator/metering) and invoice reconciliation CLI (pricing/src/reconcile.ts) ^invoice-reconcile-tool who:claude done:2026-12-13
     Added GET /v1/operator/metering (X-Operator-Token) aggregating ledger_journal net revenue/events per SKU, pricing/src/reconcile.ts + reconcile-cli.ts for Cloudflare/Twilio CSV & JSON invoices with suggested costs.yaml updates, and docs/pricing.md runbook; verified with pricing tests (23/23) and operator-metering tests (2/2).
-  - [ ] Run monthly reconciliation against live Cloudflare and Twilio invoices and feed gaps into costs.yaml ^invoice-reconcile-live needs:ops,secrets who:curt after:invoice-reconcile-tool
+  - [ ] Run monthly reconciliation against live Cloudflare and Twilio invoices and feed gaps into costs.yaml ^invoice-reconcile-live who:claude after:invoice-reconcile-tool start:2027-01-25
+    Owner 2026-12-31 (asked in session): agents do the monthly bookkeeping from one bill the owner downloads (tally ^monthly-bills, from 2027-01-25). Ask the owner before any price changes. Never commit the bill itself.
 - [ ] Cross-service 256t export composition manifest once the PRINCIPLES.md §14 schema is finalized ^export-bundle who:claude needs:ts,docs,tests after:export-bundle-schema
   Curt chose “Draft the shared format now, then adopt it in SubEtha once approved.” Keep the standalone export available and adopt the shared schema after its format and access rules are approved.
-- [ ] Set the DBA_DOMAIN_PROOF_KEY deploy secret (random base64url, 32-128 chars, one per environment) ^domain-proof-secret who:curt needs:secrets,ops after:dba-domain-proof
-- [ ] Fragment Kit approves the shared export schema (its ^export-bundle-format-review) ^export-bundle-schema who:fragmentkit #external
+- [x] Set the DBA_DOMAIN_PROOF_KEY deploy secret (random base64url, 32-128 chars, one per environment) ^domain-proof-secret who:curt needs:secrets,ops after:dba-domain-proof done:2026-12-31
+  Owner 2026-12-31 (asked in session): tick it. DBA_DOMAIN_PROOF_KEY has been in the production GitHub secrets since 2026-12-18.
+- [x] Fragment Kit approves the shared export schema (its ^export-bundle-format-review) ^export-bundle-schema who:fragmentkit #external done:2026-12-31
+  Owner 2026-12-31 (asked in session): approve version 1 as drafted, sealed entries included; how decryption keys are shared is left for later. This is the Fragment Kit approval this task waited for.
 
 ## Architecture
 
