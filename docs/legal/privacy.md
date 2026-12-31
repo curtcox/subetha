@@ -1,9 +1,9 @@
-# SubEtha Privacy Policy (DRAFT)
+# SubEtha Privacy Policy
 
-_Last updated: [DATE]. Draft for legal review._
+_Effective date: [DATE OF APPROVAL]._
 
-This policy explains what [ENTITY] collects when you use SubEtha, why, and for how long. It is
-written to match how the system actually works (see PLAN.md and the source code).
+This policy explains what CONCURRENT VIRTUAL ENTERPRISES LLC collects when you use SubEtha, why, and for how long. It is
+written to match how the system actually works.
 
 ## What we collect
 
@@ -54,8 +54,8 @@ When you use SubEtha Chat, we additionally store:
 ## Who processes data for us
 Cloudflare (hosting, storage, email routing, and the model behind search by meaning where a workspace turns it on), tally (keeps your money and takes card payments through Stripe), devicebasedauth.org (sign-in and device credentials), Clerk (sign-in, where offered), and — only for
 transports you enable — Apple/Google push services, Slack, Twilio (SMS/voice), email providers
-(Cloudflare Email Service or Amazon SES), and the Reticulum network via our gateway. [List with
-links to each processor's privacy policy and DPA.]
+(Cloudflare Email Service or Amazon SES), and the Reticulum network via our gateway. Data may be processed in the United States and
+other countries where they operate.
 
 ## Visibility between users
 Devices never learn which other devices subscribe to a topic or how they're reached. Topic owners
@@ -65,11 +65,13 @@ see traces of their own topics, including masked destination addresses.
 You can export your account data at any time for free using **Export my data** in the console
 (under the **Account** tab) or by calling `GET /v1/export` with an admin credential (SubEtha
 Chat workspaces also provide `GET /v1/chat/{ws}/export` for full archived room history). To request
-account deletion, contact [CONTACT EMAIL]. [GDPR/CCPA rights, legal bases, and international
-transfer language to be completed by counsel.]
+account deletion, or to exercise any data-protection right you have where you live, contact
+curtcox@gmail.com. We respond within 30 days. Billing and audit records may be kept where the law
+requires it.
 
 ## Children
 The Service is not directed to children under 13 (or the age required by local law).
 
 ## Changes and contact
-We'll post changes here and notify account emails of material changes. Contact: [CONTACT EMAIL].
+We'll post changes here with a new effective date. Contact: CONCURRENT VIRTUAL ENTERPRISES LLC, 7425 AMHERST UNIVERSITY CITY MO 63130,
+curtcox@gmail.com.

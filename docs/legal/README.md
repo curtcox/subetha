@@ -1,12 +1,12 @@
-# Legal drafts
+# Legal pages
 
-> **DRAFTS, NOT LEGAL ADVICE.** Written alongside the code so that product behavior and policy
-> agree. They must be reviewed by counsel, completed with the operating entity's details, and
-> dated before launch.
+Written alongside the code so that product behavior and policy agree, with the entity, address,
+contact, age, venue, liability cap and refunds the owner approved for devicebasedauth.org on
+2026-12-30. They are not legal advice. `[DATE OF APPROVAL]` is the day the owner approves them.
 
 - [Terms of Service](terms.md)
 - [Privacy Policy](privacy.md)
 - [Acceptable Use Policy](aup.md), including SMS/voice consent requirements for US A2P 10DLC
-- [Guarded-Line Voice Bridge Consent & Privacy Policy](guarded-voice-consent.md), required before enabling `GUARDED_VOICE_ENABLED` in hosted environments
+- [Guarded-Line Voice Bridge Consent & Privacy Policy](guarded-voice-consent.md), a **draft**, required before enabling `GUARDED_VOICE_ENABLED` in hosted environments
 
-Placeholders look like `[ENTITY]`, `[ADDRESS]`, `[CONTACT EMAIL]`, `[JURISDICTION]`.
+Its placeholders look like `[ENTITY]`, `[ADDRESS]`, `[CONTACT EMAIL]`, `[JURISDICTION]`.

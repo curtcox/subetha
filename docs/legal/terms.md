@@ -1,10 +1,12 @@
-# SubEtha Terms of Service (DRAFT)
+# SubEtha Terms of Service
 
-_Last updated: [DATE]. Draft for legal review._
+_Effective date: [DATE OF APPROVAL]._
 
 These Terms govern your use of subetha.us, its APIs, SDKs, gateways, and related services
-(the "Service"), operated by [ENTITY] ("we"). By creating an account or using the API you agree
-to these Terms and to the [Acceptable Use Policy](aup.md).
+(the "Service"), operated by CONCURRENT VIRTUAL ENTERPRISES LLC ("we"), which also operates
+devicebasedauth.org, hashbin.org, cronly.org and tally. By creating an account or using the API you
+agree to these Terms and to the [Acceptable Use Policy](aup.md), and confirm that you are at least 18
+years old (or the age of majority where you live).
 
 ## 1. Accounts
 You need an account to use relay features. You're responsible for your account, your API tokens,
@@ -26,11 +28,13 @@ the organization.
 - Prices may change for future usage with notice on the pricing page. Usage already performed is
   never repriced.
 - Stored resources (retained messages, attachments, devices, verified endpoints) accrue daily rent.
-  If your balance can't pay it, resources are frozen and, after [30] days and notice to your account
+  If your balance can't pay it, resources are frozen and, after 30 days and notice to your account
   email, deleted.
-- **Refunds** of money you added, and disputes, are handled by tally under its terms. A balance
-  you held at subetha.us before money moved to tally is carried into tally as non-refundable
-  credit. Chargebacks of legitimate payments may lead to suspension.
+- **Refunds.** You may ask for a refund of money you added and haven't spent. Withdraw your unused
+  subetha.us allowance back into your tally balance, then ask through tally or by email (§11). It goes
+  back to the card you paid with. Card payment costs and top-up fees are not returned, and money still
+  being settled has to wait until it is. A balance you held at subetha.us before money moved to tally
+  is carried into tally as non-refundable credit. Chargebacks of legitimate payments may lead to suspension.
 - New funds may be subject to limits on SMS and voice spend for a period after your first use of
   them here.
 
@@ -60,11 +64,9 @@ Where we allow it, you may sell a name you hold to another account.
 - **Misuse.** We may withhold or take back the credit from a sale, and take back the name as above,
   if we reasonably believe the sale was used for fraud, to move money between accounts, or to get
   around these Terms.
-- **Taxes.** You're responsible for any taxes on what you receive from a sale. [Counsel: whether
-  sale credit is reportable, and whether we act as a marketplace facilitator, in [JURISDICTION].]
-- We may stop resale for new listings at any time. Names already held stay with their holders.
-  [Counsel: confirm that non-withdrawable sale credit is not stored value, or subject to unclaimed
-  property rules, in [JURISDICTION].]
+- **Taxes.** You're responsible for any taxes on what you receive from a sale.
+- We may stop resale for new listings at any time. Names already held stay with
+  their holders.
 
 ## 3. Your content
 You keep all rights to messages and attachments you send ("Content"). You grant us the limited
@@ -87,8 +89,10 @@ End-to-end encrypted Content is never readable by us.
 - **Reporting and takedown.** We may remove or disable access to reported Content or uploads,
   disable specific chat mechanisms relay-wide via the operator policy kill switch, or suspend
   accounts or workspaces that violate these Terms, the [Acceptable Use Policy](aup.md), or
-  applicable law. [DMCA / copyright notice-and-takedown agent and counter-notice procedure to be
-  completed by counsel.]
+  applicable law. To report copyright infringement, email curtcox@gmail.com with the work,
+  where the copy is on the Service, your contact details, your signature, and a statement made in good
+  faith and under penalty of perjury that you are, or act for, the owner and that the use isn't
+  authorized. If we remove something of yours by mistake, reply to our notice and say why.
 - **Encrypted rooms.** In end-to-end encrypted channels and direct messages, message text and
   encrypted attachments are encrypted on members' devices before reaching the Service. We cannot
   read, search, or moderate plaintext content in encrypted rooms and cannot recover lost device
@@ -114,19 +118,28 @@ features with reasonable notice.
 ## 7. Suspension and termination
 We may suspend accounts or tokens that violate these Terms or the AUP, endanger the Service, or
 create legal risk, and we may block destinations (for example, numbers flagged for SMS pumping).
-You may close your account at any time. Money you added is refunded, if at all, by tally under its
-terms, as §2 describes.
+You may close your account at any time by emailing curtcox@gmail.com. Closing it doesn't touch money in
+tally; §2 says how to have what you haven't spent refunded. If we suspend an account for violating these
+Terms, refunds of any unused lawful balance remain subject to applicable law and dispute resolution.
 
 ## 8. Disclaimers and limitation of liability
-[Standard disclaimers and a liability cap — for example, the greater of the amount you paid in
-the 12 months before the claim or US$100 — to be drafted by counsel.]
+The Service is provided as available, without warranties of uninterrupted availability or fitness for a
+particular purpose. To the extent permitted by law, our total liability for any claim arising out of
+the Service is limited to the fees you paid us in the 12 months before the claim. Nothing in these
+Terms excludes rights or remedies that applicable law does not allow us to exclude.
 
 ## 9. Indemnity
-[To be drafted by counsel: you indemnify us for claims arising from your Content and from messages
-sent to recipients who didn't consent.]
+You will indemnify us against claims, losses and expenses arising from your Content, from messages you
+send to recipients who didn't consent, or from your violation of these Terms or the law.
 
-## 10. Governing law
-These Terms are governed by the laws of [JURISDICTION]. [Dispute resolution clause.]
+## 10. Governing law and changes
+These Terms are governed by the laws of the State of Missouri, United States. Disputes will be
+resolved in the state courts in St. Louis County, Missouri, or in the United States District Court for
+the Eastern District of Missouri where federal jurisdiction applies, subject to mandatory consumer
+rights.
+
+We may update these Terms by publishing a new version and effective date on this page. Continued use
+after an update takes effect means you accept the updated Terms.
 
 ## 11. Contact
-[ENTITY], [ADDRESS], [CONTACT EMAIL].
+CONCURRENT VIRTUAL ENTERPRISES LLC, 7425 AMHERST UNIVERSITY CITY MO 63130. Email: curtcox@gmail.com.

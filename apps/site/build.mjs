@@ -358,7 +358,7 @@ ${changelogHtml}
 <li><a href="pricing-report.html">Pricing invariant report</a>: every SKU's cost, price, and margin at every tier</li>
 <li><a href="status/">Relay status</a> (polls ${appUrl}/v1/status from this page)</li>
 <li><a href="${appUrl}/console/">Live web console</a> (runs against production) · ${sdkLink}</li>
-<li><a href="${REPO_URL}/blob/main/PLAN.md">Project plan</a> · <a href="${REPO_URL}/blob/main/CHANGELOG.md">Changelog</a> · <a href="docs/legal/terms.html">Legal drafts</a></li>
+<li><a href="${REPO_URL}/blob/main/PLAN.md">Project plan</a> · <a href="${REPO_URL}/blob/main/CHANGELOG.md">Changelog</a> · <a href="docs/legal/terms.html">Legal</a></li>
 </ul>`;
 }
 

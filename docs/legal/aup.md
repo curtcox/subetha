@@ -1,6 +1,6 @@
-# SubEtha Acceptable Use Policy (DRAFT)
+# SubEtha Acceptable Use Policy
 
-_Last updated: [DATE]. Draft for legal review._
+_Effective date: [DATE OF APPROVAL]._
 
 You may not use SubEtha to:
 
@@ -27,7 +27,7 @@ If you route messages to phone numbers, you confirm that:
 - recipients can opt out at any time by replying **STOP** (we stop all messages to that number
   immediately and keep a record), and get help by replying **HELP**.
 
-Consent language shown when a number is verified:
+By entering the code, the number's owner agrees to this:
 
 > By entering this code, you agree to receive automated notification texts and calls from SubEtha
 > for the topics you've subscribed to. Message frequency varies. Msg & data rates may apply. Reply
@@ -35,7 +35,8 @@ Consent language shown when a number is verified:
 
 HELP reply text:
 
-> SubEtha notifications. Manage at subetha.us/console. Reply STOP to opt out. Support: [CONTACT EMAIL].
+> SubEtha notifications. Manage at subetha.us/console. Reply STOP to opt out. Msg & data
+> rates may apply.
 
 International SMS and voice are disabled by default and enabled per country only after review.
 
@@ -55,7 +56,7 @@ In addition to the general rules above, you may not use SubEtha Chat to:
 
 Workspace owners and admins are responsible for moderating their workspaces and promptly removing
 abusive members or content. To report abusive chat content, uploads, or workspaces, contact
-[ABUSE EMAIL] with the workspace handle, channel or message permalink, and relevant details. For
+curtcox@gmail.com with the workspace handle, channel or message permalink, and relevant details. For
 end-to-end encrypted rooms, the operator cannot read encrypted message contents or attachments, so
 please include screenshots or exported context when reporting abuse; we can disable mechanisms
 relay-wide, remove offending uploads or public content, revoke invites/feeds/webhooks, or suspend
@@ -63,4 +64,4 @@ accounts and workspaces.
 
 ## Enforcement
 We may remove content, revoke tokens, block destinations, pause topics, or suspend accounts that
-violate this policy, and report illegal activity to authorities. Report abuse to [ABUSE EMAIL].
+violate this policy, and report illegal activity to authorities. Report abuse to curtcox@gmail.com.
