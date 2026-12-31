@@ -1,6 +1,6 @@
 # SubEtha Terms of Service
 
-_Effective date: [DATE OF APPROVAL]._
+_Effective date: December 31, 2026._
 
 These Terms govern your use of subetha.us, its APIs, SDKs, gateways, and related services
 (the "Service"), operated by CONCURRENT VIRTUAL ENTERPRISES LLC ("we"), which also operates

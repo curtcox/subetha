@@ -1,6 +1,6 @@
 # SubEtha Acceptable Use Policy
 
-_Effective date: [DATE OF APPROVAL]._
+_Effective date: December 31, 2026._
 
 You may not use SubEtha to:
 

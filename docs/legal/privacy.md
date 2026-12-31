@@ -1,6 +1,6 @@
 # SubEtha Privacy Policy
 
-_Effective date: [DATE OF APPROVAL]._
+_Effective date: December 31, 2026._
 
 This policy explains what CONCURRENT VIRTUAL ENTERPRISES LLC collects when you use SubEtha, why, and for how long. It is
 written to match how the system actually works.

@@ -2,7 +2,8 @@
 
 Written alongside the code so that product behavior and policy agree, with the entity, address,
 contact, age, venue, liability cap and refunds the owner approved for devicebasedauth.org on
-2026-12-30. They are not legal advice. `[DATE OF APPROVAL]` is the day the owner approves them.
+2026-12-30. They are not legal advice. The owner read the first three and approved publishing them
+on 2026-12-31.
 
 - [Terms of Service](terms.md)
 - [Privacy Policy](privacy.md)
