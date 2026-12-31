@@ -419,8 +419,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [ ] Abuse tuning ^abuse-tuning
     - [ ] Tune RL_AUTH/RL_ANON and CHAT_* abuse limits from staging/live telemetry ^abuse-tuning-ops who:claude
       Owner 2026-12-31 (asked in session): agents may run this as a guided session with the owner present. Limits: the owner starts the session, signs in, approves, accepts any terms and makes any key personally; agents never type passwords or add money; it shares the $25 total agreed for live checks. Where an agent can't click (Firefox, Safari), read the steps out and record the results. Propose limits from the telemetry; the owner approves any that get looser.
-  - [ ] Legal review before launch ^launch-legal needs:docs who:claude
+  - [x] Legal review before launch ^launch-legal needs:docs who:claude done:2026-12-31
     Owner 2026-12-31 (asked in session): use the terms approved for devicebasedauth.org on 2026-12-30 (its frontend/terms.html and privacy.html) for the entity, address, contact, age, venue, liability cap and refunds; where a draft leaves a choice open, say what the code does today; no lawyer. Do not publish: the owner reads each page first (^legal-approve). docs/legal/guarded-voice-consent.md is not included: ^voice-consent-legal.
+    Terms, privacy and acceptable use are live since 2026-12-31. The guarded voice consent page stays a draft (^voice-consent-legal).
   - [ ] Restore drill in staging ^staging-restore-drill who:claude
     - [x] Self-verifying SQLite restore drill (--verify) in scripts/restore-d1.mjs, unit tests, and staging drill runbook ^restore-drill-prep who:claude done:2026-12-14
       Added --verify (in-memory SQLite replay checking PRAGMA integrity_check, foreign_key_check, per-table row counts, and ledger_journal account count) and --json output to scripts/restore-d1.mjs, documented the quarterly staging drill in infra/README.md, and added unit + CLI tests in sdk/js/test/restore-d1.test.ts. Verified: restore-d1.test.ts (2/2), apps/site (35/35), tsc.
@@ -430,7 +431,14 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     Last 150 CI runs: ~1 in 6 first steady attempts stall (p95 1-3 s) and some runners stay slow ~40 s, which the 3 back-to-back attempts all landed in. Now an unmeasured 2 s warm-up, then up to 5 attempts, each retry after settle plus 10/20/30/40 s. Pinned to one core with 75 s of CPU hogs: the old test failed all 3 (p50 1825 ms), the new one passed on attempt 3; clean run passes first time
   - [x] Make the chat-limits bot-burst test independent of the clock: on f94c0ca's CI run posting the 10-message burst took over 2 s (30 a minute refills one), so the extra post got 200, not 429; it passed on re-run ^chat-limits-flake needs:ts,tests who:claude done:2026-12-21
     The burst runs with Date frozen (vi.useFakeTimers toFake Date; the DO shares the test isolate), so the bucket can't refill; with a 2.5 s pause added mid-burst it failed as on CI (200, not 429) without the freeze and passed with it
-  - [ ] Read the finished legal pages and approve publishing them ^legal-approve needs:legal who:curt after:launch-legal
+  - [x] Read the finished legal pages and approve publishing them ^legal-approve needs:legal who:curt after:launch-legal done:2026-12-31
+    Owner 2026-12-31 (asked in session): "Approved, publish", after a reading copy of all eight pages.
+  - [ ] Show the SMS consent text when someone verifies a phone number ^sms-consent-shown who:claude needs:js,tests
+    The acceptable use policy has the consent wording for US numbers, but no page or tool shows it when a number is verified. Hosted SMS is off today.
+  - [ ] Say what to do when a saved console token has expired ^console-expired-token who:claude needs:js,tests
+    With an expired saved token and no Google or GitHub session, the console says "Your session was not accepted. Sign out and sign in again", but its Sign out button is hidden, so there is nothing to press. Point to "More ways to sign in" instead (apps/site/public/console/console.js). Seen by the owner 2026-12-31.
+  - [ ] Keep waiting for an approval when the connection drops ^cli-gate-wait-retry who:claude needs:js,tests
+    withGateWait (sdk/js/src/alert-cli.ts) polls every 2 s and gives up on the first "fetch failed", while the approval request itself stays open for its 10 minutes. Seen 2026-12-31.
 - [ ] Live acceptance in production: Google/GitHub sign-in, Clerk ↔ DBA linking, a real Stripe top-up ^live-acceptance who:claude
   Owner 2026-12-31 (asked in session): agents may run this as a guided session with the owner present, using the owner's signed-in Chrome. Limits: the owner starts the session, signs in and approves; agents never type passwords or add money; it shares the $25 total agreed for live checks. Prepare everything first. Money is in tally now: check that an allowance arrives instead of a Stripe top-up.
 - [ ] Give staging test money: register subetha with tally's preview and set TALLY_KEY and SAMPLES_TOKEN (infra/README.md, Staging money) ^staging-money who:claude
