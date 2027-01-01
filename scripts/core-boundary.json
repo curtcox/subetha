@@ -1,12 +1,3 @@
 {
-  "account-close.ts": 1,
-  "account-join.ts": 4,
-  "account-move-handle.ts": 4,
-  "account-move-plan.ts": 4,
-  "account-moves.ts": 1,
-  "cron.ts": 1,
-  "dba-unlink.ts": 1,
-  "export.ts": 6,
-  "keys.ts": 4,
   "types.ts": 2
 }

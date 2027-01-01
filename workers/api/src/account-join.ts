@@ -1,21 +1,17 @@
 // Bringing two accounts of one person together (ACCOUNT_MOVE_PLAN.md §6): a move of everything the
 // old account has, which ends by closing it. This is what is particular to that: its tokens, keys,
-// sign-ins and places in chat, and the closing. account-moves.ts runs it as the last step of the move.
+// sign-ins and what profiles keep for it, and the closing. account-moves.ts runs it as the last step of the move.
 import { deleteAccountResources, endAccess } from "./account-close.ts";
-import { endpointRows } from "./account-move-endpoints.ts";
 import { linkOf } from "./account-move-money.ts";
+import { accountProfiles } from "./account-profile.ts";
 import type { MoveItem } from "./account-move-plan.ts";
 import { joinItem, moveQueries, type MoveSpec } from "./account-move-queries.ts";
 import { closeSigninStreams, MAX_SIGNINS, signinQueries, type SigninRow } from "./account-signins.ts";
 import { audit, getAccount, heldHandles, meHandle, setMergedInto } from "./accounts.ts";
-import { personalFeedQueries } from "./chat/personal-feeds.ts";
-import { chatMemberQueries } from "./chat-directory-queries.ts";
 import { dropLinkCache } from "./dba.ts";
 import { deviceQueries } from "./device-queries.ts";
 import { accountStub } from "./durable/account.ts";
-import { workspaceStub } from "./durable/workspace.ts";
-import { syncTopicSubscriptions } from "./endpoint-model.ts";
-import { unwrap } from "./errors.ts";
+import { managedBy } from "./durable/topic/profile.ts";
 import { fileQueries } from "./file-queries.ts";
 import { topicNameQueries } from "./names.ts";
 import { pushCredentialQueries } from "./push-credentials.ts";
@@ -39,7 +35,6 @@ const isKey = (d: DeviceRow) => !d.id.startsWith("dba:");
 const activeTokens = async (env: Env, account: string) => (await tokenQueries.activeForAccount(env.DB).bind(account, Date.now()).all<TokenRow>()).results;
 const devicesInUse = async (env: Env, account: string) => (await deviceQueries.inUse(env.DB).bind(account).all<DeviceRow>()).results;
 const signinsOf = async (env: Env, account: string) => (await signinQueries.forAccount(env.DB).bind(account).all<SigninRow>()).results;
-const membershipsOf = async (env: Env, account: string) => (await chatMemberQueries.membershipsForAccount(env.DB).bind(account).all<{ workspace: string; handle: string }>()).results;
 
 /**
  * The scopes a token has in the account it goes to, or null when it can't go. One that names its
@@ -59,11 +54,11 @@ function movedScopes(scopes: string[], spec: MoveSpec): { scopes: string[]; narr
   return out.length && (!narrowed || all.length <= MAX_NARROWED) ? { scopes: [...new Set(out)], narrowed } : null;
 }
 
-/** What happens to the old account's credentials, sign-ins and places in chat. */
+/** What happens to the old account's credentials, sign-ins and what profiles keep for it. */
 export async function joinItems(env: Env, from: string, to: string, spec: MoveSpec): Promise<MoveItem[]> {
   const keep = new Set(spec.join!.keep), out: MoveItem[] = [];
-  const [tokens, devices, signins, places, mine, link] = await Promise.all([
-    activeTokens(env, from), devicesInUse(env, from), signinsOf(env, from), membershipsOf(env, from), membershipsOf(env, to), linkOf(env, from),
+  const [tokens, devices, signins, link, kept] = await Promise.all([
+    activeTokens(env, from), devicesInUse(env, from), signinsOf(env, from), linkOf(env, from), Promise.all(accountProfiles().map((p) => p.joinItems(env, from, to, spec.handle))),
   ]);
   const add = (item: Omit<MoveItem, "topic">) => out.push({ topic: "", ...item });
   for (const t of tokens) {
@@ -82,36 +77,29 @@ export async function joinItems(env: Env, from: string, to: string, spec: MoveSp
     add({ kind: "signin", what: `devicebasedauth.org account ${link}`, result: "stops", why: `an account has one, and the other already does${signedIn ? `; ${signedIn} device${signedIn === 1 ? "" : "s"} signed in with it stop${signedIn === 1 ? "s" : ""}` : ""}` });
   }
   for (const s of signins) add({ kind: "signin", what: s.name || "Google or GitHub sign-in", result: "moves", why: "it opens the other account" });
-  for (const p of places) {
-    if (p.workspace === spec.handle) continue; // goes with the handle
-    add({ kind: "member", what: `@${p.handle} in @${p.workspace}`, result: "moves", ...(mine.some((m) => m.workspace === p.workspace) ? { why: "you are in it with both accounts; they become one member" } : {}) });
-  }
-  const encrypted = await Promise.all(places.map(async (p) => ({ ws: p.workspace, rooms: await workspaceStub(env, p.workspace).encryptedRooms(from) })));
-  for (const { ws, rooms } of encrypted) {
-    if (rooms) add({ kind: "encrypted", what: `${rooms} encrypted room${rooms === 1 ? "" : "s"} in @${ws}`, result: "stops", why: "what is in them can be read only by devices that have the keys, or get them from someone else who is in the room" });
-  }
+  for (const item of kept.flat()) add(item);
   return out;
 }
 
 /** What an account holds, to choose which of two should stay. */
 export async function holdings(env: Env, id: string) {
-  const [acct, topics, tokens, devices, signins, places, link] = await Promise.all([
-    getAccount(env, id), ownTopics(env, id), activeTokens(env, id), devicesInUse(env, id), signinsOf(env, id), membershipsOf(env, id), linkOf(env, id),
+  const [acct, topics, tokens, devices, signins, link, kept] = await Promise.all([
+    getAccount(env, id), ownTopics(env, id), activeTokens(env, id), devicesInUse(env, id), signinsOf(env, id), linkOf(env, id), Promise.all(accountProfiles().map((p) => p.holdings(env, id))),
   ]);
   const seen = devices.map((d) => d.last_seen_at ?? 0), last = Math.max(0, ...seen);
   return {
     id, handle: meHandle(acct), created_at: acct?.created_at ?? 0, topics: topics.length, tokens: tokens.length, devices: devices.length,
-    devices_in_use: seen.filter((t) => t > Date.now() - IN_USE_MS).length, last_device_at: last || null, signins: signins.length + (link ? 1 : 0), workspaces: places.map((p) => p.workspace),
+    devices_in_use: seen.filter((t) => t > Date.now() - IN_USE_MS).length, last_device_at: last || null, signins: signins.length + (link ? 1 : 0), ...Object.assign({}, ...kept) as Record<string, unknown>,
   };
 }
 
-/** The account's topics and global names, without chat rooms, which are their workspace's. */
+/** The account's topics and global names, without the topics a profile manages, which go with what they belong to. */
 async function ownTopics(env: Env, account: string): Promise<string[]> {
   const [topics, names] = await Promise.all([
     topicQueries.exportForOwner(env.DB).bind(account).all<{ name: string; policy: string }>(),
     topicNameQueries.exportForOwner(env.DB).bind(account).all<{ name: string }>(),
   ]);
-  return [...new Set([...topics.results.filter((t) => !(JSON.parse(t.policy) as TopicPolicy).chat).map((t) => t.name), ...names.results.map((n) => n.name)])];
+  return [...new Set([...topics.results.filter((t) => !managedBy(JSON.parse(t.policy) as TopicPolicy)).map((t) => t.name), ...names.results.map((n) => n.name)])];
 }
 
 /** What keeps two accounts from being brought together now. */
@@ -150,7 +138,7 @@ export async function joinAccounts(env: Env, move: { id: string; from: string; t
   }
   for (const d of await devicesInUse(env, from)) if (isKey(d) && keep.has(d.id)) rows.push(deviceQueries.changeAccount(db).bind(d.id, from, to));
   const signins = await signinsOf(env, from);
-  rows.push(signinQueries.changeAccount(db).bind(from, to, Date.now()), personalFeedQueries.changeAccount(db).bind(from, to), fileQueries.changeAccount(db).bind(from, to));
+  rows.push(signinQueries.changeAccount(db).bind(from, to, Date.now()), fileQueries.changeAccount(db).bind(from, to));
   await db.batch(rows);
   // What they have open was opened for the old account: they connect again.
   await tokensRevoked(env, to, moved, "this account is now part of another; connect again", 1012);
@@ -162,22 +150,11 @@ export async function joinAccounts(env: Env, move: { id: string; from: string; t
     await moveQueries.addItems(db).bind(move.id, JSON.stringify(left)).run();
     throw new Error("topics were made while the accounts were brought together; they go first");
   }
-  const teams = new Set<string>();
-  for (const { workspace } of await membershipsOf(env, from)) {
-    const { inbox } = unwrap(await workspaceStub(env, workspace).joinMember(from, to));
-    if (inbox) await moveInbox(env, inbox, from, to, teams);
-  }
+  for (const p of accountProfiles()) await p.join(env, from, to);
   await deleteAccountResources(env, from);
   await db.batch([pushCredentialQueries.deleteForAccount(db).bind(from), slackQueries.deleteTeamsForAccount(db).bind(from)]);
   await giver.payerChanged(true); // what it held of a tally allowance goes back there
-  // Credit it was given here without anyone to pay for it (chat invites, a sold name) isn't in tally.
+  // Credit it was given here without anyone to pay for it (an invite, a sold name) isn't in tally.
   await accountStub(env, to).takeOver(await giver.handOver(joinItem(move.id)));
   await audit(env, from, "system", "account.merged", { into: to, move: move.id });
-}
-
-/** The endpoints a member had its chat notifications sent to. */
-export async function moveInbox(env: Env, inbox: string, from: string, to: string, teams: ReadonlySet<string>): Promise<void> {
-  const { rows } = await endpointRows(env, inbox, from, to, new Set([inbox]), teams);
-  if (rows.length) await env.DB.batch(rows);
-  await syncTopicSubscriptions(env, inbox);
 }

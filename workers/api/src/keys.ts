@@ -3,7 +3,7 @@
 import { accountOfKey } from "./caller-key.ts";
 import type { Hono } from "hono";
 import { actionPriceMicros } from "@subetha/pricing";
-import { PRICES } from "./price-table.ts";
+import { PRICES, type PriceSku } from "./price-table.ts";
 import { isTopic, isWrappedKey, ulid, type WrappedKey } from "@subetha/sdk/protocol";
 import { accountTier, audit } from "./accounts.ts";
 import { topicQueries } from "./topic-queries.ts";
@@ -21,18 +21,13 @@ const MAX_KEYS_PER_REQUEST = 100;
 const MAX_KEYS_PER_TOPIC = 1000;
 
 /**
- * What a metered call costs. The chat_* three are for calls that change a workspace, by how many
- * rows they write (pricing/costs.yaml); calls that only read are `api_request`.
- */
-export type MeterSku = "api_request" | "attachment_upload" | "chat_link_preview" | "scheduled_publish" | "chat_change" | "chat_setup" | "chat_workspace" | "record_change" | "account_summary";
-
-/**
  * Charges one api_request (or `quantity` of another SKU) to the caller's account (PLAN §8 rule 0: no
  * free relay usage), plus `extraKeys` of `key_upload`, within the caller's token caps, and returns the
  * price. Key-store calls and
- * /v1/whoami use it.
+ * /v1/whoami use it. A call that only reads is an `api_request`; one that changes something costs by
+ * how many rows it writes (pricing/costs.yaml).
  */
-export async function meterApiRequest(env: Env, accountId: string, p: Principal, what: string, sku: MeterSku = "api_request", quantity = 1, extraKeys = 0): Promise<number> {
+export async function meterApiRequest(env: Env, accountId: string, p: Principal, what: string, sku: PriceSku = "api_request", quantity = 1, extraKeys = 0): Promise<number> {
   // A caller's key (`<account>:<credential>`, caller-key.ts) bills its account.
   accountId = accountOfKey(accountId);
   // An AI client may act as somebody else (Principal.actsAs), but

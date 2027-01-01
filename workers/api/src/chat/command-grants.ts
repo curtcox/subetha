@@ -12,7 +12,8 @@ import {
 } from "../delegated-credentials.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import type { C, PrincipalFn, Vars } from "../http.ts";
-import { meterApiRequest, type MeterSku } from "../keys.ts";
+import { meterApiRequest } from "../keys.ts";
+import type { PriceSku } from "../price-table.ts";
 import { ledgerRef } from "../ledger-refs.ts";
 import { requireTransformKeys, signedAudienceFetch, unseal, type Access } from "../transform-keys.ts";
 import type { Env } from "../types.ts";
@@ -100,7 +101,7 @@ export const commandGrantQueries = {
 };
 
 export function registerCommandGrantRoutes(app: Hono<Vars>, principal: PrincipalFn) {
-  const meter = (c: C, id: string, p: Awaited<ReturnType<PrincipalFn>>, sku?: MeterSku) => meterApiRequest(c.env, id, p, "chat", sku);
+  const meter = (c: C, id: string, p: Awaited<ReturnType<PrincipalFn>>, sku?: PriceSku) => meterApiRequest(c.env, id, p, "chat", sku);
   const ws = (c: C) => workspaceStub(c.env, wsParam(c));
 
   app.post("/v1/chat/:ws/commands/:name/grant", async (c) => {

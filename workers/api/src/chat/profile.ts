@@ -3,6 +3,7 @@
 import { parseChatTopic } from "@subetha/sdk/chat";
 import { doPublish } from "../publish-routes.ts";
 import type { RelayProfile } from "../relay-profile.ts";
+import { chatAccounts } from "./account.ts";
 import { authenticateBridge, registerChatBridgeRoutes } from "./bridges.ts";
 import { registerCommandGrantRoutes } from "./command-grants.ts";
 import { registerCommandRoutes } from "./commands.ts";
@@ -28,6 +29,7 @@ export const chatRelayProfile: RelayProfile = {
   signIn: authenticateBridge,
   handleGrant: WORKSPACE_SETUP,
   mcp: chatMcp,
+  accounts: chatAccounts,
   routes(app) {
     // Before the workspace routes, where "links", "bridges", "bridge-requests" and "me" would read
     // as the names of workspaces.

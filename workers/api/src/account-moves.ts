@@ -17,6 +17,7 @@ import { accountTier, accountTransportsOf, audit, getAccount, meHandle } from ".
 import { actorOf, callerOf, requireAdmin } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
 import { topicStub } from "./durable/topic.ts";
+import { managedBy } from "./durable/topic/profile.ts";
 import { syncTopicSubscriptions } from "./endpoint-model.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import { ApiError, unwrap } from "./errors.ts";
@@ -55,8 +56,8 @@ async function moveTopic(env: Env, move: MoveRow, spec: MoveSpec, topic: string)
     return unwrap(await topicStub(env, topic).changeOwner({ from, to, keepAccess: spec.keep_access, tier: await accountTier(env, to), transports: accountTransportsOf(acct), paused: !!acct?.paused }));
   };
   const policy = await handOver();
-  if (policy?.chat) {
-    // A room of a workspace that moves. What members attached to their own inboxes stays theirs.
+  if (managedBy(policy)) {
+    // It goes with its handle (a room of a workspace that moves). What others attached to it stays theirs.
     await env.DB.batch([topicQueries.changeOwner(db).bind(topic, from, to, JSON.stringify(policy)), fileQueries.changeOwner(db).bind(topic, from, to)]);
     await handOver();
     return;
@@ -96,7 +97,7 @@ async function advance(env: Env, move: MoveRow, limit: number): Promise<MoveRow>
   if (move.state !== "running") return move;
   const spec = specOf(move), stale = Date.now() - CLAIM_MS, sides = { id: move.id, from: move.from_account, to: move.to_account };
   const failed = new Set<string>();
-  // One at a time, as moving a handle adds its workspace's rooms.
+  // One at a time, as moving a handle adds the topics that go along.
   for (let n = 0; n < limit; n++) {
     const waiting = (await moveQueries.waiting(env.DB).bind(move.id, stale, failed.size + 1).all<{ topic: string }>()).results.find((r) => !failed.has(r.topic));
     if (!waiting) break;
@@ -105,7 +106,7 @@ async function advance(env: Env, move: MoveRow, limit: number): Promise<MoveRow>
     try {
       if (spec.handle !== undefined && topic === handleItem(spec.handle)) await moveHandle(env, sides, spec.handle, !!spec.join);
       else if (isLast(topic)) {
-        if (spec.handle !== undefined && (await finishHandle(env, sides, spec.handle))) throw new Error("a chat room was made meanwhile; it goes first");
+        if (spec.handle !== undefined && (await finishHandle(env, sides, spec.handle))) throw new Error("a topic was made meanwhile; it goes first");
         if (topic === joinItem(move.id)) await joinAccounts(env, sides, spec);
         else await moveMoney(env, sides, spec.dba_account!);
       } else await moveTopic(env, move, spec, topic);

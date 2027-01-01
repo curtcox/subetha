@@ -1,6 +1,7 @@
 // How a profile takes part in the relay outside its topics (CORE_BOUNDARY_PLAN.md §3.2): the names
 // it gives out, who a caller is there, keys of its own that sign requests, and its HTTP routes.
 // What it does inside a topic is in durable/topic/profile.ts.
+import type { AccountProfile } from "./account-profile.ts";
 import { callerOf } from "./auth.ts";
 import type { DbaAction } from "./dba.ts";
 import type { App } from "./http.ts";
@@ -20,6 +21,7 @@ export interface RelayProfile {
   routes?(app: App): void;
   /** What it brings to /mcp. */
   mcp?: McpProfile;
+  accounts?: AccountProfile;
 }
 
 export type Device = Extract<Principal, { kind: "device" }>;

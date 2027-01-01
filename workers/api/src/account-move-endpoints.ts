@@ -1,8 +1,8 @@
 // The endpoints subscribed to a topic, when the topic goes to another account (account-moves.ts), or
-// the chat inbox of a member whose account does (account-join.ts).
+// the account that put them there joins another (account-join.ts).
 import { ulid } from "@subetha/sdk/protocol";
 import { endpointFate, type MovingEndpoint } from "./account-move-plan.ts";
-import type { EndpointRecord } from "./endpoint-model.ts";
+import { syncTopicSubscriptions, type EndpointRecord } from "./endpoint-model.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import type { Env } from "./types.ts";
 
@@ -23,4 +23,11 @@ export async function endpointRows(env: Env, topic: string, from: string, to: st
     if (id !== e.id) rows.push(endpointQueries.repointSubscription(db).bind(e.subscription_id, id));
   }
   return { rows, nowAt };
+}
+
+/** The endpoints an account put on a topic that isn't its own go along to the other one. */
+export async function moveSubscriptions(env: Env, topic: string, from: string, to: string): Promise<void> {
+  const { rows } = await endpointRows(env, topic, from, to, new Set([topic]), new Set());
+  if (rows.length) await env.DB.batch(rows);
+  await syncTopicSubscriptions(env, topic);
 }

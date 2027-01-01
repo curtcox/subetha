@@ -14,7 +14,8 @@ import { sha256Hex } from "../crypto.ts";
 import { roomStub, topicStub, workspaceStub, messageUrl } from "./durable.ts";
 import type { ResolvedFeed } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
-import { meterApiRequest, type MeterSku } from "../keys.ts";
+import { meterApiRequest } from "../keys.ts";
+import type { PriceSku } from "../price-table.ts";
 import type { Caller } from "../types.ts";
 import { FEED_FORMATS, isFeedFormat, itemTitle, renderFeed, type FeedDoc, type FeedFormat, type FeedItem } from "./feeds.ts";
 import { body, requireReader, ROUTE, wsParam } from "./route-helpers.ts";
@@ -103,7 +104,7 @@ const slackError = (e: unknown): Response => {
 };
 
 export function registerIntegrationRoutes(app: Hono<Vars>, principal: PrincipalFn) {
-  const meter = (c: C, id: string, p: Awaited<ReturnType<PrincipalFn>>, sku?: MeterSku) => meterApiRequest(c.env, id, p, "chat", sku);
+  const meter = (c: C, id: string, p: Awaited<ReturnType<PrincipalFn>>, sku?: PriceSku) => meterApiRequest(c.env, id, p, "chat", sku);
   const ws = (c: C) => workspaceStub(c.env, wsParam(c));
   const feedUrl = (c: C, token: string, f: FeedFormat) => `${c.env.BASE_URL}/v1/chat/${wsParam(c)}/feeds/${token}/${f}`;
 

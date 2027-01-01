@@ -1,15 +1,15 @@
 // What a move between two accounts would change (ACCOUNT_MOVE_PLAN.md §3): the dry run both sides
 // see, and the same rules for the move itself (account-moves.ts).
 import { actionPriceMicros } from "@subetha/pricing";
-import { roomsOf } from "./account-move-handle.ts";
+import { accountProfiles } from "./account-profile.ts";
 import { joinItems, whyNotJoin } from "./account-join.ts";
 import { linkOf } from "./account-move-money.ts";
 import { handleItem, moneyItem, type MoveSpec } from "./account-move-queries.ts";
 import { signinQueries } from "./account-signins.ts";
 import { accountQueries, accountTier, getAccount, heldHandles, meHandle, MAX_OTHER_HANDLES } from "./accounts.ts";
-import { chatWorkspaceQueries } from "./chat-directory-queries.ts";
 import { sha256Hex } from "./crypto.ts";
 import { INTL_COUNTRIES, phoneCountry } from "./delivery/destinations.ts";
+import { managedBy } from "./durable/topic/profile.ts";
 import { optedCountries, publicEndpoint, type EndpointRecord } from "./endpoint-model.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import { ApiError } from "./errors.ts";
@@ -83,10 +83,10 @@ export async function accountNamed(env: Env, named: unknown): Promise<string> {
   return id;
 }
 
-/** The account's topics and global names, but for chat rooms, which go with their workspace. */
+/** The account's topics and global names, each with what manages it, if its owner doesn't. */
 async function movable(env: Env, account: string) {
   const topics = (await topicQueries.exportForOwner(env.DB).bind(account).all<{ name: string; policy: string }>()).results
-    .map((t) => ({ name: t.name, policy: JSON.parse(t.policy) as TopicPolicy }));
+    .map((t) => ({ name: t.name, policy: JSON.parse(t.policy) as TopicPolicy })).map((t) => ({ ...t, manager: managedBy(t.policy) }));
   const names = (await topicNameQueries.exportForOwner(env.DB).bind(account).all<{ name: string }>()).results.map((n) => n.name);
   return { topics, names };
 }
@@ -101,15 +101,15 @@ export async function readSpec(env: Env, from: string, to: string, body: { topic
   if (body.money !== undefined && typeof body.money !== "boolean") throw new ApiError("bad_request", "money must be true or false");
   const dbaAccount = body.money ? await linkOf(env, from) : null;
   if (body.money && !dbaAccount) throw new ApiError("conflict", "this account has no devicebasedauth.org account, so it has no money to move");
-  const chat = new Set(own.topics.filter((t) => t.policy.chat).map((t) => t.name));
-  const have = new Set([...own.topics.map((t) => t.name).filter((t) => !chat.has(t)), ...own.names]);
+  const managed = new Map(own.topics.flatMap((t) => t.manager ? [[t.name, t.manager.what]] : []));
+  const have = new Set([...own.topics.map((t) => t.name).filter((t) => !managed.has(t)), ...own.names]);
   let topics: string[];
   if (body.topics === "all") topics = [...have];
   else {
     if (!Array.isArray(body.topics) || !body.topics.every((t) => typeof t === "string")) throw new ApiError("bad_request", 'topics must be a list of topics, or "all"');
     topics = [...new Set(body.topics as string[])];
-    const room = topics.find((t) => chat.has(t));
-    if (room) throw new ApiError("bad_request", `${room} is a chat room; it moves with its workspace's handle`);
+    const fixed = topics.find((t) => managed.has(t));
+    if (fixed) throw new ApiError("bad_request", `${fixed} is ${managed.get(fixed)}; it moves only with its handle`);
     const missing = topics.find((t) => !have.has(t));
     if (missing) throw new ApiError("not_found", `${missing} isn't a topic of this account`);
   }
@@ -123,7 +123,7 @@ export async function readSpec(env: Env, from: string, to: string, body: { topic
 async function readJoin(env: Env, from: string, to: string, keep: unknown = []): Promise<MoveSpec> {
   if (!Array.isArray(keep) || keep.length > 1000 || !keep.every((k) => typeof k === "string" && k.length <= 200)) throw new ApiError("bad_request", "keep must be a list of ids from the plan");
   const [own, acct, theirs, ours] = await Promise.all([movable(env, from), getAccount(env, from), linkOf(env, from), linkOf(env, to)]);
-  const topics = [...new Set([...own.topics.filter((t) => !t.policy.chat).map((t) => t.name), ...own.names])].sort();
+  const topics = [...new Set([...own.topics.filter((t) => !t.manager).map((t) => t.name), ...own.names])].sort();
   if (topics.length > MAX_MOVE_TOPICS) throw new ApiError("bad_request", `one move takes at most ${MAX_MOVE_TOPICS} topics; move some of them first`);
   const [handle] = heldHandles(acct);
   return { topics, keep_access: false, ...(handle === undefined ? {} : { handle }), ...(theirs && !ours ? { dba_account: theirs } : {}), join: { keep: [...new Set(keep as string[])].sort() } };
@@ -131,7 +131,7 @@ async function readJoin(env: Env, from: string, to: string, keep: unknown = []):
 
 export async function planMove(env: Env, from: string, to: string, spec: MoveSpec): Promise<MovePlan> {
   const moving = new Set(spec.topics), list = JSON.stringify(spec.topics);
-  const [own, teams, endpoints, forwards, bindings, sources, transforms, files, keys, blocked, workspace] = await Promise.all([
+  const [own, teams, endpoints, forwards, bindings, sources, transforms, files, keys, blocked, along] = await Promise.all([
     movable(env, from), slackTeams(env, to),
     endpointQueries.onTopics(env.DB).bind(list, from).all<MovingEndpoint>(),
     endpointQueries.forwardsInto(env.DB).bind(list, from).all<{ topic: string; target: string }>(),
@@ -141,11 +141,11 @@ export async function planMove(env: Env, from: string, to: string, spec: MoveSpe
     fileQueries.countOnTopics(env.DB).bind(list, from).first<{ n: number }>(),
     topicKeyQueries.countOnTopics(env.DB).bind(list, from).first<{ n: number }>(),
     whyNot(env, from, to, spec),
-    spec.handle === undefined ? null : chatWorkspaceQueries.exists(env.DB).bind(spec.handle).first(),
+    spec.handle === undefined ? [] : Promise.all(accountProfiles().map((p) => p.withHandle(env, from, spec.handle!))).then((a) => a.filter((x) => x !== null)),
   ]);
   const items: MoveItem[] = [], { handle } = spec;
   if (handle !== undefined) items.push({ kind: "handle", topic: handleItem(handle), what: `@${handle}`, result: "moves" });
-  if (workspace) items.push({ kind: "workspace", topic: handleItem(handle!), what: `the chat workspace @${handle}, with its rooms`, result: "moves" });
+  for (const { item } of along) items.push({ ...item, topic: handleItem(handle!), result: "moves" });
   if (spec.dba_account) {
     const [giver, receiver] = await Promise.all([getAccount(env, from), getAccount(env, to)]);
     const me = meHandle(receiver) ?? handle, was = meHandle(giver);
@@ -168,9 +168,8 @@ export async function planMove(env: Env, from: string, to: string, spec: MoveSpe
   }
   if (spec.join) items.push(...(await joinItems(env, from, to, spec)));
   // Each topic writes about 12 rows, everything else one or two; `record_change` pays for six.
-  const rooms = workspace ? (await roomsOf(env, from, handle!)).length : 0;
-  const units = 2 * (spec.topics.length + rooms) + items.length + Math.ceil(((files?.n ?? 0) + (keys?.n ?? 0)) / 6);
-  const behind = handle === undefined ? 0 : own.topics.filter((t) => !t.policy.chat && t.name.startsWith(`@${handle}/`) && !moving.has(t.name)).length;
+  const units = 2 * along.reduce((n, a) => n + a.topics, spec.topics.length) + items.length + Math.ceil(((files?.n ?? 0) + (keys?.n ?? 0)) / 6);
+  const behind = handle === undefined ? 0 : own.topics.filter((t) => !t.manager && t.name.startsWith(`@${handle}/`) && !moving.has(t.name)).length;
   const payer = spec.dba_account ? from : to;
   return {
     spec, items, blocked, payer, price_usd_micros: actionPriceMicros(PRICES, "record_change", await accountTier(env, payer), units),

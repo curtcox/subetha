@@ -3,7 +3,8 @@
 import type { Hono } from "hono";
 import { workspaceStub, MAX_ROOM_KEYS_PER_REQUEST } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
-import { meterApiRequest, type MeterSku } from "../keys.ts";
+import { meterApiRequest } from "../keys.ts";
+import type { PriceSku } from "../price-table.ts";
 import { body, requireReader, roomTopic, wsParam } from "./route-helpers.ts";
 import type { C, PrincipalFn, Vars } from "../http.ts";
 
@@ -11,7 +12,7 @@ import type { C, PrincipalFn, Vars } from "../http.ts";
 const KEYS_PER_SETUP = 5;
 
 export function registerE2eeRoutes(app: Hono<Vars>, principal: PrincipalFn) {
-  const member = async (c: C, sku?: MeterSku, quantity?: number) => {
+  const member = async (c: C, sku?: PriceSku, quantity?: number) => {
     const p = await principal(c);
     const id = requireReader(p, wsParam(c));
     await meterApiRequest(c.env, id, p, "chat", sku, quantity);

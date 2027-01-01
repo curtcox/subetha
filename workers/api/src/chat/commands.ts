@@ -15,7 +15,8 @@ import { hmacSha256Hex, timingSafeEqual } from "../crypto.ts";
 import { requireDbaGrant } from "../dba.ts";
 import { roomStub, topicStub, workspaceStub } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
-import { meterApiRequest, type MeterSku } from "../keys.ts";
+import { meterApiRequest } from "../keys.ts";
+import type { PriceSku } from "../price-table.ts";
 import { inProcess } from "../mcp-inprocess.ts";
 import type { Call } from "../mcp-call.ts";
 import type { Caller } from "../types.ts";
@@ -34,7 +35,7 @@ async function publishResponse(env: Vars["Bindings"], topic: string, caller: Cal
 }
 
 export function registerCommandRoutes(app: Hono<Vars>, principal: PrincipalFn) {
-  const meter = (c: C, id: string, p: Awaited<ReturnType<PrincipalFn>>, sku?: MeterSku) => meterApiRequest(c.env, id, p, "chat", sku);
+  const meter = (c: C, id: string, p: Awaited<ReturnType<PrincipalFn>>, sku?: PriceSku) => meterApiRequest(c.env, id, p, "chat", sku);
   const ws = (c: C) => workspaceStub(c.env, wsParam(c));
 
   // ---------- the registry ----------

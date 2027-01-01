@@ -8,7 +8,7 @@ export interface MoveSpec {
   /** Topics, and global names that have none. */
   topics: string[];
   keep_access: boolean;
-  /** A handle that moves too, with its chat workspace. */
+  /** A handle that moves too, with what profiles keep under it. */
   handle?: string;
   /** The devicebasedauth.org account that moves too, with the money it pays from. */
   dba_account?: string;

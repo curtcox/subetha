@@ -2,15 +2,13 @@
 // Always free (no metering), admin-only, and redacts all write-only secrets and password/token hashes.
 import { signinQueries, type SigninRow } from "./account-signins.ts";
 import { topicNameQueries } from "./names.ts";
-import { personalFeedQueries } from "./chat/personal-feeds.ts";
+import { accountProfiles } from "./account-profile.ts";
 import { paymentQueries } from "./payments.ts";
 import { ingestSourceQueries } from "./ingest.ts";
 import { topicKeyQueries } from "./keys.ts";
 import { pushCredentialQueries } from "./push-credentials.ts";
 import { endpointCredentialQueries } from "./as-me.ts";
-import { commandGrantQueries } from "./chat/command-grants.ts";
 import { voiceCredentialQueries } from "./guarded-voice-creds.ts";
-import { chatMemberQueries, chatWorkspaceQueries } from "./chat-directory-queries.ts";
 import { fileQueries } from "./file-queries.ts";
 import { transformQueries } from "./transform-queries.ts";
 import { dbaLinkQueries } from "./dba-links.ts";
@@ -33,7 +31,8 @@ import type { Vars } from "./http.ts";
 const MAX_EXPORTED_REPORTS = 200;
 const SECRET_KEYS = /secret|token|password|private|key|auth/i;
 
-const withAccess = (r: Record<string, unknown>) => ({ ...r, access: parseJson(r.access as string, {}) });
+/** A stored grant, with what it gives access to as JSON. */
+export const withAccess = (r: Record<string, unknown>) => ({ ...r, access: parseJson(r.access as string, {}) });
 
 function parseJson(s: string | null | undefined, fallback: unknown = null): unknown {
   if (!s) return fallback;
@@ -68,8 +67,8 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
 
     const [
       dbaLink, topics, devices, endpoints, subscriptions, tokens,
-      topicKeys, topicTransforms, ingestSources, pushCredentials, endpointCredentials, commandGrants, voiceCredentials,
-      files, stripePayments, chatWorkspaces, chatMemberships, personalFeeds, topicNames, auditRows,
+      topicKeys, topicTransforms, ingestSources, pushCredentials, endpointCredentials, voiceCredentials,
+      files, stripePayments, profiles, topicNames, auditRows,
       balance, ledgerEntries,
     ] = await Promise.all([
       dbaLinkQueries.linkByAccountId(db).bind(id).first<{ dba_account: string; linked_at: number }>(),
@@ -83,13 +82,10 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
       ingestSourceQueries.exportForAccount(db).bind(id).all(),
       pushCredentialQueries.exportForAccount(db).bind(id).all(),
       endpointCredentialQueries.exportForAccount(db).bind(id).all(),
-      commandGrantQueries.exportForAccount(db).bind(id).all(),
       voiceCredentialQueries.exportForAccount(db).bind(id).all(),
       fileQueries.exportForAccount(db).bind(id).all<{ id: string; topic: string; name: string; type: string; size: number; message_id: string; expires: number; created_at: number }>(),
       paymentQueries.exportForAccount(db).bind(id).all(),
-      chatWorkspaceQueries.exportForOwner(db).bind(id).all<{ handle: string; created_at: number }>(),
-      chatMemberQueries.exportForAccount(db).bind(id).all(),
-      personalFeedQueries.exportForAccount(db).bind(id).all(),
+      Promise.all(accountProfiles().map((x) => x.exported(c.env, id, base))),
       topicNameQueries.exportForOwner(db).bind(id).all(),
       auditQueries.exportForAccount(db).bind(id).all<{ id: number; actor: string; action: string; detail: string | null; time: number }>(),
       accountStub(c.env, id).balance().catch(() => null),
@@ -158,14 +154,11 @@ export function registerExportRoutes(app: Hono<Vars>, principal: (c: Context<Var
       ingest_sources: ingestSources.results,
       push_credentials: pushCredentials.results.map((r) => ({ ...r, is_default: !!r.is_default })),
       endpoint_credentials: endpointCredentials.results.map(withAccess),
-      command_credentials: commandGrants.results.map(withAccess),
       guarded_voice_credentials: voiceCredentials.results.map(withAccess),
       files: files.results.map((f) => ({ ...f, url: `${base}/file/${f.id}/${encodeURIComponent(f.name)}` })),
       ledger: ledgerEntries,
       stripe_payments: stripePayments.results,
-      chat_workspaces: chatWorkspaces.results.map((w) => ({ ...w, export_url: `${base}/v1/chat/${encodeURIComponent(w.handle)}/export` })),
-      chat_memberships: chatMemberships.results,
-      personal_feeds: personalFeeds.results,
+      ...Object.assign({}, ...profiles) as Record<string, unknown>,
       topic_names: topicNames.results,
       audit_log: auditRows.results.map((r) => ({ ...r, detail: parseJson(r.detail, null) })),
     };
