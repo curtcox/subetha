@@ -425,7 +425,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [x] Legal review before launch ^launch-legal needs:docs who:claude done:2026-12-31
     Owner 2026-12-31 (asked in session): use the terms approved for devicebasedauth.org on 2026-12-30 (its frontend/terms.html and privacy.html) for the entity, address, contact, age, venue, liability cap and refunds; where a draft leaves a choice open, say what the code does today; no lawyer. Do not publish: the owner reads each page first (^legal-approve). docs/legal/guarded-voice-consent.md is not included: ^voice-consent-legal.
     Terms, privacy and acceptable use are live since 2026-12-31. The guarded voice consent page stays a draft (^voice-consent-legal).
-  - [ ] Restore drill in staging ^staging-restore-drill who:claude
+  - [/] Restore drill in staging ^staging-restore-drill who:claude
     - [x] Self-verifying SQLite restore drill (--verify) in scripts/restore-d1.mjs, unit tests, and staging drill runbook ^restore-drill-prep who:claude done:2026-12-14
       Added --verify (in-memory SQLite replay checking PRAGMA integrity_check, foreign_key_check, per-table row counts, and ledger_journal account count) and --json output to scripts/restore-d1.mjs, documented the quarterly staging drill in infra/README.md, and added unit + CLI tests in sdk/js/test/restore-d1.test.ts. Verified: restore-d1.test.ts (2/2), apps/site (35/35), tsc.
     Left: run the drill in staging, as infra/README.md says

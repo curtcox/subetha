@@ -182,15 +182,9 @@ deploy, then rehydrate the account Durable Objects from `ledger_journal` if they
 
 ### Quarterly staging restore drill
 
-```bash
-DAY=$(date -u +%Y-%m-%d)
-node --experimental-strip-types scripts/restore-d1.mjs --bucket subetha-backups-staging --day "$DAY" --verify --json --out /tmp/staging-restore.sql
-npx wrangler d1 create subetha-staging-drill
-npx wrangler d1 execute subetha-staging-drill --remote --file /tmp/staging-restore.sql
-npx wrangler d1 execute subetha-staging-drill --remote --command "SELECT COUNT(*) AS accounts FROM accounts; SELECT COUNT(DISTINCT account_id) AS ledger_accounts FROM ledger_journal;"
-npx wrangler d1 delete subetha-staging-drill --skip-confirmation
-rm -f /tmp/staging-restore.sql
-```
+Run the workflow **Restore drill** from the Actions tab (or `scripts/restore-drill.mjs` with
+Cloudflare credentials). It checks staging's newest nightly backup as `--verify` does, restores it into
+a new D1 database, compares every table's row count with the manifest, and deletes that database.
 
 ## Local development
 

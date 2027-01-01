@@ -12,7 +12,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { gunzipSync } from "node:zlib";
@@ -118,15 +118,16 @@ export function verifyRestoreSql(manifest, sql) {
   }
 }
 
-/** @param {string} bucket @param {string} day @param {string} dir */
-function downloadBackupFromR2(bucket, day, dir) {
+/** Runs wrangler in workers/api and returns what it printed. @param {string[]} a */
+export const wrangler = (...a) =>
+  execFileSync("pnpm", ["--silent", "--filter", "@subetha/api", "exec", "wrangler", ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 * 1024 * 1024 });
+
+/** @param {string} bucket @param {string} day @param {string} dir @param {(...a: string[]) => string} [run] */
+export function downloadBackupFromR2(bucket, day, dir, run = wrangler) {
   mkdirSync(dir, { recursive: true });
-  /** @param {string[]} a */
-  const wrangler = (...a) =>
-    execFileSync("pnpm", ["--filter", "@subetha/api", "exec", "wrangler", ...a], { stdio: ["ignore", "inherit", "inherit"] });
   /** @param {string} name */
   const get = (name) =>
-    wrangler("r2", "object", "get", `${bucket}/d1/${day}/${name}`, "--remote", "--file", join(process.cwd(), dir, name));
+    run("r2", "object", "get", `${bucket}/d1/${day}/${name}`, "--remote", "--file", resolve(dir, name));
   get("manifest.json");
   for (const t of JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")).tables) get(t.file);
 }

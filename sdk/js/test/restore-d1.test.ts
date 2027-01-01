@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
+import { DatabaseSync } from "node:sqlite";
 import { loadBackupDir, parseRestoreArgs, verifyRestoreSql } from "../../../scripts/restore-d1.mjs";
+import { restoreDrill } from "../../../scripts/restore-drill.mjs";
 
 const dirs: string[] = [];
 function makeTmpDir() {
@@ -168,5 +170,48 @@ describe("scripts/restore-d1.mjs (^restore-drill-prep)", () => {
     ]);
     const loaded = loadBackupDir(badFkDir);
     expect(() => verifyRestoreSql(loaded.manifest, loaded.sql)).toThrow(/FOREIGN KEY constraint failed|foreign_key_check failed/);
+  });
+});
+
+describe("scripts/restore-drill.mjs (^staging-restore-drill)", () => {
+  /** wrangler, with a bucket in `dir` that holds one day and D1 databases in memory. */
+  function cloudflare(dir: string, day: string, lose = "") {
+    const dbs = new Map<string, DatabaseSync>(), asked: string[] = [];
+    const run = (...a: string[]) => {
+      asked.push(a.slice(0, 3).join(" "));
+      const after = (flag: string) => a[a.indexOf(flag) + 1]!;
+      if (a[0] === "r2") {
+        if (!a[3]!.startsWith(`subetha-backups-staging/d1/${day}/`)) throw new Error("The specified key does not exist.");
+        copyFileSync(join(dir, a[3]!.split("/").pop()!), after("--file"));
+      } else if (a[1] === "create") dbs.set(a[2]!, new DatabaseSync(":memory:"));
+      else if (a[1] === "delete") dbs.delete(a[2]!);
+      else if (a.includes("--file")) { dbs.get(a[2]!)!.exec(readFileSync(after("--file"), "utf8")); if (lose) dbs.get(a[2]!)!.exec(lose); }
+      else return JSON.stringify([{ results: dbs.get(a[2]!)!.prepare(after("--command")).all() }]);
+      return "";
+    };
+    return { dbs, asked, run };
+  }
+  // More tables than one query may count.
+  const tables = Array.from({ length: 60 }, (_, i) => ({ name: `t${i}`, sql: `CREATE TABLE t${i} (id INTEGER PRIMARY KEY)`, rows: Array.from({ length: i % 3 }, (_r, id) => ({ id })) }));
+  const now = Date.UTC(2026, 11, 15, 1);
+
+  it("restores yesterday's backup when there is none today, compares every table and deletes the database", () => {
+    const dir = makeTmpDir();
+    writeBackup(dir, tables);
+    const cf = cloudflare(dir, "2026-12-14");
+    expect(restoreDrill({ now, run: cf.run })).toEqual({ environment: "staging", day: "2026-12-14", tables: 60, rows: 60 });
+    expect(cf.dbs.size).toBe(0);
+    expect(cf.asked.filter((c) => c.startsWith("d1"))).toEqual(["create", "execute", "execute", "execute", "delete"].map((c) => `d1 ${c} subetha-staging-drill-${now}`));
+  });
+
+  it("fails when a table came back short, and still deletes the database; makes none without a backup", () => {
+    const dir = makeTmpDir();
+    writeBackup(dir, tables);
+    const short = cloudflare(dir, "2026-12-14", "DELETE FROM t2 WHERE id = 1");
+    expect(() => restoreDrill({ now, run: short.run })).toThrow(/t2: 1 of 2/);
+    expect(short.dbs.size).toBe(0);
+    const none = cloudflare(dir, "2026-12-01");
+    expect(() => restoreDrill({ now, run: none.run })).toThrow(/does not exist/);
+    expect(none.asked.some((c) => c.startsWith("d1"))).toBe(false);
   });
 });
