@@ -1,5 +1,6 @@
 // SubEtha Chat entry point: renders the app and routes clicks on /chat/ links in place.
 import { render } from "preact";
+import { plainLink } from "./address.ts";
 import { App } from "./app.tsx";
 import { chatOrigins } from "./relay.ts";
 import { startReports } from "./report.tsx";
@@ -13,7 +14,7 @@ document.addEventListener("click", (e) => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const a = (e.target as Element | null)?.closest?.("a");
   if (!a || a.target || a.hasAttribute("download")) return;
-  const r = internalRoute(a.getAttribute("href") ?? "", chatOrigins);
+  const r = internalRoute(plainLink(a.getAttribute("href") ?? ""), chatOrigins);
   if (!r) return;
   e.preventDefault();
   navigate(r);

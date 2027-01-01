@@ -3,6 +3,7 @@
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { parse, type Block, type Inline } from "@subetha/sdk/chat";
+import { plainLink } from "./address.ts";
 import { emojiImageUrl, emojiStyle, emojiView, unknownShortcode, type CustomEmoji } from "./emoji.ts";
 import { internalRoute, routePath } from "./route.ts";
 
@@ -44,7 +45,7 @@ function link(ctx: RenderContext, url: string, children: ComponentChildren, key:
     if (!m) return <span key={key}>{children}</span>;
     return <a key={key} href={routePath({ view: "room", ws: m[1]!.toLowerCase(), room: { channel: m[2]!.toLowerCase() }, ...(m[3] ? { id: m[3].toUpperCase() } : {}) })}>{children}</a>;
   }
-  if (internalRoute(url, ctx.origins)) return <a key={key} href={url}>{children}</a>;
+  if (internalRoute(plainLink(url), ctx.origins)) return <a key={key} href={url}>{children}</a>;
   return <a key={key} href={url} target="_blank" rel="noopener noreferrer nofollow">{children}</a>;
 }
 

@@ -13,6 +13,7 @@ import {
   commandArgAt, completeCommandArgs, inCode, MENTION_KEYWORDS, parsePermalink,
   type ChatChannel, type ChatMember, type CommandArgsSchema,
 } from "@subetha/sdk/chat";
+import { plainLink } from "./address.ts";
 import { searchEmoji, type CustomEmoji } from "./emoji.ts";
 import { formatSize, kindOf, prepareAttachment, type PreparedAttachment, type UploadedFile } from "./media.ts";
 import { EmojiPicker } from "./picker.tsx";
@@ -325,7 +326,7 @@ export function Composer(props: {
                 addFilesRef.current(pasted);
                 return true;
               }
-              const ref = permalinkReference(e.clipboardData?.getData("text/plain") ?? "", latest.current.data.ws, chatOrigins);
+              const ref = permalinkReference(plainLink(e.clipboardData?.getData("text/plain").trim() ?? ""), latest.current.data.ws, chatOrigins);
               if (!ref) return false;
               e.preventDefault();
               view.dispatch(view.state.replaceSelection(ref + " "));

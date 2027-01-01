@@ -175,7 +175,6 @@ export function Message({ m, ctx, compact, inThread }: { m: ChatMessage; ctx: Re
   const mine = !!m.from?.account && m.from.account === me.id;
   const deleted = !!m.deleted_at;
   const time = new Date(m.time * 1000);
-  const link = S.messageLink(m);
   const isRoot = !m.thread;
   const highlighted = S.highlight.value === m.id;
 
@@ -188,7 +187,7 @@ export function Message({ m, ctx, compact, inThread }: { m: ChatMessage; ctx: Re
             <span class="author">{authorName(m)}</span>
             {m.from?.kind && m.from.kind !== "human" && <span class="badge">{m.from.kind === "agent" ? "AI" : "bot"}</span>}
             {m.from?.handle && m.from.name && <span class="muted small">@{m.from.handle}</span>}
-            <a class="time muted small" href={new URL(link).pathname + new URL(link).search} title={time.toLocaleString()}>{time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</a>
+            <a class="time muted small" href={S.messagePath(m)} title={time.toLocaleString()}>{time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</a>
             {m.broadcast && !inThread && <span class="muted small">replied to a thread</span>}
             {m.archived && <span class="badge archived" title="Past the channel's retention: kept in the archive. It can be deleted, not edited or reacted to.">archived</span>}
           </div>

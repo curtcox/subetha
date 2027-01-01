@@ -1,7 +1,8 @@
 // Navigation: applying a route, and which side panel is open.
 import { batch } from "@preact/signals";
+import { routeAt, setPath } from "../address.ts";
 import { step } from "../report.tsx";
-import { parseRoute, routePath, sameRoom, type Route } from "../route.ts";
+import { routePath, sameRoom, type Route } from "../route.ts";
 import { closeInbox, loadLater, loadReminders } from "./attention.ts";
 import { loadRoomVerification, roomVerification } from "./e2ee.ts";
 import { loadIntegrations } from "./integrations.ts";
@@ -16,9 +17,8 @@ import { openWorkspace } from "./workspaces.ts";
 
 /** `keepPanel`: leave an open side panel open (the redirect from a workspace to its first room). */
 export function navigate(r: Route | string, replaceState = false, o: { keepPanel?: boolean } = {}) {
-  const next = typeof r === "string" ? parseRoute(new URL(r, location.origin).pathname, new URL(r, location.origin).search) : r;
-  const path = routePath(next);
-  if (path !== location.pathname + location.search) history[replaceState ? "replaceState" : "pushState"](null, "", path);
+  const next = typeof r === "string" ? routeAt(r) : r;
+  setPath(routePath(next), replaceState);
   void applyRoute(next, false, o.keepPanel);
 }
 

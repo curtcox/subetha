@@ -1,6 +1,7 @@
 // Search (spec/chat.md §10.2).
 import { batch, signal } from "@preact/signals";
 import { type ChatSearchAllPage, type ChatSearchPage, type ChatSearchResult, type ChatSearchSkipReason } from "@subetha/sdk/chat";
+import { setPath } from "../address.ts";
 import { routePath, withoutSearch, type Route, type SearchRoute, type SearchSort } from "../route.ts";
 import { navigate } from "./navigation.ts";
 import { api, panel, route, workspace } from "./state.ts";
@@ -43,8 +44,7 @@ export function setSearchUrl(s: SearchRoute | null, push: boolean) {
   if (cur.view === "join") return;
   const base = withoutSearch(cur) as Exclude<Route, { view: "join" }>;
   const next: Route = s ? { ...base, search: cur.view === "home" ? { ...s, all: true } : s } : base;
-  const path = routePath(next);
-  if (path !== location.pathname + location.search) history[push ? "pushState" : "replaceState"](null, "", path);
+  setPath(routePath(next), !push);
   route.value = next;
 }
 

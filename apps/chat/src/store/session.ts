@@ -1,9 +1,9 @@
 // Signing in and out: chat's own session, which the console opens (CHAT_ORIGIN_PLAN.md §3), and the first load.
 import { batch } from "@preact/signals";
 import { appSigninKeys, appSignoutUrl, enterBrowserAccount, finishAppSignin, leaveBrowserAccount, startAppSignin, SubEtha } from "@subetha/sdk";
+import { currentRoute } from "../address.ts";
 import { loadBrowserDeviceKey } from "../auth.ts";
 import { onRelay, relayOrigin } from "../relay.ts";
-import { parseRoute } from "../route.ts";
 import { crypts } from "./e2ee.ts";
 import { closeLive } from "./live.ts";
 import { flushOutbox } from "./messages.ts";
@@ -22,7 +22,7 @@ export async function start() {
   // A static host may write the "@" of a link as "%40" (Cloudflare's does).
   const tidy = location.pathname.replace(/^\/(chat|join)\/%40/, "/$1/@");
   if (tidy !== location.pathname) history.replaceState(null, "", tidy + location.search + location.hash);
-  addEventListener("popstate", () => void applyRoute(parseRoute(location.pathname, location.search)));
+  addEventListener("popstate", () => void applyRoute(currentRoute()));
   addEventListener("online", () => { online.value = true; void flushOutbox(); });
   addEventListener("offline", () => { online.value = false; });
   browserDevice.value = await loadBrowserDeviceKey();
@@ -39,7 +39,7 @@ export async function start() {
   } finally {
     booting.value = false;
   }
-  await applyRoute(parseRoute(location.pathname, location.search));
+  await applyRoute(currentRoute());
   if (online.value && outbox.value.length && chat) void flushOutbox();
 }
 

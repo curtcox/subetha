@@ -3,6 +3,7 @@ import { signEnvelope, type Envelope } from "@subetha/sdk";
 import { parseCommandLine, type ChatCommandResult, type ChatMessage } from "@subetha/sdk/chat";
 import type { Attachment } from "@subetha/sdk";
 import type { PreparedAttachment } from "../media.ts";
+import { currentPath, linkTo } from "../address.ts";
 import { addOutboxItem, isNetworkError, removeOutboxItem } from "../outbox.ts";
 import { buildSignedChatEnvelope } from "../auth.ts";
 import { roomKey, routePath, type Route } from "../route.ts";
@@ -188,18 +189,18 @@ export async function togglePin(m: ChatMessage) {
   } catch (e) { fail(e); }
 }
 
-/** The permalink of a message (a reply links into its root's thread). */
-export function messageLink(m: ChatMessage): string {
+/** The path of a message's permalink (a reply links into its root's thread). */
+export function messagePath(m: ChatMessage): string {
   const r = room.value;
-  if (!r) return location.href;
+  if (!r) return currentPath();
   const target: Route = m.thread && !m.broadcast
     ? { view: "room", ws: r.ws, room: r.room, id: m.thread, reply: m.id }
     : { view: "room", ws: r.ws, room: r.room, id: m.id };
-  return location.origin + routePath(target);
+  return routePath(target);
 }
 
 export async function copyLink(m: ChatMessage) {
-  const link = messageLink(m);
+  const link = linkTo(messagePath(m));
   try {
     await navigator.clipboard.writeText(link);
     say("Link copied");

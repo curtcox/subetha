@@ -6,7 +6,8 @@ import { ChatClient, type ChatBookmark, type ChatLaterItem, type ChatRole, type 
 import { loadOutbox, removeOutboxItem, saveOutbox, type OutboxItem } from "../outbox.ts";
 import { enrollBrowserSigningDevice, SIGN_POSTS_KEY } from "../auth.ts";
 import { relayUrl } from "../relay.ts";
-import { parseRoute, type Route } from "../route.ts";
+import { currentRoute } from "../address.ts";
+import type { Route } from "../route.ts";
 
 /** Chat's own session (CHAT_ORIGIN_PLAN.md §3). The console keeps its token apart, even on one origin. */
 export const TOKEN_KEY = "subetha.chat.session";
@@ -68,7 +69,7 @@ export async function enableDeviceSigning(): Promise<boolean> {
   }
 }
 // Known from the address at once, so an invite link shows its page rather than the sign-in screen.
-export const route = signal<Route>(typeof location === "undefined" ? { view: "home" } : parseRoute(location.pathname, location.search));
+export const route = signal<Route>(typeof location === "undefined" ? { view: "home" } : currentRoute());
 export const workspaces = signal<WorkspaceEntry[]>([]);
 export const workspace = signal<WorkspaceState | null>(null);
 export const room = signal<RoomState | null>(null);
