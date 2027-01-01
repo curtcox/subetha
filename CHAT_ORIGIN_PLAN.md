@@ -100,7 +100,8 @@ extends the grammar for it, or asks the owner before giving chat anything wider.
 - A pasted or clicked chat link counts as internal on either origin, so old messages keep working.
 - `sdk/js/src/browser-push.ts` and `reports/own-page.ts` assume the page is on the relay; both take
   the relay's address.
-- Icons and `sw.js` are copied into the build. The Clerk code in `src/auth.ts` goes.
+- Icons and `sw.js` are copied into the build. The Clerk code in `src/auth.ts` goes with phase 2;
+  until then it runs only where the relay serves the app.
 
 **Relay (`workers/api`)**
 - `CHAT_ORIGIN`, and one `chatUrl()` for the links now built from `BASE_URL`: history, feeds,
@@ -142,7 +143,7 @@ Each phase can ship by itself, and production looks the same to people until pha
 | Phase | Result | Waits for |
 |---|---|---|
 | 0. Approve (`^chat-origin-approve`) | Done 2027-01-01: the owner accepted O6 | — |
-| 1. Separate the addresses (`^chat-origin-base`) | The app runs against a relay on another origin in browser tests, signing in with a pasted token | — |
+| 1. Separate the addresses (`^chat-origin-base`) | Done 2027-01-01: the app runs against a relay on another origin in browser tests, signing in with a pasted token | — |
 | 2. Session handoff (`^chat-origin-signin`) | Chat signs in through the console with the limited session, still at `subetha.us/chat/` | 0, 1 |
 | 3. Own deploy (`^chat-origin-deploy`) | `chat-staging.subetha.us`, then `chat.subetha.us`, live beside the old address | 2 |
 | 4. Switch (`^chat-origin-switch`) | Links, invites and redirects point at the new address | 3, and the steps in §6 |

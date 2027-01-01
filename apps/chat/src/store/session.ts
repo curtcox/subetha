@@ -2,6 +2,7 @@
 import { batch } from "@preact/signals";
 import { enterBrowserAccount, leaveBrowserAccount, SubEtha } from "@subetha/sdk";
 import { initClerk, loadBrowserDeviceKey } from "../auth.ts";
+import { onRelay, relayOrigin, relayUrl } from "../relay.ts";
 import { parseRoute } from "../route.ts";
 import { crypts } from "./e2ee.ts";
 import { closeLive } from "./live.ts";
@@ -17,7 +18,7 @@ export async function start() {
   try {
     if (token.value) {
       await connect(token.value);
-    } else {
+    } else if (onRelay) {
       const ck = await initClerk(() => { if (!token.value) location.reload(); });
       clerkInstance.value = ck.clerk;
       clerkRestricted.value = ck.restricted;
@@ -35,7 +36,7 @@ export async function start() {
 }
 
 export async function connect(t: string | (() => Promise<string | null>)): Promise<boolean> {
-  const relayClient = new SubEtha({ baseUrl: location.origin, token: t, ...(browserDevice.value ? { deviceKey: browserDevice.value } : {}) });
+  const relayClient = new SubEtha({ baseUrl: relayOrigin, token: t, ...(browserDevice.value ? { deviceKey: browserDevice.value } : {}) });
   const chatApi = setClients(relayClient)!;
   crypts.clear();
   try {
@@ -88,8 +89,11 @@ export async function signOut() {
   location.reload();
 }
 
-/** Hands sign-in to the console (devicebasedauth.org, or a token), which sends people back here. */
+/**
+ * Hands sign-in to the console (devicebasedauth.org, or a token), which sends people back here. Only
+ * where the relay serves this page: it works by the two sharing storage (CHAT_ORIGIN_PLAN.md §3).
+ */
 export function signInWithConsole() {
   try { sessionStorage.setItem(RETURN_KEY, location.pathname + location.search); } catch { /* ignore */ }
-  location.assign("/console/");
+  location.assign(relayUrl("/console/"));
 }

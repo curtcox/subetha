@@ -14,7 +14,8 @@ export interface RenderContext {
   /** Handles in `ws` (to style known mentions), and the viewer's own handle. */
   handles: Set<string>;
   self?: string;
-  origin: string;
+  /** Origins whose chat links open in this app (relay.ts). */
+  origins: readonly string[];
   /** The workspace's custom emoji (they win over system emoji of the same name). */
   emoji: CustomEmoji;
   /** Called with shortcodes nothing knows, so the app can refetch the custom emoji list. */
@@ -43,7 +44,7 @@ function link(ctx: RenderContext, url: string, children: ComponentChildren, key:
     if (!m) return <span key={key}>{children}</span>;
     return <a key={key} href={routePath({ view: "room", ws: m[1]!.toLowerCase(), room: { channel: m[2]!.toLowerCase() }, ...(m[3] ? { id: m[3].toUpperCase() } : {}) })}>{children}</a>;
   }
-  if (internalRoute(url, ctx.origin)) return <a key={key} href={url}>{children}</a>;
+  if (internalRoute(url, ctx.origins)) return <a key={key} href={url}>{children}</a>;
   return <a key={key} href={url} target="_blank" rel="noopener noreferrer nofollow">{children}</a>;
 }
 
@@ -86,10 +87,10 @@ export function Emoji({ code, custom }: { code: string; custom: CustomEmoji }) {
 }
 
 /** The first outside web link in a message, for a link preview. */
-export function firstLink(text: string, origin: string): string | null {
+export function firstLink(text: string, origins: readonly string[]): string | null {
   const walk = (nodes: Inline[]): string | null => {
     for (const n of nodes) {
-      if ((n.type === "autolink" || n.type === "link") && /^https?:\/\//i.test(n.url) && !internalRoute(n.url, origin) && !n.url.startsWith(origin + "/")) return n.url;
+      if ((n.type === "autolink" || n.type === "link") && /^https?:\/\//i.test(n.url) && !origins.some((o) => n.url.startsWith(o + "/"))) return n.url;
       if ("children" in n && Array.isArray(n.children)) { const u = walk(n.children as Inline[]); if (u) return u; }
     }
     return null;

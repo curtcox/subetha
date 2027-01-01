@@ -1,7 +1,7 @@
 // "Report a problem" in SubEtha's own pages, with nobody signed in (sdk/js/src/reports/own-page.ts).
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { generateSealingKey, openSealed } from "@subetha/sdk/protocol";
-import { auth, BASE, bootstrap, signIn } from "./helpers";
+import { auth, BASE, bootstrap, CHAT, signIn } from "./helpers";
 
 /** An operator who takes reports, and a relay whose configuration says so (PROBLEM_REPORTS). */
 async function operator(page: Page, request: APIRequestContext) {
@@ -60,7 +60,7 @@ test("the console's button works signed in, and names no account or topic", asyn
 
 test("chat reports from its sign-in page and from an invite link, without the invite code", async ({ page, request }) => {
   const to = await operator(page, request);
-  await page.goto("/chat/");
+  await page.goto(`${CHAT}/chat/`);
   await page.getByRole("button", { name: "Report a problem" }).click();
   expect(await sendAndRead(page, to, "no way in")).toMatchObject({ app: "SubEtha Chat", page: "/chat/signin" });
   await page.goto("/join/@planted-workspace/inv_plantedcodeabcdef");
@@ -72,7 +72,7 @@ test("chat reports from its sign-in page and from an invite link, without the in
 
 test("a relay that names no topic shows no button", async ({ page }) => {
   await configure(page, null);
-  for (const path of ["/console/", "/chat/"]) {
+  for (const path of ["/console/", "/chat/", `${CHAT}/chat/`]) {
     const config = page.waitForResponse("**/v1/config");
     await page.goto(path);
     await config;

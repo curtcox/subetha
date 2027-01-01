@@ -1,5 +1,5 @@
-// Web Push for the browser a page runs in: ask, subscribe, send topics to it, and stop. The console
-// and chat share a site, so they share one push subscription and one endpoint for it.
+// Web Push for the browser a page runs in: ask, subscribe, send topics to it, and stop. Where the
+// console and chat share an origin, they share one push subscription and one endpoint for it.
 import { browserName } from "./protocol/browser-name.ts";
 import { type ServiceWorkerRegistrationLike, subscriptionAddress, subscribeWebPush } from "./webpush.ts";
 
@@ -44,10 +44,11 @@ export function browserPushProblem(app = "SubEtha", win = page()): string | null
  * Sends `topics` to this browser. Permission is asked before anything is awaited: Safari shows the
  * prompt only while it still counts as the answer to a tap, and a request to the server first can
  * use that up. Doing it again adds only what is missing: the relay gives a push subscription it
- * knows its endpoint back.
+ * knows its endpoint back. `relay` is the relay's origin, for a page it doesn't serve; such a page
+ * needs the relay's service worker (/sw.js) at its own root.
  */
-export async function turnOnBrowserPush({ client, topics, app = "SubEtha", onStep = () => {}, win = page() }: {
-  client: PushClient; topics: BrowserPushTopic[]; app?: string; onStep?: (text: string) => void; win?: PushWindow;
+export async function turnOnBrowserPush({ client, topics, app = "SubEtha", relay = "", onStep = () => {}, win = page() }: {
+  client: PushClient; topics: BrowserPushTopic[]; app?: string; relay?: string; onStep?: (text: string) => void; win?: PushWindow;
 }): Promise<{ on: boolean; message: string }> {
   const off = (message: string) => ({ on: false, message });
   const why = browserPushProblem(app, win);
@@ -57,7 +58,7 @@ export async function turnOnBrowserPush({ client, topics, app = "SubEtha", onSte
   if (permission === "denied") return off("Notifications are blocked for this site. Allow them in the browser's or phone's settings, then try again.");
   if (permission !== "granted") return off("Notifications weren't allowed. Press the button again and choose Allow.");
   onStep("Subscribing…");
-  const cfg = await win.fetch("/v1/config").then((r) => r.json()) as { vapid_public_key?: string };
+  const cfg = await win.fetch(`${relay}/v1/config`).then((r) => r.json()) as { vapid_public_key?: string };
   if (!cfg.vapid_public_key) return off("Web Push isn't configured on this server.");
   const registration = await win.navigator.serviceWorker!.register(WORKER);
   await win.navigator.serviceWorker!.ready;

@@ -2,7 +2,7 @@
 // them but the accounts they sign in to.
 import { expect, type APIRequestContext, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
 import { clerkBrowser, clerkToken } from "./clerk-browser.ts";
-import { auth, BASE, bootstrap, type DevAccount, ownAddress } from "./helpers.ts";
+import { auth, BASE, bootstrap, CHAT, type DevAccount, ownAddress } from "./helpers.ts";
 
 const DBA = `http://localhost:${Number(process.env.E2E_PORT ?? 8788) + 3}`;
 export const unique = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -69,9 +69,14 @@ export async function fund(request: APIRequestContext, account: string, usd: num
   }
 }
 
+/** A page in a browser of its own whose paths are the chat app's, on chat's own origin. */
+export async function chatPage(browser: Browser, options: BrowserContextOptions = {}): Promise<Page> {
+  return (await browser.newContext({ baseURL: CHAT, ...options })).newPage();
+}
+
 /** Signs in to the chat app with a token, without waiting for what it shows then. */
 export async function signInToChat(page: Page, who: DevAccount): Promise<void> {
-  await page.goto("/chat/");
+  await page.goto(`${CHAT}/chat/`);
   await page.locator("#token").fill(who.token);
   await page.locator("#tokenSignin").click();
 }
@@ -87,7 +92,7 @@ export async function workspaceWithBob(request: APIRequestContext, handle?: stri
 
 /** Someone signed in to the chat app with their token, in a browser context of their own. */
 export async function chatAs(browser: Browser, who: DevAccount, options: BrowserContextOptions = {}): Promise<Page> {
-  const page = await (await browser.newContext(options)).newPage();
+  const page = await chatPage(browser, options);
   await signInToChat(page, who);
   await expect(page.locator(".sidebar")).toBeVisible();
   return page;

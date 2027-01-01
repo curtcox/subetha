@@ -9,6 +9,7 @@ import { EmojiPicker } from "./picker.tsx";
 import { authorName, dayOf, groupsWith } from "./messages.ts";
 import { computeVirtualWindow, findNewMessagesIndex } from "./list.ts";
 import { outboxForRoom } from "./outbox.ts";
+import { chatOrigins, relayOrigin } from "./relay.ts";
 import * as S from "./store.ts";
 import { RemindMenu, addEmoji } from "./room.tsx";
 
@@ -260,7 +261,7 @@ export function Message({ m, ctx, compact, inThread }: { m: ChatMessage; ctx: Re
 function Attachments({ list }: { list: PreparedAttachment[] }) {
   return (
     <ul class="attachments">
-      {list.map((a, i) => <li key={i} class={`att att-${relayFile(a.url, location.origin) ? kindOf(a.type) : "file"}`}><AttachmentView a={a} /></li>)}
+      {list.map((a, i) => <li key={i} class={`att att-${relayFile(a.url, relayOrigin) ? kindOf(a.type) : "file"}`}><AttachmentView a={a} /></li>)}
     </ul>
   );
 }
@@ -284,7 +285,7 @@ export function AttachmentView({ a }: { a: PreparedAttachment }) {
     if (decryptedUrl === null) return <span class="muted small">🔐 {name} (could not decrypt or verify file)</span>;
   }
   const src = a.enc ? decryptedUrl! : a.url;
-  const local = !!a.enc || relayFile(a.url, location.origin);
+  const local = !!a.enc || relayFile(a.url, relayOrigin);
   const kind = local ? kindOf(type) : "file";
   const dims = a.width && a.height ? { width: a.width, height: a.height } : {};
   const meta = [formatSize(size), a.duration !== undefined ? formatDuration(a.duration) : ""].filter(Boolean).join(" · ");
@@ -297,7 +298,7 @@ export function AttachmentView({ a }: { a: PreparedAttachment }) {
     );
   }
   if (kind === "video") {
-    const poster = !a.enc && a.poster && relayFile(a.poster, location.origin) ? thumbUrl(a.poster, 640) : undefined;
+    const poster = !a.enc && a.poster && relayFile(a.poster, relayOrigin) ? thumbUrl(a.poster, 640) : undefined;
     return (
       <figure>
         <video controls preload="metadata" playsInline src={src} {...(poster ? { poster } : {})} {...dims} aria-label={name}
@@ -312,7 +313,7 @@ export function AttachmentView({ a }: { a: PreparedAttachment }) {
 
 /** A link preview, when the relay offers them (no external images: title and text only). */
 function LinkPreview({ text }: { text: string }) {
-  const url = firstLink(text, location.origin);
+  const url = firstLink(text, chatOrigins);
   const [p, setP] = useState<ChatPreview | null>(null);
   useEffect(() => {
     setP(null);

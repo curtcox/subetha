@@ -360,13 +360,16 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     - [x] Approve a limited chat sign-in on chat.subetha.us as a deviation from PRINCIPLES.md §8.3.3 ^chat-origin-approve needs:decide who:curt done:2027-01-01
       CHAT_ORIGIN_PLAN.md §3.2 (O6). Once approved, add it to Deviations in AGENTS.md. The alternative is signing in through the devicebasedauth.org frame, which needs new chat permissions in both repositories.
       Owner 2027-01-01 (in session): "Approve limited sign-in. Record the deviation in AGENTS.md, then start phase 1". Recorded under Deviations in AGENTS.md. --force: the task was the owner's, who answered it here.
-    - [/] Run the chat app against a relay on another origin, in browser tests (phase 1) ^chat-origin-base needs:ts,tests who:claude
+    - [x] Run the chat app against a relay on another origin, in browser tests (phase 1) ^chat-origin-base needs:ts,tests who:claude done:2027-01-01
+      Chat runs on its own port (another origin) in the browser tests, signing in with a pasted token: e2e/serve.mjs, apps/chat/src/relay.ts, built with VITE_RELAY_URL. Full e2e run: 130 passed, 1 skipped (the Python bot, which CI runs), and 1 failed that also fails about 1 in 12 without this change (^chat-composer-lost-typing).
     - [ ] Sign in to an app by a one-time handoff from the console, with a limited session, and use it for chat (phase 2) ^chat-origin-signin needs:ts,tests who:claude after:chat-origin-approve,chat-origin-base
     - [ ] Deploy chat as its own static Worker, staging then production, beside the old address (phase 3) ^chat-origin-deploy needs:ts,tests who:claude after:chat-origin-signin
     - [ ] Move each browser over, then point chat links, invites and redirects at chat.subetha.us (phase 4) ^chat-origin-switch needs:ts,docs,tests who:claude after:chat-origin-deploy
       Ask the owner first: they move each browser over before the switch, or encrypted history can be lost (CHAT_ORIGIN_PLAN.md §6).
   - [ ] Decide how far chat should be separated from the relay's core ^chat-core-boundary needs:decide who:curt
     Owner 2027-01-01 (in session): "The main goal is to ensure SubEtha remains a general purpose messaging platform that isn't too closely tied or tailored to supporting Slack like features." Options and a recommendation (a boundary inside the relay first): CHAT_ORIGIN_PLAN.md §9.
+  - [ ] Text typed in chat just after sending a message joins the sent text and isn't sent ^chat-composer-lost-typing needs:ts,tests who:claude
+    composer.tsx keeps the sent text until the relay answers, ignores Enter meanwhile, and then clears only if nothing was typed. Clear it on sending and put it back if sending fails. Found by reading; it fits e2e/tests/chat-e2ee.spec.ts:8 failing 2 of 24 runs at "Commands are off in encrypted rooms". Affects encrypted rooms most, which take longer to send.
   - [ ] Turning on signed posts in chat fails: it calls POST /v1/devices, which answers 410 ^chat-sign-posts-410 needs:ts,tests who:claude
     enrollBrowserSigningDevice in apps/chat/src/auth.ts. The relay retired that route; devices attach a key with POST /v1/devices/dba. Found 2027-01-01 by reading the code, not reproduced in a browser.
 - [/] Chat bridges (stdio, Node, a Worker in the user's account) ^chat-bridges

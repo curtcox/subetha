@@ -1,6 +1,7 @@
 // Notification routing in SubEtha Chat: the viewer's own endpoints, and which of them their
 // workspace inbox topic goes to, including Web Push on this browser.
 import { browserPushEndpoint, turnOffBrowserPush, turnOnBrowserPush } from "@subetha/sdk";
+import { relayOrigin } from "../relay.ts";
 import { fail, inboxTopic, relay, say } from "./state.ts";
 
 export interface EndpointRow { id: string; kind: string; address: string; verified: boolean; here: boolean }
@@ -42,7 +43,7 @@ export async function enableBrowserPush(): Promise<{ on: boolean; message: strin
   const topic = inboxTopic.value;
   if (!client || !topic) return { on: false, message: "Open a workspace first." };
   try {
-    const r = await turnOnBrowserPush({ client, app: "SubEtha Chat", topics: [{ topic, after_s: 0, min_priority: 4 }] });
+    const r = await turnOnBrowserPush({ client, app: "SubEtha Chat", relay: relayOrigin, topics: [{ topic, after_s: 0, min_priority: 4 }] });
     return r.on ? { on: true, message: "Browser push is on for this device." } : r;
   } catch (e) {
     fail(e);

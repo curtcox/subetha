@@ -88,7 +88,7 @@ fails if the committed copies are stale.
 pnpm install
 pnpm --filter @subetha/sdk build     # builds sdk.js into apps/site/public
 pnpm --filter @subetha/site build    # docs, llms.txt, openapi.yaml into apps/site/public
-pnpm --filter @subetha/chat build    # SubEtha Chat into apps/site/public/chat
+pnpm --filter @subetha/chat build    # SubEtha Chat into apps/site/public/chat (with VITE_RELAY_URL=https://…: its own site, apps/chat/dist)
 pnpm --filter @subetha/api exec wrangler d1 migrations apply DB --local
 pnpm --filter @subetha/api dev       # wrangler dev on http://localhost:8787
 

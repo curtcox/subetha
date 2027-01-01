@@ -16,6 +16,7 @@ import {
 import { searchEmoji, type CustomEmoji } from "./emoji.ts";
 import { formatSize, kindOf, prepareAttachment, type PreparedAttachment, type UploadedFile } from "./media.ts";
 import { EmojiPicker } from "./picker.tsx";
+import { chatOrigins } from "./relay.ts";
 
 export interface ComposerCommand {
   name: string;
@@ -92,10 +93,10 @@ export function completeReference(
   return { from: at.start, ...(at.end > offset ? { to: at.end } : {}), options, validFor: /^[A-Za-z0-9_.-]*$/ };
 }
 
-/** A pasted permalink to this site, as the in-text reference (spec/chat.md §7). */
-export function permalinkReference(pasted: string, ws: string, origin: string): string | null {
+/** A pasted permalink on any of `origins`, as the in-text reference (spec/chat.md §7). */
+export function permalinkReference(pasted: string, ws: string, origins: readonly string[]): string | null {
   const text = pasted.trim();
-  if (/\s/.test(text) || !text.startsWith(origin + "/chat/")) return null;
+  if (/\s/.test(text) || !origins.some((o) => text.startsWith(o + "/chat/"))) return null;
   const p = parsePermalink(text);
   if (!p) return null;
   const prefix = p.workspace === ws ? "" : `@${p.workspace}/`;
@@ -324,7 +325,7 @@ export function Composer(props: {
                 addFilesRef.current(pasted);
                 return true;
               }
-              const ref = permalinkReference(e.clipboardData?.getData("text/plain") ?? "", latest.current.data.ws, location.origin);
+              const ref = permalinkReference(e.clipboardData?.getData("text/plain") ?? "", latest.current.data.ws, chatOrigins);
               if (!ref) return false;
               e.preventDefault();
               view.dispatch(view.state.replaceSelection(ref + " "));

@@ -4,6 +4,8 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **The chat app can run on an origin other than the relay's** ([CHAT_ORIGIN_PLAN.md](CHAT_ORIGIN_PLAN.md)). Built with `VITE_RELAY_URL`, it is a static site that uses that relay through the public API only, signing in with an API token. Nothing changes at subetha.us, where the relay still serves it. Tests: the chat browser tests now run it on another origin.
+  - `turnOnBrowserPush()` takes `relay`, the relay's origin, for a page on a site of its own.
 - **The chat API's types say what the relay always sends** (`@subetha/sdk/chat`). The relay now uses the SDK's types for its own answers, so the two can't drift.
   - **Type change:** a channel's `public_read`, `encrypted`, `encryption_changed_at`, `encryption_changed_by` and `opt_ins`, a DM's `encrypted`, an invite's `state` and `credit_usd_micros`, a reminder's `target` and a search page's `query` are no longer optional. Code that only reads them is unaffected.
   - New exports: `CHAT_ROLES`, `CHAT_MEMBER_KINDS`, `CHAT_LEVELS`, `ChatMemberKind`, `ChatInviteState`, `ChatOptIn` and `ChatCommandAnswer`.

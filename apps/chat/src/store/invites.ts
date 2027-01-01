@@ -2,6 +2,7 @@
 import { batch, signal } from "@preact/signals";
 import { SubEtha } from "@subetha/sdk";
 import { ChatClient, type ChatInvite, type ChatInvitePreview, type ChatRole } from "@subetha/sdk/chat";
+import { relayOrigin } from "../relay.ts";
 import { navigate } from "./navigation.ts";
 import { connect } from "./session.ts";
 import { TOKEN_KEY, api, chat, fail, needsCredit, pendingOptIns, say, store, token, workspace } from "./state.ts";
@@ -45,7 +46,7 @@ export const invite = signal<{ ws: string; code: string; preview: ChatInvitePrev
 export const joined = signal<{ ws: string; handle: string; credit: number; token: string | null } | null>(null);
 
 /** A client with no credential: reading an invite, and joining as a new account. */
-const anonymous = () => new ChatClient(new SubEtha({ baseUrl: location.origin }));
+const anonymous = () => new ChatClient(new SubEtha({ baseUrl: relayOrigin }));
 
 export async function loadInvite(ws: string, code: string) {
   batch(() => { invite.value = { ws, code, preview: null, dead: null }; joined.value = null; pendingOptIns.value = null; });

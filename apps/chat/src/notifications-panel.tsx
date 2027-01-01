@@ -65,7 +65,7 @@ export function NotificationsPanel() {
           {pushStatus && <p class="small muted" role="status">{pushStatus}</p>}
         </div>
         {paid && <PaidEscalation m={paid} />}
-        {error ? <p class="error small">{error}. Endpoints are managed with a console session or an admin token: <a href="/console/">open the console</a>.</p> : data === undefined ? <p class="muted">Loading…</p> : (
+        {error ? <p class="error small">{error}. Endpoints are managed with a console session or an admin token: <a href={S.CONSOLE_URL}>open the console</a>.</p> : data === undefined ? <p class="muted">Loading…</p> : (
           <>
             <h3>Routed to</h3>
             {data!.routes.length ? (
@@ -100,7 +100,7 @@ export function NotificationsPanel() {
                 </select>
                 <button type="submit" class="small" id="routeAdd">Add</button>
               </form>
-            ) : <p class="muted small">Add and verify a phone number, email or browser push endpoint in the <a href="/console/">console</a> to route notifications to it.</p>}
+            ) : <p class="muted small">Add and verify a phone number, email or browser push endpoint in the <a href={S.CONSOLE_URL}>console</a> to route notifications to it.</p>}
           </>
         )}
       </div>

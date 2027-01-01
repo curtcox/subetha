@@ -59,6 +59,8 @@ export const usd = (micros: number) => `$${(micros / 1e6).toFixed(micros < 10000
 export const TWILIO = `http://localhost:${Number(process.env.E2E_PORT ?? 8788) + 2}`;
 const TWILIO_TOKEN = "e2e-twilio-token"; // serve.mjs
 export const BASE = `http://localhost:${process.env.E2E_PORT ?? 8788}`;
+/** SubEtha Chat on an origin of its own (serve.mjs). The relay serves it too, at BASE. */
+export const CHAT = `http://localhost:${Number(process.env.E2E_PORT ?? 8788) + 1}`;
 
 export interface MockCall { kind: "sms" | "voice"; to: string; body?: string; twiml?: string; status_callback?: string; auth?: string }
 

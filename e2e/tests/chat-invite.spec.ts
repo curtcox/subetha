@@ -3,7 +3,7 @@
 // workspace with the credit. The same link answers curl with instructions.
 import { devices, expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { auth, bootstrap } from "./helpers.ts";
-import { signInToChat } from "./people.ts";
+import { chatPage, signInToChat } from "./people.ts";
 
 const SHOTS = process.env.E2E_SCREENSHOTS;
 
@@ -13,7 +13,7 @@ test("an invite link with credit takes someone new from a phone to the workspace
   expect((await request.post("/v1/chat/workspaces", { headers: auth(alice.token), data: { name: "Link Co" } })).status()).toBe(201);
 
   // Alice makes a link for 2 people with $5 each.
-  const a = await (await browser.newContext()).newPage();
+  const a = await chatPage(browser);
   await signInToChat(a, alice);
   await a.getByRole("link", { name: `@${ws}` }).first().click();
   await a.locator("#inviteBtn").click();
@@ -32,7 +32,8 @@ test("an invite link with credit takes someone new from a phone to the workspace
   const text = await request.get(url, { headers: { accept: "*/*" } });
   expect(await text.text()).toContain(`curl -X POST ${url} -d handle=YOUR-HANDLE`);
 
-  // Ada opens it on her phone, with no account.
+  // Ada opens it on her phone, with no account. Invite links are the relay's, so from here she uses
+  // the chat it serves itself.
   const phone = await (await browser.newContext({ ...devices["Pixel 7"] })).newPage();
   await phone.goto(url);
   await expect(phone.getByRole("heading", { name: "Join Link Co" })).toBeVisible();
@@ -60,11 +61,11 @@ test("an invite link with credit takes someone new from a phone to the workspace
   await a.locator("#inviteBtn").click();
   await expect(a.locator(".invite-row.open")).toContainText("1 of 2 used");
 
-  // Someone already signed in joins through the same link as themselves.
+  // Someone already signed in to chat on its own origin joins there, as themselves.
   const bob = await bootstrap(request, 5);
-  const b = await (await browser.newContext()).newPage();
+  const b = await chatPage(browser);
   await signInToChat(b, bob);
-  await b.goto(url);
+  await b.goto(new URL(url).pathname);
   await expect(b.locator("#joinLinkHandle")).toHaveValue(bob.handle);
   if (SHOTS) await b.screenshot({ path: `${SHOTS}/join-desktop-signed-in.png` });
   await b.locator("#joinLinkBtn").click();
@@ -82,7 +83,7 @@ test("an invite link with credit takes someone new from a phone to the workspace
 async function aliceSignsIn(browser: Browser, request: APIRequestContext): Promise<{ a: Page; ws: string }> {
   const alice = await bootstrap(request, 5);
   expect((await request.post("/v1/chat/workspaces", { headers: auth(alice.token), data: {} })).status()).toBe(201);
-  const a = await (await browser.newContext()).newPage();
+  const a = await chatPage(browser);
   await signInToChat(a, alice);
   return { a, ws: alice.handle };
 }

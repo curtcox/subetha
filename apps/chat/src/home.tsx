@@ -52,7 +52,7 @@ export function Home() {
                 <input id="newWsName" placeholder={selected} value={name} onInput={(e) => setName(e.currentTarget.value)} />
                 <button type="submit" id="createWs">Create @{selected}</button>
               </>
-            ) : <p class="muted">Set your account's handle in the <a href="/console/">console</a> first; a workspace is named after it.</p>}
+            ) : <p class="muted">Set your account's handle in the <a href={S.CONSOLE_URL}>console</a> first; a workspace is named after it.</p>}
           </form>
         )}
         <form class="card" onSubmit={(e) => { e.preventDefault(); void S.joinWorkspace({ workspace: jws, code, handle }); }}>

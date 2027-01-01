@@ -2,6 +2,7 @@
 // encrypted rooms the first time.
 import { computed, signal } from "@preact/signals";
 import { type ChatChannel, type ChatRoom } from "@subetha/sdk/chat";
+import { relayUrl } from "../relay.ts";
 import { roomKey } from "../route.ts";
 import { isEncrypted, prepareKeys } from "./e2ee.ts";
 import { api, canAdmin, currentChannel, fail, load, room, say, store, workspace } from "./state.ts";
@@ -12,7 +13,7 @@ import { refreshWorkspace } from "./uploads.ts";
 // first message goes out in the clear (even if the relay, not a person, flipped the setting).
 
 /** Where the docs explain each setting (the app is served next to them). */
-export const PRIVACY_DOCS = "/docs/chat-privacy";
+export const PRIVACY_DOCS = relayUrl("/docs/chat-privacy");
 const E2EE_SEEN = "subetha.chat.e2ee-seen";
 function readSeen(): Set<string> { try { return new Set(JSON.parse(load(E2EE_SEEN) ?? "[]") as string[]); } catch { return new Set(); } }
 const seenEncrypted = signal<ReadonlySet<string>>(readSeen());

@@ -4,7 +4,7 @@
 // a member whose browser saw the channel encrypted is told, and must confirm, before their first
 // message goes out in the clear after encryption was turned off.
 import { expect, test } from "@playwright/test";
-import { auth, bootstrap } from "./helpers.ts";
+import { auth, BASE, bootstrap } from "./helpers.ts";
 import { chatAs, send } from "./people.ts";
 
 test("the owner turns encryption on and off; members follow live and confirm before posting in the clear", async ({ browser, request }) => {
@@ -35,7 +35,7 @@ test("the owner turns encryption on and off; members follow live and confirm bef
   await expect(b.locator("#seeNow")).toContainText(`Everyone in @${ws}`);
   await expect(b.locator("#readNow")).toContainText("the relay stores them in a form it can read");
   await expect(b.locator("#settingsReadOnly")).toContainText(`@${alice.handle}, who created it,`);
-  await expect(b.locator("#privacyDocsLink")).toHaveAttribute("href", "/docs/chat-privacy#at-a-glance");
+  await expect(b.locator("#privacyDocsLink")).toHaveAttribute("href", `${BASE}/docs/chat-privacy#at-a-glance`);
   await expect(b.locator("#encToggle")).toHaveCount(0);
   await b.locator('[aria-label="Close"]').click();
 
@@ -53,7 +53,7 @@ test("the owner turns encryption on and off; members follow live and confirm bef
   await expect(a.locator("#readNow")).toContainText("encrypted on members' devices");
   await a.locator('[aria-label="Close"]').click();
   await expect(a.locator("#roomTitle")).toHaveText("🔐 proj");
-  await expect(a.locator("#e2eeBadge")).toHaveAttribute("href", "/docs/chat-privacy#end-to-end-encrypted-channels");
+  await expect(a.locator("#e2eeBadge")).toHaveAttribute("href", `${BASE}/docs/chat-privacy#end-to-end-encrypted-channels`);
   await expect(a.locator(".main .msg", { hasText: "turned on end-to-end encryption" })).toBeVisible();
 
   // Bob's open app follows: the announcement arrives, the room is encrypted.

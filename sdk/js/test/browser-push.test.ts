@@ -46,7 +46,7 @@ function browser(over: { permission?: string; push?: boolean; nav?: object; stor
       setItem: (k: string, v: string) => { if (over.storage === false) throw new Error("storage is off"); store.set(k, v); },
     },
     navigator: { userAgent: "Mozilla/5.0 (iPhone)", ...(over.push === false ? {} : { serviceWorker }), ...over.nav },
-    fetch: async () => { steps.push("config"); return Response.json({ vapid_public_key: "a2V5" }); },
+    fetch: async (u: string) => { steps.push(u === "/v1/config" ? "config" : `config at ${u}`); return Response.json({ vapid_public_key: "a2V5" }); },
     ...(over.push === false ? {} : { PushManager: class {}, Notification: { requestPermission: async () => { steps.push("ask"); return over.permission ?? "granted"; } } }),
   } as unknown as Win;
   return { win, steps };
@@ -70,6 +70,12 @@ describe("Web Push in this browser", () => {
     await turnOnBrowserPush({ client: a.client, topics: topics("@alice/ops", "@alice/inbox"), win });
     expect(a.routes()).toEqual(["@alice/ops → ep_1", "@alice/door → ep_1", "@alice/inbox → ep_1"]);
     expect(await browserPushEndpoint(win)).toBe("ep_1");
+  });
+
+  it("asks the relay for its push key when the page is on another origin", async () => {
+    const { win, steps } = browser();
+    expect((await turnOnBrowserPush({ client: account().client, topics: topics("@alice/ops"), relay: "https://relay.test", win })).on).toBe(true);
+    expect(steps).toEqual(["ask", "config at https://relay.test/v1/config", "register"]);
   });
 
   it("works without storage, and still makes one endpoint", async () => {

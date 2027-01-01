@@ -11,7 +11,7 @@ import { Aedes } from "aedes";
 import { expect, test, type Page } from "@playwright/test";
 import { BASE_URL } from "../playwright.config.ts";
 import { auth, bootstrap } from "./helpers.ts";
-import { signInToChat } from "./people.ts";
+import { chatPage, signInToChat } from "./people.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const PYTHON = process.env.E2E_PYTHON ?? "python3";
@@ -79,7 +79,7 @@ test("a Python bot over MQTT answers /deploy", async ({ browser, request }) => {
     procs.push(await start([join(ROOT, "docs/samples/python/deploy_bot_mqtt.py")], { ...pyEnv, MQTT_HOST: "127.0.0.1", MQTT_PORT: String(port), MQTT_TOPIC: "bots/deploy" }, /waiting for \/deploy/, botLog));
     procs.push(await start(["-m", "subetha_mqtt.cli", "--config", join(dir, "gateway.toml")], pyEnv, /k_deploy <-> MQTT bots\/deploy/, gatewayLog));
 
-    const a = await browser.newPage();
+    const a = await chatPage(browser);
     await signInToChat(a, alice);
     await a.goto(`/chat/@${ws}/general`);
     await expect(a.locator(".main .live-dot.on")).toBeVisible();

@@ -3,6 +3,7 @@
 import { useState } from "preact/hooks";
 import { encodeQr, qrSvg } from "@subetha/sdk/edge";
 import type { ChatInvite, ChatRole } from "@subetha/sdk/chat";
+import { ConsoleSignIn, tokenLabel } from "./console-signin.tsx";
 import { ReportButton } from "./report.tsx";
 import * as S from "./store.ts";
 
@@ -281,10 +282,9 @@ function JoinSignedOut() {
         </div>
       ) : (
         <div class="join-step" role="tabpanel" aria-labelledby="joinExistingTab">
-          <button type="button" id="joinConsole" onClick={S.signInWithConsole}>Sign in with the console</button>
-          <p class="muted small">Signs in with devicebasedauth.org or an API token there, then brings you back here to join.</p>
+          <ConsoleSignIn id="joinConsole" note="Signs in with devicebasedauth.org or an API token there, then brings you back here to join." />
           <form onSubmit={(e) => { e.preventDefault(); void S.signIn(token); }}>
-            <label for="joinToken">Or paste an API token</label>
+            <label for="joinToken">{tokenLabel()}</label>
             <div class="row">
               <input id="joinToken" value={token} onInput={(e) => setToken(e.currentTarget.value)} placeholder="se_…" autocomplete="off" />
               <button type="submit">Sign in</button>
@@ -311,7 +311,7 @@ function Joined({ ws, handle, credit, token }: { ws: string; handle: string; cre
             <div class="row wrap">
               <button type="button" class="small" onClick={() => { void copy(token, "Token"); setSaved(true); }}>Copy token</button>
             </div>
-            <p class="small">This browser is signed in. The token is your account's key and is shown only now, so keep it somewhere safe, such as a password manager. Use it to sign in elsewhere, from curl or as an agent. To sign in without it, open the <a href="/console/" target="_blank" rel="noopener">console</a> and link devicebasedauth.org under Devices.</p>
+            <p class="small">This browser is signed in. The token is your account's key and is shown only now, so keep it somewhere safe, such as a password manager. Use it to sign in elsewhere, from curl or as an agent. To sign in without it, open the <a href={S.CONSOLE_URL} target="_blank" rel="noopener">console</a> and link devicebasedauth.org under Devices.</p>
             <label class="check"><input id="tokenSaved" type="checkbox" checked={saved} onChange={(e) => setSaved(e.currentTarget.checked)} /> I've saved my token</label>
           </div>
         )}

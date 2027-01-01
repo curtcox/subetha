@@ -13,6 +13,7 @@ export const EN = {
   "signin.tagline": "Channels, threads and DMs on the SubEtha relay.",
   "signin.consoleButton": "Sign in with the console",
   "signin.tokenLabel": "Or paste an API token",
+  "signin.tokenOnly": "API token",
   "signin.submit": "Sign in",
 
   "nav.workspacesLabel": "Workspaces and channels",

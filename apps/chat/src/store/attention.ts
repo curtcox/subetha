@@ -2,6 +2,7 @@
 import { batch } from "@preact/signals";
 import { type Envelope, type Subscription } from "@subetha/sdk";
 import { type ChatLevel, type ChatMessage, type ChatReminder, type ChatRoom } from "@subetha/sdk/chat";
+import { relayUrl } from "../relay.ts";
 import { routePath } from "../route.ts";
 import { addEphemeral } from "./messages.ts";
 import { api, chat, fail, inboxTopic, laterItems, reminders, room, roomName, say, se, thread, threadFollowing, token, unreads, workspace } from "./state.ts";
@@ -165,7 +166,7 @@ export function calendarUrl(): string | null {
   const w = workspace.value;
   if (!w || !chat || !token.value) return null;
   const auth = btoa(`Bearer ${token.value}`).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  return `${location.origin}${chat.calendarPath(w.ws)}?auth=${auth}`;
+  return `${relayUrl(chat.calendarPath(w.ws))}?auth=${auth}`;
 }
 
 /** The link a reminder opens: its message, or its room. */

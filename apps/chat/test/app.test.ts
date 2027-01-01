@@ -35,7 +35,7 @@ describe("routes", () => {
     expect(parseRoute("/join/acme/inv_abc234/")).toEqual({ view: "join", ws: "acme", code: "inv_abc234" });
     expect(parseRoute("/join/@acme/nope")).toEqual({ view: "home" });
     expect(routePath({ view: "join", ws: "acme", code: "inv_abc234" })).toBe("/join/@acme/inv_abc234");
-    expect(internalRoute("https://x.test/join/@acme/inv_abc234", "https://x.test")).toEqual({ view: "join", ws: "acme", code: "inv_abc234" });
+    expect(internalRoute("https://x.test/join/@acme/inv_abc234", ["https://x.test"])).toEqual({ view: "join", ws: "acme", code: "inv_abc234" });
     expect(parseInviteLink("https://subetha.us/join/@acme/inv_abc234")).toEqual({ workspace: "acme", code: "inv_abc234" });
     expect(parseInviteLink("  https://subetha.us/join/@Acme/inv_abc234?format=json ")).toEqual({ workspace: "acme", code: "inv_abc234" });
     expect(parseInviteLink("/join/acme/inv_abc234")).toEqual({ workspace: "acme", code: "inv_abc234" });
@@ -54,10 +54,14 @@ describe("routes", () => {
   it("names room topics and recognizes links into the app", () => {
     expect(roomTopic("acme", { channel: "general" })).toBe("@acme/c_general");
     expect(roomTopic("acme", { dm: DM })).toBe(`@acme/d_${DM}`);
-    expect(internalRoute(`https://x.test/chat/@acme/general/${ID}`, "https://x.test")).toMatchObject({ id: ID });
-    expect(internalRoute("/chat/@acme/random", "https://x.test")).toMatchObject({ room: { channel: "random" } });
-    expect(internalRoute("https://evil.test/chat/@acme/general", "https://x.test")).toBeNull();
-    expect(internalRoute("/console/", "https://x.test")).toBeNull();
+    expect(internalRoute(`https://x.test/chat/@acme/general/${ID}`, ["https://x.test"])).toMatchObject({ id: ID });
+    expect(internalRoute("/chat/@acme/random", ["https://x.test"])).toMatchObject({ room: { channel: "random" } });
+    expect(internalRoute("https://evil.test/chat/@acme/general", ["https://x.test"])).toBeNull();
+    expect(internalRoute("/console/", ["https://x.test"])).toBeNull();
+    // An app on its own origin opens its own links and the relay's.
+    const both = ["https://chat.x.test", "https://x.test"];
+    for (const o of both) expect(internalRoute(`${o}/chat/@acme/general/${ID}`, both)).toMatchObject({ id: ID });
+    expect(internalRoute("https://evil.test/chat/@acme/general", both)).toBeNull();
   });
 
   it("carries a search on any chat page (CHAT_PLAN.md S4)", () => {
@@ -203,12 +207,13 @@ describe("composer", () => {
 
   it("turns pasted permalinks into references", () => {
     const o = "https://subetha.us";
-    expect(permalinkReference(`${o}/chat/@acme/general`, "acme", o)).toBe("#general");
-    expect(permalinkReference(`${o}/chat/@acme/general/${ID}`, "acme", o)).toBe(`#general/${ID}`);
-    expect(permalinkReference(`${o}/chat/@acme/general/${ID}?reply=${ID2}`, "acme", o)).toBe(`#general/${ID2}`);
-    expect(permalinkReference(`${o}/chat/@other/general/${ID}`, "acme", o)).toBe(`#@other/general/${ID}`);
-    expect(permalinkReference(`https://elsewhere.test/chat/@acme/general`, "acme", o)).toBeNull();
-    expect(permalinkReference(`see ${o}/chat/@acme/general`, "acme", o)).toBeNull();
+    expect(permalinkReference(`${o}/chat/@acme/general`, "acme", [o])).toBe("#general");
+    expect(permalinkReference(`${o}/chat/@acme/general/${ID}`, "acme", [o])).toBe(`#general/${ID}`);
+    expect(permalinkReference(`${o}/chat/@acme/general/${ID}?reply=${ID2}`, "acme", [o])).toBe(`#general/${ID2}`);
+    expect(permalinkReference(`${o}/chat/@other/general/${ID}`, "acme", [o])).toBe(`#@other/general/${ID}`);
+    expect(permalinkReference(`https://elsewhere.test/chat/@acme/general`, "acme", [o])).toBeNull();
+    expect(permalinkReference(`see ${o}/chat/@acme/general`, "acme", [o])).toBeNull();
+    expect(permalinkReference(`${o}/chat/@acme/general`, "acme", ["https://chat.x.test", o])).toBe("#general");
   });
 });
 
@@ -272,11 +277,11 @@ describe("media", () => {
 
   it("finds the first outside link for a preview", () => {
     const o = "https://x.test";
-    expect(firstLink("see https://example.com/a and https://b.test", o)).toBe("https://example.com/a");
-    expect(firstLink("[docs](https://docs.example.com) ok", o)).toBe("https://docs.example.com");
-    expect(firstLink("internal https://x.test/chat/@acme/general only", o)).toBeNull();
-    expect(firstLink("> quoted https://q.example.com", o)).toBe("https://q.example.com");
-    expect(firstLink("`https://code.example.com`", o)).toBeNull();
+    expect(firstLink("see https://example.com/a and https://b.test", [o])).toBe("https://example.com/a");
+    expect(firstLink("[docs](https://docs.example.com) ok", [o])).toBe("https://docs.example.com");
+    expect(firstLink("internal https://x.test/chat/@acme/general only", [o])).toBeNull();
+    expect(firstLink("> quoted https://q.example.com", [o])).toBe("https://q.example.com");
+    expect(firstLink("`https://code.example.com`", [o])).toBeNull();
   });
 
   it("propagates E2EE metadata through prepareAttachment (^chat-e2ee)", async () => {

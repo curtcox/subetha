@@ -5,6 +5,7 @@ import type { DeviceKey, SubEtha } from "@subetha/sdk";
 import { ChatClient, type ChatBookmark, type ChatLaterItem, type ChatRole, type ChatChannel, type ChatCommand, type SystemCommand, type ChatDm, type ChatEmoji, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatReminder, type ChatRoom, type ChatRoomUnread } from "@subetha/sdk/chat";
 import { loadOutbox, removeOutboxItem, saveOutbox, type OutboxItem } from "../outbox.ts";
 import { enrollBrowserSigningDevice, SIGN_POSTS_KEY, type ClerkLike } from "../auth.ts";
+import { relayUrl } from "../relay.ts";
 import { parseRoute, type Route } from "../route.ts";
 
 export const TOKEN_KEY = "subetha.token";
@@ -167,7 +168,8 @@ export const canAdmin = computed(() => ["owner", "admin"].includes(workspace.val
 export const canInvite = computed(() => ["owner", "admin", "member"].includes(workspace.value?.you.role ?? ""));
 /** The account's balance is empty, so the relay refuses chat requests (402) until it tops up. */
 export const needsCredit = signal(false);
-export const DEPOSIT_URL = "/console/#tab=billing";
+export const CONSOLE_URL = relayUrl("/console/");
+export const DEPOSIT_URL = relayUrl("/console/#tab=billing");
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 export function say(text: string, error = false) {

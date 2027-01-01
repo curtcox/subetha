@@ -96,12 +96,12 @@ export function withoutSearch(r: Route): Route {
 export const roomTopic = (ws: string, room: ChatRoom) => ("channel" in room ? `@${ws}/c_${room.channel}` : `@${ws}/d_${room.dm}`);
 
 /**
- * A chat link on this site, as a route: the absolute or relative URL of a /chat/ page.
- * Returns null for anything else, so callers leave those links alone.
+ * A chat link this app opens itself, as a route: a relative URL, or one on any of `origins`, of a
+ * /chat/ page. Returns null for anything else, so callers leave those links alone.
  */
-export function internalRoute(href: string, origin: string): Route | null {
+export function internalRoute(href: string, origins: readonly string[]): Route | null {
   let u: URL;
-  try { u = new URL(href, origin); } catch { return null; }
-  if (u.origin !== origin || !(u.pathname.startsWith("/chat/") || u.pathname.startsWith("/join/"))) return null;
+  try { u = new URL(href, origins[0]); } catch { return null; }
+  if (!origins.includes(u.origin) || !(u.pathname.startsWith("/chat/") || u.pathname.startsWith("/join/"))) return null;
   return parseRoute(u.pathname, u.search);
 }

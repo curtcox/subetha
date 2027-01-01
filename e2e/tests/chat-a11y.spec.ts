@@ -5,7 +5,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { auth, bootstrap } from "./helpers.ts";
-import { chatAs, workspaceWithBob } from "./people.ts";
+import { chatAs, chatPage, workspaceWithBob } from "./people.ts";
 
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 
@@ -34,7 +34,7 @@ test("the app's screens pass axe (WCAG 2.1 AA)", async ({ browser, request }) =>
   await request.put(`/v1/chat/${ws}/channels/general/messages/${root.id}/reactions/%F0%9F%91%8D`, { headers: auth(alice.token) });
 
   const found: string[] = [];
-  const signIn = await (await browser.newContext()).newPage();
+  const signIn = await chatPage(browser);
   await signIn.goto("/chat/");
   await expect(signIn.locator("#token")).toBeVisible();
   found.push(...(await audit(signIn, "sign-in")));
@@ -109,10 +109,10 @@ test("the app's screens pass axe (WCAG 2.1 AA)", async ({ browser, request }) =>
   await guest.locator("#joinExistingTab").click();
   found.push(...(await audit(guest, "join (existing)")));
   const carol = await chatAs(browser, await bootstrap(request, 1));
-  await carol.goto(link);
+  await carol.goto(new URL(link).pathname);
   await expect(carol.locator("#joinLinkBtn")).toBeVisible();
   found.push(...(await audit(carol, "join (signed in)")));
-  await a.goto(link);
+  await a.goto(new URL(link).pathname);
   await expect(a.getByRole("button", { name: `Open @${ws}` })).toBeVisible();
   found.push(...(await audit(a, "join (already a member)")));
 

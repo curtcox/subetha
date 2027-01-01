@@ -3,6 +3,8 @@
 // shrink custom emoji to fit 128×128. Everything here fails soft: a file the browser can't
 // decode is still uploaded, just without media hints.
 
+import { relayOrigin } from "./relay.ts";
+
 /** The relay's upload limit (workers/api/src/chat/media.ts MAX_UPLOAD_BYTES). */
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 const MAX_EMOJI_BYTES = 256 * 1024;
@@ -123,7 +125,7 @@ export function relayFile(url: string | undefined, origin: string): boolean {
 
 /** A relay image's thumbnail URL (the relay falls back to the original for types it can't scale). */
 export function thumbUrl(url: string, width: number): string {
-  const u = new URL(url, location.origin);
+  const u = new URL(url, relayOrigin);
   u.searchParams.set("w", String(width));
   return u.toString();
 }

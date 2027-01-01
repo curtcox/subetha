@@ -3,8 +3,11 @@
 Playwright tests that drive the web console (`apps/site/public/console`) and SubEtha Chat
 (`apps/chat`, `tests/chat.spec.ts`) against the real relay Worker under `wrangler dev`.
 `serve.mjs` builds the SDK bundle, the site and the chat app, applies the D1
-migrations to a fresh state directory (`e2e/.state`), and starts `wrangler dev` on port 8788,
-with Twilio pointed at a local mock (`mock-twilio.mjs`, on the port two above) that records each
+migrations to a fresh state directory (`e2e/.state`), and starts `wrangler dev` on port 8788.
+It serves chat a second time on the next port, 8789. That copy is built for an origin of its own
+(`VITE_RELAY_URL`), and the chat tests use it (`CHAT`, `chatPage`), so they reach the relay only as any
+other site could. Tests that start from an invite link or the console use the copy the relay serves.
+Twilio is pointed at a local mock (`mock-twilio.mjs`, on the port two above) that records each
 SMS and call and lists them at `GET /__calls?to=+1…`.
 devicebasedauth.org is mocked too (`mock-dba.mjs`: sign-in, linking, device credentials, and
 status lists), and the relay's `DBA_ISSUER` points at it.
@@ -22,7 +25,7 @@ pnpm --filter @subetha/e2e e2e
 | Variable | Effect |
 |---|---|
 | `E2E_PORT` | Port for `wrangler dev` (default 8788) |
-| `E2E_SKIP_BUILD=1` | Skip the SDK, site and chat builds |
+| `E2E_SKIP_BUILD=1` | Skip the SDK, site and chat builds (chat's second build names the relay's port, so build again after changing `E2E_PORT`) |
 | `E2E_CHROMIUM`, `E2E_WEBKIT` | Paths to browsers to use instead of Playwright's downloads (for WebKit, its `pw_run.sh`) |
 | `E2E_PYTHON` | Python for the chat bot test (default `python3`; it needs `pip install -e sdk/python -e "gateways/mqtt[mqtt]"`, and is skipped without them outside CI) |
 

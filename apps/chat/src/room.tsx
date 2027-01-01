@@ -7,6 +7,7 @@ import { type RenderContext } from "./markdown.tsx";
 import { AloneInChannel } from "./members.tsx";
 import { DocLink, EncryptionOffNotice, PrivacyBadge } from "./privacy.tsx";
 import { collectRoomFiles, filterRoomFiles, type FileFilter } from "./gallery.ts";
+import { chatOrigins } from "./relay.ts";
 import { routePath } from "./route.ts";
 import { t } from "./strings.ts";
 import * as S from "./store.ts";
@@ -24,7 +25,7 @@ export function useRenderContext(): RenderContext | null {
       channels: new Map(w.channels.map((c) => [c.name, c.private])),
       handles: new Set(w.members.map((m) => m.handle)),
       self: w.you.handle,
-      origin: location.origin,
+      origins: chatOrigins,
       emoji: S.customEmoji.value,
       onUnknownEmoji: S.unknownEmoji,
     };

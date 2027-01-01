@@ -3,8 +3,8 @@
 // react with a custom emoji. Phase 4 exit: an unread mention escalates to SMS, and reading it in
 // the app stops the escalation. Phase 5: policies explained in the app, and opt-in joins.
 import { expect, test, type Page } from "@playwright/test";
-import { auth, bootstrap, callsTo, verifiedPhone } from "./helpers.ts";
-import { chatAs, type, workspaceWithBob } from "./people.ts";
+import { auth, BASE, bootstrap, callsTo, verifiedPhone } from "./helpers.ts";
+import { chatAs, chatPage, type, workspaceWithBob } from "./people.ts";
 
 const message = (page: Page, pane: ".main" | ".thread", text: string) => page.locator(`${pane} .msg`, { hasText: text });
 
@@ -83,7 +83,7 @@ test("two people chat, reply in a thread and link a message", async ({ browser, 
 
   // A reply's permalink, opened fresh, loads the app (the relay serves /chat/ for deep links),
   // opens the thread and highlights the reply.
-  const fresh = await (await browser.newContext()).newPage();
+  const fresh = await chatPage(browser);
   await fresh.goto("/chat/");
   await fresh.evaluate((t) => localStorage.setItem("subetha.token", t), alice.token);
   await fresh.goto(`/chat/@${ws}/general/${helloId}?reply=${replyId}`);
@@ -294,6 +294,15 @@ test("a channel admin forbids @channel and turns on an opt-in; members see why a
   await expect(b.locator(".main .composer")).toBeVisible();
   await b.locator("#roomPolicyBtn").click();
   await expect(b.locator('[data-mech="nsfw_content"] [data-withdraw]')).toBeVisible();
+});
+
+test("on its own origin, chat asks for a token and links to the relay's console and docs", async ({ browser }) => {
+  const page = await chatPage(browser);
+  await page.goto("/chat/@nobody/general");
+  await expect(page.locator("#tokenSignin")).toBeVisible();
+  await expect(page.locator("#consoleSignin").getByRole("link", { name: "console" })).toHaveAttribute("href", `${BASE}/console/`);
+  await expect(page.getByRole("button", { name: "Sign in with the console" })).toHaveCount(0);
+  for (const file of ["/static/chat-icon.svg", "/sw.js"]) expect((await page.request.get(file)).headers()["content-type"]).not.toContain("text/html");
 });
 
 test("chat deep links need a sign-in and come back after it", async ({ page }) => {
