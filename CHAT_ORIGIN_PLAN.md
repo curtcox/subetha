@@ -3,7 +3,7 @@
 > The chat web app moves from `subetha.us/chat/` to `chat.subetha.us`, with its own deploy. The
 > code stays in this repository, and chat keeps using SubEtha through its public API.
 
-Status: **planned**, not built. The owner chose this on 2027-01-01 over a separate repository and
+Status: **phases 1 to 3 are live**; links still point at the old address (§5). The owner chose this on 2027-01-01 over a separate repository and
 over an unrelated domain. It replaces decision C9 in [CHAT_PLAN.md](CHAT_PLAN.md) §11 once built.
 Tasks: `^chat-origin` in [TASKS.md](TASKS.md).
 
@@ -154,7 +154,7 @@ Each phase can ship by itself, and production looks the same to people until pha
 | 0. Approve (`^chat-origin-approve`) | Done 2027-01-01: the owner accepted O6 | — |
 | 1. Separate the addresses (`^chat-origin-base`) | Done 2027-01-01: the app runs against a relay on another origin in browser tests, signing in with a pasted token | — |
 | 2. Session handoff (`^chat-origin-signin`) | Done 2027-01-01: chat signs in through the console with the limited session, still at `subetha.us/chat/` | — |
-| 3. Own deploy (`^chat-origin-deploy`) | `chat-staging.subetha.us`, then `chat.subetha.us`, live beside the old address | 2 |
+| 3. Own deploy (`^chat-origin-deploy`) | Done 2027-01-01: `chat-staging.subetha.us` and `chat.subetha.us` are live beside the old address | 2 |
 | 4. Switch (`^chat-origin-switch`) | Links, invites and redirects point at the new address | 3, and the steps in §6 |
 
 Phase 1 is most of the app work and is worth having even if the rest stops: it proves the app
