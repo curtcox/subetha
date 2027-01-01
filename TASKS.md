@@ -379,7 +379,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     - [x] Ask profiles about names and callers, and only for their own topics (phase 4) ^boundary-identity needs:ts,tests who:claude after:boundary-topic done:2027-01-01
       Removes a chat lookup from every signed device request. Don't run beside ^chat-origin-signin: both change auth.ts.
       Profiles answer for names, callers and keys through workers/api/src/relay-profile.ts, and bring their routes. The D1 lookup of chat memberships on each device request is gone except on chat's own names (tested in test/topic-profiles.test.ts). Uses of chat in the core: 103 to 76.
-    - [ ] Chat brings its own routes and MCP tools (phase 5) ^boundary-surface needs:ts,tests who:claude after:boundary-check
+    - [/] Chat brings its own routes and MCP tools (phase 5) ^boundary-surface needs:ts,tests who:claude after:boundary-check
     - [ ] Chat takes its own part in moving, joining, closing and exporting accounts (phase 6) ^boundary-accounts needs:ts,tests who:claude after:boundary-identity
     - [ ] Run the tests that aren't about chat on a relay without it (phase 7) ^boundary-proof needs:ts,tests,docs who:claude after:boundary-tables,boundary-surface,boundary-accounts
   - [ ] Text typed in chat just after sending a message joins the sent text and isn't sent ^chat-composer-lost-typing needs:ts,tests who:claude
