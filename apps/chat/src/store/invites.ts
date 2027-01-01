@@ -2,23 +2,31 @@
 import { batch, signal } from "@preact/signals";
 import { SubEtha } from "@subetha/sdk";
 import { ChatClient, type ChatInvite, type ChatInvitePreview, type ChatRole } from "@subetha/sdk/chat";
-import { relayOrigin } from "../relay.ts";
+import { relayOrigin, relayUrl } from "../relay.ts";
 import { navigate } from "./navigation.ts";
-import { connect } from "./session.ts";
-import { TOKEN_KEY, api, chat, fail, needsCredit, pendingOptIns, say, store, token, workspace } from "./state.ts";
+import { signInAsNewAccount } from "./session.ts";
+import { api, chat, fail, needsCredit, pendingOptIns, say, workspace } from "./state.ts";
 import { refreshWorkspace, refreshWorkspaces } from "./uploads.ts";
 
-export interface InviteOptions { role: ChatRole; kind: "human" | "agent" | "bot"; max_uses: number | null; expires_in_s: number; credit_usd: number }
+export interface InviteOptions { role: ChatRole; kind: "human" | "agent" | "bot"; max_uses: number | null; expires_in_s: number }
 
 /** Makes an invite and returns it with its link (`url`), or null after saying why it failed. */
 export async function createInvite(o: InviteOptions): Promise<(ChatInvite & { url: string }) | null> {
   const w = workspace.value;
   if (!w) return null;
   try {
-    const inv = await api().invite(w.ws, { role: o.role, kind: o.kind, expires_in_s: o.expires_in_s, ...(o.max_uses !== null ? { max_uses: o.max_uses } : {}), ...(o.credit_usd > 0 ? { credit_usd: o.credit_usd } : {}) });
+    const inv = await api().invite(w.ws, { role: o.role, kind: o.kind, expires_in_s: o.expires_in_s, ...(o.max_uses !== null ? { max_uses: o.max_uses } : {}) });
     void loadInvites();
     return inv;
   } catch (e) { fail(e); return null; }
+}
+
+/** Opens the console to make an invite with credit, which spends money and so isn't chat's to make (apps/site/public/console/chat-invite.js). */
+export function createCreditInvite(o: InviteOptions & { credit_usd: number }) {
+  const w = workspace.value;
+  if (!w) return;
+  window.open(relayUrl(`/console/#${new URLSearchParams({ "chat-invite": w.ws, role: o.role, kind: o.kind, uses: String(o.max_uses ?? ""), expires: String(o.expires_in_s), credit: String(o.credit_usd) })}`), "_blank", "noopener");
+  addEventListener("focus", () => void loadInvites(), { once: true });
 }
 
 /** Invites in the open workspace (all of them for admins, your own for members). */
@@ -61,19 +69,17 @@ export async function loadInvite(ws: string, code: string) {
 
 /**
  * Joins through the open invite link: as the signed-in account, or (signed out) as a new account
- * named `handle`, whose token the relay returns once and this browser then signs in with.
+ * named `handle`, whose token the relay returns once, to be shown and not kept.
  */
 export async function joinWithLink(o: { handle?: string; name?: string; agent?: string; accept?: string[] }): Promise<boolean> {
   const inv = invite.value;
   if (!inv) return false;
   try {
     const r = await (chat ?? anonymous()).joinWithLink(inv.ws, inv.code, o);
-    if (r.token) {
-      store(TOKEN_KEY, r.token);
-      token.value = r.token;
-      await connect(r.token);
-    } else if (chat) await refreshWorkspaces().catch(() => undefined);
+    if (!r.token && chat) await refreshWorkspaces().catch(() => undefined);
+    // Shown before anything else can fail: the relay won't show the token again.
     joined.value = { ws: inv.ws, handle: r.member.handle, credit: r.credit_usd_micros, token: r.token ?? null };
+    if (r.token) await signInAsNewAccount(r.token);
     return true;
   } catch (e) {
     fail(e);

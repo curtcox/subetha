@@ -115,6 +115,19 @@ describe("Web Push in this browser", () => {
     expect(a.endpoints).toHaveLength(1);
   });
 
+  it("an app that may not delete the endpoint leaves the browser's push to what else uses it", async () => {
+    const a = account();
+    const { win } = browser();
+    await turnOnBrowserPush({ client: a.client, topics: topics("@alice/ops", "@alice/inbox"), win });
+    // An app's session sees its own topic only, and the endpoint is the account's.
+    const app = { ...a.client,
+      listSubscriptions: async () => ({ subscriptions: (await a.client.listSubscriptions()).subscriptions.filter((s) => s.topic === "@alice/inbox") }),
+      deleteEndpoint: async () => { throw Object.assign(new Error("forbidden"), { status: 403 }); } };
+    await turnOffBrowserPush({ client: app, topic: "@alice/inbox", win });
+    expect(a.routes()).toEqual(["@alice/ops → ep_1"]);
+    expect(await browserPushEndpoint(win)).toBe("ep_1");
+  });
+
   it("says what to do instead of claiming success", async () => {
     const tab = browser({ push: false });
     expect(browserPushProblem("SubEtha Chat", tab.win)).toContain("Add to Home Screen, then open SubEtha Chat");

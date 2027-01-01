@@ -99,7 +99,11 @@ export async function turnOffBrowserPush({ client, topic, win = page() }: { clie
   if (!own.some((s) => s.topic === topic)) return; // never this account's, or already off
   for (const s of own) if (s.topic === topic) await client.deleteSubscription(String(s.id));
   if (own.some((s) => s.topic !== topic)) return;
-  await endBrowserPush(client, win);
+  // An app's session sees only its own topics: the relay refuses it an endpoint that is the account's,
+  // which the console still sends other topics to.
+  try { await client.deleteEndpoint(id); }
+  catch (e) { if ((e as { status?: number }).status === 403) return; }
+  await endBrowserPush(null, win);
 }
 
 /**

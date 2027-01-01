@@ -2,8 +2,8 @@
 // no SubEtha account opens it on a phone, creates an account, keeps the token and lands in the
 // workspace with the credit. The same link answers curl with instructions.
 import { devices, expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
-import { auth, bootstrap } from "./helpers.ts";
-import { chatPage, signInToChat } from "./people.ts";
+import { auth, BASE, bootstrap } from "./helpers.ts";
+import { CHAT_SESSION, chatPage, signInToChat } from "./people.ts";
 
 const SHOTS = process.env.E2E_SCREENSHOTS;
 
@@ -19,13 +19,29 @@ test("an invite link with credit takes someone new from a phone to the workspace
   await a.locator("#inviteBtn").click();
   await a.locator("#inviteUses").fill("2");
   await a.locator("#inviteCredit").fill("5");
-  await expect(a.locator("#inviteCreditNote")).toContainText("$10.00 (2 × $5.00) comes out of your balance now");
+  await expect(a.locator("#inviteCreditNote")).toContainText("$10.00 (2 × $5.00) comes out of your balance when you make the link");
+  // That spends money, so the console makes it, where she signs in with her account.
+  await a.context().addInitScript(([origin, t]) => { if (location.origin === origin) localStorage.setItem("subetha.token", t!); }, [BASE, alice.token]);
+  const opened = a.waitForEvent("popup");
   await a.locator("#createInvite").click();
-  const url = await a.locator("#inviteUrl").inputValue();
-  expect(url).toMatch(new RegExp(`/join/@${ws}/inv_[a-z2-7]+$`));
+  const inConsole = await opened;
+  await expect(inConsole.locator("#chatInviteText")).toContainText("Each gets $5.00, so $10.00 comes out of your balance now. The link works for 7 days.");
+  await inConsole.locator("#chatInviteBtn").click();
+  await expect(inConsole.locator("#chatInviteUrl")).toHaveValue(new RegExp(`/join/@${ws}/inv_[a-z2-7]+$`));
+  const url = await inConsole.locator("#chatInviteUrl").inputValue();
+  await inConsole.close();
+  await a.bringToFront();
+  await a.evaluate(() => dispatchEvent(new Event("focus")));
+  await expect(a.locator(".invite-row.open")).toContainText("$5.00 each");
+  // One without credit is made in chat.
+  await a.locator("#inviteCredit").fill("0");
+  await a.locator("#createInvite").click();
+  await expect(a.locator("#inviteUrl")).toHaveValue(new RegExp(`/join/@${ws}/inv_`));
   await a.getByRole("button", { name: "QR code" }).click();
   await expect(a.locator(".qr svg")).toBeVisible();
-  await expect(a.locator(".invite-row.open")).toContainText("$5.00 each");
+  const made = a.locator(".invite-row.open", { hasNotText: "$5.00 each" });
+  await made.getByRole("button", { name: "Revoke" }).click();
+  await expect(made).toHaveCount(0);
   if (SHOTS) await a.screenshot({ path: `${SHOTS}/invite-panel.png` });
 
   // curl gets instructions, not a web page.
@@ -46,6 +62,7 @@ test("an invite link with credit takes someone new from a phone to the workspace
   await phone.locator("#joinNewBtn").click();
   await expect(phone.getByRole("heading", { name: `You're in @${ws}` })).toBeVisible();
   await expect(phone.locator("#newToken")).toHaveValue(/^se_/);
+  const token = await phone.locator("#newToken").inputValue();
   await expect(phone.locator("#enterWorkspace")).toBeDisabled();
   if (SHOTS) await phone.screenshot({ path: `${SHOTS}/joined-phone.png`, fullPage: true });
   await phone.locator("#tokenSaved").check();
@@ -54,9 +71,12 @@ test("an invite link with credit takes someone new from a phone to the workspace
   await expect(phone.locator("#roomTitle")).toHaveText("#general");
 
   // Her new account holds the credit; Alice sees the invite half used.
-  const token = await phone.evaluate(() => localStorage.getItem("subetha.token"));
-  const bal = (await (await request.get("/v1/balance", { headers: auth(token!) })).json()) as { available_usd_micros: number };
+  const bal = (await (await request.get("/v1/balance", { headers: auth(token) })).json()) as { available_usd_micros: number };
   expect(bal.available_usd_micros).toBeGreaterThan(4_990_000);
+  // Her phone keeps chat's own session, not the account's token.
+  const kept = await phone.evaluate((k) => localStorage.getItem(k), CHAT_SESSION);
+  expect(await phone.evaluate((t) => Object.values({ ...localStorage, ...sessionStorage }).some((v) => String(v).includes(t)), token)).toBe(false);
+  expect((await request.get("/v1/balance", { headers: auth(kept!) })).status()).toBe(403);
   await a.locator("#inviteBtn").click();
   await a.locator("#inviteBtn").click();
   await expect(a.locator(".invite-row.open")).toContainText("1 of 2 used");
@@ -105,7 +125,7 @@ test("a panel opened while the workspace loads stays open when it lands in #gene
 
 test("a panel opened while a room's address loads stays open when the room opens", async ({ browser, request }) => {
   const { a, ws } = await aliceSignsIn(browser, request);
-  await expect(a.locator("#token")).toBeHidden();
+  await expect(a.getByRole("button", { name: "Sign out" })).toBeVisible();
   // Opening a room's address shows the sidebar before the unread counts arrive, and the room after them.
   let release!: () => void;
   const held = new Promise<void>((r) => { release = r; });

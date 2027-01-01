@@ -4457,7 +4457,7 @@ paths:
       operationId: chatLinkListPage
       tags: [chat]
       summary: "Linked AI clients page"
-      description: "Lists the AI clients linked to the signed-in browser's chat members (as member or sponsor), with Unlink. Signs in with the SubEtha Chat session kept in this browser."
+      description: "Lists the AI clients linked to the signed-in browser's chat members (as member or sponsor), with Unlink. Uses the console's session in this browser, since an approval needs the account's own sign-in."
       responses:
         "200": { description: "An HTML page (no-store, not frameable).", content: { text/html: { schema: { type: string } } } }
   /chat-link/:
@@ -4465,7 +4465,7 @@ paths:
       operationId: chatLinkListPageSlash
       tags: [chat]
       summary: "Linked AI clients page"
-      description: "Lists the AI clients linked to the signed-in browser's chat members (as member or sponsor), with Unlink. Signs in with the SubEtha Chat session kept in this browser."
+      description: "Lists the AI clients linked to the signed-in browser's chat members (as member or sponsor), with Unlink. Uses the console's session in this browser, since an approval needs the account's own sign-in."
       responses:
         "200": { description: "An HTML page (no-store, not frameable).", content: { text/html: { schema: { type: string } } } }
   /chat-link/{code}:
@@ -4600,7 +4600,7 @@ paths:
       operationId: chatBridgeListPage
       tags: [chat]
       summary: "Chat bridges page"
-      description: "Lists the chat bridges of the signed-in browser's chat members (as member or sponsor), with Revoke. Signs in with the SubEtha Chat session kept in this browser."
+      description: "Lists the chat bridges of the signed-in browser's chat members (as member or sponsor), with Revoke. Uses the console's session in this browser, since an approval needs the account's own sign-in."
       responses:
         "200": { description: "An HTML page (no-store, not frameable).", content: { text/html: { schema: { type: string } } } }
   /chat-bridge/:
@@ -4608,7 +4608,7 @@ paths:
       operationId: chatBridgeListPageSlash
       tags: [chat]
       summary: "Chat bridges page"
-      description: "Lists the chat bridges of the signed-in browser's chat members (as member or sponsor), with Revoke. Signs in with the SubEtha Chat session kept in this browser."
+      description: "Lists the chat bridges of the signed-in browser's chat members (as member or sponsor), with Revoke. Uses the console's session in this browser, since an approval needs the account's own sign-in."
       responses:
         "200": { description: "An HTML page (no-store, not frameable).", content: { text/html: { schema: { type: string } } } }
   /chat-bridge/{code}:

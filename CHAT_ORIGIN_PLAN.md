@@ -40,13 +40,14 @@ through the devicebasedauth.org frame.
 
 ## 3. Signing in
 
-Today chat reads the console's saved token, which works only because both are on one origin. That
-token is an admin token. Chat also runs Clerk itself.
+Built in phase 2. Before it, chat read the console's saved token, an admin token, which worked only
+because both were on one origin, and ran Clerk itself.
 
 ### 3.1 The handoff
 
 1. Chat makes a random `state` and a `verifier`, keeps both in `sessionStorage`, and opens
-   `https://subetha.us/console/#app=chat&state=…&challenge=<SHA-256 of verifier>`.
+   `https://subetha.us/console/#app=chat&state=…&challenge=<SHA-256 of verifier>`. On its own origin
+   its id is `chat-site`, which the relay lists when `CHAT_ORIGIN` is set.
 2. The console signs the person in if needed, by any method, including the "are you new here?" step.
 3. The console calls `POST /v1/app-sessions/code` with its own credential and the challenge. The
    relay stores the code's hash for 60 seconds, single use, and answers with the code.
@@ -76,8 +77,12 @@ devices, spend on anything but messaging, or change the account.
 | Joining as a new account | `POST /join/:ws/:code` | returns an admin token that chat stores | chat shows that token once and stores only a session made with it |
 
 The owner approved chat notifications, not routing for every topic. Member inboxes are
-`@<workspace>/m-<handle>_inbox`, which the scope grammar (spec §1.4) can't single out today. Phase 2
-extends the grammar for it, or asks the owner before giving chat anything wider.
+`@<workspace>/m-<handle>_inbox`, which topic patterns (spec §1.4) couldn't single out. `notify` scopes
+alone now also take a shape of names, and chat's is `notify:@*/m-*_inbox`. Whose inbox it is, is
+checked for each topic.
+
+An organization's Clerk account can't sign in to an app yet: nothing tells the relay when someone
+leaves the organization, so nothing would end their session.
 
 ### 3.3 Ending it
 
@@ -85,7 +90,10 @@ extends the grammar for it, or asks the owner before giving chat anything wider.
   today, which matters on shared browsers (`^md-signout`).
 - It copies `signin_dba_account` and `signin_dba_sid`, so revoking the device at
   devicebasedauth.org ends it too (`^md-dba-session`).
-- A Google or GitHub sign-in is ended by the console: chat's Sign out goes there to finish.
+- A Google or GitHub sign-in is ended by the console: chat's Sign out goes there to finish. One that
+  ends at Clerk instead ends chat's session through its webhook (`^clerk-session-events`).
+- An API token pasted in the console outlives signing out, as before. The console remembers which app
+  sessions this browser opened, and ends those.
 - Chat keeps its token under its own storage key. On a one-origin relay, chat and the console would
   otherwise overwrite each other's.
 - `CLERK_AUTHORIZED_PARTIES` must **not** gain the chat origin. Its absence is what stops a page
@@ -100,8 +108,7 @@ extends the grammar for it, or asks the owner before giving chat anything wider.
 - A pasted or clicked chat link counts as internal on either origin, so old messages keep working.
 - `sdk/js/src/browser-push.ts` and `reports/own-page.ts` assume the page is on the relay; both take
   the relay's address.
-- Icons and `sw.js` are copied into the build. The Clerk code in `src/auth.ts` goes with phase 2;
-  until then it runs only where the relay serves the app.
+- Icons and `sw.js` are copied into the build. The Clerk code in `src/auth.ts` went with phase 2.
 
 **Relay (`workers/api`)**
 - `CHAT_ORIGIN`, and one `chatUrl()` for the links now built from `BASE_URL`: history, feeds,
@@ -144,7 +151,7 @@ Each phase can ship by itself, and production looks the same to people until pha
 |---|---|---|
 | 0. Approve (`^chat-origin-approve`) | Done 2027-01-01: the owner accepted O6 | — |
 | 1. Separate the addresses (`^chat-origin-base`) | Done 2027-01-01: the app runs against a relay on another origin in browser tests, signing in with a pasted token | — |
-| 2. Session handoff (`^chat-origin-signin`) | Chat signs in through the console with the limited session, still at `subetha.us/chat/` | 0, 1 |
+| 2. Session handoff (`^chat-origin-signin`) | Done 2027-01-01: chat signs in through the console with the limited session, still at `subetha.us/chat/` | — |
 | 3. Own deploy (`^chat-origin-deploy`) | `chat-staging.subetha.us`, then `chat.subetha.us`, live beside the old address | 2 |
 | 4. Switch (`^chat-origin-switch`) | Links, invites and redirects point at the new address | 3, and the steps in §6 |
 

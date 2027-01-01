@@ -1,8 +1,8 @@
 // Several accounts in one browser, and one account in several: signing out ends it here only, and
 // the next account sees nothing of the last (^md-signout, ^md-push).
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { auth, bootstrap } from "./helpers.ts";
-import { accountOf, createNewAccount, device, pickHandle, signInWithClerk, signInWithDba, unique } from "./people.ts";
+import { auth, BASE, bootstrap } from "./helpers.ts";
+import { accountOf, CHAT_SESSION, chatSession, createNewAccount, device, pickHandle, signInWithClerk, signInWithDba, unique } from "./people.ts";
 
 /**
  * Browsers under test have no push service: a push subscription of its own for each. The service
@@ -111,26 +111,27 @@ for (const way of ["devicebasedauth.org", "Google or GitHub", "an API token"] as
   });
 }
 
-test("chat: signing out reloads signed out, and an expired session's drafts and unsent messages don't pass to the next account", async ({ page, request }) => {
+test("chat: signing out comes back signed out, and an expired session's drafts and unsent messages don't pass to the next account", async ({ page, request }) => {
   const alice = await bootstrap(request, 1), bob = await bootstrap(request, 1);
   const put = (entries: Record<string, string>) => page.evaluate((e) => { for (const [k, v] of Object.entries(e)) localStorage.setItem(k, v); }, entries);
   const get = (key: string) => page.evaluate((k) => localStorage.getItem(k), key).catch(() => "reloading");
   await page.goto("/chat/");
-  await put({ "subetha.token": alice.token });
+  await put({ [CHAT_SESSION]: await chatSession(request, alice.token, "chat") });
   await page.reload();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   await put({ "subetha.chat.draft:room": "for Alice's team", "subetha.chat.outbox": "[]" });
-  // Bob signs in at the console without Alice having signed out.
-  await put({ "subetha.token": bob.token });
+  // Bob signs in without Alice having signed out.
+  await put({ [CHAT_SESSION]: await chatSession(request, bob.token, "chat") });
   await page.reload();
   await expect.poll(() => get("subetha.account")).toBe(bob.account_id);
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   await expect.poll(() => get("subetha.chat.draft:room")).toBeNull();
   await expect.poll(() => get("subetha.chat.outbox")).toBeNull();
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect.poll(() => get("subetha.token")).toBeNull();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeHidden();
-  await put({ "subetha.token": alice.token });
+  await expect.poll(() => get(CHAT_SESSION)).toBeNull();
+  await expect(page).toHaveURL(`${BASE}/chat/`);
+  await expect(page.locator("#consoleSignin")).toBeVisible();
+  await put({ [CHAT_SESSION]: await chatSession(request, alice.token, "chat") });
   await page.reload();
   await expect.poll(() => get("subetha.chat.draft:room")).toBe("for Alice's team");
 });

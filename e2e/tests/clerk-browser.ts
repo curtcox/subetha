@@ -7,7 +7,7 @@ const CLERK = `http://localhost:${Number(process.env.E2E_PORT ?? 8788) + 4}`;
 const KEY = `pk_test_${Buffer.from("clerk.e2e$").toString("base64")}`;
 /** A session for one Clerk user: the same `sub` on two devices is one person. */
 export const clerkToken = async (request: APIRequestContext, sub: string, claims: Record<string, unknown> = {}) => {
-  const r = await request.post(`${CLERK}/test/session`, { data: { sub, azp: BASE, jti: crypto.randomUUID(), ...claims } });
+  const r = await request.post(`${CLERK}/test/session`, { data: { sub, azp: BASE, jti: crypto.randomUUID(), sid: `sess_${crypto.randomUUID()}`, ...claims } });
   return ((await r.json()) as { token: string }).token;
 };
 

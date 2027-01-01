@@ -7,7 +7,7 @@
 //   1. The linked connection (chat/links.ts) asks: POST /v1/chat/{ws}/bridges (MCP chat_bridge_pair)
 //      with the bridge's device id, its endpoint, and the device's signature over both (proof of
 //      holding the key, for this member). It gets an approval URL, ten minutes, one answer.
-//   2. The member opens it in its own signed-in SubEtha Chat session (/chat-bridge/<code>), sees
+//   2. The member opens it signed in to the console (/chat-bridge/<code>), sees
 //      the device and its verification code (which the bridge shows its operator), the endpoint,
 //      the connection, who pays, the encrypted rooms it is in, and that the bridge's operator and
 //      the AI client calling it will see those rooms' plaintext; and approves. The device joins the
@@ -91,7 +91,7 @@ async function view(r: BridgeRow, extra: Record<string, unknown> = {}) {
 
 /** The member's own signed-in session: a person's admin credential, never a connector or a bridge. */
 function requireApprover(p: Principal): string {
-  if (isConnector(p)) throw new ApiError("forbidden", "an AI client or a bridge can't approve a bridge: the member approves from its own signed-in SubEtha Chat session");
+  if (isConnector(p)) throw new ApiError("forbidden", "an AI client or a bridge can't approve a bridge: the member approves it signed in to the SubEtha console");
   return requireAdmin(p);
 }
 
@@ -433,7 +433,7 @@ export function registerChatBridgeRoutes(app: Hono<Vars>, principal: PrincipalFn
 }
 
 /**
- * The approval page: it uses this browser's SubEtha Chat session (the token the chat app keeps),
+ * The approval page: it uses the console's session in this browser (an approval needs the account's own sign-in),
  * shows the request with its plaintext notice, and asks the member to type the verification code
  * the bridge shows and to confirm twice. With no code, it lists bridges and revokes them.
  */
@@ -457,7 +457,7 @@ function bridgePage(code: string | null): string {
   };
   const show = (...kids) => { out.replaceChildren(...kids); };
   if (!token) {
-    show(el("p", { textContent: "Sign in to SubEtha Chat in this browser as the member the bridge will act for, then reload this page." }), el("p", {}, el("a", { href: "/chat/", textContent: "Open SubEtha Chat" })));
+    show(el("p", { textContent: "Sign in to the SubEtha console in this browser as the member the bridge will act for, then reload this page." }), el("p", {}, el("a", { href: "/console/", textContent: "Open the console" })));
     return;
   }
   const list = async () => {

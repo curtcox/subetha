@@ -8,7 +8,7 @@ import { computeVirtualWindow, findNewMessagesIndex, firstMessageOnOrAfter, pars
 import { addOutboxItem, isNetworkError, loadOutbox, outboxForRoom, removeOutboxItem, saveOutbox } from "../src/outbox.ts";
 import { availableLocales, EN, registerLocale, setLocale, t } from "../src/strings.ts";
 import { base64urlEncode, generateDeviceKey, verifyEnvelope } from "@subetha/sdk";
-import { BROWSER_SEED_KEY, buildSignedChatEnvelope, loadBrowserDeviceKey, parseClerkHost } from "../src/auth.ts";
+import { BROWSER_SEED_KEY, buildSignedChatEnvelope, loadBrowserDeviceKey } from "../src/auth.ts";
 import { collectRoomFiles, filterRoomFiles, safeBookmarkUrl } from "../src/gallery.ts";
 import { bumpReplies, groupsWith, merge, replace, upsert, viewOf } from "../src/messages.ts";
 import { internalRoute, parseRoute, roomTopic, routePath, withoutSearch } from "../src/route.ts";
@@ -397,15 +397,7 @@ describe("string catalog (^chat-app-i18n)", () => {
   });
 });
 
-describe("Clerk host parsing and signed posts (^chat-app-auth)", () => {
-  it("extracts and validates Clerk Frontend API hosts from publishable keys", () => {
-    const valid = `pk_test_${btoa("clerk.subetha.us$")}`;
-    expect(parseClerkHost(valid)).toBe("clerk.subetha.us");
-    expect(parseClerkHost(`pk_live_${btoa("evil.com/path$")}`)).toBeNull();
-    expect(parseClerkHost("not-a-key")).toBeNull();
-    expect(parseClerkHost(null)).toBeNull();
-  });
-
+describe("signed posts (^chat-app-auth)", () => {
   it("loads browser device keys and signs chat envelopes verifiable with verifyEnvelope", async () => {
     const dev = await generateDeviceKey();
     const map = new Map<string, string>([[BROWSER_SEED_KEY, base64urlEncode(dev.seed!)]]);

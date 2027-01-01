@@ -4,13 +4,12 @@ import { computed, signal } from "@preact/signals";
 import type { DeviceKey, SubEtha } from "@subetha/sdk";
 import { ChatClient, type ChatBookmark, type ChatLaterItem, type ChatRole, type ChatChannel, type ChatCommand, type SystemCommand, type ChatDm, type ChatEmoji, type ChatMember, type ChatMessage, type ChatPolicy, type ChatPolicyAuditEntry, type ChatReminder, type ChatRoom, type ChatRoomUnread } from "@subetha/sdk/chat";
 import { loadOutbox, removeOutboxItem, saveOutbox, type OutboxItem } from "../outbox.ts";
-import { enrollBrowserSigningDevice, SIGN_POSTS_KEY, type ClerkLike } from "../auth.ts";
+import { enrollBrowserSigningDevice, SIGN_POSTS_KEY } from "../auth.ts";
 import { relayUrl } from "../relay.ts";
 import { parseRoute, type Route } from "../route.ts";
 
-export const TOKEN_KEY = "subetha.token";
-/** The console sends people back here after they sign in (apps/site/public/console/console.js). */
-export const RETURN_KEY = "subetha.returnTo";
+/** Chat's own session (CHAT_ORIGIN_PLAN.md §3). The console keeps its token apart, even on one origin. */
+export const TOKEN_KEY = "subetha.chat.session";
 
 export function load(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } }
 export function store(k: string, v: string | null) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* private mode */ } }
@@ -45,9 +44,6 @@ export function setClients(next: SubEtha | null): ChatClient | null {
 }
 
 export const token = signal<string | null>(load(TOKEN_KEY));
-export const clerkInstance = signal<ClerkLike | null>(null);
-export const clerkRestricted = signal(false);
-export const clerkError = signal<string | null>(null);
 export const browserDevice = signal<DeviceKey | null>(null);
 export const signPosts = signal<boolean>(load(SIGN_POSTS_KEY) === "1");
 export const me = signal<Me | null>(null);

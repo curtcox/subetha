@@ -8,7 +8,7 @@ const PREFIX = "subetha.";
 const ACCOUNT = "subetha.account";
 const KEPT = "subetha.kept.";
 /** Entries of the browser rather than of an account. Any other `subetha.` entry is the account's. */
-const BROWSER_WIDE = new Set([ACCOUNT, "subetha.token", "subetha.copyLang", "subetha.chat.locale", "subetha.chat.skinTone", "subetha.chat.emojiStyle"]);
+const BROWSER_WIDE = new Set([ACCOUNT, "subetha.token", "subetha.chat.session", "subetha.appSessions", "subetha.copyLang", "subetha.chat.locale", "subetha.chat.skinTone", "subetha.chat.emojiStyle"]);
 
 /** The calls of a SubEtha client that signing out needs. */
 export interface SignedInClient extends PushClient { endSignin(): Promise<unknown> }

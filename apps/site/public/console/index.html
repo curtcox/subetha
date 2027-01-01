@@ -17,6 +17,7 @@
   <button id="reportBtn" class="secondary" hidden>Report a problem</button><button id="signout" class="secondary" hidden>Sign out</button>
 </header>
 <main>
+  <p id="appRequest" class="card" role="status" hidden></p>
   <section id="signin" class="card" hidden>
     <h2>Sign in</h2>
     <p id="authMsg" class="muted" role="status"></p>
@@ -65,6 +66,16 @@
   </section>
 
   <div id="app" hidden>
+    <section id="chatInvite" class="card" aria-labelledby="chatInviteTitle" hidden>
+      <h2 id="chatInviteTitle"></h2>
+      <p id="chatInviteText"></p>
+      <p><button id="chatInviteBtn">Make the invite link</button></p>
+      <div id="chatInviteMade" hidden>
+        <label for="chatInviteUrl">The invite link, shown only now. Anyone with it can join, so share it privately.</label>
+        <div class="row"><input id="chatInviteUrl" readonly><button id="chatInviteCopy" class="secondary">Copy</button></div>
+      </div>
+      <p id="chatInviteMsg" class="muted" role="status"></p>
+    </section>
     <div class="tabs" id="tabs">
       <button data-tab="messages" class="active">Send / receive</button>
       <button data-tab="topics">Topics</button>

@@ -1,6 +1,7 @@
 // People with several devices. Each device is its own browser context, so nothing is shared between
 // them but the accounts they sign in to.
 import { expect, type APIRequestContext, type Browser, type BrowserContextOptions, type Page } from "@playwright/test";
+import { appSigninKeys } from "@subetha/sdk";
 import { clerkBrowser, clerkToken } from "./clerk-browser.ts";
 import { auth, BASE, bootstrap, CHAT, type DevAccount, ownAddress } from "./helpers.ts";
 
@@ -74,11 +75,24 @@ export async function chatPage(browser: Browser, options: BrowserContextOptions 
   return (await browser.newContext({ baseURL: CHAT, ...options })).newPage();
 }
 
-/** Signs in to the chat app with a token, without waiting for what it shows then. */
+/** Where chat keeps its session (apps/chat/src/store/state.ts). */
+export const CHAT_SESSION = "subetha.chat.session";
+/** A session of the chat app's for an account, as the console gives it. */
+export async function chatSession(request: APIRequestContext, token: string, app = "chat-site"): Promise<string> {
+  const { verifier, challenge } = await appSigninKeys();
+  const made = await request.post(`${BASE}/v1/app-sessions/code`, { headers: auth(token), data: { app, challenge } });
+  expect(made.status(), await made.text()).toBe(200);
+  const r = await request.post(`${BASE}/v1/app-sessions`, { headers: ownAddress(), data: { code: ((await made.json()) as { code: string }).code, verifier } });
+  expect(r.status()).toBe(201);
+  return ((await r.json()) as { token: string }).token;
+}
+
+/** Signs in to the chat app, without waiting for what it shows then. Going through the console is app-signin.spec.ts's. */
 export async function signInToChat(page: Page, who: DevAccount): Promise<void> {
+  const session = await chatSession(page.request, who.token);
   await page.goto(`${CHAT}/chat/`);
-  await page.locator("#token").fill(who.token);
-  await page.locator("#tokenSignin").click();
+  await page.evaluate(([k, v]) => localStorage.setItem(k!, v!), [CHAT_SESSION, session]);
+  await page.reload();
 }
 
 /** Alice's new workspace, `ws`, and Bob in it, who joined by invite (as `handle`, or their account's own handle). */

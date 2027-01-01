@@ -1,10 +1,12 @@
 // The console is an ordinary SDK client (PLAN §11). This is its entry point: it signs in, shows the
 // account, and follows deep links. Each tab and panel is a module that wires its own controls.
 import { problem } from "./report.js";
+import { continueToApp, endAppSessions, finishAppSignout, noteAppRequest, showAppRequest } from "./app-signin.js";
+import { showChatInvite } from "./chat-invite.js";
 import { loadClerk, signOutOfClerk } from "./clerk.js";
 import { finishDbaLink } from "./devices.js";
 import { moveWaits, resumeMove } from "./move.js";
-import { $, errorMessage, load, session, store } from "./dom.js";
+import { $, errorMessage, store } from "./dom.js";
 import { slackInstalled } from "./endpoints.js";
 import { subscribe } from "./inbox.js";
 import { askFirst, choosing, finishDbaSignin, showExisting } from "./signin.js";
@@ -22,6 +24,7 @@ import "./topics.js";
 async function init() {
   // Process DBA's callback even when Clerk cannot load.
   const hash = new URLSearchParams(location.hash.slice(1));
+  noteAppRequest(hash);
   if (hash.has("dba-signin")) await finishDbaSignin(hash).catch(() => {
     $("dbaSigninMsg").textContent = "Could not finish signing in. Please try again.";
   });
@@ -33,7 +36,9 @@ async function init() {
     return {};
   });
   $("clerkInviteNotice").hidden = !(cfg.clerk_publishable_key && cfg.clerk_signup_mode === "restricted");
+  showAppRequest(cfg.apps);
   if (cfg.clerk_publishable_key) await loadClerk(cfg.clerk_publishable_key);
+  if (await finishAppSignout(async () => { state.client = await makeClient(); return endSigninHere(); })) return;
   await refresh();
 }
 
@@ -81,14 +86,7 @@ async function refresh() {
     throw e;
   }
   if (await SubEtha.enterBrowserAccount(state.me.id)) { location.reload(); return; }
-  // SubEtha Chat sends people here to sign in (apps/chat/src/store/state.ts); send them back once the
-  // browser holds a token the chat can use.
-  const back = session("subetha.returnTo");
-  if (back !== null && load("subetha.token")) {
-    session("subetha.returnTo", null);
-    // Chat pages, and invite links (/join/@ws/<code>), whose join page then joins as this account.
-    if (/^\/(chat|join)\/[^/\\]/.test(back) || back === "/chat/") { location.replace(back); return; }
-  }
+  if (await continueToApp()) return;
   // Accounts made by signing in with devicebasedauth.org start without a handle. One whose handle moved
   // to another account can't take a new one: @me/ still means the old one on its devices.
   $("create").hidden = !!(state.me.handle ?? state.me.former_handle);
@@ -120,10 +118,17 @@ $("createExisting").onclick = () => {
 $("signout").onclick = signOut;
 async function signOut() {
   $("signout").disabled = true;
+  await endSigninHere();
+  location.reload();
+}
+/** Ends the sign-in in this browser, and the apps signed in with it; false when it is still there. */
+async function endSigninHere() {
+  await endAppSessions(state.client);
   await SubEtha.leaveBrowserAccount(state.client);
   store("subetha.token", null);
-  if (!(await signOutOfClerk())) alert("Signing out didn't go through, so you are still signed in with Google or GitHub. Check the connection and try again.");
-  location.reload();
+  const ended = await signOutOfClerk();
+  if (!ended) alert("Signing out didn't go through, so you are still signed in with Google or GitHub. Check the connection and try again.");
+  return ended;
 }
 $("createBtn").onclick = async () => {
   const handle = $("handleInput").value.trim();
@@ -141,7 +146,7 @@ $("createBtn").onclick = async () => {
   }
 };
 
-/** Deep links: #tab=…, #topic=…, #dba-callback (devicebasedauth.org linking), #dba-confirm (signing in again to move topics), #signin=dba (from devicebasedauth.org), #device, #slack=installed (Slack OAuth), #topup=ok (Stripe).
+/** Deep links: #tab=…, #topic=…, #dba-callback (devicebasedauth.org linking), #dba-confirm (signing in again to move topics), #signin=dba (from devicebasedauth.org), #device, #slack=installed (Slack OAuth), #topup=ok (Stripe), #chat-invite=… (chat-invite.js). #app=… and #signout=… come from apps (app-signin.js).
  *  @param {URLSearchParams} hash */
 function routeHash(hash) {
   // Already signed in: linking devicebasedauth.org is under Devices.
@@ -159,6 +164,11 @@ function routeHash(hash) {
     return;
   }
   if (hash.has("device")) { showTab("devices"); return; }
+  if (hash.has("chat-invite")) {
+    history.replaceState(null, "", location.pathname);
+    showChatInvite(hash);
+    return;
+  }
   if (hash.get("slack") === "installed") {
     slackInstalled(hash.get("team"), hash.get("team_id"));
   }

@@ -53,6 +53,7 @@ const vars = {
   VAPID_PUBLIC_KEY: "BK0RdqGr2bQ3tdVhA-kUUW73nHAtrHvDjCE7p0Ar7eBOzJ00UlUfjy4zQydOV_wUvi2iRqCOqRQSEn9bmoiGW0I",
   CLERK_ISSUER: `http://localhost:${clerkPort}`,
   CLERK_AUTHORIZED_PARTIES: relay,
+  CHAT_ORIGIN: `http://localhost:${chatPort}`,
 };
 // Chat on its own origin first: Playwright starts the tests as soon as the relay answers.
 const chat = spawn("pnpm", ["exec", "wrangler", "dev", "--config", join(root, "apps/chat/wrangler.jsonc"), "--port", String(chatPort)], { cwd: api, env, stdio: "inherit" });

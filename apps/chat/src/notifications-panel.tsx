@@ -65,7 +65,7 @@ export function NotificationsPanel() {
           {pushStatus && <p class="small muted" role="status">{pushStatus}</p>}
         </div>
         {paid && <PaidEscalation m={paid} />}
-        {error ? <p class="error small">{error}. Endpoints are managed with a console session or an admin token: <a href={S.CONSOLE_URL}>open the console</a>.</p> : data === undefined ? <p class="muted">Loading…</p> : (
+        {error ? <p class="error small">{error}. You can manage endpoints in <a href={S.CONSOLE_URL}>the console</a>.</p> : data === undefined ? <p class="muted">Loading…</p> : (
           <>
             <h3>Routed to</h3>
             {data!.routes.length ? (

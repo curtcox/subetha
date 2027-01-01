@@ -234,8 +234,8 @@ export function registerChatLinkRoutes(app: Hono<Vars>, principal: PrincipalFn) 
 }
 
 /**
- * The approval page: it signs in with this browser's SubEtha Chat session (the token the chat app
- * keeps), shows the request and asks for an explicit approval. With no code, it lists the links
+ * The approval page: it signs in with the console's session in this browser (an approval needs the
+ * account's own sign-in), shows the request and asks for an explicit approval. With no code, it lists the links
  * and unlinks them.
  */
 function linkPage(code: string | null): string {
@@ -258,7 +258,7 @@ function linkPage(code: string | null): string {
   };
   const show = (...kids) => { out.replaceChildren(...kids); };
   if (!token) {
-    show(el("p", { textContent: "Sign in to SubEtha Chat in this browser as the member you're linking (the one that will approve), then reload this page." }), el("p", {}, el("a", { href: "/chat/", textContent: "Open SubEtha Chat" })));
+    show(el("p", { textContent: "Sign in to the SubEtha console in this browser as the member you're linking (the one that will approve), then reload this page." }), el("p", {}, el("a", { href: "/console/", textContent: "Open the console" })));
     return;
   }
   const list = async () => {

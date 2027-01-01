@@ -36,7 +36,7 @@ test("the app's screens pass axe (WCAG 2.1 AA)", async ({ browser, request }) =>
   const found: string[] = [];
   const signIn = await chatPage(browser);
   await signIn.goto("/chat/");
-  await expect(signIn.locator("#token")).toBeVisible();
+  await expect(signIn.locator("#consoleSignin")).toBeVisible();
   found.push(...(await audit(signIn, "sign-in")));
 
   const a = await chatAs(browser, alice);
@@ -96,7 +96,6 @@ test("the app's screens pass axe (WCAG 2.1 AA)", async ({ browser, request }) =>
   await a.goto(`/chat/@${ws}/general`);
   await a.locator("#inviteBtn").click();
   await a.locator("#inviteUses").fill("2");
-  await a.locator("#inviteCredit").fill("1");
   await a.locator("#createInvite").click();
   const link = await a.locator("#inviteUrl").inputValue();
   await a.getByRole("button", { name: "QR code" }).click();

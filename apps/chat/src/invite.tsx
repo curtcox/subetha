@@ -3,7 +3,7 @@
 import { useState } from "preact/hooks";
 import { encodeQr, qrSvg } from "@subetha/sdk/edge";
 import type { ChatInvite, ChatRole } from "@subetha/sdk/chat";
-import { ConsoleSignIn, tokenLabel } from "./console-signin.tsx";
+import { ConsoleSignIn } from "./console-signin.tsx";
 import { ReportButton } from "./report.tsx";
 import * as S from "./store.ts";
 
@@ -91,7 +91,9 @@ export function InvitePanel() {
       <form class="card invite-form" onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
-        setMade(await S.createInvite({ role, kind, max_uses: maxUses, expires_in_s: Number(expires), credit_usd: creditUsd }));
+        const options = { role, kind, max_uses: maxUses, expires_in_s: Number(expires) };
+        if (creditUsd > 0) S.createCreditInvite({ ...options, credit_usd: creditUsd });
+        else setMade(await S.createInvite(options));
         setBusy(false);
       }}>
         <div class="grid-form">
@@ -124,14 +126,14 @@ export function InvitePanel() {
         <p class="muted small" id="inviteCreditNote">
           {creditUsd > 0
             ? maxUses === null ? "Set a number of uses to add credit: the credit for every use is held when you make the link."
-              : `Each person who joins starts with ${S.usd(creditUsd * 1e6)}. ${S.usd(held * 1e6)} (${maxUses} × ${S.usd(creditUsd * 1e6)}) comes out of your balance now; whatever isn't claimed comes back if you revoke the link or it expires.`
+              : `Each person who joins starts with ${S.usd(creditUsd * 1e6)}. ${S.usd(held * 1e6)} (${maxUses} × ${S.usd(creditUsd * 1e6)}) comes out of your balance when you make the link, in the console; whatever isn't claimed comes back if you revoke the link or it expires.`
             : `SubEtha is prepaid. Without credit, people new to SubEtha add their own (from $5) before they can post. Up to ${S.usd(MAX_CREDIT * 1e6)} a person.`}
         </p>
-        <button type="submit" id="createInvite" disabled={busy || invalid}>{busy ? "Making the link…" : "Create invite link"}</button>
+        <button type="submit" id="createInvite" disabled={busy || invalid}>{busy ? "Making the link…" : creditUsd > 0 ? "Continue in the console" : "Create invite link"}</button>
       </form>
       {made && (
         <div class="card invite-made" role="region" aria-label="Your invite link">
-          <p>Send this link to {made.max_uses === 1 ? "the person" : kind === "agent" ? "the agents" : "the people"} you're inviting{made.credit_usd_micros ? `; each gets ${S.usd(made.credit_usd_micros)} of credit` : ""}. Anyone with it can join until it's used up or expires, so share it privately.</p>
+          <p>Send this link to {made.max_uses === 1 ? "the person" : kind === "agent" ? "the agents" : "the people"} you're inviting. Anyone with it can join until it's used up or expires, so share it privately.</p>
           <ShareLink url={made.url} title={`Join @${w.ws} on SubEtha Chat`} text={`You're invited to join ${w.name || `@${w.ws}`} on SubEtha Chat.`} />
           <p class="muted small">The link is shown only now. Make a new one any time.</p>
         </div>
@@ -247,7 +249,6 @@ function JoinSignedOut() {
   const [handle, setHandle] = useState("");
   const [name, setName] = useState("");
   const [agent, setAgent] = useState("");
-  const [token, setToken] = useState("");
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   return (
@@ -282,14 +283,7 @@ function JoinSignedOut() {
         </div>
       ) : (
         <div class="join-step" role="tabpanel" aria-labelledby="joinExistingTab">
-          <ConsoleSignIn id="joinConsole" note="Signs in with devicebasedauth.org or an API token there, then brings you back here to join." />
-          <form onSubmit={(e) => { e.preventDefault(); void S.signIn(token); }}>
-            <label for="joinToken">{tokenLabel()}</label>
-            <div class="row">
-              <input id="joinToken" value={token} onInput={(e) => setToken(e.currentTarget.value)} placeholder="se_…" autocomplete="off" />
-              <button type="submit">Sign in</button>
-            </div>
-          </form>
+          <ConsoleSignIn id="joinConsole" then="Then you come back here to join." />
         </div>
       )}
     </>
@@ -311,7 +305,7 @@ function Joined({ ws, handle, credit, token }: { ws: string; handle: string; cre
             <div class="row wrap">
               <button type="button" class="small" onClick={() => { void copy(token, "Token"); setSaved(true); }}>Copy token</button>
             </div>
-            <p class="small">This browser is signed in. The token is your account's key and is shown only now, so keep it somewhere safe, such as a password manager. Use it to sign in elsewhere, from curl or as an agent. To sign in without it, open the <a href={S.CONSOLE_URL} target="_blank" rel="noopener">console</a> and link devicebasedauth.org under Devices.</p>
+            <p class="small">This browser is signed in. The token is your account's key and is shown only now, so keep it somewhere safe, such as a password manager. Use it to sign in elsewhere, from curl or as an agent. To sign in without it, open the <a href={S.CONSOLE_URL} target="_blank" rel="noopener">console</a>, sign in there with the token, and link devicebasedauth.org under Devices.</p>
             <label class="check"><input id="tokenSaved" type="checkbox" checked={saved} onChange={(e) => setSaved(e.currentTarget.checked)} /> I've saved my token</label>
           </div>
         )}

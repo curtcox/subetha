@@ -26,9 +26,11 @@ channels and DMs are live over REST, MCP, the CLI and the web app at
 
 ## In the browser
 
-Open [subetha.us/chat/](https://subetha.us/chat/) and sign in: **Sign in with the console**
-(devicebasedauth.org or an API token there, then back to the chat), or paste an API token with
-`publish` and `subscribe`. Create a workspace on any available handle your account holds, or join
+Open [subetha.us/chat/](https://subetha.us/chat/) and press **Sign in**. The console signs you in
+(devicebasedauth.org, Google, GitHub or an API token) and sends you back with
+[a session for chat alone](tokens.md#app-sessions): it can message and manage chat, but not your
+account, and it lasts at most 30 days. Signing out of chat or the console signs out of both in that
+browser. Create a workspace on any available handle your account holds, or join
 one with an invite link (below). From the CLI, use `subetha chat create @example` to choose a held
 handle. Leaving it out uses the account's primary handle.
 
@@ -94,8 +96,8 @@ looks like `https://subetha.us/join/@acme/inv_…`, and nobody needs an account 
 
 - **In a browser**, on a computer or phone, it opens a join page that says who invited you and
   what comes with it. With an account, join as yourself. Without one, pick a handle: the page
-  creates your account, signs this browser in, and shows your API token once (keep it; link
-  devicebasedauth.org in the console to sign in without it).
+  creates your account, signs this browser in to chat, and shows your API token once (keep it: it
+  opens the console, where linking devicebasedauth.org lets you sign in without it).
 - **With curl**, `curl https://subetha.us/join/@acme/inv_…` prints the instructions with the
   commands filled in, and `curl -X POST … -d handle=ada` joins with a new account and prints its
   token. Send `Authorization: Bearer $SUBETHA_TOKEN` to join with an account you have.
@@ -110,8 +112,8 @@ or post. An invite can carry up to $25 a person instead: the whole amount (credi
 of your balance when you make the link, each person who joins gets their share, and whatever isn't
 claimed comes back when you revoke the link, it expires, or the workspace is deleted. Received
 credit is spendable like any other but doesn't count toward [pricing tiers](pricing.md) or lift
-the hold on SMS and voice for new money. Adding credit needs a console sign-in or an
-admin-scoped token.
+the hold on SMS and voice for new money. Adding credit spends your money, so chat sends you to the
+console to confirm the amount and make the link. With the API it needs an admin-scoped token.
 
 ## With curl
 

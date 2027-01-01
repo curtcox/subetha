@@ -11,10 +11,8 @@ export const EN = {
   "app.reportProblem": "Report a problem",
 
   "signin.tagline": "Channels, threads and DMs on the SubEtha relay.",
-  "signin.consoleButton": "Sign in with the console",
-  "signin.tokenLabel": "Or paste an API token",
-  "signin.tokenOnly": "API token",
-  "signin.submit": "Sign in",
+  "signin.consoleButton": "Sign in",
+  "signin.consoleNote": "The SubEtha console signs you in, with devicebasedauth.org, Google, GitHub or an API token.",
 
   "nav.workspacesLabel": "Workspaces and channels",
   "nav.allWorkspaces": "All workspaces…",
