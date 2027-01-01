@@ -26,6 +26,6 @@ export const grantsNeedVersion2 = grants => grantsUseNet(grants) || grantsWaitLo
  */
 export const GATE_LIMITS = Object.freeze({ entries: 3, gates: 5, minTimeout: 10, maxTimeout: 86400, maxWebhookTimeout: 604800, defaultTimeout: 300, maxReuse: 3600 });
 /** The gate kinds an audience policy can name. `owner` is the built-in step-up approver. */
-export const GATE_KINDS = Object.freeze(['owner', 'dba-device', 'totp', 'webauthn', 'webhook', 'duo', 'okta-verify', 'group', 'digital_credential', 'circle']);
+export const GATE_KINDS = Object.freeze(['owner', 'dba-device', 'totp', 'webauthn', 'webhook', 'duo', 'okta-verify', 'group', 'digital_credential', 'circle', 'identity']);
 /** `require.step_up: true` is exactly this gate list. */
 export const STEP_UP_GATES = Object.freeze([Object.freeze({ any: Object.freeze(['owner']), timeout_s: 600, on_timeout: 'deny' })]);

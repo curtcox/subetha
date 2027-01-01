@@ -7,9 +7,8 @@ import { rentNanos, type PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { meterRent } from "../src/cron.ts";
 import type { Env } from "../src/types.ts";
-import { signJws } from "../src/vendor/devicebasedauth/jose.js";
 import { signLeakedKeys } from "../src/vendor/devicebasedauth/leaked-keys.js";
-import { DBA_ISSUER, dbaConnector, dbaDevice, dbaFetch, dbaSigner, linkDba, signIn, type DbaDevice } from "./dba.ts";
+import { DBA_ISSUER, dbaConnector, dbaDevice, dbaFetch, dbaSigner, linkDba, sendDbaEvent, signIn, type DbaDevice } from "./dba.ts";
 import { addSignin, auth, balance, BASE, bootstrap, publish } from "./helpers.ts";
 
 const E = env as unknown as Env;
@@ -26,8 +25,8 @@ const works = async (r: Response | Promise<Response>) => (await r).status;
 const post = (device: DbaDevice, topic: string, body = "hi") => dbaFetch(device, `/${topic}`, { method: "POST", body });
 
 /** A console sign-in; the account must be linked to `acct`. */
-async function session(acct: string, userAgent: string): Promise<{ id: string; token: string }> {
-  const { token } = (await (await signIn(acct, { userAgent })).json()) as { token: string };
+async function session(acct: string, userAgent: string, sid?: string): Promise<{ id: string; token: string }> {
+  const { token } = (await (await signIn(acct, { userAgent, sid })).json()) as { token: string };
   return { id: token.split("_")[1]!, token };
 }
 /** A signing key that `device` attaches, as `subetha login` and the console's Enroll do. */
@@ -55,13 +54,9 @@ const withDevice = (device: DbaDevice) => (path: string, init: RequestInit) => d
 /** What devicebasedauth.org tells the relay when a device's credential is revoked there. */
 async function revokedAtDba(device: DbaDevice) {
   await device.revoke();
-  const { key, kid } = await dbaSigner(), row = await E.DB.prepare("SELECT dba_status_uri AS uri FROM devices WHERE id = ?").bind(`dba:${device.deviceId}`).first<{ uri: string }>();
-  const now = Math.floor(Date.now() / 1000);
-  const body = await signJws({ typ: "dba-event+jwt", kid }, {
-    iss: DBA_ISSUER, aud: "subetha.us", iat: now, jti: `evt_${crypto.randomUUID().replace(/-/g, "")}`, type: "credentials.revoked",
-    credentials: [{ cid: device.credentialId, status: { uri: row!.uri, idx: 0 }, exp: now + 3600 }],
-  }, key);
-  expect((await SELF.fetch(`${BASE}/v1/dba/events`, { method: "POST", body })).status).toBe(204);
+  const row = await E.DB.prepare("SELECT dba_status_uri AS uri FROM devices WHERE id = ?").bind(`dba:${device.deviceId}`).first<{ uri: string }>();
+  const credentials = [{ cid: device.credentialId, status: { uri: row!.uri, idx: 0 }, exp: Math.floor(Date.now() / 1000) + 3600 }];
+  expect((await sendDbaEvent("credentials.revoked", { credentials })).status).toBe(204);
 }
 
 /** An account with topics, linked to a DBA account, with a phone and a laptop signed in and a command line. */
@@ -69,7 +64,7 @@ async function household(handle: string) {
   const a = await bootstrap(handle, 5), acct = await linkDba(a.account_id);
   const door = `@${handle}/door`;
   expect(await works(publish(door, "before", auth(a.token)))).toBe(200);
-  const phone = await session(acct, IPHONE), laptop = await session(acct, WINDOWS);
+  const phone = await session(acct, IPHONE, `sid_${handle}_phone`), laptop = await session(acct, WINDOWS, `sid_${handle}_laptop`);
   const cli = await dbaDevice(acct, { name: "Work laptop" });
   expect(await works(post(cli, door))).toBe(200);
   return { a, acct, door, phone, laptop, cli };
@@ -204,6 +199,30 @@ describe("a console session ends", () => {
     expect(lost.id).toBe(phone.id);
     expect(await works(remove(laptop.token, `/v1/tokens/${lost.id}`))).toBe(200);
     await onlyThePhoneIsOut(home);
+  });
+
+  it("when the device it signed in with is revoked at devicebasedauth.org", async () => {
+    const h = await household("sidrevoked");
+    const again = await session(h.acct, IPHONE, "sid_sidrevoked_phone"), noDevice = await session(h.acct, WINDOWS);
+    const lost = await stream(h.door, withToken(h.phone.token)), kept = await stream(h.door, withToken(h.laptop.token));
+    const event = () => sendDbaEvent("sessions.revoked", { sessions: [{ sid: "sid_sidrevoked_phone", sub: h.acct, revoked_at: 1 }, { sid: "sid_never_here", sub: h.acct, revoked_at: 1 }] });
+    expect((await event()).status).toBe(204);
+    await expect.poll(lost.closed).toEqual({ code: 4403, reason: "device revoked at devicebasedauth.org" });
+    await onlyThePhoneIsOut(h);
+    expect(await works(publish(h.door, "gone", auth(again.token)))).toBe(401);
+    expect(await works(publish(h.door, "no sid", auth(noDevice.token)))).toBe(200);
+    expect(kept.closed()).toBeNull();
+    kept.end();
+    // Told again, it ends nothing more.
+    expect((await event()).status).toBe(204);
+    const log = await E.DB.prepare("SELECT detail FROM audit_log WHERE account_id = ? AND action = 'account.signout'").bind(h.a.account_id).all<{ detail: string }>();
+    expect(log.results.map((r) => JSON.parse(r.detail).token).sort()).toEqual([h.phone.id, again.id].sort());
+  });
+
+  it("before it begins, when the device is revoked while the person is choosing an account", async () => {
+    const { ticket } = (await (await signIn("acct_sidchoice", { sid: "sid_choosing" })).json()) as { ticket: string };
+    expect((await sendDbaEvent("sessions.revoked", { sessions: [{ sid: "sid_choosing", sub: "acct_sidchoice", revoked_at: 1 }] })).status).toBe(204);
+    expect((await SELF.fetch(`${BASE}/v1/dba/signin/create`, { method: "POST", body: JSON.stringify({ ticket }) })).status).toBe(400);
   });
 
   it("when the account unlinks the devicebasedauth.org account that opened it, but for the one that asks", async () => {

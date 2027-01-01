@@ -5,7 +5,7 @@ import { decodeJws, verifyJws } from './jose.js';
 import { VerificationError, CLOCK_SKEW, DEFAULT_ISSUER } from './credential.js';
 
 export const EVENT_TYP = 'dba-event+jwt';
-export const EVENT_TYPES = Object.freeze(['credentials.revoked', 'events.consent', 'account.changed', 'webhook.test']);
+export const EVENT_TYPES = Object.freeze(['credentials.revoked', 'sessions.revoked', 'events.consent', 'account.changed', 'webhook.test']);
 /** Events older than this are refused, so a captured body cannot be replayed much later. */
 export const EVENT_MAX_AGE = 600;
 
@@ -23,6 +23,14 @@ function revokedProblems(c, i) {
   return problems;
 }
 
+function sessionProblems(s, i) {
+  const problems = [];
+  if (typeof s?.sid !== 'string' || !ACCOUNT_ID.test(s.sid)) problems.push(`sessions[${i}].sid is required`);
+  if (typeof s?.sub !== 'string' || !ACCOUNT_ID.test(s.sub)) problems.push(`sessions[${i}].sub is required`);
+  if (!Number.isSafeInteger(s?.revoked_at)) problems.push(`sessions[${i}].revoked_at must be an integer`);
+  return problems;
+}
+
 function changeProblems(e, i) {
   const problems = [];
   if (typeof e?.id !== 'string' || !e.id) problems.push(`entries[${i}].id is required`);
@@ -36,6 +44,7 @@ const isTypeList = types => Array.isArray(types) && types.length <= 12 && new Se
 /** What each event type's own members must be, as problems (webhook.test has none). */
 const TYPE_PROBLEMS = {
   'credentials.revoked': ({ credentials }) => Array.isArray(credentials) && credentials.length ? credentials.flatMap(revokedProblems) : ['credentials must be a non-empty list'],
+  'sessions.revoked': ({ sessions }) => Array.isArray(sessions) && sessions.length && sessions.length <= 100 ? sessions.flatMap(sessionProblems) : ['sessions must list 1–100 revoked sessions'],
   'events.consent': payload => [
     ...accountProblems(payload),
     ...(isTypeList(payload.types) ? [] : ['types must list at most 12 distinct event types']),
@@ -50,6 +59,8 @@ const TYPE_PROBLEMS = {
 /**
  * Check an event payload's shape. Returns a list of problems (empty when valid).
  * credentials.revoked carries { credentials: [{ cid, jti, exp, status: { idx, uri } }] }.
+ * sessions.revoked carries { sessions: [{ sid, sub, revoked_at }] }: sign-in sessions whose
+ * backing device credential was revoked, matched to the ID token's `sid` (spec/events.md §5b).
  * events.consent carries { account, types, version }: the site-event types this audience may now
  * send for that DBA account (an empty list: none), newest version wins (spec/site-events.md).
  * account.changed carries { account, entries: [{ id, type, at }] }: takeover-sensitive changes to the

@@ -104,6 +104,13 @@ export async function enrollDevice(accountId: string, key: DeviceKey, extra: { n
   return dbaFetch(device, "/v1/devices/dba", { method: "POST", body: JSON.stringify({ ...(await enrollmentProof(key)), ...extra }) });
 }
 
+/** Posts one event signed by DBA to this relay's webhook, as devicebasedauth.org does. */
+export async function sendDbaEvent(type: string, body: Record<string, unknown>, aud = "subetha.us"): Promise<Response> {
+  const signer = await dbaSigner();
+  const jws = await signJws({ typ: "dba-event+jwt", kid: signer.kid }, { iss: DBA_ISSUER, aud, iat: Math.floor(Date.now() / 1000), jti: `evt_${rand()}`, type, ...body }, signer.key);
+  return SELF.fetch(`${BASE}/v1/dba/events`, { method: "POST", body: jws });
+}
+
 /** Serves DBA's OpenID Connect discovery document; call before starting a sign-in or link. */
 export const serveOidc = () => e.CACHE.put(`dba-fixture:${DBA_ISSUER}/.well-known/openid-configuration`, JSON.stringify({
   issuer: DBA_ISSUER, authorization_endpoint: `${DBA_ISSUER}/oauth/authorize`, token_endpoint: `${DBA_ISSUER}/oauth/token`, jwks_uri: `${DBA_ISSUER}/.well-known/jwks.json`,
@@ -126,9 +133,9 @@ export async function startSignin(): Promise<{ url: URL; state: string; nonce: s
 }
 
 /** Signs in to the console with DBA, from a browser with that User-Agent. */
-export async function signIn(acct: string, opts: { aud?: string; userAgent?: string } = {}): Promise<Response> {
+export async function signIn(acct: string, opts: { aud?: string; userAgent?: string; sid?: string } = {}): Promise<Response> {
   const s = await startSignin();
-  await serveIdToken(s.nonce, acct, opts.aud);
+  await serveIdToken(s.nonce, acct, opts.aud, opts.sid ? { sid: opts.sid } : {});
   return SELF.fetch(`${BASE}/v1/dba/signin/finish`, { method: "POST", headers: opts.userAgent ? { "user-agent": opts.userAgent } : {}, body: JSON.stringify({ code: "c0de", state: s.state }) });
 }
 

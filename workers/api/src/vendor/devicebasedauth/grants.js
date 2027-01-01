@@ -23,6 +23,7 @@ export { ORG_REQUIREMENTS, ORG_REQUIRE_KEYS, orgRequirements, membershipSatisfie
 export { SUBJECT_PROVIDERS, requestedSubjects, subjectClaims } from './subjects.js';
 export { BROKER_PAYERS, BROKER_SERVER_TOOLS, MAX_OUTPUT_TOKENS, MAX_GRANT_LINKS, MAX_GRANT_TOOLS, GRANT_LINK_ID, GRANT_TOOL_FUNCTION, CAVEAT_KEYS, grantCaveats, validGrantTool, toolAllowedByGrant } from './model-limits.js';
 export { USE_PERIODS, LIMITS, validateGrant, validateGrants } from './grant-validation.js';
+export { gateFact, holdToGatePolicy, policyRequirements, POLICY_REQUIREMENTS } from './gate-policy.js';
 export { actionMatches, resourceMatches, grantGates, evaluateGrant, evaluateGrants } from './grant-evaluation.js';
 
 const PERIOD_SECONDS = { minute: 60, hour: 3600, day: 86400, month: 2592000 };
@@ -100,6 +101,17 @@ export function describeGateEntry(entry) {
     ? `approved by ${who}, or allowed anyway if nobody answers within ${wait}`
     : `approved by ${who} within ${wait}`;
   return entry.min_wait_s ? `${approval}, and never before ${describeSeconds(entry.min_wait_s)} have passed` : approval;
+}
+
+/** One requirement of an audience's gate policy (spec/evaluation.md §3.8) in plain English. */
+export function describeGateRequirement({ kinds, approvals, people, min_wait_s: wait, others_only: others }) {
+  return [
+    kinds ? `a gate of kind ${kinds.join(' or ')}` : 'any gate',
+    ...(approvals > 1 ? [`that needs at least ${approvals} approvals`] : []),
+    ...(people ? [`${people} or more of them from people`] : []),
+    ...(others ? ['not counting the account owner’s own vote'] : []),
+    ...(wait ? [`with a wait of at least ${describeSeconds(wait)}`] : [])
+  ].join(', ');
 }
 
 function describeWhen(when) {

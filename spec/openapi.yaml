@@ -707,7 +707,8 @@ paths:
       summary: Receive a devicebasedauth.org webhook
       description: >-
         Body is one signed dba-event+jwt for audience subetha.us (DBA spec/events.md), verified with
-        DBA's JWKS. credentials.revoked takes effect at once; events.consent stores the newest
+        DBA's JWKS. credentials.revoked takes effect at once; sessions.revoked ends the console
+        sessions the named devices opened; events.consent stores the newest
         site-event types the owner allowed for the linked account (DBA B11 J7). No authentication
         header; the signature is the authentication.
       requestBody:

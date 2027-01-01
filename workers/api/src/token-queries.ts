@@ -16,7 +16,7 @@ export const tokenQueries = {
   ),
   /** A console sign-in (dba-signin.ts). */
   insertSession: (db: D1Database) => db.prepare(
-    "INSERT INTO tokens (id, account_id, secret_hash, name, scopes, expires_at, created_at, signin_dba_account) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    "INSERT INTO tokens (id, account_id, secret_hash, name, scopes, expires_at, created_at, signin_dba_account, signin_dba_sid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
   ),
   /** A new account's first token: no expiry, no caps. */
   insertForNewAccount: (db: D1Database) => db.prepare(
@@ -24,6 +24,8 @@ export const tokenQueries = {
   ),
   /** Sessions a devicebasedauth.org account opened, but for one (the caller's own). */
   revokeSessionsReturning: (db: D1Database) => db.prepare("UPDATE tokens SET revoked_at = ? WHERE account_id = ? AND signin_dba_account IS NOT NULL AND id != ? AND revoked_at IS NULL RETURNING id"),
+  /** Sessions opened by devices devicebasedauth.org revoked, by the session ids it gave them (a JSON list). */
+  revokeBySidsReturning: (db: D1Database) => db.prepare("UPDATE tokens SET revoked_at = ? WHERE signin_dba_sid IN (SELECT value FROM json_each(?)) AND revoked_at IS NULL RETURNING id, account_id"),
   /** To an account this one joins, with what is left of its total cap. */
   changeAccount: (db: D1Database) => db.prepare("UPDATE tokens SET account_id = ?3, scopes = ?4, total_cap_micros = ?5 WHERE id = ?1 AND account_id = ?2 AND revoked_at IS NULL"),
   /** Whether signing in at devicebasedauth.org made it. */

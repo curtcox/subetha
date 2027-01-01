@@ -217,8 +217,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Design: ACCOUNT_MOVE_PLAN.md §6. Also test: which tokens move and which end, two devicebasedauth.org accounts, stopping after each step, and refusing to close an account that still holds something.
       Relay 864, browser 127 passed. account-join.test.ts: each of the three sign-ins opens the account that stays, tokens and keys that move or end, two devicebasedauth.org accounts, refusals, and a stop at every few database calls. A signing key a devicebasedauth.org device added now ends when its link is removed
     All five parts are built; ACCOUNT_MOVE_PLAN.md
-  - [ ] End a console session when its device is revoked at devicebasedauth.org ^md-dba-session needs:ts,tests #external after:dba-session-events
+  - [x] End a console session when its device is revoked at devicebasedauth.org ^md-dba-session needs:ts,tests #external after:dba-session-events who:claude done:2027-01-01
     Waits on devicebasedauth.org: its sign-in token names the account but no device or session, and it sends no event when a sign-in is revoked. Once it does, keep that id in tokens beside signin_dba_account and end the session from POST /v1/dba/events (revokeToken). Until then people revoke the sign-in under Tokens, as docs/getting-started.md says.
+    Sign-ins keep the sid devicebasedauth.org gives them (tokens.signin_dba_sid, migration 0047); POST /v1/dba/events ends the sessions sessions.revoked names, streams included, and pending choices. The same route refused batches over 16 KB, which a full one of 100 revocations exceeds: now 64 KB. many-devices.test.ts, site-event-producer.test.ts. It takes effect in production once the subetha.us audience has its revocation_webhook (^site-events-live)
 - [/] Static web apps through DBA ^static-apps
   - [ ] Live check through DBA's frame ^static-apps-live who:claude
     Owner 2026-12-31 (asked in session): agents may do this, production steps included. Limits: at most $25 in total across all repositories, from credit already there; never add money; no test that trips the emergency brake; the owner approves sign-ins. Hand back what only the owner can do.
@@ -449,7 +450,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
 - [x] Stop telling people to run npx subetha: that npm name is somebody else's package ^npx-name needs:docs,tests who:claude done:2026-12-23
   Checked 2026-12-23: npm's subetha is an unrelated package (0.0.2-alpha, last changed 2022), and @subetha/sdk isn't published, so npx subetha outside a project with our SDK downloads and may run a stranger's code. It is in docs/samples (chat, cli), samples/cli and the docs site. Install from a GitHub release by its checksum, or a checkout, as chat-bridge.md does; add a check that refuses npx subetha. Publishing @subetha/sdk to npm is the owner's decision.
   Docs, samples and the site use an installed subetha command; docs/sdks.md has Install the CLI (checkout, or a release by its checksum, both tried) and warns about the npm name. check-architecture.mjs runs scripts/check-npm-names.mjs, which refuses fetching subetha or @subetha/* from npm.
-- [ ] devicebasedauth.org names the session in sign-in tokens and reports revoked sign-ins (its ^session-events) ^dba-session-events who:dba #external
+- [x] devicebasedauth.org names the session in sign-in tokens and reports revoked sign-ins (its ^session-events) ^dba-session-events who:dba #external done:2027-01-01
+  Finished in device-based-auth as ^session-events on 2026-12-30 (tasklines audit --fix)
 
 ## Open questions
 

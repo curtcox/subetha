@@ -9,6 +9,7 @@ import { PRICES } from "./price-table.ts";
 import { accountStub } from "./durable/account.ts";
 import { connectorEvent } from "./connector.ts";
 import { dbaLinkQueries } from "./dba-links.ts";
+import { endRevokedSignins } from "./dba-signin.ts";
 import { dbaEvent, dbaIssuer } from "./dba.ts";
 import { signSubethaEvent, siteEventSigningReady } from "./site-events.ts";
 import { recordPushedRevocations } from "./transform-keys.ts";
@@ -27,11 +28,14 @@ export interface SiteEventJob { kind: "site-event"; account: string; dba_account
 export const isSiteEventJob = (body: unknown): body is SiteEventJob => (body as { kind?: string })?.kind === "site-event";
 export const siteEventPrice = () => actionPriceMicros(PRICES, "site_event" as never);
 
+/** A signed batch of 100 revocations, the most DBA sends at once, is about 25 KB. */
+const MAX_EVENT_BYTES = 65_536;
+
 /** Receive devicebasedauth.org webhooks: revocations take effect at once across all verifier caches; consent is stored. */
 export function registerSiteEventRoutes(app: Hono<{ Bindings: Env }>) {
   app.post("/v1/dba/events", async (c) => {
     const body = await c.req.text();
-    if (body.length > 16384) return c.json({ error: "event too large", code: "bad_request" }, 413);
+    if (body.length > MAX_EVENT_BYTES) return c.json({ error: "event too large", code: "bad_request" }, 413);
     const r = await dbaEvent(c.env, body);
     if (!r.ok) return c.json({ error: r.message, code: r.code }, r.status as 400);
     // Fan out verified revocations to the MCP connector verifier and broker/transform revocation cache (PRINCIPLES.md §10.2).
@@ -44,6 +48,7 @@ export function registerSiteEventRoutes(app: Hono<{ Bindings: Env }>) {
         await dropRevokedMcpSubscriptions(c.env, creds).catch(() => 0);
       }
     }
+    if (r.type === "sessions.revoked") await endRevokedSignins(c.env, (r.payload as { sessions: { sid: string }[] }).sessions);
     if (r.type === "events.consent") await recordConsent(c.env, r.payload as { account: string; types: string[]; version: number });
     return c.body(null, 204);
   });

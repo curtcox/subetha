@@ -1,28 +1,11 @@
 import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { signJws } from "../src/vendor/devicebasedauth/jose.js";
 import { credentialRevoked } from "../src/transform-keys.ts";
 import type { Env } from "../src/types.ts";
-import { DBA_ISSUER, dbaConnector, dbaDevice, dbaFetch, dbaSigner, linkDba, publishStatus } from "./dba.ts";
+import { dbaConnector, dbaDevice, dbaFetch, linkDba, publishStatus, sendDbaEvent } from "./dba.ts";
 import { auth, BASE, bootstrap, publish } from "./helpers.ts";
 
 const E = env as unknown as Env;
-
-async function signedRevocationEvent(credentials: Array<{ cid: string; status: { uri: string; idx: number }; exp: number }>) {
-  const signer = await dbaSigner();
-  return signJws(
-    { typ: "dba-event+jwt", kid: signer.kid },
-    {
-      iss: DBA_ISSUER,
-      aud: "subetha.us",
-      iat: Math.floor(Date.now() / 1000),
-      jti: `evt_${crypto.randomUUID().replace(/-/g, "")}`,
-      type: "credentials.revoked",
-      credentials,
-    },
-    signer.key,
-  );
-}
 
 describe("prompt revocation (^prompt-revocation, PRINCIPLES.md §10.2)", () => {
   it("closes active WebSocket streams immediately when their API token is revoked, leaving other tokens open", async () => {
@@ -97,11 +80,10 @@ describe("prompt revocation (^prompt-revocation, PRINCIPLES.md §10.2)", () => {
 
     // Push a signed DBA credentials.revoked webhook WITHOUT modifying the cached status lists.
     const exp = Math.floor(Date.now() / 1000) + 3600;
-    const body = await signedRevocationEvent([
+    const wh = await sendDbaEvent("credentials.revoked", { credentials: [
       { cid: conn.credentialId, status: { uri: conn.statusUri, idx: 0 }, exp },
       { cid: "crd_transform_1", status: { uri: xfUri, idx: 0 }, exp },
-    ]);
-    const wh = await SELF.fetch(`${BASE}/v1/dba/events`, { method: "POST", body });
+    ] });
     expect(wh.status).toBe(204);
 
     // Connector token is rejected IMMEDIATELY via pushedRevocations without waiting for statusTtl.

@@ -107,10 +107,10 @@ export function messageVerifier({ audience, names = [audience], replay, clock, v
         return described(result, found);
       } catch (error) { return refused(error); }
     },
-    async verifyMessageOnline(message, credential) {
+    async verifyMessageOnline(message, credential, { extra_gates } = {}) {
       try {
         const found = await check(message, credential);
-        return described(await authorizeOnline({ credential, message, action: found.message.act, resource: found.message.res }), found);
+        return described(await authorizeOnline({ credential, message, action: found.message.act, resource: found.message.res, ...(extra_gates ? { extra_gates } : {}) }), found);
       } catch (error) { return refused(error); }
     }
   };

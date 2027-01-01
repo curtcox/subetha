@@ -2,23 +2,17 @@
 // webhook, prepaid staging on the delivery queue, and delivery through a DBA publish token.
 import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { signJws } from "../src/vendor/devicebasedauth/jose.js";
 import { verifySiteEvent } from "../src/vendor/devicebasedauth/site-events.js";
 import { siteEventJwks } from "../src/site-events.ts";
 import { consentedTypes, deliverSiteEvent, recordConsent, siteEventPrice, stageSiteEvent, type SiteEventJob } from "../src/site-event-producer.ts";
 import { accountStub } from "../src/durable/account.ts";
-import { dbaDevice, dbaSigner, linkDba, DBA_ISSUER } from "./dba.ts";
+import { DBA_ISSUER, dbaDevice, linkDba, sendDbaEvent } from "./dba.ts";
 import { bootstrap, BASE } from "./helpers.ts";
 import type { Env } from "../src/types.ts";
 
 const e = env as unknown as Env;
 afterEach(() => vi.unstubAllGlobals());
 
-async function dbaEvent(type: string, body: Record<string, unknown>, aud = "subetha.us") {
-  const signer = await dbaSigner();
-  return signJws({ typ: "dba-event+jwt", kid: signer.kid }, { iss: DBA_ISSUER, aud, iat: Math.floor(Date.now() / 1000), jti: `evt_${crypto.randomUUID().replace(/-/g, "")}`, type, ...body }, signer.key);
-}
-const webhook = (body: string) => SELF.fetch(`${BASE}/v1/dba/events`, { method: "POST", body });
 
 async function producerEnv() {
   const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
@@ -30,15 +24,25 @@ async function producerEnv() {
 describe("devicebasedauth.org webhooks (B11 J7)", () => {
   it("stores the newest consent for the linked account only, keeping subetha's own types", async () => {
     const a = await bootstrap("evconsent", 1); const acct = await linkDba(a.account_id);
-    expect((await webhook(await dbaEvent("events.consent", { account: acct, types: ["balance.low", "endpoint.failed", "run.failed"], version: 5 }))).status).toBe(204);
+    expect((await sendDbaEvent("events.consent", { account: acct, types: ["balance.low", "endpoint.failed", "run.failed"], version: 5 })).status).toBe(204);
     expect(await consentedTypes(e, a.account_id)).toEqual(["balance.low", "endpoint.failed"]);
-    expect((await webhook(await dbaEvent("events.consent", { account: acct, types: [], version: 4 }))).status).toBe(204);
+    expect((await sendDbaEvent("events.consent", { account: acct, types: [], version: 4 })).status).toBe(204);
     expect(await consentedTypes(e, a.account_id)).toEqual(["balance.low", "endpoint.failed"]);
-    expect((await webhook(await dbaEvent("events.consent", { account: "acct_nobody", types: ["balance.low"], version: 9 }))).status).toBe(204);
+    expect((await sendDbaEvent("events.consent", { account: "acct_nobody", types: ["balance.low"], version: 9 })).status).toBe(204);
     // Forged, misaddressed or malformed events are refused.
-    expect((await webhook(await dbaEvent("events.consent", { account: acct, types: [], version: 10 }, "cronly.org"))).status).toBe(400);
-    expect((await webhook("eyJhbGciOiJub25lIn0.e30.")).status).toBe(400);
+    expect((await sendDbaEvent("events.consent", { account: acct, types: [], version: 10 }, "cronly.org")).status).toBe(400);
+    expect((await SELF.fetch(`${BASE}/v1/dba/events`, { method: "POST", body: "eyJhbGciOiJub25lIn0.e30." })).status).toBe(400);
     expect(await consentedTypes(e, a.account_id)).toEqual(["balance.low", "endpoint.failed"]);
+  });
+});
+
+describe("a full batch of revocations", () => {
+  it("is taken whole: 100 credentials, the most DBA sends at once", async () => {
+    const credentials = Array.from({ length: 100 }, (_, i) => ({
+      cid: `crd_7Q2M9X4K1BZ0R${1000 + i}`, jti: `crd_7Q2M9X4K1BZ0R${1000 + i}.3`, exp: 1795600000, revoked_at: 1794999990,
+      status: { idx: 4211 + i, uri: "https://status.devicebasedauth.org/v1/lists/0" },
+    }));
+    expect((await sendDbaEvent("credentials.revoked", { credentials })).status).toBe(204);
   });
 });
 

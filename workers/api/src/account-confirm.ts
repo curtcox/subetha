@@ -79,7 +79,7 @@ export function registerAccountConfirmRoutes(app: Hono<Vars>, principal: Princip
       .bind(callback.state, id).first<{ purpose: string; saved: string; expires_at: number }>();
     if (!row || row.expires_at < Date.now()) throw new ApiError("bad_request", "unknown or expired confirmation; start again");
     // finish() refuses another account, and an ID token that doesn't say the person confirmed it.
-    const dbaAccount = await finishDbaOidc(c.env, callback, JSON.parse(row.saved) as OidcState);
+    const { dbaAccount } = await finishDbaOidc(c.env, callback, JSON.parse(row.saved) as OidcState);
     const link = await dbaLinkQueries.dbaAccountByAccountId(c.env.DB).bind(id).first<{ dba_account: string }>();
     if (link?.dba_account !== dbaAccount) throw new ApiError("forbidden", "that devicebasedauth.org account doesn't open this account");
     return c.json({ purpose: row.purpose, ...(await confirmed(c.env, id, row.purpose)) }, 200, noStore);

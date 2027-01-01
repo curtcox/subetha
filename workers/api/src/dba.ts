@@ -423,7 +423,8 @@ export async function readDbaOidcCallback(req: Context<Vars>["req"]): Promise<Oi
   return { state: body.state, params };
 }
 
-export async function finishDbaOidc(env: Env, callback: OidcCallback, saved: Omit<OidcState, "state">): Promise<string> {
+/** Who signed in, and the session id DBA names in sessions.revoked when the device behind it is revoked. */
+export async function finishDbaOidc(env: Env, callback: OidcCallback, saved: Omit<OidcState, "state">): Promise<{ dbaAccount: string; sid: string | null }> {
   let claims;
   try {
     claims = await oidcClient(env).finish(callback.params, { ...saved, state: callback.state });
@@ -432,7 +433,10 @@ export async function finishDbaOidc(env: Env, callback: OidcCallback, saved: Omi
     if (code === "issuer_unavailable") throw new ApiError("provider_unavailable", "devicebasedauth.org is unavailable; try again");
     throw new ApiError("unauthorized", `devicebasedauth.org sign-in failed: ${(e as Error).message}`, { dba_code: code ?? null });
   }
-  return typeof claims.acct === "string" ? claims.acct : claims.sub;
+  return {
+    dbaAccount: typeof claims.acct === "string" ? claims.acct : claims.sub,
+    sid: typeof claims.sid === "string" ? claims.sid : null,
+  };
 }
 
 /** The JWT type of devicebasedauth.org's link checks (GET /v1/dba/link-status). */

@@ -53,7 +53,7 @@ const CONFIRMED_FOR_S = 11 * 60;
  * (authorization code + PKCE S256; no client secret).
  *   const oidc = createOidcClient({ clientId: 'hashbin.org', redirectUri: 'https://hashbin.org/auth/dba/callback' });
  *   const { url, state } = await oidc.begin();   // store state server-side (or signed cookie), redirect to url
- *   const claims = await oidc.finish(callbackUrlSearchParams, state);  // { sub, acct, dev?, cid?, … }
+ *   const claims = await oidc.finish(callbackUrlSearchParams, state);  // { sub, acct, sid?, dev?, cid?, … }
  */
 export function createOidcClient({ clientId, redirectUri, issuer = 'https://devicebasedauth.org', fetch: fetcher = (...a) => globalThis.fetch(...a), now = () => Math.floor(Date.now() / 1000) }) {
   let discovery = null; let jwks = null;

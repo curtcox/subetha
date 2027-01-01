@@ -182,7 +182,7 @@ export function registerDbaLinkTerminalRoutes(app: Hono<Vars>, principal: Princi
       if (typeof body.code === "string") params.set("code", body.code);
       if (typeof body.error === "string") params.set("error", body.error);
     }
-    const dbaAccount = await finishDbaOidc(c.env, { state: body.state, params }, saved);
+    const { dbaAccount } = await finishDbaOidc(c.env, { state: body.state, params }, saved);
     const replaced = await completeDbaLink(c.env, accountId, dbaAccount, actorOf(p), polling ? "terminal" : undefined);
     return c.json({ linked: true, dba_account: dbaAccount, ...replaced });
   });

@@ -166,6 +166,8 @@ function onlineChecks({ options, issuer, audience, fetcher, where }) {
     });
     const body = await response.json();
     if (!response.ok) return { allow: false, status: response.status === 402 ? 503 : response.status, code: body.code, message: body.error, reasons: [] };
+    // An issuer that does not know extra_gates would allow without asking for them.
+    if (body.allow && question.extra_gates && body.extra_gates?.length !== question.extra_gates.length) return { allow: false, status: 503, code: 'extra_gates_ignored', message: 'The issuer did not say that it applied extra_gates', reasons: [] };
     return { ...body, status: body.allow ? 200 : 403 };
   }
 
@@ -173,7 +175,8 @@ function onlineChecks({ options, issuer, audience, fetcher, where }) {
    * Ask devicebasedauth.org (metered; billed to your audience account). Needed for grants with
    * usage limits, step-up or require.online, and for instant revocation. `check.body_sha256`
    * (base64url SHA-256 of the body) binds a gate request to this exact request; webhook gates are
-   * told it.
+   * told it. `check.extra_gates` asks for more proof of this one request (spec/credential.md §8):
+   * write it in your code, never take it from what the device sent.
    */
   async function verifyOnline(request, check) {
     if (!options.online?.apiKey) throw new Error('verifyOnline needs options.online.apiKey');
@@ -183,7 +186,7 @@ function onlineChecks({ options, issuer, audience, fetcher, where }) {
     return askIssuer(check.service_circle?.mode === 'bind' ? 'service-circles/bind' : 'authorize', {
       credential: found.credential, proof: found.proof, action: check.action, resource: check.resource,
       request: { method: request.method, url: request.url, ...(check.body_sha256 ? { body_sha256: check.body_sha256 } : {}) },
-      ...(check.service_circle ? { service_circle: check.service_circle } : {}), ...(route ? { route } : {}),
+      ...(check.service_circle ? { service_circle: check.service_circle } : {}), ...(check.extra_gates ? { extra_gates: check.extra_gates } : {}), ...(route ? { route } : {}),
       context: { network: check.location?.network ?? where(request) }
     });
   }

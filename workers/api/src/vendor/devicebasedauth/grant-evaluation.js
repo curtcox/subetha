@@ -10,6 +10,7 @@ import { areaListsMatch, hoursListsMatch, unavailableAreaLists, unavailableHours
 import { checkNetClient } from './net.js';
 import { checkOrgRequirements, checkWorkspaceRequirement } from './org-requirements.js';
 import { grantCaveats } from './model-limits.js';
+import { holdToGatePolicy } from './gate-policy.js';
 import { GATE_LIMITS, STEP_UP_GATES } from './vocabulary.js';
 import { ATTESTATION_LEVELS, unknownConstraints, validateGrant } from './grant-validation.js';
 import { isObject } from './shapes.js';
@@ -130,11 +131,9 @@ function checkConfirmation({ confirmation: c, now }, policy, reasons) {
  * Do the grant's gates meet an audience policy that requires them? Only DBA knows each gate's kind,
  * so this is checked online; offline the policy makes the grant online-only (spec/evaluation.md §3.8).
  */
-function meetsGatePolicy(gates, policy, gateKinds) {
-  const kinds = isObject(gateKinds) ? gateKinds : {};
-  const kindOf = id => id === 'owner' ? 'owner' : Object.hasOwn(kinds, id) ? kinds[id] : undefined;
-  const accepted = kind => typeof kind === 'string' && (!Array.isArray(policy.kinds) || policy.kinds.includes(kind));
-  return Boolean(gates?.some(entry => entry.any.every(id => accepted(kindOf(id)))));
+function meetsGatePolicy(gates, policy, context) {
+  const own = (map, id) => isObject(map) && Object.hasOwn(map, id) ? map[id] : undefined;
+  return !!holdToGatePolicy(gates, policy, id => own(context.gates, id) ?? { kind: own(context.gate_kinds, id) }).met;
 }
 
 /** Note in `online` what only devicebasedauth.org can check for this grant. */
@@ -173,7 +172,7 @@ export function evaluateGrant(grant, context) {
   const gates = grantGates(grant);
   if (policy?.require === true) {
     online.gate_policy = true;
-    if (context.online && !meetsGatePolicy(gates, policy, context.gate_kinds)) reasons.push('gate_required');
+    if (context.online && !meetsGatePolicy(gates, policy, context)) reasons.push('gate_required');
   }
   noteOnlineNeeds(grant, gates, policy, online);
   if (!reasons.length && Object.keys(online).length && !context.online) reasons.push('online_required');
@@ -185,8 +184,9 @@ export function evaluateGrant(grant, context) {
  * context: { now (seconds), action, resource, location: { network, device }, online,
  *   attestation: the credential's device.attestation, if any,
  *   confirmation: { iat, exp, by_timeout } of a verified confirmation, if any,
- *   policy: the audience's catalog entry for the action ({ gates: { require, kinds, fail_open } }),
+ *   policy: the audience's catalog entry for the action ({ gates: { require, kinds, fail_open, all } }),
  *   gate_kinds: { gate id: kind } (online only),
+ *   gates: { gate id: { kind, approvals, people, min_wait_s, owner_votes } } (online only),
  *   memberships: [{ provider, org, group?, role?, member }] for the account's linked identities (online only) }
  */
 export function evaluateGrants(grants, context) {

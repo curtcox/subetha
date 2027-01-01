@@ -13,7 +13,7 @@ import { browserName } from "@subetha/sdk/protocol";
 import { actorOf, newTokenSecret, requireAccount } from "./auth.ts";
 import { randomBase32 } from "./crypto.ts";
 import { tokenQueries } from "./token-queries.ts";
-import { revokeToken } from "./token-revoke.ts";
+import { revokeToken, tokensRevoked } from "./token-revoke.ts";
 import { dbaLinkQueries } from "./dba-links.ts";
 import { beginDbaOidc, dropLinkCache, finishDbaOidc, linkedAccount, readDbaOidcCallback } from "./dba.ts";
 import { sha256Base64url } from "./dba-online.ts";
@@ -45,14 +45,14 @@ export function registerDbaSigninRoutes(app: Hono<Vars>, principal: PrincipalFn)
     // Single use: the state row is gone whatever happens next.
     const saved = await c.env.DB.prepare("DELETE FROM dba_signin_states WHERE state = ? RETURNING nonce, verifier, expires_at").bind(callback.state).first<{ nonce: string; verifier: string; expires_at: number }>();
     if (!saved || saved.expires_at < Date.now()) throw new ApiError("bad_request", "unknown or expired sign-in; start again");
-    const dbaAccount = await finishDbaOidc(c.env, callback, saved);
+    const signedIn = await finishDbaOidc(c.env, callback, saved), { dbaAccount } = signedIn;
     const accountId = await linkedAccount(c.env, dbaAccount);
-    if (accountId) return c.json(await openSession(c, accountId, dbaAccount, false), 200, { "cache-control": "no-store" });
+    if (accountId) return c.json(await openSession(c, accountId, signedIn, false), 200, { "cache-control": "no-store" });
     const ticket = randomBase32(32);
     const now = Date.now();
     await c.env.DB.batch([
       c.env.DB.prepare("DELETE FROM dba_signin_choices WHERE expires_at < ?").bind(now),
-      c.env.DB.prepare("INSERT INTO dba_signin_choices (ticket_hash, dba_account, expires_at) VALUES (?, ?, ?)").bind(await sha256Base64url(ticket), dbaAccount, now + CHOICE_TTL_MS),
+      c.env.DB.prepare("INSERT INTO dba_signin_choices (ticket_hash, dba_account, dba_sid, expires_at) VALUES (?, ?, ?, ?)").bind(await sha256Base64url(ticket), dbaAccount, signedIn.sid, now + CHOICE_TTL_MS),
     ]);
     return c.json({ choice_required: true, dba_account: dbaAccount, ticket, expires_at: now + CHOICE_TTL_MS }, 200, { "cache-control": "no-store" });
   });
@@ -61,10 +61,10 @@ export function registerDbaSigninRoutes(app: Hono<Vars>, principal: PrincipalFn)
     const body = (await c.req.json().catch(() => ({}))) as { ticket?: unknown };
     if (typeof body.ticket !== "string" || body.ticket.length > 100) throw new ApiError("bad_request", "ticket is required");
     // Single use, like the sign-in it finishes: a repeated press can't make a second account.
-    const choice = await c.env.DB.prepare("DELETE FROM dba_signin_choices WHERE ticket_hash = ? RETURNING dba_account, expires_at").bind(await sha256Base64url(body.ticket)).first<{ dba_account: string; expires_at: number }>();
+    const choice = await c.env.DB.prepare("DELETE FROM dba_signin_choices WHERE ticket_hash = ? RETURNING dba_account, dba_sid, expires_at").bind(await sha256Base64url(body.ticket)).first<{ dba_account: string; dba_sid: string | null; expires_at: number }>();
     if (!choice || choice.expires_at < Date.now()) throw new ApiError("bad_request", "unknown or expired sign-in; start again");
     const { accountId, created } = await accountFor(c.env, choice.dba_account);
-    return c.json(await openSession(c, accountId, choice.dba_account, created), 200, { "cache-control": "no-store" });
+    return c.json(await openSession(c, accountId, { dbaAccount: choice.dba_account, sid: choice.dba_sid }, created), 200, { "cache-control": "no-store" });
   });
 
   // Signing out. Only a session ends: an API token somebody pasted into the console is theirs to keep.
@@ -100,15 +100,29 @@ async function accountFor(env: Env, dbaAccount: string): Promise<{ accountId: st
 }
 
 /** A 30-day console session for the account, named after its browser so a lost one can be picked out. */
-async function openSession(c: C, accountId: string, dbaAccount: string, created: boolean) {
+async function openSession(c: C, accountId: string, { dbaAccount, sid }: { dbaAccount: string; sid: string | null }, created: boolean) {
   const { env } = c;
   const t = await newTokenSecret();
   const browser = browserName(c.req.header("user-agent"));
   const now = Date.now();
   await tokenQueries.insertSession(env.DB)
-    .bind(t.id, accountId, t.hash, `Console sign-in${browser ? `: ${browser}` : ""}`, JSON.stringify(["admin"]), now + SESSION_TTL_MS, now, dbaAccount).run();
+    .bind(t.id, accountId, t.hash, `Console sign-in${browser ? `: ${browser}` : ""}`, JSON.stringify(["admin"]), now + SESSION_TTL_MS, now, dbaAccount, sid).run();
   await audit(env, accountId, `dba:${dbaAccount}`, "account.signin", { via: "devicebasedauth.org", token: t.id });
   return { token: t.token, expires_at: now + SESSION_TTL_MS, account_id: accountId, dba_account: dbaAccount, created };
+}
+
+/**
+ * Ends the console sessions of devices devicebasedauth.org revoked (its spec/events.md §5b), and
+ * sign-ins of theirs still waiting for a choice. A sid names one device here, so it is enough alone.
+ */
+export async function endRevokedSignins(env: Env, sessions: readonly { sid: string }[]): Promise<void> {
+  const sids = JSON.stringify(sessions.map((s) => s.sid));
+  await env.DB.prepare("DELETE FROM dba_signin_choices WHERE dba_sid IN (SELECT value FROM json_each(?))").bind(sids).run();
+  const ended = await tokenQueries.revokeBySidsReturning(env.DB).bind(Date.now(), sids).all<{ id: string; account_id: string }>();
+  for (const t of ended.results) {
+    await tokensRevoked(env, t.account_id, [t.id], "device revoked at devicebasedauth.org");
+    await audit(env, t.account_id, "devicebasedauth.org", "account.signout", { token: t.id, reason: "device revoked" });
+  }
 }
 
 /** Queries on dba_signin_states used outside this module. */

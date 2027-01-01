@@ -39,7 +39,8 @@ audience owner with scope `events:issue`), subetha produces its own types:
 
 1. `POST /v1/dba/events` receives devicebasedauth.org's signed webhooks (`dba-event+jwt`,
    verified with DBA's JWKS for audience `subetha.us`). `credentials.revoked` takes effect at once
-   in this isolate; `events.consent` stores the newest version for the subetha account linked to
+   in this isolate; `sessions.revoked` ends the console sessions of the devices it names (by the `sid`
+   in their sign-ins); `events.consent` stores the newest version for the subetha account linked to
    that DBA account (`site_event_consent`). The DBA operator sets this URL as the
    subetha.us audience's webhook (`PATCH /api/v1/audiences/subetha.us { revocation_webhook }`).
 2. The operation that causes an event charges `site_event` (49 µ$, the lowest whole µ$ keeping

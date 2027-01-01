@@ -49,11 +49,12 @@ that off, the old account's devices and scripts go on working with them. Browser
 transforms and a few other things hold the old account's approval and have to be set up again; the
 list says which.
 
-**Lost a device?** On another one, open **Tokens** and revoke its sign-in, which is named after its
-browser ("Console sign-in: Safari on iPhone"), then **Devices** and revoke it there too if it is
-listed. What it had open closes at once, and your other devices carry on. Also revoke it at
-devicebasedauth.org, so that it can't sign in again: that alone stops the device's own requests but
-not a console it is signed in to.
+**Lost a device?** Revoke it at devicebasedauth.org: its own requests stop, it can't sign in again, and
+any console it signed in to here with that device's credential ends. On another device you can also
+open **Tokens** and revoke its sign-in, which is named after its browser ("Console sign-in: Safari on
+iPhone"), then **Devices** and revoke it there too if it is listed. Do that for a sign-in made with
+Google or GitHub, or from before this was added. What the device had open closes at once, and your
+other devices carry on.
 
 **Signing out** ends the sign-in in that browser only, console and chat together, and stops push
 notifications to it. Topic keys, drafts and unsent messages it kept for the account are set aside:
