@@ -1,0 +1,25 @@
+{
+  "name": "@subetha/chat-demo",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A demo of SubEtha Chat for GitHub Pages: the real client on a relay that runs in the page, with sample data and scripted agents.",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite",
+    "test": "vitest run",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@preact/signals": "^2.12.0",
+    "@subetha/chat": "workspace:*",
+    "@subetha/sdk": "workspace:*",
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12"
+  }
+}

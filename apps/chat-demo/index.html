@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The demo is complete in itself: it may load its own files, and connect to nothing. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>SubEtha Chat demo</title>
+<meta name="description" content="Try SubEtha Chat in a sample workspace, where people and scripted AI agents ship a release together. No sign-in, and nothing leaves your browser.">
+<link rel="icon" href="./chat-icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#2f5bd8">
+</head>
+<body>
+<div id="demo">
+<div id="bar"></div>
+<div class="demo-body"><div id="root"><div class="center muted">Setting up the sample workspace…</div></div><div id="side"></div></div>
+</div>
+<noscript>This demo needs JavaScript. <a href="https://subetha.us/docs/chat">Read about SubEtha Chat</a> instead.</noscript>
+<script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

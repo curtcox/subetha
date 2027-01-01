@@ -18,6 +18,11 @@
       "project": ["src/**/*.{ts,tsx}"],
       "vitest": false
     },
+    "apps/chat-demo": {
+      "entry": ["src/main.tsx", "test/**/*.test.ts"],
+      "project": ["src/**/*.{ts,tsx}"],
+      "vitest": false
+    },
     "apps/site": {
       "entry": ["docs-index.mjs", "public/console/console.js", "test/**/*.test.{ts,mjs}"],
       "project": ["src/**/*.ts", "docs-lib.mjs", "public/console/*.js"],
