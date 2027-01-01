@@ -364,11 +364,15 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Chat runs on its own port (another origin) in the browser tests, signing in with a pasted token: e2e/serve.mjs, apps/chat/src/relay.ts, built with VITE_RELAY_URL. Full e2e run: 130 passed, 1 skipped (the Python bot, which CI runs), and 1 failed that also fails about 1 in 12 without this change (^chat-composer-lost-typing).
     - [x] Sign in to an app by a one-time handoff from the console, with a limited session, and use it for chat (phase 2) ^chat-origin-signin needs:ts,tests who:claude after:chat-origin-approve,chat-origin-base done:2027-01-01
       Chat signs in through the console with its own limited session, at subetha.us/chat/ and on its own origin. workers/api/test/app-sessions.test.ts: one-time code, 52 admin calls refused, what ends a session; e2e/tests/app-signin.spec.ts: DBA, Clerk and pasted tokens on both origins. Organization accounts are refused for now (CHAT_ORIGIN_PLAN.md 3.2).
-    - [/] Deploy chat as its own static Worker, staging then production, beside the old address (phase 3) ^chat-origin-deploy needs:ts,tests who:claude after:chat-origin-signin
+    - [ ] Deploy chat as its own static Worker, staging then production, beside the old address (phase 3) ^chat-origin-deploy needs:ts,tests after:chat-origin-signin
+      Built and pushed in 8c1e091. The staging token may not deploy subetha-chat-staging, so neither site exists yet. Left: ^chat-origin-first-deploy, rerun Deploy, then look at both sites.
+      Waits for the owner: ^chat-origin-first-deploy.
     - [ ] Move each browser over, then point chat links, invites and redirects at chat.subetha.us (phase 4) ^chat-origin-switch needs:ts,docs,tests who:claude after:chat-origin-deploy
       Ask the owner first: they move each browser over before the switch, or encrypted history can be lost (CHAT_ORIGIN_PLAN.md §6).
     - [ ] Have Clerk tell the relay when a session ends (Clerk dashboard, webhook events) ^clerk-session-events needs:ops who:curt
       Subscribe the existing webhook (/v1/hooks/clerk) to session.ended, session.removed and session.revoked. Without it a Google or GitHub session that ends at Clerk itself leaves the chat session open until it expires (30 days at most); signing out in the console or chat already ends both.
+    - [ ] Create the two chat Workers once, and let the deploy tokens of staging and production deploy them ^chat-origin-first-deploy needs:ops who:curt
+      Commands in infra/README.md, “A Worker's first deployment”. Until then the Deploy run fails at chat-staging; the relay still deploys.
   - [x] Keep the relay's core from depending on chat ^core-boundary done:2027-01-01
     Plan: [CORE_BOUNDARY_PLAN.md](CORE_BOUNDARY_PLAN.md). Owner 2027-01-01 (in session): "The main goal is to ensure SubEtha remains a general purpose messaging platform that isn't too closely tied or tailored to supporting Slack like features." Then, offered it as the next step: "Plan the boundary. Design how the relay's core stops depending on chat; no code yet".
     - [x] Approve the plan, and how far to take it (phases 1-2, or all seven) ^chat-core-boundary needs:decide who:curt done:2027-01-01

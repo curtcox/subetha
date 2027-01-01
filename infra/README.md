@@ -160,6 +160,29 @@ by staging's database. The run that waits names them in its summary, and later p
 it to let a newer commit through, which then asks for the same migrations and its own. To go back, set the
 variable to `false`, which needs tokens that may edit D1 in `staging` and `production`.
 
+### A Worker's first deployment
+
+A token limited to named Workers can deploy only those, and a Worker must exist before a token can name it
+([Cloudflare's roles](https://developers.cloudflare.com/workers/authorization/workers/)). So whoever owns the
+account deploys a new Worker once, which also makes its domain, and then adds it to the environment's token
+with the role Editor. For chat's own sites, signed in with `wrangler login`:
+
+```bash
+pnpm install && pnpm --filter @subetha/sdk build
+```
+
+```bash
+VITE_RELAY_URL=https://staging.subetha.us pnpm --filter @subetha/chat build && pnpm --filter @subetha/api exec wrangler deploy --config "$PWD/apps/chat/wrangler.jsonc" --env staging
+```
+
+```bash
+VITE_RELAY_URL=https://subetha.us pnpm --filter @subetha/chat build && pnpm --filter @subetha/api exec wrangler deploy --config "$PWD/apps/chat/wrangler.jsonc" --env production
+```
+
+Then, in Cloudflare under Manage Account → Account API Tokens, add `subetha-chat-staging` to the token of
+`staging` and `subetha-chat-production` to that of `production`, and run **Deploy** again. It replaces what
+was deployed by hand, which names no commit.
+
 The live checks that need the owner are in one list: [guided-session.md](guided-session.md).
 
 ## Staging money
