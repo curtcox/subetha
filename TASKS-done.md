@@ -152,6 +152,11 @@ Finished tasks moved from [TASKS.md](TASKS.md) by `tasklines archive`. Their nam
   Batched small rent charges to minimum thresholds: device/endpoint rent extends past 7 days so each hold/settle cycle bills >= 100 µ$ (effectiveRentPeriodDays, capped at 365 d; 19 DO rows per settle, 0 on intervening days); SearchDO batches chat_search_mb_day to 50 µ$ (SEARCH_RENT_BATCH_MICROS); TopicDO skips idle archive_rent_at writes and batches chat_archive_mb_day to 50 µ$ direct spend (ARCHIVE_RENT_BATCH_NANOS). Verified: rent-batching (3/3), 11 rent/chat/security API suites (90/90), site (48/48), api typecheck. --force: Curt decided in session on 2026-12-16 and handed the work to Claude.
 - [x] Publish the DBA audience setup file for one-click registration ^audience-setup needs:js,docs,tests who:claude done:2026-12-18
   GET /.well-known/dba-audience.json (workers/api/src/audience-setup.ts); DBA_AUDIENCE_ACCOUNTS names the owner; docs/self-hosting.md; all suites pass
+- [x] Cross-service 256t export composition manifest once the PRINCIPLES.md §14 schema is finalized ^export-bundle who:claude needs:ts,docs,tests after:export-bundle-schema done:2027-01-01
+  Curt chose “Draft the shared format now, then adopt it in SubEtha once approved.” Keep the standalone export available and adopt the shared schema after its format and access rules are approved.
+  subetha export --bundle FOLDER seals the account export on the device and lists it in a version 1 manifest, sealed too; export add takes other services' files, export open reads them back. The standalone export is unchanged; nothing is uploaded. Fragment Kit's vectors run in sdk/js/test/export-bundle.test.ts. AGENTS.md deviation §3.1.1a removed
+- [x] Fragment Kit approves the shared export schema (its ^export-bundle-format-review) ^export-bundle-schema who:fragmentkit #external done:2026-12-31
+  Owner 2026-12-31 (asked in session): approve version 1 as drafted, sealed entries included; how decryption keys are shared is left for later. This is the Fragment Kit approval this task waited for.
 
 ## Architecture
 

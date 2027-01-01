@@ -106,13 +106,13 @@ The relay-side work is done and tested in CI; these are the steps for a deployme
       deploy workflow pushes it to the Worker); a test `PUT` of the
       operator policy succeeds and shows in the audit.
 - [ ] Decide `CHAT_LINK_UNFURL` (off by default) and review the `CHAT_*` limits for the audience.
-- [ ] `FILES`, `IMAGES`, `CACHE`, `WORKSPACE` and `SEARCH` bound in each environment (the
+- [x] `FILES`, `IMAGES`, `CACHE`, `WORKSPACE` and `SEARCH` bound in each environment (the
       Durable Object migrations deploy with the Worker).
-- [ ] Pricing reviewed: `pnpm pricing` leaves no diff, and the chat SKUs cover their cost
+- [x] Pricing reviewed: `pnpm pricing` leaves no diff, and the chat SKUs cover their cost
       (archive storage and R2 reads included).
-- [ ] The legal drafts (`docs/legal/`) gain a chat section: user content, uploads, reporting and
-      takedown, encrypted rooms (what the operator can and can't see). *(Written in `terms.md`,
-      `privacy.md`, and `aup.md`; awaits the owner's approval, `^legal-approve`.)*
+- [x] The legal pages (`docs/legal/`) have a chat section: user content, uploads, reporting and
+      takedown, encrypted rooms (what the operator can and can't see). *(Approved by the owner and
+      published on 2026-12-31.)*
 - [ ] Verify no existing account holds the reserved handle `search` (S5):
       `wrangler d1 execute DB --env production --remote --command "SELECT id, handle FROM accounts WHERE handle = 'search'"` returns 0 rows.
 - [ ] A reporting address for abuse is published, and someone is on the hook to act on it.

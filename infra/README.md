@@ -119,6 +119,8 @@ missing credentials fail the run.
 Migrations run before the new code is deployed, so they must be backward compatible with the
 running version (add columns and tables; don't rename or drop in the same release).
 
+The live checks that need the owner are in one list: [guided-session.md](guided-session.md).
+
 ## Staging money
 
 Staging spends test money from tally's preview (`tally-preview.devicebasedauth.org`: its own book,

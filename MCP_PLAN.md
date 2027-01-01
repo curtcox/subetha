@@ -33,7 +33,9 @@ Tracked as parts of `^mcp` in [TASKS.md](TASKS.md); the items below are the deta
 2. **Live check that clients stay connected.** Connect Claude (web and Desktop) and Claude Code
    to `https://subetha.us/mcp` (not the bare domain: a refresh whose `resource` isn't the `/mcp`
    URL fails). Use it from two surfaces for over two hours, and confirm DBA logs refreshes with
-   no revocations. Then add a nightly check that runs a double refresh against staging DBA.
+   no revocations. The nightly double refresh that was to follow can't work as built (`^mcp-nightly-enable`):
+   DBA issues connector tokens for `subetha.us` only, not for staging, and a stored refresh token is
+   spent by its first run. DBA's own tests cover racing refreshes.
 3. **`insufficient_scope` step-up.** Implemented behind `MCP_STEP_UP_ENABLED=true` (off by default):
    when enabled, a DBA connector token missing a connector grant action gets HTTP `403` with
    `WWW-Authenticate: Bearer resource_metadata=…, error="insufficient_scope", scope=…`, so clients
@@ -47,7 +49,7 @@ Tracked as parts of `^mcp` in [TASKS.md](TASKS.md); the items below are the deta
      `http-header-validation` and `json-schema-2020-12`, against `@subetha/sdk/mcp` in
      `.github/workflows/ci.yml`. The sampling and roots input requests some of them need are
      built by the fixture itself: SubEtha only ever asks a client to elicit.)*
-   - Output schemas in DBA's copy of the tool catalog.
+   - *(Done: output schemas in DBA's copy of the tool catalog, which its gateway serves.)*
    - *(Done: OpenTelemetry `traceparent`/`tracestate` from `_meta` into message traces; `chat_join` opt-ins as an elicitation form; capping a confirmed publish at the confirmed price; `notifications/progress` on streamed SSE responses.)*
 
 ## Deliberately not planned
