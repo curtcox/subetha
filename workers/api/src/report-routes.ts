@@ -2,9 +2,10 @@
 // them; the topic's owner and the readers they allow list, open and mark them.
 import { isSealedReport, isTopic, MAX_REPORT_REQUEST_BYTES, REPORT_DEVICE_RE, REPORT_ID_RE } from "@subetha/sdk/protocol";
 import { audit } from "./accounts.ts";
-import { actorOf, callerOf, requireAccount, requireTopics, scopeAllows } from "./auth.ts";
+import { actorOf, requireAccount, requireTopics, scopeAllows } from "./auth.ts";
 import { checkRelayCircuit } from "./cron.ts";
 import { requireDbaGrant } from "./dba.ts";
+import { callerFor } from "./relay-profile.ts";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError, unwrap } from "./errors.ts";
 import { principal, type App, type C } from "./http.ts";
@@ -63,7 +64,7 @@ export function registerReportRoutes(app: App) {
     const circuit = await checkRelayCircuit(c.env);
     if (circuit) throw new ApiError("provider_unavailable", `relay circuit breaker is active: ${circuit}`);
     const sent = unwrap(await topicStub(c.env, topic).sendReport({
-      id, device, kid, sealed, address: addressBlock(c.req.header("cf-connecting-ip")), caller: callerOf(p), pay: pay === true && mayPublish(p, topic),
+      id, device, kid, sealed, address: addressBlock(c.req.header("cf-connecting-ip")), caller: await callerFor(c.env, p, topic), pay: pay === true && mayPublish(p, topic),
     }));
     return c.json(sent, 201);
   });
@@ -77,20 +78,20 @@ export function registerReportRoutes(app: App) {
       if (!/^[1-9]\d{0,14}$/.test(v)) throw new ApiError("bad_request", `?${name}= must be a positive number`);
       return Number(v);
     };
-    return c.json(unwrap(await topicStub(c.env, topic).listReports(callerOf(p), number("before"), Math.min(number("limit") ?? MAX_PAGE, MAX_PAGE))));
+    return c.json(unwrap(await topicStub(c.env, topic).listReports(await callerFor(c.env, p, topic), number("before"), Math.min(number("limit") ?? MAX_PAGE, MAX_PAGE))));
   });
 
   app.get("/v1/reports/:id", async (c) => {
     const p = await principal(c);
     const topic = await readable(c, p);
-    return c.json(unwrap(await topicStub(c.env, topic).getReport(callerOf(p), reportId(c))));
+    return c.json(unwrap(await topicStub(c.env, topic).getReport(await callerFor(c.env, p, topic), reportId(c))));
   });
 
   app.post("/v1/reports/:id/handled", async (c) => {
     const p = await principal(c);
     const topic = await readable(c, p);
     const body = (await c.req.json().catch(() => ({}))) as { handled?: unknown };
-    return c.json(unwrap(await topicStub(c.env, topic).markReport(callerOf(p), reportId(c), body.handled !== false)));
+    return c.json(unwrap(await topicStub(c.env, topic).markReport(await callerFor(c.env, p, topic), reportId(c), body.handled !== false)));
   });
 
   app.delete("/v1/reports/:id", async (c) => {
@@ -98,7 +99,7 @@ export function registerReportRoutes(app: App) {
     const owner = requireTopics(p);
     const topic = await readable(c, p);
     const id = reportId(c);
-    const done = unwrap(await topicStub(c.env, topic).deleteReport(callerOf(p), id));
+    const done = unwrap(await topicStub(c.env, topic).deleteReport(await callerFor(c.env, p, topic), id));
     await audit(c.env, owner, actorOf(p), "report.delete", { topic, id });
     return c.json(done);
   });

@@ -93,6 +93,8 @@ export interface CommandResponse {
 /** `from` on what the relay itself publishes to a member's inbox (`chat` is a reserved handle). */
 /** Publishing to a room that isn't there (PublishInput.mustExist). */
 export const NO_ROOM = "no such channel or DM in this workspace";
+/** Why a topic's owner can't change it with the topic routes: its workspace sets its policy. */
+export const ELSEWHERE = "this topic belongs to a chat workspace; manage it with /v1/chat";
 
 /** What chat's own code says about a message it publishes (PublishInput.relay). Never from a request. */
 export type ChatRelay =

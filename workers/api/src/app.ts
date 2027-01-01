@@ -2,16 +2,6 @@
 // file holds the middleware, the error handler, the status routes and the order routes are
 // registered in; the routes themselves are in *-routes.ts and the other register* modules.
 import { refuseSensitiveToAgents, runForAgent } from "./agent-traffic";
-import { registerChatRoutes } from "./chat/routes.ts";
-import { registerJoinRoutes } from "./chat/join.ts";
-import { registerChatLinkRoutes } from "./chat/links.ts";
-import { registerChatBridgeRoutes } from "./chat/bridges.ts";
-import { registerCommandGrantRoutes } from "./chat/command-grants.ts";
-import { registerCommandRoutes } from "./chat/commands.ts";
-import { registerIntegrationRoutes } from "./chat/integrations.ts";
-import { registerCrossSearchRoute, registerHistoryRoutes } from "./chat/history.ts";
-import { registerPersonalFeedRoutes } from "./chat/personal-feeds.ts";
-import { registerE2eeRoutes } from "./chat/e2ee.ts";
 import { Hono } from "hono";
 import { COVERED_REQUEST_HEADERS } from "@subetha/sdk/protocol";
 import { PRICES } from "./price-table.ts";
@@ -48,6 +38,7 @@ import { registerClerkLinkRoutes } from "./clerk-link.ts";
 import { registerExportRoutes } from "./export.ts";
 import { CIRCUIT_KEY, RELAY_CIRCUIT_KEY } from "./cron.ts";
 import { principal, type Vars } from "./http.ts";
+import { relayProfiles } from "./profiles.ts";
 import { isAssetRequest } from "./site-paths.ts";
 import { registerAccountRoutes } from "./account-routes.ts";
 import { registerBillingRoutes } from "./billing-routes.ts";
@@ -56,7 +47,7 @@ import { registerTopicRoutes } from "./topic-routes.ts";
 import { ownReports } from "./report-policy.ts";
 import { registerReportRoutes } from "./report-routes.ts";
 import { registerReportSettingsRoutes } from "./report-settings-routes.ts";
-import { doPublish, registerPublishRoutes } from "./publish-routes.ts";
+import { registerPublishRoutes } from "./publish-routes.ts";
 
 export const app = new Hono<Vars>();
 
@@ -253,20 +244,7 @@ registerReportRoutes(app);
 
 registerControlRoutes(app, principal);
 registerNameRoutes(app, principal);
-// Before the chat routes: /v1/chat/links would otherwise read as a workspace named "links".
-registerChatLinkRoutes(app, principal);
-// Likewise /v1/chat/bridges and /v1/chat/bridge-requests.
-registerChatBridgeRoutes(app, principal);
-registerCrossSearchRoute(app, principal);
-// And /v1/chat/me.
-registerPersonalFeedRoutes(app, principal);
-registerChatRoutes(app, principal, (c, parsed) => doPublish(c, parsed));
-registerJoinRoutes(app, principal);
-registerCommandRoutes(app, principal);
-registerCommandGrantRoutes(app, principal);
-registerIntegrationRoutes(app, principal);
-registerHistoryRoutes(app, principal);
-registerE2eeRoutes(app, principal);
+for (const profile of relayProfiles()) profile.routes?.(app);
 registerIngestRoutes(app, principal);
 registerPaymentRoutes(app, principal);
 registerKeyRoutes(app, principal);

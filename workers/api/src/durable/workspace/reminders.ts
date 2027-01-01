@@ -5,7 +5,7 @@ import { CHAT_MARKDOWN, type ChatReminder, type ChatScheduled, type ChatLaterIte
 import { ULID_RE, ulid, type Envelope } from "@subetha/sdk/protocol";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
 import { topicStub } from "../topic.ts";
-import { memberAccount } from "../../auth.ts";
+import { accountOfKey } from "../../caller-key.ts";
 import type { Caller } from "../../types.ts";
 import { MAX_REMINDERS, MAX_SAVED_LATER, MAX_SCHEDULED, REASON_PRIORITY, laterView, reminderView, scheduledTime, scheduledView, messageUrl, nextDue, notificationTitle, remindersIcs } from "../workspace-attention.ts";
 import type { WorkspaceDO } from "../workspace.ts";
@@ -268,7 +268,7 @@ export async function alarm(wdo: WorkspaceDO) {
         if (!ch || ch.archived) throw new Error("channel is archived");
         await policy.need(wdo, "reminders_to_channel", m.account, room);
         const topic = wdo.topicOf(room);
-        const caller: Caller = { accountId: memberAccount(m.account), member: m.account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
+        const caller: Caller = { accountId: accountOfKey(m.account), member: m.account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
         const envelope: Envelope = {
           topic,
           message: `Reminder: ${r.text as string}`,
@@ -317,7 +317,7 @@ export async function alarm(wdo: WorkspaceDO) {
     // A retried alarm publishes again with the same idempotency key, so nothing posts twice.
     if (!m) { wdo.sql.exec("UPDATE scheduled SET state = 'failed', error = 'no longer a member' WHERE id = ?", id); continue; }
     const envelope = JSON.parse(s.body as string) as Envelope;
-    const caller: Caller = { accountId: memberAccount(m.account), member: m.account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
+    const caller: Caller = { accountId: accountOfKey(m.account), member: m.account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
     let error: string | null = null;
     try {
       const r = await topicStub(wdo.env, envelope.topic).publish({ envelope, caller, autoCreateOwner: null, mustExist: NO_ROOM, relay: { as: "scheduled" } satisfies ChatRelay, idempotencyKey: `sched:${id}`, bodyHash: id, dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null } });

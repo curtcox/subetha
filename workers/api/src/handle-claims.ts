@@ -2,8 +2,9 @@ import { actionPriceMicros } from "@subetha/pricing";
 import { ulid } from "@subetha/sdk/protocol";
 import { accountQueries, accountTier, audit, invalidateAccount, MAX_OTHER_HANDLES, validateHandle } from "./accounts.ts";
 import { actorOf, callerOf, requireAccount, requireAdmin } from "./auth.ts";
-import { requireWorkspaceGrant, WORKSPACE_SETUP } from "./chat/setup-authorization.ts";
-import { dbaDevicePrincipal } from "./notify.ts";
+import { relayProfiles } from "./profiles.ts";
+import { DBA_NAMESPACE } from "./dba.ts";
+import { dbaDevicePrincipal, type DbaDevicePrincipal } from "./notify.ts";
 import { accountStub } from "./durable/account.ts";
 import { ApiError } from "./errors.ts";
 import { principal, type App } from "./http.ts";
@@ -108,12 +109,20 @@ export async function claimHandle(env: Env, p: Principal, id: string, handle: st
   return { handle, charged_usd_micros: row.price_micros };
 }
 
+/** A device asks about a handle only where its credential lets it set something up there. */
+function requireHandleGrant(device: DbaDevicePrincipal, handle: string): void {
+  const grants = relayProfiles().flatMap((p) => p.handleGrant ?? []);
+  if (grants.some((g) => device.dba.canRequestOnline(g, `@${handle}`))) return;
+  const scopes = grants.map((g) => `${DBA_NAMESPACE}:${g}`);
+  throw new ApiError("forbidden", `this credential has no grant for ${scopes.join(" or ") || "handles"} on @${handle}`, scopes[0] ? { required_scope: scopes[0] } : undefined);
+}
+
 export function registerHandleClaimRoutes(app: App) {
   app.get("/v1/account/handles/:handle", async (c) => {
     const p = await principal(c), device = dbaDevicePrincipal(p);
     const id = device ? requireAccount(p) : requireAdmin(p);
     const handle = additionalHandle(c.req.param("handle"));
-    if (device) requireWorkspaceGrant(device, WORKSPACE_SETUP, handle, true);
+    if (device) requireHandleGrant(device, handle);
     await meterApiRequest(c.env, id, p, "api");
     return c.json(await quoteHandle(c.env, id, handle));
   });

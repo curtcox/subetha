@@ -1,8 +1,6 @@
 // Request authentication: device signatures, devicebasedauth.org credentials (dba.ts) and MCP
 // connector tokens (connector.ts), API tokens, Clerk session JWTs, anonymous (PLAN §9).
 import { signinQueries } from "./account-signins.ts";
-import { chatMemberQueries } from "./chat-directory-queries.ts";
-import {  } from "./accounts.ts";
 import { isTopic, isTopicPattern, TOPIC_WILDCARD_RE, topicPatternMatches, TRANSPORTS, type Transport } from "@subetha/sdk/protocol";
 import "./clerk.ts";
 import { getSignInProvider } from "./signin-provider.ts";
@@ -81,21 +79,11 @@ export async function invalidateToken(env: Env, id: string) {
   await env.CACHE.delete(`tok:${id}`);
 }
 
-async function attachDeviceBots(p: Principal, env: Env): Promise<Principal> {
-  if (p.kind !== "device" || isConnector(p)) return p;
-  const botKey = `${p.accountId}:dev:${p.deviceId}`;
-  const { results } = await chatMemberQueries.workspacesForAccount(env.DB).bind(botKey).all<{ workspace: string }>();
-  if (!results.length) return p;
-  const botWorkspaces: Record<string, string> = {};
-  for (const r of results) botWorkspaces[r.workspace] = botKey;
-  return { ...p, botWorkspaces };
-}
-
 export async function authenticate(req: Request, env: Env): Promise<Principal> {
   const device = await authenticateDevice(req, env);
-  if (device) return attachDeviceBots(device, env);
+  if (device) return device;
   const dba = await authenticateDba(req, env);
-  if (dba) return attachDeviceBots(dba, env);
+  if (dba) return dba;
   // An MCP client connected through devicebasedauth.org (connector.ts): on /mcp only.
   const connector = await authenticateConnector(req, env);
   if (connector) return connector;
@@ -204,28 +192,13 @@ export function isConnector(p: Principal): p is Extract<Principal, { kind: "devi
 }
 
 /**
- * The chat member a principal acts as. Normally its account; an AI client connected through
- * devicebasedauth.org is a member of its own, `<account>:<credential>`, so a workspace can tell
- * it from the person who connected it. Charges still go to the account (memberAccount).
- *
- * With `workspace`: where the client's connection is linked to an existing member (chat/links.ts),
- * that member's account. Charges still go to the principal's account (keys.ts meterApiRequest).
+ * Who a principal is, where that matters apart from who pays: its account, or for an AI client
+ * connected through devicebasedauth.org `<account>:<credential>` (caller-key.ts), so that what it
+ * does can be told from what the person who connected it does.
  */
-export function chatMember(p: Principal, accountId: string, workspace?: string): string {
-  if (p.kind === "device" && !isConnector(p) && workspace && p.botWorkspaces?.[workspace]) {
-    return p.botWorkspaces[workspace]!;
-  }
-  if (!isConnector(p)) return accountId;
-  const linked = workspace ? p.dba.chatLinks?.[workspace] : undefined;
-  return linked ?? `${accountId}:${p.dba.credentialId}`;
+export function callerKey(p: Principal, accountId: string): string {
+  return isConnector(p) ? `${accountId}:${p.dba.credentialId}` : accountId;
 }
-
-/** The existing member this connector is linked to in `workspace` (chat/links.ts), if any. */
-export function linkedMember(p: Principal, workspace: string): string | null {
-  return isConnector(p) ? p.dba.chatLinks?.[workspace] ?? null : null;
-}
-
-export { memberAccount } from "./member.ts";
 
 export function callerOf(p: Principal): Caller {
   const dbaBudget = p.kind === "device" ? p.dba ?? p.dbaSpend : undefined;
@@ -238,11 +211,8 @@ export function callerOf(p: Principal): Caller {
     case "device": return { accountId: p.accountId,
       tokenId: dbaBudget ? `dba:${dbaBudget.credentialId}:${new Date().toISOString().slice(0, 7)}` : null,
       deviceId: p.deviceId, caps: { daily: p.dba?.dailySpendMicros ?? null, total: dbaBudget?.monthlySpendMicros ?? null }, transports: p.transports, denyTransports: p.denyTransports,
-      ...(isConnector(p)
-        ? { member: chatMember(p, p.accountId), ...(p.dba.chatLinks && Object.keys(p.dba.chatLinks).length ? { chatLinks: p.dba.chatLinks } : {}) }
-        : p.botWorkspaces && Object.keys(p.botWorkspaces).length
-          ? { chatLinks: p.botWorkspaces }
-          : {}) };
+      ...(isConnector(p) ? { member: callerKey(p, p.accountId) } : {}),
+      ...(p.actsAs && Object.keys(p.actsAs).length ? { actsAs: p.actsAs } : {}) };
   }
 }
 

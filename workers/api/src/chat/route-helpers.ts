@@ -3,14 +3,14 @@
 import { chatMemberQueries, chatWorkspaceQueries } from "../chat-directory-queries.ts";
 import { WORKSPACE_RE } from "@subetha/sdk/chat";
 import { ULID_RE, type Envelope } from "@subetha/sdk/protocol";
-import { chatMember, isConnector, requireAccount, scopeAllows } from "../auth.ts";
+import { isConnector, requireAccount, scopeAllows } from "../auth.ts";
+import { chatMember } from "./identity.ts";
 import { workspaceStub } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
 import type { ParsedPublish } from "../ntfy.ts";
 import type { Env, Principal } from "../types.ts";
 
-export { NO_ROOM } from "./types.ts";
 import type { C, PrincipalFn } from "../http.ts";
 
 export type PublishFn = (c: C, parsed: ParsedPublish) => Promise<Response>;
@@ -36,7 +36,7 @@ export const body = async (c: C): Promise<Record<string, unknown>> => {
 /**
  * Reading the directory: any of the account's credentials that may touch this workspace (an
  * admin/topics token, or a publish/subscribe scope covering one of its topics). Returns the chat
- * member the caller acts as (auth.ts chatMember): its account, an AI client's own member key, or
+ * member the caller acts as (identity.ts chatMember): its account, an AI client's own member key, or
  * the existing member its connection is linked to in this workspace (chat/links.ts).
  * Metering and audit take either (member.ts).
  */
@@ -85,11 +85,7 @@ export async function workspacesOf(env: Env, member: string): Promise<MemberWork
  */
 export async function memberWorkspaces(env: Env, p: Principal): Promise<MemberWorkspace[]> {
   const workspaces = await workspacesOf(env, chatMember(p, requireAccount(p)));
-  const links = isConnector(p)
-    ? Object.entries(p.dba.chatLinks ?? {})
-    : p.kind === "device" && p.botWorkspaces
-      ? Object.entries(p.botWorkspaces)
-      : [];
+  const links = p.kind === "device" ? Object.entries(p.actsAs ?? {}) : [];
   const seen = new Set(workspaces.map((w) => w.workspace));
   for (const [w, member] of links) {
     const r = await chatMemberQueries.membership(env.DB).bind(w, member).first<MemberWorkspace>();

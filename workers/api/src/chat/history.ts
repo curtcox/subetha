@@ -10,7 +10,8 @@ import {
   type ChatSearchQuery, type ChatSearchResult, type ChatSearchAllPage, type ChatSearchPage, type ChatSearchSkipReason,
 } from "@subetha/sdk/chat";
 import type { Envelope } from "@subetha/sdk/protocol";
-import { callerOf, chatMember, requireAccount, scopeAllows } from "../auth.ts";
+import { callerOf, requireAccount, scopeAllows } from "../auth.ts";
+import { chatMember } from "./identity.ts";
 import { requireDbaGrant } from "../dba.ts";
 import { MAX_RELEVANT_OFFSET, MAX_SEARCH_LIMIT, searchStub, roomStub, topicStub, workspaceStub, messageUrl } from "./durable.ts";
 import type { SearchHit } from "./durable.ts";

@@ -40,6 +40,12 @@ export interface Stored {
  * topic, so only `begin` may wait; `stored` starts what needs to with `waitUntil`.
  */
 export interface TopicManager {
+  /** What such a topic is, for a refusal: "a chat topic". */
+  what: string;
+  /** Why its owner can't change it with the topic routes. */
+  elsewhere: string;
+  /** The only account that may subscribe endpoints to it, when that isn't the owner, and what others are told. */
+  routedBy?(policy: TopicPolicy): { account: string; refusal: string } | null;
   /** Before anything is checked. */
   begin(tdo: TopicDO): Promise<unknown>;
   /** Refuses callers who may not publish, before looking for duplicates. */
@@ -72,9 +78,11 @@ export interface TopicProfile {
   destroy?(tdo: TopicDO): Promise<void>;
 }
 
-const refuse = (): never => { throw rpcError("forbidden", "this relay doesn't have what manages this topic"); };
+const UNMANAGED = "this relay doesn't have what manages this topic";
+const refuse = (): never => { throw rpcError("forbidden", UNMANAGED); };
 /** Manages a topic whose profile this relay doesn't have: nobody publishes to it or reads it. */
 const CLOSED: TopicManager = {
+  what: "a topic this relay can't manage", elsewhere: UNMANAGED, routedBy: () => ({ account: "", refusal: UNMANAGED }),
   begin: async () => refuse(), authorize: refuse, accept: refuse, terms: refuse, store: refuse, stored: refuse,
   canRead: () => false, identity: () => null,
 };

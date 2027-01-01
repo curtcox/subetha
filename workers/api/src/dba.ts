@@ -69,12 +69,6 @@ export interface DbaGrant {
   clientName?: string;
   /** The connected client's OAuth client_id (MCP connector tokens). */
   clientId?: string;
-  /**
-   * Workspaces where this connector is linked to an existing member (chat/links.ts): workspace
-   * handle → that member's account. Loaded when the token is verified, so revoking takes effect
-   * on the next request.
-   */
-  chatLinks?: Record<string, string>;
   /** The connection's resolved grants (MCP connector tokens): what a chat bridge it pairs is held to (chat/bridges.ts). */
   grants?: unknown;
   /** Set when this principal is a chat bridge acting for a linked connection (chat/bridges.ts), not the connection itself. */

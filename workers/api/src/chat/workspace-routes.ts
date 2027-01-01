@@ -2,7 +2,8 @@
 import type { Hono } from "hono";
 import { audit, getAccount, heldHandles } from "../accounts.ts";
 import { refuseMoving } from "../account-move-queries.ts";
-import { actorOf, chatMember, isConnector, requireAccount, requireAdmin, requireTopics } from "../auth.ts";
+import { actorOf, isConnector, requireAccount, requireAdmin, requireTopics } from "../auth.ts";
+import { chatMember } from "./identity.ts";
 import { workspaceStub } from "./durable.ts";
 import { agentVia } from "../agent-traffic.ts";
 import { dbaDevicePrincipal } from "../notify.ts";
@@ -27,7 +28,7 @@ export function registerWorkspaceRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
     const workspaces = await memberWorkspaces(c.env, p);
     if (me === id) return c.json({ workspaces });
     // An AI client (its own member): also the workspaces its person is in that it can join as itself.
-    const links = isConnector(p) ? Object.keys(p.dba.chatLinks ?? {}) : [];
+    const links = isConnector(p) ? Object.keys(p.actsAs ?? {}) : [];
     const joined = new Set([...workspaces.map((w) => w.workspace), ...links]);
     const joinable = (await workspacesOf(c.env, id)).filter((r) => !joined.has(r.workspace) && r.role !== "guest" && r.role !== "bot").map((r) => ({ workspace: r.workspace, brought_by: r.handle }));
     return c.json({ workspaces, joinable, ...(joinable.length ? { note: "You post as yourself, an AI client, not as the person who connected you. Join a workspace in `joinable` with chat_join (POST /v1/chat/{workspace}/join with a handle of your own). If you already are a member there (say, one that joined in a browser), link to that member with chat_link instead of joining twice." } : {}) });

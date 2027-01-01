@@ -13,9 +13,10 @@ import { actionPriceMicros } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
 import { isTopic, type Envelope } from "@subetha/sdk/protocol";
 import { accountTier } from "./accounts.ts";
-import { callerOf, scopeAllows } from "./auth.ts";
+import { scopeAllows } from "./auth.ts";
 import { requireDbaGrant } from "./dba.ts";
 import { accountStub } from "./durable/account.ts";
+import { callerFor } from "./relay-profile.ts";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError, unwrap } from "./errors.ts";
 import { mcpInternalSecret } from "./mcp-inprocess.ts";
@@ -98,7 +99,7 @@ export function registerAskRoute(app: Hono<Vars>, principal: PrincipalFn) {
     const row = await transformQueries.byTopic(c.env.DB).bind(topic).first<TransformRow>();
     const config = row ? JSON.parse(row.config) as TransformConfig : null;
     if (!row || !config?.ask) throw new ApiError("not_found", "this topic does not answer questions (its owner turns it on with ask in PUT /v1/transforms)");
-    const caller = callerOf(p);
+    const caller = await callerFor(c.env, p, topic);
     if (config.ask === "owner" && caller.accountId !== row.account_id) throw new ApiError("forbidden", "only the topic's owner may ask this topic");
     if (row.state !== "active") throw new ApiError("provider_unavailable", `the topic's model credential is ${row.state}; its owner sets it up again`, { ask: { ok: false, reason: `credential_${row.state}` } });
 

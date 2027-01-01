@@ -14,7 +14,6 @@
 // client per account, so the credential id is the per-client key for both caps.
 import { accountQueries } from "./accounts.ts";
 import { DBA_ACTIONS, DBA_AUDIENCE, DBA_NAMESPACE, dbaFetch, dbaGrant, dbaIssuer, grantChecker, linkedAccount, notLinkedError, verificationError } from "./dba.ts";
-import { activeChatLinks } from "./chat/link-store.ts";
 import { ApiError } from "./errors.ts";
 import { markUnlinked } from "./mcp-unlinked.ts";
 import { DEFAULT_OAUTH_DAILY_CAP_MICROS } from "./oauth.ts";
@@ -107,13 +106,12 @@ export async function authenticateConnector(req: Request, env: Env): Promise<Pri
     return { kind: "anonymous" };
   }
   const clientId = typeof r.payload.client_id === "string" ? r.payload.client_id : undefined;
-  const chatLinks = await activeChatLinks(env, accountId, r.dbaAccount, r.credentialId, clientId);
   const checked = await grantChecker(env, auth, r, accountId);
   return {
     kind: "device", accountId, deviceId: `connector:${r.credentialId}`, transports: null, denyTransports: null,
     dba: {
       ...dbaGrant(r, checked), grants: checked.grants, service: "connector", dailySpendMicros: daily, ...clientName(r.payload.device?.name),
-      ...(clientId ? { clientId } : {}), ...(chatLinks ? { chatLinks } : {}),
+      ...(clientId ? { clientId } : {}),
     },
   };
 }

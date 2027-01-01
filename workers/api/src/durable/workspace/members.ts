@@ -7,7 +7,7 @@ import { ulid } from "@subetha/sdk/protocol";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
 import { randomBase32, sha256Hex } from "../../crypto.ts";
 import { accountStub } from "../account.ts";
-import { memberAccount } from "../../auth.ts";
+import { accountOfKey } from "../../caller-key.ts";
 import { inviteState, inviteUrl, parseCredit, type InvitePayer, type InvitePreview } from "../workspace-invites.ts";
 import { WS_SCOPE, recordConsent, requireAccepted } from "../workspace-policy.ts";
 import { chatLimits } from "../../chat/limits.ts";
@@ -52,7 +52,7 @@ export async function createInvite(wdo: WorkspaceDO, actor: string, o: { role?: 
     const row: InviteRow = { id: `invite_${ulid()}`, hash: await sha256Hex(code), role, kind, max_uses: maxUses, uses: 0, expires: Math.floor(Date.now() / 1000) + ttl, created_by: actor, created_at: Date.now(), revoked: 0, fund_micros: credit, settled: credit > 0 ? 0 : 1 };
     if (credit > 0) {
       const total = credit * maxUses!;
-      const r = await accountStub(wdo.env, memberAccount(actor)).charge(total, ledgerRef("invfund", row.id), payer!.tokenId, payer!.caps, false, `kind=invite_credit workspace=${wdo.info().workspace}`);
+      const r = await accountStub(wdo.env, accountOfKey(actor)).charge(total, ledgerRef("invfund", row.id), payer!.tokenId, payer!.caps, false, `kind=invite_credit workspace=${wdo.info().workspace}`);
       if (!r.ok) {
         if (r.code === "insufficient_balance") throw rpcError("insufficient_balance", `this invite holds $${(total / 1e6).toFixed(2)} (${maxUses} × $${(credit / 1e6).toFixed(2)}); your balance is $${(r.available / 1e6).toFixed(2)}`, { required_usd_micros: total, shortfall_usd_micros: r.shortfall });
         if (r.cap === "account_paused") throw rpcError("forbidden", "your account is paused");
@@ -105,7 +105,7 @@ export async function settleInvite(wdo: WorkspaceDO, r: InviteRow): Promise<numb
   if (r.fund_micros <= 0 || r.settled) return 0;
   if (inviteState(r) === "open") return 0;
   const unclaimed = Math.max(0, (r.max_uses ?? 0) - r.uses) * r.fund_micros;
-  if (unclaimed > 0) await accountStub(wdo.env, memberAccount(r.created_by)).adjust(unclaimed, `invrefund:${r.id}`, `unclaimed invite credit returned (@${wdo.info().workspace})`);
+  if (unclaimed > 0) await accountStub(wdo.env, accountOfKey(r.created_by)).adjust(unclaimed, `invrefund:${r.id}`, `unclaimed invite credit returned (@${wdo.info().workspace})`);
   wdo.sql.exec("UPDATE invites SET settled = 1 WHERE id = ?", r.id);
   return unclaimed;
 }
@@ -115,7 +115,7 @@ export async function payGifts(wdo: WorkspaceDO): Promise<void> {
   const ws = wdo.info().workspace;
   for (const g of wdo.sql.exec<{ invite: string; account: string; amount: number }>("SELECT invite, account, amount FROM invite_gifts WHERE paid = 0 LIMIT 50").toArray()) {
     try {
-      await accountStub(wdo.env, memberAccount(g.account)).adjust(g.amount, `invgift:${g.invite}:${g.account}`, `invite credit from @${ws}`);
+      await accountStub(wdo.env, accountOfKey(g.account)).adjust(g.amount, `invgift:${g.invite}:${g.account}`, `invite credit from @${ws}`);
       wdo.sql.exec("UPDATE invite_gifts SET paid = 1 WHERE invite = ? AND account = ?", g.invite, g.account);
     } catch (e) {
       console.error("chat invite gift", g.invite, g.account, e); // the alarm tries again
@@ -173,7 +173,7 @@ export async function join(wdo: WorkspaceDO, account: string, o: { code: string;
     await policy.opLayer(wdo);
     const code = String(o.code ?? "");
     const inv = openInvite(wdo, code, await sha256Hex(code));
-    if (o.asAgent && memberAccount(account) === account) throw rpcError("bad_request", "not an AI client's member key");
+    if (o.asAgent && accountOfKey(account) === account) throw rpcError("bad_request", "not an AI client's member key");
     if (wdo.member(account)) throw rpcError("conflict", o.asAgent ? "this AI client is already a member of this workspace" : "already a member of this workspace");
     const { handle, name, agent } = newcomer(wdo, o, o.asAgent ? "pick a handle of your own: {\"handle\": \"…\"}" : "pick a member handle (your account has none): {\"handle\": \"…\"}");
     // Joining a workspace whose policy has opt-ins means accepting them (spec/chat.md §6).
@@ -206,11 +206,11 @@ export async function join(wdo: WorkspaceDO, account: string, o: { code: string;
 /**
  * An AI client connected through devicebasedauth.org joins as a member of its own (`agent`
  * kind, role member), brought by the person whose account connected it, so the workspace can
- * tell who is talking. `key` is `<owner>:<credential>` (auth.ts chatMember); the owner pays.
+ * tell who is talking. `key` is `<owner>:<credential>` (auth.ts callerKey); the owner pays.
  */
 export async function joinAsAgent(wdo: WorkspaceDO, owner: string, key: string, o: { handle?: unknown; name?: unknown; agent?: unknown; accept?: unknown }): Promise<RpcResult<ChatMember>> {
   return asResult(async () => {
-    if (memberAccount(key) !== owner || key === owner) throw rpcError("bad_request", "not an AI client's member key");
+    if (accountOfKey(key) !== owner || key === owner) throw rpcError("bad_request", "not an AI client's member key");
     const me = wdo.member(owner);
     if (!me) throw rpcError("not_found", "no such workspace (or the person who connected you isn't a member): ask for an invite");
     if (me.role === "guest" || me.role === "bot") throw rpcError("forbidden", "guests and bots can't bring an AI client in");
@@ -300,7 +300,7 @@ export async function addBotDevice(wdo: WorkspaceDO, actor: string, o: { handle?
       : typeof o.burst === "number" && Number.isInteger(o.burst) && o.burst >= 1 && o.burst <= 120 ? o.burst
       : (() => { throw rpcError("bad_request", "burst must be an integer 1–120"); })();
     const name = o.name === undefined || o.name === null ? null : text("name", o.name);
-    const botAccount = `${memberAccount(me.account)}:dev:${o.device_id.trim()}`;
+    const botAccount = `${accountOfKey(me.account)}:dev:${o.device_id.trim()}`;
     if (wdo.member(botAccount)) throw rpcError("conflict", "this device is already registered as a bot in this workspace");
     if (wdo.sql.exec("SELECT 1 FROM members WHERE handle = ?", o.handle).toArray().length) throw rpcError("conflict", `@${o.handle} is already taken in this workspace`);
     if (wdo.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM members").one().n >= MAX_MEMBERS) throw rpcError("conflict", `this workspace has reached ${MAX_MEMBERS} members`);
@@ -355,7 +355,7 @@ export async function removeMember(wdo: WorkspaceDO, actor: string, handle: stri
     if (m.role === "owner") throw rpcError("forbidden", "the owner can't leave; delete the workspace instead");
     await dropMember(wdo, m);
     // AI clients the member brought in as members of their own (joinAsAgent) leave with them.
-    if (m.account === memberAccount(m.account)) {
+    if (m.account === accountOfKey(m.account)) {
       for (const a of wdo.sql.exec<MemberRow>("SELECT account, handle, name, role, kind, agent, joined_at FROM members WHERE substr(account, 1, ?) = ?", m.account.length + 1, `${m.account}:`).toArray()) await dropMember(wdo, a);
     }
     return { removed: true as const };

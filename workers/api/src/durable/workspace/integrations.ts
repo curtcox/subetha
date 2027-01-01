@@ -9,7 +9,7 @@ import { accountTier } from "../../accounts.ts";
 import { randomBase32, sha256Hex } from "../../crypto.ts";
 import { topicStub } from "../topic.ts";
 import { accountStub } from "../account.ts";
-import { memberAccount } from "../../auth.ts";
+import { accountOfKey } from "../../caller-key.ts";
 import { signWebhook } from "../../delivery/webhook.ts";
 import { FEED_SCOPES, MAX_FEED_QUERY, MAX_FEEDS_PER_MEMBER, MAX_WEBHOOKS, HOOK_DISABLE_AFTER, HOOK_RETRIES_S, checkIncomingName, checkOutgoing, feedTitle, outgoingAnswer, outgoingBody, triggerOf, type FeedRow, type FeedScope, type OutgoingMessage, type ResolvedFeed, type ResolvedIncoming, type WebhookRow } from "../workspace-integrations.ts";
 import { NO_ROOM, type ChatActivity } from "../../chat/types.ts";
@@ -329,7 +329,7 @@ async function sendOutgoing(wdo: WorkspaceDO, w: WebhookRow, r: RoomRow, m: Outg
   if (!v.ok) throw new HookRefused(`not sent: ${v.reason}`);
   if (first) {
     const price = actionPriceMicros(PRICES, "deliver_webhook", await accountTier(wdo.env, w.created_by));
-    const c = await accountStub(wdo.env, memberAccount(w.created_by)).charge(price, ledgerRef("chat_webhook", w.id, m.id), null, { tokenDaily: null, tokenTotal: null });
+    const c = await accountStub(wdo.env, accountOfKey(w.created_by)).charge(price, ledgerRef("chat_webhook", w.id, m.id), null, { tokenDaily: null, tokenTotal: null });
     if (!c.ok) throw new HookRefused(`not sent: ${c.code === "insufficient_balance" ? "its creator's balance is too low" : "its creator's account is paused or capped"}`);
   }
   const { body, contentType } = outgoingBody(w.format!, w.id, w.secret!, m, trigger);
@@ -351,7 +351,7 @@ async function sendOutgoing(wdo: WorkspaceDO, w: WebhookRow, r: RoomRow, m: Outg
   const bot = wdo.member(w.bot);
   if (!bot) return `ok (HTTP ${res.status}); its answer wasn't posted: the bot is no longer a member`;
   const topic = wdo.topicOf(r.room);
-  const caller: Caller = { accountId: memberAccount(bot.account), member: bot.account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
+  const caller: Caller = { accountId: accountOfKey(bot.account), member: bot.account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
   const out = await topicStub(wdo.env, topic).publish({
     envelope: { topic, message: answer.message, content_type: answer.content_type, chat: m.thread ? { v: 1, kind: "reply", thread: m.thread } : { v: 1, kind: "post" } } as Envelope,
     caller, autoCreateOwner: null, mustExist: NO_ROOM, idempotencyKey: `hook:${w.id}:${m.id}`, bodyHash: m.id, dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null },

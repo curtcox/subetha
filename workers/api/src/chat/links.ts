@@ -10,7 +10,7 @@
 //      matching handle, display name or sponsor.
 //   3. From then on that connection (sponsor account + DBA account + connector record `cid`, which
 //      DBA keeps across token refresh, + OAuth client_id) resolves to the member's account in that
-//      workspace (auth.ts chatMember, member.ts chatWho), over MCP as in the browser. Channel
+//      workspace (identity.ts chatMember, member.ts chatWho), over MCP as in the browser. Channel
 //      membership, DBA grants and token scopes are checked exactly as before; nothing is copied.
 //      The sponsor's account keeps paying for what the connection does, under the same caps.
 //   4. Either side, or the client itself, unlinks (DELETE /v1/chat/links/{id}, MCP chat_unlink,
@@ -80,7 +80,7 @@ export function registerChatLinkRoutes(app: Hono<Vars>, principal: PrincipalFn) 
     const b = await body(c);
     const hint = b.handle === undefined || b.handle === null || b.handle === "" ? null : String(b.handle).replace(/^@/, "").slice(0, 40);
     if (!(await isWorkspace(c.env, workspace))) throw new ApiError("not_found", "no such workspace");
-    const linked = p.dba.chatLinks?.[workspace];
+    const linked = p.actsAs?.[workspace];
     if (linked) throw new ApiError("conflict", `this connection is already linked to a member of @${workspace}: unlink first (chat_unlink) to link another`, { code: "already_linked" });
     const now = Date.now();
     const open = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM chat_links WHERE credential_id = ? AND sponsor_account = ? AND status = 'pending' AND expires_at > ?")

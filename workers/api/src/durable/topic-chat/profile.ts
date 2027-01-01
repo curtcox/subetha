@@ -3,7 +3,7 @@
 import { validateChatEvent, type LayerPolicy } from "@subetha/sdk/chat";
 import type { Envelope } from "@subetha/sdk/protocol";
 import { operatorPolicy } from "../../chat/policy.ts";
-import { CHAT_SYSTEM_FROM, type ChatRelay } from "../../chat/types.ts";
+import { CHAT_SYSTEM_FROM, ELSEWHERE, type ChatRelay } from "../../chat/types.ts";
 import { rpcError } from "../../errors.ts";
 import { chatWho } from "../../member.ts";
 import type { Caller } from "../../types.ts";
@@ -37,6 +37,11 @@ function relayEvent(env: Envelope, kind: "system" | "command", from: Record<stri
 }
 
 const manager: TopicManager = {
+  what: "a chat topic",
+  elsewhere: ELSEWHERE,
+  // A member routes their own inbox (spec/chat.md §8.3), not even the workspace owner who pays for it.
+  routedBy: ({ chat }) => chat?.kind === "member" ? { account: chat.member ?? "", refusal: "only the member routes their own chat inbox" } : null,
+
   /** The operator's policy layer (cached per isolate; the kill switch). Inboxes have none. */
   async begin(tdo: ChatTopicDO) {
     return tdo.meta!.policy.chat!.kind === "member" ? {} : operatorPolicy(tdo.env);
@@ -87,7 +92,7 @@ const manager: TopicManager = {
   // Chat topics are read by the members in the workspace's snapshot (and the paying owner).
   // A member's inbox is theirs alone, not the paying owner's.
   // An AI client that is its own member (Caller.member), or is linked to an existing member here
-  // (Caller.chatLinks), reads as that member, not as the owner.
+  // (Caller.actsAs), reads as that member, not as the owner.
   canRead(tdo: ChatTopicDO, c) {
     const { kind } = tdo.meta!.policy.chat!, access = tdo.chatAccess, who = whoIs(tdo, c);
     if (kind === "member") return !!who && !!access?.members[who];

@@ -8,7 +8,9 @@ import { topicStub } from "../src/durable/topic.ts";
 import { configure } from "../src/durable/topic/config.ts";
 import { managedBy } from "../src/durable/topic/profile.ts";
 import type { TopicPolicy } from "../src/model.ts";
-import type { Caller, Env, PublishInput } from "../src/types.ts";
+import { requireForwardTarget, requireSubscribableTopic } from "../src/endpoint-model.ts";
+import { callerFor } from "../src/relay-profile.ts";
+import type { Caller, Env, Principal, PublishInput } from "../src/types.ts";
 import { bootstrap, call, type Json } from "./helpers.ts";
 
 const E = env as unknown as Env;
@@ -46,8 +48,8 @@ describe("who reads a chat topic", () => {
     expect(await reads(kind, {}, who("ann", { member: "ann:other" }))).toBe(false);
     expect(await reads(kind, {}, who("payer", { member: "payer:cred" }))).toBe(false);
     // A device linked to a member here reads as that member, and only in this workspace.
-    expect(await reads(kind, {}, who("payer", { chatLinks: { prof: "bot" } }))).toBe(true);
-    expect(await reads(kind, {}, who("outsider", { chatLinks: { other: "bot" } }))).toBe(false);
+    expect(await reads(kind, {}, who("payer", { actsAs: { prof: "bot" } }))).toBe(true);
+    expect(await reads(kind, {}, who("outsider", { actsAs: { other: "bot" } }))).toBe(false);
     // Before the workspace has said who is in it.
     expect(await reads(kind, null, who("ann"))).toBe(false);
   });
@@ -110,8 +112,40 @@ describe("a topic whose profile the relay doesn't have", () => {
     expect(await inTopic(name, (t) => configure(t, { ...open, policy: {} }).then(() => "changed", (e: Error) => e.message))).toContain("forbidden");
     expect((await topicStub(E, name).getMeta())!.policy).toMatchObject(unknown);
 
+    // Nor through the routes, or by sending other topics' messages to it.
+    expect((await call(owner.token, "PUT", `/v1/topics/${name}`, { policy: {} })).status).toBe(409);
+    expect((await call(owner.token, "PUT", "/v1/topics/@closedp/other", { policy: { dead_letter: name } })).status).toBe(400);
+    await expect(requireForwardTarget(E, open.owner, name)).rejects.toMatchObject({ code: "bad_request" });
+    await expect(requireSubscribableTopic(E, open.owner, name)).rejects.toMatchObject({ code: "forbidden" });
+
     expect((await call(owner.token, "DELETE", `/v1/topics/${name}`)).status).toBe(200);
     expect(await inTopic(name, (t) => t.sql.exec("SELECT 1 FROM messages").toArray().length)).toBe(0);
+  });
+});
+
+describe("who a caller is on a topic", () => {
+  const device: Principal = { kind: "device", accountId: "payer", deviceId: "dev_x", transports: null, denyTransports: null };
+  /** An environment that counts the questions asked of D1. */
+  const counted = () => {
+    const asked: string[] = [];
+    const DB = new Proxy(E.DB, { get: (db, k) => k === "prepare" ? (q: string) => { asked.push(q); return db.prepare(q); } : Reflect.get(db, k) });
+    return { asked, env: { ...E, DB } as typeof E };
+  };
+
+  it("is looked up only for devices, and only on names a profile gives out", async () => {
+    await E.DB.prepare("INSERT INTO chat_members (workspace, account_id, handle, role, joined_at) VALUES ('whoisp', 'payer:dev:dev_x', 'helper', 'bot', 1)").run();
+    const { asked, env } = counted();
+    for (const topic of ["plain", "@whoisp/plain", "@whoisp/alerts_db"]) expect((await callerFor(env, device, topic)).actsAs).toBeUndefined();
+    const token: Principal = { kind: "token", accountId: "payer", tokenId: "t", scopes: ["admin"], caps: { daily: null, total: null }, transports: null };
+    expect((await callerFor(env, token, "@whoisp/c_general")).actsAs).toBeUndefined();
+    expect(asked).toEqual([]);
+
+    // Among several topics, one that needs it is enough.
+    expect(await callerFor(env, device, "plain", "@whoisp/c_general")).toMatchObject({ accountId: "payer", actsAs: { whoisp: "payer:dev:dev_x" } });
+    expect(asked).toHaveLength(1);
+    // Somebody already known isn't looked up again.
+    expect((await callerFor(env, { ...device, actsAs: { whoisp: "bot" } }, "@whoisp/c_general")).actsAs).toEqual({ whoisp: "bot" });
+    expect(asked).toHaveLength(1);
   });
 });
 

@@ -169,7 +169,7 @@ export type Principal =
   | { kind: "anonymous" }
   | { kind: "token"; accountId: string; tokenId: string; scopes: string[]; caps: { daily: number | null; total: number | null }; transports: Transport[] | null; denyTransports?: Transport[] | null; origins?: string[] | null; ips?: string[] | null; expiresAt?: number | null; /** The sign-in an OAuth client acts for (oauth.ts). */ signin?: string }
   | { kind: "user"; accountId: string | null; clerkId: string; orgId?: string; orgRole?: string; orgAdmin?: boolean }
-  | { kind: "device"; accountId: string; deviceId: string; transports: Transport[] | null; denyTransports: Transport[] | null; dba?: DbaGrant; dbaSpend?: { credentialId: string; monthlySpendMicros: number | null }; /** When a signing key attached by a DBA device stops working (ms); null for one that never does. */ expiresAt?: number | null; botWorkspaces?: Record<string, string> };
+  | { kind: "device"; accountId: string; deviceId: string; transports: Transport[] | null; denyTransports: Transport[] | null; dba?: DbaGrant; dbaSpend?: { credentialId: string; monthlySpendMicros: number | null }; /** When a signing key attached by a DBA device stops working (ms); null for one that never does. */ expiresAt?: number | null; /** Handles whose topics it uses as somebody else: handle → who (relay-profile.ts). Absent until a profile has been asked. */ actsAs?: Record<string, string> };
 
 /** The part of a principal that crosses into Durable Objects. */
 export interface Caller {
@@ -182,17 +182,15 @@ export interface Caller {
   transports: Transport[] | null;
   denyTransports?: Transport[] | null;
   /**
-   * The chat member this caller acts as, when it isn't the account itself: an AI client connected
-   * through devicebasedauth.org is its own member, `<account>:<credential>` (auth.ts chatMember).
-   * Billing always follows accountId.
+   * Who this caller is, when it isn't the account itself: an AI client connected through
+   * devicebasedauth.org is `<account>:<credential>` (auth.ts callerKey). Billing always follows accountId.
    */
   member?: string | null;
   /**
-   * Workspaces where this caller's connection is linked to an existing member (chat/links.ts):
-   * workspace handle → that member's account. In those workspaces' topics it acts as that member;
-   * billing still follows accountId.
+   * Handles whose topics this caller uses as somebody else (relay-profile.ts): handle → who. Billing
+   * still follows accountId.
    */
-  chatLinks?: Record<string, string> | null;
+  actsAs?: Record<string, string> | null;
 }
 
 /**

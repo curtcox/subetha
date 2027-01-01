@@ -96,7 +96,7 @@ export function prepareChatEvent(sql: SqlStorage, input: Envelope, caller: Calle
   if (!access) throw rpcError("forbidden", "this chat topic isn't set up");
   if (access.archived) throw rpcError("topic_paused", "this channel is archived");
   // The member posting: the account, an AI client that is its own member (Caller.member), or the
-  // existing member its connection is linked to in this workspace (Caller.chatLinks).
+  // existing member its connection is linked to in this workspace (Caller.actsAs).
   const acct = chatWho(caller, topicWorkspace(input.topic));
   if (!acct) throw rpcError("forbidden", "anonymous posting isn't enabled in this channel");
   const member = access.members[acct];

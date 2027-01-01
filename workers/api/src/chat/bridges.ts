@@ -108,7 +108,7 @@ const used = () => new ApiError("conflict", "this bridge request was already ans
 /** The active link of this connection in `workspace` (chat/links.ts), or a 403 saying to link first. */
 async function activeLink(env: Env, p: Principal, workspace: string): Promise<LinkRow> {
   if (!isConnector(p) || p.dba.bridge) throw new ApiError("forbidden", "only an AI client connected with OAuth (devicebasedauth.org) and linked to a member pairs a bridge", { code: "bridge_needs_link" });
-  if (!p.dba.chatLinks?.[workspace]) throw new ApiError("forbidden", `this connection isn't linked to a member of @${workspace}: link first (chat_link), then pair the bridge`, { code: "bridge_needs_link" });
+  if (!p.actsAs?.[workspace]) throw new ApiError("forbidden", `this connection isn't linked to a member of @${workspace}: link first (chat_link), then pair the bridge`, { code: "bridge_needs_link" });
   const link = await chatLinkQueries.activeInWorkspace(env.DB)
     .bind(workspace, p.dba.credentialId, p.accountId, p.dba.dbaAccount).first<LinkRow>();
   if (!link?.member_account || !link.member_handle) throw new ApiError("forbidden", `this connection isn't linked to a member of @${workspace}`, { code: "bridge_needs_link" });
@@ -227,12 +227,12 @@ export async function authenticateBridge(req: Request, env: Env, device: string)
   try { grants = JSON.parse(r.grants); } catch { /* none: nothing allowed */ }
   const allows = (action: DbaAction, topic?: string) => grantsAllow(env, grants, req, action, topic);
   return {
-    kind: "device", accountId: r.sponsor_account, deviceId: r.device, transports: null, denyTransports: null,
+    kind: "device", accountId: r.sponsor_account, deviceId: r.device, transports: null, denyTransports: null, actsAs: { [r.workspace]: r.member_account },
     dba: {
       service: "connector", dbaAccount: r.dba_account, credentialId: r.credential_id, status: { uri: r.status_uri, idx: r.status_idx },
       monthlySpendMicros: r.monthly_cap_micros, expiresAt: Number.MAX_SAFE_INTEGER, dailySpendMicros: daily,
       clientName: `${r.client_name ?? "AI client"} (bridge ${r.name})`.slice(0, 64), ...(r.client_id ? { clientId: r.client_id } : {}),
-      chatLinks: { [r.workspace]: r.member_account }, grants, bridge: { id: r.id, workspace: r.workspace },
+      grants, bridge: { id: r.id, workspace: r.workspace },
       allows, canRequestOnline: allows, onlineResource: (_a, t) => t, holdsAny: (actions) => actions.some((a) => allows(a)),
     },
   };

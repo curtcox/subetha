@@ -3,14 +3,13 @@
 import { fileQueries } from "./file-queries.ts";
 import { deleteMessageAttachments, discardAttachment, recordAttachment, storeAttachment } from "./attachments.ts";
 import { bindUploads, parseRange, servesInline, thumbnail } from "./file-store.ts";
-import { parseChatTopic } from "@subetha/sdk/chat";
-import { isWorkspace, NO_ROOM } from "./chat/route-helpers.ts";
+import { callerFor, claimOn } from "./relay-profile.ts";
 import { canonicalize, isTopic, validateEnvelope, ulid, type Envelope, type Json } from "@subetha/sdk/protocol";
 import { actionPriceMicros, tierFor } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
 import { accountTier, accountTransportsOf, autoCreateOwnerFor, getAccount, recordTopic } from "./accounts.ts";
 import { deviceQueries } from "./device-queries.ts";
-import { callerOf, scopeAllows } from "./auth.ts";
+import { scopeAllows } from "./auth.ts";
 import { sha256Hex } from "./crypto.ts";
 import { accountStub } from "./durable/account.ts";
 import { topicStub, type SubscribeParams } from "./durable/topic.ts";
@@ -52,7 +51,7 @@ export async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> 
     if (dev?.revoked_at) throw new ApiError("forbidden", "sender device has been revoked");
     if (dev?.paused) throw new ApiError("topic_paused", "sender device is paused");
   }
-  const caller = callerOf(p);
+  const caller = await callerFor(c.env, p, env.topic);
   // Pre-check payer balance BEFORE writing attachment bytes to R2 (PRINCIPLES.md §4.3.2),
   // so unfunded or unauthorized attachment publishes never incur an unpaid R2 Class A write.
   if (parsed.file && !parsed.dryRun) {
@@ -91,9 +90,8 @@ export async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> 
   let result;
   let transform: Record<string, unknown> | null = null;
   try {
-    const room = parseChatTopic(env.topic);
-    const chatWorkspace = !!room && (await isWorkspace(c.env, room.workspace));
-    const autoOwner = chatWorkspace ? null : await autoCreateOwnerFor(c.env, caller.accountId, env.topic);
+    const claim = await claimOn(c.env, env.topic);
+    const autoOwner = claim ? null : await autoCreateOwnerFor(c.env, caller.accountId, env.topic);
     const autoOwnerAcct = autoOwner ? await getAccount(c.env, autoOwner) : null;
     const autoAccountTransports = autoOwner ? accountTransportsOf(autoOwnerAcct) : undefined;
     const autoCreateTier = autoOwner ? tierFor(PRICES, autoOwnerAcct?.topups_12mo_micros ?? 0) : undefined;
@@ -104,7 +102,7 @@ export async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> 
       autoCreateAccountTransports: autoAccountTransports,
       autoCreateTier,
       autoCreateAccountPaused: !!autoOwnerAcct?.paused,
-      mustExist: chatWorkspace ? NO_ROOM : undefined,
+      mustExist: claim?.missing,
       idempotencyKey: parsed.idempotencyKey,
       bodyHash,
       dryRun: parsed.dryRun,
@@ -158,7 +156,7 @@ async function doSubscribe(c: C, named: string[], format: string): Promise<Respo
   if (id !== undefined && (id.length > 64 || topics.length !== 1)) throw new ApiError("bad_request", "id takes one message id on one topic");
   const poll = !!id || ["1", "true", "yes"].includes(url.searchParams.get("poll") ?? "");
   const isMcp = c.req.header("x-subetha-mcp-internal") === mcpInternalSecret();
-  const params: SubscribeParams = { format: format as SubscribeParams["format"], since: url.searchParams.get("since"), filter: parseFilter(url), caller: callerOf(p), poll, ...(id ? { id } : {}), ...(isMcp ? { transport: "mcp" as const } : {}) };
+  const params: SubscribeParams = { format: format as SubscribeParams["format"], since: url.searchParams.get("since"), filter: parseFilter(url), caller: await callerFor(c.env, p, ...topics), poll, ...(id ? { id } : {}), ...(isMcp ? { transport: "mcp" as const } : {}) };
 
   if (format === "auth") {
     for (const t of topics) unwrap(await topicStub(c.env, t).checkAuth(params.caller));

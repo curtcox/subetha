@@ -44,16 +44,16 @@ export const requestView = (r: Pick<LinkRow, "id" | "workspace" | "member_handle
 
 /**
  * The workspaces where this verified connection is linked to an existing member: workspace →
- * the member's account, or null for none. A link holds only for the same subetha account (the
+ * the member's account. A link holds only for the same subetha account (the
  * sponsor the DBA account is linked to), DBA account, connector record (`cid`, kept across token
  * refresh) and, when the link recorded one, OAuth client_id; anything else is another connection.
  */
-export async function activeChatLinks(env: Env, sponsor: string, dbaAccount: string, credentialId: string, clientId: string | undefined): Promise<Record<string, string> | null> {
+export async function activeChatLinks(env: Env, sponsor: string, dbaAccount: string, credentialId: string, clientId: string | undefined): Promise<Record<string, string>> {
   const { results } = await chatLinkQueries.activeMemberForCredential(env.DB).bind(credentialId, sponsor, dbaAccount).all<{ workspace: string; member_account: string | null; client_id: string | null }>();
   const out: Record<string, string> = {};
   for (const r of results) {
     if (!r.member_account || (r.client_id !== null && r.client_id !== (clientId ?? null))) continue;
     out[r.workspace] = r.member_account;
   }
-  return Object.keys(out).length ? out : null;
+  return out;
 }

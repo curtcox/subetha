@@ -87,16 +87,20 @@ The types are in `src/durable/topic/profile.ts`; chat's side is in `src/durable/
 
 | Hook | Replaces |
 |---|---|
-| `claimsName(topic)`: this name is mine; don't create it, and change it through my API | `isWorkspace` and `refuseChatTopic` in the routes |
+| `claim(topic)`: this name is mine; don't create it, and change it through my API | `isWorkspace` and `refuseChatTopic` in the routes |
 | `managedBy(policy)` (in the core) | `policy.chat` tests in forwards, dead letters, and moving or joining accounts |
-| `actor(principal, topic)`: who this caller is there | `chatLinks`, `botWorkspaces` and `chatMember` in `auth.ts`. Asked only for names a profile claims, which removes the lookup from other device requests |
-| `signIn(deviceId, request)`: a key the core doesn't know | The chat bridge case in `devices.ts` |
+| `identify(principal, topic)`: who this caller is there (`actsAs`) | `chatLinks`, `botWorkspaces` and `chatMember` in `auth.ts`. Asked only for names a profile claims, which removes the lookup from other device requests |
+| `signIn(request, deviceId)`: a key the core doesn't know | The chat bridge case in `devices.ts` |
+| `handleGrant`: the grant that lets a device ask about a handle | `requireWorkspaceGrant` in `handle-claims.ts` |
+
+These are in `src/relay-profile.ts`. Code that acts on a topic for a caller gets the caller from
+`callerFor(env, principal, topic)`, which asks the profiles; `callerOf` is for charges and audits.
 
 ### 3.3 Accounts, routes and MCP
 
 - **Accounts:** `planMove`, `moveHandle`, `finishHandle`, `join`, `close`, `unlinked`, `export`,
   `daily`. The core calls each profile in turn, where it now calls chat by name.
-- **Routes:** one `routes(app)` per profile. The order among chat's own routes stays inside chat.
+- **Routes:** one `routes(app)` per profile (done in phase 4). The order among chat's own routes stays inside chat.
 - **MCP:** a profile brings its tools, output schemas, resources and prompts. A tool may say how to
   ask the person for something, which replaces the three special cases in `mcp.ts`.
 
@@ -122,8 +126,8 @@ Each ships by itself and leaves everything working. The numbers are the imports 
 | 1. Check and helpers (`^boundary-check`) | Done 2027-01-01. The check with today's list. Move `escapeHtml`, file deletion and the token bucket to neutral files. Put in AGENTS.md: a feature goes in the core only if it is useful without a workspace | 7 |
 | 2. Topic object (`^boundary-topic`) | Done 2027-01-01. §3.1, with chat and reports as profiles; the subclass (B8); closed by default (B6) | 26 |
 | 3. Tables (`^boundary-tables`) | Done 2027-01-01. Create a profile's tables only where it applies. Existing empty tables stay; dropping them gains nothing | — |
-| 4. Names and sign-in (`^boundary-identity`) | §3.2 | 12 |
-| 5. Routes and MCP (`^boundary-surface`) | Chat's MCP files move to `src/chat/mcp/`; the special cases go | 16 |
+| 4. Names and sign-in (`^boundary-identity`) | Done 2027-01-01. §3.2, and `routes(app)` from §3.3 | 12 |
+| 5. MCP (`^boundary-surface`) | Chat's MCP files move to `src/chat/mcp/`; the special cases go | 16 |
 | 6. Accounts (`^boundary-accounts`) | §3.3 | 14 |
 | 7. Proof (`^boundary-proof`) | Tests on a relay without chat; the list down to three files; docs | — |
 

@@ -2,7 +2,8 @@
 import type { Hono } from "hono";
 import { audit } from "../accounts.ts";
 import { deviceQueries } from "../device-queries.ts";
-import { actorOf, chatMember, isConnector, linkedMember, requireAccount, requireTopics } from "../auth.ts";
+import { actorOf, isConnector, requireAccount, requireTopics } from "../auth.ts";
+import { chatMember, linkedMember } from "./identity.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { dbaDevicePrincipal } from "../notify.ts";
 import { approveWorkspaceChange, requireWorkspaceGrant, WORKSPACE_CHANNELS_WRITE, WORKSPACE_SETUP } from "./setup-authorization.ts";
@@ -58,7 +59,7 @@ export function registerDirectoryRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
     const p = await principal(c);
     const b = await body(c);
     if (isConnector(p)) {
-      // An AI client joins as a member of its own (auth.ts chatMember): with an invite code, or
+      // An AI client joins as a member of its own (identity.ts chatMember): with an invite code, or
       // with none where the person who connected it is a member.
       const workspace = wsParam(c);
       // Linked to an existing member here (chat/links.ts): it is already that member.

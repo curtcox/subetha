@@ -1,14 +1,13 @@
 // HTTP routes for topics: listing and configuring them, traces, acks and redelivery.
 import { endpointQueries } from "./endpoint-queries.ts";
-import { parseChatTopic } from "@subetha/sdk/chat";
-import { isWorkspace } from "./chat/route-helpers.ts";
 import { isTopic } from "@subetha/sdk/protocol";
 import { tierFor } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
 import { refuseMoving } from "./account-move-queries.ts";
 import { accountTransportsOf, audit, autoCreateOwnerFor, getAccount, recordTopic, validatePolicy } from "./accounts.ts";
-import { actorOf, callerOf, isAdmin, requireAccount, requireAdmin, requireTopics, scopeAllows } from "./auth.ts";
+import { actorOf, isAdmin, requireAccount, requireAdmin, requireTopics, scopeAllows } from "./auth.ts";
 import { topicStub } from "./durable/topic.ts";
+import { isClosed, managedBy } from "./durable/topic/profile.ts";
 import { ApiError, unwrap } from "./errors.ts";
 import type { Principal, TopicMeta, TopicPolicy } from "./types.ts";
 import { DEVICE_POLICY_FIELDS, requireDbaGrant } from "./dba.ts";
@@ -16,6 +15,7 @@ import { dbaDevicePrincipal } from "./notify.ts";
 import { deleteTopic } from "./topic-admin.ts";
 import { principal, type App, type C } from "./http.ts";
 import { resolveMe } from "./me-topic.ts";
+import { callerFor, claimOn } from "./relay-profile.ts";
 import { checkReportsPolicy } from "./report-policy.ts";
 
 /** A device's policy change: only DEVICE_POLICY_FIELDS, with every other field of the current policy kept. */
@@ -27,27 +27,26 @@ function devicePolicy(asked: TopicPolicy, current: TopicPolicy | undefined): Top
   return { ...kept, ...asked } as TopicPolicy;
 }
 
-/** A dead-letter topic (ROUTING_PLAN.md §3): another existing topic of the same owner, not a chat room. */
+/** A dead-letter topic (ROUTING_PLAN.md §3): another existing topic of the same owner, and its own to manage. */
 async function checkDeadLetterTopic(c: C, owner: string, name: string, target: string) {
   if (target === name) throw new ApiError("bad_request", "a topic can't be its own dead_letter topic");
   const meta = await topicStub(c.env, target).getMeta();
   if (!meta || meta.owner !== owner) throw new ApiError("bad_request", "dead_letter must be an existing topic of yours (create it first)");
-  if (meta.policy.chat) throw new ApiError("bad_request", "dead_letter can't be a chat topic");
+  const manager = managedBy(meta.policy);
+  if (manager) throw new ApiError("bad_request", `dead_letter can't be ${manager.what}`);
 }
 
-/** Chat rooms are managed through /v1/chat (their policy carries the workspace's access rules). */
-async function refuseChatTopic(c: C, name: string, existing: TopicMeta | null) {
-  const room = parseChatTopic(name);
-  if (existing?.policy.chat || (room && (await isWorkspace(c.env, room.workspace)))) {
-    throw new ApiError("conflict", "this topic belongs to a chat workspace; manage it with /v1/chat");
-  }
+/** A topic that a profile manages, or whose name is a profile's to give out, isn't changed here. */
+async function refuseManaged(c: C, name: string, existing: TopicMeta | null) {
+  const claim = managedBy(existing?.policy) ?? await claimOn(c.env, name);
+  if (claim) throw new ApiError("conflict", claim.elsewhere);
 }
 
 /** The topic as it is, for its owner to change, or null when it is theirs to create. Refuses everyone else's. */
 export async function ownTopic(c: C, owner: string, name: string): Promise<TopicMeta | null> {
   const existing = await topicStub(c.env, name).getMeta();
   if (existing && existing.owner !== owner) throw new ApiError("forbidden", "topic belongs to another account");
-  await refuseChatTopic(c, name, existing);
+  await refuseManaged(c, name, existing);
   await refuseMoving(c.env, name);
   if (!existing && (await autoCreateOwnerFor(c.env, owner, name)) !== owner) throw new ApiError("forbidden", "you can only create topics in your own @handle namespace, secret t_ topics, or global names you own (GET /v1/names/{name})");
   return existing;
@@ -121,7 +120,8 @@ export function registerTopicRoutes(app: App) {
     const stub = topicStub(c.env, name);
     const existing = await stub.getMeta();
     if (!existing || existing.owner !== id) throw new ApiError("not_found");
-    await refuseChatTopic(c, name, existing);
+    // One that nothing here can manage is only good for deleting.
+    if (!isClosed(existing.policy)) await refuseManaged(c, name, existing);
     await refuseMoving(c.env, name);
     await deleteTopic(c.env, id, name, (w) => c.executionCtx.waitUntil(w));
     await audit(c.env, id, actorOf(p), "topic.delete", { name });
@@ -138,7 +138,7 @@ export function registerTopicRoutes(app: App) {
       if (p.kind === "token" && !scopeAllows(p.scopes, "subscribe", topic)) throw new ApiError("forbidden", "token lacks subscribe scope for this topic");
       requireDbaGrant(p, "subscribe", topic);
     }
-    const t = unwrap(await topicStub(c.env, topic).getTrace(c.req.param("id"), callerOf(p), admin));
+    const t = unwrap(await topicStub(c.env, topic).getTrace(c.req.param("id"), await callerFor(c.env, p, topic), admin));
     if (!t) throw new ApiError("not_found");
     return c.json(t);
   });
@@ -150,7 +150,7 @@ export function registerTopicRoutes(app: App) {
     if (!body.topic || !isTopic(body.topic) || !body.id) throw new ApiError("bad_request", "topic and id are required");
     if (p.kind === "token" && !scopeAllows(p.scopes, "subscribe", body.topic)) throw new ApiError("forbidden", "token lacks subscribe scope for this topic");
     requireDbaGrant(p, "subscribe", body.topic);
-    const known = unwrap(await topicStub(c.env, body.topic).ackAs(body.id, String(body.via ?? "http").slice(0, 16), callerOf(p)));
+    const known = unwrap(await topicStub(c.env, body.topic).ackAs(body.id, String(body.via ?? "http").slice(0, 16), await callerFor(c.env, p, body.topic)));
     if (!known) throw new ApiError("not_found", "no such message on this topic (unknown or expired)");
     return c.json({ acked: true });
   });
@@ -164,7 +164,7 @@ export function registerTopicRoutes(app: App) {
     if (typeof body.topic !== "string" || !isTopic(body.topic) || typeof body.id !== "string" || !body.id || typeof body.subscription !== "string" || !body.subscription) {
       throw new ApiError("bad_request", "topic, id and subscription are required");
     }
-    const r = unwrap(await topicStub(c.env, body.topic).redeliver(body.id.slice(0, 64), body.subscription.slice(0, 64), callerOf(p)));
+    const r = unwrap(await topicStub(c.env, body.topic).redeliver(body.id.slice(0, 64), body.subscription.slice(0, 64), await callerFor(c.env, p, body.topic)));
     c.header("X-Cost-Micros", String(r.cost_micros));
     return c.json(r, 202);
   });

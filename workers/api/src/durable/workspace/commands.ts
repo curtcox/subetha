@@ -5,7 +5,7 @@ import { asResult, rpcError, type RpcResult } from "../../errors.ts";
 import { randomBase32 } from "../../crypto.ts";
 import { roomStub } from "../topic-chat/stub.ts";
 import { topicStub } from "../topic.ts";
-import { memberAccount } from "../../auth.ts";
+import { accountOfKey } from "../../caller-key.ts";
 import { NO_ROOM, type ChatAccess, type ChatMemberInfo } from "../../chat/types.ts";
 import type { Caller } from "../../types.ts";
 import type { CommandResponse } from "../../chat/types.ts";
@@ -162,7 +162,7 @@ export async function onCommandResponse(wdo: WorkspaceDO, r: CommandResponse): P
   }, idem, false);
   if (r.visibility === "ephemeral") { await ephemeral(r.message, r.content_type, `resp:${r.id}`); return; }
   const topic = wdo.topicOf(room.room);
-  const caller: Caller = { accountId: memberAccount(r.by), member: r.by, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
+  const caller: Caller = { accountId: accountOfKey(r.by), member: r.by, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
   let error: string | null = null;
   try {
     const out = await topicStub(wdo.env, topic).publish({

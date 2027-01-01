@@ -2,7 +2,7 @@
 import { signinQueries } from "./account-signins.ts";
 import { validReports } from "./report-policy.ts";
 import { topicNameQueries } from "./names.ts";
-import { memberAccount } from "./member.ts";
+import { accountOfKey } from "./caller-key.ts";
 import { HANDLE_RE, isTopic, TRANSPORTS, ulid, type Transport } from "@subetha/sdk/protocol";
 import { tierFor } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
@@ -194,8 +194,8 @@ export async function recordTopic(env: Env, meta: TopicMeta) {
 }
 
 export async function audit(env: Env, accountId: string, actor: string, action: string, detail?: unknown) {
-  // A chat member key (`<account>:<credential>`, member.ts) is logged under its account.
-  accountId = memberAccount(accountId);
+  // A caller's key (`<account>:<credential>`, caller-key.ts) is logged under its account.
+  accountId = accountOfKey(accountId);
   // A row written during an agent browser's request names the agent (DBA B17 VX13; agent-traffic.ts).
   const via = agentVia();
   const plain = detail !== null && typeof detail === "object" && !Array.isArray(detail);

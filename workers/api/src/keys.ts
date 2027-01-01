@@ -1,6 +1,6 @@
 // Wrapped topic keys (spec §5.1, PLAN §9): a topic owner uploads E2EE topic keys sealed to
 // enrolled devices; each device fetches the ones addressed to it. The relay can't open them.
-import { memberAccount } from "./member.ts";
+import { accountOfKey } from "./caller-key.ts";
 import type { Hono } from "hono";
 import { actionPriceMicros } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
@@ -33,9 +33,9 @@ export type MeterSku = "api_request" | "attachment_upload" | "chat_link_preview"
  * /v1/whoami use it.
  */
 export async function meterApiRequest(env: Env, accountId: string, p: Principal, what: string, sku: MeterSku = "api_request", quantity = 1, extraKeys = 0): Promise<number> {
-  // A chat member key (`<account>:<credential>`, member.ts) bills its account.
-  accountId = memberAccount(accountId);
-  // An AI client linked to an existing member (chat/links.ts) acts as that member's account, but
+  // A caller's key (`<account>:<credential>`, caller-key.ts) bills its account.
+  accountId = accountOfKey(accountId);
+  // An AI client may act as somebody else (Principal.actsAs), but
   // what it does is still billed to the account that connected it (its principal's).
   if (p.kind === "device" && p.dba?.service === "connector") accountId = p.accountId;
   const tier = await accountTier(env, accountId);

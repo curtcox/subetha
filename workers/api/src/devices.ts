@@ -25,7 +25,7 @@ import { deviceQueries } from "./device-queries.ts";
 import { topicQueries } from "./topic-queries.ts";
 import { actorOf, requireAccount, requireAdmin, validateTransports } from "./auth.ts";
 import { attachedCredentialRevoked, seenLongAgo } from "./dba.ts";
-import { authenticateBridge } from "./chat/bridges.ts";
+import { signInByProfile } from "./relay-profile.ts";
 import { deleteDeviceEndpoints } from "./notify.ts";
 import { sha256Hex } from "./crypto.ts";
 import { ApiError } from "./errors.ts";
@@ -92,11 +92,11 @@ export async function authenticateDevice(req: Request, env: Env, nowSec = Math.f
   if (!(await ed25519Verify(id, sig, await signingInput(req, time, nonce, body)))) throw new ApiError("unauthorized", "bad device signature");
   const row = await deviceQueries.activeAuthById(env.DB).bind(id).first<{ account_id: string; paused: number; allow_transports: string | null; deny_transports: string | null; last_seen_at: number | null; dba_status_uri: string | null; dba_status_idx: number | null; dba_credential: string | null; dba_monthly_cap_micros: number | null; dba_expires_at: number | null }>();
   if (!row) {
-    // Not an account device: maybe a chat bridge's key (chat/bridges.ts), acting for a linked member.
-    const bridge = await authenticateBridge(req, env, id);
-    if (!bridge || bridge.kind !== "device") throw new ApiError("unauthorized", "device not enrolled");
-    if (!(await accountStub(env, bridge.accountId).claimNonce(`sig:${await sha256Hex(sig)}`, 2 * SKEW_S * 1000))) throw new ApiError("unauthorized", "replayed device signature");
-    return bridge;
+    // Not an account device: maybe a key one of the relay's profiles knows.
+    const other = await signInByProfile(req, env, id);
+    if (!other || other.kind !== "device") throw new ApiError("unauthorized", "device not enrolled");
+    if (!(await accountStub(env, other.accountId).claimNonce(`sig:${await sha256Hex(sig)}`, 2 * SKEW_S * 1000))) throw new ApiError("unauthorized", "replayed device signature");
+    return other;
   }
   if (row.paused) throw new ApiError("topic_paused", "device is paused");
   if (row.dba_status_uri !== null && row.dba_status_idx !== null) {

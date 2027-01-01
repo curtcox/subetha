@@ -1,5 +1,5 @@
-// An AI client connected through devicebasedauth.org is a chat member of its own (auth.ts
-// chatMember): it joins its person's workspaces as an agent with its own handle, posts as that
+// An AI client connected through devicebasedauth.org is a chat member of its own (src/chat/
+// identity.ts): it joins its person's workspaces as an agent with its own handle, posts as that
 // member, and leaves with them. Charges stay on the person's account.
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";

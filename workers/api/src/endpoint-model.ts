@@ -9,6 +9,7 @@ import { accountQueries, accountTier } from "./accounts.ts";
 import { callerOf } from "./auth.ts";
 import { accountStub } from "./durable/account.ts";
 import { topicStub } from "./durable/topic.ts";
+import { managedBy } from "./durable/topic/profile.ts";
 import { ApiError } from "./errors.ts";
 import { EMAIL_RE, sendEmail } from "./delivery/email.ts";
 import { discordUrlProblem, maskDiscordUrl } from "./delivery/discord.ts";
@@ -84,21 +85,22 @@ export const maskAddress = (kind: string, a: string) =>
   : kind === "webpush" ? "(browser)"
   : a.length > 40 ? a.slice(0, 37) + "…" : a;
 
-/** A forward target (ROUTING_PLAN.md §4): an existing topic of the account's own, not a chat topic. */
+/** A forward target (ROUTING_PLAN.md §4): an existing topic of the account's own, and its own to manage. */
 export async function requireForwardTarget(env: Env, accountId: string, topic: string): Promise<void> {
   const meta = await topicStub(env, topic).getMeta();
   if (!meta || meta.owner !== accountId) throw new ApiError("bad_request", "a topic endpoint's address must be an existing topic of yours (create it first)");
-  if (meta.policy.chat) throw new ApiError("bad_request", "a topic endpoint can't forward to a chat topic");
+  const manager = managedBy(meta.policy);
+  if (manager) throw new ApiError("bad_request", `a topic endpoint can't forward to ${manager.what}`);
 }
 
 /** May this account subscribe its endpoints to the topic? It must exist and be the account's to route. */
 export async function requireSubscribableTopic(env: Env, accountId: string, topic: string): Promise<void> {
   const meta = await topicStub(env, topic).getMeta();
   if (!meta) throw new ApiError("not_found", `no such topic: ${topic}`);
-  // A chat member routes their own inbox (spec/chat.md §8.3), not even the workspace owner who
-  // pays for it; any other topic's paying owner decides.
-  if (meta.policy.chat?.kind === "member") {
-    if (meta.policy.chat.member !== accountId) throw new ApiError("forbidden", "only the member routes their own chat inbox");
+  // The paying owner decides, unless what manages the topic names someone else.
+  const router = managedBy(meta.policy)?.routedBy?.(meta.policy);
+  if (router) {
+    if (router.account !== accountId) throw new ApiError("forbidden", router.refusal);
   } else if (meta.owner !== accountId) throw new ApiError("forbidden", "only the topic owner can add endpoint subscriptions (the owner pays for delivery)");
 }
 

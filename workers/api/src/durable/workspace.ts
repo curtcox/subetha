@@ -16,7 +16,7 @@ import { rpcError, type RpcResult } from "../errors.ts";
 import { accountTransportsOf, getAccount, recordTopic } from "../accounts.ts";
 import { roomStub } from "./topic-chat/stub.ts";
 import { topicStub } from "./topic.ts";
-import { memberAccount } from "../auth.ts";
+import { accountOfKey } from "../caller-key.ts";
 import { INVITE_GIFTS_SCHEMA, migrateInvites, type InvitePayer, type InvitePreview } from "./workspace-invites.ts";
 import { INTEGRATIONS_SCHEMA, type ResolvedFeed, type ResolvedIncoming } from "./workspace-integrations.ts";
 import type { ChatAccess, ChatActivity, ChatMemberInfo } from "../chat/types.ts";
@@ -120,7 +120,7 @@ export class WorkspaceDO extends DurableObject<Env> {
     const m = this.member(actor);
     if (!m) {
       // An AI client whose person is a member here, but that hasn't joined as itself yet.
-      if (actor !== memberAccount(actor) && this.member(memberAccount(actor))) {
+      if (actor !== accountOfKey(actor) && this.member(accountOfKey(actor))) {
         throw rpcError("not_found", `this AI client isn't a member of @${this.info().workspace} yet: join it as yourself, with a handle of your own, with chat_join (POST /v1/chat/${this.info().workspace}/join)`, { code: "agent_not_joined" });
       }
       throw rpcError("not_found", "no such workspace (or you aren't a member)");
