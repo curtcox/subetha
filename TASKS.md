@@ -360,7 +360,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     - [x] Approve a limited chat sign-in on chat.subetha.us as a deviation from PRINCIPLES.md §8.3.3 ^chat-origin-approve needs:decide who:curt done:2027-01-01
       CHAT_ORIGIN_PLAN.md §3.2 (O6). Once approved, add it to Deviations in AGENTS.md. The alternative is signing in through the devicebasedauth.org frame, which needs new chat permissions in both repositories.
       Owner 2027-01-01 (in session): "Approve limited sign-in. Record the deviation in AGENTS.md, then start phase 1". Recorded under Deviations in AGENTS.md. --force: the task was the owner's, who answered it here.
-    - [ ] Run the chat app against a relay on another origin, in browser tests (phase 1) ^chat-origin-base needs:ts,tests who:claude
+    - [/] Run the chat app against a relay on another origin, in browser tests (phase 1) ^chat-origin-base needs:ts,tests who:claude
     - [ ] Sign in to chat by a one-time handoff from the console, with a limited session (phase 2) ^chat-origin-signin needs:ts,tests who:claude after:chat-origin-approve,chat-origin-base
     - [ ] Deploy chat as its own static Worker, staging then production, beside the old address (phase 3) ^chat-origin-deploy needs:ts,tests who:claude after:chat-origin-signin
     - [ ] Move each browser over, then point chat links, invites and redirects at chat.subetha.us (phase 4) ^chat-origin-switch needs:ts,docs,tests who:claude after:chat-origin-deploy
