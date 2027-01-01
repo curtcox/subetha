@@ -62,10 +62,6 @@ From the first audit against the default branch on 2026-12-09 and the follow-up 
 remaining rules on 2026-12-14. Each entry is backed by evidence in this repository. Remove an entry
 when it is fixed.
 
-- **§3.1.1a** `GET /v1/export` (`workers/api/src/export.ts`) provides a standalone JSON export (plus
-  links to per-workspace `/v1/chat/:ws/export`), but does not produce or reference a cross-service
-  256t composition manifest. Plan: add 256t export-bundle support once the ecosystem schema in
-  `PRINCIPLES.md §14` is finalized. Task: `^export-bundle`.
 - **§5.7, §10.5** (permanent, approved by the owner on 2026-12-15) Bearer or capability tokens appear
   in URLs where the other side can't send a header: `?auth=` (`workers/api/src/auth.ts`,
   `sdk/js/src/client-receive.ts` WebSocket URLs, `apps/chat/src/store/attention.ts` iCal feed URL),

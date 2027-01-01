@@ -12,7 +12,16 @@ import type { ReportKeys } from "./reports/reader.ts";
 const dir = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "subetha");
 const file = join(dir, "config.json");
 const senderFile = join(dir, "report-sender");
+const exportKeyFile = join(dir, "export-key.json");
 const reportKeyFile = (topic: string) => join(dir, "reports", `${topic.replace("/", "__")}.json`);
+
+/** Writes a file whole, readable only by its owner, so a stopped run never leaves half a key. */
+async function writePrivate(to: string, text: string): Promise<void> {
+  const tmp = `${to}.${process.pid}.tmp`;
+  await mkdir(dirname(to), { recursive: true, mode: 0o700 });
+  await writeFile(tmp, text, { mode: 0o600 });
+  await rename(tmp, to);
+}
 
 // `subetha chat bridge …` serves HTTP and keeps its own state file: Node only (chat-bridge-cli.ts).
 const argv = process.argv.slice(2);
@@ -61,11 +70,17 @@ const code = await main(argv, {
       return text === null ? null : (JSON.parse(text) as ReportKeys);
     },
     write: async (topic, keys) => {
-      const to = reportKeyFile(topic), tmp = `${to}.${process.pid}.tmp`;
-      await mkdir(dirname(to), { recursive: true, mode: 0o700 });
-      await writeFile(tmp, JSON.stringify(keys, null, 2), { mode: 0o600 });
-      await rename(tmp, to);
+      await writePrivate(reportKeyFile(topic), JSON.stringify(keys, null, 2));
     },
+  },
+  exportFiles: {
+    keyPath: exportKeyFile,
+    read: async (path) => {
+      const bytes = await readFile(path).catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return null; throw e; });
+      if (!bytes) return null;
+      try { return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); } catch { throw new Error(`${path} is not UTF-8 text`); }
+    },
+    write: writePrivate,
   },
   ...(process.stdin.isTTY && process.stderr.isTTY ? {
     ask: (question: string) => new Promise<string>((resolve) => {

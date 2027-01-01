@@ -487,8 +487,9 @@ its deviation from AGENTS.md in the same commit.
     Added GET /v1/operator/metering (X-Operator-Token) aggregating ledger_journal net revenue/events per SKU, pricing/src/reconcile.ts + reconcile-cli.ts for Cloudflare/Twilio CSV & JSON invoices with suggested costs.yaml updates, and docs/pricing.md runbook; verified with pricing tests (23/23) and operator-metering tests (2/2).
   - [ ] Run monthly reconciliation against live Cloudflare and Twilio invoices and feed gaps into costs.yaml ^invoice-reconcile-live who:claude after:invoice-reconcile-tool start:2027-01-25
     Owner 2026-12-31 (asked in session): agents do the monthly bookkeeping from one bill the owner downloads (tally ^monthly-bills, from 2027-01-25). Ask the owner before any price changes. Never commit the bill itself.
-- [/] Cross-service 256t export composition manifest once the PRINCIPLES.md §14 schema is finalized ^export-bundle who:claude needs:ts,docs,tests after:export-bundle-schema
+- [x] Cross-service 256t export composition manifest once the PRINCIPLES.md §14 schema is finalized ^export-bundle who:claude needs:ts,docs,tests after:export-bundle-schema done:2027-01-01
   Curt chose “Draft the shared format now, then adopt it in SubEtha once approved.” Keep the standalone export available and adopt the shared schema after its format and access rules are approved.
+  subetha export --bundle FOLDER seals the account export on the device and lists it in a version 1 manifest, sealed too; export add takes other services' files, export open reads them back. The standalone export is unchanged; nothing is uploaded. Fragment Kit's vectors run in sdk/js/test/export-bundle.test.ts. AGENTS.md deviation §3.1.1a removed
 - [x] Set the DBA_DOMAIN_PROOF_KEY deploy secret (random base64url, 32-128 chars, one per environment) ^domain-proof-secret who:curt needs:secrets,ops after:dba-domain-proof done:2026-12-31
   Owner 2026-12-31 (asked in session): tick it. DBA_DOMAIN_PROOF_KEY has been in the production GitHub secrets since 2026-12-18.
 - [x] Fragment Kit approves the shared export schema (its ^export-bundle-format-review) ^export-bundle-schema who:fragmentkit #external done:2026-12-31

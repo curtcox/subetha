@@ -117,6 +117,30 @@ from `@subetha/sdk/chat` does the same from code. `subetha handles list`, `handl
 and `handles claim <handle>` list your account's handles and check or claim an additional handle
 (showing its price and noting it can't be renamed before claiming).
 
+### Export your account
+
+`subetha export` prints everything in your account as JSON. It is free and takes an admin token; the
+console's **Export my data** gives the same file.
+
+`subetha export --bundle FOLDER` keeps it with your other services' exports, in a
+[256t export bundle](https://github.com/curtcox/Tools-for-pages-with-state-in-URL-fragments/blob/main/spec/export-bundle.md):
+a list that names each export by the CID of its bytes, so one CID stands for all of them.
+
+```bash
+subetha export --bundle backup-2027-01                                            # your SubEtha account
+subetha export add todospace.json --service todospace --bundle backup-2027-01     # a file another service gave you
+subetha export open backup-2027-01/bundle.jwe                                     # read the list, or any file it names
+```
+
+An export is private, so each one is sealed on your device (a JWE, ECDH-ES with A256GCM) and so is the
+list. Nothing is uploaded: the folder holds only sealed files, and you can store it anywhere. Each
+file is named by its CID, which `open` checks first. The command prints the CID of `bundle.jwe`,
+where the rest is found once you store the files as 256t content, such as on HashBin.
+
+The key is made on first use and kept in `~/.config/subetha/export-key.json`. Keep a copy apart from
+the folder: without it nobody can open the exports, SubEtha included. Use a new folder for each backup,
+since adding to one never replaces what it lists. Exports must be UTF-8 text.
+
 ## Python
 
 **Don't run `pip install subetha`.** That name on PyPI belongs to an unrelated package.

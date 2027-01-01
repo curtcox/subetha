@@ -1,7 +1,8 @@
-// `subetha` CLI: pub | sub | tail | poll | cost | route | trace | ack | login | logout | whoami | lan | balance | prices | handles | token | topics | endpoints | subscriptions | devices | report | reports | dba | chat
+// `subetha` CLI: pub | sub | tail | poll | cost | route | trace | ack | login | logout | whoami | lan | balance | prices | handles | token | topics | endpoints | subscriptions | devices | report | reports | export | dba | chat
 import { dbaCommand, endpointsCommand, subscriptionsCommand, tokenCommand, topicsCommand } from "./alert-cli.ts";
 import { chatCommand } from "./chat-cli.ts";
 import { SubEtha, SubEthaError, type PublishOptions } from "./client.ts";
+import { exportCommand, type ExportCliIo } from "./export-cli.ts";
 import { handlesCommand } from "./handles-cli.ts";
 import { isFault, offerProblem, sendProblem, type ProblemIo } from "./problem-cli.ts";
 import { reportsCommand, type ReportsCliIo } from "./reports-cli.ts";
@@ -11,7 +12,7 @@ import { GossipNode } from "./edge/gossip.ts";
 import type { LanHandle, LanOptions } from "./edge/lan-node.ts";
 import { base64urlDecode, base64urlEncode, deviceKeyFromSeed, generateDeviceKey, isTopic, signEnvelope, ulid, type Envelope, type Transport } from "./protocol/index.ts";
 
-interface Io extends Pick<ReportsCliIo, "reportKeys" | "lines">, Pick<ProblemIo, "ask" | "storage"> {
+interface Io extends Pick<ReportsCliIo, "reportKeys" | "lines">, Pick<ProblemIo, "ask" | "storage">, Pick<ExportCliIo, "exportFiles"> {
   out: (s: string) => void;
   err: (s: string) => void;
   env: Record<string, string | undefined>;
@@ -79,6 +80,9 @@ Usage:
   subetha report [what went wrong]
                                  report a problem with SubEtha: shows you exactly what would be sent, then asks
   subetha reports …              problem reports people send your apps: init, list, show, handled, mcp
+  subetha export [--bundle FOLDER]
+                                 everything in your account as JSON, or sealed on this device into a 256t export bundle
+  subetha export add FILE --service NAME --bundle FOLDER | export open FILE
   subetha devices list | devices revoke <device_id>
   subetha dba status | dba link [--handle NAME] [--wait SECONDS] | dba unlink
   subetha token create --scopes publish:@me/* [--daily-cap USD] [--total-cap USD] [--expires-hours H|--expires-s S]
@@ -91,7 +95,7 @@ Global flags: --url URL, --dba, --dba-profile NAME (act as an enrolled devicebas
 Environment: SUBETHA_TOKEN, SUBETHA_URL, SUBETHA_DBA, SUBETHA_DBA_PROFILE (override the saved login).`;
 
 const DEFAULT_RELAY = "https://subetha.us";
-const COMMAND_WORDS = new Set("pub publish cost route trace ack poll sub subscribe tail lan login logout whoami topics endpoints endpoint subscriptions subscription subs devices handles handle reports balance prices token dba chat".split(" "));
+const COMMAND_WORDS = new Set("pub publish cost route trace ack poll sub subscribe tail lan login logout whoami topics endpoints endpoint subscriptions subscription subs devices handles handle reports export balance prices token dba chat".split(" "));
 const BOOL_FLAGS = new Set(["all", "undo", "edit", "dba", "sealed", "retain", "json", "sign", "no-sign", "no-ack", "verify", "require-signature", "markdown", "help", "setup", "yes", "dry-run"]);
 
 function parseArgs(argv: string[]) {
@@ -384,6 +388,8 @@ export async function main(argv: string[], io: Io, readStdin: () => Promise<stri
         return await subscriptionsCommand(client, pos, flags, io);
       case "reports":
         return await reportsCommand(client, pos, flags, io);
+      case "export":
+        return await exportCommand(client, pos, flags, io);
       case "devices": {
         const sub = pos.shift();
         if (!sub || sub === "list") { io.out(JSON.stringify((await client.listDevices()).devices, null, 2)); return 0; }

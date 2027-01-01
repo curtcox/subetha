@@ -1,0 +1,208 @@
+{
+  "valid": [
+    {
+      "name": "two independent synthetic service exports",
+      "manifest": {
+        "format": "256t-export-bundle",
+        "version": 1,
+        "exports": [
+          {
+            "service": "subetha",
+            "mediaType": "application/json",
+            "cid": "AAAAAADEwYzHuCFYBI2EsGRVf0ThsEbdbFFK1TGeuhh9-qmH5C-556h8XFllPAQ14yBRlUs8Ih-cP3LsCoaJpTeH4n5sww",
+            "access": "public"
+          },
+          {
+            "service": "todospace",
+            "mediaType": "application/json",
+            "cid": "AAAAAACMIwSpAaDt9nGFx_QcULdR47eij38JpxRzHHAcKBvRjDnFAEdWWOf8MtvD8KVPlmHhz0-6x8slJgv7k5AVkUXYwA",
+            "access": "public"
+          }
+        ]
+      },
+      "documents": [
+        {
+          "service": "subetha",
+          "bytes": "{\"version\":1,\"exported_at\":\"2026-12-30T00:00:00.000Z\",\"account\":{\"id\":\"synthetic-account\",\"handle\":\"example\"},\"topics\":[{\"name\":\"example-topic\",\"policy\":{},\"created_at\":0}],\"retained_messages\":{}}"
+        },
+        {
+          "service": "todospace",
+          "bytes": "{\"format\":\"todospace-export\",\"version\":1,\"at\":0,\"organization\":{\"id\":\"synthetic-org\",\"name\":\"Example organization\"},\"tasks\":[],\"members\":[]}"
+        }
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "name": "unknown version",
+      "manifest": {
+        "format": "256t-export-bundle",
+        "version": 2,
+        "exports": [
+          {
+            "service": "subetha",
+            "mediaType": "application/json",
+            "cid": "AAAAAADEwYzHuCFYBI2EsGRVf0ThsEbdbFFK1TGeuhh9-qmH5C-556h8XFllPAQ14yBRlUs8Ih-cP3LsCoaJpTeH4n5sww",
+            "access": "public"
+          },
+          {
+            "service": "todospace",
+            "mediaType": "application/json",
+            "cid": "AAAAAACMIwSpAaDt9nGFx_QcULdR47eij38JpxRzHHAcKBvRjDnFAEdWWOf8MtvD8KVPlmHhz0-6x8slJgv7k5AVkUXYwA",
+            "access": "public"
+          }
+        ]
+      },
+      "code": "version"
+    },
+    {
+      "name": "missing export references",
+      "manifest": {
+        "format": "256t-export-bundle",
+        "version": 1,
+        "exports": []
+      },
+      "code": "exports"
+    },
+    {
+      "name": "invalid service identifier",
+      "manifest": {
+        "format": "256t-export-bundle",
+        "version": 1,
+        "exports": [
+          {
+            "service": "https://example.org",
+            "mediaType": "application/json",
+            "cid": "AAAAAADEwYzHuCFYBI2EsGRVf0ThsEbdbFFK1TGeuhh9-qmH5C-556h8XFllPAQ14yBRlUs8Ih-cP3LsCoaJpTeH4n5sww",
+            "access": "public"
+          }
+        ]
+      },
+      "code": "service"
+    },
+    {
+      "name": "non-string media type",
+      "manifest": {
+        "format": "256t-export-bundle",
+        "version": 1,
+        "exports": [
+          {
+            "service": "subetha",
+            "mediaType": [
+              "application/json"
+            ],
+            "cid": "AAAAAADEwYzHuCFYBI2EsGRVf0ThsEbdbFFK1TGeuhh9-qmH5C-556h8XFllPAQ14yBRlUs8Ih-cP3LsCoaJpTeH4n5sww",
+            "access": "public"
+          }
+        ]
+      },
+      "code": "media"
+    },
+    {
+      "name": "mutable alias instead of a CID",
+      "manifest": {
+        "format": "256t-export-bundle",
+        "version": 1,
+        "exports": [
+          {
+            "service": "subetha",
+            "mediaType": "application/json",
+            "cid": "@export",
+            "access": "public"
+          }
+        ]
+      },
+      "code": "cid"
+    },
+    {
+      "name": "CID pointing to empty content",
+      "manifest": {
+        "format": "256t-export-bundle",
+        "version": 1,
+        "exports": [
+          {
+            "service": "subetha",
+            "mediaType": "application/json",
+            "cid": "AAAAAAAA",
+            "access": "public"
+          }
+        ]
+      },
+      "code": "cid"
+    },
+    {
+      "name": "unrecognized access mode",
+      "manifest": {
+        "format": "256t-export-bundle",
+        "version": 1,
+        "exports": [
+          {
+            "service": "subetha",
+            "mediaType": "application/json",
+            "cid": "AAAAAADEwYzHuCFYBI2EsGRVf0ThsEbdbFFK1TGeuhh9-qmH5C-556h8XFllPAQ14yBRlUs8Ih-cP3LsCoaJpTeH4n5sww",
+            "access": "private-url"
+          }
+        ]
+      },
+      "code": "access"
+    },
+    {
+      "name": "entry with an unauthorized extra field",
+      "manifest": {
+        "format": "256t-export-bundle",
+        "version": 1,
+        "exports": [
+          {
+            "service": "subetha",
+            "mediaType": "application/json",
+            "cid": "AAAAAADEwYzHuCFYBI2EsGRVf0ThsEbdbFFK1TGeuhh9-qmH5C-556h8XFllPAQ14yBRlUs8Ih-cP3LsCoaJpTeH4n5sww",
+            "access": "public",
+            "credential": "example-invalid-value"
+          }
+        ]
+      },
+      "code": "entry"
+    },
+    {
+      "name": "inline data instead of a reference",
+      "manifest": {
+        "format": "256t-export-bundle",
+        "version": 1,
+        "exports": [
+          {
+            "service": "subetha",
+            "mediaType": "application/json",
+            "cid": "AAAAAADEwYzHuCFYBI2EsGRVf0ThsEbdbFFK1TGeuhh9-qmH5C-556h8XFllPAQ14yBRlUs8Ih-cP3LsCoaJpTeH4n5sww",
+            "access": "public",
+            "data": {
+              "example": true
+            }
+          }
+        ]
+      },
+      "code": "entry"
+    },
+    {
+      "name": "duplicate service and CID",
+      "manifest": {
+        "format": "256t-export-bundle",
+        "version": 1,
+        "exports": [
+          {
+            "service": "subetha",
+            "mediaType": "application/json",
+            "cid": "AAAAAADEwYzHuCFYBI2EsGRVf0ThsEbdbFFK1TGeuhh9-qmH5C-556h8XFllPAQ14yBRlUs8Ih-cP3LsCoaJpTeH4n5sww",
+            "access": "public"
+          },
+          {
+            "service": "subetha",
+            "mediaType": "application/json",
+            "cid": "AAAAAADEwYzHuCFYBI2EsGRVf0ThsEbdbFFK1TGeuhh9-qmH5C-556h8XFllPAQ14yBRlUs8Ih-cP3LsCoaJpTeH4n5sww",
+            "access": "public"
+          }
+        ]
+      },
+      "code": "duplicate"
+    }
+  ]
+}
