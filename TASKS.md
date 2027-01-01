@@ -361,10 +361,12 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       CHAT_ORIGIN_PLAN.md §3.2 (O6). Once approved, add it to Deviations in AGENTS.md. The alternative is signing in through the devicebasedauth.org frame, which needs new chat permissions in both repositories.
       Owner 2027-01-01 (in session): "Approve limited sign-in. Record the deviation in AGENTS.md, then start phase 1". Recorded under Deviations in AGENTS.md. --force: the task was the owner's, who answered it here.
     - [/] Run the chat app against a relay on another origin, in browser tests (phase 1) ^chat-origin-base needs:ts,tests who:claude
-    - [ ] Sign in to chat by a one-time handoff from the console, with a limited session (phase 2) ^chat-origin-signin needs:ts,tests who:claude after:chat-origin-approve,chat-origin-base
+    - [ ] Sign in to an app by a one-time handoff from the console, with a limited session, and use it for chat (phase 2) ^chat-origin-signin needs:ts,tests who:claude after:chat-origin-approve,chat-origin-base
     - [ ] Deploy chat as its own static Worker, staging then production, beside the old address (phase 3) ^chat-origin-deploy needs:ts,tests who:claude after:chat-origin-signin
     - [ ] Move each browser over, then point chat links, invites and redirects at chat.subetha.us (phase 4) ^chat-origin-switch needs:ts,docs,tests who:claude after:chat-origin-deploy
       Ask the owner first: they move each browser over before the switch, or encrypted history can be lost (CHAT_ORIGIN_PLAN.md §6).
+  - [ ] Decide how far chat should be separated from the relay's core ^chat-core-boundary needs:decide who:curt
+    Owner 2027-01-01 (in session): "The main goal is to ensure SubEtha remains a general purpose messaging platform that isn't too closely tied or tailored to supporting Slack like features." Options and a recommendation (a boundary inside the relay first): CHAT_ORIGIN_PLAN.md §9.
   - [ ] Turning on signed posts in chat fails: it calls POST /v1/devices, which answers 410 ^chat-sign-posts-410 needs:ts,tests who:claude
     enrollBrowserSigningDevice in apps/chat/src/auth.ts. The relay retired that route; devices attach a key with POST /v1/devices/dba. Found 2027-01-01 by reading the code, not reproduced in a browser.
 - [/] Chat bridges (stdio, Node, a Worker in the user's account) ^chat-bridges

@@ -7,6 +7,11 @@ Status: **planned**, not built. The owner chose this on 2027-01-01 over a separa
 over an unrelated domain. It replaces decision C9 in [CHAT_PLAN.md](CHAT_PLAN.md) §11 once built.
 Tasks: `^chat-origin` in [TASKS.md](TASKS.md).
 
+**The goal** (owner, 2027-01-01): "ensure SubEtha remains a general purpose messaging platform that
+isn't too closely tied or tailored to supporting Slack like features." This move serves it by making
+chat an ordinary app on the public API. It doesn't reach the goal by itself: most of chat is in the
+relay (§9).
+
 ## 1. What moves and what stays
 
 | Moves to `chat.subetha.us` | Stays on `subetha.us` |
@@ -31,6 +36,7 @@ through the devicebasedauth.org frame.
 | O6 | Chat's session has less than admin rights (§3.2). The owner approved it on 2027-01-01 as a deviation from PRINCIPLES.md §8.3.3, recorded in [AGENTS.md](AGENTS.md). |
 | O7 | The app is a Worker with static assets only. It has no code, bindings or secrets. |
 | O8 | The old address keeps working beside the new one until the owner has moved over (§6). After that, `/chat/*` redirects permanently, keeping path and query. |
+| O9 | What this move adds to the relay is for any app, not for chat: the handoff, its sessions and the new scope know nothing about chat, which is one entry in the relay's configuration. Code that does know chat goes only in `src/chat` and the workspace objects. |
 
 ## 3. Signing in
 
@@ -44,8 +50,9 @@ token is an admin token. Chat also runs Clerk itself.
 2. The console signs the person in if needed, by any method, including the "are you new here?" step.
 3. The console calls `POST /v1/app-sessions/code` with its own credential and the challenge. The
    relay stores the code's hash for 60 seconds, single use, and answers with the code.
-4. The console goes to `<CHAT_ORIGIN>/chat/#session=1&code=…&state=…`. The address comes from the
-   relay's configuration, never from the link, so the console can't be used to send a code elsewhere.
+4. The console goes to the app's own address with `#session=1&code=…&state=…`. The relay's
+   configuration lists each app's id, address and scopes; a link can only name the id, so the
+   console can't be used to send a code elsewhere.
 5. Chat clears the fragment, checks `state`, and exchanges code and verifier at
    `POST /v1/app-sessions` for its session. It then returns to the page it started from.
 
@@ -54,17 +61,23 @@ A stolen code is useless without the verifier. A link carrying someone else's co
 
 ### 3.2 What the session may do
 
-It is a row in `tokens`, listed under Tokens as "Chat sign-in", that lasts 30 days and holds
-`topics`, `publish`, `subscribe`, and a new scope, `inbox`. It can't create tokens or
+It is a row in `tokens`, listed under Tokens with the app's name, that lasts at most 30 days and
+holds the scopes configured for the app. Chat's are `topics`, `publish`, `subscribe`, and a new one,
+`notify:<topics>`, the API-token form of the `subetha:notify` grant that devicebasedauth.org devices
+already have. It can't create tokens or
 devices, spend on anything but messaging, or change the account.
 
 | Chat feature | Route | Today | With the session |
 |---|---|---|---|
 | Rooms, messages, search, invites, feeds, webhooks, policy | `/v1/chat/*` | `topics` and topic scopes | the same |
-| See and route notifications | `GET /v1/endpoints`, `/v1/subscriptions` | admin | `inbox`: all endpoints readable with masked addresses; subscriptions only on the caller's own chat inbox topics |
-| Push to this browser | `POST /v1/endpoints`, `DELETE` | admin | `inbox`: only `webpush`, and only endpoints this session made |
+| See and route notifications | `GET /v1/endpoints`, `/v1/subscriptions` | admin | `notify`: endpoints readable with masked addresses; subscriptions only on topics the scope covers |
+| Push to this browser | `POST /v1/endpoints`, `DELETE` | admin | `notify`: only `webpush`, and only endpoints this session made |
 | Invites that carry credit | `POST /v1/chat/:ws/invites` | admin | stays admin: chat links to the console |
 | Joining as a new account | `POST /join/:ws/:code` | returns an admin token that chat stores | chat shows that token once and stores only a session made with it |
+
+The owner approved chat notifications, not routing for every topic. Member inboxes are
+`@<workspace>/m-<handle>_inbox`, which the scope grammar (spec §1.4) can't single out today. Phase 2
+extends the grammar for it, or asks the owner before giving chat anything wider.
 
 ### 3.3 Ending it
 
@@ -95,7 +108,7 @@ devices, spend on anything but messaging, or change the account.
   Feed item ids keep the old address, or feed readers would show every item again as new.
 - `/join/@ws/<code>` keeps its JSON, text and link-preview tags. For a browser it serves its plain
   page (`standalonePage`, already the fallback) and moves on to the same path on `CHAT_ORIGIN`.
-- A migration and routes for §3, in `spec/openapi.yaml`, with the `inbox` scope in the spec and SDK.
+- A migration and routes for §3, in `spec/openapi.yaml`, with the `notify` scope in the spec and SDK.
 - Cross-origin calls already work: the relay answers any origin, and no API sign-in uses cookies.
 
 **Hosting**
@@ -162,7 +175,7 @@ for that time and permanent after, because browsers remember permanent ones.
 |---|---|
 | Every signed cross-origin request needs a browser check first (a CORS preflight), cached per URL for at most two hours in Chrome. Chat gets slower. | Measure on staging before phase 4: opening a workspace and switching rooms. If it shows, open the live stream first and combine the first loads. |
 | A flaw in the chat page exposes its session. | It can read and post as the person, but not take the account. The page policy in §4 and a 30-day limit narrow it further. Today the same flaw exposes an admin token. |
-| `inbox` grows into admin. | It is checked by kind, owner and topic in the relay, with a test for every admin route. |
+| `notify` grows into admin. | It is checked by kind, owner and topic in the relay, with a test for every admin route. |
 | Two ways to serve the app drift apart. | One build, one code path, and a one-origin browser test. |
 
 ## 8. Found on the way
@@ -170,3 +183,27 @@ for that time and permanent after, because browsers remember permanent ones.
 Turning on signed posts in chat calls `POST /v1/devices`, which the relay retired (it answers 410),
 so a browser without a saved key can't turn it on. It is a bug today and isn't part of this move:
 `^chat-sign-posts-410`.
+
+## 9. The larger question: chat inside the relay
+
+This is separate from the move and waits for the owner: `^chat-core-boundary`.
+
+Measured on 2027-01-01 in `workers/api/src`, without vendored code:
+
+- Chat is about 9,500 of 32,500 lines: `src/chat` (4,900) and the workspace, search and topic-chat
+  objects (4,600).
+- About two dozen files outside those name it. Some only list chat among other things (the account
+  export, the cron, closing or moving an account). The ones that matter are the core of messaging:
+  every topic object creates chat tables and holds chat access and rate limits
+  (`durable/topic.ts`, `topic/publish.ts`), and publishing any message may look up whether its topic
+  belongs to a workspace (`publish-routes.ts`).
+- The envelope has a `chat` header, which the spec defines as an optional profile (spec/README.md).
+
+| Option | What it means | Cost |
+|---|---|---|
+| **A. A boundary in the relay** | Core code stops importing chat. Topics offer general hooks (check an event, who may read, keep a projection) and chat plugs into them. A check in `check:architecture` fails if the core imports chat again. | Moderate; no change for users |
+| **B. Chat as its own service** | After A, the chat API, workspaces and search become a second Worker that uses SubEtha like anyone else. | Large: data to move, double metering, and missing general features such as group membership |
+| **C. Leave it** | Chat stays a built-in profile. | None; the core keeps growing with chat |
+
+Recommended: A. It serves the goal directly, B needs it first, and the hooks would be there for
+other kinds of app too.
