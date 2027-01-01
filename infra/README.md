@@ -119,6 +119,43 @@ missing credentials fail the run.
 Migrations run before the new code is deployed, so they must be backward compatible with the
 running version (add columns and tables; don't rename or drop in the same release).
 
+### Approving migrations
+
+Cloudflare gives the right to change a D1 database for a whole account, and most deployments don't need
+it. `deploy.yml` therefore compares `workers/api/migrations` with the commit last deployed to production
+(`scripts/migrations-due.mjs`). With the repository variable `MIGRATIONS_NEED_APPROVAL` set to `true`, a
+deployment whose migrations differ, or can't be compared, first waits for a person: the job `migrate`
+then migrates staging and production, in that order, before either is deployed. Every other deployment
+goes ahead by itself. Without the variable, each deployment migrates its own database with its own token.
+
+| Environment | Used by | Deployable from | `CLOUDFLARE_API_TOKEN` there |
+|---|---|---|---|
+| `staging` | The deployment, and the nightly checks | `main` | Its Worker, Workers Routes on `subetha.us`, Queues |
+| `production` | The deployment | `main`, tags `v*` | The same for production's Worker |
+| `database` | `migrate`, after a reviewer's approval | `main`, tags `v*` | D1 Edit |
+| `restore-drill` | The restore drill, after a reviewer's approval | `main` | D1 Edit, Workers R2 Storage Read |
+
+Make `database` and `restore-drill` with a required reviewer before giving them a token: GitHub makes a
+missing environment by itself, without one. Each also needs `CLOUDFLARE_ACCOUNT_ID`. Turn the approval on
+only once both have their secrets, and only then take D1 away from the other two tokens:
+
+```bash
+gh secret set CLOUDFLARE_API_TOKEN --repo curtcox/subetha --env database
+```
+
+```bash
+gh secret set CLOUDFLARE_API_TOKEN --repo curtcox/subetha --env restore-drill
+```
+
+```bash
+gh variable set MIGRATIONS_NEED_APPROVAL --repo curtcox/subetha --body true
+```
+
+Both databases change before staging is tried, so the migrations themselves are first tested by CI and then
+by staging's database. The run that waits names them in its summary, and later pushes wait behind it. Refuse
+it to let a newer commit through, which then asks for the same migrations and its own. To go back, set the
+variable to `false`, which needs tokens that may edit D1 in `staging` and `production`.
+
 The live checks that need the owner are in one list: [guided-session.md](guided-session.md).
 
 ## Staging money

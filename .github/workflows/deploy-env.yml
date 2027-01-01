@@ -16,6 +16,10 @@ on:
         description: staging or production
         required: true
         type: string
+      migrate:
+        description: whether to migrate the database here, with the token that deploys the Worker
+        required: true
+        type: boolean
 
 permissions:
   contents: read
@@ -29,12 +33,14 @@ jobs:
     env:
       TARGET: ${{ inputs.target }}
       BASE_URL: ${{ inputs.target == 'production' && 'https://subetha.us' || 'https://staging.subetha.us' }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    # Only the steps that call Cloudflare get the token: installing packages runs other people's code.
     steps:
       - uses: actions/checkout@v4
 
       - name: Preflight
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           missing=""
           [ -n "$CLOUDFLARE_API_TOKEN" ] || missing="$missing CLOUDFLARE_API_TOKEN"
@@ -71,10 +77,16 @@ jobs:
           node --experimental-strip-types scripts/problem-reports-var.mjs > "$RUNNER_TEMP/problem-reports"
           if [ -s "$RUNNER_TEMP/problem-reports" ]; then echo "reports go to $(jq -r .topic "$RUNNER_TEMP/problem-reports")"; else echo "off"; fi
 
+      # Left out when deploy.yml's job `migrate` does it (infra/README.md, "Approving migrations").
       - name: Apply D1 migrations
+        if: ${{ inputs.migrate }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: pnpm --filter @subetha/api exec wrangler d1 migrations apply DB --env "$TARGET" --remote
 
       - name: Deploy the Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           vars=()
           if [ -s "$RUNNER_TEMP/problem-reports" ]; then vars=(--var "PROBLEM_REPORTS:$(cat "$RUNNER_TEMP/problem-reports")"); fi
@@ -83,6 +95,7 @@ jobs:
       # After the first deploy, so the Worker exists; each secret change rolls out a new version.
       - name: Push Worker secrets that are set in this environment
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLERK_ISSUER: ${{ secrets.CLERK_ISSUER }}
           CLERK_PUBLISHABLE_KEY: ${{ secrets.CLERK_PUBLISHABLE_KEY }}
           CLERK_JWKS_URL: ${{ secrets.CLERK_JWKS_URL }}

@@ -232,8 +232,8 @@ revoke a key made another way yourself. Then the computer gives up its access. A
 
 | Name | Where | Notes |
 |---|---|---|
-| `CLOUDFLARE_API_TOKEN` | Environments `staging`, `production` | See `README.md` for the permissions. |
-| `CLOUDFLARE_ACCOUNT_ID` | Environments `staging`, `production` | Cloudflare dashboard → Account ID. |
+| `CLOUDFLARE_API_TOKEN` | Environments `staging`, `production`; `database` and `restore-drill` once migrations need approval | See `README.md` for the permissions ("Approving migrations" for the narrow ones). |
+| `CLOUDFLARE_ACCOUNT_ID` | The same environments | Cloudflare dashboard → Account ID. |
 | `SAMPLES_TOKEN` | Environment `staging` | Admin API token for a dedicated account (e.g. handle `samples`, a few dollars of balance) used by `nightly.yml` to run the docs samples against staging. Optional variables: `STAGING_URL`, `SAMPLES_TOPIC`. |
 
-Repository variables (optional): `PAGES_BASE_PATH`, `PAGES_URL`, `APP_URL` for `pages.yml`.
+Repository variables (optional): `PAGES_BASE_PATH`, `PAGES_URL`, `APP_URL` for `pages.yml`; `MIGRATIONS_NEED_APPROVAL` for `deploy.yml` and `restore-drill.yml`.

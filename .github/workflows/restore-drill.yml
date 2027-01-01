@@ -17,10 +17,8 @@ jobs:
   drill:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: staging
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    # With MIGRATIONS_NEED_APPROVAL (infra/README.md), staging's token can't make a database: this has its own.
+    environment: ${{ vars.MIGRATIONS_NEED_APPROVAL == 'true' && 'restore-drill' || 'staging' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -30,3 +28,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: node --experimental-strip-types scripts/restore-drill.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
