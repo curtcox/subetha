@@ -373,6 +373,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Subscribe the existing webhook (/v1/hooks/clerk) to session.ended, session.removed and session.revoked. Without it a Google or GitHub session that ends at Clerk itself leaves the chat session open until it expires (30 days at most); signing out in the console or chat already ends both.
     - [ ] Create the two chat Workers once, and let the deploy tokens of staging and production deploy them ^chat-origin-first-deploy needs:ops who:curt
       Commands in infra/README.md, “A Worker's first deployment”. Until then the Deploy run fails at chat-staging; the relay still deploys.
+      Done 2027-01-01 with the owner’s go-ahead: both Workers and their domains exist and pass the smoke test. Left, in Cloudflare: give the token of staging the role Editor on subetha-chat-staging, and that of production on subetha-chat-production, then run Deploy again.
   - [x] Keep the relay's core from depending on chat ^core-boundary done:2027-01-01
     Plan: [CORE_BOUNDARY_PLAN.md](CORE_BOUNDARY_PLAN.md). Owner 2027-01-01 (in session): "The main goal is to ensure SubEtha remains a general purpose messaging platform that isn't too closely tied or tailored to supporting Slack like features." Then, offered it as the next step: "Plan the boundary. Design how the relay's core stops depending on chat; no code yet".
     - [x] Approve the plan, and how far to take it (phases 1-2, or all seven) ^chat-core-boundary needs:decide who:curt done:2027-01-01
