@@ -14,7 +14,7 @@ import type { TopicDO } from "../topic.ts";
 import { idMatch, today } from "./model.ts";
 import * as config from "./config.ts";
 import * as money from "./money.ts";
-import type { TopicProfile } from "./profile.ts";
+import { hasTables, type TopicProfile } from "./profile.ts";
 import * as subscribe from "./subscribe.ts";
 
 const SCHEMA = `CREATE TABLE IF NOT EXISTS reports (seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, time INTEGER NOT NULL, expires INTEGER NOT NULL, kid TEXT NOT NULL, handled INTEGER NOT NULL DEFAULT 0, hash TEXT NOT NULL, sealed TEXT NOT NULL);
@@ -135,6 +135,12 @@ async function checkReader(tdo: TopicDO, caller: Caller): Promise<TopicMeta> {
   return meta;
 }
 
+const unknownReport = () => rpcError("not_found", "no such report (unknown, deleted or expired)");
+/** A topic that never took reports has none. */
+function requireTables(tdo: TopicDO): void {
+  if (!hasTables(tdo, reportsProfile)) throw unknownReport();
+}
+
 const COLUMNS = "seq, id, time, expires, length(sealed) AS size, kid, handled";
 const view = ({ seq: _seq, handled, ...r }: StoredRow): ReportRow => ({ ...r, handled: !!handled });
 const nowSec = () => Math.floor(Date.now() / 1000);
@@ -143,6 +149,7 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 export async function listReports(tdo: TopicDO, caller: Caller, before: number | null, limit: number): Promise<RpcResult<{ reports: ReportRow[]; next: number | null }>> {
   return asResult(async () => {
     await checkReader(tdo, caller);
+    if (!hasTables(tdo, reportsProfile)) return { reports: [], next: null };
     const rows = tdo.sql.exec<StoredRow>(`SELECT ${COLUMNS} FROM reports WHERE seq < ? AND expires >= ? ORDER BY seq DESC LIMIT ?`, before ?? Number.MAX_SAFE_INTEGER, nowSec(), limit + 1).toArray();
     const page = rows.slice(0, limit);
     return { reports: page.map(view), next: rows.length > limit ? page.at(-1)!.seq : null };
@@ -152,8 +159,9 @@ export async function listReports(tdo: TopicDO, caller: Caller, before: number |
 export async function getReport(tdo: TopicDO, caller: Caller, id: string): Promise<RpcResult<ReportRow>> {
   return asResult(async () => {
     await checkReader(tdo, caller);
+    requireTables(tdo);
     const row = tdo.sql.exec<StoredRow>(`SELECT ${COLUMNS}, sealed FROM reports WHERE id = ? AND expires >= ?`, id, nowSec()).toArray()[0];
-    if (!row) throw rpcError("not_found", "no such report (unknown, deleted or expired)");
+    if (!row) throw unknownReport();
     return view(row);
   });
 }
@@ -161,7 +169,8 @@ export async function getReport(tdo: TopicDO, caller: Caller, id: string): Promi
 export async function markReport(tdo: TopicDO, caller: Caller, id: string, handled: boolean): Promise<RpcResult<{ id: string; handled: boolean }>> {
   return asResult(async () => {
     await checkReader(tdo, caller);
-    if (!tdo.sql.exec("UPDATE reports SET handled = ? WHERE id = ? RETURNING id", handled ? 1 : 0, id).toArray().length) throw rpcError("not_found", "no such report (unknown, deleted or expired)");
+    requireTables(tdo);
+    if (!tdo.sql.exec("UPDATE reports SET handled = ? WHERE id = ? RETURNING id", handled ? 1 : 0, id).toArray().length) throw unknownReport();
     return { id, handled };
   });
 }
@@ -170,7 +179,8 @@ export async function deleteReport(tdo: TopicDO, caller: Caller, id: string): Pr
   return asResult(async () => {
     if (caller.accountId !== tdo.meta?.owner) throw rpcError("not_found", "no such topic");
     await checkReader(tdo, caller);
-    if (!drop(tdo, "id = ?", id)) throw rpcError("not_found", "no such report (unknown, deleted or expired)");
+    requireTables(tdo);
+    if (!drop(tdo, "id = ?", id)) throw unknownReport();
     return { deleted: true as const };
   });
 }
@@ -185,6 +195,7 @@ function drop(tdo: TopicDO, where: "id = ?" | "expires < ?", value: string | num
 export const reportsProfile: TopicProfile = {
   field: "reports",
   schema: SCHEMA,
+  table: "reports",
   async housekeep(tdo, nowMs) {
     drop(tdo, "expires < ?", Math.floor(nowMs / 1000));
     tdo.sql.exec("DELETE FROM report_sent WHERE at < ?", nowMs - DAY);
@@ -197,6 +208,6 @@ export const reportsProfile: TopicProfile = {
 
 /** The newest reports for the owner's free account export, still sealed. */
 export async function exportReports(tdo: TopicDO, ownerAccountId: string, limit: number): Promise<ReportRow[]> {
-  if (tdo.meta?.owner !== ownerAccountId) return [];
+  if (tdo.meta?.owner !== ownerAccountId || !hasTables(tdo, reportsProfile)) return [];
   return tdo.sql.exec<StoredRow>(`SELECT ${COLUMNS}, sealed FROM reports WHERE expires >= ? ORDER BY seq DESC LIMIT ?`, nowSec(), limit).toArray().map(view);
 }

@@ -121,7 +121,7 @@ Each ships by itself and leaves everything working. The numbers are the imports 
 |---|---|---|
 | 1. Check and helpers (`^boundary-check`) | Done 2027-01-01. The check with today's list. Move `escapeHtml`, file deletion and the token bucket to neutral files. Put in AGENTS.md: a feature goes in the core only if it is useful without a workspace | 7 |
 | 2. Topic object (`^boundary-topic`) | Done 2027-01-01. §3.1, with chat and reports as profiles; the subclass (B8); closed by default (B6) | 26 |
-| 3. Tables (`^boundary-tables`) | Create a profile's tables only where it applies. Existing empty tables stay; dropping them gains nothing | — |
+| 3. Tables (`^boundary-tables`) | Done 2027-01-01. Create a profile's tables only where it applies. Existing empty tables stay; dropping them gains nothing | — |
 | 4. Names and sign-in (`^boundary-identity`) | §3.2 | 12 |
 | 5. Routes and MCP (`^boundary-surface`) | Chat's MCP files move to `src/chat/mcp/`; the special cases go | 16 |
 | 6. Accounts (`^boundary-accounts`) | §3.3 | 14 |

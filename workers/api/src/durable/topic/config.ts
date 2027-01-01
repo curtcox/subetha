@@ -7,7 +7,7 @@ import { topicProfiles } from "../../profiles.ts";
 import type { QueuedSubscription, TopicMeta, TransformSummary } from "../../types.ts";
 import type { TopicDO } from "../topic.ts";
 import * as money from "./money.ts";
-import { isClosed } from "./profile.ts";
+import { createTables, hasTables, isClosed } from "./profile.ts";
 import * as rent from "./rent.ts";
 import * as subscribe from "./subscribe.ts";
 
@@ -19,6 +19,7 @@ export async function configure(tdo: TopicDO, meta: TopicMeta, accountTransports
   if (tdo.meta?.policy.rate_per_min !== meta.policy.rate_per_min || tdo.meta?.policy.burst !== meta.policy.burst) {
     tdo.rateBucket = null;
   }
+  createTables(tdo.sql, meta.policy);
   tdo.meta = meta;
   tdo.kv.put("meta", meta);
   if (accountTransports) {
@@ -38,7 +39,7 @@ export async function destroy(tdo: TopicDO, owner?: string): Promise<void> {
   tdo.transform = null;
   tdo.rateBucket = null;
   tdo.nanoDebt = 0;
-  for (const p of topicProfiles()) await p.destroy?.(tdo);
+  for (const p of topicProfiles()) if (hasTables(tdo, p)) await p.destroy?.(tdo);
   tdo.ctx.storage.transactionSync(() => {
     // Every table, also those of a profile this relay no longer has.
     const tables = tdo.sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'").toArray();

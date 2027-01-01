@@ -4,6 +4,7 @@ import type { TopicDO } from "../topic.ts";
 import { ALARM_MS } from "./model.ts";
 import * as deadletters from "./deadletters.ts";
 import * as money from "./money.ts";
+import { hasTables } from "./profile.ts";
 import * as rent from "./rent.ts";
 
 export async function alarm(tdo: TopicDO) {
@@ -12,7 +13,8 @@ export async function alarm(tdo: TopicDO) {
   tdo.sql.exec("DELETE FROM traces WHERE expires < ?", Math.floor(now / 1000));
   tdo.sql.exec("DELETE FROM idem WHERE created < ?", now - 86_400_000);
   tdo.sql.exec("DELETE FROM sent WHERE at < ?", now - 7 * 86_400_000);
-  for (const p of topicProfiles()) await p.housekeep(tdo, now);
+  const profiles = topicProfiles().filter((p) => hasTables(tdo, p));
+  for (const p of profiles) await p.housekeep(tdo, now);
   await deadletters.flushSuppressed(tdo, now);
   const rentDue = await rent.billRent(tdo, now);
   await money.returnLeases(tdo, false);
@@ -22,7 +24,7 @@ export async function alarm(tdo: TopicDO) {
   const expiry = tdo.sql.exec<{ t: number | null }>(`SELECT MIN(t) AS t FROM (SELECT MIN(expires) * 1000 AS t FROM messages
     UNION ALL SELECT MIN(expires) * 1000 FROM traces UNION ALL SELECT MIN(created) + 86400000 FROM idem)`).one().t;
   if (expiry !== null) next = Math.min(next, Math.max(now + ALARM_MS, expiry + 1000));
-  for (const p of topicProfiles()) {
+  for (const p of profiles) {
     const due = p.nextDue(tdo, now);
     if (due !== null) next = Math.min(next, Math.max(now + ALARM_MS, due));
   }

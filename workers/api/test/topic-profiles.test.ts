@@ -1,6 +1,6 @@
 // Profiles of a topic (CORE_BOUNDARY_PLAN.md §3.1, src/durable/topic/profile.ts): who reads a topic
 // that a profile manages, and what happens when the relay doesn't have the profile (B6).
-import { env, runInDurableObject } from "cloudflare:test";
+import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { ChatAccess } from "../src/chat/types.ts";
 import type { ChatTopicDO } from "../src/durable/topic-chat/topic.ts";
@@ -63,6 +63,33 @@ describe("who reads a chat topic", () => {
     expect(await reads("channel", { public_read: true, private: true }, who(null))).toBe(false);
     expect(await reads("channel", { public_read: true, encrypted: true } as Partial<ChatAccess>, who(null))).toBe(false);
     expect(await reads("dm", { public_read: true }, who(null))).toBe(false);
+  });
+});
+
+describe("the tables of a profile", () => {
+  const tables = (name: string) => inTopic(name, (t) => t.sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND (name LIKE 'chat%' OR name LIKE 'report%') ORDER BY name").toArray().map((r) => r.name));
+  const key = { kty: "EC", crv: "P-256", x: "axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY", y: "T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU" };
+
+  it("are only in the topics it applies to, or did", async () => {
+    const owner = await bootstrap("tablesp", 5);
+    const name = "@tablesp/plain", read = () => call(owner.token, "GET", `/v1/reports?topic=${name}`);
+    expect((await call(owner.token, "POST", `/${name}`, { message: "hi" })).status).toBe(200);
+    expect(await tables(name)).toEqual([]);
+    await runDurableObjectAlarm(E.TOPIC.get(E.TOPIC.idFromName(name)));
+    // Asking a topic that takes no reports for its reports.
+    expect((await read()).body).toMatchObject({ reports: [] });
+    expect((await call(owner.token, "GET", `/v1/reports/01ARZ3NDEKTSV4RRFFQ69G5FAV?topic=${name}`)).status).toBe(404);
+
+    expect((await call(owner.token, "PUT", `/v1/topics/${name}`, { policy: { reports: { keys: [key] } } })).status).toBe(200);
+    expect(await tables(name)).toEqual(["report_sent", "reports"]);
+    // Reports outlast the setting, so their tables do too.
+    expect((await call(owner.token, "PUT", `/v1/topics/${name}`, { policy: {} })).status).toBe(200);
+    expect(await tables(name)).toEqual(["report_sent", "reports"]);
+    expect((await read()).status).toBe(200);
+    expect((await call(owner.token, "DELETE", `/v1/topics/${name}`)).status).toBe(200);
+
+    expect((await call(owner.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);
+    expect(await tables("@tablesp/c_general")).toEqual(["chat_archive", "chat_archive_segments", "chat_messages", "chat_pins", "chat_reactions", "chat_search_outbox", "chat_versions"]);
   });
 });
 

@@ -11,7 +11,6 @@ import { JSON_KV_SCHEMA, JsonKv } from "./json-kv.ts";
 import type { Envelope, Transport } from "@subetha/sdk/protocol";
 import { rentNanos } from "@subetha/pricing";
 import { PRICES } from "../price-table.ts";
-import { topicProfiles } from "../profiles.ts";
 import type { RpcResult } from "../errors.ts";
 import type { DestinationPrices } from "../delivery/destinations.ts";
 import type { Caller, Env, PublishInput, PublishResult, QueuedSubscription, TopicMeta, TopicPolicy, TransformSummary } from "../types.ts";
@@ -21,7 +20,7 @@ import * as deadletters from "./topic/deadletters.ts";
 import * as housekeeping from "./topic/housekeeping.ts";
 import * as limits from "./topic/limits.ts";
 import { changeOwner, type OwnerChange } from "./topic/owner.ts";
-import { managedBy } from "./topic/profile.ts";
+import { createTables, managedBy } from "./topic/profile.ts";
 import * as publish from "./topic/publish.ts";
 import * as rent from "./topic/rent.ts";
 import * as reports from "./topic/reports.ts";
@@ -61,10 +60,10 @@ export class TopicDO extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS traces (id TEXT PRIMARY KEY, json TEXT NOT NULL, expires INTEGER NOT NULL);
       ${JSON_KV_SCHEMA}
       CREATE TABLE IF NOT EXISTS sent (ref TEXT PRIMARY KEY, at INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, until INTEGER NOT NULL);
-      ${topicProfiles().map((p) => p.schema).join("\n")}`);
+      CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, until INTEGER NOT NULL);`);
     ctx.blockConcurrencyWhile(async () => {
       this.meta = this.kv.get<TopicMeta>("meta");
+      createTables(this.sql, this.meta?.policy);
       this.transform = this.kv.get<TransformSummary>("transform");
       this.accountTransports = this.kv.get<{ allow: Transport[] | null; deny: Transport[] | null }>("account_transports") ?? { allow: null, deny: null };
       this.accountPaused = this.kv.get<boolean>("account_paused") ?? false;

@@ -59,8 +59,10 @@ export interface TopicManager {
 export interface TopicProfile {
   /** Its field in a topic's policy. */
   field: string;
-  /** Creates its tables, if they aren't there. */
+  /** Creates its tables, if they aren't there. Only topics it applies to, or did, have them. */
   schema: string;
+  /** One of them, to tell whether they are there. */
+  table: string;
   manager?: TopicManager;
   /** On the topic's alarm. */
   housekeep(tdo: TopicDO, nowMs: number): Promise<void>;
@@ -86,6 +88,19 @@ export function managedBy(policy: TopicPolicy | null | undefined): TopicManager 
     if (profile.manager) return profile.manager;
   }
   return null;
+}
+
+/** Whether the profile applies to a topic with this policy. */
+const applies = (p: TopicProfile, policy: TopicPolicy | null | undefined) => (policy as Record<string, unknown> | null | undefined)?.[p.field] !== undefined;
+
+/** Creates the tables of the profiles that apply to a topic with this policy. */
+export function createTables(sql: SqlStorage, policy: TopicPolicy | null | undefined): void {
+  for (const p of topicProfiles()) if (applies(p, policy)) sql.exec(p.schema);
+}
+
+/** Whether the profile's tables are here: it applies to this topic, or once did and may have left something. */
+export function hasTables(tdo: TopicDO, p: TopicProfile): boolean {
+  return applies(p, tdo.meta?.policy) || tdo.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", p.table).toArray().length > 0;
 }
 
 export const isClosed = (policy: TopicPolicy | null | undefined): boolean => managedBy(policy) === CLOSED;

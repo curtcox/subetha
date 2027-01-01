@@ -105,6 +105,7 @@ function whoIs(tdo: Pick<ChatTopicDO, "meta">, c: Caller): string | null {
 export const chatProfile: TopicProfile = {
   field: "chat",
   schema: `${CHAT_SCHEMA}\n${SEARCH_OUTBOX_SCHEMA}`,
+  table: "chat_messages",
   manager,
   async housekeep(tdo: ChatTopicDO, nowMs) {
     if (tdo.meta?.policy.chat) await housekeep(tdo, Math.floor(nowMs / 1000));
