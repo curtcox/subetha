@@ -362,7 +362,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Owner 2027-01-01 (in session): "Approve limited sign-in. Record the deviation in AGENTS.md, then start phase 1". Recorded under Deviations in AGENTS.md. --force: the task was the owner's, who answered it here.
     - [x] Run the chat app against a relay on another origin, in browser tests (phase 1) ^chat-origin-base needs:ts,tests who:claude done:2027-01-01
       Chat runs on its own port (another origin) in the browser tests, signing in with a pasted token: e2e/serve.mjs, apps/chat/src/relay.ts, built with VITE_RELAY_URL. Full e2e run: 130 passed, 1 skipped (the Python bot, which CI runs), and 1 failed that also fails about 1 in 12 without this change (^chat-composer-lost-typing).
-    - [ ] Sign in to an app by a one-time handoff from the console, with a limited session, and use it for chat (phase 2) ^chat-origin-signin needs:ts,tests who:claude after:chat-origin-approve,chat-origin-base
+    - [/] Sign in to an app by a one-time handoff from the console, with a limited session, and use it for chat (phase 2) ^chat-origin-signin needs:ts,tests who:claude after:chat-origin-approve,chat-origin-base
     - [ ] Deploy chat as its own static Worker, staging then production, beside the old address (phase 3) ^chat-origin-deploy needs:ts,tests who:claude after:chat-origin-signin
     - [ ] Move each browser over, then point chat links, invites and redirects at chat.subetha.us (phase 4) ^chat-origin-switch needs:ts,docs,tests who:claude after:chat-origin-deploy
       Ask the owner first: they move each browser over before the switch, or encrypted history can be lost (CHAT_ORIGIN_PLAN.md §6).
