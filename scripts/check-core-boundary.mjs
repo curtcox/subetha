@@ -18,6 +18,8 @@ const { values: { base, update } } = parseArgs({ options: { base: { type: "strin
 
 /** Chat's own files, from workers/api/src. */
 const chat = /^(?:chat\/|chat-directory-queries\.ts|member\.ts|mcp-chat(?:-base)?\.ts|mcp-workspace\.ts|durable\/(?:workspace|search|topic-chat|topic-archive|topic-search))/;
+/** Files that name every part of the relay: the profiles, and what the Worker exports. */
+const lists = new Set(["profiles.ts", "index.ts"]);
 /** What is charged and written to the ledger keeps its names (B5): the list of ledger references, and these. */
 const ledgerNames = "ledger-refs.ts";
 const keptNames = new Set(["chat_thumbnail", "sku=chat_thumbnail", "chat_feed"]);
@@ -25,7 +27,7 @@ const keptNames = new Set(["chat_thumbnail", "sku=chat_thumbnail", "chat_feed"])
 /** @type {Map<string, string[]>} */
 const found = new Map();
 visitWorkerSources((node, { path, source, where }) => {
-  if (chat.test(path) || path === ledgerNames) return;
+  if (chat.test(path) || lists.has(path) || path === ledgerNames) return;
   /** @param {string} what */
   const add = (what) => found.set(path, [...(found.get(path) ?? []), `${where()}: ${what}`]);
   if ((isImportDeclaration(node) || isExportDeclaration(node)) && node.moduleSpecifier && isStringLiteral(node.moduleSpecifier)) {
@@ -33,14 +35,14 @@ visitWorkerSources((node, { path, source, where }) => {
     if (from === "@subetha/sdk/chat" || (from.startsWith(".") && chat.test(normalize(join(dirname(path), from))))) add(`imports ${from}`);
   } else if (isPropertyAccessExpression(node)) {
     const name = node.name.text;
-    // `chat.id` is Telegram's.
+    // `chat.id` is Telegram's, and so is `chat_id`.
     const telegram = name === "chat" && isPropertyAccessExpression(node.parent) && node.parent.name.text === "id";
     if (telegram) return;
     if (name === "chat" || name === "WORKSPACE" || name === "SEARCH") add(`uses .${name}`);
-  } else if (isPropertyAssignment(node) && /^chat_[a-z_]+$/.test(node.name.getText(source))) {
+  } else if (isPropertyAssignment(node) && /^chat_(?!id$)[a-z_]+$/.test(node.name.getText(source))) {
     add(`names ${node.name.getText(source)}`);
   } else if (isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node) || isTemplateHead(node) || isTemplateMiddle(node) || isTemplateTail(node)) {
-    const named = /\bchat_[a-z_]+|\/v1\/chat\b/.exec(node.text);
+    const named = /\bchat_(?!id\b)[a-z_]+|\/v1\/chat\b/.exec(node.text);
     if (named && !keptNames.has(node.text)) add(`names ${named[0]}`);
   }
 });

@@ -10,8 +10,6 @@ import type { ChatAccess } from "../chat/types.ts";
 import { layersOf, mediaMechanisms, mentionMechanisms, requireMechanism } from "../chat/policy.ts";
 import type { LayerPolicy } from "@subetha/sdk/chat";
 
-export const CHAT_TABLES = ["chat_messages", "chat_reactions", "chat_pins", "chat_versions", "chat_archive", "chat_archive_segments"];
-
 export const CHAT_SCHEMA = `CREATE TABLE IF NOT EXISTS chat_messages (id TEXT PRIMARY KEY, seq INTEGER NOT NULL, kind TEXT NOT NULL, author TEXT, from_json TEXT, thread TEXT, broadcast INTEGER NOT NULL DEFAULT 0, time INTEGER NOT NULL, expires INTEGER NOT NULL, body TEXT, edited_at INTEGER, deleted_at INTEGER, deleted_by TEXT, reply_count INTEGER NOT NULL DEFAULT 0, last_reply_at INTEGER);
   CREATE INDEX IF NOT EXISTS chat_messages_seq ON chat_messages(seq);
   CREATE INDEX IF NOT EXISTS chat_messages_thread ON chat_messages(thread, seq);

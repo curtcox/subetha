@@ -3,9 +3,10 @@ import type { ChatCommand, ChatMember } from "@subetha/sdk/chat";
 import type { Envelope } from "@subetha/sdk/protocol";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
 import { randomBase32 } from "../../crypto.ts";
+import { roomStub } from "../topic-chat/stub.ts";
 import { topicStub } from "../topic.ts";
 import { memberAccount } from "../../auth.ts";
-import type { ChatAccess, ChatMemberInfo } from "../../chat/types.ts";
+import { NO_ROOM, type ChatAccess, type ChatMemberInfo } from "../../chat/types.ts";
 import type { Caller } from "../../types.ts";
 import type { CommandResponse } from "../../chat/types.ts";
 import { HANDLER_MECHANISM, MAX_COMMANDS, checkCommandDef, checkCommandName, type CommandRow, type ResolvedCommand } from "../workspace-commands.ts";
@@ -31,7 +32,7 @@ function commandAccess(wdo: WorkspaceDO, c: CommandRow): ChatAccess {
 
 export async function syncCommand(wdo: WorkspaceDO, name: string) {
   const c = commandRow(wdo, name);
-  if (c) await topicStub(wdo.env, wdo.topicOf(`k_${name}`)).setChatAccess(commandAccess(wdo, c));
+  if (c) await roomStub(wdo.env, wdo.topicOf(`k_${name}`)).setChatAccess(commandAccess(wdo, c));
 }
 
 function commandView(wdo: WorkspaceDO, c: CommandRow): ChatCommand {
@@ -166,7 +167,7 @@ export async function onCommandResponse(wdo: WorkspaceDO, r: CommandResponse): P
   try {
     const out = await topicStub(wdo.env, topic).publish({
       envelope: { topic, message: r.message, content_type: r.content_type, chat: inv.thread ? { v: 1, kind: "reply", thread: inv.thread } : { v: 1, kind: "post" } } as Envelope,
-      caller, autoCreateOwner: null, chatWorkspace: true, idempotencyKey: `resp:${r.id}`, bodyHash: r.id, dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null },
+      caller, autoCreateOwner: null, mustExist: NO_ROOM, idempotencyKey: `resp:${r.id}`, bodyHash: r.id, dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null },
     });
     if (!out.ok) error = out.error.message ?? out.error.code;
   } catch (e) {

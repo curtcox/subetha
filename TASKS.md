@@ -372,7 +372,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Owner 2027-01-01 (in session): "All seven phases. Do the whole plan in order, pushing each phase once its tests pass". --force: the task was the owner's, who answered it here.
     - [x] Check that core code doesn't gain uses of chat, and move shared helpers out of it (phase 1) ^boundary-check needs:ts,tests who:claude after:chat-core-boundary done:2027-01-01
       scripts/check-core-boundary.mjs runs in pnpm check:architecture: 38 core files use chat in 185 places, and the list may only shrink. escapeHtml, file serving and deletion, and token buckets moved to neutral files. All unit tests pass.
-    - [/] Make chat and problem reports profiles of the topic object (phase 2) ^boundary-topic needs:ts,tests who:claude after:boundary-check
+    - [x] Make chat and problem reports profiles of the topic object (phase 2) ^boundary-topic needs:ts,tests who:claude after:boundary-check done:2027-01-01
+      Chat and problem reports are profiles (workers/api/src/profiles.ts); nothing under durable/topic names chat, and uses of chat in the core went from 185 to 103. A topic whose profile is missing refuses everyone. 888 relay tests pass, 10 of them new (test/topic-profiles.test.ts). Browser tests: the only repeatable failure is the known ^chat-composer-lost-typing.
     - [ ] Create a profile's tables only in the topics it applies to (phase 3) ^boundary-tables needs:ts,tests who:claude after:boundary-topic
     - [ ] Ask profiles about names and callers, and only for their own topics (phase 4) ^boundary-identity needs:ts,tests who:claude after:boundary-topic
       Removes a chat lookup from every signed device request. Don't run beside ^chat-origin-signin: both change auth.ts.

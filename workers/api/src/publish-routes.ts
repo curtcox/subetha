@@ -4,7 +4,7 @@ import { fileQueries } from "./file-queries.ts";
 import { deleteMessageAttachments, discardAttachment, recordAttachment, storeAttachment } from "./attachments.ts";
 import { bindUploads, parseRange, servesInline, thumbnail } from "./file-store.ts";
 import { parseChatTopic } from "@subetha/sdk/chat";
-import { isWorkspace } from "./chat/route-helpers.ts";
+import { isWorkspace, NO_ROOM } from "./chat/route-helpers.ts";
 import { canonicalize, isTopic, validateEnvelope, ulid, type Envelope, type Json } from "@subetha/sdk/protocol";
 import { actionPriceMicros, tierFor } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";
@@ -104,7 +104,7 @@ export async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> 
       autoCreateAccountTransports: autoAccountTransports,
       autoCreateTier,
       autoCreateAccountPaused: !!autoOwnerAcct?.paused,
-      chatWorkspace,
+      mustExist: chatWorkspace ? NO_ROOM : undefined,
       idempotencyKey: parsed.idempotencyKey,
       bodyHash,
       dryRun: parsed.dryRun,

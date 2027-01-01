@@ -1,5 +1,6 @@
 // WorkspaceDO operations for policies (spec/chat.md §6, CHAT_PLAN.md §7): layers, consent,
 // the audit log, and the mechanism checks other operations ask for.
+import type { ChatRelay } from "../../chat/types.ts";
 import { MENTION_KEYWORDS, type ChatPolicy, type ChatPolicyChange, type ChatOptIn, type ChatMember, type ChatPolicyAuditEntry } from "@subetha/sdk/chat";
 import type { Envelope } from "@subetha/sdk/protocol";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
@@ -66,7 +67,7 @@ export async function announce(wdo: WorkspaceDO, room: string, message: string, 
   const topic = wdo.topicOf(room);
   const r = await topicStub(wdo.env, topic).publish({
     envelope: { topic, message, content_type: "text/plain", tags, chat: { v: 1, kind: "system" } } as Envelope,
-    caller, autoCreateOwner: null, chatSystem: true, idempotencyKey: null, bodyHash: "", dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null },
+    caller, autoCreateOwner: null, relay: { as: "system" } satisfies ChatRelay, idempotencyKey: null, bodyHash: "", dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null },
   });
   if (!r.ok) console.error("chat announce", topic, r.error);
 }

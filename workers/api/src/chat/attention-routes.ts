@@ -3,7 +3,7 @@ import type { Hono } from "hono";
 import { parse, toPlainText } from "@subetha/sdk/chat";
 import { ULID_RE } from "@subetha/sdk/protocol";
 import { callerOf } from "../auth.ts";
-import { topicStub } from "./durable.ts";
+import { roomStub } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { wsParam, body, roomTopic, roomName, messageId, type ChatRouteKit } from "./route-helpers.ts";
 import type { C, Vars } from "../http.ts";
@@ -16,7 +16,7 @@ export function registerAttentionRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
     typeof b.channel === "string" ? `c_${b.channel.replace(/^#/, "")}` : typeof b.dm === "string" ? `d_${b.dm.replace(/^~/, "")}` : null;
   /** A message the caller can read, and what a reminder or saved message about it says by default: how it starts. */
   const quoted = async (c: C, p: Principal, room: string, id: string): Promise<{ id: string; text: string }> => {
-    const m = unwrap(await topicStub(c.env, `@${wsParam(c)}/${room}`).chatMessage(callerOf(p), id.toUpperCase()));
+    const m = unwrap(await roomStub(c.env, `@${wsParam(c)}/${room}`).chatMessage(callerOf(p), id.toUpperCase()));
     const plain = [...(m.enc !== undefined ? "" : m.content_type === "text/plain" ? (m.message ?? "") : toPlainText(parse(m.message ?? "")))];
     const where = room.startsWith("c_") ? `#${room.slice(2)}` : "a direct message";
     return { id: m.id, text: !plain.length ? `A message in ${where}` : plain.length > 200 ? `${plain.slice(0, 199).join("")}…` : plain.join("") };
@@ -53,7 +53,7 @@ export function registerAttentionRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
     const { p, id } = await member(c);
     const topic = roomTopic(c, wsParam(c));
     await meter(c, id, p, on === undefined ? "api_request" : "chat_change");
-    const m = unwrap(await topicStub(c.env, topic).chatMessage(callerOf(p), messageId(c)));
+    const m = unwrap(await roomStub(c.env, topic).chatMessage(callerOf(p), messageId(c)));
     const root = m.thread ?? m.id;
     return c.json({ thread: root, ...unwrap(await ws(c).followThread(id, roomName(c, wsParam(c)), root, on)) });
   };

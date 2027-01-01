@@ -7,7 +7,6 @@ import { transportAllowed } from "../../routing.ts";
 import type { Caller, SubscriptionFilter } from "../../types.ts";
 import { accountTier } from "../../accounts.ts";
 import { accountStub } from "../account.ts";
-import { chatWho } from "../../member.ts";
 import { ledgerRef } from "../../ledger-refs.ts";
 import type { TopicDO } from "../topic.ts";
 import { MAX_BACKLOG, type WsAttachment, rentTokenOf, type SubscribeParams, matchesFilter } from "./model.ts";
@@ -138,7 +137,7 @@ export async function fetch(tdo: TopicDO, req: Request): Promise<Response> {
   const pair = new WebSocketPair();
   const [client, server] = [pair[0], pair[1]];
   tdo.ctx.acceptWebSocket(server);
-  server.serializeAttachment({ id, since: Date.now(), ...(params.format === "ws" ? {} : { sse: true }), filter: params.filter, tokenId: params.caller.tokenId, deviceId: params.caller.deviceId, ...(params.caller.signin ? { signin: params.caller.signin } : {}), account: chatWho(params.caller, tdo.meta?.policy.chat?.workspace), rentToken: rentTokenOf(params.caller) } satisfies WsAttachment);
+  server.serializeAttachment({ id, since: Date.now(), ...(params.format === "ws" ? {} : { sse: true }), filter: params.filter, tokenId: params.caller.tokenId, deviceId: params.caller.deviceId, ...(params.caller.signin ? { signin: params.caller.signin } : {}), account: tdo.identity(params.caller), rentToken: rentTokenOf(params.caller) } satisfies WsAttachment);
   const due = rent.rentDueAt(tdo, Date.now());
   const at = await tdo.ctx.storage.getAlarm();
   // Moving the alarm costs a row, so it moves only when the topic would otherwise bill much too late.

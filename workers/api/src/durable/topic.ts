@@ -4,28 +4,24 @@
 //
 // The class keeps state, the small shared helpers and one line per RPC or runtime method; each
 // method's work is in durable/topic/<section>.ts, a function taking the TopicDO first. Pure helpers
-// with no state of their own stay in durable/topic-<section>.ts.
-import type { ChatMessage } from "@subetha/sdk/chat";
+// with no state of their own stay in durable/topic-<section>.ts. What a topic does beyond that, such
+// as chat, is in a profile (topic/profile.ts); durable/topic-chat/topic.ts adds chat's own methods.
 import { DurableObject } from "cloudflare:workers";
 import { JSON_KV_SCHEMA, JsonKv } from "./json-kv.ts";
 import type { Envelope, Transport } from "@subetha/sdk/protocol";
 import { rentNanos } from "@subetha/pricing";
 import { PRICES } from "../price-table.ts";
-import { rpcError, type RpcResult } from "../errors.ts";
+import { topicProfiles } from "../profiles.ts";
+import type { RpcResult } from "../errors.ts";
 import type { DestinationPrices } from "../delivery/destinations.ts";
 import type { Caller, Env, PublishInput, PublishResult, QueuedSubscription, TopicMeta, TopicPolicy, TransformSummary } from "../types.ts";
-import { chatWho } from "../member.ts";
-import { CHAT_SCHEMA } from "./topic-chat.ts";
-import { RoomArchive } from "./topic-archive.ts";
-import { SEARCH_OUTBOX_SCHEMA } from "./topic-search.ts";
-import type { ChatAccess, ChatHistoryParams } from "../chat/types.ts";
-import { Buckets } from "../buckets.ts";
 import { ALARM_MS, type DeadLetterInfo, type Lease, type SubscribeParams, idMatch } from "./topic/model.ts";
 import * as config from "./topic/config.ts";
 import * as deadletters from "./topic/deadletters.ts";
 import * as housekeeping from "./topic/housekeeping.ts";
 import * as limits from "./topic/limits.ts";
 import { changeOwner, type OwnerChange } from "./topic/owner.ts";
+import { managedBy } from "./topic/profile.ts";
 import * as publish from "./topic/publish.ts";
 import * as rent from "./topic/rent.ts";
 import * as reports from "./topic/reports.ts";
@@ -53,12 +49,6 @@ export class TopicDO extends DurableObject<Env> {
   readAt = 0;
   anonWindow = { minute: 0, count: 0 };
   rateBucket: { tokens: number; at: number } | null = null;
-  /** Chat abuse limits per member (chat/limits.ts): in memory, like the topic's own rate limit. */
-  readonly chatBuckets = new Buckets();
-  /** Chat topics: who may read and post, pushed by the workspace (chat/types.ts). */
-  chatAccess: ChatAccess | null = null;
-  archiveObj: RoomArchive | null = null;
-  searchFlushing = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -72,9 +62,7 @@ export class TopicDO extends DurableObject<Env> {
       ${JSON_KV_SCHEMA}
       CREATE TABLE IF NOT EXISTS sent (ref TEXT PRIMARY KEY, at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, until INTEGER NOT NULL);
-      ${reports.REPORTS_SCHEMA}
-      ${CHAT_SCHEMA}
-      ${SEARCH_OUTBOX_SCHEMA}`);
+      ${topicProfiles().map((p) => p.schema).join("\n")}`);
     ctx.blockConcurrencyWhile(async () => {
       this.meta = this.kv.get<TopicMeta>("meta");
       this.transform = this.kv.get<TransformSummary>("transform");
@@ -82,7 +70,6 @@ export class TopicDO extends DurableObject<Env> {
       this.accountPaused = this.kv.get<boolean>("account_paused") ?? false;
       this.leases = this.kv.get<Lease[]>("leases") ?? [];
       this.nanoDebt = this.kv.get<number>("nano_debt") ?? 0;
-      this.chatAccess = this.kv.get<ChatAccess>("chat_access");
     });
   }
 
@@ -109,21 +96,7 @@ export class TopicDO extends DurableObject<Env> {
   async setAccountPaused(paused: boolean): Promise<void> { return config.setAccountPaused(this, paused); }
   async setTier(tier: string): Promise<void> { return config.setTier(this, tier); }
   async setTransform(transform: TransformSummary | null): Promise<void> { return config.setTransform(this, transform); }
-  async setChatAccess(access: ChatAccess): Promise<void> { return config.setChatAccess(this, access); }
 
-  /** The room's history archive (topic-archive.ts). */
-  get archive(): RoomArchive {
-    if (!this.archiveObj) this.archiveObj = new RoomArchive(this.sql, this.env.FILES, this.meta?.name ?? "");
-    return this.archiveObj;
-  }
-  /** Reads past retention need the archive's rent paid. */
-  readonly allowArchive = () => {
-    if (this.kv.get<boolean>("archive_unpaid")) throw rpcError("insufficient_balance", "the workspace owner's balance doesn't cover the history archive");
-  };
-
-  async chatHistory(caller: Caller, params: ChatHistoryParams): Promise<RpcResult<{ messages: ChatMessage[]; has_more: boolean }>> { return config.chatHistory(this, caller, params); }
-  async chatMessage(caller: Caller, id: string): Promise<RpcResult<ChatMessage>> { return config.chatMessage(this, caller, id); }
-  async chatExport(caller: Caller, after: number, limit: number): Promise<RpcResult<{ messages: (ChatMessage & { seq: number })[]; next: number | null }>> { return config.chatExport(this, caller, after, limit); }
   async getMeta(): Promise<TopicMeta | null> { return config.getMeta(this); }
   async subscriberCounts(): Promise<{ live: number; queued: number }> { return config.subscriberCounts(this); }
   async setSubscriptions(subs: QueuedSubscription[]): Promise<void> { return config.setSubscriptions(this, subs); }
@@ -147,15 +120,15 @@ export class TopicDO extends DurableObject<Env> {
 
   canRead(c: Caller): boolean {
     const m = this.meta!;
-    // Chat topics are read by the members in the workspace's snapshot (and the paying owner).
-    // A member's inbox is theirs alone, not the paying owner's.
-    // An AI client that is its own member (Caller.member), or is linked to an existing member here
-    // (Caller.chatLinks), reads as that member, not as the owner.
-    const who = chatWho(c, m.policy.chat?.workspace);
-    if (m.policy.chat?.kind === "member") return !!who && !!this.chatAccess?.members[who];
-    if (m.policy.chat?.kind === "channel" && this.chatAccess?.public_read && !this.chatAccess.private && !this.chatAccess.encrypted) return true;
-    if (m.policy.chat) return !!who && ((who === c.accountId && c.accountId === m.owner) || !!this.chatAccess?.members[who]);
+    const manager = managedBy(m.policy);
+    if (manager) return manager.canRead(this, c);
     return m.name.startsWith("t_") || c.accountId === m.owner || !!m.policy.public_read || idMatch(m.policy.allowed_readers, c);
+  }
+
+  /** Whose connection this is (WsAttachment.account). */
+  identity(c: Caller): string | null {
+    const manager = managedBy(this.meta?.policy);
+    return manager ? manager.identity(this, c) : c.member || c.accountId;
   }
 
   // ---------- publish ----------
@@ -198,8 +171,6 @@ export class TopicDO extends DurableObject<Env> {
   // ---------- housekeeping ----------
   override async alarm() { return housekeeping.alarm(this); }
 
-  // ---------- chat archive and search (spec/chat.md §10) ----------
-  async chatHousekeepingAt(nowSec: number): Promise<void> { return housekeeping.chatHousekeepingAt(this, nowSec); }
   async flushLeases(): Promise<void> { return housekeeping.flushLeases(this); }
 
   // ---------- connection rent ----------

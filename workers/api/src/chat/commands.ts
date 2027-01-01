@@ -2,6 +2,7 @@
 // them in a channel or DM, and answering them. Built-in commands run here, through the relay's own
 // routes as the caller; registered ones are published to their command topic (`@ws/k_<name>`) for
 // the handler there, or called over HTTP (webhook, MCP) with the answer becoming a response.
+import { NO_ROOM, type ChatRelay } from "./types.ts";
 import type { Hono } from "hono";
 import {
   CHANNEL_NAME_RE, CHAT_MARKDOWN, SYSTEM_COMMANDS, SYSTEM_COMMAND_NAMES, parseCommandArgs, parseCommandLine, parseNaturalTimePrefix,
@@ -12,7 +13,7 @@ import { audit } from "../accounts.ts";
 import { actorOf, callerOf, requireTopics, scopeAllows } from "../auth.ts";
 import { hmacSha256Hex, timingSafeEqual } from "../crypto.ts";
 import { requireDbaGrant } from "../dba.ts";
-import { topicStub, workspaceStub } from "./durable.ts";
+import { roomStub, topicStub, workspaceStub } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest, type MeterSku } from "../keys.ts";
 import { inProcess } from "../mcp-inprocess.ts";
@@ -29,7 +30,7 @@ const systemCaller = (account: string): Caller => ({ accountId: account, tokenId
 /** Publishes a response on a command topic as `account` (its handler). */
 async function publishResponse(env: Vars["Bindings"], topic: string, caller: Caller, target: string, a: ChatCommandAnswer, idem: string | null) {
   const envelope: Envelope = { topic, message: a.message, content_type: a.content_type, chat: { v: 1, kind: "response", target, ...(a.visibility === "in_channel" ? { visibility: "in_channel" } : {}) } };
-  return unwrap(await topicStub(env, topic).publish({ envelope, caller, autoCreateOwner: null, chatWorkspace: true, idempotencyKey: idem, bodyHash: idem ?? "", dryRun: false, route: ROUTE }));
+  return unwrap(await topicStub(env, topic).publish({ envelope, caller, autoCreateOwner: null, mustExist: NO_ROOM, idempotencyKey: idem, bodyHash: idem ?? "", dryRun: false, route: ROUTE }));
 }
 
 export function registerCommandRoutes(app: Hono<Vars>, principal: PrincipalFn) {
@@ -84,7 +85,7 @@ export function registerCommandRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     let thread: string | undefined;
     if (b.thread !== undefined && b.thread !== null) {
       if (typeof b.thread !== "string" || !ULID_RE.test(b.thread)) throw new ApiError("bad_request", "thread must be a message id");
-      const root = unwrap(await topicStub(c.env, topic).chatMessage(callerOf(p), b.thread.toUpperCase()));
+      const root = unwrap(await roomStub(c.env, topic).chatMessage(callerOf(p), b.thread.toUpperCase()));
       thread = root.thread ?? root.id;
     }
     await meter(c, id, p);
@@ -111,7 +112,7 @@ export function registerCommandRoutes(app: Hono<Vars>, principal: PrincipalFn) {
       message: JSON.stringify(inv), content_type: "application/json", tags: ["chat", "command"], chat: { v: 1, kind: "command" },
     };
     // The person who runs it pays for its publish, like a post.
-    unwrap(await topicStub(c.env, rc.topic).publish({ envelope, caller: callerOf(p), autoCreateOwner: null, chatWorkspace: true, chatCommand: { from: rc.from }, idempotencyKey: null, bodyHash: "", dryRun: false, route: ROUTE }));
+    unwrap(await topicStub(c.env, rc.topic).publish({ envelope, caller: callerOf(p), autoCreateOwner: null, mustExist: NO_ROOM, relay: { as: "command", from: rc.from } satisfies ChatRelay, idempotencyKey: null, bodyHash: "", dryRun: false, route: ROUTE }));
     const result: ChatCommandResult = { command: cmd.name, id: commandId, handler: rc.handler };
     if (rc.handler === "topic") return c.json(result);
     try {

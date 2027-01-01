@@ -57,7 +57,7 @@ one can), as chat does its rooms: then it decides who may publish and read.
 
 | Hook | When | Chat uses it for |
 |---|---|---|
-| `tables` | When the profile first applies to a topic | Its 7 tables, so that other topics no longer get them |
+| `schema` | When the profile first applies to a topic | Its 7 tables, so that other topics no longer get them |
 | `begin` (may wait) | Before anything is checked | The operator's policy |
 | `authorize` | Before looking for duplicates | Members only; inboxes take only the relay's messages |
 | `accept` | After duplicates, before paying | Checking the event, attesting `from`, the member's rate limit |
@@ -74,8 +74,14 @@ Two rules keep this safe:
   hooks must not add any: the types make the others synchronous.
 - **The core keeps the money.** A profile says what to charge and never touches leases or caps.
 
-The internal publish fields `chatSystem`, `chatCommand` and `chatWorkspace` become one `relay` field
-that only the managing profile reads. No route copies it from a request, and a test holds that.
+The internal publish fields `chatSystem`, `chatCommand`, `noPaidTransports` and `scheduled` became
+one `relay` field that only the managing profile reads. No route copies it from a request, and a test
+holds that. `chatWorkspace` became `mustExist`: don't create this topic, and say why.
+
+A profile is found by its field in the topic's policy. Only known fields can be stored there, so a
+field that neither the core nor a profile knows means a missing profile, and closes the topic (B6).
+
+The types are in `src/durable/topic/profile.ts`; chat's side is in `src/durable/topic-chat/`.
 
 ### 3.2 Around a topic
 
@@ -114,7 +120,7 @@ Each ships by itself and leaves everything working. The numbers are the imports 
 | Phase | Work | Removes |
 |---|---|---|
 | 1. Check and helpers (`^boundary-check`) | Done 2027-01-01. The check with today's list. Move `escapeHtml`, file deletion and the token bucket to neutral files. Put in AGENTS.md: a feature goes in the core only if it is useful without a workspace | 7 |
-| 2. Topic object (`^boundary-topic`) | §3.1, with chat and reports as profiles; the subclass (B8); closed by default (B6) | 26 |
+| 2. Topic object (`^boundary-topic`) | Done 2027-01-01. §3.1, with chat and reports as profiles; the subclass (B8); closed by default (B6) | 26 |
 | 3. Tables (`^boundary-tables`) | Create a profile's tables only where it applies. Existing empty tables stay; dropping them gains nothing | — |
 | 4. Names and sign-in (`^boundary-identity`) | §3.2 | 12 |
 | 5. Routes and MCP (`^boundary-surface`) | Chat's MCP files move to `src/chat/mcp/`; the special cases go | 16 |

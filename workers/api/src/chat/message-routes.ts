@@ -1,10 +1,11 @@
 // Chat REST routes for messages in channels and DMs: history, posts, edits, deletes, reactions and pins.
+import { NO_ROOM, type ChatRelay } from "./types.ts";
 import type { Hono } from "hono";
 import { CHAT_MARKDOWN, isReaction } from "@subetha/sdk/chat";
 import { ULID_RE, validateEnvelope, type Envelope } from "@subetha/sdk/protocol";
 import { callerOf, linkedMember, requireAccount, scopeAllows } from "../auth.ts";
 import { requireDbaGrant } from "../dba.ts";
-import { topicStub, workspaceStub } from "./durable.ts";
+import { roomStub, topicStub, workspaceStub } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import type { Principal } from "../types.ts";
 import { resolveUploads } from "./media.ts";
@@ -43,14 +44,14 @@ export function registerMessageRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
     if (q("before") && q("after")) throw new ApiError("bad_request", "pass before or after, not both");
     const limit = q("limit") === undefined ? undefined : Number(q("limit"));
     if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1 && limit <= 100)) throw new ApiError("bad_request", "limit must be 1–100");
-    return c.json(unwrap(await topicStub(c.env, topic).chatHistory(callerOf(p), { before: q("before"), after: q("after"), thread: q("thread"), limit })));
+    return c.json(unwrap(await roomStub(c.env, topic).chatHistory(callerOf(p), { before: q("before"), after: q("after"), thread: q("thread"), limit })));
   };
   const getMessage = async (c: C) => {
     const p = await principal(c);
     const topic = roomTopic(c, wsParam(c));
     if (p.kind === "token" && !scopeAllows(p.scopes, "subscribe", topic)) throw new ApiError("forbidden", "token lacks subscribe scope for this topic");
     requireDbaGrant(p, "subscribe", topic);
-    return c.json(unwrap(await topicStub(c.env, topic).chatMessage(callerOf(p), messageId(c))));
+    return c.json(unwrap(await roomStub(c.env, topic).chatMessage(callerOf(p), messageId(c))));
   };
   /**
    * An envelope the client built itself (spec/chat.md §5: encrypted, and so carrying its own id
@@ -102,7 +103,7 @@ export function registerMessageRoutes(app: Hono<Vars>, kit: ChatRouteKit) {
     const problems = validateEnvelope(envelope);
     if (problems.length) throw new ApiError("invalid_message", problems.join("; "));
     // The dry run checks membership, the room and the event as a real publish would.
-    unwrap(await topicStub(c.env, topic).publish({ envelope, caller: callerOf(p), autoCreateOwner: null, chatWorkspace: true, scheduled: true, idempotencyKey: null, bodyHash: "", dryRun: true, route: ROUTE }));
+    unwrap(await topicStub(c.env, topic).publish({ envelope, caller: callerOf(p), autoCreateOwner: null, mustExist: NO_ROOM, relay: { as: "scheduled" } satisfies ChatRelay, idempotencyKey: null, bodyHash: "", dryRun: true, route: ROUTE }));
     if (c.req.query("dry_run") === "1") return c.json({ dry_run: true, operation: "schedule" });
     await meter(c, id, p, "scheduled_publish");
     const view = unwrap(await workspaceStub(c.env, workspace).schedulePost(id, { room: topic.slice(topic.indexOf("/") + 1), ...(b.send_at !== undefined ? { at: b.send_at } : { in_s: b.delay_s }), envelope }));

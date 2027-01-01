@@ -14,12 +14,12 @@ import type { TopicDO } from "../topic.ts";
 import { idMatch, today } from "./model.ts";
 import * as config from "./config.ts";
 import * as money from "./money.ts";
+import type { TopicProfile } from "./profile.ts";
 import * as subscribe from "./subscribe.ts";
 
-export const REPORTS_SCHEMA = `CREATE TABLE IF NOT EXISTS reports (seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, time INTEGER NOT NULL, expires INTEGER NOT NULL, kid TEXT NOT NULL, handled INTEGER NOT NULL DEFAULT 0, hash TEXT NOT NULL, sealed TEXT NOT NULL);
+const SCHEMA = `CREATE TABLE IF NOT EXISTS reports (seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, time INTEGER NOT NULL, expires INTEGER NOT NULL, kid TEXT NOT NULL, handled INTEGER NOT NULL DEFAULT 0, hash TEXT NOT NULL, sealed TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS reports_expires ON reports (expires);
       CREATE TABLE IF NOT EXISTS report_sent (who TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (who, id)) WITHOUT ROWID;`;
-export const REPORT_TABLES = ["reports", "report_sent"];
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 /** The most one topic stores, so that a flood can't fill the topic's storage. */
@@ -181,12 +181,19 @@ function drop(tdo: TopicDO, where: "id = ?" | "expires < ?", value: string | num
   return gone;
 }
 
-/** Drops what has expired; returns when to look again (ms), or null with nothing kept. */
-export function expireReports(tdo: TopicDO, now: number): number | null {
-  drop(tdo, "expires < ?", Math.floor(now / 1000));
-  tdo.sql.exec("DELETE FROM report_sent WHERE at < ?", now - DAY);
-  return tdo.sql.exec<{ t: number | null }>(`SELECT MIN(t) AS t FROM (SELECT MIN(expires) * 1000 AS t FROM reports UNION ALL SELECT MIN(at) + ${DAY} FROM report_sent)`).one().t;
-}
+/** Reports lie beside the topic's messages, so they don't manage it. Ones already sent outlast the setting. */
+export const reportsProfile: TopicProfile = {
+  field: "reports",
+  schema: SCHEMA,
+  async housekeep(tdo, nowMs) {
+    drop(tdo, "expires < ?", Math.floor(nowMs / 1000));
+    tdo.sql.exec("DELETE FROM report_sent WHERE at < ?", nowMs - DAY);
+  },
+  nextDue(tdo) {
+    const { t } = tdo.sql.exec<{ t: number | null }>(`SELECT MIN(t) AS t FROM (SELECT MIN(expires) * 1000 AS t FROM reports UNION ALL SELECT MIN(at) + ${DAY} FROM report_sent)`).one();
+    return t === null ? null : t + 1000;
+  },
+};
 
 /** The newest reports for the owner's free account export, still sealed. */
 export async function exportReports(tdo: TopicDO, ownerAccountId: string, limit: number): Promise<ReportRow[]> {

@@ -6,7 +6,7 @@ import type { DeliveryJob, Env } from "./types.ts";
 
 export { DomainProofDO } from "./domain-proof.ts";
 export { AccountDO } from "./durable/account.ts";
-export { TopicDO } from "./durable/topic.ts";
+export { ChatTopicDO as TopicDO } from "./durable/topic-chat/topic.ts";
 export { WorkspaceDO } from "./durable/workspace.ts";
 export { SearchDO } from "./durable/search.ts";
 

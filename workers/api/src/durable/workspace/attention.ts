@@ -3,8 +3,9 @@
 import { memberTopic, CHAT_LEVELS, type ChatMember, type ChatUnreads, type ChatLevel } from "@subetha/sdk/chat";
 import { ULID_RE, type Envelope } from "@subetha/sdk/protocol";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
+import { roomStub } from "../topic-chat/stub.ts";
 import { topicStub } from "../topic.ts";
-import type { ChatAccess, ChatActivity } from "../../chat/types.ts";
+import type { ChatAccess, ChatActivity, ChatRelay } from "../../chat/types.ts";
 import type { Caller, PublishInput } from "../../types.ts";
 import { REASON_PRIORITY, autoFollow, isFollowing, levelOf, logActivity, markRead as markRoomRead, messageUrl, notificationTitle, recipients, setFollow, unreadFor, type Reason } from "../workspace-attention.ts";
 import { layersOf, verdict } from "../../chat/policy.ts";
@@ -23,7 +24,7 @@ export function readableRoom(wdo: WorkspaceDO, me: ChatMember, room: string): Ro
 /** Tells an inbox topic whose it is. */
 export async function syncInbox(wdo: WorkspaceDO, m: ChatMember, topic: string): Promise<void> {
   const access: ChatAccess = { workspace: wdo.info().workspace, room: topic.slice(topic.indexOf("/") + 1), kind: "member", private: true, archived: false, members: { [m.account]: { handle: m.handle, ...(m.name ? { name: m.name } : {}), role: m.role, kind: m.kind } } };
-  await topicStub(wdo.env, topic).setChatAccess(access);
+  await roomStub(wdo.env, topic).setChatAccess(access);
 }
 
 /** The member's inbox topic (`@ws/m-<handle>_inbox`), created on first use: read by them alone, published to by the relay. */
@@ -52,7 +53,7 @@ export async function publishToInbox(wdo: WorkspaceDO, m: ChatMember, env: Omit<
   const owner = wdo.info().owner;
   const caller: Caller = { accountId: owner, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
   const input: PublishInput = {
-    envelope: { ...env, topic } as Envelope, caller, autoCreateOwner: null, chatSystem: true, noPaidTransports: !paid, idempotencyKey: idem, bodyHash: idem, dryRun: false,
+    envelope: { ...env, topic } as Envelope, caller, autoCreateOwner: null, relay: { as: "system", paid } satisfies ChatRelay, idempotencyKey: idem, bodyHash: idem, dryRun: false,
     route: { mode: "any", maxCost: null, deny: [], allow: null },
   };
   const r = await topicStub(wdo.env, topic).publish(input);

@@ -224,23 +224,14 @@ export interface PublishInput {
   autoCreateTier?: string;
   /** Account kill-switch state to apply if the topic is auto-created. */
   autoCreateAccountPaused?: boolean;
-  /** The topic is named like a chat room of an existing workspace: never auto-create it. */
-  chatWorkspace?: boolean;
+  /** Never auto-create the topic: refuse with this message if there is none. */
+  mustExist?: string;
   /**
-   * The relay itself publishes (a chat notification to a member's inbox, spec/chat.md §8). Only
-   * internal code sets this; member topics refuse every other publish.
+   * What the code that manages the topic (topic/profile.ts) says about a message of its own, which
+   * only it reads. Never copied from a request.
    */
-  chatSystem?: boolean;
-  /** With chatSystem on an inbox: leave out SMS, voice and WhatsApp (mechanism paid_escalation). */
-  noPaidTransports?: boolean;
-  /** A scheduled post firing (mechanism scheduled_messages is checked again when it does). */
-  scheduled?: boolean;
-  /**
-   * The relay publishes a `command` event on a command topic for the member who ran it (spec/chat.md
-   * §3.5): `from` is theirs, checked by the workspace. Only internal code sets this.
-   */
-  chatCommand?: { from: Record<string, unknown> };
-  /** The device whose signed message authorized this publish (device-message.ts), shown as `from` outside chat. */
+  relay?: unknown;
+  /** The device whose signed message authorized this publish (device-message.ts), shown as `from` where nothing manages the topic. */
   attestedFrom?: { account: string; kind: "bot"; device: string };
   idempotencyKey: string | null;
   bodyHash: string;

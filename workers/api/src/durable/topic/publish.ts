@@ -12,21 +12,16 @@ import type { Caller, DeliveryJob, ForwardPlan, PublishInput, PublishResult, Top
 import { accountStub } from "../account.ts";
 import { MAX_DRY_RUN_FORWARDS, MAX_FORWARD_DEPTH } from "../../model.ts";
 import { emitMetric, estimatedCostMicros } from "../../telemetry.ts";
-import { applyChatEvent, archivedRow, chatMessage as toChatMessage, CONTENT_KINDS, prepareChatEvent } from "../topic-chat.ts";
-import { pendingSearch, queueChatSearchChange } from "../topic-search.ts";
-import { CHAT_SYSTEM_FROM } from "../../chat/types.ts";
-import { parse, toPlainText, validateChatEvent } from "@subetha/sdk/chat";
-import { operatorPolicy } from "../../chat/policy.ts";
 import { ledgerRef } from "../../ledger-refs.ts";
 import type { TopicDO } from "../topic.ts";
 import { topicStub } from "./stub.ts";
-import { DEFAULT_RETENTION_S, MAX_RETENTION_S, TRACE_GRACE_S, PAID_PHONE, MAX_CLOCK_SKEW_S, MAX_MESSAGE_AGE_S, today } from "./model.ts";
+import { DEFAULT_RETENTION_S, MAX_RETENTION_S, TRACE_GRACE_S, MAX_CLOCK_SKEW_S, MAX_MESSAGE_AGE_S, today } from "./model.ts";
 import * as config from "./config.ts";
 import * as deadletters from "./deadletters.ts";
-import * as housekeeping from "./housekeeping.ts";
 import * as limits from "./limits.ts";
 import * as money from "./money.ts";
 import { whileOwned } from "./owner.ts";
+import { managedBy, type ManagedPublish, type Stored, type Terms } from "./profile.ts";
 import * as subscribe from "./subscribe.ts";
 import * as traces from "./traces.ts";
 
@@ -37,14 +32,13 @@ export async function publish(tdo: TopicDO, input: PublishInput): Promise<RpcRes
 async function publishInner(tdo: TopicDO, input: PublishInput): Promise<PublishResult> {
   // Read before any check below: a KV read lets other requests interleave.
   const dest = await config.destPrices(tdo);
-  // Chat topics check the operator's policy layer (cached per isolate; the kill switch).
-  const operator = tdo.meta?.policy.chat && tdo.meta.policy.chat.kind !== "member" ? await operatorPolicy(tdo.env) : {};
+  const ready = await managedBy(tdo.meta?.policy)?.begin(tdo);
   const pendingCreate = !tdo.meta;
   let meta: TopicMeta;
   let effectiveTransports = tdo.accountTransports;
   let effectiveAccountPaused = tdo.accountPaused;
   if (pendingCreate) {
-    if (input.chatWorkspace) throw rpcError("not_found", "no such channel or DM in this workspace");
+    if (input.mustExist) throw rpcError("not_found", input.mustExist);
     if (!input.autoCreateOwner) throw rpcError("no_funded_owner", "topic has no owner; create it first");
     meta = { name: input.envelope.topic, owner: input.autoCreateOwner, policy: {}, created_at: Date.now(), tier: input.autoCreateTier ?? "standard" };
     if (input.autoCreateAccountTransports) effectiveTransports = input.autoCreateAccountTransports;
@@ -55,13 +49,15 @@ async function publishInner(tdo: TopicDO, input: PublishInput): Promise<PublishR
   const { caller } = input;
   if (effectiveAccountPaused) throw rpcError("topic_paused", "account is paused");
   if (meta.policy.paused) throw rpcError("topic_paused");
-  // A forward (ROUTING_PLAN.md §4) comes only from another topic of this owner, never into a chat topic.
+  // Who decides about this topic, when that isn't its owner (topic/profile.ts).
+  const managed = managedBy(meta.policy);
+  // A forward (ROUTING_PLAN.md §4) comes only from another topic of this owner, never into a managed one.
   const forward = input.forward;
-  if (forward && (meta.owner !== input.caller.accountId || meta.policy.chat)) throw rpcError("forbidden", "forwards go only to the owner's own non-chat topics");
+  if (forward && (meta.owner !== input.caller.accountId || managed)) throw rpcError("forbidden", "forwards go only to the owner's own topics, and not to a chat room");
 
   // `from` is relay-attested (spec §2.1) and outside the signature, so a publisher's own is dropped.
   let env = { ...input.envelope };
-  if (input.attestedFrom && !meta.policy.chat) env.from = { ...input.attestedFrom }; else delete env.from;
+  if (input.attestedFrom && !managed) env.from = { ...input.attestedFrom }; else delete env.from;
   // Signatures (spec §4).
   if (env.sig !== undefined || meta.policy.require_signature) {
     if (env.sig === undefined) throw rpcError("signature_required");
@@ -70,21 +66,10 @@ async function publishInner(tdo: TopicDO, input: PublishInput): Promise<PublishR
   const signed = env.sig !== undefined;
   if (env.sender !== undefined && !signed) throw rpcError("invalid_message", "sender is only accepted on signed messages");
   const signer: Caller = signed ? { ...caller, deviceId: env.sender as string } : caller;
-  // Chat topics (spec/chat.md §2): members only, events checked against the projection, `from` attested.
-  // The membership check comes first; the event itself is checked after duplicate detection,
-  // so a retried edit or delete is answered as a duplicate rather than refused.
-  // A member topic (an inbox, spec/chat.md §8) takes only what the relay publishes there.
-  const inbox = !pendingCreate && meta.policy.chat?.kind === "member";
-  if (inbox && !input.chatSystem) throw rpcError("forbidden", "only the relay publishes to a member's inbox");
-  const chat = !!meta.policy.chat && !pendingCreate && !inbox;
-  // The relay's own `system` events in a channel (policy changes), paid by the owner.
-  const system = chat && !!input.chatSystem;
-  // A command topic (spec/chat.md §3.5): the relay publishes invocations for whoever ran the
-  // command; its handler answers with responses.
-  const commandTopic = chat && meta.policy.chat!.kind === "command";
-  const invocation = commandTopic && !!input.chatCommand;
-  if (chat && !system && !invocation) prepareChatEvent(tdo.sql, env, caller, tdo.chatAccess, signed, { membershipOnly: true });
-  else if (inbox || system || invocation) { /* the relay's own publish */ }
+  const publishing: ManagedPublish = { meta, caller, signed, dryRun: input.dryRun, relay: input.relay, ready };
+  // Who may publish is checked first and the message itself after duplicate detection, so a retried
+  // one is answered as a duplicate rather than refused.
+  if (managed) managed.authorize(tdo, env, publishing);
   else if (!tdo.canPublish(signer, meta)) throw rpcError("forbidden", "not allowed to publish to this topic");
   const anonymous = caller.accountId === null;
   const tier = meta.tier ?? "standard";
@@ -156,22 +141,8 @@ async function publishInner(tdo: TopicDO, input: PublishInput): Promise<PublishR
     }
   }
 
-  if (system) {
-    const problems = validateChatEvent(env, { relay: true });
-    if (problems.length || env.chat?.kind !== "system") throw rpcError("invalid_message", problems.join("; ") || "the relay publishes system events only");
-    env = { ...env, from: { ...CHAT_SYSTEM_FROM } };
-  } else if (invocation) {
-    const problems = validateChatEvent(env, { relay: true });
-    if (problems.length || env.chat?.kind !== "command") throw rpcError("invalid_message", problems.join("; ") || "the relay publishes command events only");
-    env = { ...env, from: { ...input.chatCommand!.from } as Envelope["from"] };
-  } else if (chat) {
-    env = prepareChatEvent(tdo.sql, env, caller, tdo.chatAccess, signed, { operator, scheduled: !!input.scheduled });
-    limits.chatLimit(tdo, env, input.dryRun);
-  }
-  else if (inbox) env = { ...env, from: { ...CHAT_SYSTEM_FROM } };
-  // Reactions, edits, deletes and pins are delivered live but never escalate to paid transports.
-  // A command topic's invocations and responses go to every subscriber (its handler may be a webhook).
-  const liveOnly = chat && !commandTopic && !CONTENT_KINDS.has(env.chat!.kind);
+  if (managed) env = managed.accept(tdo, env, publishing);
+  const terms: Terms = managed?.terms(tdo, env, publishing) ?? {};
 
   // A topic with a model transform hands the finalized envelope back to a caller that can run it
   // (only unsigned, unencrypted messages: a rewrite would break either). Nothing is charged yet.
@@ -189,8 +160,7 @@ async function publishInner(tdo: TopicDO, input: PublishInput): Promise<PublishR
   const live = pendingCreate ? [] : subscribe.liveSubscribers(tdo, env);
   const planWithin = (cap: number | null) => planDeliveries({
     liveSubscribers: live,
-    // An inbox notice paid_escalation doesn't apply to leaves out the phone transports.
-    queued: pendingCreate || liveOnly ? [] : config.queuedSubs(tdo).filter((q) => !(inbox && input.noPaidTransports && PAID_PHONE.has(q.transport))),
+    queued: pendingCreate || terms.liveOnly ? [] : config.queuedSubs(tdo).filter((q) => !terms.without?.has(q.transport)),
     mode: input.route.mode,
     priority: env.priority ?? 3,
     allowLists: [input.route.allow, caller.transports, effectiveTransports.allow],
@@ -215,7 +185,7 @@ async function publishInner(tdo: TopicDO, input: PublishInput): Promise<PublishR
   }
   // A forward was paid for on the source topic (deliver_topic); fan-out and retention here are charged as usual.
   let publishPrice = forward ? 0 : actionPriceMicros(PRICES, "publish", tier);
-  if (chat) publishPrice += actionPriceMicros(PRICES, "chat_event", tier);
+  if (terms.sku) publishPrice += actionPriceMicros(PRICES, terms.sku, tier);
   if (input.attachmentBytes) {
     const mbDays = (input.attachmentBytes / 1_048_576) * ((storeUntil - nowSec) / 86400);
     publishPrice += actionPriceMicros(PRICES, "attachment_upload", tier) * (input.attachmentCount ?? 1) + Math.ceil(rentNanos(PRICES, "attachment_mb_day", mbDays, tier) / 1000);
@@ -232,7 +202,7 @@ async function publishInner(tdo: TopicDO, input: PublishInput): Promise<PublishR
   const retentionNanos = rentNanos(PRICES, "retention_message_day", (storeUntil - nowSec) / 86400, tier);
   const retentionMicros = Math.ceil(retentionNanos / 1000);
 
-  // A chat member's paid transports on their own inbox are theirs to pay (QueuedSubscription.payer).
+  // Some subscriptions are paid by someone other than the owner (QueuedSubscription.payer).
   const subPayers = new Map(config.queuedSubs(tdo).map((s) => [s.id, s.payer ?? meta.owner]));
   const queuedCost = queued.filter((d) => (subPayers.get(d.subscriber) ?? meta.owner) === meta.owner).reduce((n, d) => n + d.cost_micros, 0);
   // What this publish costs the caller in whole µ$: a dry run's quote and X-Cost-Micros alike.
@@ -321,53 +291,15 @@ async function publishInner(tdo: TopicDO, input: PublishInput): Promise<PublishR
 
   // Store and fan out (store canonical uppercase id for case-insensitive dedupe/traces/since while preserving env.id verbatim in json).
   const json = JSON.stringify(env);
-  let purged: string[] = [];
-  // Snapshot target message metadata before applying edit/react so we can notify newly added
-  // mentions on edits and notify target authors on reactions.
-  let activityExtra: { mentions?: string[]; targetAuthor?: string | null; targetThread?: string; targetText?: string } | undefined;
-  if (chat && !commandTopic && (env.chat?.kind === "edit" || env.chat?.kind === "react") && env.chat.target) {
-    const targetMsg = toChatMessage(tdo.sql, meta.name, env.chat.target.toUpperCase());
-    if (targetMsg) {
-      if (env.chat.kind === "edit") {
-        const prev = new Set(targetMsg.mentions ?? []);
-        const added = (Array.isArray(env.chat.mentions) ? env.chat.mentions : []).filter((m) => !prev.has(m));
-        activityExtra = { mentions: added, ...(targetMsg.thread ? { targetThread: targetMsg.thread } : {}) };
-      } else {
-        const targetAuthor = (targetMsg.from as { account?: string } | undefined)?.account ?? null;
-        let targetText = "";
-        if (targetMsg.enc !== undefined) targetText = "(encrypted message)";
-        else if (typeof targetMsg.message === "string") targetText = targetMsg.content_type === "text/plain" ? targetMsg.message : toPlainText(parse(targetMsg.message));
-        if ([...targetText].length > 120) targetText = [...targetText].slice(0, 119).join("") + "…";
-        activityExtra = { targetAuthor, ...(targetMsg.thread ? { targetThread: targetMsg.thread } : {}), ...(targetText ? { targetText } : {}) };
-      }
-    }
-  }
+  let stored: Stored = { purged: [] };
   tdo.ctx.storage.transactionSync(() => {
-    tdo.sql.exec("INSERT INTO messages (id, time, expires, json) VALUES (?, ?, ?, ?)", idKey, time, storeUntil, json);
-    if (chat) {
-      const seq = tdo.sql.exec<{ seq: number }>("SELECT seq FROM messages WHERE id = ?", idKey).one().seq;
-      purged = applyChatEvent(tdo.sql, { ...env, id: idKey }, seq, storeUntil);
-      queueChatSearchChange(tdo.sql, meta.name, tdo.chatAccess, { ...env, id: idKey },
-        (deny) => housekeeping.roomAllows(tdo, "search", operator, deny));
-    }
+    const { seq } = tdo.sql.exec<{ seq: number }>("INSERT INTO messages (id, time, expires, json) VALUES (?, ?, ?, ?) RETURNING seq", idKey, time, storeUntil, json).one();
+    if (managed) stored = managed.store(tdo, env, publishing, { id: idKey, seq, expires: storeUntil });
     if (signed) tdo.sql.exec("INSERT OR IGNORE INTO seen (id, until) VALUES (?, ?)", idKey, time + MAX_MESSAGE_AGE_S + MAX_CLOCK_SKEW_S);
     if (input.idempotencyKey) tdo.sql.exec("INSERT OR REPLACE INTO idem (key, body_hash, message_id, created) VALUES (?, ?, ?, ?)", input.idempotencyKey, input.bodyHash, idKey, nowMs);
   });
   subscribe.broadcast(tdo, env, liveAllowedIds);
-  if (chat && pendingSearch(tdo.sql)) tdo.ctx.waitUntil(housekeeping.flushSearch(tdo));
-  if (chat && env.chat?.kind === "delete" && purged.length && archivedRow(tdo.sql, purged[0])) tdo.ctx.waitUntil(tdo.archive.purgeDeleted(tdo.ctx.storage).catch((e) => console.error("chat archive purge", e)));
-  // Unreads, thread follows and notifications are the workspace's (spec/chat.md §8).
-  if (chat && !commandTopic && env.chat) {
-    const k = env.chat.kind;
-    const fromAcct = (env.from as { account?: string } | undefined)?.account ?? null;
-    const shouldReport =
-      ["post", "reply", "system", "delete"].includes(k) ||
-      (k === "edit" && (activityExtra?.mentions?.length ?? 0) > 0) ||
-      (k === "react" && !!activityExtra?.targetAuthor && activityExtra.targetAuthor !== fromAcct);
-    if (shouldReport) tdo.ctx.waitUntil(money.reportActivity(tdo, meta, env, idKey, time, activityExtra));
-  }
-  // A response goes on to the person who ran the command, or to the room (the workspace posts it).
-  if (commandTopic && env.chat?.kind === "response" && !input.dryRun) tdo.ctx.waitUntil(money.routeResponse(tdo, meta, env, idKey));
+  if (managed) managed.stored(tdo, env, publishing, { id: idKey, time }, stored);
 
   // Queued (paid) transports: reserve per job; the delivery consumer settles.
   const jobs: { body: DeliveryJob; delaySeconds?: number }[] = [];
@@ -414,7 +346,7 @@ async function publishInner(tdo: TopicDO, input: PublishInput): Promise<PublishR
   });
   traces.trace(tdo, idKey, { published: nowMs, plan: plan.deliveries, dropped: plan.dropped, cost_micros: { publish: publishPrice, live: liveCost, queued: queuedCost, retention_nanos: retentionNanos }, publisher: caller.tokenId ?? caller.deviceId ?? caller.accountId ?? "anonymous", ...(input.transformed ? { transform: input.transformed } : {}), ...(input.deadLetter ? { dead_letter_event: true } : {}), ...(forward ? { forwarded: { from: forward.from, depth: forward.depth } } : {}), ...(input.traceContext ? { trace_context: input.traceContext } : {}) }, traceUntil);
   await tdo.ensureAlarm();
-  return { message: env, created_topic: created, duplicate: false, cost_micros: callerCost, plan: caller.accountId === meta.owner ? plan.deliveries : [], dry_run: false, store_until: storeUntil, ...(purged.length ? { purged } : {}) };
+  return { message: env, created_topic: created, duplicate: false, cost_micros: callerCost, plan: caller.accountId === meta.owner ? plan.deliveries : [], dry_run: false, store_until: storeUntil, ...(stored.purged.length ? { purged: stored.purged } : {}) };
 }
 
 /**

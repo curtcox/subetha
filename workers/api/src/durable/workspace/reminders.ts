@@ -1,5 +1,6 @@
 // WorkspaceDO operations on a schedule: reminders, scheduled posts, the server-side "Later" list,
 // channel bookmarks, and the alarm that fires what is due.
+import { NO_ROOM, type ChatRelay } from "../../chat/types.ts";
 import { CHAT_MARKDOWN, type ChatReminder, type ChatScheduled, type ChatLaterItem } from "@subetha/sdk/chat";
 import { ULID_RE, ulid, type Envelope } from "@subetha/sdk/protocol";
 import { asResult, rpcError, type RpcResult } from "../../errors.ts";
@@ -275,7 +276,7 @@ export async function alarm(wdo: WorkspaceDO) {
           tags: ["chat", "reminder"],
           chat: { v: 1, kind: "post" },
         };
-        const pub = await topicStub(wdo.env, topic).publish({ envelope, caller, autoCreateOwner: null, chatWorkspace: true, scheduled: true, idempotencyKey: `crem:${r.id as string}:${r.at as number}`, bodyHash: r.id as string, dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null } });
+        const pub = await topicStub(wdo.env, topic).publish({ envelope, caller, autoCreateOwner: null, mustExist: NO_ROOM, relay: { as: "scheduled" } satisfies ChatRelay, idempotencyKey: `crem:${r.id as string}:${r.at as number}`, bodyHash: r.id as string, dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null } });
         if (pub.ok) {
           if (pub.value.message.id) wdo.sql.exec("UPDATE reminders SET inbox_id = ? WHERE id = ?", pub.value.message.id, r.id);
         } else {
@@ -319,7 +320,7 @@ export async function alarm(wdo: WorkspaceDO) {
     const caller: Caller = { accountId: memberAccount(m.account), member: m.account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
     let error: string | null = null;
     try {
-      const r = await topicStub(wdo.env, envelope.topic).publish({ envelope, caller, autoCreateOwner: null, chatWorkspace: true, scheduled: true, idempotencyKey: `sched:${id}`, bodyHash: id, dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null } });
+      const r = await topicStub(wdo.env, envelope.topic).publish({ envelope, caller, autoCreateOwner: null, mustExist: NO_ROOM, relay: { as: "scheduled" } satisfies ChatRelay, idempotencyKey: `sched:${id}`, bodyHash: id, dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null } });
       if (r.ok) wdo.sql.exec("UPDATE scheduled SET state = 'sent', message_id = ? WHERE id = ?", r.value.message.id ?? null, id);
       else error = r.error.message ?? r.error.code;
     } catch (e) {

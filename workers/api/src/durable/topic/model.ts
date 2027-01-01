@@ -12,8 +12,6 @@ export const DEFAULT_RETENTION_S = 12 * 3600;
 export const MAX_RETENTION_S = 30 * 86400;
 /** How long a trace outlives the last escalation step of its message. */
 export const TRACE_GRACE_S = 3600;
-/** Minimum chat-archive rent (nano-dollars = 50 µ$) accrued before billing (TASKS.md ^rent-billing-ledger-writes). */
-export const ARCHIVE_RENT_BATCH_NANOS = 50_000;
 const LIVE_TRANSPORTS = new Set(["ws", "sse", "poll"]);
 
 export interface TraceRecord {
@@ -58,9 +56,8 @@ export function deliveryState(t: TraceRecord, acked: boolean): { state: Delivery
   return { state, delivered, pending, failed, skipped, not_sent: notSent };
 }
 export const ALARM_MS = 60_000;
-/** The search re-index (SEARCH_INDEX_VERSION): hot messages and archive segments each alarm takes. */
 /** Transports mechanism paid_escalation covers. */
-export const PAID_PHONE: ReadonlySet<string> = new Set(["sms", "voice", "whatsapp"]);
+export const PAID_PHONE: ReadonlySet<Transport> = new Set(["sms", "voice", "whatsapp"]);
 
 /** One delivery that can't be made (deadLetter). `ref` is its reservation, so retries are idempotent. */
 export interface DeadLetterInfo {

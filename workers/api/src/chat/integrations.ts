@@ -1,6 +1,7 @@
 // Automation surfaces over REST (spec/chat.md §9, CHAT_PLAN.md §8, Phase 7): feeds of rooms,
 // threads and inboxes by token; incoming webhooks that take Slack's payloads; outgoing webhooks;
 // and the lookup API editors use to complete mentions, channels, emoji and commands.
+import { NO_ROOM } from "./types.ts";
 import type { Hono } from "hono";
 import {
   CHAT_MARKDOWN, completeCommandArgs, completionAt, escapeHtml, markdownToHtml, parse, searchSystemEmoji, slackToMarkdown,
@@ -10,7 +11,7 @@ import { ULID_RE, type Envelope } from "@subetha/sdk/protocol";
 import { audit } from "../accounts.ts";
 import { actorOf, requireTopics } from "../auth.ts";
 import { sha256Hex } from "../crypto.ts";
-import { topicStub, workspaceStub, messageUrl } from "./durable.ts";
+import { roomStub, topicStub, workspaceStub, messageUrl } from "./durable.ts";
 import type { ResolvedFeed } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest, type MeterSku } from "../keys.ts";
@@ -152,7 +153,7 @@ export function registerIntegrationRoutes(app: Hono<Vars>, principal: PrincipalF
       const page = unwrap(await topicStub(c.env, f.topic).poll({ format: "json", since: "all", filter: {}, caller: caller(f.account), poll: true }));
       items = page.filter((e) => e.event === undefined || e.event === "message").slice(-FEED_ITEMS).reverse().map((e) => inboxItem(e, base));
     } else {
-      const page = unwrap(await topicStub(c.env, f.topic).chatHistory(caller(f.account), { limit: FEED_ITEMS, ...(f.thread ? { thread: f.thread } : {}) }));
+      const page = unwrap(await roomStub(c.env, f.topic).chatHistory(caller(f.account), { limit: FEED_ITEMS, ...(f.thread ? { thread: f.thread } : {}) }));
       items = page.messages.map((m) => chatItem(m, f, base)).filter((i): i is FeedItem => !!i).sort((a, b) => b.published - a.published);
     }
     const room = f.channel ? `c_${f.channel}` : f.dm ? `d_${f.dm}` : null;
@@ -171,7 +172,7 @@ export function registerIntegrationRoutes(app: Hono<Vars>, principal: PrincipalF
     if (!isFeedFormat(rawFormat)) throw new ApiError("not_found", "feed format is rss, atom or json");
     const pub = unwrap(await ws(c).publicChannel(channel));
     const anonCaller: Caller = { accountId: null, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
-    const page = unwrap(await topicStub(c.env, pub.topic).chatHistory(anonCaller, { limit: FEED_ITEMS }));
+    const page = unwrap(await roomStub(c.env, pub.topic).chatHistory(anonCaller, { limit: FEED_ITEMS }));
     const base = c.env.BASE_URL;
     const f = { workspace: pub.workspace, channel: pub.name };
     const items = page.messages.map((m) => chatItem(m, f, base)).filter((i): i is FeedItem => !!i).sort((a, b) => b.published - a.published);
@@ -256,7 +257,7 @@ export function registerIntegrationRoutes(app: Hono<Vars>, principal: PrincipalF
       const envelope = { topic: hook.topic, ...content, chat: thread ? { v: 1, kind: "reply", thread } : { v: 1, kind: "post" } } as Envelope;
       const idem = c.req.header("idempotency-key") ?? null;
       unwrap(await topicStub(c.env, hook.topic).publish({
-        envelope, caller: caller(hook.bot.account), autoCreateOwner: null, chatWorkspace: true,
+        envelope, caller: caller(hook.bot.account), autoCreateOwner: null, mustExist: NO_ROOM,
         idempotencyKey: idem ? `hook:${hook.id}:${idem}` : null, bodyHash: idem ? await sha256Hex(raw) : "", dryRun: false, route: ROUTE,
       }));
       return new Response("ok", { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } });

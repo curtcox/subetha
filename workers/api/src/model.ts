@@ -54,6 +54,14 @@ export interface TopicPolicy {
   chat?: { workspace: string; kind: "channel" | "dm" | "member" | "command"; /** Member topics: whose they are. */ member?: string };
 }
 
+/** The fields of a topic's policy that the relay's core reads. Any other belongs to a profile (profiles.ts). */
+export const POLICY_FIELDS: Record<Exclude<keyof TopicPolicy, "reports" | "chat">, true> = {
+  public_publish: true, public_read: true, anon_rate_per_min: true, anon_daily_cap_micros: true, rate_per_min: true, burst: true,
+  require_signature: true, allowed_publishers: true, allowed_readers: true, allow_transports: true, deny_transports: true,
+  max_cost_per_message_micros: true, daily_cap_micros: true, monthly_cap_micros: true, retention_s: true, paused: true,
+  min_priority: true, email_senders: true, quiet_hours: true, dead_letter: true, dead_letter_on: true, dead_letter_per_hour: true,
+};
+
 export interface SubscriptionFilter {
   priority?: number[];
   /** Every one of these tags must be on the message (ntfy's meaning of `tags`). */

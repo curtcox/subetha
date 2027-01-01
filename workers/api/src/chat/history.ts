@@ -12,7 +12,7 @@ import {
 import type { Envelope } from "@subetha/sdk/protocol";
 import { callerOf, chatMember, requireAccount, scopeAllows } from "../auth.ts";
 import { requireDbaGrant } from "../dba.ts";
-import { MAX_RELEVANT_OFFSET, MAX_SEARCH_LIMIT, searchStub, topicStub, workspaceStub, messageUrl } from "./durable.ts";
+import { MAX_RELEVANT_OFFSET, MAX_SEARCH_LIMIT, searchStub, roomStub, topicStub, workspaceStub, messageUrl } from "./durable.ts";
 import type { SearchHit } from "./durable.ts";
 import { ApiError, unwrap, type RpcResult } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
@@ -298,7 +298,7 @@ export function registerHistoryRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const cur = c.req.query("cursor");
     if (cur !== undefined && !/^\d{1,15}$/.test(cur)) throw new ApiError("bad_request", "cursor isn't from an export");
     const after = cur ? Number(cur) : 0;
-    const stub = topicStub(c.env, topic);
+    const stub = roomStub(c.env, topic);
     const caller = callerOf(p);
     if (format === "json") {
       const limit = c.req.query("limit") === undefined ? EXPORT_PAGE : Number(c.req.query("limit"));
@@ -349,7 +349,7 @@ export function registerHistoryRoutes(app: Hono<Vars>, principal: PrincipalFn) {
         for (;;) {
           const room = rooms[i];
           if (!room) { ctl.close(); return; }
-          const r = await topicStub(c.env, room.topic).chatExport(caller, next ?? 0, EXPORT_PAGE);
+          const r = await roomStub(c.env, room.topic).chatExport(caller, next ?? 0, EXPORT_PAGE);
           if (!r.ok) {
             // Not readable (not joined, a private channel left since) or unpaid: say so and move on.
             ctl.enqueue(enc.encode(JSON.stringify({ ...room.label, error: r.error.code, message: r.error.message }) + "\n"));

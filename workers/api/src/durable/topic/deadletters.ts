@@ -17,6 +17,7 @@ import { type TraceRecord, PAID_PHONE, type DeadLetterInfo, type DeadLetterCount
 import * as config from "./config.ts";
 import * as limits from "./limits.ts";
 import * as money from "./money.ts";
+import { managedBy } from "./profile.ts";
 import * as traces from "./traces.ts";
 
 /**
@@ -54,7 +55,7 @@ async function deadLetterInner(tdo: TopicDO, d: DeadLetterInfo): Promise<void> {
   };
   const stub = topicStub(tdo.env, target);
   const tm = await stub.getMeta();
-  if (!tm || tm.owner !== meta.owner || tm.policy.chat) {
+  if (!tm || tm.owner !== meta.owner || managedBy(tm.policy)) {
     giveBack();
     await traces.recordDelivery(tdo, d.id, { sub: d.sub, result: "dead letter failed", error: `${target} is not a topic of this owner` });
     return;
@@ -101,7 +102,7 @@ export async function flushSuppressed(tdo: TopicDO, now: number): Promise<void> 
     try {
       const stub = topicStub(tdo.env, target);
       const tm = await stub.getMeta();
-      if (!tm || tm.owner !== meta.owner || tm.policy.chat) { restore(); continue; }
+      if (!tm || tm.owner !== meta.owner || managedBy(tm.policy)) { restore(); continue; }
       const body = {
         topic: meta.name, ...(st.sub ? { subscription: st.sub, endpoint: st.endpoint, transport: st.transport } : {}),
         reason: "suppressed", suppressed: st.suppressed, hour: st.hour * 3600,

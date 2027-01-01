@@ -91,4 +91,16 @@ export interface CommandResponse {
 }
 
 /** `from` on what the relay itself publishes to a member's inbox (`chat` is a reserved handle). */
+/** Publishing to a room that isn't there (PublishInput.mustExist). */
+export const NO_ROOM = "no such channel or DM in this workspace";
+
+/** What chat's own code says about a message it publishes (PublishInput.relay). Never from a request. */
+export type ChatRelay =
+  /** The relay speaks: a notice in an inbox, where `paid: false` leaves out SMS, voice and WhatsApp (mechanism paid_escalation), or a `system` event in a room. */
+  | { as: "system"; paid?: boolean }
+  /** A command someone ran (spec/chat.md §3.5): `from` is theirs, checked by the workspace. */
+  | { as: "command"; from: Record<string, unknown> }
+  /** A scheduled post firing: mechanism scheduled_messages is checked again when it does. */
+  | { as: "scheduled" };
+
 export const CHAT_SYSTEM_FROM = { handle: "chat", name: "SubEtha Chat", kind: "gateway" } as const;

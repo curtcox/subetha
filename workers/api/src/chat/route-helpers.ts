@@ -9,6 +9,8 @@ import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
 import type { ParsedPublish } from "../ntfy.ts";
 import type { Env, Principal } from "../types.ts";
+
+export { NO_ROOM } from "./types.ts";
 import type { C, PrincipalFn } from "../http.ts";
 
 export type PublishFn = (c: C, parsed: ParsedPublish) => Promise<Response>;

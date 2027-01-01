@@ -1,12 +1,9 @@
 // TopicDO operations on money: the owner's caps and spend, credit leases from the AccountDO,
-// charging callers, and reporting activity.
-import { ulid, type Envelope } from "@subetha/sdk/protocol";
+// and charging callers.
+import { ulid } from "@subetha/sdk/protocol";
 import { rpcError } from "../../errors.ts";
 import type { Caller, TopicMeta } from "../../types.ts";
 import { accountStub } from "../account.ts";
-import { chatMessage as toChatMessage } from "../topic-chat.ts";
-import type { ChatActivity, CommandResponse } from "../../chat/types.ts";
-import { CHAT_MARKDOWN, commandOf, parse, toPlainText } from "@subetha/sdk/chat";
 import { ledgerRef } from "../../ledger-refs.ts";
 import type { TopicDO } from "../topic.ts";
 import { LEASE_MICROS, LEASE_IDLE_MS, DIRECT_SPENDS, leaseMeta, today, thisMonth } from "./model.ts";
@@ -224,66 +221,5 @@ export async function chargeCaller(tdo: TopicDO, caller: Caller, micros: number,
     if (r.code === "insufficient_balance") throw rpcError("insufficient_balance", undefined, { shortfall_usd_micros: r.shortfall, required_microdollars: micros });
     if (r.cap === "account_paused") throw rpcError("topic_paused", "account is paused");
     throw rpcError("spend_cap_exceeded", `spend cap reached: ${r.cap}`, { cap: r.cap, remaining_usd_micros: r.remaining });
-  }
-}
-
-/** Tells the room's workspace about a stored post, reply, edit, reaction or delete; failures are only logged. */
-export async function reportActivity(tdo: TopicDO, 
-  meta: TopicMeta,
-  env: Envelope,
-  id: string,
-  time: number,
-  extra: { mentions?: string[]; targetAuthor?: string | null; targetThread?: string; targetText?: string } = {},
-) {
-  try {
-    const ws = meta.policy.chat!.workspace.replace(/^@/, "");
-    const c = env.chat!;
-    const from = env.from as { account?: string; handle?: string } | undefined;
-    let text = "";
-    const emoji = c.kind === "react" ? (typeof env.message === "string" ? env.message : (typeof c.emoji === "string" ? c.emoji : "")) : "";
-    if (c.kind === "react") {
-      text = extra.targetText ? `${emoji} on "${extra.targetText}"`.trim() : emoji;
-    } else if (env.enc !== undefined) {
-      text = "(encrypted message)";
-    } else if (typeof env.message === "string") {
-      text = env.content_type === "text/plain" ? env.message : toPlainText(parse(env.message));
-    }
-    if (!text && Array.isArray(env.attachments)) text = env.attachments.map((a) => `[${(a as { name?: string }).name ?? "file"}]`).join(" ");
-    const thread = c.thread ? c.thread.toUpperCase() : extra.targetThread;
-    const a: ChatActivity = {
-      room: meta.name.slice(meta.name.indexOf("/") + 1), id, kind: c.kind, time,
-      ...(thread ? { thread } : {}), ...(c.broadcast ? { broadcast: true } : {}), ...(c.target ? { target: c.target.toUpperCase() } : {}),
-      author: from?.account ?? null, ...(from?.handle ? { handle: from.handle } : {}),
-      mentions: extra.mentions ?? (Array.isArray(c.mentions) ? c.mentions : []),
-      text: [...text].length > 500 ? [...text].slice(0, 499).join("") + "…" : text,
-      ...((c.kind === "post" || c.kind === "reply") && env.enc === undefined && typeof env.message === "string" ? { message: env.message, content_type: env.content_type ?? "text/plain" } : {}),
-      ...(Array.isArray(c.deny) && c.deny.length ? { deny: c.deny } : {}),
-      ...(extra.targetAuthor !== undefined ? { targetAuthor: extra.targetAuthor } : {}),
-      ...(emoji ? { emoji } : {}),
-    };
-    const stub = tdo.env.WORKSPACE.get(tdo.env.WORKSPACE.idFromName(ws)) as unknown as { onChatEvent(a: ChatActivity): Promise<unknown> };
-    await stub.onChatEvent(a);
-  } catch (e) {
-    console.error("chat activity", meta.name, e);
-  }
-}
-
-/** Hands a stored response, with the invocation it answers, to the workspace (spec/chat.md §3.5). */
-export async function routeResponse(tdo: TopicDO, meta: TopicMeta, env: Envelope, id: string) {
-  try {
-    const ws = meta.policy.chat!.workspace.replace(/^@/, "");
-    const target = env.chat!.target!.toUpperCase();
-    const cmd = toChatMessage(tdo.sql, meta.name, target);
-    const invocation = cmd ? commandOf({ message: cmd.message, chat: { kind: "command" } }) : null;
-    if (!invocation) return;
-    const from = env.from as { account?: string; handle?: string } | undefined;
-    const stub = tdo.env.WORKSPACE.get(tdo.env.WORKSPACE.idFromName(ws)) as unknown as { onCommandResponse(r: CommandResponse): Promise<unknown> };
-    await stub.onCommandResponse({
-      command: target, invocation, id, by: from?.account ?? "", ...(from?.handle ? { handle: from.handle } : {}),
-      message: String(env.message ?? ""), content_type: env.content_type === CHAT_MARKDOWN ? CHAT_MARKDOWN : "text/plain",
-      visibility: env.chat!.visibility === "in_channel" ? "in_channel" : "ephemeral",
-    });
-  } catch (e) {
-    console.error("chat command response", meta.name, e);
   }
 }

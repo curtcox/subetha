@@ -14,6 +14,7 @@ import { PRICES } from "../price-table.ts";
 import type { Envelope } from "@subetha/sdk/protocol";
 import { rpcError, type RpcResult } from "../errors.ts";
 import { accountTransportsOf, getAccount, recordTopic } from "../accounts.ts";
+import { roomStub } from "./topic-chat/stub.ts";
 import { topicStub } from "./topic.ts";
 import { memberAccount } from "../auth.ts";
 import { INVITE_GIFTS_SCHEMA, migrateInvites, type InvitePayer, type InvitePreview } from "./workspace-invites.ts";
@@ -168,7 +169,7 @@ export class WorkspaceDO extends DurableObject<Env> {
 
   async syncRoom(room: string) {
     const r = this.room(room);
-    if (r) await topicStub(this.env, this.topicOf(room)).setChatAccess(this.access(r));
+    if (r) await roomStub(this.env, this.topicOf(room)).setChatAccess(this.access(r));
   }
   /** After a membership change: every room whose snapshot could include `account`. */
   async syncRoomsFor(account: string | null) {

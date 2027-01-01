@@ -8,7 +8,6 @@ import type { RoomArchive } from "./topic-archive.ts";
 import { chatMessage } from "./topic-chat.ts";
 
 export const SEARCH_OUTBOX_SCHEMA = `CREATE TABLE IF NOT EXISTS chat_search_outbox (n INTEGER PRIMARY KEY AUTOINCREMENT, op TEXT NOT NULL, id TEXT NOT NULL, doc TEXT);`;
-export const SEARCH_TABLES = ["chat_search_outbox"];
 /** Outbox rows sent per SearchDO call. */
 const SEARCH_FLUSH_BATCH = 500;
 /** Characters of a message the index keeps. */

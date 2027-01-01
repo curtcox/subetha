@@ -12,7 +12,7 @@ import { accountStub } from "../account.ts";
 import { memberAccount } from "../../auth.ts";
 import { signWebhook } from "../../delivery/webhook.ts";
 import { FEED_SCOPES, MAX_FEED_QUERY, MAX_FEEDS_PER_MEMBER, MAX_WEBHOOKS, HOOK_DISABLE_AFTER, HOOK_RETRIES_S, checkIncomingName, checkOutgoing, feedTitle, outgoingAnswer, outgoingBody, triggerOf, type FeedRow, type FeedScope, type OutgoingMessage, type ResolvedFeed, type ResolvedIncoming, type WebhookRow } from "../workspace-integrations.ts";
-import type { ChatActivity } from "../../chat/types.ts";
+import { NO_ROOM, type ChatActivity } from "../../chat/types.ts";
 import type { Caller } from "../../types.ts";
 import { messageUrl } from "../workspace-attention.ts";
 import { layersOf, verdict } from "../../chat/policy.ts";
@@ -354,7 +354,7 @@ async function sendOutgoing(wdo: WorkspaceDO, w: WebhookRow, r: RoomRow, m: Outg
   const caller: Caller = { accountId: memberAccount(bot.account), member: bot.account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
   const out = await topicStub(wdo.env, topic).publish({
     envelope: { topic, message: answer.message, content_type: answer.content_type, chat: m.thread ? { v: 1, kind: "reply", thread: m.thread } : { v: 1, kind: "post" } } as Envelope,
-    caller, autoCreateOwner: null, chatWorkspace: true, idempotencyKey: `hook:${w.id}:${m.id}`, bodyHash: m.id, dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null },
+    caller, autoCreateOwner: null, mustExist: NO_ROOM, idempotencyKey: `hook:${w.id}:${m.id}`, bodyHash: m.id, dryRun: false, route: { mode: "any", maxCost: null, deny: [], allow: null },
   });
   return out.ok ? `ok (HTTP ${res.status}); answer posted` : `ok (HTTP ${res.status}); its answer wasn't posted: ${out.error.message ?? out.error.code}`;
 }

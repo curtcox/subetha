@@ -5,6 +5,7 @@ import type { Caller, TopicPolicy } from "../../types.ts";
 import type { TopicDO } from "../topic.ts";
 import type { WsAttachment } from "./model.ts";
 import * as money from "./money.ts";
+import { managedBy } from "./profile.ts";
 import * as rent from "./rent.ts";
 
 /** How long to wait for the publishes under way, which are billed to the owner they started with. */
@@ -73,7 +74,7 @@ function takeOver(tdo: TopicDO, change: OwnerChange): boolean {
   const and = (list: string[] | undefined) => [...new Set([...(list ?? []), change.from])];
   tdo.meta = {
     ...tdo.meta, owner: change.to,
-    policy: change.keepAccess && !policy.chat ? { ...policy, allowed_publishers: and(policy.allowed_publishers), allowed_readers: and(policy.allowed_readers) } : policy,
+    policy: change.keepAccess && !managedBy(policy) ? { ...policy, allowed_publishers: and(policy.allowed_publishers), allowed_readers: and(policy.allowed_readers) } : policy,
   };
   tdo.kv.put("meta", tdo.meta);
   tdo.nanoDebt = 0; // less than a micro-dollar, or what the old owner couldn't pay
