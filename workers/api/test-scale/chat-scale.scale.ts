@@ -113,6 +113,9 @@ describe(`a ${N.toLocaleString("en-US")}-message channel`, () => {
             if (time < now - 400 * DAY && i % Math.floor(N / 100) === Math.floor(N / 200)) picks.archived.push(id);
           }
         });
+        // Wait for the batch to reach disk, as each publish does: workerd resets an object whose
+        // writes stay unconfirmed for 30 seconds, and seeding in one turn takes longer.
+        await state.storage.sync();
       }
       sql.exec("UPDATE sqlite_sequence SET seq = ? WHERE name = 'messages'", seq);
       sql.exec("INSERT INTO kv (k, v) VALUES ('search_index_version', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", String(SEARCH_INDEX_VERSION));
