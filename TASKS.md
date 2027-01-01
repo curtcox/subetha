@@ -383,7 +383,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Chat brings its routes (chat/profile.ts) and its MCP tools, prompts, resources and waits (chat/mcp/). Tool lists, prompts, completions, resources and the server card compared before and after: identical. spec/tools.json is unchanged.
     - [x] Chat takes its own part in moving, joining, closing and exporting accounts (phase 6) ^boundary-accounts needs:ts,tests who:claude after:boundary-identity done:2027-01-01
       Moving, joining, closing, unlinking, exporting and the nightly job ask each profile (src/account-profile.ts); chat answers in src/chat/account.ts. The check finds no chat outside chat but for the two bindings in types.ts.
-    - [ ] Run the tests that aren't about chat on a relay without it (phase 7) ^boundary-proof needs:ts,tests,docs who:claude after:boundary-tables,boundary-surface,boundary-accounts
+    - [/] Run the tests that aren't about chat on a relay without it (phase 7) ^boundary-proof needs:ts,tests,docs who:claude after:boundary-tables,boundary-surface,boundary-accounts
   - [ ] Text typed in chat just after sending a message joins the sent text and isn't sent ^chat-composer-lost-typing needs:ts,tests who:claude
     composer.tsx keeps the sent text until the relay answers, ignores Enter meanwhile, and then clears only if nothing was typed. Clear it on sending and put it back if sending fails. Found by reading; it fits e2e/tests/chat-e2ee.spec.ts:8 failing 2 of 24 runs at "Commands are off in encrypted rooms". Affects encrypted rooms most, which take longer to send.
   - [ ] Turning on signed posts in chat fails: it calls POST /v1/devices, which answers 410 ^chat-sign-posts-410 needs:ts,tests who:claude
