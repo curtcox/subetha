@@ -31,7 +31,7 @@ through the devicebasedauth.org frame.
 | O1 | Production is `https://chat.subetha.us`, staging is `https://chat-staging.subetha.us`. Both are in the zone the deploy token already covers. |
 | O2 | Paths don't change: `https://chat.subetha.us/chat/@acme/general/<ID>`. The permalink grammar (spec/chat.md §7), SDK, CLI, language server and test vectors then work on any host. `/` redirects to `/chat/`. |
 | O3 | The app takes the relay's address at build time; empty means "the origin I am on". A self-hosted relay can still serve everything from one origin, and that stays the default for `pnpm dev:local`. |
-| O4 | The relay takes `CHAT_ORIGIN`; unset means `BASE_URL`. Every chat link the relay makes goes through one function that uses it. |
+| O4 | The relay takes `CHAT_ORIGIN`, where chat also runs, and `CHAT_MOVED`, which makes that chat's address. Without both it is `BASE_URL`. Every chat link the relay makes goes through one function (`workers/api/src/chat/site.ts`). |
 | O5 | Every way of signing in stays in the console. Chat gets its session by a one-time handoff (§3), so the chat origin never runs Clerk and never sees an admin credential. |
 | O6 | Chat's session has less than admin rights (§3.2). The owner approved it on 2027-01-01 as a deviation from PRINCIPLES.md §8.3.3, recorded in [AGENTS.md](AGENTS.md). |
 | O7 | The app is a Worker with static assets only. It has no code, bindings or secrets. |
@@ -111,7 +111,7 @@ leaves the organization, so nothing would end their session.
 - Icons and `sw.js` are copied into the build. The Clerk code in `src/auth.ts` went with phase 2.
 
 **Relay (`workers/api`)**
-- `CHAT_ORIGIN`, and one `chatUrl()` for the links now built from `BASE_URL`: history, feeds,
+- `CHAT_ORIGIN` and `CHAT_MOVED`, and one `chatOrigin()` for the links that were built from `BASE_URL`: history, feeds,
   webhooks, reminders, calendar, command and inbox notifications, join answers (about 20 places).
   Feed item ids keep the old address, or feed readers would show every item again as new.
 - `/join/@ws/<code>` keeps its JSON, text and link-preview tags. For a browser it serves its plain
@@ -155,7 +155,7 @@ Each phase can ship by itself, and production looks the same to people until pha
 | 1. Separate the addresses (`^chat-origin-base`) | Done 2027-01-01: the app runs against a relay on another origin in browser tests, signing in with a pasted token | — |
 | 2. Session handoff (`^chat-origin-signin`) | Done 2027-01-01: chat signs in through the console with the limited session, still at `subetha.us/chat/` | — |
 | 3. Own deploy (`^chat-origin-deploy`) | Done 2027-01-01: `chat-staging.subetha.us` and `chat.subetha.us` are live beside the old address | 2 |
-| 4. Switch (`^chat-origin-switch`) | Links, invites and redirects point at the new address | 3, and the steps in §6 |
+| 4. Switch (`^chat-origin-switch`) | Links, invites and redirects point at the new address. Built, and on at staging | 3, and in production the steps in §6 |
 
 Phase 1 is most of the app work and is worth having even if the rest stops: it proves the app
 depends only on the public API.
@@ -175,7 +175,10 @@ each browser that uses chat:
 Step 4 is the one that can lose something. If no other enrolled device (another browser, the CLI, a
 chat bridge) holds a room's key when the old address goes, its encrypted history can't be read.
 
-**Going back:** until phase 4, drop the new Worker. After it, unset `CHAT_ORIGIN`: the relay still
+**The switch** is the variable `CHAT_MOVED: "1"` beside `CHAT_ORIGIN` in `workers/api/wrangler.jsonc`.
+Staging has it. Production gets it when the owner says the steps above are done.
+
+**Going back:** unset `CHAT_MOVED`. Nothing stored at the old address was touched, and the relay still
 builds and serves the app itself for one release after the switch. The redirect is temporary (302)
 for that time and permanent after, because browsers remember permanent ones.
 

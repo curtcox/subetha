@@ -36,6 +36,12 @@ describe("scripts/chat-site.mjs", () => {
     await smoke({ [`${site}/version.json`]: () => Response.json({ commit: other }) }, {});
   });
 
+  it("follows the relay's old address, if it leads on", async () => {
+    const old = `${relay}/chat/@someone/general?reply=1`, to = (location: string) => ({ [old]: () => new Response(null, { status: 302, headers: { location } }) });
+    await smoke(to(`${site}/chat/@someone/general?reply=1`));
+    await expect(smoke(to("https://elsewhere.example/chat/"))).rejects.toThrow("leads to https://elsewhere.example");
+  });
+
   it("fails on what would stop people from using chat there", async () => {
     const script = (body: string, type: string) => ({ [`${site}/chat/assets/index-1.js`]: () => new Response(body, { headers: { "content-type": type } }) });
     for (const [over, why] of [

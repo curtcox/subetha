@@ -1,5 +1,6 @@
 // WorkspaceDO operations on a schedule: reminders, scheduled posts, the server-side "Later" list,
 // channel bookmarks, and the alarm that fires what is due.
+import { chatOrigin, messageUrl, roomUrl } from "../../chat/site.ts";
 import { NO_ROOM, type ChatRelay } from "../../chat/types.ts";
 import { CHAT_MARKDOWN, type ChatReminder, type ChatScheduled, type ChatLaterItem } from "@subetha/sdk/chat";
 import { ULID_RE, ulid, type Envelope } from "@subetha/sdk/protocol";
@@ -7,7 +8,7 @@ import { asResult, rpcError, type RpcResult } from "../../errors.ts";
 import { topicStub } from "../topic.ts";
 import { accountOfKey } from "../../caller-key.ts";
 import type { Caller } from "../../types.ts";
-import { MAX_REMINDERS, MAX_SAVED_LATER, MAX_SCHEDULED, REASON_PRIORITY, laterView, reminderView, scheduledTime, scheduledView, messageUrl, nextDue, notificationTitle, remindersIcs } from "../workspace-attention.ts";
+import { MAX_REMINDERS, MAX_SAVED_LATER, MAX_SCHEDULED, REASON_PRIORITY, laterView, reminderView, scheduledTime, scheduledView, nextDue, notificationTitle, remindersIcs } from "../workspace-attention.ts";
 import type { WorkspaceDO } from "../workspace.ts";
 import { ADMIN, type InviteRow } from "./model.ts";
 import * as attention from "./attention.ts";
@@ -89,7 +90,7 @@ export async function remindersCalendar(wdo: WorkspaceDO, actor: string): Promis
     wdo.requireMember(actor);
     const ws = wdo.info().workspace;
     const list = wdo.sql.exec("SELECT * FROM reminders WHERE account = ? AND state = 'pending' ORDER BY at", actor).toArray().map(reminderView);
-    return remindersIcs(ws, list, (r) => (r.room && r.message_id ? messageUrl(wdo.env.BASE_URL, ws, r.room, r.message_id) : r.room ? `${wdo.env.BASE_URL}/chat/@${ws}/${r.room.startsWith("c_") ? r.room.slice(2) : `~${r.room.slice(2)}`}` : null));
+    return remindersIcs(ws, list, (r) => (r.room && r.message_id ? messageUrl(chatOrigin(wdo.env), ws, r.room, r.message_id) : r.room ? roomUrl(chatOrigin(wdo.env), ws, r.room) : null));
   });
 }
 
@@ -300,7 +301,7 @@ export async function alarm(wdo: WorkspaceDO) {
     try {
       const inboxId = await attention.publishToInbox(wdo, m, {
         title: notificationTitle("reminder", undefined, room ?? ""), message: r.text as string, content_type: "text/plain", priority: REASON_PRIORITY.reminder, tags: ["chat", "reminder"],
-        ...(room ? { click: msg ? messageUrl(wdo.env.BASE_URL, ws, room, msg) : `${wdo.env.BASE_URL}/chat/@${ws}/${room.startsWith("c_") ? room.slice(2) : `~${room.slice(2)}`}` } : {}),
+        ...(room ? { click: msg ? messageUrl(chatOrigin(wdo.env), ws, room, msg) : roomUrl(chatOrigin(wdo.env), ws, room) } : {}),
         chat: { v: 1, kind: "notify", reason: "reminder", reminder: r.id as string, ...(room ? { room } : {}), ...(msg ? { target: msg } : {}) },
       }, `r:${r.id as string}:${r.at as number}`, await policy.paidFor(wdo, m.account, room && wdo.room(room) ? room : null));
       if (inboxId) {

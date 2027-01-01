@@ -605,6 +605,9 @@ Clients should wait `retry_after_s` before trying again and should not retry a `
 `…/<channel>/<ID>?reply=<ID>` a reply in its thread. IDs are upper-cased. In message text the same
 targets are `#channel` and `#channel/ID` (§4.2), and `subetha:@ws/c_channel#ID` in native apps.
 
+`<host>` is the relay's, or that of a chat app on an origin of its own. A relay may answer a permalink on
+its host with a redirect to the same path and query on the app's.
+
 ## 8. Attention
 
 Unreads, notifications, reminders and scheduled posts. The workspace keeps this state for each

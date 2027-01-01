@@ -14,7 +14,7 @@ import { signWebhook } from "../../delivery/webhook.ts";
 import { FEED_SCOPES, MAX_FEED_QUERY, MAX_FEEDS_PER_MEMBER, MAX_WEBHOOKS, HOOK_DISABLE_AFTER, HOOK_RETRIES_S, checkIncomingName, checkOutgoing, feedTitle, outgoingAnswer, outgoingBody, triggerOf, type FeedRow, type FeedScope, type OutgoingMessage, type ResolvedFeed, type ResolvedIncoming, type WebhookRow } from "../workspace-integrations.ts";
 import { NO_ROOM, type ChatActivity } from "../../chat/types.ts";
 import type { Caller } from "../../types.ts";
-import { messageUrl } from "../workspace-attention.ts";
+import { chatOrigin, messageUrl } from "../../chat/site.ts";
 import { layersOf, verdict } from "../../chat/policy.ts";
 import { ledgerRef } from "../../ledger-refs.ts";
 import type { WorkspaceDO } from "../workspace.ts";
@@ -286,7 +286,7 @@ export async function queueOutgoing(wdo: WorkspaceDO, a: ChatActivity, r: RoomRo
     const m: OutgoingMessage = {
       workspace: ws, channel: r.name!, id: a.id, kind: a.kind, ...(a.thread ? { thread: a.thread } : {}), time: a.time,
       user: { account: a.author, ...(a.handle ? { handle: a.handle } : {}) }, message: a.message, content_type: a.content_type ?? "text/plain",
-      permalink: messageUrl(wdo.env.BASE_URL, ws, r.room, a.id, a.thread),
+      permalink: messageUrl(chatOrigin(wdo.env), ws, r.room, a.id, a.thread),
     };
     wdo.sql.exec("INSERT OR IGNORE INTO hook_queue (id, hook, due, attempt, body) VALUES (?, ?, ?, 0, ?)", `${w.id}:${a.id}`, w.id, now, JSON.stringify({ m, trigger }));
   }

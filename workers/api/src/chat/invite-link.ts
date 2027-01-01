@@ -106,7 +106,7 @@ export function inviteText(p: InvitePreview, url: string, base: string): string 
 }
 
 /** JSON for agents: what the invite is, and exactly how to join. */
-export function inviteJson(p: InvitePreview, url: string, base: string) {
+export function inviteJson(p: InvitePreview, url: string, base: string, chat: string) {
   const s = summary(p);
   const accept = p.opt_ins.length ? { accept: p.opt_ins.map((o) => o.id) } : {};
   return {
@@ -139,7 +139,7 @@ export function inviteJson(p: InvitePreview, url: string, base: string) {
     next: {
       channels: `${base}/v1/chat/${p.workspace}/channels`,
       messages: `${base}/v1/chat/${p.workspace}/channels/{channel}/messages`,
-      mcp: `${base}/mcp`, app: `${base}/chat/@${p.workspace}`, docs: `${base}/docs/chat.html`, openapi: `${base}/openapi.yaml`,
+      mcp: `${base}/mcp`, app: `${chat}/chat/@${p.workspace}`, docs: `${base}/docs/chat.html`, openapi: `${base}/openapi.yaml`,
     },
   };
 }
@@ -179,12 +179,22 @@ ${creditNote(p, base) ? `<p>${escapeHtml(creditNote(p, base)!)}</p>` : ""}
 /** Shown in every format when the link no longer works. */
 export const DEAD_LINK = "This invite link doesn't work: it's invalid, used up, revoked or expired. Ask whoever sent it for a new one.";
 
-export function deadLinkHtml(base: string): string {
-  return `<article id="invite-static" class="invite-static"><h1>Invite link not valid</h1><p>${escapeHtml(DEAD_LINK)}</p><p><a href="${escapeHtml(base)}/chat/">Open SubEtha Chat</a></p></article>`;
+export function deadLinkHtml(chat: string): string {
+  return `<article id="invite-static" class="invite-static"><h1>Invite link not valid</h1><p>${escapeHtml(DEAD_LINK)}</p><p><a href="${escapeHtml(chat)}/chat/">Open SubEtha Chat</a></p></article>`;
 }
 
-/** A whole page, for when the chat app's files aren't there to carry the instructions. */
-export function standalonePage(title: string, description: string, body: string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><meta name="description" content="${escapeHtml(description)}"><meta name="robots" content="noindex"><link rel="stylesheet" href="/style.css"></head><body>${body}</body></html>`;
+/** The invite in a page's head, for link previews and agents. */
+export const inviteHead = (title: string, description: string): string =>
+  `<meta name="robots" content="noindex"><meta property="og:title" content="${escapeHtml(title)}"><meta property="og:description" content="${escapeHtml(description)}"><meta property="og:type" content="website"><meta property="og:site_name" content="SubEtha Chat">`
+  + `<link rel="alternate" type="application/json" href="?format=json"><link rel="alternate" type="text/plain" href="?format=text">`;
+
+/**
+ * A whole page with the instructions, for when the chat app isn't here to carry them: its files are missing,
+ * or it has moved. Then `onTo` is the same invite there, which browsers go on to at once.
+ */
+export function standalonePage(title: string, description: string, body: string, onTo?: string): string {
+  const go = onTo ? `<meta http-equiv="refresh" content="0; url=${escapeHtml(onTo)}">` : "";
+  const link = onTo ? `<p><a href="${escapeHtml(onTo)}">Open this invite in SubEtha Chat</a></p>` : "";
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><meta name="description" content="${escapeHtml(description)}">${inviteHead(title, description)}${go}<link rel="stylesheet" href="/style.css"></head><body>${link}${body}</body></html>`;
 }
 

@@ -6,6 +6,7 @@ import { randomBase32 } from "../../crypto.ts";
 import { roomStub } from "../topic-chat/stub.ts";
 import { topicStub } from "../topic.ts";
 import { accountOfKey } from "../../caller-key.ts";
+import { chatOrigin, roomUrl } from "../../chat/site.ts";
 import { NO_ROOM, type ChatAccess, type ChatMemberInfo } from "../../chat/types.ts";
 import type { Caller } from "../../types.ts";
 import type { CommandResponse } from "../../chat/types.ts";
@@ -154,10 +155,9 @@ export async function onCommandResponse(wdo: WorkspaceDO, r: CommandResponse): P
   const room = wdo.room(inv.room);
   if (!invoker || !room) return;
   const ws = wdo.info().workspace;
-  const where = room.kind === "channel" ? `/chat/@${ws}/${room.name}` : `/chat/@${ws}/~${room.room.slice(2)}`;
   const ephemeral = (message: string, content_type: string, idem: string) => attention.publishToInbox(wdo, invoker, {
     title: `/${inv.command}${r.handle ? ` · @${r.handle}` : ""}`, message, content_type: content_type as Envelope["content_type"], priority: 2, tags: ["chat", "response"],
-    click: `${wdo.env.BASE_URL}${where}`,
+    click: roomUrl(chatOrigin(wdo.env), ws, room.room),
     chat: { v: 1, kind: "notify", reason: "response", room: inv.room, command: r.command, response: r.id, ...(r.handle ? { by: r.handle } : {}), ...(inv.thread ? { thread: inv.thread } : {}) },
   }, idem, false);
   if (r.visibility === "ephemeral") { await ephemeral(r.message, r.content_type, `resp:${r.id}`); return; }

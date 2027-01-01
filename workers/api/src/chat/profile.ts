@@ -17,6 +17,7 @@ import { chatMcp } from "./mcp/profile.ts";
 import { registerPersonalFeedRoutes } from "./personal-feeds.ts";
 import { isWorkspace } from "./route-helpers.ts";
 import { registerChatRoutes } from "./routes.ts";
+import { registerChatSiteRoutes } from "./site.ts";
 import { WORKSPACE_SETUP } from "./setup-authorization.ts";
 import { ELSEWHERE, NO_ROOM } from "./types.ts";
 
@@ -37,6 +38,7 @@ export const chatRelayProfile: RelayProfile = {
     id, name: "SubEtha Chat", url: `${origin}/chat/`, scopes: ["topics", "publish", "subscribe", INBOXES],
   })),
   routes(app) {
+    registerChatSiteRoutes(app);
     // Before the workspace routes, where "links", "bridges", "bridge-requests" and "me" would read
     // as the names of workspaces.
     registerChatLinkRoutes(app, chatPrincipal);

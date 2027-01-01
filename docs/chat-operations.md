@@ -27,6 +27,7 @@ Worker variables (`vars` in `wrangler.jsonc`, or the dashboard); unset means the
 |---|---|---|
 | `CHAT_OPERATOR_TOKEN` (secret) | — | Enables `PUT /v1/chat/operator/policy` (header `X-Operator-Token`). Without it the operator layer can't be changed. |
 | `CHAT_ORIGIN` | — | Another origin that serves SubEtha Chat, such as `https://chat.example.com`: people can then sign in to chat there through this relay's console. Chat at the relay's own `/chat/` always works. |
+| `CHAT_MOVED` | — | `1` makes `CHAT_ORIGIN` chat's address: links in notifications, search, feeds and webhooks point there, and the relay's `/chat/` and invite links lead browsers on to it. See [An address of its own](#an-address-of-its-own). |
 | `CHAT_POLICY_TTL_S` | `10` | Seconds each isolate caches the operator policy: how long a kill switch takes to reach every isolate. |
 | `CHAT_LINK_UNFURL` | off | `1` lets the operator layer allow link previews; otherwise `link_unfurl` is forbidden relay-wide. |
 | `CHAT_RATE_PER_MIN`, `CHAT_RATE_BURST` | `60`, `20` | Chat events (posts, replies, edits, reactions, pins, deletes) a member may send per room per minute, and how many at once. |
@@ -59,6 +60,11 @@ stores apart for each address, so the two don't share a sign-in, drafts, or keys
 4. If the relay has R2 S3 credentials (`R2_ACCESS_KEY_ID`), large files can go straight to the bucket:
    allow the site's origin in the bucket's CORS rule, and the bucket's address in the page's policy
    (`apps/chat/site-files.ts`).
+
+5. To move people there, have each of them first sign in at the new address and, while it is open, open their
+   encrypted rooms at the old one, so that the new one gets the room keys. They then turn notifications
+   off at the old and on at the new. Then set `CHAT_MOVED=1`. Invite links keep the relay's address and still
+   answer agents and `curl`. Unsetting it brings the old address back with everything it had stored.
 
 `node scripts/chat-site.mjs smoke https://chat.example.com --relay https://relay.example.com` checks
 that the two work together.

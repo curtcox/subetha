@@ -15,6 +15,7 @@ import type { Caller, Env, Principal } from "../types.ts";
 import { isFeedFormat, type FeedFormat, type FeedItem } from "./feeds.ts";
 import { inPool, MAX_SEARCH_WORKSPACES, searchAcross } from "./history.ts";
 import { FEED_ITEMS, feedResponse, inboxItem, searchItem } from "./integrations.ts";
+import { chatOrigin } from "./site.ts";
 import { body, memberWorkspaces } from "./route-helpers.ts";
 import type { C, PrincipalFn, Vars } from "../http.ts";
 
@@ -63,7 +64,7 @@ async function inboxItems(env: Env, account: string, topics: { workspace: string
       continue;
     }
     for (const e of r.value) if (e.event === undefined || e.event === "message") {
-      const i = inboxItem(e, env.BASE_URL);
+      const i = inboxItem(e, env);
       items.push({ ...i, title: `@${workspace}: ${i.title}` });
     }
   }
@@ -77,7 +78,7 @@ async function searchItems(env: Env, p: Principal, account: string, query: strin
   if (unpaid && !page.searched.length) throw new ApiError(unpaid.reason as "insufficient_balance" | "spend_cap_exceeded", "this search couldn't be paid for in any of your workspaces");
   const why: Record<string, string> = { search_off: "search is off", insufficient_balance: "not paid for", spend_cap_exceeded: "not paid for", too_many: "too many workspaces", unavailable: "unavailable" };
   for (const s of page.skipped) left.set(s.workspace, why[s.reason] ?? s.reason);
-  return page.results.map((r) => { const i = searchItem(r); return { ...i, title: `@${r.workspace}: ${i.title}` }; });
+  return page.results.map((r) => { const i = searchItem(r, env); return { ...i, title: `@${r.workspace}: ${i.title}` }; });
 }
 
 /** Registered before the /v1/chat/:ws routes: `me` is a reserved handle, so it is never a workspace. */
@@ -149,7 +150,7 @@ export function registerPersonalFeedRoutes(app: Hono<Vars>, principal: Principal
     const without = [...left].sort(([a], [b]) => a.localeCompare(b)).map(([w, why]) => `@${w} (${why})`).join(", ");
     return feedResponse(c, format, {
       title: f.title, description: `${what}${without ? `. Left out: ${without}` : ""}`,
-      home: `${c.env.BASE_URL}/chat/`, self: urlOf(c, token, format), items,
+      home: `${chatOrigin(c.env)}/chat/`, self: urlOf(c, token, format), items,
     });
   });
 }

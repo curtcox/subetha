@@ -168,12 +168,6 @@ export function notificationTitle(reason: Reason, by: string | undefined, room: 
   }
 }
 
-/** The app's link to a message: `/chat/@ws/channel/ID`, `?reply=ID` for a thread reply, `~id` for DMs. */
-export function messageUrl(base: string, ws: string, room: string, id: string, thread?: string): string {
-  const r = room.startsWith("c_") ? room.slice(2) : `~${room.slice(2)}`;
-  return thread ? `${base}/chat/@${ws}/${r}/${thread}?reply=${id}` : `${base}/chat/@${ws}/${r}/${id}`;
-}
-
 // ---------- reminders and scheduled posts ----------
 
 /** The next time the workspace's alarm must run: the earliest pending reminder or scheduled post. */

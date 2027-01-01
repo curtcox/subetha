@@ -13,7 +13,8 @@ import type { Envelope } from "@subetha/sdk/protocol";
 import { callerOf, requireAccount, scopeAllows } from "../auth.ts";
 import { chatMember } from "./identity.ts";
 import { requireDbaGrant } from "../dba.ts";
-import { MAX_RELEVANT_OFFSET, MAX_SEARCH_LIMIT, searchStub, roomStub, topicStub, workspaceStub, messageUrl } from "./durable.ts";
+import { MAX_RELEVANT_OFFSET, MAX_SEARCH_LIMIT, searchStub, roomStub, topicStub, workspaceStub } from "./durable.ts";
+import { chatOrigin, messageUrl } from "./site.ts";
 import type { SearchHit } from "./durable.ts";
 import { ApiError, unwrap, type RpcResult } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
@@ -62,7 +63,7 @@ function viewOf(env: Env, ws: string, h: Hit, withWorkspace: boolean): ChatSearc
   return {
     ...(withWorkspace ? { workspace: ws } : {}), id: h.id, ...(h.room.startsWith("c_") ? { channel: h.room.slice(2) } : { dm: h.room.slice(2) }), ...(h.thread ? { thread: h.thread } : {}),
     kind: h.kind, time: h.time, from: { account: h.author, ...(h.handle ? { handle: h.handle } : {}) }, snippet: h.snippet, marks: h.marks as [number, number][],
-    permalink: messageUrl(env.BASE_URL, ws, h.room, h.id, h.thread),
+    permalink: messageUrl(chatOrigin(env), ws, h.room, h.id, h.thread),
   };
 }
 

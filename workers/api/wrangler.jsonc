@@ -44,7 +44,7 @@
       "name": "subetha-api-staging",
       "routes": [{ "pattern": "staging.subetha.us", "custom_domain": true }],
       "vars": {
-        "ENVIRONMENT": "staging", "BASE_URL": "https://staging.subetha.us", "CHAT_ORIGIN": "https://chat-staging.subetha.us", "NAME_RESALE": "on", "RELAY_DAILY_COST_CAP_MICROS": "25000000",
+        "ENVIRONMENT": "staging", "BASE_URL": "https://staging.subetha.us", "CHAT_ORIGIN": "https://chat-staging.subetha.us", "CHAT_MOVED": "1", "NAME_RESALE": "on", "RELAY_DAILY_COST_CAP_MICROS": "25000000",
         // tally's preview: its own book, and Stripe test money only. Never the production tally.
         "TALLY_ORIGIN": "https://tally-preview.devicebasedauth.org"
       },

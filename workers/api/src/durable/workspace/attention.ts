@@ -7,8 +7,9 @@ import { roomStub } from "../topic-chat/stub.ts";
 import { topicStub } from "../topic.ts";
 import type { ChatAccess, ChatActivity, ChatRelay } from "../../chat/types.ts";
 import type { Caller, PublishInput } from "../../types.ts";
-import { REASON_PRIORITY, autoFollow, isFollowing, levelOf, logActivity, markRead as markRoomRead, messageUrl, notificationTitle, recipients, setFollow, unreadFor, type Reason } from "../workspace-attention.ts";
+import { REASON_PRIORITY, autoFollow, isFollowing, levelOf, logActivity, markRead as markRoomRead, notificationTitle, recipients, setFollow, unreadFor, type Reason } from "../workspace-attention.ts";
 import { layersOf, verdict } from "../../chat/policy.ts";
+import { chatOrigin, messageUrl } from "../../chat/site.ts";
 import type { WorkspaceDO } from "../workspace.ts";
 import type { RoomRow } from "./model.ts";
 import * as integrations from "./integrations.ts";
@@ -74,7 +75,7 @@ async function notify(wdo: WorkspaceDO, m: ChatMember, n: Notification, paid: bo
     content_type: "text/plain",
     priority: REASON_PRIORITY[n.reason],
     tags: ["chat", n.reason],
-    click: messageUrl(wdo.env.BASE_URL, ws, n.room, n.message_id, n.thread),
+    click: messageUrl(chatOrigin(wdo.env), ws, n.room, n.message_id, n.thread),
     chat: { v: 1, kind: "notify", reason: n.reason, room: n.room, target: n.message_id, ...(n.thread ? { thread: n.thread } : {}), ...(n.by ? { by: n.by } : {}), ...(n.emoji ? { emoji: n.emoji } : {}) },
   }, `n:${n.event_id ?? n.message_id}:${m.account}`, paid);
   if (id) wdo.sql.exec("INSERT OR IGNORE INTO notifications (account, inbox_id, room, message_id, thread, reason, time) VALUES (?, ?, ?, ?, ?, ?, ?)",

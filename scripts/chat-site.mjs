@@ -62,6 +62,9 @@ export async function chatSiteSmoke({ site, relay, commit, fetchImpl = fetch, sl
   const allowed = await fetchImpl(`${relay}/v1/app-sessions`, { method: "OPTIONS", headers: { origin: site, "access-control-request-method": "GET", "access-control-request-headers": "authorization" } });
   check(["*", site].includes(allowed.headers.get("access-control-allow-origin") ?? "") && /authorization/i.test(allowed.headers.get("access-control-allow-headers") ?? ""), `${relay} refuses calls from ${site}`);
   const { apps = [] } = /** @type {{ apps?: { url: string }[] }} */ (await (await fetchImpl(`${relay}/v1/config`, { headers: { origin: site } })).json());
+  // Once chat has moved (CHAT_MOVED), the relay leads its old address on to this one.
+  const old = await fetchImpl(`${relay}/chat/@someone/general?reply=1`, { redirect: "manual" }), to = old.headers.get("location");
+  check(to === null || to === `${site}/chat/@someone/general?reply=1`, `${relay}/chat/ leads to ${to}`);
   check(apps.some((a) => a.url === `${site}/chat/`), `${relay} doesn't list ${site}/chat/ as an app, so nobody can sign in there (CHAT_ORIGIN)`);
 }
 

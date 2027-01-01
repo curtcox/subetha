@@ -4,6 +4,8 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **SubEtha Chat is also at [chat.subetha.us](https://chat.subetha.us)**, as static files that use the public API only ([docs](docs/chat-operations.md#an-address-of-its-own)). subetha.us/chat/ works as before, and links still point there.
+  - A relay can make such a site chat's address with `CHAT_MOVED`: its links then point there, and `/chat/` and invite links lead browsers on to it. A feed's item ids don't change. Tests: relay `chat-moved.test.ts`.
 - **The chat app can run on an origin other than the relay's** ([CHAT_ORIGIN_PLAN.md](CHAT_ORIGIN_PLAN.md)). Built with `VITE_RELAY_URL`, it is a static site that uses that relay through the public API only, signing in with an API token. Nothing changes at subetha.us, where the relay still serves it. Tests: the chat browser tests now run it on another origin.
   - `turnOnBrowserPush()` takes `relay`, the relay's origin, for a page on a site of its own.
 - **The chat API's types say what the relay always sends** (`@subetha/sdk/chat`). The relay now uses the SDK's types for its own answers, so the two can't drift.

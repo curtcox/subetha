@@ -11,12 +11,13 @@ import { ULID_RE, type Envelope } from "@subetha/sdk/protocol";
 import { audit } from "../accounts.ts";
 import { actorOf, requireTopics } from "../auth.ts";
 import { sha256Hex } from "../crypto.ts";
-import { roomStub, topicStub, workspaceStub, messageUrl } from "./durable.ts";
+import { roomStub, topicStub, workspaceStub } from "./durable.ts";
+import { chatOrigin, messageUrl, roomUrl } from "./site.ts";
 import type { ResolvedFeed } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
 import type { PriceSku } from "../price-table.ts";
-import type { Caller } from "../types.ts";
+import type { Caller, Env } from "../types.ts";
 import { FEED_FORMATS, isFeedFormat, itemTitle, renderFeed, type FeedDoc, type FeedFormat, type FeedItem } from "./feeds.ts";
 import { body, requireReader, ROUTE, wsParam } from "./route-helpers.ts";
 import { searchWorkspace } from "./history.ts";
@@ -27,7 +28,7 @@ const MAX_HOOK_BYTES = 64 * 1024;
 const caller = (account: string): Caller => ({ accountId: account, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null });
 
 /** A stored chat message as a feed item, or null if it shouldn't be in one. */
-function chatItem(m: ChatMessage, f: Pick<ResolvedFeed, "workspace" | "channel" | "dm">, base: string): FeedItem | null {
+function chatItem(m: ChatMessage, f: Pick<ResolvedFeed, "workspace" | "channel" | "dm">, env: Env): FeedItem | null {
   if (m.deleted_at || m.deny?.includes("feeds") || (m.kind !== "post" && m.kind !== "reply")) return null;
   const room = f.channel ? `c_${f.channel}` : `d_${f.dm}`;
   const from = m.from as { handle?: string; name?: string } | undefined;
@@ -39,7 +40,7 @@ function chatItem(m: ChatMessage, f: Pick<ResolvedFeed, "workspace" | "channel" 
     html = text ? `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>` : "";
   } else {
     text = toPlainText(parse(m.message ?? ""));
-    html = markdownToHtml(m.message ?? "", { base, workspace: f.workspace });
+    html = markdownToHtml(m.message ?? "", { base: chatOrigin(env), workspace: f.workspace });
   }
   const files = ((m.attachments ?? []) as { name?: string }[]).map((a) => a.name ?? "file");
   if (files.length) {
@@ -48,32 +49,33 @@ function chatItem(m: ChatMessage, f: Pick<ResolvedFeed, "workspace" | "channel" 
   }
   const where = f.channel ? `#${f.channel}` : "a direct message";
   return {
-    id: messageUrl(base, f.workspace, room, m.id, m.thread), url: messageUrl(base, f.workspace, room, m.id, m.thread),
+    // An id never changes, or readers would show every item again as new: it keeps the relay's address.
+    id: messageUrl(env.BASE_URL, f.workspace, room, m.id, m.thread), url: messageUrl(chatOrigin(env), f.workspace, room, m.id, m.thread),
     title: itemTitle(text, `${author ?? "Someone"} in ${where}`), html, text,
     ...(author ? { author } : {}), published: m.time, ...(m.edited_at ? { updated: m.edited_at } : {}),
   };
 }
 
 /** A notification in a member's inbox as a feed item. */
-export function inboxItem(e: Envelope, base: string): FeedItem {
+export function inboxItem(e: Envelope, env: Env): FeedItem {
   const text = e.message ?? "";
   const by = (e.chat as { by?: string } | undefined)?.by;
   return {
-    id: `${base}/chat/inbox/${e.id}`, url: e.click ?? `${base}/chat/`, title: e.title ?? itemTitle(text, "Notification"),
+    id: `${env.BASE_URL}/chat/inbox/${e.id}`, url: e.click ?? `${chatOrigin(env)}/chat/`, title: e.title ?? itemTitle(text, "Notification"),
     html: text ? `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>` : "", text,
     ...(by ? { author: `@${by}` } : {}), published: e.time ?? Math.floor(Date.now() / 1000),
   };
 }
 
 /** A search result as a feed item: its snippet, linking to the message. */
-export function searchItem(r: ChatSearchResult): FeedItem {
+export function searchItem(r: ChatSearchResult, env: Env): FeedItem {
   const where = r.channel ? `#${r.channel}` : "a direct message";
   const author = r.from.handle ? `@${r.from.handle}` : undefined;
   let html = "", at = 0;
   for (const [a, b] of r.marks) { html += escapeHtml(r.snippet.slice(at, a)) + `<mark>${escapeHtml(r.snippet.slice(a, b))}</mark>`; at = b; }
   html += escapeHtml(r.snippet.slice(at));
   return {
-    id: r.permalink, url: r.permalink, title: itemTitle(r.snippet, `${author ?? "Someone"} in ${where}`),
+    id: env.BASE_URL + r.permalink.slice(chatOrigin(env).length), url: r.permalink, title: itemTitle(r.snippet, `${author ?? "Someone"} in ${where}`),
     html: `<p>${html}</p><p>${escapeHtml(`${author ?? "Someone"} in ${where}`)}</p>`, text: r.snippet, ...(author ? { author } : {}), published: r.time,
   };
 }
@@ -144,21 +146,21 @@ export function registerIntegrationRoutes(app: Hono<Vars>, principal: PrincipalF
     const format = c.req.param("format").replace(/\.(xml|json)$/, "");
     if (!/^sfeed_[a-z2-7]{32}$/.test(token) || !isFeedFormat(format)) throw new ApiError("not_found", "no such feed");
     const f = unwrap(await ws(c).resolveFeed(await sha256Hex(token)));
-    const base = c.env.BASE_URL;
+    const base = chatOrigin(c.env);
     let items: FeedItem[];
     if (f.scope === "search") {
       // Read as the member who made it: only what they can still read, newest first.
       const page = await searchWorkspace(c.env, f.account, f.workspace, { q: f.query!, sort: "recent", limit: FEED_ITEMS });
-      items = page.results.map((r) => searchItem(r));
+      items = page.results.map((r) => searchItem(r, c.env));
     } else if (f.scope === "inbox") {
       const page = unwrap(await topicStub(c.env, f.topic).poll({ format: "json", since: "all", filter: {}, caller: caller(f.account), poll: true }));
-      items = page.filter((e) => e.event === undefined || e.event === "message").slice(-FEED_ITEMS).reverse().map((e) => inboxItem(e, base));
+      items = page.filter((e) => e.event === undefined || e.event === "message").slice(-FEED_ITEMS).reverse().map((e) => inboxItem(e, c.env));
     } else {
       const page = unwrap(await roomStub(c.env, f.topic).chatHistory(caller(f.account), { limit: FEED_ITEMS, ...(f.thread ? { thread: f.thread } : {}) }));
-      items = page.messages.map((m) => chatItem(m, f, base)).filter((i): i is FeedItem => !!i).sort((a, b) => b.published - a.published);
+      items = page.messages.map((m) => chatItem(m, f, c.env)).filter((i): i is FeedItem => !!i).sort((a, b) => b.published - a.published);
     }
     const room = f.channel ? `c_${f.channel}` : f.dm ? `d_${f.dm}` : null;
-    const home = f.scope === "search" ? `${base}/chat/@${f.workspace}?search=${encodeURIComponent(f.query!)}` : !room ? `${base}/chat/` : f.thread ? messageUrl(base, f.workspace, room, f.thread) : `${base}/chat/@${f.workspace}/${f.channel ?? `~${f.dm}`}`;
+    const home = f.scope === "search" ? `${base}/chat/@${f.workspace}?search=${encodeURIComponent(f.query!)}` : !room ? `${base}/chat/` : f.thread ? messageUrl(base, f.workspace, room, f.thread) : roomUrl(base, f.workspace, room);
     return feedResponse(c, format, { title: f.title, description: f.description, home, self: feedUrl(c, token, format), items });
   });
 
@@ -174,11 +176,10 @@ export function registerIntegrationRoutes(app: Hono<Vars>, principal: PrincipalF
     const pub = unwrap(await ws(c).publicChannel(channel));
     const anonCaller: Caller = { accountId: null, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
     const page = unwrap(await roomStub(c.env, pub.topic).chatHistory(anonCaller, { limit: FEED_ITEMS }));
-    const base = c.env.BASE_URL;
     const f = { workspace: pub.workspace, channel: pub.name };
-    const items = page.messages.map((m) => chatItem(m, f, base)).filter((i): i is FeedItem => !!i).sort((a, b) => b.published - a.published);
-    const home = `${base}/chat/@${pub.workspace}/${pub.name}`;
-    const self = `${base}/v1/chat/${pub.workspace}/channels/${pub.name}/feed/${rawFormat}`;
+    const items = page.messages.map((m) => chatItem(m, f, c.env)).filter((i): i is FeedItem => !!i).sort((a, b) => b.published - a.published);
+    const home = `${chatOrigin(c.env)}/chat/@${pub.workspace}/${pub.name}`;
+    const self = `${c.env.BASE_URL}/v1/chat/${pub.workspace}/channels/${pub.name}/feed/${rawFormat}`;
     const out = renderFeed(rawFormat, {
       title: `#${pub.name} — @${pub.workspace}`,
       description: pub.description || pub.topic_line || `Public feed for #${pub.name} in @${pub.workspace}`,
@@ -286,7 +287,7 @@ export function registerIntegrationRoutes(app: Hono<Vars>, principal: PrincipalF
     const q = at.query.toLowerCase();
     type Item = { label: string; insert: string; detail?: string; description?: string; url?: string };
     let items: Item[] = [];
-    const base = c.env.BASE_URL;
+    const base = chatOrigin(c.env);
     if (at.kind === "mention") {
       const members = unwrap(await ws(c).members(id));
       items = [

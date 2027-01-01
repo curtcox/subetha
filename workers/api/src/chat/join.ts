@@ -7,7 +7,6 @@
 //         creates an account named by `handle`, joins, and returns the account's first API token,
 //         so a person, script or agent with no SubEtha account can join with one request.
 //         Takes JSON or a form (`curl -d handle=bob`).
-import { escapeHtml } from "@subetha/sdk/protocol";
 import type { Hono } from "hono";
 import { accountQueries, audit, createAccount, getAccount, validateHandle } from "../accounts.ts";
 import { actorOf, callerOf, newTokenSecret, requireAdmin, requireTopics } from "../auth.ts";
@@ -16,9 +15,10 @@ import { accountStub, workspaceStub } from "./durable.ts";
 import type { InvitePayer, InvitePreview } from "./durable.ts";
 import { ApiError, unwrap } from "../errors.ts";
 import { meterApiRequest } from "../keys.ts";
-import type { Principal } from "../types.ts";
-import { DEAD_LINK, deadLinkHtml, inviteHtml, inviteJson, inviteMeta, inviteText, linkFormat, standalonePage, type LinkFormat } from "./invite-link.ts";
+import type { Env, Principal } from "../types.ts";
+import { DEAD_LINK, deadLinkHtml, inviteHead, inviteHtml, inviteJson, inviteMeta, inviteText, linkFormat, standalonePage, type LinkFormat } from "./invite-link.ts";
 import { wsParam } from "./route-helpers.ts";
+import { chatMoved, chatOrigin } from "./site.ts";
 import type { C, PrincipalFn, Vars } from "../http.ts";
 
 const LINK_HEADERS = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex", vary: "accept" };
@@ -43,7 +43,7 @@ async function joinBody(c: C): Promise<Record<string, unknown>> {
   return b;
 }
 
-const links = (base: string, ws: string) => ({ app: `${base}/chat/@${ws}`, channels: `${base}/v1/chat/${ws}/channels`, mcp: `${base}/mcp`, console: `${base}/console/`, docs: `${base}/docs/chat.html` });
+const links = (env: Env, ws: string, base = env.BASE_URL) => ({ app: `${chatOrigin(env)}/chat/@${ws}`, channels: `${base}/v1/chat/${ws}/channels`, mcp: `${base}/mcp`, console: `${base}/console/`, docs: `${base}/docs/chat.html` });
 
 /** Joins with an invite code as the caller's own account (the REST join and a signed-in invite link). */
 export async function joinAsAccount(c: C, p: Principal, ws: string, b: Record<string, unknown>) {
@@ -88,32 +88,31 @@ async function joinAsNewAccount(c: C, ws: string, code: string, b: Record<string
 }
 
 /** The text answer to a successful join (curl's default). */
-function joinedText(base: string, ws: string, r: { token?: string; member: { handle: string; role: string; credit_usd_micros: number } }): string {
+function joinedText(env: Env, ws: string, r: { token?: string; member: { handle: string; role: string; credit_usd_micros: number } }): string {
+  const base = env.BASE_URL;
   const lines = [`Joined @${ws} as @${r.member.handle} (${r.member.role}).`];
   if (r.member.credit_usd_micros) lines.push(`$${(r.member.credit_usd_micros / 1e6).toFixed(2)} of credit was added to your account.`);
   if (r.token) {
     lines.push("", "Your API token (shown once; it is your account's key, so keep it safe):", "", `  export SUBETHA_TOKEN=${r.token}`, "",
       `To sign in elsewhere too, open ${base}/console/, paste the token, and link devicebasedauth.org under Devices.`);
   }
-  lines.push("", `In a browser: ${base}/chat/@${ws}`, `Channels:     curl -H "Authorization: Bearer $SUBETHA_TOKEN" ${base}/v1/chat/${ws}/channels`);
+  lines.push("", `In a browser: ${chatOrigin(env)}/chat/@${ws}`, `Channels:     curl -H "Authorization: Bearer $SUBETHA_TOKEN" ${base}/v1/chat/${ws}/channels`);
   if (r.member.role !== "guest") lines.push(`Post:         curl -H "Authorization: Bearer $SUBETHA_TOKEN" -H "Content-Type: application/json" -d '{"message":"Hello!"}' ${base}/v1/chat/${ws}/channels/general/messages`);
   lines.push(`AI agents:    MCP server ${base}/mcp with the token as a bearer token`, "");
   return lines.join("\n");
 }
 
-async function pageHtml(c: C, status: 200 | 404, title: string, description: string, body: string): Promise<Response> {
+async function pageHtml(c: C, status: 200 | 404, title: string, description: string, body: string, onTo?: string): Promise<Response> {
   const headers = { ...LINK_HEADERS, "content-type": "text/html; charset=utf-8" };
-  const app = c.env.ASSETS ? await c.env.ASSETS.fetch(new Request(new URL("/chat/", c.req.url))).catch(() => null) : null;
+  const app = c.env.ASSETS && !chatMoved(c.env) ? await c.env.ASSETS.fetch(new Request(new URL("/chat/", c.req.url))).catch(() => null) : null;
   if (!app || !app.ok || !(app.headers.get("content-type") ?? "").includes("text/html")) {
-    return new Response(standalonePage(title, description, body), { status, headers });
+    return new Response(standalonePage(title, description, body, onTo), { status, headers });
   }
   // The chat app's page, so browsers get the join walkthrough, with the invite in its head and body.
-  const head = `<meta name="robots" content="noindex"><meta property="og:title" content="${escapeHtml(title)}"><meta property="og:description" content="${escapeHtml(description)}"><meta property="og:type" content="website"><meta property="og:site_name" content="SubEtha Chat">`
-    + `<link rel="alternate" type="application/json" href="?format=json"><link rel="alternate" type="text/plain" href="?format=text">`;
   const page = new HTMLRewriter()
     .on("title", { element: (el) => { el.setInnerContent(title); } })
     .on('meta[name="description"]', { element: (el) => { el.setAttribute("content", description); } })
-    .on("head", { element: (el) => { el.append(head, { html: true }); } })
+    .on("head", { element: (el) => { el.append(inviteHead(title, description), { html: true }); } })
     .on("body", { element: (el) => { el.prepend(body, { html: true }); } })
     .transform(new Response(app.body, { headers: app.headers }));
   return new Response(page.body, { status, headers });
@@ -131,7 +130,7 @@ async function preview(c: C, ws: string, code: string): Promise<InvitePreview | 
 function deadLink(c: C, format: LinkFormat): Response | Promise<Response> {
   if (format === "json") throw new ApiError("not_found", DEAD_LINK);
   if (format === "text") return new Response(`${DEAD_LINK}\n`, { status: 404, headers: { ...LINK_HEADERS, "content-type": "text/plain; charset=utf-8" } });
-  return pageHtml(c, 404, "Invite link not valid · SubEtha Chat", DEAD_LINK, deadLinkHtml(c.env.BASE_URL));
+  return pageHtml(c, 404, "Invite link not valid · SubEtha Chat", DEAD_LINK, deadLinkHtml(chatOrigin(c.env)));
 }
 
 export function registerJoinRoutes(app: Hono<Vars>, principal: PrincipalFn) {
@@ -143,29 +142,28 @@ export function registerJoinRoutes(app: Hono<Vars>, principal: PrincipalFn) {
     const p = await preview(c, ws, code);
     if (!p) return deadLink(c, format);
     const base = c.env.BASE_URL, url = `${base}/join/@${ws}/${code}`;
-    if (format === "json") return c.json(inviteJson(p, url, base), 200, LINK_HEADERS);
+    if (format === "json") return c.json(inviteJson(p, url, base, chatOrigin(c.env)), 200, LINK_HEADERS);
     if (format === "text") return new Response(inviteText(p, url, base), { headers: { ...LINK_HEADERS, "content-type": "text/plain; charset=utf-8" } });
     const meta = inviteMeta(p);
-    return pageHtml(c, 200, meta.title, meta.description, inviteHtml(p, url, base));
+    return pageHtml(c, 200, meta.title, meta.description, inviteHtml(p, url, base), chatMoved(c.env) ? `${chatOrigin(c.env)}/join/@${ws}/${encodeURIComponent(code)}` : undefined);
   });
 
   app.post("/join/:ws/:code", async (c) => {
     const ws = wsParam(c), code = c.req.param("code");
     const b = await joinBody(c);
     const p = await principal(c);
-    const base = c.env.BASE_URL;
     // JSON for agents and the app (and JSON requests); text for curl's default.
     const json = linkFormat(c.req.header("accept"), c.req.query("format")) !== "text" || (c.req.header("content-type") ?? "").includes("json");
     if (p.kind !== "anonymous") {
       const m = await joinAsAccount(c, p, ws, { ...b, code });
-      return json ? c.json({ member: m, credit_usd_micros: m.credit_usd_micros, links: links(base, ws) }, 201, LINK_HEADERS)
-        : new Response(joinedText(base, ws, { member: m }), { status: 201, headers: { ...LINK_HEADERS, "content-type": "text/plain; charset=utf-8" } });
+      return json ? c.json({ member: m, credit_usd_micros: m.credit_usd_micros, links: links(c.env, ws) }, 201, LINK_HEADERS)
+        : new Response(joinedText(c.env, ws, { member: m }), { status: 201, headers: { ...LINK_HEADERS, "content-type": "text/plain; charset=utf-8" } });
     }
     const r = await joinAsNewAccount(c, ws, code, b);
-    if (!json) return new Response(joinedText(base, ws, r), { status: 201, headers: { ...LINK_HEADERS, "content-type": "text/plain; charset=utf-8" } });
+    if (!json) return new Response(joinedText(c.env, ws, r), { status: 201, headers: { ...LINK_HEADERS, "content-type": "text/plain; charset=utf-8" } });
     return c.json({
       token: r.token, token_id: r.token_id, note: "The token is shown once and is your account's key: store it securely. Link devicebasedauth.org in the console to sign in without it.",
-      account: r.account, member: r.member, credit_usd_micros: r.member.credit_usd_micros, links: links(base, ws),
+      account: r.account, member: r.member, credit_usd_micros: r.member.credit_usd_micros, links: links(c.env, ws),
     }, 201, LINK_HEADERS);
   });
 }

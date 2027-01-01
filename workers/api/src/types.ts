@@ -22,6 +22,8 @@ export interface Env {
   LOCAL_CHAT_ORIGIN?: string;
   /** Where SubEtha Chat runs on an origin of its own too, if it does (chat/profile.ts). */
   CHAT_ORIGIN?: string;
+  /** "1": that origin is chat's address, so links point there and /chat/ leads there (chat/site.ts). */
+  CHAT_MOVED?: string;
   /** Optional independent P-256 keyring for shared site events (docs/site-events.md). */
   SITE_EVENT_KEYS?: string;
   /** devicebasedauth.org API key (scope events:issue) of the subetha.us audience owner; enables site-event producers. */
