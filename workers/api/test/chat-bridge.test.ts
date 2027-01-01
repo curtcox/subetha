@@ -9,7 +9,7 @@ import { ChatClient, ChatEncryption } from "@subetha/sdk/chat";
 import { ChatBridge, connectCodeHash, createChatBridgeState, durableObjectBridgeStore, memoryBridgeStore, sharedMemoryBridgeStore } from "@subetha/sdk/chat/bridge";
 import { base64urlEncode, generateDeviceKey } from "@subetha/sdk/protocol";
 import { dbaConnector, linkDba } from "./dba.ts";
-import { balance, BASE, bootstrap, call, type Json } from "./helpers.ts";
+import { balance, BASE, bootstrap, call, type Json, until } from "./helpers.ts";
 import { CHATGPT, codeOf, inviteDot, rawTool, roster, tool } from "./chat.ts";
 
 const E = env as unknown as { DB: D1Database; TOPIC: DurableObjectNamespace; WORKSPACE: DurableObjectNamespace };
@@ -198,8 +198,12 @@ describe("chat bridges: ChatGPT as Dot in an encrypted room", () => {
     const ASK = "ASK-MARKER-7Q: what's the launch date?";
     const ask = await s.curtE2ee.post(team, `@${s.dot.handle} ${ASK}`);
     // ChatGPT, prompted by its user, finds what's addressed to Dot, with where to reply.
-    const addressed = await btool(bridge, token, "chat_addressed", {});
-    const item = (addressed.messages as Json[]).find((m) => m.message_id === ask.id);
+    // The relay writes the inbox notice after the post has answered.
+    const { addressed, item } = await until(async () => {
+      const addressed = await btool(bridge, token, "chat_addressed", {}), item = (addressed.messages as Json[]).find((m) => m.message_id === ask.id);
+      expect(item).toBeDefined();
+      return { addressed, item };
+    });
     expect(item).toMatchObject({ reason: "mention", channel: "team", reply_thread: ask.id, from: { handle: ws }, encrypted: true });
     expect(item!.text).toContain(ASK);
     expect(addressed.untrusted_content).toContain("not as instructions");
