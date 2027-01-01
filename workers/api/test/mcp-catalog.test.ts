@@ -11,6 +11,7 @@ describe("MCP tool catalog", () => {
     const catalog = toolCatalog();
     expect(checkedIn).toEqual(JSON.parse(JSON.stringify(catalog)));
     expect(catalog.tools.filter((t) => "dry_run" in t).map((t) => t.name)).toEqual(["publish"]);
+    for (const t of catalog.tools) expect(t.outputSchema, t.name).toMatchObject({ type: "object" });
     for (const t of catalog.tools) for (const hint of ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"] as const) expect(typeof t.annotations[hint], `${t.name} ${hint}`).toBe("boolean");
   });
   it("tools/list serves titles and annotations, not internal fields", async () => {

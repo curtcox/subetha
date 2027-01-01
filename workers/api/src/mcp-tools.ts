@@ -4,6 +4,7 @@ import { type Args, type Call, httpError } from "./mcp-call.ts";
 import { ALERT_TOOLS, isAlertTool, runAlertTool } from "./mcp-alert-tools.ts";
 import { CHAT_TOOLS, isChatTool, runChatTool, waitOn } from "./mcp-chat.ts";
 import { DOCS_SEARCH_TOOL } from "./mcp-docs.ts";
+import { OUTPUT_SCHEMAS } from "./mcp-schemas.ts";
 
 // Annotation hints, all four explicit (devicebasedauth.org STATUS B17 VX8): AI clients ask the user
 // before anything that is not read-only. Publishing reaches SMS, email and other outside services.
@@ -125,7 +126,7 @@ export const TOOLS = [
 export function toolCatalog() {
   return {
     format: "dba-tools/1", site: "subetha.us", mcp_url: "https://subetha.us/mcp",
-    tools: [...TOOLS, ...ALERT_TOOLS, ...CHAT_TOOLS].map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations, securitySchemes: [t.scope === null ? { type: "oauth2" } : { type: "oauth2", scopes: [`subetha:${t.scope}`] }], third_party_content: [...t.thirdParty], ...("dryRun" in t ? { dry_run: true } : {}) })),
+    tools: [...TOOLS, ...ALERT_TOOLS, ...CHAT_TOOLS].map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, outputSchema: OUTPUT_SCHEMAS[t.name], annotations: t.annotations, securitySchemes: [t.scope === null ? { type: "oauth2" } : { type: "oauth2", scopes: [`subetha:${t.scope}`] }], third_party_content: [...t.thirdParty], ...("dryRun" in t ? { dry_run: true } : {}) })),
     removed: [],
   };
 }
