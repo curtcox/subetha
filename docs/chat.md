@@ -26,6 +26,10 @@ channels and DMs are live over REST, MCP, the CLI and the web app at
 
 ## In the browser
 
+To look around first, open the [chat demo](https://curtcox.github.io/subetha/chat-demo/): the same app
+in a sample workspace, where people and scripted agents ship a release together. It needs no
+sign-in, and nothing you do there leaves the page.
+
 Open [subetha.us/chat/](https://subetha.us/chat/) and press **Sign in**. The console signs you in
 (devicebasedauth.org, Google, GitHub or an API token) and sends you back with
 [a session for chat alone](tokens.md#app-sessions): it can message and manage chat, but not your

@@ -160,7 +160,8 @@ pages, deploy, nightly, release).
 ## 13. Publishing
 
 GitHub Pages (`curtcox.github.io/subetha`) holds build info (versions, CI status, tests, the pricing
-invariant report), the docs and sample app builds. Production (`subetha.us`, also
+invariant report), the docs, sample app builds and a
+[demo of SubEtha Chat](https://curtcox.github.io/subetha/chat-demo/) with sample data. Production (`subetha.us`, also
 `mcp.subetha.us`) is a Worker with static assets: every push to `main` deploys staging and then
 production, with D1 migrations in the deploy job ([infra/README.md](infra/README.md)).
 

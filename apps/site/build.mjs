@@ -205,8 +205,13 @@ if (pages) {
   write("samples/index.html", page({ title: "Sample apps", rel: "../", sidebar: false, body: samplesPage() }));
 }
 
+/** Whether --samples has the chat demo (apps/chat-demo). */
+function hasChatDemo() {
+  return !!sampleBuilds && existsSync(join(sampleBuilds, "chat-demo/index.html"));
+}
+
 /**
- * samples/: the live web sample, the React Native sample's web export, Android APKs, and how to
+ * chat-demo/, and samples/: the live web sample, the React Native sample's web export, Android APKs, and how to
  * build the rest. Copies what --samples provides.
  */
 function samplesPage() {
@@ -219,6 +224,7 @@ function samplesPage() {
   const builds = sampleBuilds && existsSync(sampleBuilds) ? sampleBuilds : null;
   const expo = builds && existsSync(join(builds, "expo/index.html"));
   if (expo) cpSync(join(builds, "expo"), join(out, "samples/expo"), { recursive: true });
+  if (hasChatDemo()) cpSync(join(builds ?? "", "chat-demo"), join(out, "chat-demo"), { recursive: true });
   /** @type {Record<string, string>} */
   const apks = {};
   for (const name of ["doorbell-debug.apk", "doorbell-expo-debug-x86_64.apk"]) {
@@ -233,6 +239,7 @@ function samplesPage() {
   /** @param {string} name @param {string} what */
   const apk = (name, what) => (apks[name] ? `<a href="${name}">${what}</a> <span class="muted">(${apks[name]}, debug build from the latest Mobile SDKs run on main)</span>` : `<span class="muted">No APK in this build: CI attaches it to the <a href="${REPO_URL}/actions/workflows/mobile.yml">Mobile SDKs</a> run.</span>`);
   const rows = [
+    ...(hasChatDemo() ? [["SubEtha Chat", `<a href="../chat-demo/">Open the chat demo</a>: the chat app in a sample workspace, where people and scripted agents ship a release together. No sign-in, and nothing leaves the page.`, `<a href="${REPO_URL}/tree/main/apps/chat-demo">source</a>`]] : []),
     ["Web", `<a href="web/">Open the web sample</a>: the doorbell with <code>&lt;subetha-feed&gt;</code>, <code>&lt;subetha-send&gt;</code> and <code>sdk.js</code>. Paste a token for ${escapeHtml(appUrl)}.`, src("web")],
     ["React Native (Expo)", `${expo ? `<a href="expo/">Open the web build</a> (the Doorbell tab, and the Edge tab's animated QR). ` : ""}${apk("doorbell-expo-debug-x86_64.apk", "Android development build with the Rust core")} (x86_64, for emulators). On a phone: <code>npm run core:android && npm install && npx expo run:android</code>.`, src("react-native")],
     ["Android (Kotlin)", `${apk("doorbell-debug.apk", "Download the APK")}. Doorbell plus the Edge tab (Bluetooth LE, sound, animated QR, LAN, relay bridge).`, src("android")],
@@ -354,7 +361,8 @@ ${changelogHtml}
 <h2>Links</h2>
 <ul>
 <li><a href="docs/">Docs</a> (this build) · <a href="openapi.yaml">openapi.yaml</a> · <a href="llms.txt">llms.txt</a></li>
-<li><a href="samples/">Sample apps</a>: the live web sample, the Expo web build, Android APKs, and build instructions</li>
+${hasChatDemo() ? `<li><a href="chat-demo/">Chat demo</a>: SubEtha Chat with sample data and scripted agents, in the page</li>
+` : ""}<li><a href="samples/">Sample apps</a>: the live web sample, the Expo web build, Android APKs, and build instructions</li>
 <li><a href="pricing-report.html">Pricing invariant report</a>: every SKU's cost, price, and margin at every tier</li>
 <li><a href="status/">Relay status</a> (polls ${appUrl}/v1/status from this page)</li>
 <li><a href="${appUrl}/console/">Live web console</a> (runs against production) · ${sdkLink}</li>

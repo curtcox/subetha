@@ -1,8 +1,8 @@
 name: Pages
 
 # GitHub Pages (PLAN §13): docs, build info (commit, CI badges, test counts, SDK versions), the
-# pricing invariant report, sample apps (the web sample, the Expo web build, Android APKs), and
-# links to the live console and SDK packages.
+# pricing invariant report, a demo of SubEtha Chat with sample data (apps/chat-demo), sample apps (the
+# web sample, the Expo web build, Android APKs), and links to the live console and SDK packages.
 
 on:
   push:
@@ -90,6 +90,11 @@ jobs:
           ls -l sample-builds/android
 
       - run: pnpm --filter @subetha/sdk build
+      - name: Chat demo
+        run: |
+          pnpm --filter @subetha/chat-demo build
+          mkdir -p sample-builds
+          cp -r apps/chat-demo/dist sample-builds/chat-demo
       - name: Build the site
         run: >
           node apps/site/build.mjs --pages --out site-build

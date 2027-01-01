@@ -59,6 +59,7 @@ gateways/meshtastic/ Python Meshtastic/LoRa bidirectional gateway
 gateways/apns-relay/ HTTP/1.1 → HTTP/2 relay for APNs (Node, no dependencies)
 apps/site/        landing page, web console, tools (src/ → tools.js), docs builder (build.mjs)
 apps/chat/        SubEtha Chat web app (Preact, signals, CodeMirror; Vite → apps/site/public/chat)
+apps/chat-demo/   the same app with sample data and scripted agents, on a relay inside the page (GitHub Pages)
 docs/             developer docs (Markdown), samples/ (runnable, CI-tested), legal/ (drafts)
 infra/            Cloudflare setup, secrets manifest, zone notes
 e2e/              Playwright tests: the console and SubEtha Chat against the relay under wrangler dev
