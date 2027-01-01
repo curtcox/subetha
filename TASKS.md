@@ -381,7 +381,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Profiles answer for names, callers and keys through workers/api/src/relay-profile.ts, and bring their routes. The D1 lookup of chat memberships on each device request is gone except on chat's own names (tested in test/topic-profiles.test.ts). Uses of chat in the core: 103 to 76.
     - [x] Chat brings its own routes and MCP tools (phase 5) ^boundary-surface needs:ts,tests who:claude after:boundary-check done:2027-01-01
       Chat brings its routes (chat/profile.ts) and its MCP tools, prompts, resources and waits (chat/mcp/). Tool lists, prompts, completions, resources and the server card compared before and after: identical. spec/tools.json is unchanged.
-    - [ ] Chat takes its own part in moving, joining, closing and exporting accounts (phase 6) ^boundary-accounts needs:ts,tests who:claude after:boundary-identity
+    - [/] Chat takes its own part in moving, joining, closing and exporting accounts (phase 6) ^boundary-accounts needs:ts,tests who:claude after:boundary-identity
     - [ ] Run the tests that aren't about chat on a relay without it (phase 7) ^boundary-proof needs:ts,tests,docs who:claude after:boundary-tables,boundary-surface,boundary-accounts
   - [ ] Text typed in chat just after sending a message joins the sent text and isn't sent ^chat-composer-lost-typing needs:ts,tests who:claude
     composer.tsx keeps the sent text until the relay answers, ignores Enter meanwhile, and then clears only if nothing was typed. Clear it on sending and put it back if sending fails. Found by reading; it fits e2e/tests/chat-e2ee.spec.ts:8 failing 2 of 24 runs at "Commands are off in encrypted rooms". Affects encrypted rooms most, which take longer to send.
