@@ -187,24 +187,5 @@ so a browser without a saved key can't turn it on. It is a bug today and isn't p
 
 ## 9. The larger question: chat inside the relay
 
-This is separate from the move and waits for the owner: `^chat-core-boundary`.
-
-Measured on 2027-01-01 in `workers/api/src`, without vendored code:
-
-- Chat is about 9,500 of 32,500 lines: `src/chat` (4,900) and the workspace, search and topic-chat
-  objects (4,600).
-- About two dozen files outside those name it. Some only list chat among other things (the account
-  export, the cron, closing or moving an account). The ones that matter are the core of messaging:
-  every topic object creates chat tables and holds chat access and rate limits
-  (`durable/topic.ts`, `topic/publish.ts`), and publishing any message may look up whether its topic
-  belongs to a workspace (`publish-routes.ts`).
-- The envelope has a `chat` header, which the spec defines as an optional profile (spec/README.md).
-
-| Option | What it means | Cost |
-|---|---|---|
-| **A. A boundary in the relay** | Core code stops importing chat. Topics offer general hooks (check an event, who may read, keep a projection) and chat plugs into them. A check in `check:architecture` fails if the core imports chat again. | Moderate; no change for users |
-| **B. Chat as its own service** | After A, the chat API, workspaces and search become a second Worker that uses SubEtha like anyone else. | Large: data to move, double metering, and missing general features such as group membership |
-| **C. Leave it** | Chat stays a built-in profile. | None; the core keeps growing with chat |
-
-Recommended: A. It serves the goal directly, B needs it first, and the hooks would be there for
-other kinds of app too.
+Most of chat is in the relay, and its core depends on it. Separating the two is a plan of its own:
+[CORE_BOUNDARY_PLAN.md](CORE_BOUNDARY_PLAN.md).

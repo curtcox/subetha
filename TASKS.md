@@ -366,8 +366,17 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     - [ ] Deploy chat as its own static Worker, staging then production, beside the old address (phase 3) ^chat-origin-deploy needs:ts,tests who:claude after:chat-origin-signin
     - [ ] Move each browser over, then point chat links, invites and redirects at chat.subetha.us (phase 4) ^chat-origin-switch needs:ts,docs,tests who:claude after:chat-origin-deploy
       Ask the owner first: they move each browser over before the switch, or encrypted history can be lost (CHAT_ORIGIN_PLAN.md §6).
-  - [ ] Decide how far chat should be separated from the relay's core ^chat-core-boundary needs:decide who:curt
-    Owner 2027-01-01 (in session): "The main goal is to ensure SubEtha remains a general purpose messaging platform that isn't too closely tied or tailored to supporting Slack like features." Options and a recommendation (a boundary inside the relay first): CHAT_ORIGIN_PLAN.md §9.
+  - [ ] Keep the relay's core from depending on chat ^core-boundary
+    Plan: [CORE_BOUNDARY_PLAN.md](CORE_BOUNDARY_PLAN.md). Owner 2027-01-01 (in session): "The main goal is to ensure SubEtha remains a general purpose messaging platform that isn't too closely tied or tailored to supporting Slack like features." Then, offered it as the next step: "Plan the boundary. Design how the relay's core stops depending on chat; no code yet".
+    - [ ] Approve the plan, and how far to take it (phases 1-2, or all seven) ^chat-core-boundary needs:decide who:curt
+    - [ ] Check that core code doesn't gain uses of chat, and move shared helpers out of it (phase 1) ^boundary-check needs:ts,tests who:claude after:chat-core-boundary
+    - [ ] Make chat and problem reports profiles of the topic object (phase 2) ^boundary-topic needs:ts,tests who:claude after:boundary-check
+    - [ ] Create a profile's tables only in the topics it applies to (phase 3) ^boundary-tables needs:ts,tests who:claude after:boundary-topic
+    - [ ] Ask profiles about names and callers, and only for their own topics (phase 4) ^boundary-identity needs:ts,tests who:claude after:boundary-topic
+      Removes a chat lookup from every signed device request. Don't run beside ^chat-origin-signin: both change auth.ts.
+    - [ ] Chat brings its own routes and MCP tools (phase 5) ^boundary-surface needs:ts,tests who:claude after:boundary-check
+    - [ ] Chat takes its own part in moving, joining, closing and exporting accounts (phase 6) ^boundary-accounts needs:ts,tests who:claude after:boundary-identity
+    - [ ] Run the tests that aren't about chat on a relay without it (phase 7) ^boundary-proof needs:ts,tests,docs who:claude after:boundary-tables,boundary-surface,boundary-accounts
   - [ ] Text typed in chat just after sending a message joins the sent text and isn't sent ^chat-composer-lost-typing needs:ts,tests who:claude
     composer.tsx keeps the sent text until the relay answers, ignores Enter meanwhile, and then clears only if nothing was typed. Clear it on sending and put it back if sending fails. Found by reading; it fits e2e/tests/chat-e2ee.spec.ts:8 failing 2 of 24 runs at "Commands are off in encrypted rooms". Affects encrypted rooms most, which take longer to send.
   - [ ] Turning on signed posts in chat fails: it calls POST /v1/devices, which answers 410 ^chat-sign-posts-410 needs:ts,tests who:claude
