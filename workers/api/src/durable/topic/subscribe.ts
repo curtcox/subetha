@@ -14,7 +14,6 @@ import * as config from "./config.ts";
 import * as money from "./money.ts";
 import * as rent from "./rent.ts";
 import * as traces from "./traces.ts";
-import { isClosed } from "./profile.ts";
 
 export function liveSubscribers(tdo: TopicDO, m: Envelope): { id: string; transport: "ws" | "sse" }[] {
   const out: { id: string; transport: "ws" | "sse" }[] = [];
@@ -68,9 +67,13 @@ export async function checkAuth(tdo: TopicDO, caller: Caller): Promise<RpcResult
   });
 }
 
-/** Free owner-only export of unexpired retained messages (GET /v1/export; PRINCIPLES.md §3.1.1). */
+/**
+ * Free owner-only export of unexpired retained messages (GET /v1/export; PRINCIPLES.md §3.1.1). Nothing
+ * from a topic the owner pays for but can't read, such as the inbox of another member of a workspace.
+ */
 export async function exportMessages(tdo: TopicDO, ownerAccountId: string, limit = 500): Promise<Envelope[]> {
-  if (!tdo.meta || tdo.meta.owner !== ownerAccountId || isClosed(tdo.meta.policy)) return [];
+  const owner: Caller = { accountId: ownerAccountId, tokenId: null, deviceId: null, caps: { daily: null, total: null }, transports: null };
+  if (tdo.meta?.owner !== ownerAccountId || !tdo.canRead(owner)) return [];
   const cap = Math.min(Math.max(Math.floor(limit) || 500, 1), 2000);
   return tdo.sql.exec<{ json: string }>("SELECT json FROM messages WHERE expires >= ? ORDER BY id ASC LIMIT ?", Math.floor(Date.now() / 1000), cap)
     .toArray()

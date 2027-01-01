@@ -1,6 +1,7 @@
 import { SELF } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
-import { auth, BASE, bootstrap } from "./helpers.ts";
+import { describe, expect, it, vi } from "vitest";
+import { auth, BASE, bootstrap, call } from "./helpers.ts";
+import { chatIt } from "./with-chat.ts";
 
 describe("GET /v1/export (PRINCIPLES.md §3.1.1, §10.4)", () => {
   it("exports the whole account for free, redacts secrets, and rejects non-admin callers", async () => {
@@ -87,5 +88,31 @@ describe("GET /v1/export (PRINCIPLES.md §3.1.1, §10.4)", () => {
     expect(afterBal.available_usd_micros).toBe(beforeBal.available_usd_micros);
     const audit = (await (await SELF.fetch(`${BASE}/v1/audit`, { headers: auth(a.token) })).json()) as { entries: { action: string }[] };
     expect(audit.entries.some((e) => e.action === "account.export")).toBe(true);
+  });
+
+  chatIt("gives a workspace's owner its rooms and own inbox, but not what other members were notified of", async () => {
+    const owner = await bootstrap("expws", 5), ann = await bootstrap("expann", 5), ws = "/v1/chat/expws";
+    expect((await call(owner.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);
+    const { code } = (await call(owner.token, "POST", `${ws}/invites`, {})).body;
+    expect((await call(ann.token, "POST", `${ws}/join`, { code, handle: "ann", name: "Ann" })).status).toBe(201);
+    expect((await call(owner.token, "POST", `${ws}/channels/general/messages`, { message: "hey @ann" })).status).toBe(200);
+    expect((await call(ann.token, "POST", `${ws}/channels/general/messages`, { message: "hey @expws" })).status).toBe(200);
+
+    const inboxOf = (handle: string) => `@expws/m-${handle}_inbox`;
+    const read = async (token: string, handle: string) => await call(token, "GET", `/${inboxOf(handle)}/json?poll=1`);
+    // Notifications reach an inbox just after the publish answers.
+    await vi.waitFor(async () => {
+      expect((await call(owner.token, "GET", `/v1/topics/${inboxOf("ann")}`)).status).toBe(200);
+      const kept = (await call(owner.token, "GET", "/v1/export")).body.retained_messages;
+      expect(kept[inboxOf("expws")]?.map((m: { message: string }) => m.message)).toEqual(["hey @expws"]);
+    }, 5000);
+    expect((await read(ann.token, "ann")).status).toBe(200);
+    expect((await read(owner.token, "ann")).status).toBe(403);
+
+    const { retained_messages: kept, topics } = (await call(owner.token, "GET", "/v1/export")).body;
+    expect(kept["@expws/c_general"]).toHaveLength(2);
+    expect(Object.keys(kept)).not.toContain(inboxOf("ann"));
+    // The topic itself is listed: the owner pays for it.
+    expect(topics.map((t: { name: string }) => t.name)).toContain(inboxOf("ann"));
   });
 });
