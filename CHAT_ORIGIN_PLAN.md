@@ -28,7 +28,7 @@ through the devicebasedauth.org frame.
 | O3 | The app takes the relay's address at build time; empty means "the origin I am on". A self-hosted relay can still serve everything from one origin, and that stays the default for `pnpm dev:local`. |
 | O4 | The relay takes `CHAT_ORIGIN`; unset means `BASE_URL`. Every chat link the relay makes goes through one function that uses it. |
 | O5 | Every way of signing in stays in the console. Chat gets its session by a one-time handoff (§3), so the chat origin never runs Clerk and never sees an admin credential. |
-| O6 | Chat's session has less than admin rights (§3.2). **Needs the owner's approval as a deviation** from PRINCIPLES.md §8.3.3: `^chat-origin-approve`. |
+| O6 | Chat's session has less than admin rights (§3.2). The owner approved it on 2027-01-01 as a deviation from PRINCIPLES.md §8.3.3, recorded in [AGENTS.md](AGENTS.md). |
 | O7 | The app is a Worker with static assets only. It has no code, bindings or secrets. |
 | O8 | The old address keeps working beside the new one until the owner has moved over (§6). After that, `/chat/*` redirects permanently, keeping path and query. |
 
@@ -128,7 +128,7 @@ Each phase can ship by itself, and production looks the same to people until pha
 
 | Phase | Result | Waits for |
 |---|---|---|
-| 0. Approve (`^chat-origin-approve`) | The owner accepts or changes O6 | — |
+| 0. Approve (`^chat-origin-approve`) | Done 2027-01-01: the owner accepted O6 | — |
 | 1. Separate the addresses (`^chat-origin-base`) | The app runs against a relay on another origin in browser tests, signing in with a pasted token | — |
 | 2. Session handoff (`^chat-origin-signin`) | Chat signs in through the console with the limited session, still at `subetha.us/chat/` | 0, 1 |
 | 3. Own deploy (`^chat-origin-deploy`) | `chat-staging.subetha.us`, then `chat.subetha.us`, live beside the old address | 2 |

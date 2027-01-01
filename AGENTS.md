@@ -70,6 +70,11 @@ when it is fixed.
   owner's approval on 2026-12-15) and `/v1/chat/:ws/hooks/:token`
   (`workers/api/src/chat/integrations.ts`), and Azure `?code=` (`workers/api/src/ingest-azure.ts`).
   They serve ntfy clients, browser WebSockets, feed readers and webhook senders. Don't add others.
+- **§8.3.3** (permanent, approved by the owner on 2027-01-01) SubEtha Chat on its own origin,
+  `chat.subetha.us`, will hold a limited session of its own instead of going through the DBA frame
+  ([CHAT_ORIGIN_PLAN.md](CHAT_ORIGIN_PLAN.md) §3). It lasts at most 30 days, ends with the sign-in it
+  came from, and can message and manage chat but never create tokens or devices or change the
+  account. It covers only that origin, and never an admin credential there.
 - **§4.3.1, §4.3.3, §4.3.4, §4.3.5** The loss budget ($300 a year) and reserve target are set
   (`pricing/reserve.yaml`, [docs/books.md](docs/books.md)), and a daily spend cap trips the relay
   circuit, but no Cloudflare billing alert is confirmed and no month of books or review is published.
