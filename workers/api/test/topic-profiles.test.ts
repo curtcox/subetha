@@ -12,6 +12,7 @@ import { requireForwardTarget, requireSubscribableTopic } from "../src/endpoint-
 import { callerFor } from "../src/relay-profile.ts";
 import type { Caller, Env, Principal, PublishInput } from "../src/types.ts";
 import { bootstrap, call, type Json } from "./helpers.ts";
+import { chatDescribe, hasChat } from "./with-chat.ts";
 
 const E = env as unknown as Env;
 const inTopic = <T>(name: string, f: (t: ChatTopicDO) => T | Promise<T>) => runInDurableObject(E.TOPIC.get(E.TOPIC.idFromName(name)), (o) => f(o as unknown as ChatTopicDO));
@@ -30,7 +31,7 @@ describe("who manages a topic", () => {
   });
 });
 
-describe("who reads a chat topic", () => {
+chatDescribe("who reads a chat topic", () => {
   const members = (...ids: string[]) => Object.fromEntries(ids.map((id) => [id, { handle: id.replace(/\W/g, ""), role: "member", kind: "human" }])) as ChatAccess["members"];
   const reads = (kind: "channel" | "dm" | "member" | "command", access: Partial<ChatAccess> | null, c: Caller) => inTopic(`@prof/${kind}`, (t) => {
     t.meta = { name: `@prof/${kind}`, owner: "payer", policy: { public_read: true, allowed_readers: ["outsider"], chat: { workspace: "@prof", kind } }, created_at: 0 };
@@ -90,6 +91,7 @@ describe("the tables of a profile", () => {
     expect((await read()).status).toBe(200);
     expect((await call(owner.token, "DELETE", `/v1/topics/${name}`)).status).toBe(200);
 
+    if (!hasChat) return;
     expect((await call(owner.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);
     expect(await tables("@tablesp/c_general")).toEqual(["chat_archive", "chat_archive_segments", "chat_messages", "chat_pins", "chat_reactions", "chat_search_outbox", "chat_versions"]);
   });
@@ -123,7 +125,7 @@ describe("a topic whose profile the relay doesn't have", () => {
   });
 });
 
-describe("who a caller is on a topic", () => {
+chatDescribe("who a caller is on a topic", () => {
   const device: Principal = { kind: "device", accountId: "payer", deviceId: "dev_x", transports: null, denyTransports: null };
   /** An environment that counts the questions asked of D1. */
   const counted = () => {
@@ -149,7 +151,7 @@ describe("who a caller is on a topic", () => {
   });
 });
 
-describe("publishing to a managed topic", () => {
+chatDescribe("publishing to a managed topic", () => {
   const workspace = async (ws: string) => {
     const owner = await bootstrap(ws, 5);
     expect((await call(owner.token, "POST", "/v1/chat/workspaces", {})).status).toBe(201);

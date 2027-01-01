@@ -20,7 +20,9 @@ SubEtha is a general-purpose messaging platform, and chat is one app on it. A fe
 relay's core only if it is useful without a chat workspace. Chat's code is in `workers/api/src/chat`
 and the workspace objects, and takes part in the core only through its profile
 ([CORE_BOUNDARY_PLAN.md](CORE_BOUNDARY_PLAN.md)). `pnpm check:architecture` refuses new uses of chat
-in the core.
+in the core, and CI runs the tests on a relay without chat (`pnpm --filter @subetha/api test:core`):
+mark a test that needs chat, in a file about something else, with `chatIt` or `hasChat`
+(`workers/api/test/with-chat.ts`).
 
 ## Work tracking
 

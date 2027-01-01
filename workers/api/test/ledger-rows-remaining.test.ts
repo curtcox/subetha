@@ -1,7 +1,7 @@
 // Verifies that the six remaining per-call SKUs stay within the DO and D1 ledger rows counted
 // in pricing/costs.yaml (TASKS.md ^semantic-email-ledger-writes).
 import { env, runDurableObjectAlarm, runInDurableObject, SELF } from "cloudflare:test";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, vi } from "vitest";
 import type { PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
 import { accountStub } from "../src/durable/account.ts";
@@ -12,6 +12,7 @@ import { forgetOperatorPolicy } from "../src/chat/policy.ts";
 import type { DeliveryJob, Env } from "../src/types.ts";
 import { auth, BASE, bootstrap, publish } from "./helpers.ts";
 import { measureDoRows } from "./rows.ts";
+import { chatIt } from "./with-chat.ts";
 
 const E = env as unknown as Env;
 const PRICES = prices as unknown as PriceTable;
@@ -29,7 +30,7 @@ afterEach(() => {
 });
 
 describe("ledger writes for semantic search, email, link previews and thumbnails", () => {
-  it("stays within the DO and D1 rows counted in costs.yaml for all six SKUs", async () => {
+  chatIt("stays within the DO and D1 rows counted in costs.yaml for all six SKUs", async () => {
     // 1 & 2. chat_semantic_index (1-message batch) and chat_semantic_query
     {
       const owner = await bootstrap("rsem", 5);

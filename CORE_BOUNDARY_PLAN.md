@@ -1,6 +1,7 @@
 # Keeping the relay general: a boundary around chat
 
-Status: **approved** by the owner on 2027-01-01, all seven phases. Progress: `^core-boundary` in [TASKS.md](TASKS.md).
+Status: **done** 2027-01-01, all seven phases, as the owner approved that day. Kept by `pnpm check:architecture` and
+`pnpm --filter @subetha/api test:core` in CI. Sections 1 and 2 describe the relay as it was before.
 
 **The goal** (owner, 2027-01-01): "ensure SubEtha remains a general purpose messaging platform that
 isn't too closely tied or tailored to supporting Slack like features."
@@ -110,12 +111,13 @@ These are in `src/relay-profile.ts`. Code that acts on a topic for a caller gets
 
 1. **The check.** `scripts/check-core-boundary.mjs`, run by `pnpm check:architecture`, lists core
    files that import chat or use `policy.chat`, `env.WORKSPACE`, `env.SEARCH` or a `chat_` table. Its
-   list, `scripts/core-boundary.json`, starts from today's uses and may only shrink. Names in the price
-   list and the ledger don't count (B5). At the end only `profiles.ts`, `index.ts` and
-   `types.ts` are on it. Imports alone wouldn't be enough: `topic/money.ts` calls a workspace
+   list, `scripts/core-boundary.json`, started from 185 uses and may only shrink. Names in the price
+   list and the ledger don't count (B5). What is left are the two bindings in
+   `types.ts`; `profiles.ts` and `index.ts` name every part of the relay, so the check skips them. Imports alone wouldn't be enough: `topic/money.ts` calls a workspace
    through `env` without importing it.
-2. **A relay without chat.** CI runs the tests that aren't about chat with an empty profile list.
-   They pass, new topics have no chat tables, and a stored chat room refuses everyone (B6).
+2. **A relay without chat.** CI runs the tests that aren't about chat on a relay without its profiles
+   or its topic class (`pnpm --filter @subetha/api test:core`, 708 tests). They pass, new topics have
+   no chat tables, and a stored chat room refuses everyone (B6, `test-core/without-chat.core.ts`).
 3. **Chat unchanged.** The existing chat tests, browser tests, and `scripts/chat-smoke.mjs` run by hand
    on staging, pass without edits to what they expect. The MCP tool list is the same before and after.
 
@@ -131,7 +133,7 @@ Each ships by itself and leaves everything working. The numbers are the imports 
 | 4. Names and sign-in (`^boundary-identity`) | Done 2027-01-01. §3.2, and `routes(app)` from §3.3 | 12 |
 | 5. MCP (`^boundary-surface`) | Done 2027-01-01. Chat's MCP files move to `src/chat/mcp/`; the special cases go | 16 |
 | 6. Accounts (`^boundary-accounts`) | Done 2027-01-01. §3.3 | 14 |
-| 7. Proof (`^boundary-proof`) | Tests on a relay without chat; the list down to three files; docs | — |
+| 7. Proof (`^boundary-proof`) | Done 2027-01-01. Tests on a relay without chat; the list down to three files; docs | — |
 
 The last 4 imports are in `index.ts` and `types.ts`, which stay, since one Worker has one set of
 bindings.

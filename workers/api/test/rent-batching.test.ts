@@ -15,6 +15,7 @@ import type { Env } from "../src/types.ts";
 import { enrollDevice } from "./dba.ts";
 import { auth, balance, BASE, bootstrap } from "./helpers.ts";
 import { measureDoRows } from "./rows.ts";
+import { chatIt } from "./with-chat.ts";
 
 const E = env as unknown as Env;
 const PRICES = prices as unknown as PriceTable;
@@ -59,7 +60,7 @@ describe("batched rent billing (^rent-billing-ledger-writes)", () => {
     expect(row?.frozen_since).toBe(t0);
   });
 
-  it("batches small chat search-index rent until it reaches 50 µ$", async () => {
+  chatIt("batches small chat search-index rent until it reaches 50 µ$", async () => {
     const owner = await bootstrap("srchrent1", 5);
     expect((await SELF.fetch(`${BASE}/v1/chat/workspaces`, { method: "POST", headers: auth(owner.token, { "content-type": "application/json" }), body: "{}" })).status).toBe(201);
     expect((await SELF.fetch(`${BASE}/v1/chat/srchrent1/channels/general/messages`, { method: "POST", headers: auth(owner.token, { "content-type": "application/json" }), body: JSON.stringify({ message: "hello index rent" }) })).status).toBe(200);
@@ -86,7 +87,7 @@ describe("batched rent billing (^rent-billing-ledger-writes)", () => {
     expect(billed.doRows).toBeLessThanOrEqual(9);
   });
 
-  it("skips archive_rent_at writes when idle and batches small chat-archive rent to 50 µ$", async () => {
+  chatIt("skips archive_rent_at writes when idle and batches small chat-archive rent to 50 µ$", async () => {
     const owner = await bootstrap("archrent1", 5);
     expect((await SELF.fetch(`${BASE}/v1/chat/workspaces`, { method: "POST", headers: auth(owner.token, { "content-type": "application/json" }), body: "{}" })).status).toBe(201);
     expect((await SELF.fetch(`${BASE}/v1/chat/archrent1/channels/general/messages`, { method: "POST", headers: auth(owner.token, { "content-type": "application/json" }), body: JSON.stringify({ message: "archive rent check" }) })).status).toBe(200);

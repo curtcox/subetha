@@ -11,6 +11,7 @@ import type { Env } from "../src/types.ts";
 import { call, dryRun, moveAll, person, stuck, type Account, type Json } from "./account-move-helpers.ts";
 import { dbaConnector, dbaDevice, dbaFetch, linkDba } from "./dba.ts";
 import { auth, BASE, bootstrap, publish } from "./helpers.ts";
+import { chatDescribe, chatIt } from "./with-chat.ts";
 
 const E = env as unknown as Env;
 const account = async (a: Account) => (await call(a.token, "GET", "/v1/account")).body;
@@ -58,7 +59,7 @@ describe("moving a handle", () => {
     expect(await post(a.token, "@hm-back/x")).toBe(200);
   });
 
-  it("creates independent workspaces on held handles, even after the primary moves away", async () => {
+  chatIt("creates independent workspaces on held handles, even after the primary moves away", async () => {
     const a = await person("hm-space-owner", 5);
     const secondary = await person("hm-space-secondary", 5);
     const recipient = await person("hm-space-recipient", 5);
@@ -111,7 +112,7 @@ describe("moving a handle", () => {
   });
 });
 
-describe("moving a chat workspace with its handle", () => {
+chatDescribe("moving a chat workspace with its handle", () => {
   const role = async (token: string, ws: string) => Object.fromEntries((await call(token, "GET", `/v1/chat/${ws}/members`)).body.members.map((m: Json) => [m.handle, m.role]));
   const say = (token: string, ws: string, message: string, channel = "general") => call(token, "POST", `/v1/chat/${ws}/channels/${channel}/messages`, { message });
   async function workspace(ws: string) {

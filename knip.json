@@ -4,7 +4,7 @@
   "ignoreWorkspaces": [".", "e2e", "docs/samples", "spec"],
   "workspaces": {
     "workers/api": {
-      "entry": ["test/setup.ts", "test/**/*.test.ts", "test-scale/**/*.scale.ts", "scripts/*.mjs"],
+      "entry": ["test/setup.ts", "test/**/*.test.ts", "test-scale/**/*.scale.ts", "test-core/*.ts", "scripts/*.mjs"],
       "project": ["src/**/*.ts", "!src/vendor/**"],
       "vitest": false
     },

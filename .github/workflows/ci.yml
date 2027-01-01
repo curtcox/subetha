@@ -26,6 +26,8 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test
+      # The relay without chat (CORE_BOUNDARY_PLAN.md §4): what isn't about chat works without it.
+      - run: pnpm --filter @subetha/api test:core
       - name: Vectors and generated pricing are up to date
         run: |
           pnpm vectors

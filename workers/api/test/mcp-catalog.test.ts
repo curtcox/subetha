@@ -5,11 +5,14 @@ import { describe, expect, it } from "vitest";
 import { toolCatalog } from "../src/mcp-tools.ts";
 import checkedIn from "../../../spec/tools.json";
 import { auth, BASE, bootstrap } from "./helpers.ts";
+import { hasChat } from "./with-chat.ts";
 
 describe("MCP tool catalog", () => {
   it("matches spec/tools.json and sets every hint", () => {
     const catalog = toolCatalog();
-    expect(checkedIn).toEqual(JSON.parse(JSON.stringify(catalog)));
+    // A relay without chat has the same tools but for chat's.
+    const tools = checkedIn.tools.filter((t) => hasChat || !t.name.startsWith("chat_"));
+    expect({ ...checkedIn, tools }).toEqual(JSON.parse(JSON.stringify(catalog)));
     expect(catalog.tools.filter((t) => "dry_run" in t).map((t) => t.name)).toEqual(["publish"]);
     for (const t of catalog.tools) expect(t.outputSchema, t.name).toMatchObject({ type: "object" });
     for (const t of catalog.tools) for (const hint of ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"] as const) expect(typeof t.annotations[hint], `${t.name} ${hint}`).toBe("boolean");

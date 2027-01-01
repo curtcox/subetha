@@ -5,6 +5,7 @@ import { SELF } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setDocsLoader } from "../src/mcp-docs.ts";
 import { auth, balance, BASE, bootstrap, expectConforms } from "./helpers.ts";
+import { hasChat } from "./with-chat.ts";
 
 // Vite's import.meta.glob (vitest transforms it at build time); declared here, not via vite/client types.
 declare global { interface ImportMeta { glob(pattern: string, options: { eager: true; import: "default" }): Record<string, unknown> } }
@@ -58,7 +59,7 @@ describe("docs_search on /mcp", () => {
   it("offers each docs example as a prompt: its steps, cost and how to run it", async () => {
     const a = await bootstrap("docsmcp4", 1);
     const prompts = (await rpc(a.token, "prompts/list")).result.prompts as { name: string; description: string }[];
-    expect(prompts.some((p) => p.name === "catch_up")).toBe(true);
+    expect(prompts.some((p) => p.name === "catch_up")).toBe(hasChat);
     const example = prompts.find((p) => p.name === "example_whoami_and_topic")!;
     expect(example.description).toContain("subetha:example/whoami-and-topic");
     const got = (await rpc(a.token, "prompts/get", { name: "example_whoami_and_topic" })).result;

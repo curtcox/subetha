@@ -9,6 +9,7 @@ import { signWebhook } from "../src/delivery/webhook.ts";
 import type { Env } from "../src/types.ts";
 import { BASE, bootstrap } from "./helpers.ts";
 import { DBA_ISSUER, dbaDevice, linkDba } from "./dba.ts";
+import { chatIt } from "./with-chat.ts";
 
 const E = env as unknown as Env;
 const realFetch = globalThis.fetch;
@@ -97,21 +98,21 @@ describe("docs samples (TypeScript)", () => {
     expect((await run("tokens")).denied).toBe("forbidden");
   });
 
-  it("chat.ts", async () => {
+  chatIt("chat.ts", async () => {
     const { root, messages, thread } = await run("chat");
     expect(root.chat).toEqual({ v: 1, kind: "post" });
     expect(messages).toEqual([expect.objectContaining({ id: root.id, reply_count: 1, reactions: [expect.objectContaining({ emoji: ":tada:", count: 1 })] })]);
     expect(thread.map((m: { message: string }) => m.message)).toEqual(["Deploying **v2.4** to production :rocket:", "Smoke tests green"]);
   });
 
-  it("chat-media.ts", async () => {
+  chatIt("chat-media.ts", async () => {
     const { post, emoji, message } = await run("chat-media");
     expect(post.attachments).toEqual([expect.objectContaining({ name: "chart.png", type: "image/png", size: 70, width: 1, height: 1 })]);
     expect(emoji).toEqual([expect.objectContaining({ name: "shipit", type: "image/png" })]);
     expect(message.reactions).toEqual([expect.objectContaining({ emoji: ":shipit:", count: 1 })]);
   });
 
-  it("chat-attention.ts", async () => {
+  chatIt("chat-attention.ts", async () => {
     const { inbox, rooms, reminder, later, unreads } = await run("chat-attention");
     expect(inbox).toMatch(/^@[a-z0-9-]+\/m-[a-z0-9-]+_inbox$/);
     expect(rooms).toEqual([expect.objectContaining({ channel: "general", unread: 0 })]);
@@ -120,7 +121,7 @@ describe("docs samples (TypeScript)", () => {
     expect(unreads.rooms[0]).toMatchObject({ level: "mute", unread: 0 });
   });
 
-  it("chat-policy.ts", async () => {
+  chatIt("chat-policy.ts", async () => {
     const { mechanisms, refused, paid, entries } = await run("chat-policy");
     expect(mechanisms.length).toBeGreaterThan(20);
     expect(refused).toMatch(/forbidden in this channel/);
@@ -128,7 +129,7 @@ describe("docs samples (TypeScript)", () => {
     expect((entries as { action: string }[]).map((e) => e.action)).toEqual(expect.arrayContaining(["policy.set", "consent.accept"]));
   });
 
-  it("chat-commands.ts", async () => {
+  chatIt("chat-commands.ts", async () => {
     const { cmd, ran, invocation, reminded, history } = await run("chat-commands");
     expect(cmd).toMatchObject({ name: "deploy", usage: "<staging|prod> [force]", topic: expect.stringMatching(/\/k_deploy$/) });
     expect(cmd.secret).toMatch(/^whsec_/);
@@ -138,7 +139,7 @@ describe("docs samples (TypeScript)", () => {
     expect((history.messages as { message?: string }[]).map((m) => m.message)).toContain("Deploying **prod** :rocket:");
   });
 
-  it("chat-integrations.ts", async () => {
+  chatIt("chat-integrations.ts", async () => {
     const { answer, rss, feed, completions, history } = await run("chat-integrations");
     expect(answer).toBe("ok");
     expect((history.messages as { message?: string }[]).map((m) => m.message)).toContain("Build **passed** for [build 42](https://ci.example.com/42)");
@@ -148,14 +149,14 @@ describe("docs samples (TypeScript)", () => {
     expect(completions).toMatchObject({ kind: "channel", items: [expect.objectContaining({ label: "#general" })] });
   });
 
-  it("chat-search.ts", async () => {
+  chatIt("chat-search.ts", async () => {
     const { page, all } = await run("chat-search");
     expect(page.results).toEqual([expect.objectContaining({ channel: "general", snippet: "Deploy of v2 to staging failed, rolling back" })]);
     expect(page.results[0].marks).toEqual([[0, 6]]);
     expect((all as { message?: string }[]).map((m) => m.message)).toContain("Deploy of **v2** to staging failed, rolling back");
   });
 
-  it("chat-e2ee.ts", async () => {
+  chatIt("chat-e2ee.ts", async () => {
     const { stored, readable } = await run("chat-e2ee");
     expect((stored as { message: string; enc?: unknown }[])[0]!.enc).toBeTruthy();
     expect((stored as { message: string }[])[0]!.message).not.toContain("revenue");

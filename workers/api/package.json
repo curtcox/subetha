@@ -8,6 +8,7 @@
     "dev:local": "node ../../scripts/dev-local.mjs",
     "deploy": "wrangler deploy",
     "test": "vitest run",
+    "test:core": "vitest run --config vitest.core.config.ts",
     "test:scale": "vitest run --config vitest.scale.config.ts",
     "typecheck": "tsc -p .",
     "types": "wrangler types --env-interface CloudflareEnv"

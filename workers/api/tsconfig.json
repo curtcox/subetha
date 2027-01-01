@@ -5,5 +5,5 @@
     "lib": ["ES2023"],
     "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"]
   },
-  "include": ["src", "test", "test-scale"]
+  "include": ["src", "test", "test-scale", "test-core"]
 }

@@ -366,7 +366,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     - [ ] Deploy chat as its own static Worker, staging then production, beside the old address (phase 3) ^chat-origin-deploy needs:ts,tests who:claude after:chat-origin-signin
     - [ ] Move each browser over, then point chat links, invites and redirects at chat.subetha.us (phase 4) ^chat-origin-switch needs:ts,docs,tests who:claude after:chat-origin-deploy
       Ask the owner first: they move each browser over before the switch, or encrypted history can be lost (CHAT_ORIGIN_PLAN.md §6).
-  - [ ] Keep the relay's core from depending on chat ^core-boundary
+  - [x] Keep the relay's core from depending on chat ^core-boundary done:2027-01-01
     Plan: [CORE_BOUNDARY_PLAN.md](CORE_BOUNDARY_PLAN.md). Owner 2027-01-01 (in session): "The main goal is to ensure SubEtha remains a general purpose messaging platform that isn't too closely tied or tailored to supporting Slack like features." Then, offered it as the next step: "Plan the boundary. Design how the relay's core stops depending on chat; no code yet".
     - [x] Approve the plan, and how far to take it (phases 1-2, or all seven) ^chat-core-boundary needs:decide who:curt done:2027-01-01
       Owner 2027-01-01 (in session): "All seven phases. Do the whole plan in order, pushing each phase once its tests pass". --force: the task was the owner's, who answered it here.
@@ -383,11 +383,15 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Chat brings its routes (chat/profile.ts) and its MCP tools, prompts, resources and waits (chat/mcp/). Tool lists, prompts, completions, resources and the server card compared before and after: identical. spec/tools.json is unchanged.
     - [x] Chat takes its own part in moving, joining, closing and exporting accounts (phase 6) ^boundary-accounts needs:ts,tests who:claude after:boundary-identity done:2027-01-01
       Moving, joining, closing, unlinking, exporting and the nightly job ask each profile (src/account-profile.ts); chat answers in src/chat/account.ts. The check finds no chat outside chat but for the two bindings in types.ts.
-    - [/] Run the tests that aren't about chat on a relay without it (phase 7) ^boundary-proof needs:ts,tests,docs who:claude after:boundary-tables,boundary-surface,boundary-accounts
+    - [x] Run the tests that aren't about chat on a relay without it (phase 7) ^boundary-proof needs:ts,tests,docs who:claude after:boundary-tables,boundary-surface,boundary-accounts done:2027-01-01
+      pnpm --filter @subetha/api test:core (in CI) runs 708 tests on a relay without the chat profiles and topic class: all pass. It has no chat routes, tools or tables, and a stored room refuses everyone, also in the export of its owner. The check lists only the two bindings in types.ts.
+    All seven phases done; kept by pnpm check:architecture and test:core in CI.
   - [ ] Text typed in chat just after sending a message joins the sent text and isn't sent ^chat-composer-lost-typing needs:ts,tests who:claude
     composer.tsx keeps the sent text until the relay answers, ignores Enter meanwhile, and then clears only if nothing was typed. Clear it on sending and put it back if sending fails. Found by reading; it fits e2e/tests/chat-e2ee.spec.ts:8 failing 2 of 24 runs at "Commands are off in encrypted rooms". Affects encrypted rooms most, which take longer to send.
   - [ ] Turning on signed posts in chat fails: it calls POST /v1/devices, which answers 410 ^chat-sign-posts-410 needs:ts,tests who:claude
     enrollBrowserSigningDevice in apps/chat/src/auth.ts. The relay retired that route; devices attach a key with POST /v1/devices/dba. Found 2027-01-01 by reading the code, not reproduced in a browser.
+  - [ ] A workspace owner's account export includes its members' inboxes ^export-member-inbox needs:decide who:curt
+    GET /v1/export gives the paying owner the retained messages of every topic it owns, member inboxes too (@ws/m-NAME_inbox): what each member was notified of. Reading an inbox directly answers the owner 403. Older than the profiles work; found by a test on 2027-01-01. Proposed: exportMessages (durable/topic/subscribe.ts) asks canRead first, which leaves rooms in and inboxes out.
 - [/] Chat bridges (stdio, Node, a Worker in the user's account) ^chat-bridges
   Phases 1–3 built and tested locally. Plan: [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md).
   - [ ] Live acceptance with ChatGPT and Claude.ai, a fresh Cloudflare account and each local MCP client (§5) ^bridge-live who:claude

@@ -11,6 +11,7 @@ import type { Env } from "../src/types.ts";
 import { accept, call, confirm, dryRun, moveAll, offer, person, stuck, type Account, type Json } from "./account-move-helpers.ts";
 import { dbaDevice, dbaFetch, enrollDevice, linkDba, signIn } from "./dba.ts";
 import { addSignin, auth, BASE, bootstrap, clerkJwt, publish } from "./helpers.ts";
+import { chatDescribe, chatIt } from "./with-chat.ts";
 
 const E = env as unknown as Env;
 const account = async (token: string) => (await call(token, "GET", "/v1/account")).body;
@@ -143,7 +144,7 @@ describe("bringing two accounts together", () => {
   });
 });
 
-describe("chat, when two accounts come together", () => {
+chatDescribe("chat, when two accounts come together", () => {
   const members = async (token: string, ws: string) => Object.fromEntries((await call(token, "GET", `/v1/chat/${ws}/members`)).body.members.map((m: Json) => [m.handle, m.role]));
   const join = async (host: Account, ws: string, who: Account, handle: string) => {
     const inv = await call(host.token, "POST", `/v1/chat/${ws}/invites`, {});
@@ -210,7 +211,7 @@ describe("a joining that is interrupted", () => {
     return { env: { ...E, DB: guard(E.DB, ["prepare", "batch"]) }, died: () => died };
   }
 
-  it("is finished correctly wherever it stopped", async () => {
+  chatIt("is finished correctly wherever it stopped", async () => {
     const a = await person("ji-old", 5), b = await person("ji-new", 5);
     await noDba(a, b);
     await linkDba(a.account_id, "acct_ji");

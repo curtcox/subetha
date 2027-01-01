@@ -9,6 +9,7 @@ import { dbaConnector, linkDba } from "./dba.ts";
 import { auth, BASE, bootstrap, publish, stubTwilio } from "./helpers.ts";
 import registryEntry from "../../../server.json";
 import { clearOperatorPolicy } from "./chat.ts";
+import { chatIt, hasChat } from "./with-chat.ts";
 
 const E = env as unknown as Env;
 
@@ -299,7 +300,7 @@ describe("MCP 2026-07-28 on /mcp", () => {
     expect(trace.plan).toHaveLength(3);
   });
 
-  it("elicits workspace opt-ins as a form on chat_join", async () => {
+  chatIt("elicits workspace opt-ins as a form on chat_join", async () => {
     const owner = await bootstrap("mcpopt", 5);
     expect((await SELF.fetch(`${BASE}/v1/chat/workspaces`, { method: "POST", headers: auth(owner.token, { "content-type": "application/json" }), body: "{}" })).status).toBe(201);
     // Operator denies bots_post (unanimous workspace opt-in); workspace opts in so newcomers must accept it.
@@ -478,7 +479,7 @@ describe("MCP discovery (phase 7)", () => {
     const card = (await r.json()) as Record<string, any>;
     expect(card).toMatchObject({ name: "io.github.curtcox/subetha", title: "SubEtha", remotes: [{ type: "streamable-http", url: expect.stringMatching(/\/mcp$/), supportedProtocolVersions: expect.arrayContaining(["2026-07-28", "2025-06-18"]), extensionsInfo: { "io.modelcontextprotocol/tasks": {} } }] });
     // The registry entry (published separately) says the same.
-    expect(registryEntry).toMatchObject({ name: card.name, version: card.version, description: card.description, title: card.title, remotes: [{ type: "streamable-http", url: "https://subetha.us/mcp" }] });
+    expect(registryEntry).toMatchObject({ name: card.name, version: card.version, ...(hasChat ? { description: card.description } : {}), title: card.title, remotes: [{ type: "streamable-http", url: "https://subetha.us/mcp" }] });
     const discover = (await SELF.fetch(`${BASE}/.well-known/ai-catalog.json`));
     expect(discover.headers.get("content-type")).toBe("application/ai-catalog+json");
     expect(await discover.json()).toMatchObject({ specVersion: "1.0", entries: [{ type: "application/mcp-server-card+json", url: expect.stringMatching(/\/mcp\/server-card$/), identifier: expect.stringMatching(/^urn:air:.+:mcp:subetha$/) }] });

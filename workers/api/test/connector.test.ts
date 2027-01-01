@@ -4,6 +4,7 @@ import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { DBA_ISSUER, dbaConnector, dbaDevice, linkDba } from "./dba.ts";
 import { auth, BASE, bootstrap, expectConforms, publish, price } from "./helpers.ts";
+import { hasChat } from "./with-chat.ts";
 
 const E = env as unknown as { DB: D1Database };
 type ToolResult = { isError: boolean; structuredContent?: Record<string, unknown>; content: { text: string }[] };
@@ -176,7 +177,7 @@ describe("devicebasedauth.org connector tokens", () => {
     const device = await dbaDevice(dbaAccount);
     expect((await SELF.fetch(`${BASE}/@connkeep/x`, { method: "POST", body: "d", headers: await device.headers("POST", `${BASE}/@connkeep/x`) })).status).toBe(200);
     expect((await publish("@connkeep/x", "token", auth(a.token))).status).toBe(200);
-    expect((await (await rpc(a.token, "tools/list")).json() as { result: { tools: unknown[] } }).result.tools.length).toBe(45);
+    expect((await (await rpc(a.token, "tools/list")).json() as { result: { tools: unknown[] } }).result.tools.length).toBe(hasChat ? 45 : 23);
   });
 
   it("are what the protected-resource metadata asks for: devicebasedauth.org, with subetha's actions", async () => {
