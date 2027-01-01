@@ -97,8 +97,9 @@ that only the managing profile reads. No route copies it from a request, and a t
 ## 4. How we'll know it worked
 
 1. **The check.** `scripts/check-core-boundary.mjs`, run by `pnpm check:architecture`, lists core
-   files that import chat or use `policy.chat`, `env.WORKSPACE`, `env.SEARCH` or a `chat_` table. It
-   starts from today's list, which may only shrink. At the end only `profiles.ts`, `index.ts` and
+   files that import chat or use `policy.chat`, `env.WORKSPACE`, `env.SEARCH` or a `chat_` table. Its
+   list, `scripts/core-boundary.json`, starts from today's uses and may only shrink. Names in the price
+   list and the ledger don't count (B5). At the end only `profiles.ts`, `index.ts` and
    `types.ts` are on it. Imports alone wouldn't be enough: `topic/money.ts` calls a workspace
    through `env` without importing it.
 2. **A relay without chat.** CI runs the tests that aren't about chat with an empty profile list.
@@ -112,7 +113,7 @@ Each ships by itself and leaves everything working. The numbers are the imports 
 
 | Phase | Work | Removes |
 |---|---|---|
-| 1. Check and helpers (`^boundary-check`) | The check with today's list. Move `escapeHtml`, file deletion and the token bucket to neutral files. Put in AGENTS.md: a feature goes in the core only if it is useful without a workspace | 7 |
+| 1. Check and helpers (`^boundary-check`) | Done 2027-01-01. The check with today's list. Move `escapeHtml`, file deletion and the token bucket to neutral files. Put in AGENTS.md: a feature goes in the core only if it is useful without a workspace | 7 |
 | 2. Topic object (`^boundary-topic`) | §3.1, with chat and reports as profiles; the subclass (B8); closed by default (B6) | 26 |
 | 3. Tables (`^boundary-tables`) | Create a profile's tables only where it applies. Existing empty tables stay; dropping them gains nothing | — |
 | 4. Names and sign-in (`^boundary-identity`) | §3.2 | 12 |

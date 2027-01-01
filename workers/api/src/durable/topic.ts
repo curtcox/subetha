@@ -19,7 +19,7 @@ import { CHAT_SCHEMA } from "./topic-chat.ts";
 import { RoomArchive } from "./topic-archive.ts";
 import { SEARCH_OUTBOX_SCHEMA } from "./topic-search.ts";
 import type { ChatAccess, ChatHistoryParams } from "../chat/types.ts";
-import { Buckets } from "../chat/limits.ts";
+import { Buckets } from "../buckets.ts";
 import { ALARM_MS, type DeadLetterInfo, type Lease, type SubscribeParams, idMatch } from "./topic/model.ts";
 import * as config from "./topic/config.ts";
 import * as deadletters from "./topic/deadletters.ts";

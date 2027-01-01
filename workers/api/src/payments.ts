@@ -2,7 +2,7 @@
 // before money moved to tally: each is a stripe_payments row, and a receipt is rendered from it, so
 // it shows what was paid, the top-up fee, the credit added, and any later refund or dispute. New
 // payments are made and receipted in tally.
-import { escapeHtml } from "@subetha/sdk/chat";
+import { escapeHtml } from "@subetha/sdk/protocol";
 import type { Hono } from "hono";
 import { topupSplit } from "@subetha/pricing";
 import { PRICES } from "./price-table.ts";

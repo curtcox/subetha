@@ -2,7 +2,7 @@ import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type { PriceTable } from "@subetha/pricing";
 import prices from "@subetha/pricing/prices.json";
-import { thumbnail } from "../src/chat/media.ts";
+import { thumbnail } from "../src/file-store.ts";
 import { ApiError } from "../src/errors.ts";
 import { planDeliveries } from "../src/routing.ts";
 import type { Env } from "../src/types.ts";

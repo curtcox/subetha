@@ -3,7 +3,8 @@
 // invites and DMs are capped per member per day. Refusals are 429 with Retry-After.
 import { env, SELF } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
-import { Buckets, chatLimits, DEFAULT_CHAT_LIMITS } from "../src/chat/limits.ts";
+import { Buckets } from "../src/buckets.ts";
+import { chatLimits, DEFAULT_CHAT_LIMITS } from "../src/chat/limits.ts";
 import type { Env } from "../src/types.ts";
 import { dbaDevice, linkDba } from "./dba.ts";
 import { BASE, bootstrap, call, type Json } from "./helpers.ts";

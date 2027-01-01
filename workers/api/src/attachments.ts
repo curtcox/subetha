@@ -4,7 +4,7 @@ import { fileQueries } from "./file-queries.ts";
 import { ulid, type Envelope } from "@subetha/sdk/protocol";
 import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
-import { deleteR2Files } from "./chat/media.ts";
+import { deleteR2Files } from "./file-store.ts";
 import type { Env } from "./types.ts";
 
 export interface AttachmentFile { name: string; type: string; bytes: Uint8Array }

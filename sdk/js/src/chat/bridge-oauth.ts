@@ -6,7 +6,7 @@ import {
   MAX_CLIENTS, sha256Hex, formOf, randomToken, normCode,
 } from "./bridge-state.ts";
 import { json, redirect, page } from "./bridge-http.ts";
-import { escapeHtml } from "./html.ts";
+import { escapeHtml } from "../protocol/escape.ts";
 import type { ChatBridge } from "./bridge.ts";
 
 class TooMany extends Error {}

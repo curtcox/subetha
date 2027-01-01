@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import {
   isCallExpression,
   isNoSubstitutionTemplateLiteral,
@@ -7,7 +7,7 @@ import {
   isStringLiteral,
   isTemplateExpression,
 } from "typescript/ast";
-import { API } from "typescript/sync";
+import { visitWorkerSources } from "./lib/worker-sources.mjs";
 
 const root = "workers/api/src";
 // Every D1 table in workers/api/migrations has one module that holds its queries.
@@ -77,43 +77,19 @@ for (const [table, owner] of Object.entries(owners)) {
   if (!existsSync(join(root, owner))) errors.push(`scripts/check-d1-owners.mjs: ${table}'s owner ${owner} does not exist`);
 }
 
-const api = new API();
-try {
-  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile() || !entry.name.endsWith(".ts") || entry.name.endsWith(".d.ts")) continue;
-    const file = join(entry.parentPath, entry.name);
-    const path = relative(root, file);
-    if (path.startsWith("vendor/")) continue;
-    const handle = api.createSourceFile(file, readFileSync(file, "utf8"));
-    try {
-      const source = handle.sourceFile;
-      /** @param {import("typescript/ast").Node} node */
-      const visit = (node) => {
-        if (isCallExpression(node) && isPropertyAccessExpression(node.expression) && node.expression.name.text === "prepare") {
-          const arg = node.arguments?.[0];
-          if (arg && !isStringLiteral(arg) && !isNoSubstitutionTemplateLiteral(arg) && !isTemplateExpression(arg)) {
-            const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-            errors.push(`${file}:${line}: pass prepare() its SQL as a literal so its tables can be checked`);
-          }
-          const sql = arg?.getText(source) ?? "";
-          const tables = new Set([...sql.matchAll(queryTables)].flatMap(([, table]) => table?.toLowerCase() ?? []));
-          // A join touching both tables belongs with either table owner so it can stay atomic.
-          if (tables.size && ![...tables].some((table) => path === owners[table])) {
-            const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-            const modules = [...tables].map((table) => owners[table]).join(" or ");
-            errors.push(`${file}:${line}: move the query to ${modules}`);
-          }
-        }
-        node.forEachChild(visit);
-      };
-      visit(source);
-    } finally {
-      handle.dispose();
-    }
+visitWorkerSources((node, { path, source, where }) => {
+  if (!isCallExpression(node) || !isPropertyAccessExpression(node.expression) || node.expression.name.text !== "prepare") return;
+  const arg = node.arguments?.[0];
+  if (arg && !isStringLiteral(arg) && !isNoSubstitutionTemplateLiteral(arg) && !isTemplateExpression(arg)) {
+    errors.push(`${where()}: pass prepare() its SQL as a literal so its tables can be checked`);
   }
-} finally {
-  api.close();
-}
+  const sql = arg?.getText(source) ?? "";
+  const tables = new Set([...sql.matchAll(queryTables)].flatMap(([, table]) => table?.toLowerCase() ?? []));
+  // A join touching both tables belongs with either table owner so it can stay atomic.
+  if (tables.size && ![...tables].some((table) => path === owners[table])) {
+    errors.push(`${where()}: move the query to ${[...tables].map((table) => owners[table]).join(" or ")}`);
+  }
+});
 
 if (errors.length) {
   console.error(errors.join("\n"));

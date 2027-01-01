@@ -18,23 +18,10 @@ export const MAX_EMOJI_SIDE = 128;
 export const PENDING_UPLOAD_S = 3600;
 /** Custom emoji live as long as the workspace (deleted with it, or by an admin). */
 export const EMOJI_EXPIRES = 4_102_444_800; // 2100-01-01
-/** Thumbnail widths /file serves with ?w= (made once, kept in R2 next to the original). */
-export const THUMB_WIDTHS = [320, 640] as const;
 
 /** The pseudo-topics that own a workspace's pending uploads and custom emoji in `files`. */
 export const uploadsTopic = (ws: string) => `@${ws}/uploads`;
 export const emojiTopic = (ws: string) => `@${ws}/emoji`;
-
-/** R2 keys of files and their thumbnails. */
-export function r2Keys(ids: string[]): string[] {
-  return ids.flatMap((id) => [`att/${id}`, ...THUMB_WIDTHS.map((w) => `thumb/${id}/${w}`)]);
-}
-
-/** Deletes files and their thumbnails from R2 (at most 1000 keys per call). */
-export async function deleteR2Files(bucket: R2Bucket, ids: string[]) {
-  const keys = r2Keys(ids);
-  for (let i = 0; i < keys.length; i += 1000) await bucket.delete(keys.slice(i, i + 1000));
-}
 
 const startsWith = (b: Uint8Array, sig: number[], at = 0) => sig.every((x, i) => b[at + i] === x);
 const ascii = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.subarray(from, to));
@@ -101,11 +88,6 @@ export function imageSize(b: Uint8Array): { width: number; height: number } | nu
     }
   } catch { /* truncated */ }
   return null;
-}
-
-/** Whether /file shows this type in the browser; everything else (SVG included) downloads. */
-export function servesInline(type: string): boolean {
-  return /^(image\/(png|jpeg|gif|webp|avif)|video\/(mp4|webm|ogg|quicktime)|audio\/(mpeg|mp4|ogg|wav|webm|flac)|text\/plain|application\/pdf)$/.test(type);
 }
 
 const safeName = (name: string) => {
@@ -321,56 +303,4 @@ export async function resolveUploads(env: Env, ws: string, account: string, list
   });
   const unique = [...new Set(used)];
   return { attachments: out, ids: unique, bytes: unique.reduce((n, id) => n + rows.get(id)!.size, 0) };
-}
-
-/** After the post: the uploads belong to the message (and its topic's owner pays downloads). */
-export async function bindUploads(env: Env, ids: string[], topic: string, owner: string, messageId: string, expires: number) {
-  if (!ids.length) return;
-  await env.DB.batch(ids.map((id) => fileQueries.bindUpload(env.DB).bind(topic, owner, messageId, expires, id)));
-}
-
-/**
- * A stored thumbnail (WebP, `width` wide) of an image file, made with the Images binding the
- * first time it's asked for. Reserves the thumbnail charge BEFORE calling Cloudflare Images
- * (PRINCIPLES.md §4.3.2), settles on success, and releases the hold if transformation fails.
- * Null when thumbnails aren't available for this file; callers serve the original instead.
- */
-export async function thumbnail(
-  env: Env,
-  id: string,
-  type: string,
-  width: number,
-  reserve: () => Promise<{ settle: () => Promise<void>; release: () => Promise<void> }>,
-): Promise<R2ObjectBody | null> {
-  if (!env.FILES || !env.IMAGES || !(THUMB_WIDTHS as readonly number[]).includes(width)) return null;
-  if (!/^image\/(png|jpeg|webp|avif)$/.test(type)) return null; // GIFs keep their animation
-  const key = `thumb/${id}/${width}`;
-  const cached = await env.FILES.get(key);
-  if (cached) return cached;
-  const original = await env.FILES.get(`att/${id}`);
-  if (!original) return null;
-  const hold = await reserve();
-  try {
-    const out = await env.IMAGES.input(original.body).transform({ width, fit: "scale-down" }).output({ format: "image/webp", quality: 80 });
-    const bytes = new Uint8Array(await out.response().arrayBuffer());
-    await env.FILES.put(key, bytes, { httpMetadata: { contentType: "image/webp" } });
-    await hold.settle();
-    return await env.FILES.get(key);
-  } catch (e) {
-    await hold.release().catch(() => {});
-    if (e instanceof ApiError) throw e;
-    return null; // not an image the transformer reads: serve the original
-  }
-}
-
-/** A `Range: bytes=…` header as an R2 range, null for the whole file, or "unsatisfiable" (416). */
-export function parseRange(header: string | null | undefined, size: number): { offset: number; length: number } | null | "unsatisfiable" {
-  if (!header) return null;
-  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
-  if (!m || (m[1] === "" && m[2] === "")) return null; // multi-range or malformed: send it all
-  let start: number, end: number;
-  if (m[1] === "") { const n = Number(m[2]); start = Math.max(0, size - n); end = size - 1; }
-  else { start = Number(m[1]); end = m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1); }
-  if (start >= size || start > end) return "unsatisfiable";
-  return { offset: start, length: end - start + 1 };
 }

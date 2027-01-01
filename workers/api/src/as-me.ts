@@ -17,7 +17,7 @@
 //   POST /v1/endpoints/app                   set one up; finish with …/as-me/finish as above
 //   GET  /v1/endpoints/:id/as-me             its credential's state
 //   DELETE /v1/endpoints/:id                 (endpoint-routes.ts) removes it and revokes the credential
-import { escapeHtml } from "@subetha/sdk/chat";
+import { escapeHtml } from "@subetha/sdk/protocol";
 import { dbaLinkQueries } from "./dba-links.ts";
 import { endpointQueries } from "./endpoint-queries.ts";
 import type { Context, Hono } from "hono";

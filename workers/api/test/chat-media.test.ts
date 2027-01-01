@@ -3,7 +3,8 @@
 import { SELF, env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { auth, BASE, bootstrap, call, type Json } from "./helpers.ts";
-import { imageSize, parseRange, presignR2Put, sniffType } from "../src/chat/media.ts";
+import { imageSize, presignR2Put, sniffType } from "../src/chat/media.ts";
+import { parseRange } from "../src/file-store.ts";
 import { fetchPreview, parsePreview, unfurlRefusal } from "../src/chat/unfurl.ts";
 import { workspace } from "./chat.ts";
 

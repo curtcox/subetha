@@ -1,5 +1,5 @@
 // HTTP responses for the chat bridge's OAuth front door: JSON, redirects and small HTML pages.
-import { escapeHtml } from "./html.ts";
+import { escapeHtml } from "../protocol/escape.ts";
 
 export function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });

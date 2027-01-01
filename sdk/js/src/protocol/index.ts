@@ -1,6 +1,7 @@
 export * from "./canonical.ts";
 export * from "./encoding.ts";
 export * from "./envelope.ts";
+export * from "./escape.ts";
 export * from "./sign.ts";
 export * from "./request.ts";
 export * from "./topic.ts";

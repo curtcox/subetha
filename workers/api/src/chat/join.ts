@@ -7,7 +7,7 @@
 //         creates an account named by `handle`, joins, and returns the account's first API token,
 //         so a person, script or agent with no SubEtha account can join with one request.
 //         Takes JSON or a form (`curl -d handle=bob`).
-import { escapeHtml } from "@subetha/sdk/chat";
+import { escapeHtml } from "@subetha/sdk/protocol";
 import type { Hono } from "hono";
 import { accountQueries, audit, createAccount, getAccount, validateHandle } from "../accounts.ts";
 import { actorOf, callerOf, newTokenSecret, requireAdmin, requireTopics } from "../auth.ts";

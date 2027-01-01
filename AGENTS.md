@@ -14,6 +14,14 @@ first. Release tags (`v*`) are not covered: ask before pushing one.
 When a fact (a limit, price, SQL query, type, escaper) turns up in two places, move it to its
 declared place and import it. Don't patch one copy.
 
+## Keep the core general
+
+SubEtha is a general-purpose messaging platform, and chat is one app on it. A feature goes in the
+relay's core only if it is useful without a chat workspace. Chat's code is in `workers/api/src/chat`
+and the workspace objects, and takes part in the core only through its profile
+([CORE_BOUNDARY_PLAN.md](CORE_BOUNDARY_PLAN.md)). `pnpm check:architecture` refuses new uses of chat
+in the core.
+
 ## Work tracking
 
 Work is tracked in [TASKS.md](TASKS.md), a

@@ -1,7 +1,7 @@
 // Matrix delivery via the Client-Server API v3 (PLAN §6).
 // Uses PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId} with a deterministic
 // transaction id per (message, subscription) so retries are idempotent on the homeserver.
-import { escapeHtml } from "@subetha/sdk/chat";
+import { escapeHtml } from "@subetha/sdk/protocol";
 import { ulid, type Envelope } from "@subetha/sdk/protocol";
 import { httpFailure, loadEndpoint, PermanentError, registerSender, renderText } from "./senders.ts";
 

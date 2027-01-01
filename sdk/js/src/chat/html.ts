@@ -3,6 +3,9 @@
 // links are only http(s), mailto or permalinks (spec/chat.md §4.3).
 import { parse, type Block, type Inline } from "./markdown.ts";
 import { emojiForShortcode } from "./emoji.ts";
+import { escapeHtml } from "../protocol/escape.ts";
+
+export { escapeHtml };
 
 export interface HtmlOptions {
   /** Site origin for permalinks (`https://subetha.us`). Channel references link there. */
@@ -12,10 +15,6 @@ export interface HtmlOptions {
   /** Custom emoji: shortcode → image URL. They win over system emoji. */
   emoji?: Record<string, string>;
 }
-
-const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-/** Escapes text for HTML element content and attribute values. */
-export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ESC[c]!);
 
 const SAFE = /^(?:https?:\/\/|mailto:)/i;
 

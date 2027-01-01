@@ -1,4 +1,4 @@
-// Text placed in HTML is escaped by escapeHtml in sdk/js/src/chat/html.ts, and XML by escapeXml in
+// Text placed in HTML is escaped by escapeHtml in sdk/js/src/protocol/escape.ts, and XML by escapeXml in
 // workers/api/src/markup.ts, which builds on it (^markup-escape-once). Reject entity replacements
 // written anywhere else in a TypeScript src/ tree. The console is plain JavaScript served as is, so
 // it has its own copy, once, in apps/site/public/console/html.js.
@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 const allowed = new Map([
-  ["sdk/js/src/chat/html.ts", "the escaper"],
+  ["sdk/js/src/protocol/escape.ts", "the escaper"],
   ["sdk/js/src/chat/slack.ts", "decodes the entities Slack sends"],
   ["apps/site/public/console/html.js", "the console's escaper"],
 ]);
@@ -23,7 +23,7 @@ for (const path of files) {
   let text;
   try { text = readFileSync(path, "utf8"); } catch { continue; }
   text.split("\n").forEach((line, i) => {
-    if (entity.test(line)) errors.push(`${path}:${i + 1}: escape with escapeHtml from @subetha/sdk/chat (escapeXml in workers/api/src/markup.ts for XML, esc in html.js in the console)`);
+    if (entity.test(line)) errors.push(`${path}:${i + 1}: escape with escapeHtml from @subetha/sdk/protocol (escapeXml in workers/api/src/markup.ts for XML, esc in html.js in the console)`);
   });
 }
 

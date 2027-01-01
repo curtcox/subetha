@@ -2,7 +2,7 @@
 // catch-all topic route, which is registered last.
 import { fileQueries } from "./file-queries.ts";
 import { deleteMessageAttachments, discardAttachment, recordAttachment, storeAttachment } from "./attachments.ts";
-import { bindUploads, parseRange, servesInline, thumbnail } from "./chat/media.ts";
+import { bindUploads, parseRange, servesInline, thumbnail } from "./file-store.ts";
 import { parseChatTopic } from "@subetha/sdk/chat";
 import { isWorkspace } from "./chat/route-helpers.ts";
 import { canonicalize, isTopic, validateEnvelope, ulid, type Envelope, type Json } from "@subetha/sdk/protocol";
@@ -133,7 +133,7 @@ export async function doPublish(c: C, parsed: ParsedPublish): Promise<Response> 
     throw e;
   }
   if (fileId && !parsed.dryRun) await recordAttachment(c.env, fileId, parsed.file!, env.topic, result);
-  // Chat uploads named by the message now belong to it (chat/media.ts).
+  // Uploads named by the message now belong to it.
   if (parsed.uploads?.ids.length && !parsed.dryRun && !result.duplicate && result.message.id) {
     const meta = await topicStub(c.env, env.topic).getMeta();
     const expires = result.store_until ?? result.message.expires ?? Math.floor(Date.now() / 1000) + 12 * 3600;
