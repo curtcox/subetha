@@ -1,6 +1,6 @@
 # Keeping the relay general: a boundary around chat
 
-Status: **proposed** 2027-01-01, no code changed. Waits for the owner: `^chat-core-boundary`.
+Status: **approved** by the owner on 2027-01-01, all seven phases. Progress: `^core-boundary` in [TASKS.md](TASKS.md).
 
 **The goal** (owner, 2027-01-01): "ensure SubEtha remains a general purpose messaging platform that
 isn't too closely tied or tailored to supporting Slack like features."

@@ -368,8 +368,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Ask the owner first: they move each browser over before the switch, or encrypted history can be lost (CHAT_ORIGIN_PLAN.md §6).
   - [ ] Keep the relay's core from depending on chat ^core-boundary
     Plan: [CORE_BOUNDARY_PLAN.md](CORE_BOUNDARY_PLAN.md). Owner 2027-01-01 (in session): "The main goal is to ensure SubEtha remains a general purpose messaging platform that isn't too closely tied or tailored to supporting Slack like features." Then, offered it as the next step: "Plan the boundary. Design how the relay's core stops depending on chat; no code yet".
-    - [ ] Approve the plan, and how far to take it (phases 1-2, or all seven) ^chat-core-boundary needs:decide who:curt
-    - [ ] Check that core code doesn't gain uses of chat, and move shared helpers out of it (phase 1) ^boundary-check needs:ts,tests who:claude after:chat-core-boundary
+    - [x] Approve the plan, and how far to take it (phases 1-2, or all seven) ^chat-core-boundary needs:decide who:curt done:2027-01-01
+      Owner 2027-01-01 (in session): "All seven phases. Do the whole plan in order, pushing each phase once its tests pass". --force: the task was the owner's, who answered it here.
+    - [/] Check that core code doesn't gain uses of chat, and move shared helpers out of it (phase 1) ^boundary-check needs:ts,tests who:claude after:chat-core-boundary
     - [ ] Make chat and problem reports profiles of the topic object (phase 2) ^boundary-topic needs:ts,tests who:claude after:boundary-check
     - [ ] Create a profile's tables only in the topics it applies to (phase 3) ^boundary-tables needs:ts,tests who:claude after:boundary-topic
     - [ ] Ask profiles about names and callers, and only for their own topics (phase 4) ^boundary-identity needs:ts,tests who:claude after:boundary-topic
