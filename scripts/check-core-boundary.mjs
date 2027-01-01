@@ -17,7 +17,7 @@ const baselinePath = "scripts/core-boundary.json";
 const { values: { base, update } } = parseArgs({ options: { base: { type: "string" }, update: { type: "boolean" } } });
 
 /** Chat's own files, from workers/api/src. */
-const chat = /^(?:chat\/|chat-directory-queries\.ts|member\.ts|mcp-chat(?:-base)?\.ts|mcp-workspace\.ts|durable\/(?:workspace|search|topic-chat|topic-archive|topic-search))/;
+const chat = /^(?:chat\/|chat-directory-queries\.ts|member\.ts|durable\/(?:workspace|search|topic-chat|topic-archive|topic-search))/;
 /** Files that name every part of the relay: the profiles, and what the Worker exports. */
 const lists = new Set(["profiles.ts", "index.ts"]);
 /** What is charged and written to the ledger keeps its names (B5): the list of ledger references, and these. */

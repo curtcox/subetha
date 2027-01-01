@@ -101,8 +101,9 @@ These are in `src/relay-profile.ts`. Code that acts on a topic for a caller gets
 - **Accounts:** `planMove`, `moveHandle`, `finishHandle`, `join`, `close`, `unlinked`, `export`,
   `daily`. The core calls each profile in turn, where it now calls chat by name.
 - **Routes:** one `routes(app)` per profile (done in phase 4). The order among chat's own routes stays inside chat.
-- **MCP:** a profile brings its tools, output schemas, resources and prompts. A tool may say how to
-  ask the person for something, which replaces the three special cases in `mcp.ts`.
+- **MCP:** a profile brings its tools, output schemas, resources, prompts and waits
+  (`src/mcp-profile.ts`). It also says what to ask the person before or after a tool, which replaces
+  the special cases in `mcp.ts`.
 
 ## 4. How we'll know it worked
 
@@ -127,7 +128,7 @@ Each ships by itself and leaves everything working. The numbers are the imports 
 | 2. Topic object (`^boundary-topic`) | Done 2027-01-01. §3.1, with chat and reports as profiles; the subclass (B8); closed by default (B6) | 26 |
 | 3. Tables (`^boundary-tables`) | Done 2027-01-01. Create a profile's tables only where it applies. Existing empty tables stay; dropping them gains nothing | — |
 | 4. Names and sign-in (`^boundary-identity`) | Done 2027-01-01. §3.2, and `routes(app)` from §3.3 | 12 |
-| 5. MCP (`^boundary-surface`) | Chat's MCP files move to `src/chat/mcp/`; the special cases go | 16 |
+| 5. MCP (`^boundary-surface`) | Done 2027-01-01. Chat's MCP files move to `src/chat/mcp/`; the special cases go | 16 |
 | 6. Accounts (`^boundary-accounts`) | §3.3 | 14 |
 | 7. Proof (`^boundary-proof`) | Tests on a relay without chat; the list down to three files; docs | — |
 

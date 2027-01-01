@@ -2,9 +2,10 @@
 import { CONTENT_TYPES, isTopic } from "@subetha/sdk/protocol";
 import { type Args, type Call, httpError } from "./mcp-call.ts";
 import { ALERT_TOOLS, isAlertTool, runAlertTool } from "./mcp-alert-tools.ts";
-import { CHAT_TOOLS, isChatTool, runChatTool, waitOn } from "./mcp-chat.ts";
 import { DOCS_SEARCH_TOOL } from "./mcp-docs.ts";
+import { mcpProfiles, profileOfTool } from "./mcp-profile.ts";
 import { OUTPUT_SCHEMAS } from "./mcp-schemas.ts";
+import { waitOn } from "./mcp-wait.ts";
 
 // Annotation hints, all four explicit (devicebasedauth.org STATUS B17 VX8): AI clients ask the user
 // before anything that is not read-only. Publishing reaches SMS, email and other outside services.
@@ -117,6 +118,10 @@ export const TOOLS = [
   DOCS_SEARCH_TOOL,
 ] as const;
 
+/** Every tool, and its profiles' tools, but not the ones only some caller has. */
+export const allTools = () => [...TOOLS, ...ALERT_TOOLS, ...mcpProfiles().flatMap((p) => p.tools)];
+export const outputSchema = (tool: string) => profileOfTool(tool)?.outputSchema(tool) ?? OUTPUT_SCHEMAS[tool];
+
 /**
  * subetha's MCP tool catalog (dba-tools/1), copied into devicebasedauth.org's spec/tools/ for its
  * gateway and plugins. Scopes are what a client asks devicebasedauth.org for (the authorization
@@ -126,7 +131,7 @@ export const TOOLS = [
 export function toolCatalog() {
   return {
     format: "dba-tools/1", site: "subetha.us", mcp_url: "https://subetha.us/mcp",
-    tools: [...TOOLS, ...ALERT_TOOLS, ...CHAT_TOOLS].map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, outputSchema: OUTPUT_SCHEMAS[t.name], annotations: t.annotations, securitySchemes: [t.scope === null ? { type: "oauth2" } : { type: "oauth2", scopes: [`subetha:${t.scope}`] }], third_party_content: [...t.thirdParty], ...("dryRun" in t ? { dry_run: true } : {}) })),
+    tools: allTools().map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, outputSchema: outputSchema(t.name), annotations: t.annotations, securitySchemes: [t.scope === null ? { type: "oauth2" } : { type: "oauth2", scopes: [`subetha:${t.scope}`] }], third_party_content: [...t.thirdParty], ...("dryRun" in t ? { dry_run: true } : {}) })),
     removed: [],
   };
 }
@@ -174,9 +179,10 @@ interface RunToolOpts {
 
 export async function runTool(name: string, a: Args, call: Call, dryRun = false, opts: RunToolOpts = {}): Promise<unknown> {
   if (isAlertTool(name)) return await runAlertTool(name, a, call, asJson);
-  if (isChatTool(name)) {
+  const profile = profileOfTool(name);
+  if (profile) {
     opts.notifyProgress?.(0, 1, `Running ${name}`);
-    const out = await runChatTool(name, a, call);
+    const out = await profile.run(name, a, call);
     opts.notifyProgress?.(1, 1, `Completed ${name}`);
     return out;
   }

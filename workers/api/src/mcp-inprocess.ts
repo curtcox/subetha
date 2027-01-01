@@ -2,10 +2,9 @@
 import { PROTOCOL_VERSIONS } from "@subetha/sdk/mcp";
 import type { Env, Principal } from "./types.ts";
 import { bindOuterAuthRequest } from "./dba-online.ts";
-import { ALERT_TOOLS } from "./mcp-alert-tools.ts";
-import { CHAT_TOOLS } from "./mcp-chat.ts";
+import { alsoDoes } from "./mcp-profile.ts";
 import type { Call } from "./mcp-call.ts";
-import { TOOLS } from "./mcp-tools.ts";
+import { allTools } from "./mcp-tools.ts";
 import type { App, C } from "./http.ts";
 
 
@@ -67,7 +66,7 @@ export function mcpHint(origin: string, env: Env) {
   const docs = env.BASE_URL.replace(/\/+$/, "");
   return {
     name: "subetha",
-    description: "SubEtha's remote MCP server: publish to and receive from topics, and read and post in SubEtha Chat workspaces.",
+    description: `SubEtha's remote MCP server: publish to and receive from topics${alsoDoes()}.`,
     transport: "Streamable HTTP: POST JSON-RPC 2.0 to this URL; responses are JSON (no SSE stream). MCP 2026-07-28 clients send their version and capabilities in each request's _meta (and may start with server/discover); older clients start with initialize.",
     protocol_versions: PROTOCOL_VERSIONS,
     auth: {
@@ -75,7 +74,7 @@ export function mcpHint(origin: string, env: Env) {
       oauth: "Or OAuth: an unauthenticated POST gets a 401 whose WWW-Authenticate names the protected-resource metadata below, which names devicebasedauth.org as the authorization server.",
       protected_resource_metadata: `${origin}/.well-known/oauth-protected-resource`,
     },
-    tools: [...TOOLS, ...ALERT_TOOLS, ...CHAT_TOOLS].map((t) => t.name),
+    tools: allTools().map((t) => t.name),
     docs: `${docs}/docs/agents.html`,
     llms_txt: `${docs}/llms.txt`,
   };

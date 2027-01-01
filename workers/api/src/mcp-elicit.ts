@@ -4,7 +4,7 @@ import { isTopic } from "@subetha/sdk/protocol";
 import { elicitationModes, inputRequired, inputResponse, McpError, MCP_ERRORS, openRequestState, sealRequestState, type McpContext } from "@subetha/sdk/mcp";
 import { hmacSha256Hex, sha256Hex } from "./crypto.ts";
 import type { Env, Principal } from "./types.ts";
-import { CHAT_RESOURCE_TEMPLATES } from "./mcp-chat.ts";
+import { mcpProfiles, profileOfTool } from "./mcp-profile.ts";
 import { TOPIC_RESOURCE_TEMPLATES } from "./mcp-topics.ts";
 import type { Args, Call } from "./mcp-call.ts";
 import { runTool } from "./mcp-tools.ts";
@@ -64,9 +64,9 @@ export const confirmRequest = (message: string, title: string) => ({
   requestedSchema: { type: "object" as const, properties: { confirm: { type: "boolean", title, default: false } }, required: ["confirm"] },
 });
 export interface OptInMechanism { id: string; title?: string; description?: string; risk?: string }
-export const optInsRequest = (mechanisms: OptInMechanism[]) => ({
+export const optInsRequest = (message: string, mechanisms: OptInMechanism[]) => ({
   mode: "form" as const,
-  message: `Joining this workspace requires accepting ${mechanisms.length === 1 ? "this opt-in mechanism" : "these opt-in mechanisms"}:`,
+  message,
   requestedSchema: {
     type: "object" as const,
     properties: Object.fromEntries(mechanisms.map((m) => [
@@ -77,7 +77,7 @@ export const optInsRequest = (mechanisms: OptInMechanism[]) => ({
   },
 });
 export const confirmed = (p: Record<string, unknown>) => { const r = inputResponse(p, "confirm"); return r?.action === "accept" && r.content?.confirm === true; };
-const usd = (micros: number) => `$${(micros / 1e6).toFixed(micros < 10_000 ? 4 : 2)}`;
+export const usd = (micros: number) => `$${(micros / 1e6).toFixed(micros < 10_000 ? 4 : 2)}`;
 const short = (v: unknown) => { const t = JSON.stringify(v ?? {}); return t.length > 600 ? `${t.slice(0, 599)}…` : t; };
 
 /** Opaque list cursors: an offset into the full list, which is small (capped per source). */
@@ -92,12 +92,11 @@ export function page<T>(items: T[], cursor: unknown): { items: T[]; nextCursor?:
   const slice = items.slice(offset, offset + PAGE);
   return { items: slice, ...(offset + PAGE < items.length ? { nextCursor: `o${offset + PAGE}` } : {}) };
 }
-export const RESOURCE_TEMPLATES = [...CHAT_RESOURCE_TEMPLATES, ...TOPIC_RESOURCE_TEMPLATES];
+export const resourceTemplates = () => [...mcpProfiles().flatMap((p) => p.resources.templates), ...TOPIC_RESOURCE_TEMPLATES];
 
 /**
  * What to ask the person before running `name`, or null: a publish quoted above the threshold
- * (unless confirm: false), a workspace that claims a new handle, or a create_topic that changes
- * an existing policy.
+ * (unless confirm: false), a create_topic that changes an existing policy, or what a profile asks.
  * A quote or read that fails asks nothing: the call itself then says what's wrong.
  */
 export async function confirmation(name: string, args: Args, call: Call, threshold: () => Promise<number>): Promise<{ message: string; title: string; maxCostMicros?: number } | null> {
@@ -117,15 +116,6 @@ export async function confirmation(name: string, args: Args, call: Call, thresho
       }
     } catch { /* the publish itself reports it */ }
   }
-  if (name === "chat_create_workspace" && args.claim_handle === true) {
-    try {
-      const quote = (await runTool("chat_workspace_quote", { workspace: args.workspace }, call)) as { handle?: string; owned?: boolean; available?: boolean; price_usd_micros?: number };
-      const price = Number(quote.price_usd_micros);
-      if (!quote.owned && quote.available && Number.isFinite(price)) {
-        return { title: `Claim @${quote.handle} for ${usd(price)}`, message: `Claim the handle @${quote.handle} for ${usd(price)} from your SubEtha balance, and make a workspace on it? A handle can't be renamed.` };
-      }
-    } catch { /* the call itself reports it */ }
-  }
   if (name === "create_topic" && typeof args.topic === "string" && isTopic(args.topic)) {
     const r = await call(`/v1/topics/${args.topic}`).catch(() => null);
     if (r?.ok) {
@@ -139,7 +129,7 @@ export async function confirmation(name: string, args: Args, call: Call, thresho
       }
     }
   }
-  return null;
+  return await profileOfTool(name)?.confirm(name, args, call) ?? null;
 }
 const canonicalJson = (v: unknown): string => Array.isArray(v) ? `[${v.map(canonicalJson).join(",")}]`
   : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson((v as Record<string, unknown>)[k])}`).join(",")}}` : JSON.stringify(v) ?? "null";

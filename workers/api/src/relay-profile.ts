@@ -4,6 +4,7 @@
 import { callerOf } from "./auth.ts";
 import type { DbaAction } from "./dba.ts";
 import type { App } from "./http.ts";
+import type { McpProfile } from "./mcp-profile.ts";
 import { relayProfiles } from "./profiles.ts";
 import type { Caller, Env, Principal } from "./types.ts";
 
@@ -17,6 +18,8 @@ export interface RelayProfile {
   /** A grant that lets a device ask about a handle, because it can set something up under one. */
   handleGrant?: DbaAction;
   routes?(app: App): void;
+  /** What it brings to /mcp. */
+  mcp?: McpProfile;
 }
 
 export type Device = Extract<Principal, { kind: "device" }>;

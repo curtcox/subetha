@@ -8,13 +8,5 @@
   "dba-unlink.ts": 1,
   "export.ts": 6,
   "keys.ts": 4,
-  "mcp-elicit.ts": 3,
-  "mcp-inprocess.ts": 1,
-  "mcp-prompts.ts": 8,
-  "mcp-schemas.ts": 22,
-  "mcp-server-info.ts": 4,
-  "mcp-tasks.ts": 3,
-  "mcp-tools.ts": 1,
-  "mcp.ts": 6,
   "types.ts": 2
 }

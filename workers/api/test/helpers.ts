@@ -127,8 +127,8 @@ export function schemaProblems(schema: Record<string, any>, value: unknown, at =
 /** Fails the test if a successful tool result's structuredContent breaks the tool's outputSchema. */
 export async function expectConforms(name: string, result: { isError?: boolean; structuredContent?: unknown }) {
   if (result.isError) return;
-  const { OUTPUT_SCHEMAS, COMMAND_OUTPUT } = await import("../src/mcp-schemas.ts");
-  const schema = name.startsWith("cmd__") ? COMMAND_OUTPUT : OUTPUT_SCHEMAS[name];
+  const { outputSchema } = await import("../src/mcp-tools.ts");
+  const schema = outputSchema(name);
   if (!schema) throw new Error(`${name} has no outputSchema`);
   const problems = schemaProblems(schema, result.structuredContent);
   if (problems.length) throw new Error(`${name}'s structuredContent breaks its outputSchema: ${problems.join("; ")}`);

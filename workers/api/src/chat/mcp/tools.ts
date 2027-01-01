@@ -1,10 +1,11 @@
 // SubEtha Chat over MCP (CHAT_PLAN.md §8): tools for agents to read and post in workspaces they
 // belong to, wait for mentions and run commands; each registered command is also a tool of its
-// own; channels and threads are resources. Every tool calls the chat REST API in-process as the
-// caller (mcp-inprocess.ts), so membership, scopes, mechanisms and prices apply as for any client.
-import { type Args, type Call, httpError } from "./mcp-call.ts";
-import { channel, json, POST, READ, send, SET, workspace, ws } from "./mcp-chat-base.ts";
-import { isWorkspaceTool, runWorkspaceTool, WORKSPACE_TOOLS } from "./mcp-workspace.ts";
+// own (commandTools). Every tool calls the chat REST API in-process as the
+// caller (../../mcp-inprocess.ts), so membership, scopes, mechanisms and prices apply as for any client.
+import type { Args, Call } from "../../mcp-call.ts";
+import { waitOn } from "../../mcp-wait.ts";
+import { channel, enc, json, POST, READ, room, send, SET, workspace, ws } from "./base.ts";
+import { isWorkspaceTool, runWorkspaceTool, WORKSPACE_TOOLS } from "./workspace.ts";
 
 const dm = { type: "string", description: "A direct message's id (26 base32 characters), instead of a channel" };
 const messageId = { type: "string", description: "A message id (ULID)" };
@@ -199,13 +200,6 @@ export const CHAT_TOOLS = [
   },
 ] as const;
 
-const enc = encodeURIComponent;
-/** `/v1/chat/{ws}/channels/{c}` or `/dms/{id}`: a channel (default #general) or DM. */
-function room(a: Args): string {
-  const base = `/v1/chat/${ws(a)}`;
-  if (a.dm !== undefined && a.dm !== null && a.dm !== "") return `${base}/dms/${enc(String(a.dm).replace(/^~/, ""))}`;
-  return `${base}/channels/${enc(String(a.channel ?? "general").replace(/^#/, ""))}`;
-}
 /** An invite link (`…/join/@acme/inv_…`, spec/chat.md §3.2) or `@acme/inv_…`: its workspace and code. */
 function inviteOf(v: unknown): { workspace: string; code: string } {
   const m = /(?:^|\/join\/)@?([a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)\/(inv_[a-z2-7]+)\/?(?:[?#].*)?$/.exec(String(v ?? "").trim());
@@ -214,44 +208,8 @@ function inviteOf(v: unknown): { workspace: string; code: string } {
 }
 const roomOfKey = (key: string) => key.startsWith("c_") ? { channel: key.slice(2) } : { dm: key.slice(2) };
 
-/**
- * Streams a topic's NDJSON subscription until `accept` takes a message or `timeoutMs` passes.
- * Reads bytes directly: cancelling a pipeThrough(TextDecoderStream) chain leaves a rejected
- * internal pipe promise in workerd.
- */
-export async function waitOn(r: Response, timeoutMs: number, accept: (m: Record<string, any>) => boolean): Promise<Record<string, any> | null> {
-  if (!r.ok) throw httpError(r.status, await r.text());
-  const reader = r.body!.getReader();
-  const decoder = new TextDecoder();
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const timedOut = new Promise<null>((res) => { timer = setTimeout(() => res(null), timeoutMs); });
-  let buf = "";
-  let readPending = false;
-  try {
-    for (;;) {
-      readPending = true;
-      const chunk = await Promise.race([reader.read().then((x) => { readPending = false; return x; }, () => ({ done: true as const, value: undefined })), timedOut]);
-      if (!chunk || chunk.done) return null;
-      buf += decoder.decode(chunk.value, { stream: true });
-      let i;
-      while ((i = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, i).trim();
-        buf = buf.slice(i + 1);
-        if (!line) continue;
-        const m = JSON.parse(line) as Record<string, any>;
-        if (m.event === "message" && accept(m)) return m;
-      }
-    }
-  } finally {
-    if (timer !== null) clearTimeout(timer);
-    // Cancelling with a read still pending (the timeout case) leaves a rejected promise inside
-    // workerd; the subrequest is closed anyway when this request ends.
-    if (!readPending) reader.cancel("done").catch(() => {});
-  }
-}
-
-const CHAT_TOOL_NAMES: ReadonlySet<string> = new Set(CHAT_TOOLS.map((t) => t.name));
-export const isChatTool = (name: string) => CHAT_TOOL_NAMES.has(name) || name.startsWith("cmd__");
+const TOOL_NAMES: ReadonlySet<string> = new Set(CHAT_TOOLS.map((t) => t.name));
+export const isChatTool = (name: string) => TOOL_NAMES.has(name) || name.startsWith("cmd__");
 
 /** Writes command arguments back as a command line: `key=value`, quoted when needed. */
 function argsLine(args: Args): string {
@@ -476,8 +434,8 @@ async function bridgeStatus(call: Call, a: Args): Promise<Record<string, unknown
 }
 
 /** Each registered command, as a tool (cmd__<workspace>__<command>), for the caller's workspaces. */
-export async function commandTools(call: Call, max = 50): Promise<unknown[]> {
-  const out: unknown[] = [];
+export async function commandTools(call: Call, max = 50): Promise<object[]> {
+  const out: object[] = [];
   let workspaces: { workspace: string }[] = [];
   try { workspaces = (await json(call, "/v1/chat/workspaces")).workspaces ?? []; } catch { return out; }
   for (const { workspace: w } of workspaces.slice(0, 10)) {
@@ -495,58 +453,4 @@ export async function commandTools(call: Call, max = 50): Promise<unknown[]> {
     }
   }
   return out;
-}
-
-// ---------- resources: channels and threads as Markdown transcripts ----------
-const SCHEME = "subetha-chat://";
-
-// resources/list pages these (mcp.ts), so the caps are generous.
-export async function listChatResources(call: Call, max = 1000): Promise<unknown[]> {
-  const out: unknown[] = [];
-  let workspaces: { workspace: string }[] = [];
-  try { workspaces = (await json(call, "/v1/chat/workspaces")).workspaces ?? []; } catch { return out; }
-  for (const { workspace: w } of workspaces.slice(0, 50)) {
-    let chans: { name: string; description: string; member: boolean }[] = [];
-    try { chans = (await json(call, `/v1/chat/${w}/channels`)).channels ?? []; } catch { continue; }
-    for (const ch of chans) {
-      if (out.length >= max) return out;
-      out.push({ uri: `${SCHEME}${w}/${ch.name}`, name: `@${w} #${ch.name}`, ...(ch.description ? { description: ch.description } : {}), mimeType: "text/markdown", annotations: { audience: ["user", "assistant"], priority: ch.member ? 0.8 : 0.3 } });
-    }
-  }
-  return out;
-}
-
-/**
- * A resource_link to the thread chat_post or chat_reply just wrote to, so a client can show or
- * read it (resources/read). Null when the answer has no message id.
- */
-export function chatLink(name: string, a: Args, data: unknown): Record<string, unknown> | null {
-  if (name !== "chat_post" && name !== "chat_reply") return null;
-  const d = (data ?? {}) as { id?: unknown; chat?: { thread?: unknown } };
-  const thread = name === "chat_reply" ? (d.chat?.thread ?? a.thread) : d.id;
-  if (typeof thread !== "string" || !thread) return null;
-  const w = ws(a);
-  const dm = a.dm !== undefined && a.dm !== null && a.dm !== "" ? String(a.dm).replace(/^~/, "") : null;
-  const r = dm ? `~${dm}` : String(a.channel ?? "general").replace(/^#/, "");
-  return { type: "resource_link", uri: `${SCHEME}${w}/${r}/${thread}`, name: `Thread ${thread}`, title: `The thread in ${dm ? "a DM" : `#${r}`} (@${w})`, mimeType: "text/markdown" };
-}
-
-export const CHAT_RESOURCE_TEMPLATES = [
-  { uriTemplate: `${SCHEME}{workspace}/{channel}`, name: "A chat channel", description: "The latest messages in a channel, as Markdown", mimeType: "text/markdown", annotations: { audience: ["user", "assistant"] } },
-  { uriTemplate: `${SCHEME}{workspace}/{channel}/{message_id}`, name: "A chat thread", description: "A thread: its first message and replies, as Markdown", mimeType: "text/markdown", annotations: { audience: ["user", "assistant"] } },
-];
-
-export async function readChatResource(call: Call, uri: string): Promise<{ uri: string; mimeType: string; text: string }> {
-  const m = new RegExp(`^${SCHEME}([a-z0-9-]+)/(~?[a-z0-9_-]+)(?:/([0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}))?$`).exec(uri);
-  if (!m) throw new Error("unknown resource");
-  const [, w, r, thread] = m as unknown as [string, string, string, string | undefined];
-  const base = r.startsWith("~") ? { workspace: w, dm: r.slice(1) } : { workspace: w, channel: r };
-  const page = await json(call, `${room(base)}/messages?limit=50${thread ? `&thread=${thread}` : ""}`);
-  const lines = (page.messages as { id: string; time: number; from?: { handle?: string; kind?: string }; message?: string; reply_count?: number; deleted_at?: number }[]).map((x) => {
-    const who = x.from?.handle ? `@${x.from.handle}${x.from.kind && x.from.kind !== "human" ? ` (${x.from.kind})` : ""}` : "SubEtha";
-    const body = x.deleted_at ? "_(deleted)_" : (x.message ?? "");
-    return `**${who}** · ${new Date(x.time * 1000).toISOString().replace(".000Z", "Z")} · \`${x.id}\`${x.reply_count ? ` · ${x.reply_count} replies` : ""}\n${body}`;
-  });
-  const title = thread ? `# Thread ${thread} in ${r.startsWith("~") ? "a DM" : `#${r}`} (@${w})` : `# ${r.startsWith("~") ? "A DM" : `#${r}`} in @${w}`;
-  return { uri, mimeType: "text/markdown", text: [title, "", ...lines].join("\n\n") };
 }

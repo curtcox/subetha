@@ -12,6 +12,7 @@ import { chatPrincipal, identify } from "./identity.ts";
 import { registerIntegrationRoutes } from "./integrations.ts";
 import { registerJoinRoutes } from "./join.ts";
 import { registerChatLinkRoutes } from "./links.ts";
+import { chatMcp } from "./mcp/profile.ts";
 import { registerPersonalFeedRoutes } from "./personal-feeds.ts";
 import { isWorkspace } from "./route-helpers.ts";
 import { registerChatRoutes } from "./routes.ts";
@@ -26,6 +27,7 @@ export const chatRelayProfile: RelayProfile = {
   identify: async (env, p, topic) => parseChatTopic(topic) ? identify(env, p) : p,
   signIn: authenticateBridge,
   handleGrant: WORKSPACE_SETUP,
+  mcp: chatMcp,
   routes(app) {
     // Before the workspace routes, where "links", "bridges", "bridge-requests" and "me" would read
     // as the names of workspaces.

@@ -1,5 +1,5 @@
 // What the chat tools over MCP share: how they are annotated, the fields they take and how they call the chat REST API.
-import { type Args, type Call, httpError } from "./mcp-call.ts";
+import { type Args, type Call, httpError } from "../../mcp-call.ts";
 
 export const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 // Posting notifies people, and through their routes, phones and email.
@@ -23,4 +23,13 @@ export function ws(a: Args): string {
   const w = String(a.workspace ?? "").replace(/^@/, "");
   if (!handleRe.test(w)) throw new Error("workspace must be a handle, e.g. acme");
   return w;
+}
+
+export const enc = encodeURIComponent;
+/** `/v1/chat/{ws}/channels/{c}` or `/dms/{id}`: a channel (default #general) or DM. */
+/** The path of the room the arguments name. */
+export function room(a: Args): string {
+  const base = `/v1/chat/${ws(a)}`;
+  if (a.dm !== undefined && a.dm !== null && a.dm !== "") return `${base}/dms/${enc(String(a.dm).replace(/^~/, ""))}`;
+  return `${base}/channels/${enc(String(a.channel ?? "general").replace(/^#/, ""))}`;
 }

@@ -1,8 +1,8 @@
 // The MCP tools that set a workspace up: check and claim a handle, make the workspace, its invites and
 // its channels (docs/agents.md, "Creating a workspace with a connected client").
-import type { Args, Call } from "./mcp-call.ts";
-import { channel, json, POST, READ, send, SET, workspace, ws } from "./mcp-chat-base.ts";
-import { WORKSPACE_CHANNELS_WRITE, WORKSPACE_SETUP } from "./chat/setup-authorization.ts";
+import type { Args, Call } from "../../mcp-call.ts";
+import { channel, json, POST, READ, send, SET, workspace, ws } from "./base.ts";
+import { WORKSPACE_CHANNELS_WRITE, WORKSPACE_SETUP } from "../setup-authorization.ts";
 
 export const WORKSPACE_TOOLS = [
   {

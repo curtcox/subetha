@@ -1,17 +1,18 @@
 // The MCP tasks extension (io.modelcontextprotocol/tasks, MCP_PLAN.md phase 5) for /mcp's long
-// waits: wait_for_message and chat_wait_for_mention with timeout_s over 50, for 2026-07-28 clients
+// waits: wait_for_message, and a profile's waiting tools, with timeout_s over 50, for 2026-07-28 clients
 // that declare the extension. Instead of holding the request open, the call answers a task, and
 // the client polls tasks/get until it completes.
 //
 // The task id is the task: a sealed record of the wait (tool, arguments, cursor, deadline, caller),
 // so nothing is stored and no isolate holds a connection. Each tasks/get looks once for what the
-// wait is for (a poll of the topic or the chat inbox since the cursor), billed as that poll is (one
+// wait is for (a poll of the topic since the cursor), billed as that poll is (one
 // metered API request). Only cancellations are stored (D1 mcp_task_cancels, migration 0034), so a
 // cancelled task stays cancelled.
 import { base64urlDecode, base64urlEncode, utf8 } from "@subetha/sdk/protocol";
 import { McpError, MCP_ERRORS, type McpContext } from "@subetha/sdk/mcp";
 import { hmacSha256Hex, sha256Hex, timingSafeEqual } from "./crypto.ts";
 import type { Args, Call } from "./mcp-call.ts";
+import { profileOfTool, type McpWait } from "./mcp-profile.ts";
 import type { Env } from "./types.ts";
 
 export const TASKS_EXTENSION = "io.modelcontextprotocol/tasks";
@@ -21,7 +22,10 @@ export const TASK_WAIT_INLINE_MAX_S = 50;
 /** How long a finished (or timed-out) task can still be read. */
 const KEEP_MS = 10 * 60_000;
 const POLL_INTERVAL_MS = 5_000;
-export const TASK_TOOLS = new Set(["wait_for_message", "chat_wait_for_mention"]);
+
+const waitForMessage: McpWait = { accepts: () => true, answer: async (_call, _args, message) => ({ message }) };
+/** How a tool waits, when it is one that does. */
+export const waitOf = (tool: string): McpWait | undefined => tool === "wait_for_message" ? waitForMessage : profileOfTool(tool)?.waits[tool];
 
 /** The wait a task id seals. */
 interface TaskRecord { v: 1; tool: string; args: Args; cursor: string | null; created: number; deadline: number; caller: string }
@@ -65,21 +69,13 @@ function taskFields(taskId: string, r: TaskRecord, status: string, now: number, 
 }
 
 /** Where a new wait starts: the caller's since, else just after the newest message there now. */
-async function startCursor(tool: string, a: Args, call: Call, inbox: string | null, now: number): Promise<string | null> {
+async function startCursor(a: Args, call: Call, path: string, now: number): Promise<string | null> {
   if (typeof a.since === "string" && a.since) return a.since;
   const sec = Math.floor(now / 1000);
-  const path = tool === "wait_for_message" ? topicPath(String(a.topic)) : inbox;
-  if (!path) return String(sec);
   const r = await call(`/${path}/json?poll=1&since=${sec}`);
   const lines = r.ok ? (await r.text()).split("\n").filter(Boolean) : [];
   const last = lines.length ? (JSON.parse(lines[lines.length - 1]!) as { id?: string }).id : undefined;
   return last ?? String(sec);
-}
-
-async function inboxOf(call: Call, workspace: string): Promise<string> {
-  const r = await call(`/v1/chat/${encodeURIComponent(workspace)}/me/unreads`);
-  if (!r.ok) throw Object.assign(new Error(await r.text()), { status: r.status });
-  return String(((await r.json()) as { inbox?: string }).inbox).split("/").map(encodeURIComponent).join("/");
 }
 
 export interface TaskDeps {
@@ -87,12 +83,8 @@ export interface TaskDeps {
   call: Call;
   caller: string;
   secret: string;
-  /** Turns what a finished wait found into the tool's answer (the same as the inline tool's). */
-  finish: (tool: string, args: Args, found: Record<string, any> | null) => Promise<unknown>;
   /** A tool result, as tools/call returns it. */
   result: (data: unknown, isError: boolean) => Record<string, unknown>;
-  /** Whether a found message is one the wait is for. */
-  accepts: (tool: string, args: Args, m: Record<string, any>) => boolean;
   now?: () => number;
 }
 
@@ -103,22 +95,25 @@ export interface TaskDeps {
 export async function startTask(d: TaskDeps, tool: string, args: Args): Promise<Record<string, unknown>> {
   const now = (d.now ?? Date.now)();
   const timeout = Math.min(Math.max(Number(args.timeout_s), 1), TASK_WAIT_MAX_S) * 1000;
-  const inbox = tool === "chat_wait_for_mention" ? await inboxOf(d.call, String(args.workspace ?? "").replace(/^@/, "")) : null;
-  const cursor = await startCursor(tool, args, d.call, inbox, now);
-  const { timeout_s: _t, ...kept } = args;
-  void _t;
+  const wait = waitOf(tool)!;
+  const inbox = wait.inbox ? topicPath(await wait.inbox(d.call, args)) : null;
+  const cursor = await startCursor(args, d.call, inbox ?? topicPath(String(args.topic)), now);
+  const { timeout_s: _t, inbox: _i, ...kept } = args;
+  void [_t, _i];
   const r: TaskRecord = { v: 1, tool, args: { ...kept, ...(inbox ? { inbox } : {}) }, cursor, created: now, deadline: now + timeout, caller: d.caller };
   // Something may be waiting already (a since in the past): answer it now.
   if (typeof args.since === "string" && args.since) {
     const found = await look(d, r);
-    if (found.message) return d.result(await d.finish(tool, args, found.message), false);
+    if (found.message) return d.result(await wait.answer(d.call, args, found.message), false);
   }
   return { resultType: "task", ...taskFields(await seal(d.secret, r), r, "working", now) };
 }
 
 /** One look for what the wait is for, since its cursor. */
 async function look(d: TaskDeps, r: TaskRecord): Promise<{ message: Record<string, any> | null }> {
-  const path = r.tool === "wait_for_message" ? topicPath(String(r.args.topic)) : String(r.args.inbox);
+  const wait = waitOf(r.tool);
+  if (!wait) throw new Error(`unknown tool: ${r.tool}`);
+  const path = r.args.inbox === undefined ? topicPath(String(r.args.topic)) : String(r.args.inbox);
   const q = new URLSearchParams({ poll: "1", since: r.cursor ?? "all" });
   if (r.tool === "wait_for_message") for (const k of ["priority", "tags"]) if (r.args[k] !== undefined) q.set(k, String(r.args[k]));
   const res = await d.call(`/${path}/json?${q}`);
@@ -129,7 +124,7 @@ async function look(d: TaskDeps, r: TaskRecord): Promise<{ message: Record<strin
   for (const line of text.split("\n").filter(Boolean)) {
     const m = JSON.parse(line) as Record<string, any>;
     if (m.event && m.event !== "message") continue;
-    if (d.accepts(r.tool, r.args, m)) return { message: m };
+    if (wait.accepts(r.args, m)) return { message: m };
   }
   return { message: null };
 }
@@ -156,7 +151,7 @@ export async function getTask(d: TaskDeps, taskId: unknown): Promise<Record<stri
     // A failing look (the topic went away, the balance ran out) ends the task with the tool error.
     return taskFields(id, r, "completed", now, { result: d.result((e as Error).message, true) });
   }
-  if (found.message) return taskFields(id, r, "completed", now, { result: d.result(await d.finish(r.tool, original, found.message), false) });
+  if (found.message) return taskFields(id, r, "completed", now, { result: d.result(await waitOf(r.tool)!.answer(d.call, original, found.message), false) });
   if (now >= r.deadline) return taskFields(id, r, "completed", now, { result: d.result({ timeout: true }, false) });
   return taskFields(id, r, "working", now);
 }

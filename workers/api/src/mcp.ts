@@ -6,18 +6,17 @@ import { handleMcp, inputResponse, McpError, MCP_ERRORS, parseErrorAnswer, resou
 import { parseTraceContext } from "./trace-context.ts";
 import { unlinkedConnector } from "./mcp-unlinked.ts";
 import type { Env, Principal } from "./types.ts";
-import { commandTools, listChatResources, mentionAccepts, mentionAnswer, readChatResource } from "./mcp-chat.ts";
+import { mcpProfiles, profileOfTool } from "./mcp-profile.ts";
 import { complete, getPrompt } from "./mcp-prompts.ts";
-import { cancelTask, clientHasTasks, getTask, requireTasks, startTask, TASK_TOOLS, TASK_WAIT_INLINE_MAX_S, TASKS_EXTENSION, updateTask, type TaskDeps } from "./mcp-tasks.ts";
-import { COMMAND_OUTPUT } from "./mcp-schemas.ts";
+import { cancelTask, clientHasTasks, getTask, requireTasks, startTask, TASK_WAIT_INLINE_MAX_S, TASKS_EXTENSION, updateTask, waitOf, type TaskDeps } from "./mcp-tasks.ts";
 import { eventMethods, MCP_EVENT_CAPABILITY } from "./mcp-events.ts";
 import { listTopicResources, readTopicResource, TOPIC_SCHEME } from "./mcp-topics.ts";
 import { docsPrompt, docsPrompts, isDocsPrompt } from "./mcp-docs.ts";
 import type { Args, Call } from "./mcp-call.ts";
 import { TOOLS, DRY_RUN_META, runTool } from "./mcp-tools.ts";
 import { inProcess, isMcpStepUpEnabled, STEP_UP_SCOPES, mcpChallenge, mcpHint } from "./mcp-inprocess.ts";
-import { MCP_SERVER_DESCRIPTION, serverCard, INSTRUCTIONS, icons, listedPrompts, listedTools, toolResult, runDocsSearch, resultLinks } from "./mcp-server-info.ts";
-import { type McpCaller, confirmAbove, stateSecret, mcpCaller, elicitor, urlRequest, confirmRequest, type OptInMechanism, optInsRequest, confirmed, page, RESOURCE_TEMPLATES, confirmation } from "./mcp-elicit.ts";
+import { callerTools, serverCard, serverDescription, instructions, icons, listedPrompts, listedTools, toolResult, runDocsSearch, resultLinks } from "./mcp-server-info.ts";
+import { type McpCaller, confirmAbove, stateSecret, mcpCaller, elicitor, urlRequest, confirmRequest, type OptInMechanism, optInsRequest, confirmed, page, resourceTemplates, confirmation } from "./mcp-elicit.ts";
 import type { App } from "./http.ts";
 
 export function registerMcp(app: App) {
@@ -115,12 +114,12 @@ function mcpDefinition(
   who?: Principal,
 ): McpServerDefinition {
   const principal = caller.key;
-  const serverInfo = { name: "subetha", title: "SubEtha", version: SUBETHA_MCP_VERSION, description: MCP_SERVER_DESCRIPTION, websiteUrl: env.BASE_URL || "https://subetha.us", icons: icons(env).relay };
+  const serverInfo = { name: "subetha", title: "SubEtha", version: SUBETHA_MCP_VERSION, description: serverDescription(), websiteUrl: env.BASE_URL || "https://subetha.us", icons: icons(env) };
   const base = {
     serverInfo,
     // The tasks extension is offered to 2026-07-28 clients (the protocol layer drops extensions for older ones).
     capabilities: { tools: { listChanged: false }, resources: { listChanged: false }, prompts: { listChanged: false }, completions: {}, events: MCP_EVENT_CAPABILITY, extensions: { [TASKS_EXTENSION]: {} } },
-    instructions: (blocked ? `Not ready yet: ${blocked.message} Until then every tool call answers with these steps; tell the user. ` : "") + INSTRUCTIONS,
+    instructions: (blocked ? `Not ready yet: ${blocked.message} Until then every tool call answers with these steps; tell the user. ` : "") + instructions(),
     // Lists depend on who asks (registered commands, channels): private. Templates don't.
     cache: {
       "server/discover": { ttlMs: 300_000, cacheScope: "private" as const },
@@ -140,7 +139,7 @@ function mcpDefinition(
         "prompts/get": () => { throw new McpError(MCP_ERRORS.invalidParams, blocked.message, blocked.body); },
         "completion/complete": () => ({ completion: { values: [], total: 0, hasMore: false } }),
         "resources/list": () => ({ resources: [] }),
-        "resources/templates/list": () => ({ resourceTemplates: RESOURCE_TEMPLATES }),
+        "resources/templates/list": () => ({ resourceTemplates: resourceTemplates() }),
         "resources/read": (_p, ctx) => { throw new McpError(ctx.era === "modern" ? MCP_ERRORS.invalidParams : MCP_ERRORS.legacyResourceNotFound, blocked.message, blocked.body); },
         "tools/call": async (p, ctx) => {
           // The docs need no linked account: answer them even here.
@@ -160,9 +159,7 @@ function mcpDefinition(
     const secret = await stateSecret(env);
     return secret ? {
       env, call, caller: principal, secret,
-      finish: async (tool, args, found) => tool === "wait_for_message" ? { message: found } : found ? mentionAnswer(call, String(args.workspace ?? ""), found) : { timeout: true },
       result: (data, isError) => toolResult(data, isError),
-      accepts: (tool, args, m) => tool === "wait_for_message" || mentionAccepts(args, m),
     } : null;
   };
   const withTasks = async <T>(ctx: McpContext, taskId: unknown, run: (d: TaskDeps) => Promise<T>): Promise<T> => {
@@ -182,20 +179,22 @@ function mcpDefinition(
       "tasks/cancel": (p, ctx) => withTasks(ctx, p.taskId, (d) => cancelTask(d, p.taskId)),
       "tasks/update": (p, ctx) => withTasks(ctx, p.taskId, (d) => updateTask(d, p.taskId)),
       "tools/list": async (p) => {
-        const commands = (await commandTools(call)).map((t) => ({ ...(t as object), icons: icons(env).chat, outputSchema: COMMAND_OUTPUT }));
-        const { items, nextCursor } = page([...listedTools(env, who), ...commands], p.cursor);
+        const { items, nextCursor } = page([...listedTools(env, who), ...await callerTools(env, call)], p.cursor);
         return { tools: items, ...(nextCursor ? { nextCursor } : {}) };
       },
       "resources/list": async (p) => {
-        const [topics, chat] = await Promise.all([listTopicResources(call), listChatResources(call)]);
-        const { items, nextCursor } = page([...topics, ...chat], p.cursor);
+        const lists = await Promise.all([listTopicResources(call), ...mcpProfiles().map((x) => x.resources.list(call))]);
+        const { items, nextCursor } = page<object>(lists.flat(), p.cursor);
         return { resources: items, ...(nextCursor ? { nextCursor } : {}) };
       },
-      "resources/templates/list": () => ({ resourceTemplates: RESOURCE_TEMPLATES }),
+      "resources/templates/list": () => ({ resourceTemplates: resourceTemplates() }),
       "resources/read": async (p, ctx) => {
         const uri = String(p.uri ?? "");
         try {
-          return { contents: [uri.startsWith(TOPIC_SCHEME) ? await readTopicResource(call, uri) : await readChatResource(call, uri)] };
+          if (uri.startsWith(TOPIC_SCHEME)) return { contents: [await readTopicResource(call, uri)] };
+          const profile = mcpProfiles().find((x) => uri.startsWith(x.resources.scheme));
+          if (!profile) throw new Error("unknown resource");
+          return { contents: [await profile.resources.read(call, uri)] };
         } catch (e) {
           throw resourceNotFound(ctx, uri, `resource not found: ${(e as Error).message}`);
         }
@@ -218,7 +217,7 @@ function mcpDefinition(
         // The docs: free, read-only, nothing to confirm or pay for.
         if (name === "docs_search") return runDocsSearch(env, args);
         // A wait longer than a request can hold, from a client with the tasks extension: a task.
-        if (TASK_TOOLS.has(name) && Number(args.timeout_s) > TASK_WAIT_INLINE_MAX_S && clientHasTasks(ctx)) {
+        if (waitOf(name) && Number(args.timeout_s) > TASK_WAIT_INLINE_MAX_S && clientHasTasks(ctx)) {
           if (name === "wait_for_message" && !String(args.topic ?? "").split(",").every(isTopic)) return toolResult("invalid topic", true);
           const d = await taskDeps();
           if (d) {
@@ -237,14 +236,16 @@ function mcpDefinition(
         const already = el.state?.confirmed;
         const confirmedMaxCostMicros = typeof el.state?.maxCostMicros === "number" && Number.isFinite(el.state.maxCostMicros) ? el.state.maxCostMicros : undefined;
         let effectiveArgs = args;
-        const joinOptIns = Array.isArray(el.state?.joinOptIns) ? (el.state.joinOptIns as string[]) : null;
-        if (joinOptIns) {
+        const profile = profileOfTool(name);
+        const optIns = profile?.optIns[name];
+        const askedOptIns = optIns && Array.isArray(el.state?.optIns) ? (el.state.optIns as string[]) : null;
+        if (askedOptIns) {
           const r = inputResponse(p, "accept");
-          if (!r || r.action !== "accept" || !joinOptIns.every((id) => r.content?.[id] === true)) {
-            return toolResult({ error: "the person didn't accept the workspace opt-ins, so nothing was joined", code: "not_confirmed" }, true);
+          if (!r || r.action !== "accept" || !askedOptIns.every((id) => r.content?.[id] === true)) {
+            return toolResult({ error: optIns!.declined, code: "not_confirmed" }, true);
           }
           const prev = Array.isArray(args.accept) ? (args.accept as string[]) : [];
-          effectiveArgs = { ...args, accept: [...new Set([...prev, ...joinOptIns])] };
+          effectiveArgs = { ...args, accept: [...new Set([...prev, ...askedOptIns])] };
         } else if (already) {
           // confirmed earlier for these very arguments
         } else if (asked) {
@@ -265,12 +266,9 @@ function mcpDefinition(
             ...(traceHeaders ? { traceHeaders } : {}),
             ...(ctx.notifyProgress ? { notifyProgress: ctx.notifyProgress } : {}),
           });
-          // Approval links: the client opens the page for the person (the member) right away.
-          const approval = (data as { approval_url?: unknown } | null)?.approval_url;
-          if ((name === "chat_link" || name === "chat_bridge_pair") && el.modes.url && typeof approval === "string") {
-            const code = (data as { verification_code?: unknown }).verification_code;
-            return el.ask({ approve: urlRequest(`Approve this ${name === "chat_link" ? "AI client acting as" : "chat bridge as a device of"} your SubEtha Chat member${typeof code === "string" ? `; check that the page shows the code ${code}` : ""}.`, approval) }, { result: data });
-          }
+          // Approval links: the client opens the page for the person right away.
+          const approval = el.modes.url ? profile?.approval(name, data) : null;
+          if (approval) return el.ask({ approve: urlRequest(approval.message, approval.url) }, { result: data });
           return toolResult(data, false, resultLinks(name, effectiveArgs, data));
         } catch (e) {
           const err = e as { status?: number; code?: string; body?: { mechanisms?: OptInMechanism[]; required_scope?: unknown } };
@@ -280,10 +278,10 @@ function mcpDefinition(
             stepUp.onStepUp(requiredScope);
             throw new McpError(-32001, (e as Error).message, { error: "insufficient_scope", scope: requiredScope }, 403);
           }
-          // chat_join opt-ins as an elicitation form for modern clients.
-          if (name === "chat_join" && !joinOptIns && el.modes.form && err.code === "consent_required" && Array.isArray(err.body?.mechanisms) && err.body.mechanisms.length) {
+          // Opt-ins as an elicitation form for modern clients.
+          if (optIns && !askedOptIns && el.modes.form && err.code === "consent_required" && Array.isArray(err.body?.mechanisms) && err.body.mechanisms.length) {
             const mechs = err.body.mechanisms.filter((m): m is OptInMechanism => !!m && typeof m.id === "string");
-            if (mechs.length) return el.ask({ accept: optInsRequest(mechs) }, { joinOptIns: mechs.map((m) => m.id) });
+            if (mechs.length) return el.ask({ accept: optInsRequest(optIns.ask(mechs.length), mechs) }, { optIns: mechs.map((m) => m.id) });
           }
           // Out of credit: the deposit page, then the same call again (nothing was done).
           if (err.status === 402 && el.modes.url && el.state?.deposit === undefined) {
