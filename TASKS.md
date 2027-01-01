@@ -376,7 +376,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Chat and problem reports are profiles (workers/api/src/profiles.ts); nothing under durable/topic names chat, and uses of chat in the core went from 185 to 103. A topic whose profile is missing refuses everyone. 888 relay tests pass, 10 of them new (test/topic-profiles.test.ts). Browser tests: the only repeatable failure is the known ^chat-composer-lost-typing.
     - [x] Create a profile's tables only in the topics it applies to (phase 3) ^boundary-tables needs:ts,tests who:claude after:boundary-topic done:2027-01-01
       A topic gets a profile's tables when its policy gets the profile's field; ordinary topics have none of chat's. Reports keep theirs after the setting goes. Tested in test/topic-profiles.test.ts; 889 relay tests pass.
-    - [ ] Ask profiles about names and callers, and only for their own topics (phase 4) ^boundary-identity needs:ts,tests who:claude after:boundary-topic
+    - [/] Ask profiles about names and callers, and only for their own topics (phase 4) ^boundary-identity needs:ts,tests who:claude after:boundary-topic
       Removes a chat lookup from every signed device request. Don't run beside ^chat-origin-signin: both change auth.ts.
     - [ ] Chat brings its own routes and MCP tools (phase 5) ^boundary-surface needs:ts,tests who:claude after:boundary-check
     - [ ] Chat takes its own part in moving, joining, closing and exporting accounts (phase 6) ^boundary-accounts needs:ts,tests who:claude after:boundary-identity
