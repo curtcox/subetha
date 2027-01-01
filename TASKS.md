@@ -405,7 +405,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
   - [x] A workspace owner's account export includes its members' inboxes ^export-member-inbox needs:decide who:curt done:2027-01-01
     GET /v1/export gives the paying owner the retained messages of every topic it owns, member inboxes too (@ws/m-NAME_inbox): what each member was notified of. Reading an inbox directly answers the owner 403. Older than the profiles work; found by a test on 2027-01-01. Proposed: exportMessages (durable/topic/subscribe.ts) asks canRead first, which leaves rooms in and inboxes out.
     Owner 2027-01-01 (in session): "Leave them out". exportMessages asks canRead, so the export has only what the owner can read: rooms and the own inbox stay. Tested in test/export.test.ts.
-  - [/] Publish a demo of the chat app with sample data and scripted agents on GitHub Pages ^chat-demo needs:ts,tests,docs who:claude
+  - [x] Publish a demo of the chat app with sample data and scripted agents on GitHub Pages ^chat-demo needs:ts,tests,docs who:claude done:2027-01-01
+    Live at https://curtcox.github.io/subetha/chat-demo/ from 2efdf95 (Pages run 53198474185). Driven there in Chromium: release approval, draft, invite join, search, encrypted channel and the guided tour, with no outside requests. 20 tests in apps/chat-demo.
   - [ ] A mention of yourself in chat breaks onto its own line: the sidebar row rule .me also matches .mention.me ^chat-mention-me-style needs:ts,tests who:claude
   - [ ] The new-channel form skips its check of the name: its pattern has an unescaped "-", which browsers refuse, so they ignore it ^chat-channel-pattern needs:ts,tests who:claude
 - [/] Chat bridges (stdio, Node, a Worker in the user's account) ^chat-bridges
