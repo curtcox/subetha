@@ -449,7 +449,7 @@ Tracked as parts of `^chat` in [TASKS.md](TASKS.md); the lists below are the det
 | C6 | Deletion | Purge everywhere the relay controls, immediately, leaving a tombstone. |
 | C7 | Media processing | Cloudflare Images for image thumbnails; audio and video from R2 with range requests and client-made posters; no transcoding (Stream deferred). |
 | C8 | Search | Keyword search with SQLite FTS5 in a per-workspace `SearchDO`; search by meaning is opt-in (V1–V11). |
-| C9 | Where it lives | `subetha.us/chat/`, served by the existing Worker, named SubEtha Chat; Preact + signals + CodeMirror 6, built with Vite. |
+| C9 | Where it lives | `subetha.us/chat/`, served by the existing Worker, named SubEtha Chat; Preact + signals + CodeMirror 6, built with Vite. Planned to move to `chat.subetha.us`: [CHAT_ORIGIN_PLAN.md](CHAT_ORIGIN_PLAN.md). |
 | C10 | Consent for opt-in mechanisms | An enabled `deny` mechanism applies only to consenting members, and joining requires accepting the channel's opt-ins; mechanisms that can't be per member need every current member's consent. |
 | C11 | Slack compatibility | Slack-format incoming webhooks and slash-command payloads; no Web API shim for now. |
 | C12 | Federation | One relay for now. The reference grammar reserves `#@handle@host/channel` so federation can be added without a syntax change. |

@@ -355,6 +355,17 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Grant the client subetha:workspaces:setup and subetha:workspaces:channels:write for the new @handle; steps are in docs/agents.md, Creating a workspace with a connected client
       Owner 2026-12-31 (asked in session): agents may run this as a guided session with the owner present, using the owner's signed-in Chrome. Limits: the owner starts the session, signs in and approves; agents never type passwords or add money; it shares the $25 total agreed for live checks. Prepare everything first.
       Prepared 2027-01-01: the steps are in infra/guided-session.md
+  - [ ] SubEtha Chat on its own subdomain, chat.subetha.us, with its own deploy ^chat-origin
+    Plan: [CHAT_ORIGIN_PLAN.md](CHAT_ORIGIN_PLAN.md). The owner chose the subdomain in session on 2027-01-01; the code stays in this repository.
+    - [ ] Approve a limited chat sign-in on chat.subetha.us as a deviation from PRINCIPLES.md §8.3.3 ^chat-origin-approve needs:decide who:curt
+      CHAT_ORIGIN_PLAN.md §3.2 (O6). Once approved, add it to Deviations in AGENTS.md. The alternative is signing in through the devicebasedauth.org frame, which needs new chat permissions in both repositories.
+    - [ ] Run the chat app against a relay on another origin, in browser tests (phase 1) ^chat-origin-base needs:ts,tests who:claude
+    - [ ] Sign in to chat by a one-time handoff from the console, with a limited session (phase 2) ^chat-origin-signin needs:ts,tests who:claude after:chat-origin-approve,chat-origin-base
+    - [ ] Deploy chat as its own static Worker, staging then production, beside the old address (phase 3) ^chat-origin-deploy needs:ts,tests who:claude after:chat-origin-signin
+    - [ ] Move each browser over, then point chat links, invites and redirects at chat.subetha.us (phase 4) ^chat-origin-switch needs:ts,docs,tests who:claude after:chat-origin-deploy
+      Ask the owner first: they move each browser over before the switch, or encrypted history can be lost (CHAT_ORIGIN_PLAN.md §6).
+  - [ ] Turning on signed posts in chat fails: it calls POST /v1/devices, which answers 410 ^chat-sign-posts-410 needs:ts,tests who:claude
+    enrollBrowserSigningDevice in apps/chat/src/auth.ts. The relay retired that route; devices attach a key with POST /v1/devices/dba. Found 2027-01-01 by reading the code, not reproduced in a browser.
 - [/] Chat bridges (stdio, Node, a Worker in the user's account) ^chat-bridges
   Phases 1–3 built and tested locally. Plan: [CHAT_BRIDGE_HOSTING_PLAN.md](CHAT_BRIDGE_HOSTING_PLAN.md).
   - [ ] Live acceptance with ChatGPT and Claude.ai, a fresh Cloudflare account and each local MCP client (§5) ^bridge-live who:claude
