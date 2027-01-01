@@ -1,6 +1,7 @@
 // SubEtha Chat Phase 9 (CHAT_PLAN.md C3): an end-to-end encrypted channel in the app. Each browser
 // is a chat device; the creator's makes the room key, members' clients seal it to each other's
 // devices, and the relay only ever holds ciphertext and sealed keys.
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { auth, bootstrap } from "./helpers.ts";
 import { chatAs, send } from "./people.ts";
@@ -71,7 +72,9 @@ test("an encrypted channel: messages are readable in members' browsers, not on t
   // Bob decrypts and verifies the attachment locally; the relay still serves only ciphertext.
   const openedAttachment = b.locator('.main a[download="private-notes.txt"]').first();
   await expect(openedAttachment).toHaveAttribute("href", /^blob:/);
-  expect(await openedAttachment.evaluate(async (link: HTMLAnchorElement) => (await fetch(link.href)).text())).toBe(attachmentText);
+  const download = b.waitForEvent("download");
+  await openedAttachment.click();
+  expect(readFileSync(await (await download).path(), "utf8")).toBe(attachmentText);
   // No link preview for an encrypted message.
   await expect(b.locator(".main .preview")).toHaveCount(0);
 

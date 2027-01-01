@@ -1,8 +1,8 @@
 # Running SubEtha Chat
 
 For whoever runs a SubEtha relay (subetha.us or your own; see [Self-hosting](self-hosting.md)).
-SubEtha Chat is part of the relay Worker: there is nothing else to deploy. This page covers what
-it needs, the knobs, what to watch and what to do when something goes wrong, and ends with the
+SubEtha Chat is part of the relay Worker: there is nothing else to deploy, unless you want the web
+app on [an address of its own](#an-address-of-its-own). This page covers what it needs, the knobs, what to watch and what to do when something goes wrong, and ends with the
 launch checklist. The user guide is [SubEtha Chat](chat.md).
 
 ## What it uses
@@ -42,6 +42,26 @@ per room however many Worker isolates there are, and reset if the object is evic
 bursts, not totals. The invite and DM limits are counted from the workspace's own records. Past one, the relay answers `429 rate_limited` with `Retry-After`. These sit
 inside the relay's per-credential request limit (`RL_AUTH`, 600 a minute) and the balance every
 publish draws on, which remain the outer bounds.
+
+## An address of its own
+
+The relay serves the web app at `/chat/`. The same app can also be a site of its own, static files
+only, on another origin. It uses the relay's public API and nothing else. A browser keeps what it
+stores apart for each address, so the two don't share a sign-in, drafts, or keys for encrypted rooms.
+
+1. Build it, naming the relay:
+   `VITE_RELAY_URL=https://relay.example.com pnpm --filter @subetha/chat build`. The site is
+   `apps/chat/dist`. With Cloudflare, put your domain and Worker name in `apps/chat/wrangler.jsonc`
+   and deploy it with `wrangler deploy --env production`.
+2. On another host, serve `index.html` for paths that have no file, and send the headers in
+   `dist/_headers`. They let the page run only its own scripts and talk only to the relay.
+3. Set `CHAT_ORIGIN` on the relay to the site's origin, or nobody can sign in there.
+4. If the relay has R2 S3 credentials (`R2_ACCESS_KEY_ID`), large files can go straight to the bucket:
+   allow the site's origin in the bucket's CORS rule, and the bucket's address in the page's policy
+   (`apps/chat/site-files.ts`).
+
+`node scripts/chat-site.mjs smoke https://chat.example.com --relay https://relay.example.com` checks
+that the two work together.
 
 ## The operator policy (kill switches)
 

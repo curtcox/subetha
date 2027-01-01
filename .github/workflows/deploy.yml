@@ -2,7 +2,8 @@ name: Deploy
 
 # Every push to main: tests, then staging, then production (subetha.us) once staging's smoke test
 # passes. A v* tag deploys production only. Run it by hand from the Actions tab to redeploy main.
-# The per-environment steps live in deploy-env.yml; see infra/README.md for setup.
+# The per-environment steps live in deploy-env.yml, and those of chat's own site in deploy-chat.yml; see
+# infra/README.md for setup.
 
 on:
   push:
@@ -109,4 +110,23 @@ jobs:
     with:
       target: production
       migrate: ${{ vars.MIGRATIONS_NEED_APPROVAL != 'true' }}
+    secrets: inherit
+
+  # SubEtha Chat's own site follows the relay, which it needs, and never holds it back. Every push still deploys
+  # the relay, which serves chat at its old address too until the switch (CHAT_ORIGIN_PLAN.md §5, phase 4).
+  # These also count as deployments of their environment: migrations-due.mjs relies on the relay going first.
+  chat-staging:
+    needs: staging
+    if: ${{ !failure() && !cancelled() && needs.staging.result == 'success' }}
+    uses: ./.github/workflows/deploy-chat.yml
+    with:
+      target: staging
+    secrets: inherit
+
+  chat-production:
+    needs: [production, chat-staging]
+    if: ${{ !failure() && !cancelled() && needs.production.result == 'success' && (needs.chat-staging.result == 'success' || startsWith(github.ref, 'refs/tags/v')) }}
+    uses: ./.github/workflows/deploy-chat.yml
+    with:
+      target: production
     secrets: inherit

@@ -301,5 +301,7 @@ test("on its own origin, chat serves its own files and signs in at the relay's c
   await page.goto("/chat/@nobody/general");
   await page.locator("#consoleSignin").click();
   await expect(page).toHaveURL(`${BASE}/console/`);
+  expect((await page.request.get(`${CHAT}/`)).url()).toBe(`${CHAT}/chat/`);
+  expect((await page.request.get(`${CHAT}/chat/@nobody/general`)).headers()["content-security-policy"]).toContain(`connect-src ${BASE} `);
   for (const file of ["/static/chat-icon.svg", "/sw.js"]) expect((await page.request.get(CHAT + file)).headers()["content-type"]).not.toContain("text/html");
 });

@@ -1,0 +1,69 @@
+name: Deploy chat
+
+# Reusable: deploys SubEtha Chat's own site (apps/chat, static files only) to one environment. Called by
+# deploy.yml after the relay it talks to is deployed there, and apart from it: a failure here never holds
+# the relay back. When what is live was built from the same files, it only tries that with the new relay
+# (scripts/chat-site.mjs).
+#
+# The environment's CLOUDFLARE_API_TOKEN must be allowed to deploy this Worker too (infra/README.md).
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: staging or production
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  SITE: ${{ inputs.target == 'production' && 'https://chat.subetha.us' || 'https://chat-staging.subetha.us' }}
+  RELAY: ${{ inputs.target == 'production' && 'https://subetha.us' || 'https://staging.subetha.us' }}
+
+jobs:
+  changed:
+    runs-on: ubuntu-latest
+    outputs:
+      due: ${{ steps.compare.outputs.due }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: compare
+        run: node scripts/chat-site.mjs due "$SITE"
+      - name: Smoke test of what is live
+        if: ${{ steps.compare.outputs.due == 'false' }}
+        run: node scripts/chat-site.mjs smoke "$SITE" --relay "$RELAY"
+
+  deploy:
+    needs: changed
+    if: ${{ needs.changed.outputs.due != 'false' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.target }}
+      url: ${{ inputs.target == 'production' && 'https://chat.subetha.us' || 'https://chat-staging.subetha.us' }}
+    env:
+      TARGET: ${{ inputs.target }}
+    # Only the step that calls Cloudflare gets the token: installing packages runs other people's code.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build SubEtha Chat for its relay
+        run: |
+          pnpm --filter @subetha/sdk build
+          VITE_RELAY_URL="$RELAY" pnpm --filter @subetha/chat build
+      - name: Deploy the site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm --filter @subetha/api exec wrangler deploy --config "$GITHUB_WORKSPACE/apps/chat/wrangler.jsonc" --env "$TARGET"
+      - name: Smoke test
+        run: node scripts/chat-site.mjs smoke "$SITE" --relay "$RELAY" --commit "$GITHUB_SHA"

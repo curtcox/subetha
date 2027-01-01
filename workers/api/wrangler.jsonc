@@ -44,7 +44,7 @@
       "name": "subetha-api-staging",
       "routes": [{ "pattern": "staging.subetha.us", "custom_domain": true }],
       "vars": {
-        "ENVIRONMENT": "staging", "BASE_URL": "https://staging.subetha.us", "NAME_RESALE": "on", "RELAY_DAILY_COST_CAP_MICROS": "25000000",
+        "ENVIRONMENT": "staging", "BASE_URL": "https://staging.subetha.us", "CHAT_ORIGIN": "https://chat-staging.subetha.us", "NAME_RESALE": "on", "RELAY_DAILY_COST_CAP_MICROS": "25000000",
         // tally's preview: its own book, and Stripe test money only. Never the production tally.
         "TALLY_ORIGIN": "https://tally-preview.devicebasedauth.org"
       },
@@ -66,7 +66,7 @@
       "name": "subetha-api-production",
       "routes": [{ "pattern": "subetha.us", "custom_domain": true }, { "pattern": "mcp.subetha.us", "custom_domain": true }],
       "vars": {
-        "ENVIRONMENT": "production", "BASE_URL": "https://subetha.us", "NAME_RESALE": "on",
+        "ENVIRONMENT": "production", "BASE_URL": "https://subetha.us", "CHAT_ORIGIN": "https://chat.subetha.us", "NAME_RESALE": "on",
         // devicebasedauth.org accounts (public ids) that may register subetha.us there (docs/self-hosting.md).
         "DBA_AUDIENCE_ACCOUNTS": "user_3MRjEZyVKhhlPmrK8NyIAgcc9ER",
         // $25 of metered spend in a UTC day opens circuit:relay for 48 hours (infra/cloudflare-alerts.md §2).

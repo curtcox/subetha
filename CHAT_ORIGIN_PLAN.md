@@ -127,10 +127,12 @@ leaves the organization, so nothing would end their session.
 - If direct uploads to R2 are on, the bucket's CORS rule must allow the chat origin.
 
 **Deploy (`deploy.yml`)**
-- A first job works out what changed. Relay and chat each go to staging, then production.
-- Chat runs after the relay when both changed, so the app never calls a route that isn't there yet.
-  A chat-only push skips the relay and its database migrations, and the reverse.
-- `sdk/js` or lockfile changes count as both.
+- Relay and chat each go to staging, then production. Chat runs after the relay, so the app never
+  calls a route that isn't there yet, and its failure never holds the relay back.
+- Chat is deployed when a file it is built from, `sdk/js` and the lockfile included, differs from the
+  commit live there. Otherwise the live app is tried with the new relay.
+- Until the switch every push deploys the relay, which still contains the app. After it, a chat-only
+  push can skip the relay and its database migrations.
 - Chat's smoke test loads the app and makes a cross-origin call to the relay.
 
 **Tests**

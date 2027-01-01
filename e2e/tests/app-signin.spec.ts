@@ -30,8 +30,7 @@ for (const [where, origin] of [["on the relay", BASE], ["on its own origin", CHA
         }
       };
       const inChat = async (path: string) => {
-        // Chat's own asset server writes "@" as "%40" in a deep link.
-        await expect.poll(() => decodeURIComponent(page.url())).toBe(origin + path);
+        await expect(page).toHaveURL(origin + path);
         await expect(signOutButton(page)).toBeVisible();
         return (await sessionOf(page))!;
       };

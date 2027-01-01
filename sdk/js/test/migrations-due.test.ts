@@ -30,7 +30,7 @@ describe("the Cloudflare token in workflows", () => {
   const workflows = readdirSync(folder).map((file) => ({ file, text: readFileSync(new URL(file, folder), "utf8") })).filter(({ text }) => text.includes("secrets.CLOUDFLARE_API_TOKEN"));
 
   it("reaches single steps, never a whole job, whose installs run other people's code", () => {
-    expect(workflows.map(({ file }) => file).sort()).toEqual(["deploy-env.yml", "deploy.yml", "restore-drill.yml"]);
+    expect(workflows.map(({ file }) => file).sort()).toEqual(["deploy-chat.yml", "deploy-env.yml", "deploy.yml", "restore-drill.yml"]);
     for (const { file, text } of workflows) expect(text, file).not.toMatch(/^ {6}CLOUDFLARE_API_TOKEN:/m);
   });
 });

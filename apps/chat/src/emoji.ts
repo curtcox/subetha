@@ -4,6 +4,7 @@
 // (spec/chat.md §4.3); unknown shortcodes stay as written.
 import { signal } from "@preact/signals";
 import { emojiForShortcode, searchSystemEmoji } from "@subetha/sdk/chat";
+import { TWEMOJI_BASE } from "./emoji-images.ts";
 
 /** A workspace's custom emoji: name → image URL. */
 export type CustomEmoji = ReadonlyMap<string, string>;
@@ -30,7 +31,6 @@ export const SKIN_TONE_LABELS: Record<SkinTone, string> = {
 };
 
 export type EmojiStyle = "native" | "twemoji";
-const TWEMOJI_BASE = "https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/svg";
 
 const TONE_KEY = "subetha.chat.skinTone";
 const STYLE_KEY = "subetha.chat.emojiStyle";

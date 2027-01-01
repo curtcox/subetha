@@ -72,7 +72,9 @@ export async function fund(request: APIRequestContext, account: string, usd: num
 
 /** A page in a browser of its own whose paths are the chat app's, on chat's own origin. */
 export async function chatPage(browser: Browser, options: BrowserContextOptions = {}): Promise<Page> {
-  return (await browser.newContext({ baseURL: CHAT, ...options })).newPage();
+  const page = await (await browser.newContext({ baseURL: CHAT, ...options })).newPage();
+  page.on("console", (m) => { if (m.text().includes("Content Security Policy")) throw new Error(`chat's page policy stopped it: ${m.text()}`); });
+  return page;
 }
 
 /** Where chat keeps its session (apps/chat/src/store/state.ts). */

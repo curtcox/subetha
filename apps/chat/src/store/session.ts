@@ -19,6 +19,9 @@ function keepSession(t: string | null) {
 }
 
 export async function start() {
+  // A static host may write the "@" of a link as "%40" (Cloudflare's does).
+  const tidy = location.pathname.replace(/^\/(chat|join)\/%40/, "/$1/@");
+  if (tidy !== location.pathname) history.replaceState(null, "", tidy + location.search + location.hash);
   addEventListener("popstate", () => void applyRoute(parseRoute(location.pathname, location.search)));
   addEventListener("online", () => { online.value = true; void flushOutbox(); });
   addEventListener("offline", () => { online.value = false; });

@@ -5,5 +5,5 @@
     "jsxImportSource": "preact",
     "types": ["vite/client", "node"]
   },
-  "include": ["src", "test", "vite.config.ts"]
+  "include": ["src", "test", "vite.config.ts", "site-files.ts"]
 }

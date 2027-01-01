@@ -3,9 +3,10 @@
 //     (deep links fall back to /chat/index.html in workers/api/src/app.ts);
 //   - with VITE_RELAY_URL=https://relay.example, into dist/, a whole site of its own that uses that
 //     relay from another origin (CHAT_ORIGIN_PLAN.md). Paths are the same in both.
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
+import { siteFiles } from "./site-files.ts";
 
 /** The relay's origin, or "" when the relay serves the app. Anything but a bare origin is refused. */
 function relayOrigin(value: string | undefined): string {
@@ -20,7 +21,7 @@ const relay = (process.env.VITE_RELAY_URL = relayOrigin(process.env.VITE_RELAY_U
 const site = fileURLToPath(new URL("../site/public/", import.meta.url));
 const dist = fileURLToPath(new URL("./dist/", import.meta.url));
 
-/** What the relay's site has at its root and the app needs at its own: icons, the push worker, a page for any path. */
+/** What the relay's site has at its root and the app needs at its own: icons, the push worker, a page for any path, its headers. */
 const standalone = (): Plugin => ({
   name: "subetha-chat-standalone",
   closeBundle() {
@@ -28,6 +29,7 @@ const standalone = (): Plugin => ({
     for (const icon of ["chat-icon.svg", "chat-icon-180.png", "chat-icon-192.png", "chat-icon-512.png"]) copyFileSync(`${site}static/${icon}`, `${dist}static/${icon}`);
     copyFileSync(`${site}sw.js`, `${dist}sw.js`);
     copyFileSync(`${dist}chat/index.html`, `${dist}index.html`);
+    for (const [name, text] of Object.entries(siteFiles(relay, process.env.GITHUB_SHA ?? null))) writeFileSync(dist + name, text);
   },
 });
 

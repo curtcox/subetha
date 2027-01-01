@@ -10,6 +10,8 @@ page documents the same settings for applying by hand.
 | `subetha.us` | Worker `subetha-api-production` (custom domain) | `wrangler deploy --env production` |
 | `mcp.subetha.us` | Worker `subetha-api-production` (custom domain; same Worker serves `/mcp`) | `wrangler deploy --env production` |
 | `staging.subetha.us` | Worker `subetha-api-staging` | `wrangler deploy --env staging` |
+| `chat.subetha.us` | Worker `subetha-chat-production` (custom domain; static files only) | `wrangler deploy --env production` in `apps/chat` |
+| `chat-staging.subetha.us` | Worker `subetha-chat-staging` (the same) | `wrangler deploy --env staging` in `apps/chat` |
 | `in.subetha.us` | Email Routing (MX records added by the dashboard) | Email Routing setup, below |
 | `dev.subetha.us` (optional) | `CNAME curtcox.github.io` for GitHub Pages | DNS + Pages settings |
 

@@ -7,9 +7,9 @@
 //
 // It needs nothing installed. Ask about production: only a deployment uses that environment, and it comes after
 // both databases were migrated. The nightly checks count as deployments of staging.
-import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { isMain } from "./lib/cli.mjs";
+import { changedSince } from "./lib/git.mjs";
 
 const MIGRATIONS = "workers/api/migrations";
 
@@ -40,15 +40,6 @@ export async function migrationsDue(deployed, changed) {
   }
 }
 
-/** @param {string[]} of */
-const git = (...of) => execFileSync("git", of, { encoding: "utf8" }).trim();
-
-/** The migrations that differ between a commit, fetched if need be, and the one checked out. @param {string} commit */
-function changedSince(commit) {
-  git("fetch", "-q", "--depth", "1", "origin", commit);
-  return git("diff", "--name-only", commit, "HEAD", "--", MIGRATIONS).split("\n").filter(Boolean);
-}
-
 if (isMain(import.meta.url)) {
   const { GITHUB_API_URL = "https://api.github.com", GITHUB_REPOSITORY = "", GITHUB_TOKEN = "", GITHUB_OUTPUT, GITHUB_STEP_SUMMARY } = process.env;
   /** @type {Ask} */
@@ -57,7 +48,7 @@ if (isMain(import.meta.url)) {
     if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
     return r.json();
   };
-  const found = await migrationsDue(() => lastDeployed(ask, process.argv[2] ?? "production"), changedSince);
+  const found = await migrationsDue(() => lastDeployed(ask, process.argv[2] ?? "production"), (since) => changedSince(since, [MIGRATIONS]));
   const says = found.length ? `The databases must be migrated first:\n\n${found.map((f) => `- ${f}`).join("\n")}` : "The databases are as the last deployment left them.";
   console.log(says);
   if (GITHUB_STEP_SUMMARY) appendFileSync(GITHUB_STEP_SUMMARY, `${says}\n`);

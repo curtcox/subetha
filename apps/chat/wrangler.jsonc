@@ -1,10 +1,15 @@
 // SubEtha Chat on an origin of its own: static files only, no code, bindings or secrets
 // (CHAT_ORIGIN_PLAN.md). Build first, naming the relay: VITE_RELAY_URL=https://… pnpm build.
-// Used by the browser tests (e2e/serve.mjs); not deployed yet (^chat-origin-deploy).
+// Deployed by .github/workflows/deploy-chat.yml. The top level is for the browser tests (e2e/serve.mjs).
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "subetha-chat",
   "compatibility_date": "2025-11-01",
   // Deep links (/chat/@acme/general, /join/@acme/inv_…) get the app's page.
-  "assets": { "directory": "dist", "not_found_handling": "single-page-application" }
+  "assets": { "directory": "dist", "not_found_handling": "single-page-application" },
+  "env": {
+    // Each address is also that relay's CHAT_ORIGIN (workers/api/wrangler.jsonc), where its console sends people back.
+    "staging": { "name": "subetha-chat-staging", "routes": [{ "pattern": "chat-staging.subetha.us", "custom_domain": true }] },
+    "production": { "name": "subetha-chat-production", "routes": [{ "pattern": "chat.subetha.us", "custom_domain": true }] }
+  }
 }

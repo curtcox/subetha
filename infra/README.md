@@ -113,6 +113,10 @@ missing credentials fail the run.
   check passes, the same steps with `--env production` (`subetha.us`). A failed staging deploy stops
   production. Deploys run one at a time. An environment missing `CLOUDFLARE_API_TOKEN`,
   `CLOUDFLARE_ACCOUNT_ID` or its `wrangler.jsonc` ids fails the run rather than skipping it.
+- **SubEtha Chat's own site** (`chat-staging.subetha.us`, `chat.subetha.us`) follows the relay in each
+  environment (`deploy-chat.yml`), when a file it is built from differs from the commit live there
+  (`/version.json`). Otherwise the live site is only tried with the new relay. If it fails, the relay
+  stays deployed.
 - **A `v*` tag** (e.g. `git tag v0.1.0 && git push origin v0.1.0`) deploys production only.
 - **By hand**: Actions → Deploy → Run workflow redeploys `main` to both.
 
@@ -130,8 +134,8 @@ goes ahead by itself. Without the variable, each deployment migrates its own dat
 
 | Environment | Used by | Deployable from | `CLOUDFLARE_API_TOKEN` there |
 |---|---|---|---|
-| `staging` | The deployment, and the nightly checks | `main` | Its Worker, Workers Routes on `subetha.us`, Queues |
-| `production` | The deployment | `main`, tags `v*` | The same for production's Worker |
+| `staging` | The deployment, and the nightly checks | `main` | Its two Workers (relay and chat), Workers Routes on `subetha.us`, Queues |
+| `production` | The deployment | `main`, tags `v*` | The same for production's Workers |
 | `database` | `migrate`, after a reviewer's approval | `main`, tags `v*` | D1 Edit |
 | `restore-drill` | The restore drill, after a reviewer's approval | `main` | D1 Edit, Workers R2 Storage Read |
 
