@@ -102,10 +102,17 @@ export async function requireSubscribableTopic(env: Env, accountId: string, topi
   } else if (meta.owner !== accountId) throw new ApiError("forbidden", "only the topic owner can add endpoint subscriptions (the owner pays for delivery)");
 }
 
+/**
+ * What a phone number's owner agrees to by entering its code, shown wherever one can be entered
+ * (A2P 10DLC). The same words as docs/legal/aup.md, which a test compares.
+ */
+export const PHONE_CONSENT = "By entering this code, you agree to receive automated notification texts and calls from SubEtha for the topics you've subscribed to. Message frequency varies. Msg & data rates may apply. Reply STOP to opt out, HELP for help. See subetha.us/terms and subetha.us/privacy.";
+
 export function publicEndpoint(e: EndpointRecord) {
   const cfg = JSON.parse(e.config || "{}") as { name?: string; inbound_topic?: string; credential_id?: string; format?: string; secret?: unknown; mode?: string; target?: unknown; homeserver?: string; qos?: number; retain?: boolean };
   return {
     id: e.id, kind: e.kind, address: cfg.format === "cronly" ? "https://cronly.org/hook/…" : isChatFormat(cfg.format) ? maskChatUrl(e.address) : maskAddress(e.kind, e.address), verified: !!e.verified_at, created_at: e.created_at,
+    ...(!e.verified_at && (e.kind === "sms" || e.kind === "voice") ? { consent: PHONE_CONSENT } : {}),
     ...(isChatFormat(cfg.format) || cfg.format === "cronly" ? { format: cfg.format } : {}),
     ...(cfg.format === "as_me" || cfg.format === "app" ? { format: cfg.format, mode: cfg.mode, target: cfg.target } : {}),
     ...(cfg.format === "mcp_events" ? { format: cfg.format } : {}),

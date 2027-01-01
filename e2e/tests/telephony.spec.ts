@@ -1,7 +1,7 @@
 // SMS/voice countries outside the US: the billing panel's opt-in card (PLAN §8, rule 5); texting in
 // to a topic from a verified number (PLAN §6).
 import { expect, test } from "@playwright/test";
-import { asTwilio, auth, BASE, bootstrap, signIn, verifiedPhone } from "./helpers.ts";
+import { asTwilio, auth, BASE, bootstrap, sentCode, signIn, uniqueNumber, verifiedPhone } from "./helpers.ts";
 
 test("the billing panel enables SMS and voice countries outside the US", async ({ page, request }) => {
   const a = await bootstrap(request, 1);
@@ -29,6 +29,23 @@ test("the billing panel enables SMS and voice countries outside the US", async (
   await card.getByRole("checkbox", { name: "Canada" }).uncheck();
   await page.locator("#telSave").click();
   await expect.poll(async () => ((await (await request.get("/v1/account", { headers: auth(a.token) })).json()) as { telephony_countries: string[] }).telephony_countries).toEqual(["GB"]);
+});
+
+test("the endpoints panel shows what entering a phone's code agrees to, until it is entered", async ({ page, request }) => {
+  const a = await bootstrap(request, 1), number = uniqueNumber();
+  await signIn(page, a.token);
+  await page.locator('#tabs button[data-tab="endpoints"]').click();
+  await page.locator("#epKind").selectOption("sms");
+  await page.locator("#epAddr").fill(number);
+  await page.locator("#epAdd").click();
+
+  const row = page.locator("#epRows tr").filter({ has: page.getByLabel("Verification code") });
+  await expect(row).toContainText("By entering this code, you agree to receive automated notification texts and calls from SubEtha");
+  await expect(row).toContainText("Reply STOP to opt out, HELP for help.");
+  await row.getByLabel("Verification code").fill(await sentCode(request, number, "sms"));
+  await row.getByRole("button", { name: "Verify" }).click();
+  await expect(page.locator("#epRows")).toContainText("verified");
+  await expect(page.locator("#epRows [data-consent]")).toHaveCount(0);
 });
 
 test("the endpoints panel routes texts from a verified number to a topic", async ({ page, request }) => {

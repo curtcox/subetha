@@ -41,7 +41,7 @@ export const OUTPUT_SCHEMAS: Record<string, Schema> = {
   list_endpoints: obj("Alert endpoints visible to the caller (addresses masked)", {
     endpoints: arr("Endpoints", obj("An endpoint", { id: S("Endpoint id"), kind: S("Transport kind"), address: S("Masked address"), verified: B("Whether verified") })),
   }, ["endpoints"]),
-  create_endpoint: obj("Created or reused endpoint", { id: S("Endpoint id"), kind: S("Transport kind"), verified: B("Whether verified"), subscriptions: D("Subscriptions added") }, ["id", "kind"]),
+  create_endpoint: obj("Created or reused endpoint", { id: S("Endpoint id"), kind: S("Transport kind"), verified: B("Whether verified"), consent: S("SMS and voice, until verified: what the number's owner agrees to by entering the code"), subscriptions: D("Subscriptions added") }, ["id", "kind"]),
   verify_endpoint: obj("Verified endpoint", { id: S("Endpoint id"), verified: B("Verification status") }, ["id", "verified"]),
   update_endpoint: relayAnswer("The updated endpoint"),
   delete_endpoint: obj("Deletion result", { deleted: B("True when deleted") }, ["deleted"]),

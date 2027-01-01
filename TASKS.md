@@ -434,8 +434,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
     The burst runs with Date frozen (vi.useFakeTimers toFake Date; the DO shares the test isolate), so the bucket can't refill; with a 2.5 s pause added mid-burst it failed as on CI (200, not 429) without the freeze and passed with it
   - [x] Read the finished legal pages and approve publishing them ^legal-approve needs:legal who:curt after:launch-legal done:2026-12-31
     Owner 2026-12-31 (asked in session): "Approved, publish", after a reading copy of all eight pages.
-  - [/] Show the SMS consent text when someone verifies a phone number ^sms-consent-shown who:claude needs:js,tests
+  - [x] Show the SMS consent text when someone verifies a phone number ^sms-consent-shown who:claude needs:js,tests done:2027-01-01
     The acceptable use policy has the consent wording for US numbers, but no page or tool shows it when a number is verified. Hosted SMS is off today.
+    An SMS or voice endpoint carries consent (the acceptable use policy's words) until its code is entered: POST and GET /v1/endpoints, MCP create_endpoint, the CLI, and the console under the code box. transports.test.ts compares it with docs/legal/aup.md; e2e telephony.spec.ts. Hosted SMS stays off
   - [x] Say what to do when a saved console token has expired ^console-expired-token who:claude needs:js,tests done:2026-12-31
     With an expired saved token and no Google or GitHub session, the console says "Your session was not accepted. Sign out and sign in again", but its Sign out button is hidden, so there is nothing to press. Point to "More ways to sign in" instead (apps/site/public/console/console.js). Seen by the owner 2026-12-31.
     Done 2026-12-31: it says the saved sign-in has ended and opens "More ways to sign in"; e2e/tests/clerk-signin.spec.ts covers it.

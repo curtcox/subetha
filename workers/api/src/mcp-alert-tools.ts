@@ -97,7 +97,7 @@ export const ALERT_TOOLS: readonly AlertToolDef[] = [
     annotations: WRITE_IDEMPOTENT,
     scope: "routing:write",
     thirdParty: [],
-    description: "Verify a pending email, SMS, voice, or WhatsApp endpoint with the 6-digit code sent to its owner.",
+    description: "Verify a pending email, SMS, voice, or WhatsApp endpoint with the 6-digit code sent to its owner. For SMS and voice, first show the number's owner the endpoint's consent text: entering the code agrees to it.",
     inputSchema: {
       type: "object",
       required: ["id", "code"],

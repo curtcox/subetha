@@ -79,17 +79,23 @@ export async function asTwilio(request: APIRequestContext, url: string, params: 
   return request.post(url, { form: params, headers: { "X-Twilio-Signature": twilioSignature(url, params) } });
 }
 
+/** The verification code the relay sent that number through the mock. */
+export async function sentCode(request: APIRequestContext, number: string, kind: "sms" | "voice"): Promise<string> {
+  const [sent] = await callsTo(request, number);
+  expect(sent?.kind).toBe(kind);
+  const text = kind === "sms" ? sent!.body! : /code is ([^.]*)\./.exec(sent!.twiml!)![1]!;
+  const code = text.replace(/\D/g, "").slice(0, 6);
+  expect(code).toMatch(/^\d{6}$/);
+  return code;
+}
+
 /** Adds an SMS or voice endpoint and verifies it with the code the relay sent through the mock. */
 export async function verifiedPhone(request: APIRequestContext, token: string, kind: "sms" | "voice"): Promise<{ id: string; number: string }> {
   const number = uniqueNumber();
   const r = await request.post("/v1/endpoints", { headers: auth(token), data: { kind, address: number } });
   expect(r.status()).toBe(201);
   const ep = (await r.json()) as { id: string };
-  const [sent] = await callsTo(request, number);
-  expect(sent?.kind).toBe(kind);
-  const text = kind === "sms" ? sent!.body! : /code is ([^.]*)\./.exec(sent!.twiml!)![1]!;
-  const code = text.replace(/\D/g, "").slice(0, 6);
-  expect(code).toMatch(/^\d{6}$/);
+  const code = await sentCode(request, number, kind);
   const v = await request.post(`/v1/endpoints/${ep.id}/verify`, { headers: auth(token), data: { code } });
   expect(v.ok()).toBe(true);
   return { id: ep.id, number };

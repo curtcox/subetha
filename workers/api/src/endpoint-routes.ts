@@ -212,7 +212,7 @@ export function registerEndpointRoutes(app: App, principal: PrincipalFn) {
     await endpointQueries.verifyAndClearCode(c.env.DB).bind(Date.now(), e.id).run();
     for (const t of await topicsForEndpoint(c.env, e.id)) await syncTopicSubscriptions(c.env, t);
     await audit(c.env, accountId, actorOf(p), "endpoint.verify", { id: e.id, kind: e.kind });
-    return c.json({ ...publicEndpoint(e), verified: true }, 200, costHeaders);
+    return c.json(publicEndpoint({ ...e, verified_at: Date.now() }), 200, costHeaders);
   });
 
   // Rename an endpoint, or (SMS) choose the topic that texts from its number publish to.

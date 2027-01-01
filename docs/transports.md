@@ -30,7 +30,9 @@ The general recipe for relay-pushed transports:
 
 1. `POST /v1/endpoints` with a `kind` and `address`. Email, SMS, voice, and WhatsApp endpoints
    receive a 6-digit code (charged like one delivery), which you confirm with
-   `POST /v1/endpoints/{id}/verify` within 30 minutes (5 attempts).
+   `POST /v1/endpoints/{id}/verify` within 30 minutes (5 attempts). Until then an SMS or voice
+   endpoint carries `consent`: what the number's owner agrees to by entering the code. Show it where
+   the code is entered, as the console does.
 2. `POST /v1/subscriptions` to deliver a topic to that endpoint, optionally with a `filter`
    (`priority`, `tags` that must all be present, `tags_any` of which one must be), `min_priority`,
    and `after_s` (an escalation delay).

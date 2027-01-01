@@ -8405,6 +8405,7 @@ components:
         address: { type: string, description: Masked. }
         verified: { type: boolean }
         created_at: { type: integer }
+        consent: { type: string, description: "SMS and voice endpoints, until verified: what the number's owner agrees to by entering the code. Show it where the code is entered." }
         name: { type: string }
         inbound_topic: { type: string, description: "SMS, WhatsApp, and Telegram endpoints: the topic that inbound messages publish to." }
         credential_id: { type: string, description: "APNs/FCM endpoints: pinned BYO push credential id." }

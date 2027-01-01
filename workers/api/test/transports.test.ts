@@ -1,3 +1,5 @@
+import aup from "../../../docs/legal/aup.md?raw";
+import { PHONE_CONSENT } from "../src/endpoint-model.ts";
 import { createExecutionContext, createMessageBatch, env, getQueueResult, SELF, waitOnExecutionContext } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index.ts";
@@ -137,6 +139,17 @@ describe("verified paid endpoints", () => {
     expect(r.status).toBe(201);
     expect(calls[0]!.url).toBe("https://api.twilio.com/2010-04-01/Accounts/ACtest/Messages.json");
     expect(String(calls[0]!.init.body)).toContain("To=%2B14155550123");
+
+    // Whoever enters the code sees what it agrees to, in the acceptable use policy's words, until it is entered.
+    const ep = await json<{ id: string; consent?: string }>(r);
+    expect(ep.consent).toBe(PHONE_CONSENT);
+    expect(aup.replace(/\n> /g, " ")).toContain(PHONE_CONSENT);
+    const listed = async () => (await json<{ endpoints: { consent?: string }[] }>(await SELF.fetch(`${BASE}/v1/endpoints`, { headers: auth(a.token) }))).endpoints.map((e) => e.consent);
+    expect(await listed()).toEqual([PHONE_CONSENT]);
+    const code = /code\+is\+(\d{6})/.exec(String(calls[0]!.init.body))![1];
+    const ok = await SELF.fetch(`${BASE}/v1/endpoints/${ep.id}/verify`, { method: "POST", headers: auth(a.token), body: JSON.stringify({ code }) });
+    expect(await json(ok)).toMatchObject({ verified: true });
+    expect(await listed()).toEqual([undefined]);
   });
 
   it("refuses to send codes the account can't pay for", async () => {
