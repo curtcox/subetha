@@ -243,7 +243,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Added MCP_STEP_UP_ENABLED feature gate (off by default), required_scope on requireDbaGrant 403s, and RFC 6750 WWW-Authenticate insufficient_scope 403 step-up on /mcp tools/call for DBA connector scopes (excluding non-connector scopes and API tokens). Verified: mcp-protocol.test.ts (13/13), connector.test.ts (7/7), mcp-catalog.test.ts (3/3), tsc.
     - [ ] Verify 403 insufficient_scope on tools/call does not drop live MCP clients and enable MCP_STEP_UP_ENABLED ^mcp-step-up-enable who:claude after:mcp-step-up-code
       Owner 2026-12-31 (asked in session): agents may run this as a guided session with the owner present, using the owner's signed-in Chrome. Limits: the owner starts the session, signs in and approves; agents never type passwords or add money; it shares the $25 total agreed for live checks. Prepare everything first. Turn MCP_STEP_UP_ENABLED on if no client drops; otherwise leave it off and say which one did.
-  - [ ] Smaller gaps: `traceparent` from `_meta`, the conformance suite, output schemas in DBA's catalog, `chat_join` elicitation, capping a confirmed publish, progress notifications (item 4) ^mcp-gaps
+  - [x] Smaller gaps: `traceparent` from `_meta`, the conformance suite, output schemas in DBA's catalog, `chat_join` elicitation, capping a confirmed publish, progress notifications (item 4) ^mcp-gaps done:2027-01-01
     - [x] In-repo MCP gaps: traceparent from _meta, chat_join elicitation, confirmed publish price cap, notifications/progress ^mcp-gaps-inrepo who:claude done:2026-12-13
       Added _meta traceparent/tracestate propagation to message traces, confirmed publish price capping via sealed maxCostMicros, chat_join workspace opt-in form elicitation, and SSE notifications/progress streaming; verified with sdk/js (7/7) and workers/api MCP tests (25/25).
     - [x] Official MCP 2026-07-28 conformance suite in CI (once published) ^mcp-conformance #external done:2026-12-19
@@ -254,7 +254,9 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       - [x] Pass the 6 remaining required 2026-07-28 server scenarios: input-required-result-basic-sampling, -basic-list-roots, -multiple-input-requests, -multi-round, -non-tool-request, -capability-check (mostly fixture tools missing from scripts/mcp-conformance.mjs, e.g. test_input_required_result_capabilities) ^mcp-conformance-input-required who:claude needs:ts,tests done:2026-12-18
         Fixture tools for sampling, roots/list, multiple inputs, three rounds with a sealed requestState that changes each round, and capability-gated asks, plus an input_required prompt, in scripts/mcp-conformance.mjs; no SDK change. 39/39 scenarios with conformance 0.2.0 (all 37 required server ones); sdk/js test/mcp-conformance.test.ts 4/4, test/mcp* 16/16.
       Stable 0.2.0 runs in CI (mcp-conformance job), 39/39 scenarios. --force: #external, and the owner said in session on 2026-12-19 to tick it.
-    - [ ] Output schemas in DBA's copy of the tool catalog ^mcp-dba-schemas who:dba #external
+    - [x] Output schemas in DBA's copy of the tool catalog (its ^gateway-output-schemas) ^mcp-dba-schemas who:dba #external done:2027-01-01
+      Finished in device-based-auth as ^gateway-output-schemas on 2027-01-01 (tasklines audit --fix)
+    All four parts are done
 - [/] SubEtha Chat ^chat
   Done: workspaces, threads, media, attention, policies, commands, feeds, search, encrypted rooms ([docs/chat.md](docs/chat.md)). Details: [CHAT_PLAN.md §9](CHAT_PLAN.md#9-status-and-remaining-work).
   - [ ] Launch checklist in docs/chat-operations.md, a chat section in the legal drafts, and no holder of the reserved handle `search` (S5) ^chat-launch who:claude
@@ -485,7 +487,7 @@ its deviation from AGENTS.md in the same commit.
     Added GET /v1/operator/metering (X-Operator-Token) aggregating ledger_journal net revenue/events per SKU, pricing/src/reconcile.ts + reconcile-cli.ts for Cloudflare/Twilio CSV & JSON invoices with suggested costs.yaml updates, and docs/pricing.md runbook; verified with pricing tests (23/23) and operator-metering tests (2/2).
   - [ ] Run monthly reconciliation against live Cloudflare and Twilio invoices and feed gaps into costs.yaml ^invoice-reconcile-live who:claude after:invoice-reconcile-tool start:2027-01-25
     Owner 2026-12-31 (asked in session): agents do the monthly bookkeeping from one bill the owner downloads (tally ^monthly-bills, from 2027-01-25). Ask the owner before any price changes. Never commit the bill itself.
-- [ ] Cross-service 256t export composition manifest once the PRINCIPLES.md §14 schema is finalized ^export-bundle who:claude needs:ts,docs,tests after:export-bundle-schema
+- [/] Cross-service 256t export composition manifest once the PRINCIPLES.md §14 schema is finalized ^export-bundle who:claude needs:ts,docs,tests after:export-bundle-schema
   Curt chose “Draft the shared format now, then adopt it in SubEtha once approved.” Keep the standalone export available and adopt the shared schema after its format and access rules are approved.
 - [x] Set the DBA_DOMAIN_PROOF_KEY deploy secret (random base64url, 32-128 chars, one per environment) ^domain-proof-secret who:curt needs:secrets,ops after:dba-domain-proof done:2026-12-31
   Owner 2026-12-31 (asked in session): tick it. DBA_DOMAIN_PROOF_KEY has been in the production GitHub secrets since 2026-12-18.
