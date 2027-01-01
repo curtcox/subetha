@@ -2,7 +2,7 @@
 import { endpointQueries } from "./endpoint-queries.ts";
 import { isTopic, ulid, type Transport } from "@subetha/sdk/protocol";
 import { audit } from "./accounts.ts";
-import { actorOf, requireAdmin } from "./auth.ts";
+import { actorOf, notifyToken, requireAdmin, requireNotify, scopeAllows } from "./auth.ts";
 import { ApiError } from "./errors.ts";
 import type { SubscriptionFilter } from "./types.ts";
 import { createDeviceSubscription, dbaDevicePrincipal, deleteOwnSubscription } from "./notify.ts";
@@ -39,9 +39,9 @@ export function registerSubscriptionRoutes(app: App, principal: PrincipalFn) {
     if (device && !device.dba.holdsAny(["routing:read"])) {
       throw new ApiError("forbidden", "this devicebasedauth.org credential has no grant for subetha:routing:read", { required_scope: "subetha:routing:read" });
     }
-    const accountId = device ? device.accountId : requireAdmin(p);
+    const token = notifyToken(p), accountId = device?.accountId ?? token?.accountId ?? requireAdmin(p);
     const { results } = await endpointQueries.listSubscriptions(c.env.DB).bind(accountId).all();
-    const visible = device ? results.filter((r) => device.dba.allows("routing:read", r.topic as string)) : results;
+    const visible = device ? results.filter((r) => device.dba.allows("routing:read", r.topic as string)) : token ? results.filter((r) => scopeAllows(token.scopes, "notify", r.topic as string)) : results;
     return c.json({ subscriptions: visible.map((r) => ({ ...r, filter: JSON.parse(r.filter as string), paused: !!r.paused })) });
   });
 
@@ -58,8 +58,9 @@ export function registerSubscriptionRoutes(app: App, principal: PrincipalFn) {
         if (ownEp) return await createDeviceSubscription(c, device, body as Record<string, unknown>);
       }
     }
-    const accountId = device ? device.accountId : requireAdmin(p);
+    const token = notifyToken(p), accountId = device?.accountId ?? token?.accountId ?? requireAdmin(p);
     if (!body.topic || !isTopic(body.topic)) throw new ApiError("invalid_topic");
+    if (token) requireNotify(token, body.topic);
     await requireSubscribableTopic(c.env, accountId, body.topic);
     const ep = await endpointQueries.ownedDestination(c.env.DB).bind(body.endpoint_id ?? "", accountId).first<{ id: string; kind: string; address: string; owner_device: string | null }>();
     if (!ep || (device && !(await endpointVisibleToDevice(c.env, device, ep.id, ep.owner_device)))) throw new ApiError("not_found", "no such endpoint");
@@ -144,9 +145,10 @@ export function registerSubscriptionRoutes(app: App, principal: PrincipalFn) {
       await audit(c.env, device.accountId, actorOf(p), "subscription.delete", { id: subId, topic: row.topic });
       return c.json({ deleted: true }, 200, decisionCost ? { "x-cost-micros": String(decisionCost) } : undefined);
     }
-    const accountId = requireAdmin(p);
+    const token = notifyToken(p), accountId = token?.accountId ?? requireAdmin(p);
     const row = await endpointQueries.ownedSubscriptionTopic(c.env.DB).bind(subId, accountId).first<{ topic: string }>();
     if (!row) throw new ApiError("not_found");
+    if (token) requireNotify(token, row.topic);
     await endpointQueries.deleteSubscriptionById(c.env.DB).bind(subId).run();
     await syncTopicSubscriptions(c.env, row.topic);
     await audit(c.env, accountId, actorOf(p), "subscription.delete", { id: subId, topic: row.topic });

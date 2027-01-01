@@ -7,6 +7,8 @@ import type { Env } from "./types.ts";
 export interface VerifiedSession {
   /** Provider-scoped user id (e.g. JWT `sub`). */
   subject: string;
+  /** The browser session's id at the provider, which its "session_ended" event names. */
+  session?: string;
   /** Organization id when acting for a shared organization account. */
   orgId?: string;
   /** Organization role claim, if any. */
@@ -25,6 +27,8 @@ export interface VerifiedSession {
 
 export type SignInWebhookEvent =
   | { kind: "email_updated"; eventId: string; subject: string; email: string }
+  /** The person signed out of that browser session, or it was revoked or ran out. */
+  | { kind: "session_ended"; eventId: string; session: string }
   | { kind: "deleted"; eventId: string; subject: string; rawType: string }
   | { kind: "ignored"; eventId: string };
 

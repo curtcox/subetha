@@ -32,6 +32,7 @@ import { onlineDecisionsEnabled } from "./dba-online.ts";
 import { isGuardedVoiceEnabled } from "./guarded-voice-creds.ts";
 import { registerAskRoute } from "./topic-ask.ts";
 import { registerDbaSigninRoutes } from "./dba-signin.ts";
+import { publicApps, registerAppSessionRoutes } from "./app-sessions.ts";
 import { registerAccountConfirmRoutes } from "./account-confirm.ts";
 import { registerAccountMoveRoutes } from "./account-moves.ts";
 import { registerClerkLinkRoutes } from "./clerk-link.ts";
@@ -226,7 +227,7 @@ app.get("/v1/config", (c) => {
     environment: c.env.ENVIRONMENT, clerk_publishable_key: c.env.CLERK_PUBLISHABLE_KEY ?? null, clerk_signup_mode: c.env.CLERK_SIGNUP_MODE ?? null, vapid_public_key: c.env.VAPID_PUBLIC_KEY ?? null,
     telephony: { sms: twilio && !!c.env.TWILIO_FROM, voice: twilio && !!c.env.TWILIO_FROM, whatsapp: twilio && !!c.env.TWILIO_WHATSAPP_FROM, guarded_voice: isGuardedVoiceEnabled(c.env) },
     devicebasedauth: { online_decisions: onlineDecisionsEnabled(c.env) },
-    version: c.env.CF_VERSION_METADATA?.id.slice(0, 8) || null, reports: ownReports(c.env.PROBLEM_REPORTS),
+    version: c.env.CF_VERSION_METADATA?.id.slice(0, 8) || null, reports: ownReports(c.env.PROBLEM_REPORTS), apps: publicApps(c.env),
   });
 });
 
@@ -257,6 +258,7 @@ registerAskRoute(app, principal);
 registerSiteEventRoutes(app as never);
 registerLeakedKeyRoutes(app as never);
 registerDbaSigninRoutes(app, principal);
+registerAppSessionRoutes(app, principal);
 registerClerkLinkRoutes(app, principal);
 registerAccountConfirmRoutes(app, principal);
 registerAccountMoveRoutes(app, principal);

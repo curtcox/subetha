@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  base64urlEncode, canonicalEnvelope, canonicalize, decryptEnvelope, validateEnvelope, ed25519ToX25519Public, wrapAad, wrapTopicKey, x25519SecretFromSeed, deviceKeyFromSeed, encryptEnvelope, headersToSign, hexDecode, hexEncode, isTopicPattern, requestSigningInputV2, resolveMeResource, topicPatternMatches, signEnvelope, signRequestV2, utf8, type Envelope, type Json,
+  base64urlEncode, canonicalEnvelope, canonicalize, decryptEnvelope, validateEnvelope, ed25519ToX25519Public, wrapAad, wrapTopicKey, x25519SecretFromSeed, deviceKeyFromSeed, encryptEnvelope, headersToSign, hexDecode, hexEncode, isNotifyPattern, isTopicPattern, notifyPatternMatches, requestSigningInputV2, resolveMeResource, topicPatternMatches, signEnvelope, signRequestV2, utf8, type Envelope, type Json,
 } from "@subetha/sdk/protocol";
 import {
   audioFrameSamples, audioTones, base45Encode, chunk, encodeBeacon, FountainEncoder, frameBlocks, LAN_CHUNK_MTU, modulate, robustSolitonCdf, SplitMix64,
@@ -46,13 +46,19 @@ write("topics.json", {
   const topics = ["@alice/doorbell", "@alice/doorbellx", "@alice/pages_notes", "@alice/pages_", "@alice/pages-pro_x", "@alice/pagesx", "@alice/Pages_x", "@bob/pages_notes", "t_mfrggzdfmztwq2lknnwg23tpoa"];
   const matches = patterns.flatMap((pattern) => topics.map((topic) => ({ pattern, topic, match: topicPatternMatches(pattern, topic) })));
   const handles: (string | null)[] = ["alice", null];
-  const expectAll = (list: string[], valid: boolean) => list.map((p) => { if (isTopicPattern(p) !== valid) throw new Error(`${p} should be ${valid ? "valid" : "invalid"}`); return p; });
+  const expectAll = (list: string[], valid: boolean, accepts: (p: string) => boolean = isTopicPattern) => list.map((p) => { if (accepts(p) !== valid) throw new Error(`${p} should be ${valid ? "valid" : "invalid"}`); return p; });
   const resources = ["@me/pages_*", "@me/*", "@me/doorbell", "@meg/x", "@m*", "*", "@alice/pages_*"];
   write("scopes.json", {
-    description: "Topic patterns in token scopes and devicebasedauth.org grant resources (spec §1.4). `valid`/`invalid`: patterns subetha accepts in publish:/subscribe: token scopes. `matches`: whether a pattern matches a topic. `me`: a grant resource with @me/ resolved for the linked account's handle (null resolves to nothing).",
+    description: "Topic patterns in token scopes and devicebasedauth.org grant resources (spec §1.4). `valid`/`invalid`: patterns subetha accepts in publish:/subscribe: token scopes. `matches`: whether a pattern matches a topic. `notify`: the same for notify: scopes, which also take a shape of names. `me`: a grant resource with @me/ resolved for the linked account's handle (null resolves to nothing).",
     valid: expectAll(["*", "@alice/doorbell", "t_mfrggzdfmztwq2lknnwg23tpoa", "@alice/*", "@alice/pages_*", "@alice/pages-pro_*", "@a1-b2/X-y_*", "@alice/" + "n".repeat(63) + "_*"], true),
     invalid: expectAll(["", "**", "@alice/pages*", "@alice/pa_ges_*", "@alice/_*", "@alice/pages_**", "@Alice/pages_*", "@alice-/pages_*", "@alice/" + "n".repeat(64) + "_*", "pages_*", "@alice", "@alice/", "@alice/pages_*/x", "@me/*x"], false),
     matches,
+    notify: {
+      valid: expectAll(["@*/m-*_inbox", "@*/-*_x", "@alice/pages_*", "*"], true, isNotifyPattern),
+      invalid: expectAll(["@*/*", "@*/inbox", "@*/m-*", "@*/*_inbox", "@*/m_*_inbox", "@*/m-*_", "@*/m-*_in_box", "@*/m-**_inbox", "@al*/m-*_inbox", "*/m-*_inbox"], false, isNotifyPattern),
+      matches: ["@alice/m-bob_inbox", "@bob/m-al-ice_inbox", "@alice/m-_inbox", "@alice/m-a_b_inbox", "@alice/xm-bob_inbox", "@alice/m-bob_inbox2", "@alice/c_general", "m-bob_inbox"]
+        .map((topic) => ({ pattern: "@*/m-*_inbox", topic, match: notifyPatternMatches("@*/m-*_inbox", topic) })),
+    },
     me: handles.flatMap((handle) => resources.map((resource) => ({ resource, handle, resolved: resolveMeResource(resource, handle) }))),
   });
 }

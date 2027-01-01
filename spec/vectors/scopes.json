@@ -1,5 +1,5 @@
 {
-  "description": "Topic patterns in token scopes and devicebasedauth.org grant resources (spec §1.4). `valid`/`invalid`: patterns subetha accepts in publish:/subscribe: token scopes. `matches`: whether a pattern matches a topic. `me`: a grant resource with @me/ resolved for the linked account's handle (null resolves to nothing).",
+  "description": "Topic patterns in token scopes and devicebasedauth.org grant resources (spec §1.4). `valid`/`invalid`: patterns subetha accepts in publish:/subscribe: token scopes. `matches`: whether a pattern matches a topic. `notify`: the same for notify: scopes, which also take a shape of names. `me`: a grant resource with @me/ resolved for the linked account's handle (null resolves to nothing).",
   "valid": [
     "*",
     "@alice/doorbell",
@@ -298,6 +298,68 @@
       "match": false
     }
   ],
+  "notify": {
+    "valid": [
+      "@*/m-*_inbox",
+      "@*/-*_x",
+      "@alice/pages_*",
+      "*"
+    ],
+    "invalid": [
+      "@*/*",
+      "@*/inbox",
+      "@*/m-*",
+      "@*/*_inbox",
+      "@*/m_*_inbox",
+      "@*/m-*_",
+      "@*/m-*_in_box",
+      "@*/m-**_inbox",
+      "@al*/m-*_inbox",
+      "*/m-*_inbox"
+    ],
+    "matches": [
+      {
+        "pattern": "@*/m-*_inbox",
+        "topic": "@alice/m-bob_inbox",
+        "match": true
+      },
+      {
+        "pattern": "@*/m-*_inbox",
+        "topic": "@bob/m-al-ice_inbox",
+        "match": true
+      },
+      {
+        "pattern": "@*/m-*_inbox",
+        "topic": "@alice/m-_inbox",
+        "match": false
+      },
+      {
+        "pattern": "@*/m-*_inbox",
+        "topic": "@alice/m-a_b_inbox",
+        "match": false
+      },
+      {
+        "pattern": "@*/m-*_inbox",
+        "topic": "@alice/xm-bob_inbox",
+        "match": false
+      },
+      {
+        "pattern": "@*/m-*_inbox",
+        "topic": "@alice/m-bob_inbox2",
+        "match": false
+      },
+      {
+        "pattern": "@*/m-*_inbox",
+        "topic": "@alice/c_general",
+        "match": false
+      },
+      {
+        "pattern": "@*/m-*_inbox",
+        "topic": "m-bob_inbox",
+        "match": false
+      }
+    ]
+  },
   "me": [
     {
       "resource": "@me/pages_*",

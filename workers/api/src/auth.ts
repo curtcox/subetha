@@ -1,7 +1,7 @@
 // Request authentication: device signatures, devicebasedauth.org credentials (dba.ts) and MCP
 // connector tokens (connector.ts), API tokens, Clerk session JWTs, anonymous (PLAN §9).
 import { signinQueries } from "./account-signins.ts";
-import { isTopic, isTopicPattern, TOPIC_WILDCARD_RE, topicPatternMatches, TRANSPORTS, type Transport } from "@subetha/sdk/protocol";
+import { isNotifyPattern, isTopic, isTopicPattern, notifyPatternMatches, TOPIC_WILDCARD_RE, topicPatternMatches, TRANSPORTS, type Transport } from "@subetha/sdk/protocol";
 import "./clerk.ts";
 import { getSignInProvider } from "./signin-provider.ts";
 import { fromSession, introspect, introspectionConfigured, oauthPrincipal } from "./oauth.ts";
@@ -30,10 +30,12 @@ export interface TokenRow {
   ips?: string | null;
   expires_at: number | null;
   revoked_at: number | null;
+  /** The app it is a session of (app-sessions.ts), and the token it came from. */
+  app?: string | null;
+  parent_token?: string | null;
 }
 
-export async function newTokenSecret(): Promise<{ id: string; token: string; hash: string }> {
-  const id = randomBase32(10);
+export async function newTokenSecret(id = randomBase32(10)): Promise<{ id: string; token: string; hash: string }> {
   const secret = randomBase32(20);
   return { id, token: `se_${id}_${secret}`, hash: await sha256Hex(secret) };
 }
@@ -133,6 +135,7 @@ export async function authenticate(req: Request, env: Env): Promise<Principal> {
       kind: "user",
       accountId: row?.id ?? null,
       clerkId,
+      ...(session.session ? { session: session.session } : {}),
       ...(session.orgId ? { orgId: session.orgId, orgRole: session.orgRole, orgAdmin: provider.isOrgAdminRole(session.orgRole) } : {}),
     };
   }
@@ -145,18 +148,17 @@ export async function authenticate(req: Request, env: Env): Promise<Principal> {
   throw new ApiError("unauthorized", "unrecognized credential");
 }
 
-/**
- * Scope grammar: "<action>[:<pattern>]" where action is publish|subscribe|topics|admin and pattern is
- * a topic pattern (spec §1.4): "*", an exact topic, "@handle/*" or a namespace "@handle/<prefix>_*".
- */
-export function scopeAllows(scopes: string[], action: "publish" | "subscribe" | "admin" | "topics", topic?: string): boolean {
+// Scope grammar: "<action>[:<pattern>]" where action is publish|subscribe|notify|topics|admin and pattern is a
+// topic pattern (spec §1.4): "*", an exact topic, "@handle/*" or a namespace "@handle/<prefix>_*"; for notify
+// also a shape of names, "@*/<start>-*_<end>".
+export function scopeAllows(scopes: string[], action: "publish" | "subscribe" | "notify" | "admin" | "topics", topic?: string): boolean {
   for (const s of scopes) {
     if (s === "*" || s === "admin") return true;
     const i = s.indexOf(":");
     const a = i < 0 ? s : s.slice(0, i);
     const pat = i < 0 ? "*" : s.slice(i + 1);
     if (a !== action) continue;
-    if (!topic || topicPatternMatches(pat, topic)) return true;
+    if (!topic || (action === "notify" ? notifyPatternMatches : topicPatternMatches)(pat, topic)) return true;
   }
   return false;
 }
@@ -164,8 +166,8 @@ export function scopeAllows(scopes: string[], action: "publish" | "subscribe" | 
 export function validateScopes(scopes: unknown): string[] {
   if (!Array.isArray(scopes) || scopes.length === 0) throw new ApiError("bad_request", "scopes must be a non-empty array");
   for (const s of scopes) {
-    const m = typeof s === "string" ? /^(publish|subscribe):(.+)$/.exec(s) : null;
-    const ok = typeof s === "string" && (/^(\*|admin|topics|publish|subscribe)$/.test(s) || (!!m && isTopicPattern(m[2])));
+    const m = typeof s === "string" ? /^(publish|subscribe|notify):(.+)$/.exec(s) : null;
+    const ok = typeof s === "string" && (/^(\*|admin|topics|publish|subscribe|notify)$/.test(s) || (!!m && (m[1] === "notify" ? isNotifyPattern : isTopicPattern)(m[2])));
     if (!ok) throw new ApiError("bad_request", `invalid scope: ${String(s)}`);
   }
   return scopes as string[];
@@ -236,6 +238,20 @@ export function requireAdmin(p: Principal): string {
   if (p.kind === "token" && !scopeAllows(p.scopes, "admin")) throw new ApiError("forbidden", "token lacks admin scope");
   if (p.kind === "user" && p.orgId && !p.orgAdmin) throw new ApiError("forbidden", "organization admin role required");
   return id;
+}
+
+/**
+ * A token whose `notify` scopes let it route its account's notifications, and nothing more of the
+ * account; null for anyone else, who needs to be an admin (or a device, notify.ts).
+ */
+export function notifyToken(p: Principal): Extract<Principal, { kind: "token" }> | null {
+  return p.kind === "token" && !scopeAllows(p.scopes, "admin") && scopeAllows(p.scopes, "notify") ? p : null;
+}
+
+/** As a device needs subetha:subscribe and subetha:notify: what is delivered can be read there. */
+export function requireNotify(p: Extract<Principal, { kind: "token" }>, topic: unknown): void {
+  if (typeof topic !== "string" || !isTopic(topic)) throw new ApiError("invalid_topic");
+  for (const action of ["notify", "subscribe"] as const) if (!scopeAllows(p.scopes, action, topic)) throw new ApiError("forbidden", `token lacks ${action} scope for this topic`);
 }
 
 /** Topic listing/creation: allowed for admins and OAuth/MCP tokens with the `topics` scope (PLAN §6). */

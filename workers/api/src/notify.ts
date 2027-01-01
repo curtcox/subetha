@@ -19,13 +19,23 @@ import { actorOf } from "./auth.ts";
 import { assertPublicWebhook, publicEndpoint, removeEndpoint, syncTopicSubscriptions, validateAddress, type EndpointRecord } from "./endpoint-model.ts";
 import { attachedCredentialRevoked, requireDbaGrant, type DbaGrant } from "./dba.ts";
 import { topicStub } from "./durable/topic.ts";
+import { tokenQueries } from "./token-queries.ts";
 import { ApiError } from "./errors.ts";
 import type { Env, Principal, TopicMeta } from "./types.ts";
 import type { C } from "./http.ts";
 
 
-/** Push endpoints one DBA device may own at once (a browser profile normally needs one). */
+/** Push endpoints one DBA device, or one token with the notify scope, may own at once (a browser profile normally needs one). */
 const MAX_DEVICE_ENDPOINTS = 5;
+
+/** The `owner_device` of a Web Push endpoint that a token with the notify scope made: it goes when the token does. */
+export const tokenOwner = (tokenId: string) => `token:${tokenId}`;
+
+/** Refuses one more endpoint to an owner that has as many as it may. */
+export async function requireEndpointRoom(env: Env, owner: string, what: string): Promise<void> {
+  const owned = await endpointQueries.countDeviceEndpoints(env.DB).bind(owner).first<{ n: number }>();
+  if ((owned?.n ?? 0) >= MAX_DEVICE_ENDPOINTS) throw new ApiError("conflict", `this ${what} already has ${MAX_DEVICE_ENDPOINTS} push endpoints; delete one first`);
+}
 /** Topics one endpoint registration may name. */
 const MAX_NOTIFY_TOPICS = 32;
 
@@ -143,8 +153,7 @@ export async function createDeviceEndpoint(c: C, p: DbaDevicePrincipal, parsedBo
       e = { ...e, config: merged };
     }
   } else {
-    const owned = await endpointQueries.countDeviceEndpoints(c.env.DB).bind(p.deviceId).first<{ n: number }>();
-    if ((owned?.n ?? 0) >= MAX_DEVICE_ENDPOINTS) throw new ApiError("conflict", `this device already has ${MAX_DEVICE_ENDPOINTS} push endpoints; delete one first`);
+    await requireEndpointRoom(c.env, p.deviceId, "device");
     const now = Date.now();
     e = { id: `ep_${ulid()}`, account_id: p.accountId, kind, address, config, verify_code_hash: null, verify_attempts: 0, verified_at: now, created_at: now, owner_device: p.deviceId };
     await endpointQueries.insertDeviceEndpoint(c.env.DB)
@@ -203,12 +212,15 @@ export async function deleteDeviceEndpoints(env: Env, accountId: string, device:
 }
 
 /**
- * Is the device that owns an endpoint gone for this account: revoked here, moved to another
+ * Is the device (or token) that owns an endpoint gone for this account: revoked here, moved to another
  * account, or its latest devicebasedauth.org credential revoked? A revoked credential also revokes
  * the device here, like an attached signing key. When the status list can't be fetched, the device
  * counts as present (delivery goes on; the daily sweep tries again).
  */
 export async function ownerDeviceGone(env: Env, accountId: string, device: string): Promise<boolean> {
+  if (device.startsWith(tokenOwner(""))) {
+    return !(await tokenQueries.inUse(env.DB).bind(device.slice(tokenOwner("").length), accountId, Date.now()).first());
+  }
   const row = await deviceQueries.ownerStatusById(env.DB).bind(device).first<{ account_id: string; revoked_at: number | null; dba_status_uri: string | null; dba_status_idx: number | null }>();
   if (!row || row.revoked_at || row.account_id !== accountId) return true;
   if (row.dba_status_uri === null || row.dba_status_idx === null) return false;

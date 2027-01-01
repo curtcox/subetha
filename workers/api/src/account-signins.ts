@@ -4,6 +4,7 @@
 import { topicStub } from "./durable/topic.ts";
 import { ApiError } from "./errors.ts";
 import { tokenQueries } from "./token-queries.ts";
+import { endAppSessions } from "./token-revoke.ts";
 import { topicQueries } from "./topic-queries.ts";
 import type { Env, Principal } from "./types.ts";
 
@@ -51,4 +52,5 @@ export const lastWayIn = () => new ApiError("conflict", "that is the last way to
 export async function closeSigninStreams(env: Env, accountId: string, signinId: string): Promise<void> {
   const topics = await topicQueries.namesByOwner(env.DB).bind(accountId).all<{ name: string }>();
   for (const t of topics.results) await topicStub(env, t.name).closeSignin(signinId);
+  await endAppSessions(env, { signin: signinId }, "sign-in removed");
 }

@@ -10,10 +10,10 @@
 import type { Hono } from "hono";
 import { audit, createAccount } from "./accounts.ts";
 import { browserName } from "@subetha/sdk/protocol";
-import { actorOf, newTokenSecret, requireAccount } from "./auth.ts";
+import { actorOf, newTokenSecret, requireAccount, type TokenRow } from "./auth.ts";
 import { randomBase32 } from "./crypto.ts";
 import { tokenQueries } from "./token-queries.ts";
-import { revokeToken, tokensRevoked } from "./token-revoke.ts";
+import { endAppSessions, revokeToken, tokensRevoked } from "./token-revoke.ts";
 import { dbaLinkQueries } from "./dba-links.ts";
 import { beginDbaOidc, dropLinkCache, finishDbaOidc, linkedAccount, readDbaOidcCallback } from "./dba.ts";
 import { sha256Base64url } from "./dba-online.ts";
@@ -67,13 +67,20 @@ export function registerDbaSigninRoutes(app: Hono<Vars>, principal: PrincipalFn)
     return c.json(await openSession(c, accountId, { dbaAccount: choice.dba_account, sid: choice.dba_sid }, created), 200, { "cache-control": "no-store" });
   });
 
-  // Signing out. Only a session ends: an API token somebody pasted into the console is theirs to keep.
+  // Signing out. Only a session ends: an API token somebody pasted into the console is theirs to keep. An
+  // app's session and the console session it came from end together. What came from a Google or GitHub
+  // sign-in ends with that browser's session, which the console then ends at the provider.
   app.post("/v1/dba/signin/end", async (c) => {
     const p = await principal(c);
     const accountId = requireAccount(p);
-    if (p.kind !== "token" || !(await tokenQueries.isSession(c.env.DB).bind(p.tokenId).first())) return c.json({ ended: false });
-    const ended = await revokeToken(c.env, accountId, p.tokenId, "signed out");
-    if (ended) await audit(c.env, accountId, actorOf(p), "account.signout", { token: p.tokenId });
+    const isSession = (id: string) => tokenQueries.isSession(c.env.DB).bind(id).first();
+    let ended = false;
+    if (p.kind === "user") ended = !!p.session && (await endAppSessions(c.env, { session: p.session }, "signed out")) > 0;
+    else if (p.kind === "token" && await isSession(p.tokenId)) {
+      const parent = (await tokenQueries.byId(c.env.DB).bind(p.tokenId).first<TokenRow>())?.parent_token;
+      for (const id of [parent, p.tokenId]) if (id && await isSession(id) && await revokeToken(c.env, accountId, id, "signed out")) ended = true;
+    }
+    if (ended) await audit(c.env, accountId, actorOf(p), "account.signout", p.kind === "token" ? { token: p.tokenId } : {});
     return c.json({ ended });
   });
 }

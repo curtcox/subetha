@@ -65,9 +65,14 @@ resources for `subetha:*` actions name topics with patterns. The topic grammar (
 | a topic (`@alice/doorbell`, `t_…`) | that topic |
 | `@alice/*` | every topic of `@alice` |
 | `@alice/<prefix>_*` (a namespace) | every topic of `@alice` whose name starts with `<prefix>_` |
+| `@*/<start>-*_<end>` (a shape of names; `notify:` scopes only) | topics of any handle named `<start>-`, then letters, digits or `-`, then `_<end>` |
 
 - namespace prefix: `[A-Za-z0-9-]{1,63}` (no `_`, so the `_` before `*` is a separator:
   `@alice/pages_*` matches `@alice/pages_notes` but never `@alice/pages-pro_x`)
+- `notify:<pattern>` lets a token route matching topics to the account's endpoints. A shape names
+  topics that an app keeps for a person under other people's handles, such as `@*/m-*_inbox`. It
+  grants nothing by itself: who may have a topic delivered is checked for each topic. `<start>` is
+  `[A-Za-z0-9-]{0,62}` and `<end>` `[A-Za-z0-9-]{1,62}`, and no other scope or grant takes a shape
 - in devicebasedauth.org grant resources, `@me/` stands for the handle of the subetha account the
   DBA account is linked to (`@me/pages_*` is `@alice/pages_*` for `@alice`); with no handle it
   matches nothing. `me` is a reserved handle.

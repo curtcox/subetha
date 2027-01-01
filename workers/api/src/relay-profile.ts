@@ -19,10 +19,15 @@ export interface RelayProfile {
   /** A grant that lets a device ask about a handle, because it can set something up under one. */
   handleGrant?: DbaAction;
   routes?(app: App): void;
+  /** Apps that people sign in to through the console (app-sessions.ts). */
+  apps?(env: Env): AppEntry[];
   /** What it brings to /mcp. */
   mcp?: McpProfile;
   accounts?: AccountProfile;
 }
+
+/** An app on this relay, its address (where sign-in codes go), and all that a session of it may do. */
+export interface AppEntry { id: string; name: string; url: string; scopes: string[] }
 
 export type Device = Extract<Principal, { kind: "device" }>;
 interface NameClaim { missing: string; elsewhere: string }

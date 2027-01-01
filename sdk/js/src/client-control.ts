@@ -8,6 +8,12 @@ export interface ReportSettings {
   reports: { keys: SealingPublicJwk[]; retention_days?: number; per_hour?: number; per_day?: number; address_per_day?: number; daily_cap_micros?: number } | null;
 }
 
+/** An app's limited session: what it may do, until when (ms since the epoch), and for whom. */
+export interface AppSession {
+  id: string; app: string; scopes: string[]; expires_at: number;
+  account: { id: string; handle: string | null; former_handle: string | null; other_handles: string[] };
+}
+
 /** The control plane: account, billing, topic keys, topics, names, tokens, devices, endpoints, subscriptions, push and Slack. */
 export class SubEthaControl extends SubEthaReceiver {
   // ---- control plane ----
@@ -17,7 +23,7 @@ export class SubEthaControl extends SubEthaReceiver {
    */
   whoami() { return this.request<{ handle: string | null; credential?: { kind: "token" | "dba" | "device" | "session"; scopes?: string[]; expires_at?: number | null } }>("GET", "/v1/whoami"); }
   /** What this relay can do, as it tells anyone: asked without this client's credentials, and free. */
-  async config(): Promise<{ environment?: string; devicebasedauth?: { online_decisions?: boolean }; telephony?: Record<string, boolean> }> {
+  async config(): Promise<{ environment?: string; devicebasedauth?: { online_decisions?: boolean }; telephony?: Record<string, boolean>; apps?: { id: string; name: string; url: string }[] }> {
     const r = await this.publicFetch(`${this.baseUrl}/v1/config`);
     if (!r.ok) throw new SubEthaError(r.status, {});
     return r.json();
@@ -173,7 +179,13 @@ export class SubEthaControl extends SubEthaReceiver {
   linkDbaDevice(body: { link_code?: string; handle?: string } = {}) {
     return this.request<{ linked: true; created: boolean; account_id: string; handle: string | null; dba_account: string }>("POST", "/v1/dba/link", body);
   }
-  /** Ends the devicebasedauth.org session this client signs in with; any other credential is left alone. */
+  /** A one-time code for signing in to an app of this relay (the console asks for it, app-signin.ts). Needs an admin credential. */
+  createAppSessionCode(app: string, challenge: string) { return this.request<{ code: string; session: string; url: string; expires_at: number }>("POST", "/v1/app-sessions/code", { app, challenge }); }
+  /** Turns a one-time code into an app's own session. */
+  createAppSession(code: string, verifier: string) { return this.request<AppSession & { token: string }>("POST", "/v1/app-sessions", { code, verifier }); }
+  /** The app's session this client signs in with, and whose account it is. */
+  appSession() { return this.request<AppSession>("GET", "/v1/app-sessions"); }
+  /** Ends the session this client signs in with (an app's, or the console's) and the other of the two; any other credential is left alone. */
   endSignin() { return this.request<{ ended: boolean }>("POST", "/v1/dba/signin/end"); }
   unlinkDba() { return this.request<{ linked: false }>("DELETE", "/v1/dba/link"); }
   listEndpoints() { return this.request<{ endpoints: Record<string, unknown>[] }>("GET", "/v1/endpoints"); }

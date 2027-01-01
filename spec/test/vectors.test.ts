@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import {
   canonicalEnvelope, canonicalize, decryptEnvelope, deviceKeyFromSeed, e2eeAad, encryptEnvelope, hexDecode, hexEncode, isTopic,
-  signEnvelope, signRequestV2, utf8, validateEnvelope, verifyEnvelope, isTopicPattern, resolveMeResource, topicPatternMatches,
+  signEnvelope, signRequestV2, utf8, validateEnvelope, verifyEnvelope, isNotifyPattern, isTopicPattern, notifyPatternMatches, resolveMeResource, topicPatternMatches,
   ed25519ToX25519Public, isWrappedKey, unwrapTopicKey, wrapAad, wrapTopicKey, x25519SecretFromSeed,
 } from "@subetha/sdk/protocol";
 
@@ -41,6 +41,14 @@ describe("scope vectors", () => {
   it("a namespace never matches a longer one", () => {
     expect(v.matches).toContainEqual({ pattern: "@alice/pages_*", topic: "@alice/pages-pro_x", match: false });
     expect(v.matches).toContainEqual({ pattern: "@alice/pages_*", topic: "@alice/pages_notes", match: true });
+  });
+  it("notify patterns also take a shape of names, which no other scope does", () => {
+    v.notify.valid.forEach((p: string) => expect(isNotifyPattern(p), p).toBe(true));
+    v.notify.invalid.forEach((p: string) => expect(isNotifyPattern(p), p).toBe(false));
+    v.notify.matches.forEach((c: { pattern: string; topic: string; match: boolean }) => expect(notifyPatternMatches(c.pattern, c.topic), c.topic).toBe(c.match));
+    expect(v.notify.matches.filter((c: { match: boolean }) => c.match).map((c: { topic: string }) => c.topic)).toEqual(["@alice/m-bob_inbox", "@bob/m-al-ice_inbox"]);
+    expect(isTopicPattern("@*/m-*_inbox")).toBe(false);
+    expect(topicPatternMatches("@*/m-*_inbox", "@alice/m-bob_inbox")).toBe(false);
   });
   it("@me/ resolution", () => v.me.forEach((c: { resource: string; handle: string | null; resolved: string | null }) => expect(resolveMeResource(c.resource, c.handle), `${c.resource} for ${c.handle}`).toBe(c.resolved)));
 });

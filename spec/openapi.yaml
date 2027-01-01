@@ -428,6 +428,16 @@ paths:
                       sms: { type: boolean }
                       voice: { type: boolean }
                       whatsapp: { type: boolean }
+                  apps:
+                    type: array
+                    description: The apps of this relay that people sign in to through its console (`POST /v1/app-sessions/code`).
+                    items:
+                      type: object
+                      required: [id, name, url]
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        url: { type: string, format: uri }
                   devicebasedauth:
                     type: object
                     properties:
@@ -1079,7 +1089,9 @@ paths:
       summary: Create a scoped, capped API token
       description: |
         Scopes: `admin`, `*`, `publish`, `subscribe`, or `publish:<pattern>` / `subscribe:<pattern>`
-        where the pattern is `*`, an exact topic, or `@handle/*`. **Publishable tokens** (for web
+        where the pattern is `*`, an exact topic, or `@handle/*`. `notify` or `notify:<pattern>`
+        (with `subscribe` for the same topics) lets a token route those topics to the account's
+        endpoints and add Web Push endpoints of its own. **Publishable tokens** (for web
         pages) set `origins`, exactly one non-wildcard topic scope, and a `daily_cap_usd`.
 
         A devicebasedauth.org device with `subetha:tokens:write` (whose DBA catalog entry requires an
@@ -1782,7 +1794,7 @@ paths:
       operationId: listEndpoints
       responses:
         "200":
-          description: Endpoints (addresses masked). A devicebasedauth.org device sees its own push endpoints (`subetha:notify`) plus, with `subetha:routing:read`, account endpoints subscribed to matching topics (filtered to granted `subscriptions`).
+          description: Endpoints (addresses masked). A devicebasedauth.org device sees its own push endpoints (`subetha:notify`) plus, with `subetha:routing:read`, account endpoints subscribed to matching topics (filtered to granted `subscriptions`). A token with a `notify` scope sees every endpoint.
           content:
             application/json:
               schema:
@@ -1824,6 +1836,11 @@ paths:
           `topics` (and, for `kind: topic`, a forward target also in its grant) after an online
           devicebasedauth.org decision (`POST /api/v1/authorize`, bound to `body_sha256` and billed
           as `dba_decision`).
+
+        A token with a `notify` scope may register only `webpush`, with `topics` that its `notify`
+        and `subscribe` scopes both cover. The endpoint is the token's own (`owner_device`), up to 5
+        of them, and is deleted with it. An address the account already has answers that endpoint,
+        which stays the account's.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/XDryRun"
@@ -2245,7 +2262,7 @@ paths:
       operationId: listSubscriptions
       responses:
         "200":
-          description: Endpoint subscriptions. A devicebasedauth.org device with `subetha:routing:read` sees only subscriptions on matching topics.
+          description: Endpoint subscriptions. A devicebasedauth.org device with `subetha:routing:read` sees only subscriptions on matching topics, and a token with a `notify` scope those on topics it covers.
           content:
             application/json:
               schema:
@@ -2265,6 +2282,9 @@ paths:
           `endpoint_id` only; `X-Dry-Run: 1` returns the prices), or
         - any visible account endpoint with `subetha:routing:write` on `topic` (and the forward
           target for `kind: topic`), gated by an online DBA decision (`dba_decision`).
+
+        A token whose `notify` and `subscribe` scopes both cover the topic may also subscribe any of
+        the account's endpoints to it.
         `after_s` makes this an escalation step: it is used only if the message is still unacked
         after that many seconds. `min_priority` skips lower-priority messages.
       parameters:
@@ -3154,15 +3174,102 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/DbaSession" }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/app-sessions/code:
+    post:
+      tags: [account]
+      operationId: createAppSessionCode
+      summary: Make a one-time code for signing in to an app
+      description: >-
+        For the console, once the person is signed in: makes a code that the app turns into a session
+        of its own with `POST /v1/app-sessions`. It works once, for 60 seconds, and only with the
+        verifier that `challenge` is the SHA-256 of. Send the code only to `url`, which is from the
+        relay's configuration. Needs the account's own admin credential: an admin API token, the
+        console's session, or a Google or GitHub sign-in to a personal account (an organization's is refused).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [app, challenge]
+              properties:
+                app: { type: string, description: An app's `id` in `GET /v1/config`. }
+                challenge: { type: string, description: "The SHA-256 of the app's verifier, base64url (43 characters)." }
+      responses:
+        "200":
+          description: The code, and where to send it.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, session, url, expires_at]
+                properties:
+                  code: { type: string }
+                  session: { type: string, description: The id the session will have under `GET /v1/tokens`. }
+                  url: { type: string, format: uri }
+                  expires_at: { type: integer, description: When the code stops working. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/app-sessions:
+    post:
+      tags: [account]
+      operationId: createAppSession
+      summary: Turn a one-time code into an app's session
+      description: >-
+        Answers the session's token once. It lasts at most 30 days, never longer than the credential
+        it came from, holds only the scopes this relay gives the app, and keeps that credential's
+        caps and limits. It can't create tokens or devices, or change the account. It ends with the
+        sign-in it came from, when either of the two signs out (`POST /v1/dba/signin/end`), or with
+        `DELETE /v1/tokens/{id}`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, verifier]
+              properties:
+                code: { type: string }
+                verifier: { type: string }
+      responses:
+        "201":
+          description: The session, with its token.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/AppSession"
+                  - type: object
+                    required: [token]
+                    properties:
+                      token: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+    get:
+      tags: [account]
+      operationId: getAppSession
+      summary: The app session this request is signed in with
+      responses:
+        "200":
+          description: The session and whose account it is.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AppSession" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /v1/dba/signin/end:
     post:
       tags: [account]
       operationId: endDbaSignin
-      summary: Sign out of a devicebasedauth.org session
+      summary: Sign out
       description: >-
         Ends the session this request is signed in with, and closes its streams. A session comes from
-        `POST /v1/dba/signin/finish` or `/v1/dba/signin/create`. Any other credential, such as an API
-        token, is left as it is, and the answer is `ended: false`; revoke a token with
+        `POST /v1/dba/signin/finish` or `/v1/dba/signin/create`, or is an app's (`POST /v1/app-sessions`).
+        The two end together: an app's session ends the console session it came from, and the reverse.
+        With a Google or GitHub sign-in, the sessions of apps opened from it in the same browser end,
+        and the sign-in itself ends at its provider. Any other credential, such as an API token, is
+        left as it is, and the answer is `ended: false`; revoke a token with
         `DELETE /v1/tokens/{id}`. Unlinking or replacing the devicebasedauth.org account ends the
         other sessions it opened.
       responses:
@@ -8298,6 +8405,24 @@ components:
         expires_at: { type: [integer, "null"] }
         created_at: { type: integer }
         revoked_at: { type: [integer, "null"] }
+        app: { type: [string, "null"], description: The app this is a session of (`POST /v1/app-sessions`). }
+
+    AppSession:
+      type: object
+      required: [id, app, scopes, expires_at, account]
+      properties:
+        id: { type: string }
+        app: { type: string }
+        scopes: { type: array, items: { type: string } }
+        expires_at: { type: integer }
+        account:
+          type: object
+          required: [id, handle, former_handle, other_handles]
+          properties:
+            id: { type: string }
+            handle: { type: [string, "null"] }
+            former_handle: { type: [string, "null"], description: Its handle before that moved to another account. }
+            other_handles: { type: array, items: { type: string } }
 
     ReportsPolicy:
       type: object
@@ -8414,7 +8539,7 @@ components:
         homeserver: { type: string, description: "Matrix endpoints: BYO homeserver origin." }
         qos: { type: integer, enum: [0, 1, 2], description: "MQTT endpoints: publish QoS." }
         retain: { type: boolean, description: "MQTT endpoints: publish retain flag." }
-        owner_device: { type: string, description: "A devicebasedauth.org device's own Web Push endpoint (`dba:<id>`, subetha:notify)." }
+        owner_device: { type: string, description: "Whose own push endpoint this is: a devicebasedauth.org device's (`dba:<id>`, subetha:notify) or a token's (`token:<id>`, the `notify` scope)." }
 
     DeviceEndpoint:
       type: object

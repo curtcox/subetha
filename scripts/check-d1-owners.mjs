@@ -20,6 +20,7 @@ const owners = {
   account_moves: "account-move-queries.ts",
   account_signins: "account-signins.ts",
   accounts: "accounts.ts",
+  app_session_codes: "app-session-codes.ts",
   audit_log: "accounts.ts",
   chat_bridges: "chat/bridges.ts",
   chat_links: "chat/links.ts",

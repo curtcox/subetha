@@ -26,6 +26,7 @@ Worker variables (`vars` in `wrangler.jsonc`, or the dashboard); unset means the
 | Name | Default | What it does |
 |---|---|---|
 | `CHAT_OPERATOR_TOKEN` (secret) | — | Enables `PUT /v1/chat/operator/policy` (header `X-Operator-Token`). Without it the operator layer can't be changed. |
+| `CHAT_ORIGIN` | — | Another origin that serves SubEtha Chat, such as `https://chat.example.com`: people can then sign in to chat there through this relay's console. Chat at the relay's own `/chat/` always works. |
 | `CHAT_POLICY_TTL_S` | `10` | Seconds each isolate caches the operator policy: how long a kill switch takes to reach every isolate. |
 | `CHAT_LINK_UNFURL` | off | `1` lets the operator layer allow link previews; otherwise `link_unfurl` is forbidden relay-wide. |
 | `CHAT_RATE_PER_MIN`, `CHAT_RATE_BURST` | `60`, `20` | Chat events (posts, replies, edits, reactions, pins, deletes) a member may send per room per minute, and how many at once. |

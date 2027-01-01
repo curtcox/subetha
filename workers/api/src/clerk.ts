@@ -29,6 +29,8 @@ export interface ClerkClaims {
   exp: number;
   nbf?: number;
   azp?: string;
+  /** The browser session ("sess_…"). */
+  sid?: string;
   org_id?: string;
   org_role?: string;
   /** Clerk JWT v2 compact org claim: `{ id, rol }`. */
@@ -131,6 +133,7 @@ const clerkSignInProvider: SignInProvider = {
     const ages = Array.isArray(claims.fva) ? claims.fva.filter((n): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0) : [];
     return {
       subject: claims.sub,
+      ...(typeof claims.sid === "string" && claims.sid ? { session: claims.sid } : {}),
       ...(orgId ? { orgId } : {}),
       ...(orgRole ? { orgRole } : {}),
       ...(claims.email ? { email: claims.email } : {}),
@@ -168,6 +171,7 @@ const clerkSignInProvider: SignInProvider = {
     if (evt.type === "user.deleted" || evt.type === "organization.deleted") {
       return { kind: "deleted", eventId: svixId, subject, rawType: evt.type };
     }
+    if (evt.type === "session.ended" || evt.type === "session.removed" || evt.type === "session.revoked") return { kind: "session_ended", eventId: svixId, session: subject };
     return { kind: "ignored", eventId: svixId };
   },
 };

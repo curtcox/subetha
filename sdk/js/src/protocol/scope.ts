@@ -29,6 +29,24 @@ export function topicPatternMatches(pattern: string, topic: string): boolean {
   return pattern === topic;
 }
 
+// "@*/<start>-*_<end>" is topics under any handle whose names have this shape, where "*" is letters, digits
+// and "-" as in a namespace. Only `notify` scopes take one: whose topics those are, and who may have them
+// delivered, is checked topic by topic.
+const NOTIFY_SHAPE_RE = /^@\*\/([A-Za-z0-9-]{0,62}-)\*(_[A-Za-z0-9-]{1,62})$/;
+
+// A pattern the `notify` scope accepts: a topic pattern, or "@*/<start>-*_<end>".
+export function isNotifyPattern(s: unknown): s is string {
+  return isTopicPattern(s) || (typeof s === "string" && NOTIFY_SHAPE_RE.test(s));
+}
+
+/** Does a `notify` pattern (see isNotifyPattern) match a topic? */
+export function notifyPatternMatches(pattern: string, topic: string): boolean {
+  const shape = NOTIFY_SHAPE_RE.exec(pattern);
+  if (!shape) return topicPatternMatches(pattern, topic);
+  const [start, end] = [shape[1]!, shape[2]!], name = topic.startsWith("@") ? topic.slice(topic.indexOf("/") + 1) : "";
+  return name.startsWith(start) && name.endsWith(end) && /^[A-Za-z0-9-]+$/.test(name.slice(start.length, -end.length));
+}
+
 /** The handle placeholder in devicebasedauth.org grant resources. */
 export const ME_PREFIX = "@me/";
 

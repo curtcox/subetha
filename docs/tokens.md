@@ -13,6 +13,7 @@ and caps) and **topic policies** (rules attached to a topic).
 | DBA connector token | `Authorization: Bearer eyJ…` | [MCP clients](agents.md) connected through DBA, on `/mcp` only |
 | Clerk OAuth access token | `Authorization: Bearer …` | [MCP clients](agents.md), where Clerk is configured |
 | Clerk session | `Authorization: Bearer eyJ…` | the web console, after signing in with Clerk |
+| App session `se_…` | `Authorization: Bearer se_…` | an app of this relay, such as SubEtha Chat, [after signing in through the console](#app-sessions) |
 
 All requests are rate limited: 600 per minute per credential, 60 per minute per IP without one.
 Over the limit you get `429 rate_limited` with `Retry-After`.
@@ -55,9 +56,27 @@ message must name its topic in full.
 | `publish:@alice/pages_*` | Publish to the namespace `pages`: topics `@alice/pages_…`, never `@alice/pages-pro_…` ([namespaces](static-web-apps.md#namespaces)). |
 | `subscribe:@alice/doorbell` | Read one topic. |
 | `publish:t_…` | One secret topic. |
+| `notify`, `notify:<pattern>` | See the account's endpoints (addresses masked), send the topics it covers to them, and add Web Push endpoints of its own, which go when the token does. Needs `subscribe` for the same topics. |
 
 Only `admin` tokens create tokens, and a token can't create one with more power than it has: its
 scopes, caps, expiry, transports, origins, and IPs bound the new token's.
+
+### App sessions
+
+An app that this relay offers, such as SubEtha Chat, signs people in through the console and gets a
+session of its own. It never sees the sign-in, or an `admin` token. The relay's configuration says
+which apps there are, their addresses and their scopes (`GET /v1/config`, `apps`).
+
+- It lasts at most 30 days, and keeps the caps and limits of the token it came from.
+- It can't create tokens or devices, or change the account. Chat's messages, manages workspaces, and
+  sends its own notifications to your endpoints.
+- Signing out of the app or the console ends both in that browser. Ending the sign-in elsewhere,
+  or revoking the token, ends the app's session too.
+- It is listed under **Tokens** with the app's name, where you can revoke it.
+
+The app sends people to the console with the SHA-256 of a random verifier, and the console sends them
+back with a one-time code ([code](subetha:op/createAppSessionCode), [session](subetha:op/createAppSession)).
+In the JavaScript SDK, `startAppSignin` and `finishAppSignin` do the app's part.
 
 ### DBA device actions
 

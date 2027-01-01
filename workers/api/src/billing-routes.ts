@@ -6,6 +6,7 @@ import { requireAdmin } from "./auth.ts";
 import { ApiError } from "./errors.ts";
 import { getSignInProvider } from "./signin-provider.ts";
 import { topupUrl } from "./tally.ts";
+import { endAppSessions } from "./token-revoke.ts";
 import { principal, type App } from "./http.ts";
 
 export function registerBillingRoutes(app: App) {
@@ -25,6 +26,12 @@ export function registerBillingRoutes(app: App) {
     if (evt.kind === "ignored") {
       await c.env.CACHE.put(dedupeKey, "1", { expirationTtl: 86_400 });
       return c.json({ received: true, ignored: true });
+    }
+
+    if (evt.kind === "session_ended") {
+      await endAppSessions(c.env, { session: evt.session }, "signed out");
+      await c.env.CACHE.put(dedupeKey, "1", { expirationTtl: 86_400 });
+      return c.json({ received: true });
     }
 
     const acct = await signinQueries.billing(c.env.DB)

@@ -1,6 +1,9 @@
 // Endpoint and subscription statements shared by request handlers and scheduled jobs.
 import { unitDaysSql } from "./rent-period.ts";
 
+/** Endpoints whose rent the account pays itself: its own, and those its tokens made (notify.ts tokenOwner). A device's is with the device's (dba-rent.ts). */
+const PAID_BY_ACCOUNT = "(e.owner_device IS NULL OR e.owner_device LIKE 'token:%')";
+
 export const endpointQueries = {
   topicEndpointCounts: (db: D1Database) => db.prepare(
     `SELECT t.name, t.policy, t.created_at,
@@ -29,9 +32,11 @@ export const endpointQueries = {
   standaloneDestination: (db: D1Database) => db.prepare(
     "SELECT * FROM endpoints WHERE account_id = ? AND kind = ? AND address = ? AND owner_device IS NULL ORDER BY created_at LIMIT 1"
   ),
+  /** An endpoint a token made, for the same destination, becomes the account's own: it has added it itself. */
+  adoptFromToken: (db: D1Database) => db.prepare("UPDATE endpoints SET owner_device = NULL WHERE account_id = ? AND kind = ? AND address = ? AND owner_device LIKE 'token:%'"),
   updateConfig: (db: D1Database) => db.prepare("UPDATE endpoints SET config = ? WHERE id = ?"),
   insert: (db: D1Database) => db.prepare(
-    "INSERT INTO endpoints (id, account_id, kind, address, config, verify_code_hash, verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    "INSERT INTO endpoints (id, account_id, kind, address, config, verify_code_hash, verified_at, created_at, owner_device) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
   ),
   deleteById: (db: D1Database) => db.prepare("DELETE FROM endpoints WHERE id = ?"),
   ownedEndpoint: (db: D1Database) => db.prepare("SELECT * FROM endpoints WHERE id = ? AND account_id = ?"),
@@ -83,15 +88,15 @@ export const endpointQueries = {
   rentAccounts: (db: D1Database) => db.prepare(
     `SELECT a.id, a.email, a.frozen_since, a.topups_12mo_micros, a.rent_billed_through,
     EXISTS (SELECT 1 FROM devices d WHERE d.account_id = a.id AND d.revoked_at IS NULL AND d.dba_device IS NULL AND d.dba_credential IS NULL) AS devices,
-    EXISTS (SELECT 1 FROM endpoints e WHERE e.account_id = a.id AND e.verified_at IS NOT NULL AND e.owner_device IS NULL) AS endpoints
+    EXISTS (SELECT 1 FROM endpoints e WHERE e.account_id = a.id AND e.verified_at IS NOT NULL AND ${PAID_BY_ACCOUNT}) AS endpoints
     FROM accounts a`
   ),
   standaloneRentUnits: (db: D1Database) => db.prepare(
     `SELECT
     (SELECT COALESCE(SUM(${unitDaysSql("d.created_at")}), 0) FROM devices d WHERE d.account_id = ?4 AND d.revoked_at IS NULL AND d.dba_device IS NULL AND d.dba_credential IS NULL) AS devices,
     (SELECT COUNT(*) FROM devices d WHERE d.account_id = ?4 AND d.revoked_at IS NULL AND d.dba_device IS NULL AND d.dba_credential IS NULL) AS active_devices,
-    (SELECT COALESCE(SUM(${unitDaysSql("e.verified_at")}), 0) FROM endpoints e WHERE e.account_id = ?4 AND e.verified_at IS NOT NULL AND e.owner_device IS NULL) AS endpoints,
-    (SELECT COUNT(*) FROM endpoints e WHERE e.account_id = ?4 AND e.verified_at IS NOT NULL AND e.owner_device IS NULL) AS active_endpoints`
+    (SELECT COALESCE(SUM(${unitDaysSql("e.verified_at")}), 0) FROM endpoints e WHERE e.account_id = ?4 AND e.verified_at IS NOT NULL AND ${PAID_BY_ACCOUNT}) AS endpoints,
+    (SELECT COUNT(*) FROM endpoints e WHERE e.account_id = ?4 AND e.verified_at IS NOT NULL AND ${PAID_BY_ACCOUNT}) AS active_endpoints`
   ),
   deleteSubscriptionsForAccount: (db: D1Database) => db.prepare(
     "DELETE FROM subscriptions WHERE endpoint_id IN (SELECT id FROM endpoints WHERE account_id = ?)"

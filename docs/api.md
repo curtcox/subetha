@@ -31,6 +31,7 @@ list a route that doesn't exist. Where to start in it, by area:
 - **Sign-in:** [sign in with devicebasedauth.org](dba:concept/sign-in)
   ([start](subetha:op/startDbaSignin), [finish](subetha:op/finishDbaSignin)), or
   [add](subetha:op/linkClerk) and [remove](subetha:op/unlinkClerk) Google and GitHub sign-ins.
+  An app of the relay gets [a session of its own](tokens.md#app-sessions).
 - **Account and billing:** [whoami](subetha:op/whoami), [the account](subetha:op/getAccount),
   [the free self-serve export](subetha:op/exportAccount), [balance](subetha:op/getBalance) and
   [ledger](subetha:op/getLedger). Topics can [move to another account](subetha:op/offerAccountMove)

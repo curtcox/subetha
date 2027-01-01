@@ -20,6 +20,9 @@ import { registerChatRoutes } from "./routes.ts";
 import { WORKSPACE_SETUP } from "./setup-authorization.ts";
 import { ELSEWHERE, NO_ROOM } from "./types.ts";
 
+/** Members' inboxes in every workspace. Whose each one is, and so who may route it, is checked when they do. */
+const INBOXES = "notify:@*/m-*_inbox";
+
 export const chatRelayProfile: RelayProfile = {
   async claim(env, topic) {
     const room = parseChatTopic(topic);
@@ -30,6 +33,9 @@ export const chatRelayProfile: RelayProfile = {
   handleGrant: WORKSPACE_SETUP,
   mcp: chatMcp,
   accounts: chatAccounts,
+  apps: (env) => [{ id: "chat", origin: env.BASE_URL }, ...(env.CHAT_ORIGIN ? [{ id: "chat-site", origin: env.CHAT_ORIGIN }] : [])].map(({ id, origin }) => ({
+    id, name: "SubEtha Chat", url: `${origin}/chat/`, scopes: ["topics", "publish", "subscribe", INBOXES],
+  })),
   routes(app) {
     // Before the workspace routes, where "links", "bridges", "bridge-requests" and "me" would read
     // as the names of workspaces.

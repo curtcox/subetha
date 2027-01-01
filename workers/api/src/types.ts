@@ -20,6 +20,8 @@ export interface Env {
   LOCAL_CRONLY_ORIGIN?: string;
   /** Local mode only: a fake Teams/Google Chat receiver (delivery/chat-webhooks.ts chatTransportUrl). */
   LOCAL_CHAT_ORIGIN?: string;
+  /** Where SubEtha Chat runs on an origin of its own too, if it does (chat/profile.ts). */
+  CHAT_ORIGIN?: string;
   /** Optional independent P-256 keyring for shared site events (docs/site-events.md). */
   SITE_EVENT_KEYS?: string;
   /** devicebasedauth.org API key (scope events:issue) of the subetha.us audience owner; enables site-event producers. */
@@ -168,7 +170,7 @@ export interface TopicMeta {
 export type Principal =
   | { kind: "anonymous" }
   | { kind: "token"; accountId: string; tokenId: string; scopes: string[]; caps: { daily: number | null; total: number | null }; transports: Transport[] | null; denyTransports?: Transport[] | null; origins?: string[] | null; ips?: string[] | null; expiresAt?: number | null; /** The sign-in an OAuth client acts for (oauth.ts). */ signin?: string }
-  | { kind: "user"; accountId: string | null; clerkId: string; orgId?: string; orgRole?: string; orgAdmin?: boolean }
+  | { kind: "user"; accountId: string | null; clerkId: string; /** The browser session at the sign-in provider. */ session?: string; orgId?: string; orgRole?: string; orgAdmin?: boolean }
   | { kind: "device"; accountId: string; deviceId: string; transports: Transport[] | null; denyTransports: Transport[] | null; dba?: DbaGrant; dbaSpend?: { credentialId: string; monthlySpendMicros: number | null }; /** When a signing key attached by a DBA device stops working (ms); null for one that never does. */ expiresAt?: number | null; /** Handles whose topics it uses as somebody else: handle → who (relay-profile.ts). Absent until a profile has been asked. */ actsAs?: Record<string, string> };
 
 /** The part of a principal that crosses into Durable Objects. */
