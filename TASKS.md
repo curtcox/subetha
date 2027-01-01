@@ -403,8 +403,11 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Added reproducible single-file ESM bridge Worker builder and SHA-256/SRI content-hash verifier (scripts/bridge-bundle.mjs, workers/chat-bridge build/verify scripts). Verified: bridge-bundle.test.ts confirms byte-for-byte reproducibility, zero node: imports, and tamper rejection; tsc passes.
     - [ ] Publish bridge bundle to hashbin (R6) and Deploy-to-Cloudflare button (Phase 4 ops) ^bridge-phase4-publish who:claude after:bridge-live
       Owner 2026-12-31 (asked in session): agents may run this as a guided session with the owner present, using the owner's signed-in Chrome. Limits: the owner starts the session, signs in and approves; agents never type passwords or add money; it shares the $25 total agreed for live checks. Prepare everything first.
-    - [ ] Phases 5–8: cronly schedules (after R1/R7), on-demand adapters, MCP Apps widget spike (R5) ^bridge-phases-5-8 who:curt needs:decide after:bridge-live start:2027-07-01
+    - [x] Decide what to plan after verifying the chat bridge ^bridge-phases-5-8 who:curt needs:decide done:2026-12-31
       Owner 2026-12-31 (asked in session): phone calls, text messages, radio gateways and meeting plug-ins wait until 2027-07-01. They stay built and switched off.
+      Owner 2026-12-31 (asked in session): “Plan one scheduled reminder in a plain test room after the bridge is verified. Leave encrypted-room scheduling, extra hosting adapters, and widgets for separate decisions.”
+    - [ ] Plan one cronly reminder in a plain SubEtha test room ^bridge-reminder-plan who:claude needs:docs after:bridge-phases-5-8,bridge-phase4-publish
+      After live bridge acceptance and bundle verification, prepare the room, reminder schedule, job permissions and expected result for one test. Bring the plan to Curt for approval before scheduling or posting.
   - [ ] hashbin provenance; cronly ^bridge-siblings
     - [x] Hashbin provenance fetch-and-verify deploy helper in scripts/bridge-bundle.mjs and tests ^bridge-provenance-fetch who:claude done:2026-12-14
       Added resolveBundleUrl, fetchAndVerifyBundle, and CLI fetch subcommand to scripts/bridge-bundle.mjs (HTTPS enforcement, max-size guard, SHA-256/SRI verification before writing to disk) and updated CHAT_BRIDGE_HOSTING_PLAN.md §6.4. Verified: sdk/js/test/bridge-bundle.test.ts (2/2) and tsc.

@@ -157,6 +157,10 @@ This also unblocks the "Deploy to Cloudflare" button, which needs a self-contain
 
 ### 6.5 Phase 5 — cronly for Dot's scheduled work
 
+On 2026-12-31 Curt approved planning one scheduled reminder in a plain test room after the
+bridge is verified (`^bridge-reminder-plan`). Encrypted-room schedules, additional hosting
+adapters, and MCP Apps widgets each require a separate decision.
+
 - **Plain rooms (works today, no new features):** a cronly HTTP action calls SubEtha's API or
   MCP with a token scoped to the job (or a DBA credential). For example: a daily digest, or a
   reminder posted as a bot. The relay already reads plain rooms, so nothing new is exposed.
@@ -205,8 +209,8 @@ R5 answers the storage, framing and model-access questions.
    through a bridge Worker in the owner's own Cloudflare account, and the owner uses one from
    Claude Code or Claude Desktop over stdio.
 2. Phase 4: that Worker is redeployed from a hashbin-published, hash-verified release.
-3. Phase 5: a cronly job handles Dot's scheduled work in plain rooms. Decide the encrypted-room
-   pattern after R1 and R7.
+3. Phase 5 plans one cronly reminder in a plain test room. Revisit encrypted-room scheduling
+   separately after R1 and R7.
 4. Only then, and only after asking, touch the live channel or live settings.
 
 As each phase lands, update docs/chat-bridge.md (setup and which clients are verified),
