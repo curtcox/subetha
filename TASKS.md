@@ -557,3 +557,5 @@ From the review of 2026-12-20: facts kept in more than one place, and the checks
   All five 2026-12-26 tech-debt subtasks (clones-dense, console-strict, site-build-typed, deps-minor, deps-major) are complete.
 - [x] Refuse unused imports, locals and parameters in the TypeScript packages ^refuse-unused-imports who:claude needs:ts,tests done:2026-12-30
   Added noUnusedParameters: true alongside noUnusedLocals: true in tsconfig.base.json and removed unused parameters across scripts/mcp-conformance/, workers/api/, and e2e/tests/. Verified: pnpm typecheck (scripts + all 13 workspaces), pnpm check:architecture (0 clones, 0 knip), pnpm test (all 13 workspaces).
+- [x] Update ws past its two high advisories (test runtime only) ^ws-advisories who:claude done:2027-01-01
+  ws override 8.23.2 to 8.23.4 (GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525); only miniflare, in tests, uses it. pnpm audit: 0
