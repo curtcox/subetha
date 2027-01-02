@@ -27,7 +27,7 @@ inviting, linking, deploying, and verifying. Secrets and variables are listed in
     `Ov23liE5LJXDLR9ESsEe`, scopes `user:email`, `read:user`.
   - Both use the callback `https://clerk.subetha.us/v1/oauth_callback`.
 - **Clerk webhook**: `https://subetha.us/v1/hooks/clerk` for `user.updated`, `user.deleted`,
-  `organization.deleted`; signing secret in the Worker secret `CLERK_WEBHOOK_SECRET`.
+  `organization.deleted`, `session.ended`, `session.removed`, `session.revoked`; signing secret in the Worker secret `CLERK_WEBHOOK_SECRET`.
 - **Money**: kept by tally (tally.devicebasedauth.org). Worker secret `TALLY_KEY` (`tly_subetha_…`,
   see `secrets.md`); no Stripe keys or webhook on subetha.us.
 
