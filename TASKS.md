@@ -368,10 +368,11 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Built and pushed in 8c1e091. The staging token may not deploy subetha-chat-staging, so neither site exists yet. Left: ^chat-origin-first-deploy, rerun Deploy, then look at both sites.
       Waits for the owner: ^chat-origin-first-deploy.
       Live at chat-staging.subetha.us and chat.subetha.us, static files only, deployed after the relay by deploy-chat.yml (8c1e091). Deploy run 53193346638 passed with its smoke test in both environments; sdk/js/test/chat-site.test.ts, 138 browser tests under the page policy.
-    - [/] Move each browser over, then point chat links, invites and redirects at chat.subetha.us (phase 4) ^chat-origin-switch needs:ts,docs,tests after:chat-origin-deploy who:claude
+    - [x] Move each browser over, then point chat links, invites and redirects at chat.subetha.us (phase 4) ^chat-origin-switch needs:ts,docs,tests after:chat-origin-deploy who:claude done:2027-01-01
       Ask the owner first: they move each browser over before the switch, or encrypted history can be lost (CHAT_ORIGIN_PLAN.md §6).
       Built: CHAT_MOVED=1 moves links, /chat/ and invite pages to CHAT_ORIGIN (workers/api/src/chat/site.ts). On at staging, off in production until the owner has done CHAT_ORIGIN_PLAN.md §6 in each browser. Left: set it in production, update docs/chat.md, and later make the redirect permanent and drop the relay-built app.
       Waits for the owner to move each browser (CHAT_ORIGIN_PLAN.md §6). Then: CHAT_MOVED=1 in production.
+      Owner 2027-01-01 (in session): "Yes, switch production". CHAT_MOVED=1 in production (c932742): subetha.us/chat/ leads to chat.subetha.us with path and query, checked live; Deploy run 53254155990 and CI passed. Tests: workers/api/test/chat-moved.test.ts.
     - [ ] Have Clerk tell the relay when a session ends (Clerk dashboard, webhook events) ^clerk-session-events needs:ops who:curt
       Subscribe the existing webhook (/v1/hooks/clerk) to session.ended, session.removed and session.revoked. Without it a Google or GitHub session that ends at Clerk itself leaves the chat session open until it expires (30 days at most); signing out in the console or chat already ends both.
     - [ ] Create the two chat Workers once, and let the deploy tokens of staging and production deploy them ^chat-origin-first-deploy needs:ops who:curt
