@@ -375,10 +375,11 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Owner 2027-01-01 (in session): "Yes, switch production". CHAT_MOVED=1 in production (c932742): subetha.us/chat/ leads to chat.subetha.us with path and query, checked live; Deploy run 53254155990 and CI passed. Tests: workers/api/test/chat-moved.test.ts.
     - [ ] Have Clerk tell the relay when a session ends (Clerk dashboard, webhook events) ^clerk-session-events needs:ops who:curt
       Subscribe the existing webhook (/v1/hooks/clerk) to session.ended, session.removed and session.revoked. Without it a Google or GitHub session that ends at Clerk itself leaves the chat session open until it expires (30 days at most); signing out in the console or chat already ends both.
-    - [ ] Create the two chat Workers once, and let the deploy tokens of staging and production deploy them ^chat-origin-first-deploy needs:ops who:curt
+    - [x] Create the two chat Workers once, and let the deploy tokens of staging and production deploy them ^chat-origin-first-deploy needs:ops who:curt done:2027-01-01
       Commands in infra/README.md, “A Worker's first deployment”. Until then the Deploy run fails at chat-staging; the relay still deploys.
       Done 2027-01-01 with the owner’s go-ahead: both Workers and their domains exist and pass the smoke test. Left, in Cloudflare: give the token of staging the role Editor on subetha-chat-staging, and that of production on subetha-chat-production, then run Deploy again.
       All done 2027-01-01, at the owner’s request in session: both tokens have Editor on their chat Worker, and Deploy run 53193346638 passed. Ready for the owner to tick.
+      Ticked at the owner’s request in session, 2027-01-01: "tick ^chat-origin-first-deploy for me".
     - [ ] Make the redirect from subetha.us/chat/ permanent, and stop building the app into the relay ^chat-origin-permanent needs:ts,tests who:claude after:chat-origin-switch
       One release after the switch of 2027-01-01, and only when the owner says there is no going back (CHAT_ORIGIN_PLAN.md §6): browsers remember a permanent redirect. Self-hosted relays still serve the app themselves.
   - [x] Keep the relay's core from depending on chat ^core-boundary done:2027-01-01
