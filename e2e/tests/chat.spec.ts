@@ -46,6 +46,7 @@ test("two people chat, reply in a thread and link a message", async ({ browser, 
   const hello = message(b, ".main", "Hello");
   await expect(hello).toBeVisible();
   await expect(hello.locator(".mention.me")).toHaveText(`@${bob.handle}`);
+  await expect(hello.locator(".mention.me")).toHaveCSS("display", "inline"); // in the line, not on its own
   await expect(hello.locator("a.chip")).toHaveText("#general");
   await expect(hello.locator("strong")).toHaveText("really");
   const helloId = (await hello.getAttribute("data-id"))!;

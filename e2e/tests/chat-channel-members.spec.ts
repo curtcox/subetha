@@ -24,9 +24,17 @@ test("a member adds people from the workspace to a private channel; an admin rem
   const b = await chatAs(browser, bob);
   await b.goto(`/chat/@${ws}/general`);
   await b.getByRole("button", { name: "Create a channel" }).click();
-  await b.getByLabel("Channel name").fill("plans");
+  // The form checks the name before the relay does, and says what's wrong with it.
+  const name = b.getByLabel("Channel name"), create = b.getByRole("button", { name: "Create", exact: true });
+  const problem = () => name.evaluate((el: HTMLInputElement) => el.validationMessage);
+  await name.fill("2027 plans");
+  expect(await problem()).toContain("Start with a letter");
+  await create.click();
+  await expect(name).toBeVisible(); // not sent
+  await name.fill("#Plans");
+  expect(await problem()).toBe("");
   await b.getByRole("checkbox", { name: "Private" }).check();
-  await b.getByRole("button", { name: "Create", exact: true }).click();
+  await create.click();
   await expect(b.locator("#roomTitle")).toHaveText("🔒 plans");
   await expect(b.locator("#aloneInChannel")).toContainText("Only you are in 🔒 plans");
   await expect(b.locator("#roomMembersBtn")).toContainText("1 · Add people");

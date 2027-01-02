@@ -93,11 +93,14 @@ export function enterWorkspace(ws: string) {
   navigate(needsCredit.value ? { view: "home" } : { view: "workspace", ws });
 }
 
+/** The name to create from what someone typed: `#Plans` is `plans`. */
+export const channelNameOf = (typed: string) => typed.trim().replace(/^#/, "").toLowerCase();
+
 export async function createChannel(o: { name: string; private: boolean; encrypted?: boolean; description?: string }) {
   const w = workspace.value;
   if (!w) return;
   try {
-    const ch = await api().createChannel(w.ws, { name: o.name.replace(/^#/, "").trim().toLowerCase(), private: o.private || !!o.encrypted, ...(o.encrypted ? { encrypted: true } : {}), ...(o.description ? { description: o.description } : {}) });
+    const ch = await api().createChannel(w.ws, { name: channelNameOf(o.name), private: o.private || !!o.encrypted, ...(o.encrypted ? { encrypted: true } : {}), ...(o.description ? { description: o.description } : {}) });
     await refreshWorkspace();
     navigate({ view: "room", ws: w.ws, room: { channel: ch.name } });
   } catch (e) { fail(e); }

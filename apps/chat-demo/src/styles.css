@@ -33,7 +33,3 @@
   .demo-bar { padding: 6px 8px; gap: 8px; }
   .demo-what span, .demo-real { display: none; }
 }
-
-/* ^chat-mention-me-style: the app's rule for the signed-in member's row (.me) also catches mentions of
-   them, and breaks the line there. Remove this when the app is fixed. */
-.mention.me { display: inline; margin: 0; border: 0; font-size: inherit; }

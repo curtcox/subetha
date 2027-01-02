@@ -62,7 +62,7 @@ label.check input { width: auto; }
 .side-actions { padding: 6px 8px; }
 .invite { margin-top: 8px; }
 .invite code { display: block; word-break: break-all; padding: 6px; border: 1px solid var(--line); border-radius: 6px; margin-top: 4px; user-select: all; }
-.me { margin-top: auto; display: flex; justify-content: space-between; gap: 8px; padding: 8px; border-top: 1px solid var(--line); font-size: 14px; }
+.signed-in { margin-top: auto; display: flex; justify-content: space-between; gap: 8px; padding: 8px; border-top: 1px solid var(--line); font-size: 14px; }
 
 /* panes */
 .main, .thread { display: flex; flex-direction: column; min-height: 0; min-width: 0; }

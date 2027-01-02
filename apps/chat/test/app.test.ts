@@ -12,11 +12,23 @@ import { BROWSER_SEED_KEY, buildSignedChatEnvelope, loadBrowserDeviceKey } from 
 import { collectRoomFiles, filterRoomFiles, safeBookmarkUrl } from "../src/gallery.ts";
 import { bumpReplies, groupsWith, merge, replace, upsert, viewOf } from "../src/messages.ts";
 import { internalRoute, parseRoute, roomTopic, routePath, withoutSearch } from "../src/route.ts";
+import { channelNameProblem } from "../src/sidebar.tsx";
+import { channelNameOf } from "../src/store/invites.ts";
 import { addFilter, filterGroups, removeChip, searchChips } from "../src/search-filters.ts";
 
 const ID = "01JD5Z0000000000000000000A";
 const ID2 = "01JD5Z0000000000000000000B";
 const DM = "abcdefghijklmnopqrstuvwxyz";
+
+describe("new channel names", () => {
+  it("are tidied as the relay stores them", () => {
+    expect([" #Plans ", "team_a-1"].map(channelNameOf)).toEqual(["plans", "team_a-1"]);
+  });
+  it("say what the relay would refuse", () => {
+    for (const ok of ["", "#Plans", "a", "team_a-1", "a".repeat(62)]) expect(channelNameProblem(ok), ok).toBe("");
+    for (const bad of ["2027", "two words", "plans-", "café", "a".repeat(63)]) expect(channelNameProblem(bad), bad).toContain("Start with a letter");
+  });
+});
 
 describe("routes", () => {
   it("parses permalinks (spec/chat.md §7)", () => {

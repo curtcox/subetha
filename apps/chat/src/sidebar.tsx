@@ -1,7 +1,7 @@
 // The sidebar: workspaces, channels and DMs with their unread badges, and making new ones.
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
-import type { ChatRoomUnread } from "@subetha/sdk/chat";
+import { CHANNEL_NAME_RE, type ChatRoomUnread } from "@subetha/sdk/chat";
 import { DocLink } from "./privacy.tsx";
 import { ReportButton } from "./report.tsx";
 import { routePath } from "./route.ts";
@@ -71,7 +71,7 @@ export function Sidebar() {
         </>
       )}
       <ReportButton />
-      <div class="me">
+      <div class="signed-in">
         <span title={S.me.value?.id}>{w ? `@${w.you.handle}` : S.me.value?.handle ? `@${S.me.value.handle}` : S.me.value?.id}</span>
         <button class="link" onClick={S.signOut}>{t("app.signOut")}</button>
       </div>
@@ -104,13 +104,19 @@ function Section(props: { title: string; action: () => void; actionLabel: string
   );
 }
 
+/** Why the relay would refuse a channel name as typed, or "" when it's fine or still empty. */
+export function channelNameProblem(typed: string): string {
+  const name = S.channelNameOf(typed);
+  return !name || CHANNEL_NAME_RE.test(name) ? "" : "Use up to 62 letters, digits, - and _. Start with a letter, and end with a letter or digit.";
+}
+
 function NewChannel({ done }: { done: () => void }) {
   const [name, setName] = useState("");
   const [priv, setPriv] = useState(false);
   const [enc, setEnc] = useState(false);
   return (
     <form class="side-form" onSubmit={async (e) => { e.preventDefault(); await S.createChannel({ name, private: priv || enc, encrypted: enc }); done(); }}>
-      <input aria-label="Channel name" placeholder="channel-name" value={name} onInput={(e) => setName(e.currentTarget.value)} required pattern="#?[a-zA-Z][a-zA-Z0-9_-]*" />
+      <input aria-label="Channel name" placeholder="channel-name" value={name} onInput={(e) => { setName(e.currentTarget.value); e.currentTarget.setCustomValidity(channelNameProblem(e.currentTarget.value)); }} required />
       <label class="check"><input type="checkbox" checked={priv || enc} disabled={enc} onChange={(e) => setPriv(e.currentTarget.checked)} /> Private</label>
       <label class="check" title="Only members' devices can read it; the relay stores only ciphertext. Search, feeds, webhooks, commands and link previews are off there. Its owner can change this later."><input id="newChannelEncrypted" type="checkbox" checked={enc} onChange={(e) => setEnc(e.currentTarget.checked)} /> End-to-end encrypted</label>
       <DocLink section="at-a-glance" id="newChannelPrivacyHelp">Public, private or encrypted: who can see and read it?</DocLink>

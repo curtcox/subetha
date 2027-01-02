@@ -4,6 +4,7 @@ All notable changes to SubEtha are tracked here.
 
 ## Unreleased
 
+- **Two fixes in the chat app.** A mention of yourself stays in its line instead of breaking onto its own. The new-channel form says what's wrong with a name before sending it; browsers ignored its check.
 - **SubEtha Chat is also at [chat.subetha.us](https://chat.subetha.us)**, as static files that use the public API only ([docs](docs/chat-operations.md#an-address-of-its-own)). subetha.us/chat/ works as before, and links still point there.
   - A relay can make such a site chat's address with `CHAT_MOVED`: its links then point there, and `/chat/` and invite links lead browsers on to it. A feed's item ids don't change. Tests: relay `chat-moved.test.ts`.
 - **The chat app can run on an origin other than the relay's** ([CHAT_ORIGIN_PLAN.md](CHAT_ORIGIN_PLAN.md)). Built with `VITE_RELAY_URL`, it is a static site that uses that relay through the public API only, signing in with an API token. Nothing changes at subetha.us, where the relay still serves it. Tests: the chat browser tests now run it on another origin.
