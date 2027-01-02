@@ -368,7 +368,7 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Built and pushed in 8c1e091. The staging token may not deploy subetha-chat-staging, so neither site exists yet. Left: ^chat-origin-first-deploy, rerun Deploy, then look at both sites.
       Waits for the owner: ^chat-origin-first-deploy.
       Live at chat-staging.subetha.us and chat.subetha.us, static files only, deployed after the relay by deploy-chat.yml (8c1e091). Deploy run 53193346638 passed with its smoke test in both environments; sdk/js/test/chat-site.test.ts, 138 browser tests under the page policy.
-    - [ ] Move each browser over, then point chat links, invites and redirects at chat.subetha.us (phase 4) ^chat-origin-switch needs:ts,docs,tests after:chat-origin-deploy
+    - [/] Move each browser over, then point chat links, invites and redirects at chat.subetha.us (phase 4) ^chat-origin-switch needs:ts,docs,tests after:chat-origin-deploy who:claude
       Ask the owner first: they move each browser over before the switch, or encrypted history can be lost (CHAT_ORIGIN_PLAN.md §6).
       Built: CHAT_MOVED=1 moves links, /chat/ and invite pages to CHAT_ORIGIN (workers/api/src/chat/site.ts). On at staging, off in production until the owner has done CHAT_ORIGIN_PLAN.md §6 in each browser. Left: set it in production, update docs/chat.md, and later make the redirect permanent and drop the relay-built app.
       Waits for the owner to move each browser (CHAT_ORIGIN_PLAN.md §6). Then: CHAT_MOVED=1 in production.
@@ -378,6 +378,8 @@ One task per area of [PLAN.md §14](PLAN.md#14-status), with a part per piece le
       Commands in infra/README.md, “A Worker's first deployment”. Until then the Deploy run fails at chat-staging; the relay still deploys.
       Done 2027-01-01 with the owner’s go-ahead: both Workers and their domains exist and pass the smoke test. Left, in Cloudflare: give the token of staging the role Editor on subetha-chat-staging, and that of production on subetha-chat-production, then run Deploy again.
       All done 2027-01-01, at the owner’s request in session: both tokens have Editor on their chat Worker, and Deploy run 53193346638 passed. Ready for the owner to tick.
+    - [ ] Make the redirect from subetha.us/chat/ permanent, and stop building the app into the relay ^chat-origin-permanent needs:ts,tests who:claude after:chat-origin-switch
+      One release after the switch of 2027-01-01, and only when the owner says there is no going back (CHAT_ORIGIN_PLAN.md §6): browsers remember a permanent redirect. Self-hosted relays still serve the app themselves.
   - [x] Keep the relay's core from depending on chat ^core-boundary done:2027-01-01
     Plan: [CORE_BOUNDARY_PLAN.md](CORE_BOUNDARY_PLAN.md). Owner 2027-01-01 (in session): "The main goal is to ensure SubEtha remains a general purpose messaging platform that isn't too closely tied or tailored to supporting Slack like features." Then, offered it as the next step: "Plan the boundary. Design how the relay's core stops depending on chat; no code yet".
     - [x] Approve the plan, and how far to take it (phases 1-2, or all seven) ^chat-core-boundary needs:decide who:curt done:2027-01-01
