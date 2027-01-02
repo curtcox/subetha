@@ -81,7 +81,7 @@ when it is fixed.
   (`workers/api/src/chat/integrations.ts`), and Azure `?code=` (`workers/api/src/ingest-azure.ts`).
   They serve ntfy clients, browser WebSockets, feed readers and webhook senders. Don't add others.
 - **§8.3.3** (permanent, approved by the owner on 2027-01-01) SubEtha Chat on its own origin,
-  `chat.subetha.us`, will hold a limited session of its own instead of going through the DBA frame
+  `chat.subetha.us`, holds a limited session of its own instead of going through the DBA frame
   ([CHAT_ORIGIN_PLAN.md](CHAT_ORIGIN_PLAN.md) §3). It lasts at most 30 days, ends with the sign-in it
   came from, and can message and manage chat but never create tokens or devices or change the
   account. It covers only that origin, and never an admin credential there.

@@ -3,8 +3,8 @@
 > The chat web app moves from `subetha.us/chat/` to `chat.subetha.us`, with its own deploy. The
 > code stays in this repository, and chat keeps using SubEtha through its public API.
 
-Status: **phases 1 to 3 are live**; links still point at the old address (§5). The owner chose this on 2027-01-01 over a separate repository and
-over an unrelated domain. It replaces decision C9 in [CHAT_PLAN.md](CHAT_PLAN.md) §11 once built.
+Status: **live** since 2027-01-01, all four phases (§5). The owner chose this on 2027-01-01 over a separate repository and
+over an unrelated domain. It replaces decision C9 in [CHAT_PLAN.md](CHAT_PLAN.md) §11.
 Tasks: `^chat-origin` in [TASKS.md](TASKS.md).
 
 **The goal** (owner, 2027-01-01): "ensure SubEtha remains a general purpose messaging platform that
@@ -155,7 +155,7 @@ Each phase can ship by itself, and production looks the same to people until pha
 | 1. Separate the addresses (`^chat-origin-base`) | Done 2027-01-01: the app runs against a relay on another origin in browser tests, signing in with a pasted token | — |
 | 2. Session handoff (`^chat-origin-signin`) | Done 2027-01-01: chat signs in through the console with the limited session, still at `subetha.us/chat/` | — |
 | 3. Own deploy (`^chat-origin-deploy`) | Done 2027-01-01: `chat-staging.subetha.us` and `chat.subetha.us` are live beside the old address | 2 |
-| 4. Switch (`^chat-origin-switch`) | Links, invites and redirects point at the new address. Built, and on at staging | 3, and in production the steps in §6 |
+| 4. Switch (`^chat-origin-switch`) | Done 2027-01-01: links, invites and the old address lead to `chat.subetha.us` | 3, and the steps in §6 |
 
 Phase 1 is most of the app work and is worth having even if the rest stops: it proves the app
 depends only on the public API.
@@ -176,7 +176,7 @@ Step 4 is the one that can lose something. If no other enrolled device (another 
 chat bridge) holds a room's key when the old address goes, its encrypted history can't be read.
 
 **The switch** is the variable `CHAT_MOVED: "1"` beside `CHAT_ORIGIN` in `workers/api/wrangler.jsonc`.
-Staging has it. Production gets it when the owner says the steps above are done.
+Staging and production have it; the owner said on 2027-01-01 that the steps above were done.
 
 **Going back:** unset `CHAT_MOVED`. Nothing stored at the old address was touched, and the relay still
 builds and serves the app itself for one release after the switch. The redirect is temporary (302)

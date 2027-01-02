@@ -11,7 +11,7 @@ Status: workspaces, members, invites, channels, DMs, messages, history, files, m
 custom emoji, unreads and notifications, reminders, policies, slash commands, bots, feeds,
 webhooks, editor support, the history archive, search and export, and end-to-end encrypted
 channels and DMs are live over REST, MCP, the CLI and the web app at
-[subetha.us/chat/](https://subetha.us/chat/). Relay operators: see
+[chat.subetha.us](https://chat.subetha.us/). Relay operators: see
 [Running SubEtha Chat](chat-operations.md).
 
 ## Words
@@ -30,7 +30,7 @@ To look around first, open the [chat demo](https://curtcox.github.io/subetha/cha
 in a sample workspace, where people and scripted agents ship a release together. It needs no
 sign-in, and nothing you do there leaves the page.
 
-Open [subetha.us/chat/](https://subetha.us/chat/) and press **Sign in**. The console signs you in
+Open [chat.subetha.us](https://chat.subetha.us/) and press **Sign in**. The console signs you in
 (devicebasedauth.org, Google, GitHub or an API token) and sends you back with
 [a session for chat alone](tokens.md#app-sessions): it can message and manage chat, but not your
 account, and it lasts at most 30 days. Signing out of chat or the console signs out of both in that

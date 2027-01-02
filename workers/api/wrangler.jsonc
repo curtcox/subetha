@@ -66,7 +66,7 @@
       "name": "subetha-api-production",
       "routes": [{ "pattern": "subetha.us", "custom_domain": true }, { "pattern": "mcp.subetha.us", "custom_domain": true }],
       "vars": {
-        "ENVIRONMENT": "production", "BASE_URL": "https://subetha.us", "CHAT_ORIGIN": "https://chat.subetha.us", "NAME_RESALE": "on",
+        "ENVIRONMENT": "production", "BASE_URL": "https://subetha.us", "CHAT_ORIGIN": "https://chat.subetha.us", "CHAT_MOVED": "1", "NAME_RESALE": "on",
         // devicebasedauth.org accounts (public ids) that may register subetha.us there (docs/self-hosting.md).
         "DBA_AUDIENCE_ACCOUNTS": "user_3MRjEZyVKhhlPmrK8NyIAgcc9ER",
         // $25 of metered spend in a UTC day opens circuit:relay for 48 hours (infra/cloudflare-alerts.md §2).
